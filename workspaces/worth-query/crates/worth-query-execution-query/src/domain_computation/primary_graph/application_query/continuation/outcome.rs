@@ -29,7 +29,7 @@ struct WorthQueryContinuationIdentity {
     query_authority_identity: String,
     parameter_basis: WorthQueryApplicationParameterCanonicalArtifact,
     scope_entity_id: worth_relational::facade::identity::EntityId,
-    contract_digest: worth_foundational::facade::CanonicalDigestId,
+    contract_digest: worth_foundational_identities::facade::CanonicalDigestId,
     graph_authority_identity: String,
     provider_identity: String,
     index_id: worth_relational::facade::indexes::DerivedIndexId,

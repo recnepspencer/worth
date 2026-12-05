@@ -17,7 +17,8 @@ pub(super) fn canonical_resource_contract_token(
     );
     let WorthQueryExecutionResourceContract::Declared { strategies } = contract else {
         hash_text(&mut hasher, "undeclared");
-        return worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex();
+        return worth_foundational_identities::facade::CanonicalDigestId::new(hasher.finish())
+            .render_hex();
     };
     hash_text(&mut hasher, "declared");
     hash_u64(&mut hasher, strategies.len() as u64);
@@ -81,7 +82,7 @@ pub(super) fn canonical_resource_contract_token(
             hash_u64(&mut hasher, value);
         }
     }
-    worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
+    worth_foundational_identities::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
 }
 
 fn hash_text(hasher: &mut Sha256Digest, value: &str) {

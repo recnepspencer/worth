@@ -94,7 +94,7 @@ pub struct WorthQueryReadGraphOrderingView<'a> {
 }
 
 pub trait WorthQueryReadGraphPlanningContract {
-    fn schema_basis_digest(&self) -> &worth_foundational::facade::CanonicalDigestId;
+    fn schema_basis_digest(&self) -> &worth_foundational_identities::facade::CanonicalDigestId;
     fn root_entity(&self) -> &str;
     fn cardinality(&self) -> ApplicationQueryCardinality;
     fn projection_count(&self) -> usize;
@@ -150,7 +150,7 @@ pub fn prepare_canonical_read_graph_planning_basis(
 }
 
 impl WorthQueryReadGraphPlanningContract for WorthQueryInstalledGraphPlanningPreparation<'_> {
-    fn schema_basis_digest(&self) -> &worth_foundational::facade::CanonicalDigestId {
+    fn schema_basis_digest(&self) -> &worth_foundational_identities::facade::CanonicalDigestId {
         &self.meaning.schema_basis_digest
     }
 
@@ -233,7 +233,7 @@ impl WorthQueryReadGraphPlanningContract for WorthQueryInstalledGraphPlanningPre
 }
 
 impl WorthQueryReadGraphPlanningContract for WorthQueryInstalledGraphReadContract {
-    fn schema_basis_digest(&self) -> &worth_foundational::facade::CanonicalDigestId {
+    fn schema_basis_digest(&self) -> &worth_foundational_identities::facade::CanonicalDigestId {
         self.schema_basis_digest()
     }
 

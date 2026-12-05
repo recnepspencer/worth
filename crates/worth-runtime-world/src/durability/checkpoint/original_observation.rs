@@ -1,9 +1,8 @@
 //! Descriptive original identity joins use the existing protected World image.
 use super::WorldProgramActivationHistory;
 use crate::durability::{AdmittedWorldOccurrence, WorldReadmissionDenial, WorldRecord};
-use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositeCommitIdentity, DurableProductBranchIdentity,
-};
+use worth_foundational::facade::{DurableCompositeCommitIdentity, DurableProductBranchIdentity};
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Refusals keep current-Home admission distinct from missing source and request stops.
 #[derive(Debug)]

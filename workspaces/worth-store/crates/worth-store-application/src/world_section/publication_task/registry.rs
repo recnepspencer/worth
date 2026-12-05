@@ -1,6 +1,7 @@
 //! Owns the retained publication task for each World journal.
 use super::*;
 use worth_foundational::facade::WorldDurableJournal;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[derive(Default)]
 pub(crate) struct WorldPublications {

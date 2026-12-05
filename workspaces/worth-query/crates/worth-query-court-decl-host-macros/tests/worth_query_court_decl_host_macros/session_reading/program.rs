@@ -227,7 +227,7 @@ fn identity(owner: u64) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(BodyIssuer, format!("owner-{owner}")).unwrap()
 }
 
-fn body_key(id: u64) -> WorthQueryApplicationEntityKey<BodySchema, Body> {
+pub(crate) fn body_key(id: u64) -> WorthQueryApplicationEntityKey<BodySchema, Body> {
     WorthQueryApplicationEntityKey::new(format!("body-{id}")).unwrap()
 }
 
@@ -235,7 +235,7 @@ fn face_key(id: u64) -> WorthQueryApplicationEntityKey<BodySchema, Face> {
     WorthQueryApplicationEntityKey::new(format!("face-{id}")).unwrap()
 }
 
-fn seed(
+pub(crate) fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<BodySchema>,
     installed: &WorthQueryInstalledApplicationSchema<BodySchema>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
@@ -325,14 +325,7 @@ pub fn open_placed(
     undisclosed: bool,
     placement: worth_execution::workers::ExecutionPlacement,
 ) -> Result<BodyHome, WorthQueryDirectoryOpenDenial<BodySchema, BodyProgram>> {
-    let build = ApplicationBuildIdentity::parse("5e555e55-5e55-4e55-8e55-5e555e555e55").unwrap();
-    let installed = Installed {
-        probe: probe.clone(),
-        undisclosed,
-    };
-    let mut config = WorthQueryHomeConfig::new(build, (installed,))
-        .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed));
+    let mut config = config(clock, probe, undisclosed);
     if matches!(
         placement,
         worth_execution::workers::ExecutionPlacement::Parallel { .. }
@@ -345,6 +338,21 @@ pub fn open_placed(
         Some(path) => BodyHome::open_directory(path, config),
         None => BodyHome::open_memory(config),
     }
+}
+
+pub(crate) fn config(
+    clock: &WorthQueryAdmissionClock,
+    probe: &Probe,
+    undisclosed: bool,
+) -> WorthQueryHomeConfig<'static, BodySchema, BodyProgram> {
+    let build = ApplicationBuildIdentity::parse("5e555e55-5e55-4e55-8e55-5e555e555e55").unwrap();
+    let installed = Installed {
+        probe: probe.clone(),
+        undisclosed,
+    };
+    WorthQueryHomeConfig::new(build, (installed,))
+        .with_clock(clock.clone())
+        .with_initial_state(|_, graph, installed| seed(graph, installed))
 }
 
 pub fn local(owner: u64) -> WorthQueryLocalProcessPrincipal {

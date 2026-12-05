@@ -1,5 +1,4 @@
 //! Real installed source-owned publications through the public Native lifecycle.
-use super::*;
 use worth_relational::facade::{
     identity::*, mvcc::*, schema::*, symbols::ClientKey, transactions::*,
 };
@@ -10,6 +9,7 @@ use worth_testkit_relational::aspect_storage::{
     },
     AspectSchemaFixture,
 };
+use {super::*, worth_foundational_identities::facade::CanonicalDigestId};
 
 pub(super) struct World {
     pub runtime: RelationalRuntime,
@@ -164,8 +164,8 @@ impl World {
                     .unwrap(),
                     family: "source-owned".into(),
                     source_scope: source,
-                    source_partition: worth_foundational::facade::CanonicalDigestId::new([0; 32]),
-                    source_epoch: worth_foundational::facade::CanonicalDigestId::new([1; 32]),
+                    source_partition: CanonicalDigestId::new([0; 32]),
+                    source_epoch: CanonicalDigestId::new([1; 32]),
                 },
                 roles: vec![RequiredOutputRoleTarget {
                     role: "output".into(),

@@ -3,7 +3,7 @@ use super::{
     WorthQueryInstallationAdmissionProfile, WorthQueryInstallationSupportStatus,
 };
 use crate::package::WorthQueryValidatedPortableDomainPackage;
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 
 impl WorthQueryInstallationAdmissionProfile {
     pub(super) fn validate_profile_identity_and_conflicts(

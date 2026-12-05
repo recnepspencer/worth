@@ -8,6 +8,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+worth-store-ordered-journal.workspace = true
 sha2 = "0.10"
 tempfile = "3"
 worth-execution = { path = "../../../../crates/worth-execution" }
@@ -25,3 +26,6 @@ path = "tests/worth_store_court_application_replication.rs"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }

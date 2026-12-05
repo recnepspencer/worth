@@ -15,7 +15,7 @@ pub use worth_query_execution::court_doors_for_test::domain_computation::applica
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::provider::committed_dispatch_outbox::test_support::commit_distinct_records_and_admit_fixture;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::provider::committed_dispatch_outbox::test_support::commit_observe_and_admit_fixture;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::provider::committed_dispatch_outbox::test_support::commit_observe_and_admit_twice_fixture;
-pub use worth_foundational::facade::CanonicalDigestId;
+pub use worth_foundational_identities::facade::CanonicalDigestId;
 pub use worth_foundational::facade::BoundaryProtocolCompatibilityWindow;
 pub use worth_foundational::facade::BoundaryProtocolUnsupportedVersionPosture;
 pub use worth_foundational::facade::BoundaryProtocolVersion;

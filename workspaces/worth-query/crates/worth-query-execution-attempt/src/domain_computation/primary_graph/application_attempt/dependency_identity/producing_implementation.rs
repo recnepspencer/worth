@@ -1,9 +1,8 @@
 //! Extend the existing dependency identity with original producing meaning.
 use super::canonical_encoding::{derive_identity, push, unsigned};
 use super::content_rule::Derived;
-use worth_foundational::facade::{
-    CanonicalBasisEntryKind as Kind, CanonicalBasisValue as Value, CanonicalDigestId,
-};
+use worth_foundational::facade::{CanonicalBasisEntryKind as Kind, CanonicalBasisValue as Value};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::mvcc::RequiredOutputProducingImplementation;
 
 pub fn identity(facts: [u8; 32], implementation: RequiredOutputProducingImplementation) -> Derived {

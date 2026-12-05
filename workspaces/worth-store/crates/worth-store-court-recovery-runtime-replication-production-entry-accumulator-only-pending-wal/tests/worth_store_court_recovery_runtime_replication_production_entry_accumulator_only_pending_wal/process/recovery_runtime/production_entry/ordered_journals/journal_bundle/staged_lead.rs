@@ -8,6 +8,7 @@ use worth_store::physical_runtime::{
     OrderedJournalFollower, OrderedJournalFollowerFate, OrderedJournalFollowerRefusal,
     OrderedJournalLead, OrderedJournalStagedFate,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 fn stage(
     serving: &ServingPhysicalRuntime,

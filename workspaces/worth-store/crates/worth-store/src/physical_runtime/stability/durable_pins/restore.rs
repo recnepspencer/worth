@@ -1,10 +1,10 @@
 //! Replay the pin journal into a fresh kernel-backed table.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_store_physical_format::DurablePhysicalRootManifest;
 
 use super::event::{RootPinEvent, MAXIMUM_PIN_ENTRY_BYTES};
-use crate::physical_runtime::stability::PinnedPhysicalRoot;
+use crate::physical_runtime::stability::{inline_tail_of, PinnedPhysicalRoot};
 use crate::physical_runtime::OrderedJournal;
 use crate::pin_table::{RootPinCore, RootPinId, RootPinState};
 
@@ -19,9 +19,11 @@ pub(in crate::physical_runtime) struct RootPinJournalDamaged;
 pub(in crate::physical_runtime) fn replay(
     journal: &OrderedJournal<'_>,
     prior_roots: Vec<DurablePhysicalRootManifest>,
+    current: DurablePhysicalRootManifest,
 ) -> Result<RootPinCore<PinnedPhysicalRoot>, RootPinJournalDamaged> {
     let roots: BTreeMap<u64, DurablePhysicalRootManifest> = prior_roots
         .into_iter()
+        .chain(std::iter::once(current))
         .map(|root| (root.generation(), root))
         .collect();
     let head = journal
@@ -29,6 +31,7 @@ pub(in crate::physical_runtime) fn replay(
         .map_err(|_| RootPinJournalDamaged)?
         .map_or(0, |entry| entry.position());
     let mut core = RootPinCore::default();
+    let mut missing = BTreeSet::new();
     const WINDOW: usize = 32;
     let mut scratch = [0; MAXIMUM_PIN_ENTRY_BYTES as usize];
     let mut events = [const { None }; WINDOW];
@@ -37,22 +40,32 @@ pub(in crate::physical_runtime) fn replay(
         let last = first.saturating_add(WINDOW as u64 - 1).min(head);
         let mut count = 0;
         journal
-            .visit_payload_window(first..=last, &mut scratch, &mut routing_scratch, |bytes| {
-                use crate::physical_runtime::OrderedJournalReadFailure;
-                let event =
-                    RootPinEvent::decode(bytes).ok_or(OrderedJournalReadFailure::Damaged)?;
-                events[count] = Some(event);
-                count += 1;
-                Ok(())
-            })
+            .visit_payload_window(
+                first..=last,
+                &mut scratch,
+                &mut routing_scratch,
+                |record, bytes| {
+                    use crate::physical_runtime::OrderedJournalReadFailure;
+                    let event =
+                        RootPinEvent::decode(bytes).ok_or(OrderedJournalReadFailure::Damaged)?;
+                    let birth =
+                        u64::from_be_bytes(record.allocation_epoch()[..8].try_into().unwrap());
+                    events[count] = Some((birth, event));
+                    count += 1;
+                    Ok(())
+                },
+            )
             .map_err(|_| RootPinJournalDamaged)?;
         for event in events[..count].iter_mut().rev() {
-            apply(
-                &mut core,
-                &roots,
-                event.take().expect("the window was read"),
-            )?;
+            let (birth, event) = event.take().expect("the window was read");
+            apply(&mut core, &roots, &mut missing, birth, event)?;
         }
+    }
+    if missing
+        .into_iter()
+        .any(|pin| core.state(pin) != Some(RootPinState::Expired))
+    {
+        return Err(RootPinJournalDamaged);
     }
     Ok(core)
 }
@@ -60,6 +73,8 @@ pub(in crate::physical_runtime) fn replay(
 fn apply(
     core: &mut RootPinCore<PinnedPhysicalRoot>,
     roots: &BTreeMap<u64, DurablePhysicalRootManifest>,
+    missing: &mut BTreeSet<RootPinId>,
+    birth: u64,
     event: RootPinEvent,
 ) -> Result<(), RootPinJournalDamaged> {
     match event {
@@ -78,6 +93,31 @@ fn apply(
                 parent,
                 policy,
                 PinnedPhysicalRoot::of(manifest, inline_tail, payload),
+            )
+            .map_err(|_| RootPinJournalDamaged)?;
+        }
+        RootPinEvent::AcquireSuccessor {
+            pin,
+            policy,
+            payload,
+        } => {
+            if birth == 0 {
+                return Err(RootPinJournalDamaged);
+            }
+            let manifest = roots.get(&birth);
+            if manifest.is_none() {
+                missing.insert(pin);
+            }
+            core.acquire_exact(
+                pin,
+                birth,
+                None,
+                policy,
+                PinnedPhysicalRoot::of(
+                    manifest.cloned(),
+                    manifest.and_then(inline_tail_of),
+                    payload,
+                ),
             )
             .map_err(|_| RootPinJournalDamaged)?;
         }

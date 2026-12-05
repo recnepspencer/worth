@@ -35,7 +35,9 @@ impl RecordPublicationDirector {
         prepared: &PreparedPhysicalMutation,
         attempt: &PhysicalMutationAttempt,
     ) -> Result<bool, PhysicalMutationProvenNoEffectCause> {
-        if !prepared.commits_wal_first() {
+        // An acquired root must itself reach media. Recovery must retain its
+        // manifest even when this member was the last surviving WAL write.
+        if prepared.successor_pin().is_some() || !prepared.commits_wal_first() {
             return self
                 .publish_before_append(
                     attempt,

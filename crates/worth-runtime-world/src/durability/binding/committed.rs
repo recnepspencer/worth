@@ -1,7 +1,7 @@
 //! Actual physical location travels with the sole original publication witness.
 use super::*;
-use worth_foundational::facade::CanonicalDigestId;
 use worth_foundational::Sha256Digest;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::DurablyCommitted;
 
 #[derive(Debug)]

@@ -75,8 +75,10 @@ fn a_durable_open_retains_the_actual_owner_refusal_before_any_native_effect() {
         .home
         .physical_serving_for_test()
         .ordered_journal(
-            OrderedJournalName::new(worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS)
-                .unwrap()
+            OrderedJournalName::new(
+                worth_store_ordered_journal::facade::RELATIONAL_CANONICAL_COMMITS
+            )
+            .unwrap()
         )
         .unwrap()
         .head()

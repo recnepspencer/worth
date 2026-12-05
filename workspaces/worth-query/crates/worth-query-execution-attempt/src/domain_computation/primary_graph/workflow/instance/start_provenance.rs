@@ -84,7 +84,7 @@ pub fn read_recorded(
     snapshot: &SnapshotHandle,
     layout: &WorthQueryWorkflowLayout,
     instance: EntityId,
-) -> Result<worth_foundational::facade::CanonicalDigestId, StartProvenanceReadDenial> {
+) -> Result<worth_foundational_identities::facade::CanonicalDigestId, StartProvenanceReadDenial> {
     use StartProvenanceReadDenial as Denial;
     let version = observe_field_value_borrowed(
         runtime,
@@ -133,7 +133,7 @@ pub fn read_recorded(
         let text = text
             .filter(|text| text.is_managed())
             .ok_or(Denial::Corrupt)?;
-        worth_foundational::facade::CanonicalDigestId::parse_hex(text.as_str())
+        worth_foundational_identities::facade::CanonicalDigestId::parse_hex(text.as_str())
             .filter(|digest| digest.render_hex() == text.as_str())
             .ok_or(Denial::Corrupt)
     })

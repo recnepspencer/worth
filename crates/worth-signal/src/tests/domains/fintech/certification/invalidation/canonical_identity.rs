@@ -7,9 +7,10 @@ use crate::tests::domains::fintech::world::{
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisSequence, CanonicalBasisValue,
-    CanonicalDerivedDigest, CanonicalDigestAlgorithmId, CanonicalDigestId, CanonicalIntegerWidth,
+    CanonicalDerivedDigest, CanonicalDigestAlgorithmId, CanonicalIntegerWidth,
     CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::TransitionOutcome;
 
 use super::FinancialCertificationPolicy;

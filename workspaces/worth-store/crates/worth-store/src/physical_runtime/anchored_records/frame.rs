@@ -10,7 +10,7 @@
 //! publisher's order; a member's key is its locator's SHA-256.
 
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_physical_format::{RecordAnchorName, RECORD_ANCHOR_NAME_BYTES};
 
 use super::{

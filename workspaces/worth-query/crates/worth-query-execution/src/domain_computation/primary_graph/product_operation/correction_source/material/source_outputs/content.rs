@@ -52,7 +52,9 @@ pub(super) fn certify_retained(
         .read(
             request,
             *identity,
-            worth_foundational::facade::CanonicalDigestId::new(recipe.declaration().identity),
+            worth_foundational_identities::facade::CanonicalDigestId::new(
+                recipe.declaration().identity,
+            ),
         )
         .map_err(Denial::Content)?;
     require_contract(request, &frame, recipe).map_err(Denial::Content)?;

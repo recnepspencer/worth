@@ -1,6 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use worth_execution::ExecutionRequestArrayBuilder;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 #[test]
 fn one_checkpoint_reader_preserves_anchor_and_three_journals_across_root_advance() {
     let directory = tempfile::tempdir().unwrap();

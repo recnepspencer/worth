@@ -209,7 +209,9 @@ pub(super) fn install_route(
                 |prior| prior.source_scope_owned,
             ),
             producer: producer.to_owned(),
-            dependency_identity: worth_foundational::CanonicalDigestId::new(dependency_identity),
+            dependency_identity: worth_foundational_identities::facade::CanonicalDigestId::new(
+                dependency_identity,
+            ),
             outputs,
             relations,
             meaning: meaning.clone(),
@@ -219,7 +221,7 @@ pub(super) fn install_route(
             birth_producer: previous
                 .map_or_else(|| producer.to_owned(), |prior| prior.birth_producer.clone()),
             birth_dependency: previous.map_or(
-                worth_foundational::CanonicalDigestId::new(dependency_identity),
+                worth_foundational_identities::facade::CanonicalDigestId::new(dependency_identity),
                 |prior| prior.birth_dependency,
             ),
             issuer: Some(installed.authority.clone()),

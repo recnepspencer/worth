@@ -68,5 +68,5 @@ fn validate_metadata(parts: &WorthQueryPortableApplicationHistoryQueryParts) -> 
 }
 
 fn name_is_valid(value: &str) -> bool {
-    worth_foundational::facade::is_valid_identifier_text(value)
+    worth_foundational_identities::facade::is_valid_identifier_text(value)
 }

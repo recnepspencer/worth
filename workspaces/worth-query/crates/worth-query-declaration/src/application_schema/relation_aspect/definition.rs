@@ -70,5 +70,5 @@ impl ErasedApplicationRelationAspectDefinition {
 }
 
 fn valid(value: &str) -> bool {
-    worth_foundational::is_valid_simple_identifier(value)
+    worth_foundational_identities::facade::is_valid_simple_identifier(value)
 }

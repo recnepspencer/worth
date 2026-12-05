@@ -9,6 +9,9 @@ use worth_query_declaration::facade::application_program::ApplicationProgramDefi
 use worth_query_execution::facade::application_installation::{
     WorthQueryProgramApplicationRuntime, WorthQueryProgramOwner, WorthQuerySelectedProgramOwner,
 };
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryApplicationLandedCommit, WorthQueryApplicationRetainedCommitOutcome,
+};
 use worth_query_execution::facade::runtime::ExecutionAllocationPolicy;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -16,6 +19,7 @@ use super::{
     commit_binding::WorthQueryMutationCommitBinding,
     preparation::{CandidatePreparation, PreparedCandidate},
     WorthQueryApplicationMutationOutcome, WorthQueryApplicationMutationRequestWithIdempotency,
+    WorthQueryApplicationRetainedMutationOutcome,
 };
 use crate::application_entry::WorthQueryApplicationRequestMutationDenial;
 mod authentication;
@@ -131,7 +135,22 @@ where
     ) -> super::WorthQueryApplicationMutationAttemptReport<
         WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result>,
     > {
-        self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::Publish)
+        let work = self.candidate.decision_work;
+        super::WorthQueryApplicationMutationAttemptReport::new(
+            self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::Publish)
+                .into_mutation_outcome(),
+            work,
+        )
+    }
+
+    /// Reserve the exact successor observation before publishing and carry it
+    /// in the fresh result. Recovery outcomes carry only their original receipt.
+    pub fn commit_retaining_in_advancement(
+        self,
+        phase: &AdvancementPhase<'_>,
+        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+    ) -> WorthQueryApplicationRetainedMutationOutcome<Binding::Denial, Binding::Result> {
+        self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::Retain)
     }
 
     /// Run the installed candidate's commit-boundary checks and discard it.
@@ -142,7 +161,7 @@ where
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result> {
         self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::DryRun)
-            .into_outcome()
+            .into_mutation_outcome()
     }
 
     fn resolve_in_advancement(
@@ -150,43 +169,65 @@ where
         phase: &AdvancementPhase<'_>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
         mode: ProgramMutationMode,
-    ) -> super::WorthQueryApplicationMutationAttemptReport<
-        WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result>,
-    > {
+    ) -> WorthQueryApplicationRetainedMutationOutcome<Binding::Denial, Binding::Result> {
+        use WorthQueryApplicationRetainedMutationOutcome as Retained;
         if let Err(cause) =
             phase.checked_execution_request_for(self.application.runtime().product_runtime())
         {
-            return super::WorthQueryApplicationMutationAttemptReport::new(
-                WorthQueryApplicationMutationOutcome::Commit(cause.into_uncommitted()),
-                self.candidate.decision_work,
-            );
+            return Retained::Other(WorthQueryApplicationMutationOutcome::Commit(
+                cause.into_uncommitted(),
+            ));
         }
         let PreparedCandidate {
             program,
             result,
             identities,
             extension,
-            decision_work,
+            decision_work: _,
             principal: _,
         } = self.candidate;
         let binding = WorthQueryMutationCommitBinding::new(&identities, extension);
         let outcome = match self.selected_owner {
-            Some(owner) => advance_program_action(&owner, phase, program, &binding, allocation_policy, mode),
-            None => advance_program_action(self.application, phase, program, &binding, allocation_policy, mode),
-        };
-        let outcome = match outcome.landed() {
-            Ok(worth_query_execution::facade::primary_graph::WorthQueryApplicationLandedCommit::Live { receipt }) => {
-                WorthQueryApplicationMutationOutcome::Committed { receipt, result }
+            Some(owner) => {
+                advance_program_action(&owner, phase, program, &binding, allocation_policy, mode)
             }
-            Ok(worth_query_execution::facade::primary_graph::WorthQueryApplicationLandedCommit::Recovered(receipt)) => WorthQueryApplicationMutationOutcome::RecoveredCommitted(receipt),
-                    Err(uncommitted) => WorthQueryApplicationMutationOutcome::Commit(uncommitted),
+            None => advance_program_action(
+                self.application,
+                phase,
+                program,
+                &binding,
+                allocation_policy,
+                mode,
+            ),
         };
-        super::WorthQueryApplicationMutationAttemptReport::new(outcome, decision_work)
+        match outcome {
+            WorthQueryApplicationRetainedCommitOutcome::Committed { receipt, retained } => {
+                Retained::Committed {
+                    receipt,
+                    result,
+                    retained: crate::application_entry::WorthQueryApplicationReadObservation::new(
+                        retained,
+                    ),
+                }
+            }
+            WorthQueryApplicationRetainedCommitOutcome::Other(outcome) => {
+                Retained::Other(match outcome.landed() {
+                    Ok(WorthQueryApplicationLandedCommit::Live { receipt }) => {
+                        WorthQueryApplicationMutationOutcome::Committed { receipt, result }
+                    }
+                    Ok(WorthQueryApplicationLandedCommit::Recovered(receipt)) => {
+                        WorthQueryApplicationMutationOutcome::RecoveredCommitted(receipt)
+                    }
+                    Err(uncommitted) => WorthQueryApplicationMutationOutcome::Commit(uncommitted),
+                })
+            }
+        }
     }
 }
 
 enum ProgramMutationMode {
     Publish,
+    Retain,
     DryRun,
 }
 
@@ -200,21 +241,39 @@ fn advance_program_action<Schema, Binding>(
     binding: &WorthQueryMutationCommitBinding<'_, '_, Schema, Binding>,
     allocation: ExecutionAllocationPolicy<'_, '_>,
     mode: ProgramMutationMode,
-) -> worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitOutcome
+) -> WorthQueryApplicationRetainedCommitOutcome
 where
     Schema: ApplicationSchema,
     Binding: ApplicationMutationBinding<Schema>,
     Binding::Input: Clone + Send + Sync,
 {
     let extend = |idempotency| binding.extension().apply(idempotency);
-    match mode {
+    let outcome = match mode {
         ProgramMutationMode::Publish => owner.commit_program_action_in_advancement(
-            phase, program, binding.identities(), extend, allocation,
+            phase,
+            program,
+            binding.identities(),
+            extend,
+            allocation,
         ),
         ProgramMutationMode::DryRun => owner.dry_run_program_action_in_advancement(
-            phase, program, binding.identities(), extend, allocation,
+            phase,
+            program,
+            binding.identities(),
+            extend,
+            allocation,
         ),
-    }
+        ProgramMutationMode::Retain => {
+            return owner.commit_program_action_retained_in_advancement(
+                phase,
+                program,
+                binding.identities(),
+                extend,
+                allocation,
+            );
+        }
+    };
+    WorthQueryApplicationRetainedCommitOutcome::Other(outcome)
 }
 
 mod capability_preparation;

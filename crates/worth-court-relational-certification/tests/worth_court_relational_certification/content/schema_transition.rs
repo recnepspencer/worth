@@ -3,6 +3,7 @@ use super::{fixture::Codec, original, recovery::publish, transaction::*};
 use std::{any::Any, sync::Arc};
 use worth_execution::{CancellationSource, ExecutionRequest};
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{content::*, identity::KindId, mvcc::*, runtime::*, schema::*};
 
 #[derive(Debug)]

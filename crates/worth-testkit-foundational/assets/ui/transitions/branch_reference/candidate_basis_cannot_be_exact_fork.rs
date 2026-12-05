@@ -15,7 +15,7 @@ impl FoundationalBranchTargetBasis for Target {
 fn main() {
     let candidate = FoundationalBranchCandidateForkBasis::new(
         FoundationalBranchId::new("main").expect("valid branch"),
-        worth_foundational::BoundaryEpoch::new(4),
+        worth_foundational_identities::facade::BoundaryEpoch::new(4),
     );
     let _exact: FoundationalBranchForkBasis<Target> = FoundationalBranchForkBasis::new(candidate);
 }

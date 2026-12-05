@@ -1,5 +1,6 @@
 use super::*;
 use sha2::{Digest, Sha256};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 #[test]
 fn checkpoint_reader_and_streams_refuse_busy_foreign_limits_and_original_stop() {
     let directory = tempfile::tempdir().unwrap();

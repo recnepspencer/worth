@@ -1,5 +1,5 @@
 pub use std::time::Duration;
-pub use worth_foundational::facade::CanonicalDigestId;
+pub use worth_foundational_identities::facade::CanonicalDigestId;
 pub use worth_query_admission::facade::authentication_event::WorthQueryAuthenticationEventIntent;
 pub use worth_query_host::facade::application_entry::WorkflowProgressOutcome;
 pub use worth_query_host::facade::application_entry::{

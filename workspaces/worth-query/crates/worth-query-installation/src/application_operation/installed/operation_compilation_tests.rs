@@ -1,8 +1,7 @@
 //! Hostile evidence for whole-candidate operation compilation.
 
-use worth_foundational::facade::{
-    BoundaryProtocolIdentity, BoundaryProtocolVersion, CanonicalDigestId,
-};
+use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_aftermath::{
     DeclaredAftermathPostcondition, DeclaredApplicationAftermathContract,
     DeclaredCorrectionMechanism, DeclaredLoweringCorrespondenceRef, DeclaredPreImageDemand,

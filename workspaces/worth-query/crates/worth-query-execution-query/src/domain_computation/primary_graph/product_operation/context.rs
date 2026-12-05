@@ -202,9 +202,7 @@ where
             })?;
         let mut selected =
             application.on_product_with_basis_admission(request, product, before_basis)?;
-        selected
-            .basis
-            .set_origin(SelectedQueryOrigin::current_at_selection());
+        selected.mark_current_selection();
         Ok(selected)
     }
 
@@ -287,14 +285,16 @@ where
     > {
         let product = self.admit_occurrence()?;
         let mut selected = self.application.on_product(request, product)?;
-        selected
-            .basis
-            .set_origin(SelectedQueryOrigin::current_at_selection());
+        selected.mark_current_selection();
         Ok(selected)
     }
 }
 
 impl<'runtime, Schema> WorthQuerySelectedProductOperation<'runtime, Schema> {
+    pub(in crate::domain_computation::primary_graph) fn mark_current_selection(&mut self) {
+        self.basis
+            .set_origin(SelectedQueryOrigin::current_at_selection());
+    }
     /// Inspects the rostered program carried by this exact selected occurrence.
     pub fn inspect_selected_program(
         &self,

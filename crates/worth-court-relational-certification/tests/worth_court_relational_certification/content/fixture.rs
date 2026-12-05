@@ -1,5 +1,6 @@
 use std::sync::Arc;
-use worth_foundational::facade::{CanonicalDigestId, ContentFormat};
+use worth_foundational::facade::ContentFormat;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::content::*;
 pub(crate) use worth_testkit_relational::content_grid::{
     ExactSampleGrid as Grid, ExactSampleGridCodec as Codec,

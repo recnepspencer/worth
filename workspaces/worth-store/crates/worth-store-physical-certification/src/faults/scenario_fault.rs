@@ -1,4 +1,5 @@
-use worth_foundational::{BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator};
+use worth_foundational::{BoundaryArtifactField, BoundaryArtifactLocator};
+use worth_foundational_identities::facade::BoundaryArtifactId;
 use worth_store_physical_backend::ProductionStorageBoundarySeam;
 
 use super::{

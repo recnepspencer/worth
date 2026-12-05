@@ -1,18 +1,38 @@
 //! A scoped same-basis loan from an owned session.
 
-use crate::session::WorthQueryReadDenial;
+use crate::application_home::WorthQueryApplicationHome;
+use crate::session::{home_access::SessionHome, WorthQueryHostSession, WorthQueryReadDenial};
 use std::sync::Arc;
 use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_execution::facade::primary_graph::WorthQuerySessionReading;
 
 use super::{WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
+use crate::session::execution::pin::{MutationDenial, MutationResult};
 use crate::session::{
     snapshot::WorthQuerySnapshotAtHeadDenial, UndoHeadToken, WorthQuerySessionSnapshot,
     WorthQuerySessionSnapshotDenial,
 };
-use worth_query_declaration::facade::{
-    application_program::ApplicationProgramDefinition, application_schema::ApplicationSchema,
+use crate::session::{
+    WorthQueryAutoIdempotencyKey, WorthQuerySessionCommit, WorthQuerySessionRunAndPinDenial,
 };
+use worth_query_declaration::facade::{
+    application_operation::{
+        ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
+        NoApplicationMutationSource,
+    },
+    application_program::ApplicationProgramDefinition,
+    application_schema::ApplicationSchema,
+};
+
+type OwnedRunAndPin<S, P, Intent> = Result<
+    (
+        WorthQuerySessionCommit<MutationResult<S, Intent>>,
+        WorthQueryOwnedSessionSnapshot<S, P>,
+    ),
+    WorthQueryOwnedSessionDenial<
+        WorthQuerySessionRunAndPinDenial<MutationDenial<S, Intent>, MutationResult<S, Intent>>,
+    >,
+>;
 
 impl<S, P> WorthQueryOwnedSession<S, P>
 where
@@ -70,6 +90,27 @@ where
         })
     }
 
+    /// Commits and retains the exact successor beyond this session call.
+    pub fn run_and_pin<Intent>(&self, intent: Intent) -> OwnedRunAndPin<S, P, Intent>
+    where
+        Intent: ApplicationMutationIntent<S> + Clone + Send + Sync,
+        Intent::Binding:
+            ApplicationMutationBinding<S, SourceExpectation = NoApplicationMutationSource>,
+        <Intent::Binding as ApplicationMutationBinding<S>>::Input: Clone + Send + Sync,
+        <Intent::Binding as ApplicationMutationBinding<S>>::IdempotencyKey:
+            WorthQueryAutoIdempotencyKey,
+        <Intent::Binding as ApplicationMutationBinding<S>>::ScopeBinding:
+            ApplicationMutationScopeResolution<
+                S,
+                <Intent::Binding as ApplicationMutationBinding<S>>::PrincipalIdentity,
+            >,
+    {
+        self.try_with_session(|session| {
+            let (commit, snapshot) = session.run_and_pin(intent)?;
+            Ok((commit, self.retain(snapshot)))
+        })
+    }
+
     fn retain(
         &self,
         snapshot: WorthQuerySessionSnapshot<'_, '_, S, P>,
@@ -80,17 +121,26 @@ where
         WorthQueryOwnedSessionSnapshot {
             session,
             observation: snapshot.observation,
+            frontier: snapshot.frontier,
+            home: snapshot
+                .session
+                .home
+                .home()
+                .map(WorthQueryApplicationHome::retain_owned_loan),
         }
     }
 }
 
-/// A basis retained across calls to an owned session. Each read lends the Home
-/// and uses the same admission as a borrowed snapshot.
+/// A basis retained across calls to an owned session. The pin keeps the
+/// Home's close loan until drop. Each read admits the principal afresh.
 #[must_use = "a snapshot pins its basis until dropped"]
 pub struct WorthQueryOwnedSessionSnapshot<S: ApplicationSchema, P> {
     session: WorthQueryOwnedSession<S, P>,
     observation:
         worth_query_publication::facade::application_entry::WorthQueryApplicationReadObservation,
+    frontier: Option<worth_runtime_world::facade::PinnedFrontierLease>,
+    // Drops after the observation, so close cannot get ahead of basis release.
+    home: Option<WorthQueryApplicationHome<S, P>>,
 }
 
 impl<S, P> WorthQueryOwnedSessionSnapshot<S, P>
@@ -98,6 +148,18 @@ where
     S: ApplicationSchema + 'static,
     P: ApplicationProgramDefinition<S> + 'static,
 {
+    /// The exact composite revision retained by this snapshot.
+    pub fn selected_commit(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity {
+        self.observation.selected_commit()
+    }
+
+    /// The Directory frontier acquired by the same WAL member as the mutation.
+    pub fn frontier_pin_id(&self) -> Option<worth_runtime_world::facade::PinId> {
+        self.frontier
+            .as_ref()
+            .map(worth_runtime_world::facade::PinnedFrontierLease::pin_id)
+    }
+
     pub fn read<R>(
         &self,
         root: &<R::Root as RecordSelection>::Value,
@@ -109,6 +171,15 @@ where
         R::Value: Send + Sync + 'static,
         <R::Root as RecordSelection>::Value: Clone,
     {
+        if let Some(home) = &self.home {
+            let session = WorthQueryHostSession {
+                home: SessionHome::of_home(home),
+                settings: self.session.settings.clone(),
+            };
+            return session
+                .read_on::<R>(Some(&self.observation), root, parameters)
+                .map_err(WorthQueryOwnedSessionDenial::Denied);
+        }
         self.session.try_with_session(|session| {
             session.read_on::<R>(Some(&self.observation), root, parameters)
         })

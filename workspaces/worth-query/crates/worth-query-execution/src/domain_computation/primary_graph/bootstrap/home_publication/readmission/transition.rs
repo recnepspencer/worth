@@ -1,6 +1,7 @@
 //! One attached Home proof relates the original bootstrap to its current receiver.
 use super::*;
-use worth_foundational::facade::{CanonicalDigestId, HomeProgramTransitionInstallationBinding};
+use worth_foundational::facade::HomeProgramTransitionInstallationBinding;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::AdmittedHomeProgramTransitionSuccessor;
 
 pub(super) fn expected_binding<Schema: ApplicationSchema>(

@@ -2,7 +2,7 @@
 use super::*;
 
 type AutoMutationResult<S, B> = Result<
-    WorthQueryApplicationMutationOutcome<
+    WorthQueryApplicationRetainedMutationOutcome<
         <B as ApplicationMutationBinding<S>>::Denial,
         <B as ApplicationMutationBinding<S>>::Result,
     >,
@@ -11,6 +11,7 @@ type AutoMutationResult<S, B> = Result<
 
 pub(in crate::session) enum AutoMutationMode {
     Publish,
+    Pin,
     DryRun,
 }
 
@@ -46,7 +47,9 @@ where
             crate::application_home::diagnostics::TransactionKind::Action,
             |session| {
                 map_mutation_outcome(
-                    session.advance_auto_intent(intent, AutoMutationMode::Publish)?,
+                    session
+                        .advance_auto_intent(intent, AutoMutationMode::Publish)?
+                        .into_mutation_outcome(),
                 )
             },
         )
@@ -140,20 +143,26 @@ where
                             continue;
                         }
                         WorthQueryApplicationProgramMutationPreparation::Settled(outcome) => {
-                            return Ok(outcome);
+                            return Ok(WorthQueryApplicationRetainedMutationOutcome::Other(outcome));
                         }
                         WorthQueryApplicationProgramMutationPreparation::Prepared(candidate) => {
+                            use WorthQueryApplicationRetainedMutationOutcome as Retained;
                             let committed = match mode {
-                                AutoMutationMode::Publish => candidate.commit_report_in_advancement(&phase, allocation).into_outcome(),
-                                AutoMutationMode::DryRun => candidate.dry_run_in_advancement(&phase, allocation),
+                                AutoMutationMode::Publish => Retained::Other(
+                                    candidate.commit_report_in_advancement(&phase, allocation).into_outcome(),
+                                ),
+                                AutoMutationMode::DryRun => Retained::Other(
+                                    candidate.dry_run_in_advancement(&phase, allocation),
+                                ),
+                                AutoMutationMode::Pin => {
+                                    candidate.commit_retaining_in_advancement(&phase, allocation)
+                                }
                             };
-                            if matches!(
-                                committed,
-                                WorthQueryApplicationMutationOutcome::IdempotencyIntentDrift
-                            ) {
-                                continue;
+                            match &committed {
+                                Retained::Other(WorthQueryApplicationMutationOutcome::IdempotencyIntentDrift) => continue,
+                                Retained::Other(outcome) => self.settle_mutation(&phase, outcome),
+                                Retained::Committed {receipt, ..} => self.settle_commit(&phase, receipt),
                             }
-                            self.settle_mutation(&phase, &committed);
                             return Ok(committed);
                         }
                     }

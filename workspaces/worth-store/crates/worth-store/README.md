@@ -5,6 +5,15 @@ rebuilt Worth Store workspace. It owns live Store lifecycle and the adapters
 that join lower physical owners to a serving Store. Physical format, lower
 policy, and platform authority remain in their specialized crates.
 
+## Journal Declarations and Integrity Reports
+
+Declare journal names and registries through
+[`worth-store-ordered-journal`](../worth-store-ordered-journal/README.md).
+Store binds that declaration at open and owns the selected-root reads, WAL
+publication and durable pins. Stream integrity reports from an admitted scrub
+handle with
+[`worth-store-physical-observations`](../worth-store-physical-observations/README.md).
+
 ## Native Physical Blobs
 
 `ServingPhysicalRuntime::blobs()` exposes Store-owned ingest, explicit bounded

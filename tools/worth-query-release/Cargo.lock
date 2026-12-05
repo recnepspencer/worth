@@ -615,8 +615,16 @@ dependencies = [
  "serde_stacker",
  "sha2",
  "stacker",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-value-shape-derive",
+]
+
+[[package]]
+name = "worth-foundational-identities"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -631,6 +639,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
 ]
 
 [[package]]
@@ -643,6 +652,7 @@ dependencies = [
  "sha2",
  "subtle",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-declaration",
  "zeroize",
@@ -655,6 +665,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-query-declaration",
  "worth-query-installation",
 ]

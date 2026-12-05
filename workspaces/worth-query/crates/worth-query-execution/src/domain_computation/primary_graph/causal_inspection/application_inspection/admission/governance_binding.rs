@@ -5,7 +5,7 @@ use crate::domain_computation::{
     primary_graph::admitted_capture::{checkpoint, run_retained_stage, RetainedStorageDenial},
 };
 use worth_execution::MapKernelFailure;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::identity::EntityId;
 
 pub(super) fn capture(

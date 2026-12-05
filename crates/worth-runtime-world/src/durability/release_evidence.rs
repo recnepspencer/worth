@@ -13,7 +13,7 @@ pub(crate) struct WorldRelationalReleaseEvidence {
 struct ReleaseMeaning {
     receipt: RelationalCommitReceipt,
     position: u64,
-    digest: worth_foundational::CanonicalDigestId,
+    digest: worth_foundational_identities::facade::CanonicalDigestId,
     #[serde(skip)]
     _funding: Option<ExecutionMemoryReservation>,
 }
@@ -53,7 +53,7 @@ impl WorldRelationalReleaseEvidence {
             meaning: Arc::new(ReleaseMeaning {
                 receipt: receipt.clone(),
                 position,
-                digest: worth_foundational::CanonicalDigestId::new(digest),
+                digest: worth_foundational_identities::facade::CanonicalDigestId::new(digest),
                 _funding: funding,
             }),
         })
@@ -68,7 +68,7 @@ impl WorldRelationalReleaseEvidence {
             #[serde(borrow)]
             receipt: &'a serde_json::value::RawValue,
             position: u64,
-            digest: worth_foundational::CanonicalDigestId,
+            digest: worth_foundational_identities::facade::CanonicalDigestId,
         }
         let work = u64::try_from(bytes.len()).map_err(|_| Denial::Frame(Frame::SizeLimit))?;
         execution

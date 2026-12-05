@@ -97,7 +97,6 @@ pub use crate::identities::{
     admitted_foundational_identity_value, derive_foundational_digest_identity_evidence,
     project_foundational_identity, readmit_foundational_authority_identity,
     readmit_revalidated_foundational_authority_identity, revalidated_foundational_identity_value,
-    BoundaryArtifactId, BoundaryEpoch, BoundaryHandle, CanonicalDigestId, EquivalenceBasisId,
     FoundationalAdmittedIdentityValue, FoundationalAuthorityIdentity,
     FoundationalBoundaryBridgedIdentity, FoundationalDigestIdentityEvidence,
     FoundationalExternalIdentityToken, FoundationalIdentityBasis,
@@ -329,11 +328,6 @@ pub use crate::durability::{
 };
 
 pub use crate::durability::{DurableRecoveryClaimIdentity, RecoveryClaimDisposition};
-
-pub use crate::identifiers::{
-    has_control_characters, is_valid_dotted_identifier, is_valid_identifier_text,
-    is_valid_role_identifier, is_valid_simple_identifier,
-};
 
 pub use crate::discriminator_scan::{
     scan_name_discriminator_references, DiscriminatorScanError, DiscriminatorScanErrorKind,

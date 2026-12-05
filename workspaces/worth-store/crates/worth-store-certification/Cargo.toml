@@ -45,6 +45,7 @@ certification-test-support = ["worth-store-physical-certification/certification-
 [lints]
 workspace = true
 [dev-dependencies]
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 "worth-store-io-scheduler" = { "workspace" = true, "features" = ["certification-test-authority"] }
 "worth-store-physical-backend" = { "workspace" = true, "features" = ["certification-test-authority"] }
 "worth-store-physical-certification" = { "workspace" = true, "features" = ["certification-test-support"] }

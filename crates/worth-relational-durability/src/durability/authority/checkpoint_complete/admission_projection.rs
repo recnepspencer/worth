@@ -2,7 +2,7 @@
 use super::verified_originals::VerifiedCheckpointOriginals;
 use crate::durability::checkpoint_admission::EncodedAdmissionRow;
 use contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as Denial;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port as contracts;
 pub mod outputs;
 pub mod reference;

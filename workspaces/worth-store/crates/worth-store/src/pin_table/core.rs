@@ -42,6 +42,15 @@ impl<T> Default for RootPinCore<T> {
 }
 
 impl<T> RootPinCore<T> {
+    /// Reserve an identity without making a pin visible or protecting a root.
+    pub(crate) fn reserve_identity(&mut self) -> Result<RootPinId, RootPinDenial> {
+        let pin = self.next_pin;
+        self.next_pin = pin
+            .checked_add(1)
+            .ok_or(RootPinDenial::PinIdentityExhausted)?;
+        Ok(RootPinId(pin))
+    }
+
     /// Issue the next monotone pin identity and acquire it on `root`.
     pub(crate) fn acquire(
         &mut self,

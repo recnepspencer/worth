@@ -1,6 +1,6 @@
 //! Resolve authored lifecycle correspondence against real operation and field meaning.
 use crate::application_aftermath::WorthQueryAftermathInstallationDenialKind as AftermathKind;
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::{
     application_aftermath::{
         DeclaredAuthoredCorrection, DeclaredCorrectionBinding, PortableCorrectionMechanism,

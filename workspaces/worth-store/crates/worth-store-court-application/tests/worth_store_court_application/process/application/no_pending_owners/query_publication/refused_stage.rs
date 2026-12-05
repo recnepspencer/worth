@@ -2,11 +2,12 @@
 use super::*;
 use std::num::NonZeroU64;
 use worth_foundational::facade::{
-    AspectValue, CanonicalDigestId, DurableCompositeCommitIdentity,
-    DurableCompositePublicationAttemptIdentity, DurableProductBranchIncarnation,
-    ManagedCleanupObligationIdentity, ManagedRunObligationIdentity, OwnedAsyncObligationIdentity,
-    ProgramSupportObligationIdentity, ProgramSupportStatus,
+    AspectValue, DurableCompositeCommitIdentity, DurableCompositePublicationAttemptIdentity,
+    DurableProductBranchIncarnation, ManagedCleanupObligationIdentity,
+    ManagedRunObligationIdentity, OwnedAsyncObligationIdentity, ProgramSupportObligationIdentity,
+    ProgramSupportStatus,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution::facade::primary_graph::{
     WorthQueryManagedRunCleanupFailureKind, WorthQueryMutationCleanupFailureKind,
 };

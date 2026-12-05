@@ -1,11 +1,11 @@
 use worth_foundational::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
-    FoundationalBoundaryEvidenceFreshnessPosture,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
+    FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceReceiptBoundary,
     FoundationalBoundaryEvidenceSourceBasis, FoundationalBoundaryEvidenceSupportBasisDisclosure,
-    FoundationalBoundaryEvidenceReceiptBoundary, FoundationalCommitId,
-    FoundationalCommitParentBasis, FoundationalCommitParentageLocator, BoundaryHandle,
+    FoundationalCommitId, FoundationalCommitParentBasis, FoundationalCommitParentageLocator,
     FoundationalTransitionLocator,
 };
+use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 
 fn main() {
     let support = boundary_evidence()
@@ -16,18 +16,27 @@ fn main() {
             boundary_evidence()
                 .receipt()
                 .support_publication(FoundationalBoundaryEvidenceReceiptBoundary::transition(
-                    FoundationalTransitionLocator::CommitParentage(FoundationalCommitParentageLocator::new(
-                        FoundationalCommitId::new(BoundaryHandle::new(60)),
-                        FoundationalCommitParentBasis::new(worth_foundational::EquivalenceBasisId::new(61)),
-                    )),
+                    FoundationalTransitionLocator::CommitParentage(
+                        FoundationalCommitParentageLocator::new(
+                            FoundationalCommitId::new(BoundaryHandle::new(60)),
+                            FoundationalCommitParentBasis::new(
+                                worth_foundational_identities::facade::EquivalenceBasisId::new(61),
+                            ),
+                        ),
+                    ),
                 ))
                 .with_provenance(
                     boundary_evidence()
                         .provenance()
                         .replay_derived(FoundationalBoundaryEvidenceSourceBasis::boundary_artifact(
-                            BoundaryArtifactLocator::new(BoundaryArtifactId::new(6), BoundaryArtifactField::Basis),
+                            BoundaryArtifactLocator::new(
+                                BoundaryArtifactId::new(6),
+                                BoundaryArtifactField::Basis,
+                            ),
                         ))
-                        .with_freshness(FoundationalBoundaryEvidenceFreshnessPosture::ReconstructedFromReplay)
+                        .with_freshness(
+                            FoundationalBoundaryEvidenceFreshnessPosture::ReconstructedFromReplay,
+                        )
                         .unwrap_success(),
                 ),
         )

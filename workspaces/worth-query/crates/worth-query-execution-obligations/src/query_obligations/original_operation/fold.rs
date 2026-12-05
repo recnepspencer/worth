@@ -34,9 +34,11 @@ impl QueryObligationLedger {
                 {
                     return Err(D::MalformedFrame);
                 }
-                if self.status(&worth_foundational::facade::CanonicalDigestId::new(
-                    row.data.revision,
-                )) != Some(worth_foundational::facade::ProgramSupportStatus::Active)
+                if self.status(
+                    &worth_foundational_identities::facade::CanonicalDigestId::new(
+                        row.data.revision,
+                    ),
+                ) != Some(worth_foundational::facade::ProgramSupportStatus::Active)
                 {
                     return Err(D::SupportUnavailable);
                 }

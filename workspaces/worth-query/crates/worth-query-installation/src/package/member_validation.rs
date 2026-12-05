@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use worth_foundational::facade::{has_control_characters, is_valid_identifier_text};
+use worth_foundational_identities::facade::{has_control_characters, is_valid_identifier_text};
 
 use super::conditional_operation_validation::validate_conditional_application_operations;
 use super::{

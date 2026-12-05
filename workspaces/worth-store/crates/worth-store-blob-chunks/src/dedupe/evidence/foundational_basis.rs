@@ -1,9 +1,10 @@
 use worth_foundational::{
     canonicalization_api::common_path::canonicalization,
     canonicalization_api::lower_lane::basis::CanonicalizationRuleVersion,
-    canonicalization_api::lower_lane::comparison::CanonicalComparisonOutcome, BoundaryArtifactId,
+    canonicalization_api::lower_lane::comparison::CanonicalComparisonOutcome,
     CanonicalEquivalenceBasis, CanonicalIdentityInput,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 use worth_proof::TransitionOutcome;
 
 use super::artifact_identity::candidate_artifact_id;

@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use worth_store_authority::StoreCurrentAuthorityIdentity;
 use worth_store_physical_format::{
@@ -102,7 +102,7 @@ impl BackupCutRecoveryRecord {
         let manifest = BackupBundleManifest::canonical_checked(
             BackupBundleManifestDeclaration::new(
                 BackupBundleManifestIdentity {
-                    cut_identity: worth_foundational::CanonicalDigestId::new(cut.identity()),
+                    cut_identity: worth_foundational_identities::facade::CanonicalDigestId::new(cut.identity()),
                     store_lineage: coordinates.store_lineage().to_owned(),
                     root_generation: coordinates.root_generation(),
                     manifest_generation: coordinates.manifest_generation(),

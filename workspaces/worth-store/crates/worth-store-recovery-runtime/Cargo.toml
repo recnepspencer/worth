@@ -18,6 +18,7 @@ worth-store-physical-format.workspace = true
 worth-store-physical-integrity.workspace = true
 worth-store-recovery-physics.workspace = true
 [dev-dependencies]
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-execution = { path = "../../../../crates/worth-execution" }
 "tempfile" = "3"
 "worth-store" = { "workspace" = true, "features" = ["certification-test-authority", "volatile-sync-for-tests", "test-support"] }

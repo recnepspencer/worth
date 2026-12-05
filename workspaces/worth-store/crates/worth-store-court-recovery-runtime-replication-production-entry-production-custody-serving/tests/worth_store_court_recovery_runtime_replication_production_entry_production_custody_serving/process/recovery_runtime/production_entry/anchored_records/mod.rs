@@ -3,12 +3,11 @@
 //! requests before any effect, coexist with the canonical commit journal and
 //! survive an abandoned runtime through production recovery.
 
+use worth_store_ordered_journal::facade::{
+    RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+};
 #[allow(unused_imports)]
 use worth_store_testkit_recovery_runtime::production_entry::anchored_records::*;
-use {
-    worth_store::physical_runtime::RELATIONAL_BRANCH_TRANSITIONS,
-    worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS,
-};
 
 use {worth_store_testkit_recovery_runtime::production_entry::ordered_journals::canonical_journal_oracle::placement, worth_store_testkit_recovery_runtime::production_entry::ordered_journals::canonical_journal_oracle::serve};
 

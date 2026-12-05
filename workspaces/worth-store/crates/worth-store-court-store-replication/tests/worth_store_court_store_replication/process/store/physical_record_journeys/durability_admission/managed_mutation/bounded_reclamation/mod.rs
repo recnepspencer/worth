@@ -2,14 +2,10 @@
 //! in-process registrations and durable root pins. Every pass retires at most
 //! its budget slice, held roots keep their bytes through repeated
 //! edit/retire cycles, and disk space returns once the holders release.
-use worth_store::physical_runtime::stability::durable_pins::{
-    PhysicalRootPinWrite, PHYSICAL_ROOT_PINS,
-};
-use worth_store::physical_runtime::{
-    OrderedJournalRegistry, PhysicalMutationDeadline, PhysicalReclaimBudget, PhysicalReclaimPass,
-    PhysicalReclaimPassEnd, PhysicalRecordInitialization, PhysicalRetirementDenial,
-    ServingPhysicalRuntime,
-};
+use worth_store::physical_runtime::stability::durable_pins::{PhysicalRootPinWrite};
+use worth_store_ordered_journal::facade::PHYSICAL_ROOT_PINS;
+use worth_store::physical_runtime::{PhysicalMutationDeadline, PhysicalReclaimBudget, PhysicalReclaimPass, PhysicalReclaimPassEnd, PhysicalRecordInitialization, PhysicalRetirementDenial, ServingPhysicalRuntime};
+use worth_store_ordered_journal::facade::OrderedJournalRegistry;
 use worth_store::pin_table::{RootPinDropPolicy, RootPinState};
 use worth_store_testkit_store::durability_admission::managed_mutation::published_segments::segment_names;
 use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_from_reader;

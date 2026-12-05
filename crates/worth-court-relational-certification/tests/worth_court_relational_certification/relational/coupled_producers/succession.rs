@@ -149,7 +149,7 @@ fn preserve_meaning(
     prior: &RelationalRequiredOutputPublication,
 ) -> RequiredOutputPublicationMeaning {
     let mut meaning = prior.meaning().clone();
-    meaning.source_epoch = worth_foundational::CanonicalDigestId::new([2; 32]);
+    meaning.source_epoch = worth_foundational_identities::facade::CanonicalDigestId::new([2; 32]);
     meaning
 }
 fn output(prior: &RelationalRequiredOutputPublication) -> EntityId {

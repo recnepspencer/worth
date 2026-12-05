@@ -131,7 +131,7 @@ impl CanonicalDigestFrontDoor {
         budget: CanonicalDigestWorkBudget,
     ) -> Result<
         (
-            crate::identities::CanonicalDigestId,
+            worth_foundational_identities::facade::CanonicalDigestId,
             crate::canonicalization::CanonicalDigestWorkEvidence,
         ),
         CanonicalDigestDerivationDenial,
@@ -145,12 +145,12 @@ impl CanonicalDigestFrontDoor {
         self,
         ready: CanonicalDigestDerivationReadyArtifact,
     ) -> (
-        crate::identities::CanonicalDigestId,
+        worth_foundational_identities::facade::CanonicalDigestId,
         crate::canonicalization::CanonicalDigestWorkEvidence,
     ) {
         let input = ready.payload();
         (
-            crate::identities::CanonicalDigestId::new(input.digest()),
+            worth_foundational_identities::facade::CanonicalDigestId::new(input.digest()),
             input.work(),
         )
     }

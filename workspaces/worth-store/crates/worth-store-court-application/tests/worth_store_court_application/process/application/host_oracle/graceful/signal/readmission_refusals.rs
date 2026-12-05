@@ -1,7 +1,8 @@
 //! After a graceful close, one changed Signal input refuses the next Home open
 //! before service: physical damage, or Signal's own typed cause.
 use worth_execution::ExecutionRequest;
-use worth_store::physical_runtime::{OrderedJournalName, OrderedJournalPublication};
+use worth_store::physical_runtime::OrderedJournalPublication;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 use worth_store_testkit_application_oracle::home_opening;
 use worth_store_testkit_application_oracle::world_home::{
     self, ChangedSignalAdvance, SignalOpenRefusal,

@@ -134,7 +134,7 @@ fn select_action<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<
     key: &WorthQueryCorrectionCommandKey,
     factory: impl FnOnce(
         &[u8],
-        worth_foundational::facade::CanonicalDigestId,
+        worth_foundational_identities::facade::CanonicalDigestId,
         worth_foundational::facade::ValueDecodeBounds,
     ) -> Result<
         ApplicationEncodedInput<Binding::InputBinding>,

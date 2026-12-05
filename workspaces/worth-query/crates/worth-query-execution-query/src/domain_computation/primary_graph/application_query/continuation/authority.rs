@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::application_query::WorthQueryApplicationParameterCanonicalArtifact;
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryInstalledApplicationQueryIdentity,

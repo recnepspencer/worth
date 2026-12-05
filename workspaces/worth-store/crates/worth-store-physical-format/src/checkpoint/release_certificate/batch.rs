@@ -1,5 +1,5 @@
 use crate::{OriginalDropReservationRequestV1, PersistedRecordIdentity, ReleasedDropPredecessorV1};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::{
     read_checkpoint, read_record, Cursor, PhysicalCheckpointIdentity,

@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::identities::CanonicalDigestId;
 use crate::values::InternedString;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum CanonicalIntegerWidth {

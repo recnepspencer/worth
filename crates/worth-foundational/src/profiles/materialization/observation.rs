@@ -1,4 +1,4 @@
-use crate::identities::{BoundaryEpoch, BoundaryHandle};
+use worth_foundational_identities::facade::{BoundaryEpoch, BoundaryHandle};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FoundationalObservationActivationScope {

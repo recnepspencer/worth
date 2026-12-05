@@ -1,5 +1,9 @@
-#[allow(unused_imports)]
 use crate::physical_record_journeys::integrity_scrub::report::*;
+#[allow(unused_imports)]
+use worth_store_physical_observations::facade::{
+    write_observation_report, write_selected_record_observation_report,
+    PhysicalIntegrityRuntimeReportContext, PhysicalIntegrityRuntimeReportDenial,
+};
 use {
     worth_store_testkit_store::integrity_scrub::assert_released,
     worth_store_testkit_store::integrity_scrub::request,
@@ -18,12 +22,13 @@ fn selected_report_rejects_raw_target_without_acquiring_or_fabricating_a_path() 
         .unwrap();
     let mut output = Vec::new();
     assert!(matches!(
-        handle.write_selected_record_observation_report(
-            worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext::new("raw-denial", "selected-report").unwrap(),
+        write_selected_record_observation_report(
+            &mut handle,
+            PhysicalIntegrityRuntimeReportContext::new("raw-denial", "selected-report").unwrap(),
             16_384,
             &mut output,
         ),
-        Err(worth_store::integrity_observation::PhysicalIntegrityRuntimeReportDenial::SelectedScopeRequired)
+        Err(PhysicalIntegrityRuntimeReportDenial::SelectedScopeRequired)
     ));
     assert!(output.is_empty());
     assert_eq!(handle.counters().acquired_bytes, 0);
@@ -77,12 +82,13 @@ fn report_bounds_and_pause_do_not_hide_extra_acquisition_or_retry() {
         .start_physical_integrity_scrub(request(&serving, target))
         .unwrap();
     assert!(matches!(
-        handle.write_observation_report(
-            worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext::new("bounds", "runtime-report").unwrap(),
+        write_observation_report(
+            &mut handle,
+            PhysicalIntegrityRuntimeReportContext::new("bounds", "runtime-report").unwrap(),
             1,
             &mut Vec::new()
         ),
-        Err(worth_store::integrity_observation::PhysicalIntegrityRuntimeReportDenial::ReportBoundExceeded)
+        Err(PhysicalIntegrityRuntimeReportDenial::ReportBoundExceeded)
     ));
     assert_eq!(handle.counters().acquired_bytes, 0);
     let pause = handle.pause();
@@ -156,12 +162,13 @@ fn sink_failure_after_effect_preserves_the_cursor_and_releases_source_resources(
         .start_physical_integrity_scrub(request(&serving, target))
         .unwrap();
     assert_eq!(
-        handle.write_observation_report(
-            worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext::new("failed-sink", "runtime-report").unwrap(),
+        write_observation_report(
+            &mut handle,
+            PhysicalIntegrityRuntimeReportContext::new("failed-sink", "runtime-report").unwrap(),
             16_384,
             &mut RejectOutcome
         ),
-        Err(worth_store::integrity_observation::PhysicalIntegrityRuntimeReportDenial::SinkWriteFailure)
+        Err(PhysicalIntegrityRuntimeReportDenial::SinkWriteFailure)
     );
     assert_eq!(handle.counters().completed_windows, 1);
     assert_released(&serving);

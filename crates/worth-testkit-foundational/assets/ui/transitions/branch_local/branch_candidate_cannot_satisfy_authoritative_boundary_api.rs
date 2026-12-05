@@ -1,9 +1,10 @@
 use worth_foundational::{
     admit_authoritative_current_boundary_surface, foundational_boundary_authority_admission,
-    foundational_branch_candidate, BoundaryEpoch, BoundaryHandle, EquivalenceBasisId,
-    FoundationalBranchCandidateId, FoundationalBranchCandidateForkBasis, FoundationalBranchId,
-    FoundationalBranchCandidateObservationBasis,
+    foundational_branch_candidate, FoundationalBranchCandidateForkBasis,
+    FoundationalBranchCandidateId, FoundationalBranchCandidateObservationBasis,
+    FoundationalBranchId,
 };
+use worth_foundational_identities::facade::{BoundaryEpoch, BoundaryHandle, EquivalenceBasisId};
 
 fn main() {
     let candidate = foundational_branch_candidate()

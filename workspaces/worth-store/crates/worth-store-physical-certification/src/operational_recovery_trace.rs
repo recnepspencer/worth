@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::OperationalRecoveryYieldpoint;
 

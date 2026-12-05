@@ -1,6 +1,7 @@
 use crate::facade::WorthQueryInstalledApplicationSchemaContractCatalog;
 use std::sync::Arc;
-use worth_foundational::facade::{ApplicationHomeBinding, CanonicalDigestId};
+use worth_foundational::facade::ApplicationHomeBinding;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::{AdmittedApplicationHomeBinding, AuthorityMarker};
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;

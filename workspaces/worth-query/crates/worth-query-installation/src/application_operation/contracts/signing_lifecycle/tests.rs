@@ -6,7 +6,7 @@ use worth_query_declaration::facade::application_schema::fragment::RecordSelecti
 mod storage_model;
 use super::*;
 use storage_model::*;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::{application_query::*, application_schema::*};
 struct Schema;
 

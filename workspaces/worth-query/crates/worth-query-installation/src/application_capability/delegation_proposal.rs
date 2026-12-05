@@ -2,10 +2,11 @@ use crate::canonical_work::WorthQueryCanonicalWorkEvidence;
 use worth_foundational::facade::{
     canonical_basis_value_for_aspect_value, canonicalization, prepare_canonical_basis_sequence,
     AspectFieldLocator, CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind,
-    CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId, CanonicalDigestId,
+    CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
     CanonicalDigestWorkBudget, CanonicalIntegerWidth, CanonicalizationRuleVersion,
     LocatorAuthority,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const DOMAIN: CanonicalBasisDomain =
     CanonicalBasisDomain::Future("worth-query.delegation-activation-proposal");

@@ -1,5 +1,4 @@
 //! The same original-derived meanings, independent of Home chronology.
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use super::encode;
 use super::outputs;
 use super::reference;
@@ -8,9 +7,10 @@ use contracts::branch::version::RelationalBranchVersionOwnerPort as _;
 use contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as Denial;
 use serde::{ser::SerializeSeq, Serialize, Serializer};
 use worth_execution::{ExecutionArray, ExecutionRequest, ExecutionRequestArrayBuilder};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_branch::internal_port::durability::checkpoint_admission::read_image::AdmissionRowKey;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;
 
 pub(in crate::internal_port::durability::authority::checkpoint_complete) fn encode_original(

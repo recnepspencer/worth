@@ -77,7 +77,7 @@ fn path(prefix: &str, name: &str) -> Result<String, RecordRefusal> {
         format!("{prefix}.{name}")
     };
     if name == super::record_presence::COLUMN
-        || !worth_foundational::is_valid_simple_identifier(name)
+        || !worth_foundational_identities::facade::is_valid_simple_identifier(name)
         || name.contains(['[', ']'])
     {
         return Err(RecordRefusal::new(

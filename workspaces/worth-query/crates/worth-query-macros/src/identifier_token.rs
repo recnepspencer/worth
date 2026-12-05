@@ -10,7 +10,7 @@ pub(crate) fn require_identifier_text(
     lit: &LitStr,
     message: impl FnOnce() -> String,
 ) -> syn::Result<()> {
-    if worth_foundational::facade::is_valid_identifier_text(&lit.value()) {
+    if worth_foundational_identities::facade::is_valid_identifier_text(&lit.value()) {
         Ok(())
     } else {
         Err(syn::Error::new(lit.span(), message()))

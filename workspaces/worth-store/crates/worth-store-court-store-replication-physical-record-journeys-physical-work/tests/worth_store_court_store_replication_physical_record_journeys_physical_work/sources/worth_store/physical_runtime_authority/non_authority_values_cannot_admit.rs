@@ -1,9 +1,10 @@
+use worth_foundational::FoundationalCommitReceiptArtifact;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store::physical_runtime::{
     ExternalPhysicalRecordLocator, FramePortCounterObserver, ObservationHandle, PhysicalRecordId,
     PhysicalRecordInitialization, PhysicalRecordPublicationSummary, PhysicalStore,
     ProcessRuntimeCounterSnapshot, RuntimeIdentity, StoreRecordPerformanceReceipt,
 };
-use worth_foundational::{CanonicalDigestId, FoundationalCommitReceiptArtifact};
 use worth_store_physical_backend::QualifiedFilesystemMedia;
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, InMemoryPhysicalFormatModel,

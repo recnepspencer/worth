@@ -8,7 +8,7 @@ use crate::history::data::RelationalCommitReceipt;
 use crate::identity::data::{EntityId, KindId};
 use crate::mvcc::publication::application_publication::meaning_fixture::native_meaning_for_test;
 use crate::mvcc::publication::application_publication::output_meaning::RequiredOutputRolePosture;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(in crate::internal_port::history::data) fn describe_birth(
     commit: RelationalCommitReceipt,

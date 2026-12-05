@@ -318,8 +318,10 @@ where
                 ),
             family: demand.family.into(),
             source_scope: root,
-            source_partition: worth_foundational::facade::CanonicalDigestId::new(partition),
-            source_epoch: worth_foundational::facade::CanonicalDigestId::new(
+            source_partition: worth_foundational_identities::facade::CanonicalDigestId::new(
+                partition,
+            ),
+            source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new(
                 source.checkpoint_identity(),
             ),
         };

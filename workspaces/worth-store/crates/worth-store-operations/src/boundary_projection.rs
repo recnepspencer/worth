@@ -1,9 +1,10 @@
 use sha2::{Digest, Sha256};
 use worth_foundational::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
     FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceReceiptBoundary,
     FoundationalBoundaryEvidenceSourceBasis,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 use worth_store_aspect_native::StoreExecutedBoundaryReceiptEvidence;
 use worth_store_authority::StoreCurrentAuthorityWitness;
 

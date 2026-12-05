@@ -1,4 +1,5 @@
 //! Store owns one original opaque Query journal endpoint through its terminal.
+use worth_store_ordered_journal::facade::OrderedJournalName;
 #[cfg(test)]
 mod admission_contention;
 #[cfg(test)]

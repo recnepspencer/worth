@@ -1,4 +1,5 @@
-use worth_foundational::{facade::CanonicalDigestId, Sha256Digest};
+use worth_foundational::Sha256Digest;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(super) fn digest_hash_parts(parts: &[String]) -> String {
     let mut hasher = Sha256Digest::default();

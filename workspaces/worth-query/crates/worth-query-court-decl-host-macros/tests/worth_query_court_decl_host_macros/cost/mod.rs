@@ -8,4 +8,5 @@ pub(crate) use environment_fork::measure;
 
 mod retirement;
 
+mod parallel_snapshot;
 mod review_resolution;

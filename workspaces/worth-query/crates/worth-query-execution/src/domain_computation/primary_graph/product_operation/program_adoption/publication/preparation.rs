@@ -13,8 +13,9 @@ use crate::domain_computation::primary_graph::{
     WorthQuerySelectedProductOperation,
 };
 use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositeCommitIdentity, DurableCompositePublicationAttemptIdentity,
+    DurableCompositeCommitIdentity, DurableCompositePublicationAttemptIdentity,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 

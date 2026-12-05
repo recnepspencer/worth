@@ -1,10 +1,11 @@
 //! Value admission for an existing original grant while its support retires.
 use std::num::NonZeroU64;
 use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositePublicationAttemptIdentity, HomeIdentity,
-    ProgramSupportObligationIdentity, ProgramSupportObligationKind, ProgramSupportStatus,
+    DurableCompositePublicationAttemptIdentity, HomeIdentity, ProgramSupportObligationIdentity,
+    ProgramSupportObligationKind, ProgramSupportStatus,
 };
 use worth_foundational::facade::{DurableWorldOwnerIdentity, WorldOwnerSlotIdentity};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution::facade::query_obligations::*;
 #[test]
 fn retiring_support_accepts_existing_original_transfers_but_not_new_adoptions() {

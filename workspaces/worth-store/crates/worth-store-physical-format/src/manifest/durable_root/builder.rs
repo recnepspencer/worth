@@ -1,5 +1,5 @@
 use super::*;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 impl DurablePhysicalRootManifestBuilder {
     pub const fn record_count(mut self, record_count: u64) -> Self {

@@ -104,7 +104,8 @@ fn tampered_carried_kind_commitment_is_refused_during_cold_restore() {
     let mut cold = fixture.cold.clone();
     let mut history = *cold.kind_authority.history.bytes();
     history[0] ^= 1;
-    cold.kind_authority.history = worth_foundational::CanonicalDigestId::new(history);
+    cold.kind_authority.history =
+        worth_foundational_identities::facade::CanonicalDigestId::new(history);
     let cell = RelationalRegionResidency::cold(cold).unwrap();
     let failure = head_demand(&cell, 1 << 24).unwrap_err();
     assert_eq!(failure.cause, Cause::IntegrityMismatch);
@@ -149,8 +150,14 @@ fn composed(
 #[test]
 fn head_page_summaries_compose_to_the_whole_region_content_digest() {
     let fixture = region_with_history();
-    assert!(fixture.cold.head_pages.pages.len() > 1, "the fixture spans several head pages");
-    assert_eq!(composed(&fixture, &fixture.cold.head_pages), fixture.expected_digest);
+    assert!(
+        fixture.cold.head_pages.pages.len() > 1,
+        "the fixture spans several head pages"
+    );
+    assert_eq!(
+        composed(&fixture, &fixture.cold.head_pages),
+        fixture.expected_digest
+    );
 }
 
 #[test]
@@ -199,12 +206,20 @@ fn malformed_current_metadata_and_frontier_coverage_are_sticky_typed_refusals() 
                 // refuse the coverage mismatch itself.
                 let mut wire = serde_json::to_value(&head.history_frontiers).unwrap();
                 let entries = wire["entities"].as_array_mut().unwrap();
-                let slots: Vec<u64> = entries.iter().map(|entry| entry[0].as_u64().unwrap()).collect();
+                let slots: Vec<u64> = entries
+                    .iter()
+                    .map(|entry| entry[0].as_u64().unwrap())
+                    .collect();
                 let first = slots[0] - slots[0] % 32;
-                let free = (first..first + 32).find(|slot| !slots.contains(slot)).unwrap();
+                let free = (first..first + 32)
+                    .find(|slot| !slots.contains(slot))
+                    .unwrap();
                 let mut extra = entries[0].clone();
                 extra[0] = serde_json::Value::from(free);
-                let at = slots.iter().position(|slot| *slot > free).unwrap_or(slots.len());
+                let at = slots
+                    .iter()
+                    .position(|slot| *slot > free)
+                    .unwrap_or(slots.len());
                 entries.insert(at, extra);
                 head.history_frontiers = serde_json::from_value(wire).unwrap();
             }

@@ -2,9 +2,10 @@
 use super::{WorldCheckpointImage, WorldProgramActivationHistory};
 use crate::durability::{AdmittedWorldOpenAttempt, RecoveredCustodyDisposition};
 use worth_foundational::facade::{
-    CanonicalDigestId, CompositeAttemptAssociation, DurableCompositeCommitIdentity,
+    CompositeAttemptAssociation, DurableCompositeCommitIdentity,
     DurableCompositePublicationAttemptIdentity, WorldOriginalFate,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Borrowed descriptive facts about an actual acknowledged original open.
 /// This lends no original receipt, executable meaning, or live authority.

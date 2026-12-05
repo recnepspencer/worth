@@ -129,7 +129,7 @@ where
                     &scope,
                     execute,
                 ),
-            None => session.with_funded_advancement(&scope, execute),
+            None => session.with_funded_read(&scope, at.is_some(), execute),
         }
         .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
     }

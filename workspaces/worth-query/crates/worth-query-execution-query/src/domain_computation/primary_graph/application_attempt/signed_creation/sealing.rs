@@ -6,8 +6,8 @@ use crate::domain_computation::primary_graph::application_checkpoint::facts::Fac
 use crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use worth_foundational::facade::CanonicalDigestId;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::authentication_event::{
     WorthQueryAuthenticationEventDenial, WorthQueryAuthenticationEventIntent,
 };

@@ -13,6 +13,7 @@
 
 [dependencies]
 worth-foundational = { path = "../worth-foundational" }
+worth-foundational-identities = { path = "../worth-foundational-identities" }
 worth-execution = { path = "../worth-execution" }
 worth-proof = { path = "../worth-proof" }
 worth-relational = { path = "../worth-relational" }

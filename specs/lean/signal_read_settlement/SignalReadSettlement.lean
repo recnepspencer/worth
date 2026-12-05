@@ -59,7 +59,7 @@ semantics outside this model; the Rust differential test
 -- proof-mirror: crates/worth-signal/src/logic/transaction/runtime/execution/runtime_execution/access.rs:62-91 sha256:7320a63dca1fa5c46a6a4e075ccc5e75f53d114636bb7239f79308ce447a8f40
 -- proof-mirror: crates/worth-signal/src/logic/planner/planning/unsettled_paths.rs:66-88 sha256:ab31d794ac07107b1ccb2dedeb3f840d60ae73ad4d49bd24e77668213f377c33
 -- proof-mirror: crates/worth-signal/src/logic/transaction/runtime/state/canonical_digest.rs:10-27 sha256:f12b6bf88b8226cc05e6a025008de8f6fbf3f384c223bdaee392b290ad609722
--- proof-mirror: crates/worth-foundational/src/identities/category_ids.rs:80-87 sha256:193a9e6b8fb75f782ecf4079e6ba48d6d065756247488f2a3c458584f648bb9c
+-- proof-mirror: crates/worth-foundational-identities/src/identities/category_ids.rs:80-87 sha256:193a9e6b8fb75f782ecf4079e6ba48d6d065756247488f2a3c458584f648bb9c
 
 namespace SignalReadSettlement
 

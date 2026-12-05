@@ -5,6 +5,7 @@ use crate::durability::{
     WorldOpenComponentIntent, WorldRecord, WorldRelationalEvidence,
 };
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const COMPONENTS: &[u8] = br#"{
   "relational": {

@@ -1,6 +1,7 @@
 //! Pure compiler-meaning twins; no runtime, session or READ is constructed.
 use super::*;
-use worth_foundational::facade::{CanonicalDigestId, CanonicalDigestWorkBudget};
+use worth_foundational::facade::CanonicalDigestWorkBudget;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryOrderingDirection, ApplicationQueryParameterDefinition,

@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use worth_foundational::facade::{
     canonical_basis_value_for_aspect_value, AspectFieldLocator, AspectValue, CanonicalBasisDomain,
     CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue,
-    CanonicalDigestId, CanonicalIntegerWidth,
+    CanonicalIntegerWidth,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 use worth_relational::facade::{identity::EntityId, transactions::EntityReference};
 const DOMAIN: CanonicalBasisDomain = CanonicalBasisDomain::Future("worth-query.signed-creation");

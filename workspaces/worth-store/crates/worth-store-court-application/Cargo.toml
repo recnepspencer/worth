@@ -8,6 +8,7 @@
 "license" = { "workspace" = true }
 
 [dependencies]
+worth-store-ordered-journal.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 worth-query-decl = { path = "../../../worth-query/crates/worth-query-decl" }
@@ -41,3 +42,6 @@ path = "tests/worth_store_court_application.rs"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }

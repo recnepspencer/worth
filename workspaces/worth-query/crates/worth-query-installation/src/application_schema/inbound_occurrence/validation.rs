@@ -1,4 +1,4 @@
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaMember;
 
 use super::InstalledInboundOccurrenceContract;
@@ -37,11 +37,13 @@ pub(crate) fn install_inbound_occurrence(
         if resolved.is_some() {
             return Err(InboundOccurrenceInstallationDenial::Duplicate);
         }
-        if declared_effect != effect || completion_operation.as_ref().is_some_and(|completion| {
-            !members.iter().any(|member| matches!(member,
+        if declared_effect != effect
+            || completion_operation.as_ref().is_some_and(|completion| {
+                !members.iter().any(|member| matches!(member,
                 ApplicationSchemaMember::Operation { operation, .. } if operation == completion
             ))
-        }) {
+            })
+        {
             return Err(InboundOccurrenceInstallationDenial::Orphaned);
         }
         if !is_valid_identifier_text(source_identity) {

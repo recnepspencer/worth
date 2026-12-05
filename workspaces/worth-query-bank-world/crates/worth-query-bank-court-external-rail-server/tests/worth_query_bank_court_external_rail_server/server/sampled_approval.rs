@@ -6,7 +6,7 @@ use bank_server::{
     install_approval_authentication, BankApprovalAuthenticationConfiguration,
     BankApprovalCredential,
 };
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use worth_query_host::facade::runtime::time::{ControlledTime, TimeSampler};
 use worth_query_host::facade::{

@@ -143,7 +143,7 @@ fn projection_relation_names_are_valid_and_distinct_for_dotted_slots() {
     ] {
         let name = projection_relation_name("managed-index-source::catalog", slot);
         assert!(
-            worth_foundational::is_valid_simple_identifier(&name),
+            worth_foundational_identities::facade::is_valid_simple_identifier(&name),
             "{name}"
         );
         assert!(names.insert(name), "duplicate route name for {slot}");

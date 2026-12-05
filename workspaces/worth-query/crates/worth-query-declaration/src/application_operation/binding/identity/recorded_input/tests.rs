@@ -10,7 +10,8 @@ use crate::facade::application_operation::{
 };
 use sha2::{Digest, Sha256};
 use value_corpus::*;
-use worth_foundational::facade::{CanonicalDigestId, ValueCodecDenial, ValueDecodeBounds};
+use worth_foundational::facade::{ValueCodecDenial, ValueDecodeBounds};
+use worth_foundational_identities::facade::CanonicalDigestId;
 fn bounds() -> ValueDecodeBounds {
     ValueDecodeBounds::new(8192, 1024, 128, 32)
 }

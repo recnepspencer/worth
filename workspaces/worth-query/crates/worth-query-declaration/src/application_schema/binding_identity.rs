@@ -1,4 +1,4 @@
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Descriptive identity of the installed schema against which an intent was
 /// authored.

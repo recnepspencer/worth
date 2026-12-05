@@ -7,9 +7,8 @@ use crate::domain_computation::primary_graph::{
     WorthQueryPrimaryGraphInstallationDenialKind as Kind,
 };
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
-use worth_foundational::facade::{
-    AspectValue, CanonicalDigestId, ContractValidatedAspectValueView,
-};
+use worth_foundational::facade::{AspectValue, ContractValidatedAspectValueView};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::runtime::{
     HomeReadmissionMetadataReadDenial, HomeReadmissionMetadataView, RelationalRuntime,
 };

@@ -36,21 +36,21 @@ pub enum LineageCertifiedSurfaceKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CertifiedLineageSurfaceDigest {
     kind: LineageCertifiedSurfaceKind,
-    digest: worth_foundational::CanonicalDigestId,
+    digest: worth_foundational_identities::facade::CanonicalDigestId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CertifiedLineageSurfaceComparisonBasis {
     kind: LineageCertifiedSurfaceKind,
     exact_digest: Option<CertifiedLineageSurfaceDigest>,
-    summary_digest: Option<worth_foundational::CanonicalDigestId>,
+    summary_digest: Option<worth_foundational_identities::facade::CanonicalDigestId>,
 }
 
 impl CertifiedLineageSurfaceDigest {
     pub(crate) fn from_digest(kind: LineageCertifiedSurfaceKind, digest: [u8; 32]) -> Self {
         Self {
             kind,
-            digest: worth_foundational::CanonicalDigestId::new(digest),
+            digest: worth_foundational_identities::facade::CanonicalDigestId::new(digest),
         }
     }
 
@@ -72,7 +72,8 @@ impl CertifiedLineageSurfaceComparisonBasis {
         Self {
             kind,
             exact_digest,
-            summary_digest: summary_digest.map(worth_foundational::CanonicalDigestId::new),
+            summary_digest: summary_digest
+                .map(worth_foundational_identities::facade::CanonicalDigestId::new),
         }
     }
 
@@ -87,7 +88,7 @@ impl CertifiedLineageSurfaceComparisonBasis {
     pub fn summary_digest(&self) -> Option<&[u8; 32]> {
         self.summary_digest
             .as_ref()
-            .map(worth_foundational::CanonicalDigestId::bytes)
+            .map(worth_foundational_identities::facade::CanonicalDigestId::bytes)
     }
 }
 

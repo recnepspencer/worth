@@ -7,6 +7,7 @@ use worth_store_application::{
     ApplicationHomeTransitionIntentOutcome as Outcome,
     ApplicationHomeTransitionPlanningDenial as Plan,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[test]
 fn a_pending_transition_refuses_a_different_successor_before_predecessor_admission() {

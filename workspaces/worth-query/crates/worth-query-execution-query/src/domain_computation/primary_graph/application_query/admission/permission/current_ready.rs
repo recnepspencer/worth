@@ -8,7 +8,7 @@ pub struct SealedCurrentReadyQueryPermission<'basis> {
     authentication_valid_until: std::time::Instant,
     query_name: &'basis str,
     _query_identity: &'basis worth_query_installation::facade::WorthQueryInstalledApplicationQueryIdentity,
-    _parameter_identity: &'basis worth_foundational::facade::CanonicalDigestId,
+    _parameter_identity: &'basis worth_foundational_identities::facade::CanonicalDigestId,
     _request: &'basis worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     _product: &'basis crate::basis::WorthQueryProductObservationLease,
     _authorization: &'basis WorthQueryRetainedAuthorizationDecisionFacts,

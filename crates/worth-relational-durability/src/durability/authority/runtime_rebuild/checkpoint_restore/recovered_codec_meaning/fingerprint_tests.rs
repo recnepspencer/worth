@@ -1,6 +1,7 @@
 //! Recovery distinguishes a stale fingerprint from missing transition authority.
 use super::*;
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 fn binding(revision: u64, codec: u8) -> DeclaredAspectContractBinding {
     let field = FieldDeclaration::new(
         FieldKey::new("value").unwrap(),

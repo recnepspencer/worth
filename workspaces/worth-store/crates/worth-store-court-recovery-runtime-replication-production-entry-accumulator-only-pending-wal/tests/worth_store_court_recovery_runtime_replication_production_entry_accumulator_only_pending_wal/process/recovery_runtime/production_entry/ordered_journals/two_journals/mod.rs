@@ -5,9 +5,8 @@
 
 #[allow(unused_imports)]
 use crate::production_entry::ordered_journals::two_journals::*;
-use {
-    worth_store::physical_runtime::RELATIONAL_BRANCH_TRANSITIONS,
-    worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS,
+use worth_store_ordered_journal::facade::{
+    RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
 };
 
 use {worth_store_testkit_recovery_runtime::production_entry::ordered_journals::canonical_journal_oracle::placement, worth_store_testkit_recovery_runtime::production_entry::ordered_journals::canonical_journal_oracle::serve};
@@ -80,7 +79,7 @@ fn two_journals_keep_independent_sequences_reads_and_resolutions() {
             crate::production_entry::ordered_journals::two_journals::Journal::Transitions,
         ),
     ] {
-        let name = worth_store::physical_runtime::OrderedJournalName::new(text)
+        let name = worth_store_ordered_journal::facade::OrderedJournalName::new(text)
             .expect("a registered journal");
         let by_name = serving.ordered_journal(name).expect("journal access");
         assert_eq!(by_name.name().as_str(), text);
@@ -89,14 +88,15 @@ fn two_journals_keep_independent_sequences_reads_and_resolutions() {
     let quiet = serving.physical_mutation_observation();
     assert!(matches!(
         serving.ordered_journal(
-            worth_store::physical_runtime::OrderedJournalName::new("unregistered.journal").unwrap()
+            worth_store_ordered_journal::facade::OrderedJournalName::new("unregistered.journal")
+                .unwrap()
         ),
         Err(worth_store::physical_runtime::OrderedJournalDenial::Unregistered)
     ));
     assert_eq!(serving.physical_mutation_observation(), quiet);
     assert_eq!(
-        worth_store::physical_runtime::OrderedJournalName::new("Relational Commits"),
-        Err(worth_store::physical_runtime::OrderedJournalNameDenial::Malformed)
+        worth_store_ordered_journal::facade::OrderedJournalName::new("Relational Commits"),
+        Err(worth_store_ordered_journal::facade::OrderedJournalNameDenial::Malformed)
     );
 }
 

@@ -4,7 +4,7 @@
 //! and the internal `compile_fail` module tree.
 #![forbid(unsafe_code)]
 
-pub use worth_foundational::CanonicalDigestId;
+pub use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub mod access;
 pub mod integrity_declarations;

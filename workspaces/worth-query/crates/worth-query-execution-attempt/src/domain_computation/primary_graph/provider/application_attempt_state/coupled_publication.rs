@@ -119,12 +119,12 @@ impl WorthQueryPrimaryGraphProvider {
                 scope.local_slot(),
                 scope.generation(),
             ),
-            source_partition: worth_foundational::CanonicalDigestId::new(
+            source_partition: worth_foundational_identities::facade::CanonicalDigestId::new(
                 idempotency
                     .source_partition_identity()
                     .ok_or_else(unavailable)?,
             ),
-            source_epoch: worth_foundational::CanonicalDigestId::new(
+            source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new(
                 attempt
                     .coupled_preparation()
                     .ok_or_else(unavailable)?

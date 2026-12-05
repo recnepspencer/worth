@@ -7,7 +7,7 @@ use serde::Serialize;
 use worth_foundational::facade::{
     NativeCheckpointBranchObservation as Observation, NativeCheckpointBranchReference as Reference,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Serialize)]
 pub(super) struct Predecessor<'a> {

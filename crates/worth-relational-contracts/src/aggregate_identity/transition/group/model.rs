@@ -24,7 +24,7 @@ impl AggregateGroupSchemeId {
     /// characters, no leading/trailing `.`, and no empty `..` segment.
     pub fn new(id: impl Into<String>) -> Result<Self, AggregateGroupNamingDenial> {
         let id = id.into();
-        if !worth_foundational::is_valid_dotted_identifier(&id) {
+        if !worth_foundational_identities::facade::is_valid_dotted_identifier(&id) {
             return Err(AggregateGroupNamingDenial::InvalidSchemeId { scheme_id: id });
         }
         Ok(Self(id))

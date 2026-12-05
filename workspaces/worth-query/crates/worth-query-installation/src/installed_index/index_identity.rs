@@ -13,9 +13,10 @@ use crate::package::{WorthQueryPortableDefinition, WorthQueryPortableDefinitionK
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
-    CanonicalDigestDerivationDenial, CanonicalDigestId, CanonicalDigestWorkBudget,
-    CanonicalIntegerWidth, CanonicalizationRuleVersion,
+    CanonicalDigestDerivationDenial, CanonicalDigestWorkBudget, CanonicalIntegerWidth,
+    CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const DOMAIN: CanonicalBasisDomain = CanonicalBasisDomain::Future("worth-query.installed-index");
 const RULE_VERSION: &str = "worth-query-installed-index-v4";
@@ -157,7 +158,7 @@ fn text(locus: impl Into<String>, value: &str) -> CanonicalBasisEntry {
 
 fn digest(
     locus: impl Into<String>,
-    value: &worth_foundational::facade::CanonicalDigestId,
+    value: &worth_foundational_identities::facade::CanonicalDigestId,
 ) -> CanonicalBasisEntry {
     entry(locus, CanonicalBasisValue::BytesDigest(*value))
 }

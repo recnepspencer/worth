@@ -17,11 +17,13 @@ debug = "line-tables-only"
 
 [profile.dev.package]
 "*".opt-level = 2
+worth-store-ordered-journal.opt-level = 0
 # First-party crates owned by other workspaces arrive here as path dependencies,
 # which "*" would optimize. They stay on the member profile so every workspace
 # compiles them identically and editing one never pays an optimizing rebuild.
 worth-proof.opt-level = 0
 worth-foundational.opt-level = 0
+worth-foundational-identities.opt-level = 0
 worth-execution.opt-level = 0
 worth-relational.opt-level = 0
 worth-relational-contracts.opt-level = 0
@@ -65,8 +67,10 @@ opt-level = 0
 
 [profile.test.package]
 "*".opt-level = 2
+worth-store-ordered-journal.opt-level = 0
 worth-proof.opt-level = 0
 worth-foundational.opt-level = 0
+worth-foundational-identities.opt-level = 0
 worth-execution.opt-level = 0
 worth-relational.opt-level = 0
 worth-relational-contracts.opt-level = 0

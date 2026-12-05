@@ -152,7 +152,7 @@ pub(super) fn operational_digest_for(
     batches: usize,
 ) -> (
     crate::tests::domains::fintech::FinancialPerformanceBatchReport,
-    worth_foundational::facade::CanonicalDigestId,
+    worth_foundational_identities::facade::CanonicalDigestId,
     crate::tests::domains::fintech::LocalityOptionalObservationInventory,
 ) {
     let mut world = compile_financial_locality_world_with_policy(definition, profile.policy)

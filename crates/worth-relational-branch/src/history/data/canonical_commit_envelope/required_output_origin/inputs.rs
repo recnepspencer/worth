@@ -87,6 +87,10 @@ pub(super) fn validate(
 
 fn key(
     input: &RequiredOutputPublicationMeaning,
-) -> (&str, EntityId, worth_foundational::CanonicalDigestId) {
+) -> (
+    &str,
+    EntityId,
+    worth_foundational_identities::facade::CanonicalDigestId,
+) {
     (&input.family, input.source_scope, input.source_partition)
 }

@@ -1,6 +1,6 @@
 use super::StablePhysicalReadReceipt;
 use worth_foundational::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
     FoundationalBoundaryEvidenceExecutedReceiptArtifact,
     FoundationalBoundaryEvidenceFreshnessPosture,
     FoundationalBoundaryEvidenceProvenanceConstructionDenial,
@@ -11,6 +11,7 @@ use worth_foundational::{
     FoundationalDiagnosticScopeId, FoundationalDiagnosticSemanticLabelSet,
     FoundationalDiagnosticSeverity, FoundationalDiagnosticSubject,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StablePhysicalReadFoundationalEvidence {

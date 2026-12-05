@@ -1,5 +1,6 @@
 //! Generic ordered numerical content through only the public Decl and Host doors.
-use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+use worth_foundational::facade::ContentRefId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_decl::facade::{
     application_operation::*, application_program::*, application_schema::*, authentication::*, *,
 };

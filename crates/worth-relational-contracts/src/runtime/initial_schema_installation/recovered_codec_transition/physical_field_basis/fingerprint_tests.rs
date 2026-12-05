@@ -1,6 +1,7 @@
 //! Codec compatibility compares opaque revision fingerprints, not counters.
 use super::*;
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 fn binding(revision: u64, codec: u8) -> DeclaredAspectContractBinding {
     let field = FieldDeclaration::new(
         FieldKey::new("value").unwrap(),

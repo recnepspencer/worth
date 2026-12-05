@@ -5,7 +5,8 @@ use crate::domain_computation::primary_graph::application_output_demand::registr
     WorthQueryOutputDemandInterest,
 };
 use std::sync::Arc;
-use worth_foundational::facade::{CanonicalDigestId, DurableCompositeCommitIdentity};
+use worth_foundational::facade::DurableCompositeCommitIdentity;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ReadObservationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;

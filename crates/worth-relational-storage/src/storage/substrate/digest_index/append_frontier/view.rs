@@ -8,7 +8,10 @@ use serde::{
 pub struct FrontierView<'a> {
     root: Option<&'a Node>,
     siblings: usize,
-    last: Option<(u128, worth_foundational::CanonicalDigestId)>,
+    last: Option<(
+        u128,
+        worth_foundational_identities::facade::CanonicalDigestId,
+    )>,
 }
 impl DigestIndex {
     pub fn append_frontier_view(&self, last_value: Option<[u8; 32]>) -> Option<FrontierView<'_>> {
@@ -34,7 +37,10 @@ impl DigestIndex {
                 return Some(FrontierView {
                     root: self.root.as_deref(),
                     siblings,
-                    last: Some((node.key, worth_foundational::CanonicalDigestId::new(value))),
+                    last: Some((
+                        node.key,
+                        worth_foundational_identities::facade::CanonicalDigestId::new(value),
+                    )),
                 });
             }
         }
@@ -65,7 +71,9 @@ impl Serialize for Siblings<'_> {
             sequence.serialize_element(&HistoryFrontierSibling {
                 key: children[0].key,
                 bit: children[0].bit,
-                digest: worth_foundational::CanonicalDigestId::new(children[0].digest()),
+                digest: worth_foundational_identities::facade::CanonicalDigestId::new(
+                    children[0].digest(),
+                ),
                 parent_bit: node.bit,
             })?;
             current = Some(&children[1]);

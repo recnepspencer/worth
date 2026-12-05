@@ -10,7 +10,7 @@
 //! capacity-reserved `WorthQueryAdmittedGraphWorkPlan` per call.
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::application_query::WorthQueryApplicationQueryLane;
 use worth_query_admission::integration::WorthQueryReviewedApplicationQueryGraphWork;
 use worth_query_installation::facade::{

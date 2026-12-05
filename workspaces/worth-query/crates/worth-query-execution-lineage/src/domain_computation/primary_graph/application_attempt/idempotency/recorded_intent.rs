@@ -55,7 +55,8 @@ impl WorthQueryApplicationIdempotencyBinding {
     /// A first-encoding installation seal cannot qualify installed meaning.
     pub(crate) fn recorded_operation_definition(
         recorded: &str,
-    ) -> Result<Option<worth_foundational::facade::CanonicalDigestId>, &'static str> {
+    ) -> Result<Option<worth_foundational_identities::facade::CanonicalDigestId>, &'static str>
+    {
         validate(recorded)?;
         let Some(slots) = recorded.strip_prefix(DURABLE_ENCODING) else {
             return Ok(None);
@@ -76,9 +77,9 @@ impl WorthQueryApplicationIdempotencyBinding {
             };
             *target = digit(pair[0])? * 16 + digit(pair[1])?;
         }
-        Ok(Some(worth_foundational::facade::CanonicalDigestId::new(
-            bytes,
-        )))
+        Ok(Some(
+            worth_foundational_identities::facade::CanonicalDigestId::new(bytes),
+        ))
     }
     /// The intent this binding records under its key.
     pub fn intent_text(self) -> String {

@@ -205,7 +205,7 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
     let identity = identity.required(missing, DERIVE)?;
     let hub = hub.required(missing, DERIVE)?;
     for (text, what) in [(&identity, "identity"), (&hub, "hub")] {
-        if !worth_foundational::facade::is_valid_identifier_text(&text.value()) {
+        if !worth_foundational_identities::facade::is_valid_identifier_text(&text.value()) {
             return Err(syn::Error::new_spanned(
                 text,
                 format!("a recurring rule's {what} is non-empty, without whitespace or controls"),

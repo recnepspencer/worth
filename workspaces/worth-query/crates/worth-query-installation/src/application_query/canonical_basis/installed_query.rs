@@ -2,8 +2,9 @@ use worth_query_declaration::facade::application_query::ErasedApplicationQueryDe
 
 use worth_foundational::facade::{
     CanonicalBasisDomain, CanonicalBasisEntryKind, CanonicalDigestDerivationDenial,
-    CanonicalDigestId, CanonicalDigestWorkBudget,
+    CanonicalDigestWorkBudget,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::{digest, prepare_artifact, WorthQueryApplicationCanonicalArtifact, DOMAIN_NAME};
 use crate::application_query::WorthQueryInstalledGraphReadContract;

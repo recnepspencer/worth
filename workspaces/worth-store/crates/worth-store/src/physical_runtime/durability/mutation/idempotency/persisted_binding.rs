@@ -1,5 +1,5 @@
 use super::canonical_encoding::CanonicalBindingEncoding;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::attempt_binding::AllocatedPhysicalMutationAttemptBinding;
 use super::registry::PhysicalMutationUnresolvedBindingObservation;

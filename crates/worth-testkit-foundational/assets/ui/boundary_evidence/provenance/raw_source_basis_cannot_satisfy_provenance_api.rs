@@ -1,7 +1,8 @@
 use worth_foundational::{
-    BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
-    FoundationalBoundaryEvidenceProvenanceArtifact, FoundationalBoundaryEvidenceSourceBasis,
+    BoundaryArtifactField, BoundaryArtifactLocator, FoundationalBoundaryEvidenceProvenanceArtifact,
+    FoundationalBoundaryEvidenceSourceBasis,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 fn needs_provenance(_provenance: FoundationalBoundaryEvidenceProvenanceArtifact) {}
 

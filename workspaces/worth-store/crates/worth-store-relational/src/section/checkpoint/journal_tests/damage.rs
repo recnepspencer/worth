@@ -5,6 +5,9 @@ use worth_relational::facade::{
     publication::PatchStreamPosition, storage::RelationalStorageUnavailableCause as Cause,
     transactions::RelationalExecutionDenialCause,
 };
+use worth_store_ordered_journal::facade::{
+    OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+};
 
 #[test]
 fn damaged_protected_journal_envelope_records_sticky_damage_without_recontacting_store() {

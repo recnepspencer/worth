@@ -1,6 +1,6 @@
 //! Exact canonical transition attribution from an admitted Home intent.
 use super::CompositeAttemptAssociation;
-use crate::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 /// Descriptive original membership, never permission to execute or replay.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HomeProgramTransitionProgramStep {

@@ -3,7 +3,7 @@
 //! selected V2 manifest custody and exclude every Reserved transition.
 
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub const BLOB_MANIFEST_RESIDUE_CLEANUP_V2_DOMAIN: &[u8] =
     b"store.physical.blob-manifest-residue-cleanup.v2";

@@ -1,6 +1,7 @@
 //! Authority-free original DATA cannot replace an acknowledged native identity.
 use std::num::NonZeroU64;
-use worth_foundational::facade::{CanonicalDigestId, HomeIdentity};
+use worth_foundational::facade::HomeIdentity;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution::facade::query_obligations::*;
 
 fn append(

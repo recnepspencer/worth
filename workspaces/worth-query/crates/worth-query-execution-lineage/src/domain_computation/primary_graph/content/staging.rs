@@ -1,7 +1,8 @@
 //! One concrete field-bound Native staging handoff for all application formats.
 use super::super::WorthQueryValueDecodeDenial as Stop;
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+use worth_foundational::facade::ContentRefId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationContentBinding, ApplicationContentBindingRecipe,
 };

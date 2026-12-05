@@ -7,7 +7,7 @@ use super::corruption::{self, Operator, IDENTITY};
 use super::process_roles::{execute, Request, Role};
 use sha2::{Digest, Sha256};
 use std::path::Path;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(in crate::c9_integrity_localization) fn run(observer: &Path) {
     let temporary = tempfile::tempdir().unwrap();

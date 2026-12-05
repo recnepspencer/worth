@@ -4,12 +4,12 @@ use std::ops::RangeInclusive;
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{PersistedRecordIdentity, RootRoutingCoordinateKey};
 
-use super::frame::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
 use super::lookup::{entry, persisted};
 use super::{OrderedJournal, OrderedJournalReadFailure as Failure};
 use crate::physical_runtime::{
     PhysicalRecordId, PhysicalRecordReader, RecordByteLimit, RecordReadLimits, RecordReadSession,
 };
+use worth_store_ordered_journal::facade::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
 
 impl OrderedJournal<'_> {
     /// Read one consecutive window newest first. Each predecessor comes from
@@ -20,7 +20,7 @@ impl OrderedJournal<'_> {
         positions: RangeInclusive<u64>,
         scratch: &mut [u8],
         routing_scratch: &mut Vec<RootRoutingCoordinateKey>,
-        mut visit: impl FnMut(&[u8]) -> Result<(), Failure>,
+        mut visit: impl FnMut(PersistedRecordIdentity, &[u8]) -> Result<(), Failure>,
     ) -> Result<(), Failure> {
         let reader = self.reader()?;
         let newest = self.locate_header(&reader, *positions.end(), None)?;
@@ -59,7 +59,7 @@ impl OrderedJournal<'_> {
             let previous = header.spine.first().copied();
             let payload =
                 self.finish_payload(&reader, record, header, session, &prefix[..filled], scratch)?;
-            visit(payload)?;
+            visit(record, payload)?;
             if let Some(previous) = previous {
                 if previous.position.checked_add(1) != Some(position) {
                     return Err(Failure::Damaged);

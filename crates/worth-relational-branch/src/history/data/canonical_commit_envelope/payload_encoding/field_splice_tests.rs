@@ -57,7 +57,9 @@ fn derived_tuple(envelope: &CanonicalCommitEnvelope) -> Vec<u8> {
     let schema = (
         &b.schema_version,
         (
-            worth_foundational::facade::CanonicalDigestId::new(b.schema_authority.digest()),
+            worth_foundational_identities::facade::CanonicalDigestId::new(
+                b.schema_authority.digest(),
+            ),
             b.schema_transition.as_ref().map(|_| &b.schema_authority),
         ),
         &b.schema_transition,

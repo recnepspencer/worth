@@ -1,4 +1,3 @@
-use crate::identities::BoundaryArtifactId;
 use crate::locators::{
     BoundaryArtifactField, BoundaryArtifactLocator, BoundaryMismatchLocator, BoundarySourceLocator,
     FoundationalTransitionLocator,
@@ -7,6 +6,7 @@ use crate::transitions::{
     FoundationalBranchCandidateId, FoundationalBranchId, FoundationalCommitId,
     FoundationalCommitReceiptIdentity,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FoundationalDiagnosticSubject {

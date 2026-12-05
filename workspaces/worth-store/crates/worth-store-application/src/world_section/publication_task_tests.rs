@@ -1,5 +1,6 @@
 //! An original World publication cannot be displaced before a proven fate.
 use super::{Denial, Endpoint, TaskState};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[test]
 fn unresolved_original_without_physical_handles_refuses_replacement() {
@@ -88,7 +89,8 @@ fn submitted_cancelled_publication_releases_world_replacement_guard() {
     stopped.request_cancellation();
     gate.release();
     assert!(arrived, "worker must reach the fixed pre-effect seam");
-    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
+    let deadline =
+        worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
     let observation = loop {
         assert!(
             worth_execution::MonotonicClock::system().now() < deadline,

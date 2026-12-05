@@ -1,7 +1,8 @@
 use worth_foundational::facade::{
     compare_canonical_basis, prepare_canonical_comparison, CanonicalComparisonOutcome,
-    CanonicalDigestId, CanonicalDigestWorkBudget, CanonicalEquivalenceBasis,
+    CanonicalDigestWorkBudget, CanonicalEquivalenceBasis,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::ApplicationQueryOrderingDirection;
 
 use super::{definition_with_sequence_slot, ActivitySequenceSlot};

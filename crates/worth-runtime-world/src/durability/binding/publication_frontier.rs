@@ -2,7 +2,7 @@
 use super::{WorldDurableArtifact, WorldDurableMediumBinding};
 use crate::durability::WorldRecord;
 use crate::retention::frontier_index::PublishedFrontierRoot;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 impl WorldDurableMediumBinding {
     /// Called while the occurrence journal's gate still holds the publication,

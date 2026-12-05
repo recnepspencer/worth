@@ -1268,9 +1268,22 @@ live index generation. Handle the typed stop; do not turn it into empty input.
 Later branch movement cannot change that read's rows. Releasing its read hold
 ends that access; a later read must select a basis again. A pin establishes
 snapshot stability, not present currentness or permission to write.
-A pin does not make reads concurrent: reads of one installed source still run
-one at a time. Commit validation still compares
-the selected basis and the attempt's consumed facts before any effect.
+A program-typed `Home<P>` can be shared across threads. Concurrent calls can
+use the same snapshot and carry their own request budgets and current
+authorization. When a reading's pinned occurrence equals the admitted head,
+it reuses that exact read basis. A held owned snapshot keeps its Home open
+until the snapshot drops. Commit validation still compares the selected basis
+and the attempt's consumed facts before any effect.
+
+`session.run_and_pin(..)` reserves observation custody before the action
+runs on either a Memory or Directory Home. Publication hands back the exact
+successor observation alongside its receipt. On a Directory Home, the native
+commit, its World occurrence, and the durable frontier pin share one required
+WAL member. If the Directory Home cannot assemble that member, it refuses
+the mutation before its effects. Recovery reinstates a live pin before
+reclamation can run. On either medium, reads through the returned snapshot
+keep the committed revision as later actions advance the branch. Dropping
+the snapshot ends its read custody and releases its Directory frontier lease.
 
 Admission checks the original request before dispatching kernels. Ordinary
 installed managed computations use native allocation owners without an

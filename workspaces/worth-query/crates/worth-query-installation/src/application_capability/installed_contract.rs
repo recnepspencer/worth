@@ -1,5 +1,5 @@
 use std::{marker::PhantomData, sync::Arc};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use worth_query_declaration::facade::{
     application_capability::{ApplicationCapabilityRef, ErasedApplicationCapabilityContract},

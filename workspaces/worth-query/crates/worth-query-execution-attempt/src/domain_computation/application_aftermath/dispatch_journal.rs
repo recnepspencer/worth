@@ -11,9 +11,8 @@
 //! no-effect allocates another generation at the same next position. The
 //! generation is correlation only; it is never attempt identity or authority.
 use std::collections::BTreeMap;
-use worth_foundational::facade::{
-    CanonicalDigestId, DispatchAttemptIdentity, HomeIdentity, InboundSourceControl,
-};
+use worth_foundational::facade::{DispatchAttemptIdentity, HomeIdentity, InboundSourceControl};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 pub mod codec;
 pub mod custody;

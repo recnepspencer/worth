@@ -89,7 +89,9 @@ impl CanonicalCommitEnvelope {
         out.tuple(6)?;
         out.shared(F::SchemaVersion, schema_version)?;
         out.owned(&(
-            worth_foundational::facade::CanonicalDigestId::new(schema_authority.digest()),
+            worth_foundational_identities::facade::CanonicalDigestId::new(
+                schema_authority.digest(),
+            ),
             schema_transition.as_ref().map(|_| schema_authority),
         ))?;
         out.shared(F::SchemaTransition, schema_transition)?;

@@ -1,12 +1,9 @@
 //! Durable O(1) root pins against Store's live displaced-segment retirement
 //! (Store Milestone 4, Phase M4.1, `S4` / `M5`).
-use worth_store::physical_runtime::stability::durable_pins::{
-    PhysicalRootPinWrite, PHYSICAL_ROOT_PINS,
-};
-use worth_store::physical_runtime::{
-    OrderedJournalRegistry, PhysicalMutationDeadline, PhysicalRecordInitialization,
-    PhysicalRecordOpen, PhysicalRetirementDenial, ServingPhysicalRuntime,
-};
+use worth_store::physical_runtime::stability::durable_pins::{PhysicalRootPinWrite};
+use worth_store_ordered_journal::facade::PHYSICAL_ROOT_PINS;
+use worth_store::physical_runtime::{PhysicalMutationDeadline, PhysicalRecordInitialization, PhysicalRecordOpen, PhysicalRetirementDenial, ServingPhysicalRuntime};
+use worth_store_ordered_journal::facade::OrderedJournalRegistry;
 use worth_store::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinId, RootPinState};
 use worth_store_testkit_store::durability_admission::managed_mutation::published_segments::segment_names;
 use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_from_reader;

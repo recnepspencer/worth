@@ -6,7 +6,7 @@ use crate::config::data::{
 use crate::history::data::canonical_commit_envelope::schema_carrier::RecordedBranchSchemaImage;
 use crate::history::data::CanonicalCommitEnvelope;
 use crate::schema::data::DescriptorSemanticsVersion;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Original producer policies and schema attribution on an immutable envelope.
 ///

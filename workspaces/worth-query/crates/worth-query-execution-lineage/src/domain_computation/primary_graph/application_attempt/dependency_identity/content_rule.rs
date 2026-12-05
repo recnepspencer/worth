@@ -1,9 +1,8 @@
 //! Producer content meaning. Storage shape and custody are deliberately absent.
 use super::super::WorthQueryApplicationObservedFact as Fact;
 use super::canonical_encoding::{derive_identity, fact_entries, push, unsigned};
-use worth_foundational::facade::{
-    CanonicalBasisEntryKind as Kind, CanonicalBasisValue as Value, CanonicalDigestId,
-};
+use worth_foundational::facade::{CanonicalBasisEntryKind as Kind, CanonicalBasisValue as Value};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence as Work;
 
 pub type Derived = Result<([u8; 32], Work), ()>;

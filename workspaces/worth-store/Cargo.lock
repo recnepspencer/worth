@@ -1471,8 +1471,16 @@ dependencies = [
  "serde_stacker",
  "sha2",
  "stacker",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-value-shape-derive",
+]
+
+[[package]]
+name = "worth-foundational-identities"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -1501,6 +1509,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-query-declaration",
  "worth-query-installation",
 ]
@@ -1521,6 +1530,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
 ]
 
 [[package]]
@@ -1534,6 +1544,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-merge-algebra",
  "worth-proof",
  "worth-query-admission",
@@ -1568,6 +1579,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-merge-algebra",
  "worth-proof",
  "worth-query-admission",
@@ -1594,6 +1606,7 @@ dependencies = [
  "serde",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",
@@ -1612,6 +1625,7 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-runtime-bridge",
@@ -1656,6 +1670,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-query-declaration",
  "worth-query-execution-naming",
  "worth-query-installation",
@@ -1673,6 +1688,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",
@@ -1713,6 +1729,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-execution-foundation",
  "worth-relational",
@@ -1732,6 +1749,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",
@@ -1786,6 +1804,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",
@@ -1810,6 +1829,7 @@ dependencies = [
  "sha2",
  "subtle",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-declaration",
  "zeroize",
@@ -1822,7 +1842,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
- "worth-foundational",
+ "worth-foundational-identities",
 ]
 
 [[package]]
@@ -1832,6 +1852,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-query-declaration",
  "worth-query-installation",
 ]
@@ -1845,6 +1866,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",
@@ -1888,6 +1910,7 @@ name = "worth-query-testkit-installation"
 version = "0.1.0"
 dependencies = [
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-declaration",
  "worth-query-installation",
@@ -1910,6 +1933,7 @@ dependencies = [
  "smallvec",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-branch",
  "worth-relational-contracts",
@@ -1935,6 +1959,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-contracts",
  "worth-relational-storage",
@@ -1952,6 +1977,7 @@ dependencies = [
  "smallvec",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
 ]
 
@@ -1966,6 +1992,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-branch",
  "worth-relational-contracts",
@@ -2038,6 +2065,7 @@ dependencies = [
  "smallvec",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-branch",
  "worth-relational-contracts",
@@ -2059,6 +2087,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-contracts",
 ]
@@ -2072,6 +2101,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational",
  "worth-signal",
@@ -2085,6 +2115,7 @@ dependencies = [
  "serde_json",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational",
  "worth-runtime-bridge",
@@ -2110,6 +2141,7 @@ dependencies = [
  "wasm-bindgen",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
 ]
 
@@ -2119,12 +2151,12 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "getrandom",
- "serde_json",
  "sha2",
  "tempfile",
  "tracking-allocator",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-signal",
  "worth-store-aspect-native",
@@ -2135,6 +2167,7 @@ dependencies = [
  "worth-store-io-scheduler",
  "worth-store-layout-indexes",
  "worth-store-lsm-authority",
+ "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2162,6 +2195,7 @@ dependencies = [
  "tempfile",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-execution",
  "worth-query-installation",
@@ -2171,6 +2205,7 @@ dependencies = [
  "worth-runtime-world",
  "worth-signal",
  "worth-store",
+ "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-recovery-runtime",
@@ -2184,6 +2219,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-contracts",
 ]
@@ -2206,6 +2242,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-aspect-native",
  "worth-store-authority",
@@ -2265,6 +2302,7 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store",
  "worth-store-aspect-native",
@@ -2320,6 +2358,7 @@ dependencies = [
  "tracking-allocator",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-decl",
  "worth-query-execution",
@@ -2334,6 +2373,7 @@ dependencies = [
  "worth-store",
  "worth-store-application",
  "worth-store-buffer-pool",
+ "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-relational",
  "worth-store-testkit-application-oracle",
@@ -2349,11 +2389,13 @@ dependencies = [
  "tempfile",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-runtime-bridge",
  "worth-signal",
  "worth-store",
  "worth-store-application",
+ "worth-store-ordered-journal",
  "worth-store-testkit-store",
 ]
 
@@ -2523,6 +2565,7 @@ dependencies = [
  "worth-store-authority",
  "worth-store-blob-chunks",
  "worth-store-contracts",
+ "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-recovery-physics",
@@ -2578,6 +2621,7 @@ dependencies = [
  "worth-store-formal-models",
  "worth-store-layout-indexes",
  "worth-store-lsm-authority",
+ "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-certification",
  "worth-store-physical-format",
@@ -2616,6 +2660,7 @@ dependencies = [
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
+ "worth-store-physical-observations",
  "worth-store-recovery-physics",
  "worth-store-security",
  "worth-store-test-support",
@@ -2716,6 +2761,7 @@ dependencies = [
  "worth-store",
  "worth-store-io-scheduler",
  "worth-store-offline-verifier",
+ "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2734,6 +2780,7 @@ dependencies = [
  "tracking-allocator",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-signal",
  "worth-store",
@@ -2744,6 +2791,7 @@ dependencies = [
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
+ "worth-store-physical-observations",
  "worth-store-security",
  "worth-store-testkit-executables",
  "worth-store-testkit-store",
@@ -2781,12 +2829,14 @@ dependencies = [
  "tempfile",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-signal",
  "worth-store",
  "worth-store-buffer-pool",
  "worth-store-contracts",
  "worth-store-io-scheduler",
+ "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2928,6 +2978,7 @@ dependencies = [
  "tempfile",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-aspect-native",
  "worth-store-authority",
@@ -2951,6 +3002,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-aspect-native",
  "worth-store-authority",
@@ -2968,6 +3020,16 @@ dependencies = [
  "worth-store-security",
  "worth-store-tiering",
  "worth-store-wal",
+]
+
+[[package]]
+name = "worth-store-ordered-journal"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+ "worth-execution",
+ "worth-foundational-identities",
+ "worth-store-physical-format",
 ]
 
 [[package]]
@@ -2992,6 +3054,7 @@ dependencies = [
  "winx",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-aspect-native",
  "worth-store-authority",
@@ -3013,6 +3076,7 @@ dependencies = [
  "tempfile",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store",
  "worth-store-aspect-native",
@@ -3029,6 +3093,7 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-physical-isolation",
+ "worth-store-physical-observations",
  "worth-store-readiness",
  "worth-store-reclaim-policy",
  "worth-store-recovery-physics",
@@ -3046,6 +3111,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-aspect-native",
  "worth-store-authority",
@@ -3070,6 +3136,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-authority",
  "worth-store-budgets",
@@ -3078,6 +3145,17 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-security",
+ "worth-store-wal",
+]
+
+[[package]]
+name = "worth-store-physical-observations"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "worth-store",
+ "worth-store-physical-format",
+ "worth-store-physical-integrity",
  "worth-store-wal",
 ]
 
@@ -3125,6 +3203,7 @@ dependencies = [
  "tempfile",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store",
  "worth-store-physical-format",
@@ -3141,9 +3220,11 @@ dependencies = [
  "tempfile",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational",
  "worth-store",
+ "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-recovery-runtime",
@@ -3223,6 +3304,7 @@ dependencies = [
  "toml",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store",
  "worth-store-aspect-native",
@@ -3233,6 +3315,7 @@ dependencies = [
  "worth-store-io-scheduler",
  "worth-store-layout-indexes",
  "worth-store-lsm-authority",
+ "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-certification",
  "worth-store-physical-format",
@@ -3252,6 +3335,7 @@ dependencies = [
  "serde_json",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-host",
  "worth-query-testkit-host",
@@ -3283,6 +3367,7 @@ dependencies = [
  "worth-store",
  "worth-store-authority",
  "worth-store-blob-chunks",
+ "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-recovery-physics",

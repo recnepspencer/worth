@@ -12,10 +12,10 @@
 //! issuance, not runtime identity, separates that prior equivalence class.
 use std::collections::BTreeMap;
 use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositePublicationAttemptIdentity, DurableProductBranchIncarnation,
-    HomeIdentity, ProgramSupportObligationIdentity, ProgramSupportObligationKind,
-    ProgramSupportStatus,
+    DurableCompositePublicationAttemptIdentity, DurableProductBranchIncarnation, HomeIdentity,
+    ProgramSupportObligationIdentity, ProgramSupportObligationKind, ProgramSupportStatus,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 mod original_operation;
 pub use original_operation::{
     QueryOriginalOperationData, QueryOriginalOperationObligation, QueryOriginalOperationPosition,

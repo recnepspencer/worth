@@ -74,7 +74,7 @@ impl WorthQueryInstalledApplicationContinuationContract {
         }))
     }
 
-    pub fn digest(&self) -> &worth_foundational::facade::CanonicalDigestId {
+    pub fn digest(&self) -> &worth_foundational_identities::facade::CanonicalDigestId {
         self.canonical.digest()
     }
 

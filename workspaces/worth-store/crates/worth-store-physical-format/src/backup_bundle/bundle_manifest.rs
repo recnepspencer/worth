@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 mod artifact_manifest_row;
 mod declaration;
 

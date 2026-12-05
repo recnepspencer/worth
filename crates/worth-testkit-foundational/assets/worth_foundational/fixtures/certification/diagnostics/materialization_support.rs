@@ -1,7 +1,7 @@
 use worth_foundational::{
     foundational_diagnostic_boundary_artifact_subject, foundational_diagnostic_code,
     foundational_diagnostic_locator_boundary_artifact, foundational_diagnostic_scope,
-    AdmissionReadinessProfile, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
+    AdmissionReadinessProfile, BoundaryArtifactField, BoundaryArtifactLocator,
     CertificationPostureProfile, CompatibilityPostureProfile, DiagnosticRichnessProfile,
     FoundationalDiagnosticAssemblyDebt, FoundationalDiagnosticAssemblyDebtClass,
     FoundationalDiagnosticCounterSnapshot, FoundationalDiagnosticExplanationInput,
@@ -14,6 +14,7 @@ use worth_foundational::{
     FoundationalProfileSet, FoundationalProfileSetInput, RetentionDeliveryProfile,
     SupportPostureProfile,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 pub fn profile(
     diagnostic_richness: DiagnosticRichnessProfile,

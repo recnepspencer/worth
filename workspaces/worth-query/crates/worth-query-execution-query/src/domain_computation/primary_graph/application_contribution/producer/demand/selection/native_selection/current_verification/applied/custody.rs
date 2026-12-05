@@ -58,10 +58,12 @@ pub fn matches(
         implementation: checkpoint.implementation,
         family: family.into(),
         source_scope: prior.meaning().source_scope,
-        source_partition: worth_foundational::facade::CanonicalDigestId::new(
+        source_partition: worth_foundational_identities::facade::CanonicalDigestId::new(
             checkpoint.source_partition,
         ),
-        source_epoch: worth_foundational::facade::CanonicalDigestId::new(checkpoint.source),
+        source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new(
+            checkpoint.source,
+        ),
     };
     prior
         .matches_recorded_description(

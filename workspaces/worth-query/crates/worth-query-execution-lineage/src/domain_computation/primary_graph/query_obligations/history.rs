@@ -179,7 +179,9 @@ impl QueryObligationHistory {
             journal.pending.as_ref().is_some_and(|frame| {
                 journal.ledger.record_mentions_revision(
                     frame.record(),
-                    &worth_foundational::facade::CanonicalDigestId::new(*revision.as_bytes()),
+                    &worth_foundational_identities::facade::CanonicalDigestId::new(
+                        *revision.as_bytes(),
+                    ),
                 )
             })
         })

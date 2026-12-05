@@ -87,7 +87,9 @@ pub(in crate::domain_computation::primary_graph) fn verify<Schema: ApplicationSc
                 native,
                 graph.layout_ref().workflow(),
                 branch,
-                worth_foundational::facade::CanonicalDigestId::new(*program.revision().as_bytes()),
+                worth_foundational_identities::facade::CanonicalDigestId::new(
+                    *program.revision().as_bytes(),
+                ),
                 &history,
                 metadata_authority,
             )
@@ -148,7 +150,9 @@ pub(in crate::domain_computation::primary_graph) fn verify_predecessor<Schema>(
             native,
             layout.workflow(),
             branch,
-            worth_foundational::facade::CanonicalDigestId::new(*program.revision().as_bytes()),
+            worth_foundational_identities::facade::CanonicalDigestId::new(
+                *program.revision().as_bytes(),
+            ),
             &history,
             None,
         )

@@ -240,6 +240,18 @@ where
         let follower = matches!(signal_request, SignalExecutionRequest::RetainExact)
             .then(|| self.offer_bundled_occurrence(&mut attempt, &execution))
             .flatten();
+        if follower.is_none()
+            && self
+                .state
+                .durable
+                .as_ref()
+                .is_some_and(|binding| binding.requires_occurrence_follower())
+        {
+            return self.no_effect(
+                attempt,
+                crate::publication::NoEffectCause::OwnerDeniedBeforeEffect,
+            );
+        }
         let relational = self.execute_relational(execution, &mut attempt, cancellation);
         if let Some(follower) = follower {
             follower.reclaim(attempt.custody_mut());

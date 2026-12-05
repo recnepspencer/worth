@@ -103,7 +103,8 @@ impl QueryObligationJournalState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use worth_foundational::facade::{CanonicalDigestId, HomeIdentity};
+    use worth_foundational::facade::HomeIdentity;
+    use worth_foundational_identities::facade::CanonicalDigestId;
     #[test]
     fn a_pending_publication_keeps_its_original_frame_and_does_not_allocate_a_replacement() {
         let home = HomeIdentity::from_observed_bytes([1; 16]).unwrap();

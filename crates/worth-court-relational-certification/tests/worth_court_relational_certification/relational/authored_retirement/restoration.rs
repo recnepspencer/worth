@@ -223,8 +223,10 @@ pub(super) fn check(
             .unwrap(),
             family: producer.into(),
             source_scope: names[source],
-            source_partition: worth_foundational::CanonicalDigestId::new([0; 32]),
-            source_epoch: worth_foundational::CanonicalDigestId::new([1; 32]),
+            source_partition: worth_foundational_identities::facade::CanonicalDigestId::new(
+                [0; 32],
+            ),
+            source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]),
         };
         let roles = members
             .into_iter()

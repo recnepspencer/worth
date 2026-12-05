@@ -44,6 +44,15 @@ pub enum WorthQueryApplicationRetainedMutationOutcome<Denial, Result> {
 }
 
 impl<Denial, Result> WorthQueryApplicationRetainedMutationOutcome<Denial, Result> {
+    pub fn into_mutation_outcome(self) -> WorthQueryApplicationMutationOutcome<Denial, Result> {
+        match self {
+            Self::Committed {
+                receipt, result, ..
+            } => WorthQueryApplicationMutationOutcome::Committed { receipt, result },
+            Self::Other(outcome) => outcome,
+        }
+    }
+
     pub const fn retained_read(&self) -> Option<&WorthQueryApplicationReadObservation> {
         match self {
             Self::Committed { retained, .. } => Some(retained),

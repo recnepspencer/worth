@@ -29,7 +29,9 @@ impl DigestIndex {
                 siblings.push(HistoryFrontierSibling {
                     key: children[0].key,
                     bit: children[0].bit,
-                    digest: worth_foundational::CanonicalDigestId::new(children[0].digest()),
+                    digest: worth_foundational_identities::facade::CanonicalDigestId::new(
+                        children[0].digest(),
+                    ),
                     parent_bit: node.bit,
                 });
                 current = Some(&children[1]);
@@ -48,7 +50,10 @@ impl DigestIndex {
                 }
                 return Some(HistoryAppendFrontier {
                     siblings,
-                    last: Some((node.key, worth_foundational::CanonicalDigestId::new(value))),
+                    last: Some((
+                        node.key,
+                        worth_foundational_identities::facade::CanonicalDigestId::new(value),
+                    )),
                 });
             }
         }

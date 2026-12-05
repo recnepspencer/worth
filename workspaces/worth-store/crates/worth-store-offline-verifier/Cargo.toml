@@ -13,6 +13,7 @@
 worth-execution = { path = "../../../../crates/worth-execution" }
 sha2 = "0.10"
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-store-contracts.workspace = true
 worth-store-blob-chunks.workspace = true

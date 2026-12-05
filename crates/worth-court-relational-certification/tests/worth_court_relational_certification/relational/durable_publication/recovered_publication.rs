@@ -91,12 +91,13 @@ fn recovered_publication_refusal_preserves_source_and_partial_pin_for_fresh_requ
     assert!(matches!(refusal.cause(), Cause::ForeignRecoveryRuntime));
     let effect = refusal.into_effect();
     let mut changed = serde_json::to_value(&successor).unwrap();
-    let digest: worth_foundational::CanonicalDigestId =
+    let digest: worth_foundational_identities::facade::CanonicalDigestId =
         serde_json::from_value(changed["descriptor"]["visibility_commitment"].clone()).unwrap();
     let mut bytes = *digest.bytes();
     bytes[0] ^= 1;
     changed["descriptor"]["visibility_commitment"] =
-        serde_json::to_value(worth_foundational::CanonicalDigestId::new(bytes)).unwrap();
+        serde_json::to_value(worth_foundational_identities::facade::CanonicalDigestId::new(bytes))
+            .unwrap();
     let changed: Recorded = serde_json::from_value(changed).unwrap();
     let refusal = authority
         .admit_recorded_publication(execution, &runtime, effect, &predecessor, &changed)
@@ -267,7 +268,9 @@ fn validate_recorded_publication_predecessor_accepts_exact_and_rejects_mismatche
 
         // Exact full and pruned-predecessor validation both succeed on Original and Checkpoint.
         authority
-            .validate_recorded_publication_predecessor(execution, &runtime, &effect, &before, &after)
+            .validate_recorded_publication_predecessor(
+                execution, &runtime, &effect, &before, &after,
+            )
             .expect("exact canonical predecessor and successor must pass");
         authority
             .validate_recorded_publication_pruned_predecessor(
@@ -282,7 +285,9 @@ fn validate_recorded_publication_predecessor_accepts_exact_and_rejects_mismatche
 
         // Predecessor mismatches fail in the origin-specific arm.
         let mut wrong_prev_truth = serde_json::to_value(&before).unwrap();
-        let prev_truth = wrong_prev_truth["descriptor"]["truth_version"].as_u64().unwrap();
+        let prev_truth = wrong_prev_truth["descriptor"]["truth_version"]
+            .as_u64()
+            .unwrap();
         wrong_prev_truth["descriptor"]["truth_version"] = serde_json::json!(prev_truth + 1);
         let wrong_prev_truth: Recorded = serde_json::from_value(wrong_prev_truth).unwrap();
         assert!(matches!(
@@ -317,7 +322,9 @@ fn validate_recorded_publication_predecessor_accepts_exact_and_rejects_mismatche
         let wrong_truth: Recorded = serde_json::from_value(wrong_truth).unwrap();
 
         let mut wrong_gen = serde_json::to_value(&after).unwrap();
-        let generation = wrong_gen["descriptor"]["reference"]["generation"].as_u64().unwrap();
+        let generation = wrong_gen["descriptor"]["reference"]["generation"]
+            .as_u64()
+            .unwrap();
         wrong_gen["descriptor"]["reference"]["generation"] = serde_json::json!(generation + 1);
         let wrong_gen: Recorded = serde_json::from_value(wrong_gen).unwrap();
 
@@ -344,11 +351,7 @@ fn validate_recorded_publication_predecessor_accepts_exact_and_rejects_mismatche
         ] {
             assert!(matches!(
                 authority.validate_recorded_publication_predecessor(
-                    execution,
-                    &runtime,
-                    &effect,
-                    &before,
-                    bad_after,
+                    execution, &runtime, &effect, &before, bad_after,
                 ),
                 Err(Cause::SubjectMismatch | Cause::AdmissionImage(_))
             ));

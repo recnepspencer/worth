@@ -8,13 +8,15 @@
 use super::ApplicationWorldMedium;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
-use worth_foundational::facade::{CanonicalDigestId, WorldDurableJournal};
+use worth_foundational::facade::WorldDurableJournal;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_world::facade::{
     WorldDurableArtifact, WorldDurableMediumDenial as Denial, WorldOccurrenceFollower,
     WorldOccurrenceFollowerFate, WorldOccurrenceFollowerScope, WorldPublicationCompletion,
     WorldPublicationObservation, WorldRelationalCommitEvidence,
 };
 use worth_store::physical_runtime::*;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 /// Retained subjects; terminal ones beyond this are pruned oldest first.
 const RETAINED_SUBJECTS: usize = 64;
@@ -95,18 +97,32 @@ fn committed(
     }
 }
 
-/// Stages `subject` at its journal's next staged position, or publishes it
-/// through the ordinary task when the journal cannot stage it now.
+/// Stages `subject` at its journal's next position. An ordinary submission
+/// can publish separately when staging is unavailable. A required successor
+/// pin refuses to open an attempt that cannot travel with its mutation.
 pub(super) fn stage(
     medium: &ApplicationWorldMedium,
     subject: &WorldDurableArtifact,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> WorldPublicationObservation {
+    let serving = medium.serving();
+    let required = serving
+        .as_ref()
+        .is_ok_and(|serving| serving.requires_successor_root_pin());
+    let unstaged = || {
+        if required {
+            WorldPublicationObservation::Finished(WorldPublicationCompletion::proven_no_effect(
+                Denial::Unavailable,
+            ))
+        } else {
+            super::publication::publish(medium, subject, execution)
+        }
+    };
     if medium.publications.has_pending_task(subject.journal()) {
-        return super::publication::publish(medium, subject, execution);
+        return unstaged();
     }
     let staged = (|| {
-        let serving = medium.serving().ok()?;
+        let serving = serving.ok()?;
         let journal = serving
             .ordered_journal(OrderedJournalName::new(subject.journal().name()).ok()?)
             .ok()?;
@@ -125,7 +141,7 @@ pub(super) fn stage(
         journal.stage(publication).ok()
     })();
     let Some(ticket) = staged else {
-        return super::publication::publish(medium, subject, execution);
+        return unstaged();
     };
     let (journal, digest, bytes) = key(subject);
     medium.staged.insert(StagedSubject {
@@ -236,7 +252,10 @@ impl OrderedJournalFollower for OccurrenceFollower {
     fn settle(&self, fate: OrderedJournalFollowerFate) {
         let world = match fate {
             OrderedJournalFollowerFate::Committed(entries) => {
-                for (_, entry) in entries {
+                for (journal, entry) in entries {
+                    if journal == OrderedJournalName::physical_root_pins() {
+                        continue;
+                    }
                     self.staged.insert(StagedSubject {
                         journal: WorldDurableJournal::Occurrences,
                         digest: entry.payload_sha256(),

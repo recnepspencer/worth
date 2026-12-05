@@ -1,5 +1,5 @@
 use std::num::{NonZeroU32, NonZeroU64};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 use worth_store_wal::{LogSequenceNumber, WalLsnRange};

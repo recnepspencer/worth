@@ -12,6 +12,7 @@ worth-harness = { path = "../../../../crates/worth-harness" }
 bank-domain = { workspace = true }
 bank-server = { workspace = true }
 worth-foundational = { workspace = true }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-query-bank-testkit-server = { path = "../worth-query-bank-testkit-server" }
 worth-query-host = { workspace = true }
 

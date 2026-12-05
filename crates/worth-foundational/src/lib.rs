@@ -58,7 +58,6 @@ mod expressions;
 pub mod facade;
 mod finite_canonical_f64;
 pub mod geometry_api;
-mod identifiers;
 mod identities;
 mod invariant_cost_class;
 mod locators;

@@ -1,26 +1,38 @@
 use worth_foundational::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
     FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceReceiptBoundary,
     FoundationalCommitId, FoundationalCommitParentBasis, FoundationalCommitParentageLocator,
     FoundationalTransitionLocator,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 fn main() {
     let provenance = boundary_evidence()
         .provenance()
-        .historical(worth_foundational::FoundationalBoundaryEvidenceSourceBasis::boundary_artifact(
-            BoundaryArtifactLocator::new(BoundaryArtifactId::new(1), BoundaryArtifactField::Basis),
-        ))
+        .historical(
+            worth_foundational::FoundationalBoundaryEvidenceSourceBasis::boundary_artifact(
+                BoundaryArtifactLocator::new(
+                    BoundaryArtifactId::new(1),
+                    BoundaryArtifactField::Basis,
+                ),
+            ),
+        )
         .with_freshness(FoundationalBoundaryEvidenceFreshnessPosture::StaleRetained)
         .unwrap_success();
 
     let planning = boundary_evidence()
         .receipt()
         .planning(FoundationalBoundaryEvidenceReceiptBoundary::transition(
-            FoundationalTransitionLocator::CommitParentage(FoundationalCommitParentageLocator::new(
-                FoundationalCommitId::new(worth_foundational::BoundaryHandle::new(1)),
-                FoundationalCommitParentBasis::new(worth_foundational::EquivalenceBasisId::new(1)),
-            )),
+            FoundationalTransitionLocator::CommitParentage(
+                FoundationalCommitParentageLocator::new(
+                    FoundationalCommitId::new(
+                        worth_foundational_identities::facade::BoundaryHandle::new(1),
+                    ),
+                    FoundationalCommitParentBasis::new(
+                        worth_foundational_identities::facade::EquivalenceBasisId::new(1),
+                    ),
+                ),
+            ),
         ))
         .with_provenance(provenance);
 

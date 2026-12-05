@@ -14,7 +14,7 @@ use super::{
     MAX_CHECKPOINT_BINDING_RECORD_BYTES, MAX_CHECKPOINT_CERTIFICATE_BYTES,
     MAX_CHECKPOINT_CERTIFICATE_RECORDS,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[cfg(test)]
 mod decoder;

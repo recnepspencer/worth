@@ -13,9 +13,9 @@ use worth_relational::facade::{
     branch::RelationalBranchTransitionSequence, durability::RelationalDurableReadBounds,
     publication::PatchStreamPosition,
 };
-use worth_store::physical_runtime::{
-    OrderedJournalName, RecoveryStorePresence, ServingPhysicalRuntime,
-    RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+use worth_store::physical_runtime::{RecoveryStorePresence, ServingPhysicalRuntime};
+use worth_store_ordered_journal::facade::{
+    OrderedJournalName, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
 };
 
 pub(super) fn prepare(

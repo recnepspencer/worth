@@ -1,7 +1,8 @@
+pub(crate) use worth_foundational_identities::facade::{
+    BoundaryHandle, CanonicalDigestId, EquivalenceBasisId,
+};
 pub(crate) use {
-    worth_foundational::foundational_merge, worth_foundational::BoundaryHandle,
-    worth_foundational::CanonicalDigestId, worth_foundational::EquivalenceBasisId,
-    worth_foundational::FoundationalBranchBasisDrift,
+    worth_foundational::foundational_merge, worth_foundational::FoundationalBranchBasisDrift,
     worth_foundational::FoundationalBranchBasisDriftKind,
     worth_foundational::FoundationalMergeBaseSelectionBasis,
     worth_foundational::FoundationalMergeBasis, worth_foundational::FoundationalMergeCandidate,
@@ -32,7 +33,7 @@ pub(crate) use {
 pub(crate) fn strategy_identity() -> FoundationalTransitionStrategyIdentity {
     worth_foundational::FoundationalTransitionStrategyIdentity::new(
         worth_foundational::FoundationalTransitionStrategyId::new(
-            worth_foundational::BoundaryHandle::new(91),
+            worth_foundational_identities::facade::BoundaryHandle::new(91),
         ),
         worth_foundational::FoundationalTransitionStrategyFamily::new("relational-merge")
             .expect("family"),
@@ -48,7 +49,7 @@ pub(crate) fn strategy_identity() -> FoundationalTransitionStrategyIdentity {
 pub(crate) fn merge_basis(source_branch: &str, target_branch: &str) -> FoundationalMergeBasis {
     worth_foundational::FoundationalMergeBasis::new(
         worth_foundational::FoundationalTransitionBasisIdentity::new(
-            worth_foundational::EquivalenceBasisId::new(73),
+            worth_foundational_identities::facade::EquivalenceBasisId::new(73),
         ),
         worth_foundational::FoundationalTransitionBasisFamily::new("geometry-kernel")
             .expect("family"),
@@ -72,30 +73,30 @@ pub(crate) fn authority_first_merge_candidate(
         .with_merge_basis(merge_basis("feature/geometry", "main"))
         .with_merge_base_selection_basis(
             worth_foundational::FoundationalMergeBaseSelectionBasis::new(
-                worth_foundational::EquivalenceBasisId::new(57),
+                worth_foundational_identities::facade::EquivalenceBasisId::new(57),
             ),
         )
         .under_strategy(strategy_identity())
         .with_strategy_descriptor_digest(
             worth_foundational::FoundationalTransitionStrategyDescriptorDigest::new(
-                worth_foundational::CanonicalDigestId::new([77; 32]),
+                worth_foundational_identities::facade::CanonicalDigestId::new([77; 32]),
             ),
         )
         .with_strategy_contract_basis(
             worth_foundational::FoundationalTransitionStrategyContractBasis::new(
-                worth_foundational::EquivalenceBasisId::new(61),
+                worth_foundational_identities::facade::EquivalenceBasisId::new(61),
             ),
         )
         .with_strategy_basis(worth_foundational::FoundationalStrategyBasis::new(
-            worth_foundational::EquivalenceBasisId::new(59),
+            worth_foundational_identities::facade::EquivalenceBasisId::new(59),
         ))
         .under_correspondence_basis(
             worth_foundational::FoundationalTransitionCorrespondenceBasis::new(
-                worth_foundational::EquivalenceBasisId::new(67),
+                worth_foundational_identities::facade::EquivalenceBasisId::new(67),
             ),
         )
         .under_remap_basis(worth_foundational::FoundationalTransitionRemapBasis::new(
-            worth_foundational::EquivalenceBasisId::new(71),
+            worth_foundational_identities::facade::EquivalenceBasisId::new(71),
         ))
         .plan()
         .expect("merge candidate")
@@ -106,30 +107,30 @@ pub(crate) fn projection_shaped_merge_candidate(
 ) -> FoundationalMergeCandidate<&'static str> {
     foundational_merge(staged_candidate(payload))
         .under_remap_basis(worth_foundational::FoundationalTransitionRemapBasis::new(
-            worth_foundational::EquivalenceBasisId::new(71),
+            worth_foundational_identities::facade::EquivalenceBasisId::new(71),
         ))
         .under_correspondence_basis(
             worth_foundational::FoundationalTransitionCorrespondenceBasis::new(
-                worth_foundational::EquivalenceBasisId::new(67),
+                worth_foundational_identities::facade::EquivalenceBasisId::new(67),
             ),
         )
         .with_strategy_basis(worth_foundational::FoundationalStrategyBasis::new(
-            worth_foundational::EquivalenceBasisId::new(59),
+            worth_foundational_identities::facade::EquivalenceBasisId::new(59),
         ))
         .with_strategy_contract_basis(
             worth_foundational::FoundationalTransitionStrategyContractBasis::new(
-                worth_foundational::EquivalenceBasisId::new(61),
+                worth_foundational_identities::facade::EquivalenceBasisId::new(61),
             ),
         )
         .with_strategy_descriptor_digest(
             worth_foundational::FoundationalTransitionStrategyDescriptorDigest::new(
-                worth_foundational::CanonicalDigestId::new([77; 32]),
+                worth_foundational_identities::facade::CanonicalDigestId::new([77; 32]),
             ),
         )
         .under_strategy(strategy_identity())
         .with_merge_base_selection_basis(
             worth_foundational::FoundationalMergeBaseSelectionBasis::new(
-                worth_foundational::EquivalenceBasisId::new(57),
+                worth_foundational_identities::facade::EquivalenceBasisId::new(57),
             ),
         )
         .with_merge_basis(merge_basis("feature/geometry", "main"))

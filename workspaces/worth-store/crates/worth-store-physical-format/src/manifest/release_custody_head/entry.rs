@@ -1,5 +1,5 @@
 use crate::{PersistedRecordIdentity, ReleasedDropPredecessorV1};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::ReleaseCustodyHeadDenial;
 use crate::manifest::durable_root_routing::{decode_identity, encode_identity};

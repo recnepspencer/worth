@@ -5,7 +5,7 @@ impl FullKindProjection {
         &self,
         lane: &crate::storage::substrate::maintenance::ReconstructionLane<'_>,
         request: &ExecutionRequest<'_, '_>,
-    ) -> Result<worth_foundational::CanonicalDigestId, Failure> {
+    ) -> Result<worth_foundational_identities::facade::CanonicalDigestId, Failure> {
         use crate::storage::partition::RegionRelationProjection;
         use crate::storage::residency::region_load::materialization_funding as funding;
         let mut backing = funding::Funding::reserve(
@@ -68,6 +68,6 @@ impl FullKindProjection {
             return Err(Failure::from(cause));
         }
         let index = result.map_err(|_| Failure::Adjacency)?;
-        Ok(worth_foundational::CanonicalDigestId::new(index.digest()))
+        Ok(worth_foundational_identities::facade::CanonicalDigestId::new(index.digest()))
     }
 }

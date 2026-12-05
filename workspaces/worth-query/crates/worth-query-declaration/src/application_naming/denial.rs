@@ -112,7 +112,7 @@ impl std::error::Error for ApplicationNameSchemeDenial {}
 
 /// Validates a dotted scheme identifier (e.g. `worth.example.face.v1`).
 pub fn validate_scheme_identifier(scheme_id: &str) -> Result<(), ApplicationNameSchemeDenial> {
-    if !worth_foundational::is_valid_dotted_identifier(scheme_id) {
+    if !worth_foundational_identities::facade::is_valid_dotted_identifier(scheme_id) {
         return Err(ApplicationNameSchemeDenial::InvalidSchemeIdentifier {
             scheme_id: scheme_id.to_owned(),
         });
@@ -124,7 +124,7 @@ pub(crate) fn validate_subject_name(
     scheme_id: &str,
     subject_name: &str,
 ) -> Result<(), ApplicationNameSchemeDenial> {
-    if !worth_foundational::is_valid_simple_identifier(subject_name) {
+    if !worth_foundational_identities::facade::is_valid_simple_identifier(subject_name) {
         return Err(ApplicationNameSchemeDenial::InvalidSubjectName {
             scheme_id: scheme_id.to_owned(),
             subject_name: subject_name.to_owned(),
@@ -135,7 +135,7 @@ pub(crate) fn validate_subject_name(
 
 /// Validates a single role name inside a name scheme.
 pub fn validate_role_name(scheme_id: &str, role: &str) -> Result<(), ApplicationNameSchemeDenial> {
-    if !worth_foundational::is_valid_role_identifier(role) {
+    if !worth_foundational_identities::facade::is_valid_role_identifier(role) {
         return Err(ApplicationNameSchemeDenial::InvalidRoleName {
             scheme_id: scheme_id.to_owned(),
             role: role.to_owned(),
@@ -149,7 +149,7 @@ pub fn validate_discriminator_identity(
     scheme_id: &str,
     discriminator_identity: &str,
 ) -> Result<(), ApplicationNameSchemeDenial> {
-    if !worth_foundational::is_valid_role_identifier(discriminator_identity) {
+    if !worth_foundational_identities::facade::is_valid_role_identifier(discriminator_identity) {
         return Err(ApplicationNameSchemeDenial::InvalidDiscriminatorIdentity {
             scheme_id: scheme_id.to_owned(),
             discriminator_identity: discriminator_identity.to_owned(),

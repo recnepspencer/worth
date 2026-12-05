@@ -205,6 +205,21 @@ impl RootPinTable {
         self.with_restored(|core| core.acquire(root.generation(), parent, policy, pinned))
     }
 
+    pub(in crate::physical_runtime) fn reserve_identity(&self) -> Result<RootPinId, RootPinDenial> {
+        self.with_restored(RootPinCore::reserve_identity)
+    }
+
+    pub(in crate::physical_runtime) fn pin_publication(
+        &self,
+        pin: RootPinId,
+        root: &DurablePhysicalRootManifest,
+        policy: RootPinDropPolicy,
+        payload: Vec<u8>,
+    ) -> Result<(), RootPinDenial> {
+        let pinned = PinnedPhysicalRoot::of(Some(root.clone()), inline_tail_of(root), payload);
+        self.with_restored(|core| core.acquire_exact(pin, root.generation(), None, policy, pinned))
+    }
+
     /// Undo an in-memory pin whose durable record proved to have no effect.
     pub(in crate::physical_runtime) fn withdraw(&self, pin: RootPinId) {
         let _ = self.with_restored(|core| {

@@ -5,8 +5,8 @@ use crate::durability::{
 };
 use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest, ExecutionRequestArrayBuilder};
-use worth_foundational::facade::CanonicalDigestId;
 use worth_foundational::Sha256Digest;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     durability::{
         RelationalWorldCatalogDenial, RelationalWorldEffectCoordinates as Coordinates,

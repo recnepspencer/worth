@@ -46,6 +46,7 @@ impl RecordPublicationDirector {
         let copy = self.copy_failure_obligation(&prepared);
         let ordered = prepared.orders_behind_pending_publication();
         let durability = prepared.wal_commit_requirement();
+        let successor_pin = prepared.successor_pin().cloned();
         let pending = match self.admit_publication_original(attempt, ordered) {
             Ok(pending) => pending,
             Err((cause, detail)) => {
@@ -110,10 +111,13 @@ impl RecordPublicationDirector {
             Ok(durable_root) => durable_root,
             Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
         };
-        let completed = match self.advance_managed_root(durable_root, attempt) {
-            Ok(completed) => completed,
-            Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
-        };
+        let completed =
+            match self.advance_managed_root(durable_root, attempt, successor_pin.as_deref()) {
+                Ok(completed) => completed,
+                Err(terminal) => {
+                    return Err(keep_unresolved(growth, pending, terminal, copy.as_ref()))
+                }
+            };
         // The root owner has issued an actual completed fact. Cleanup cannot
         // erase it if a later owner panics before the worker returns.
         attempt.install_terminal(PhysicalMutationTerminalFact::Completed(completed.clone()));
@@ -273,9 +277,10 @@ impl RecordPublicationDirector {
         &self,
         namespace_durable: RootNamespaceDurablePhysicalMutationMembers,
         attempt: &PhysicalMutationAttempt,
+        pin: Option<&crate::physical_runtime::stability::durable_pins::SuccessorRootPin>,
     ) -> Result<Arc<CompletedPhysicalMutationFact>, PhysicalMutationTerminalFact> {
         attempt.enter(PhysicalMutationProgressPhase::CurrentRootAdvance);
-        let completed = match self.advance_namespace_durable_root(namespace_durable) {
+        let completed = match self.advance_namespace_durable_root_with_pin(namespace_durable, pin) {
             PhysicalCurrentRootAdvanceOutcome::Advanced(completed) => completed,
             PhysicalCurrentRootAdvanceOutcome::InspectionRequired(_) => {
                 return Err(indeterminate(

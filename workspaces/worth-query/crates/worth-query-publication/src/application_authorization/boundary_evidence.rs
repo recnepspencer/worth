@@ -1,11 +1,12 @@
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
     FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceProvenanceArtifact,
     FoundationalBoundaryEvidenceProvenanceConstructionDenial,
     FoundationalBoundaryEvidenceSourceBasis, FoundationalDiagnosticMaterializationDenial,
     FoundationalProfileProgressionDenial,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 use worth_proof::TransitionOutcome;
 pub(super) mod profile;
 #[cfg(test)]

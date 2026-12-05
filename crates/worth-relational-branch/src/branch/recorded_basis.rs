@@ -48,7 +48,7 @@ pub enum RecordedRelationalComponentTarget {
 pub struct RecordedRelationalCanonicalComponent {
     receipt: RelationalCommitReceipt,
     position: PatchStreamPosition,
-    artifact_digest: worth_foundational::CanonicalDigestId,
+    artifact_digest: worth_foundational_identities::facade::CanonicalDigestId,
     roots: RelationalBranchRootDescriptor,
 }
 

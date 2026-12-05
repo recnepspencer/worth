@@ -5,12 +5,8 @@
 //! write, and a stale position on any one journal refuses the whole bundle
 //! before any effect.
 use sha2::{Digest, Sha256};
-use worth_store::physical_runtime::{
-    AdmittedRecordPlacementPolicy, OrderedJournalBundleDenial, OrderedJournalBundleFailure,
-    OrderedJournalName, OrderedJournalPublication, OrderedJournalPublicationFailure,
-    OrderedJournalPublished, OrderedJournalResolution, PhysicalMutationDeadline,
-    ServingPhysicalRuntime,
-};
+use worth_store::physical_runtime::{AdmittedRecordPlacementPolicy, OrderedJournalBundleDenial, OrderedJournalBundleFailure, OrderedJournalPublication, OrderedJournalPublicationFailure, OrderedJournalPublished, OrderedJournalResolution, PhysicalMutationDeadline, ServingPhysicalRuntime};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 use worth_store_test_support::harness::physical_residency::{
     PhysicalResidencyStoreWorld, COURT_LEDGER,
 };

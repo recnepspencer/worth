@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_foundational::facade::{
     aspects, AbsenceLaw, AspectBinding, AspectContract, AspectContractRevision,
     AspectEquivalenceBasis, AspectEvolutionPolicy, AspectIdentity, AspectKey, AspectMaskContract,
-    CanonicalDigestId, CanonicalRecordFormat, FieldKey, ScalarAspectType, StructAspectShape,
+    CanonicalRecordFormat, FieldKey, ScalarAspectType, StructAspectShape,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationFieldBindingOwnerKind, ApplicationFieldPresence, ApplicationFieldValueMeaning,
     ApplicationSchemaBindingIdentity, ApplicationSchemaMember, ErasedApplicationSchemaDeclaration,

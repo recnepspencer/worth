@@ -8,6 +8,7 @@
 "license" = { "workspace" = true }
 
 [dependencies]
+worth-store-physical-observations.workspace = true
 "worth-execution" = { "path" = "../../../../crates/worth-execution" }
 "worth-testkit-compiler" = { "path" = "../../../../crates/worth-testkit-compiler" }
 "serde_json" = { "version" = "^1" }
@@ -36,3 +37,6 @@ path = "tests/worth_store_court_store_replication_physical_blob_journeys.rs"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }

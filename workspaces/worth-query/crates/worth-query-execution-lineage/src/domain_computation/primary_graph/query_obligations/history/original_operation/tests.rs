@@ -1,9 +1,8 @@
 //! The live holder may retry or close after the rollback has reached the durable fold.
 use super::*;
 use std::num::NonZeroU64;
-use worth_foundational::facade::{
-    CanonicalDigestId, DurableWorldOwnerIdentity, HomeIdentity, WorldOwnerSlotIdentity,
-};
+use worth_foundational::facade::{DurableWorldOwnerIdentity, HomeIdentity, WorldOwnerSlotIdentity};
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[test]
 fn acknowledged_initial_accepts_only_the_live_owners_interrupted_rollback() {

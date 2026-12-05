@@ -61,7 +61,7 @@ impl HomeProgramTransitionIntent {
     pub(crate) fn predecessor_signal_overlay(
         &self,
     ) -> Option<worth_signal::facade::durability::SignalOverlayBasis> {
-        use worth_foundational::facade::CanonicalDigestId;
+        use worth_foundational_identities::facade::CanonicalDigestId;
         use worth_signal::facade::durability::{SchemaVersionDigest, SignalOverlayBasis};
         let reference = self.plan().predecessor();
         let schema =

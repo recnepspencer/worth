@@ -9,8 +9,10 @@ use std::{
     path::PathBuf,
     time::{Duration, Instant},
 };
-use worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext;
 use worth_store::physical_runtime::ManagedPhysicalIntegrityScrubRequest;
+use worth_store_physical_observations::facade::{
+    write_observation_report, PhysicalIntegrityRuntimeReportContext,
+};
 
 pub(super) const REQUEST_ENV: &str = "WORTH_C9_ARTIFACT_REQUEST";
 
@@ -71,9 +73,7 @@ pub(super) fn run_subject_if_requested() -> bool {
                 .open(&request.report)
                 .unwrap();
             let mut output = std::io::BufWriter::new(file);
-            handle
-                .write_observation_report(context, 4 * 1024 * 1024, &mut output)
-                .unwrap();
+            write_observation_report(&mut handle, context, 4 * 1024 * 1024, &mut output).unwrap();
             output.flush().unwrap();
             drop(output);
             super::ordinary_record_observation::require(&serving, &request, &inventory);

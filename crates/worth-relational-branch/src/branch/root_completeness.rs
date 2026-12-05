@@ -4,7 +4,7 @@ use super::{
     RelationalBranchVisibilityCommitment, RelationalRootCommitEvidence,
 };
 use crate::history::data::CanonicalCommitEnvelope;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Clone, Copy)]
 struct ReconstructedContent {

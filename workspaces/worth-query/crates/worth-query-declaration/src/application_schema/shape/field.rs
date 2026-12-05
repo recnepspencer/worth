@@ -1,6 +1,7 @@
 use worth_foundational::facade::{
-    canonicalization, CanonicalBasisReadyArtifact, CanonicalDigestAlgorithmId, CanonicalDigestId,
+    canonicalization, CanonicalBasisReadyArtifact, CanonicalDigestAlgorithmId,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::ApplicationValueMeaningDenial;
 use crate::application_schema::{

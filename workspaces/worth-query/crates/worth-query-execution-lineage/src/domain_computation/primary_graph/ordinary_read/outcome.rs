@@ -1,5 +1,5 @@
 use super::super::WorthQueryInvariantProjectionWork;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// The provider version an ordinary read observed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]

@@ -9,6 +9,7 @@ use contracts::identity::data::primitives::{PartitionId, VersionId};
 use serde_json::Value;
 use std::sync::Arc;
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[test]
 fn codec_retirement_projection_keeps_meaning_and_omits_runtime_identity_slots() {
@@ -31,8 +32,8 @@ fn codec_retirement_projection_keeps_meaning_and_omits_runtime_identity_slots() 
             .unwrap(),
             family: "codec-family".into(),
             source_scope: EntityId::new(PartitionId::main(), 0, 1),
-            source_partition: worth_foundational::CanonicalDigestId::new([5; 32]),
-            source_epoch: worth_foundational::CanonicalDigestId::new([6; 32]),
+            source_partition: worth_foundational_identities::facade::CanonicalDigestId::new([5; 32]),
+            source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new([6; 32]),
         },
         source,
         retiring: RelationalCommitReceipt {

@@ -1,7 +1,8 @@
 //! Sketches whose profile outline and constrained solve certificate are Store
 //! content. Each content column holds the frame's reference.
 use serde::{Deserialize, Serialize};
-use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+use worth_foundational::facade::ContentRefId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_schema::{fragment::*, *},

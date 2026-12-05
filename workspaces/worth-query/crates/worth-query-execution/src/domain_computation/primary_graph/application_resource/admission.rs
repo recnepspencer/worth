@@ -15,7 +15,7 @@ use crate::domain_computation::{
 };
 pub(super) use preparation::prepare;
 use std::sync::Arc;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_installation::facade::WorthQueryInstalledResourceAccessContract;
 

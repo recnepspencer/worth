@@ -3,7 +3,7 @@ use super::{
     WalFrameV1ChecksumCalculator, WalFrameV1Denial, WalFrameV1Header, WAL_FRAME_V1_FOOTER_BYTES,
     WAL_FRAME_V1_HEADER_BYTES,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// One exact, checksum-admitted WAL v1 frame borrowed from bounded bytes.
 ///

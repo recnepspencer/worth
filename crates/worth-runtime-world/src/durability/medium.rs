@@ -99,8 +99,8 @@ impl WorldDurableHomeBinding {
             return Err(super::WorldReadmissionDenial::ForeignOwner);
         }
         let boundary = worth_foundational::facade::HomeProgramRevisionBoundary::from_recorded(
-            worth_foundational::facade::CanonicalDigestId::new(self.program_revision),
-            worth_foundational::facade::CanonicalDigestId::new(program_revision),
+            worth_foundational_identities::facade::CanonicalDigestId::new(self.program_revision),
+            worth_foundational_identities::facade::CanonicalDigestId::new(program_revision),
             through,
         );
         let lineage =
@@ -272,6 +272,12 @@ pub trait RuntimeWorldDurableMedium: Debug + Send + Sync {
         _follower: std::sync::Arc<dyn WorldOccurrenceFollower>,
     ) -> Option<WorldOccurrenceFollowerScope> {
         None
+    }
+
+    /// The current owner call requires its occurrence and its retention
+    /// acquisition to share the canonical Relational commit's WAL member.
+    fn requires_occurrence_follower(&self) -> bool {
+        false
     }
 }
 

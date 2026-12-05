@@ -93,10 +93,11 @@ pub use crate::session::{
     WorthQueryOwnedSessionDenial, WorthQueryOwnedSessionSnapshot, WorthQueryPage,
     WorthQueryPageCursor, WorthQueryPreviewSubscription, WorthQueryPreviewSubscriptionDenial,
     WorthQueryReadDenial, WorthQuerySessionCommit, WorthQuerySessionIndexedQuery,
-    WorthQuerySessionPrincipalSource, WorthQuerySessionQuery, WorthQuerySessionRunDenial,
-    WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
-    WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription,
-    WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
+    WorthQuerySessionPrincipalSource, WorthQuerySessionQuery, WorthQuerySessionRunAndPinDenial,
+    WorthQuerySessionRunDenial, WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial,
+    WorthQueryTypedLiveCloseDenial, WorthQueryTypedLiveRefreshDenial,
+    WorthQueryTypedLiveSubscription, WorthQueryTypedManagedIndexRefreshDenial,
+    WorthQueryTypedManagedIndexWatch,
 };
 pub use crate::session::{
     OperationWorkLedger, OwnedPreviewSubscription, OwnedSessionWorkspace, OwnedWorkspaceGesture,
@@ -198,7 +199,8 @@ pub use crate::source_custody::{
 pub mod temporal_contribution;
 pub mod undo;
 pub mod world_management;
-pub use worth_foundational::facade::{CanonicalDigestId, DurableOwnerFamily};
+pub use worth_foundational::facade::DurableOwnerFamily;
+pub use worth_foundational_identities::facade::CanonicalDigestId;
 /// Typed refusal from fresh authored-program installation before Home service.
 pub use worth_query_execution::facade::application_home_integration::QueryHomeSignalProgramPreparationDenial;
 pub use worth_runtime_world::facade::{

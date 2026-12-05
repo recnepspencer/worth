@@ -297,7 +297,7 @@ fn ordinary_selected_native_refuses_before_incarnation_and_native_or_world_publi
     });
     let selected = crate::checkpoint::SelectedHomeSource::capture(&serving, &request).unwrap();
     let journals = crate::registry::HOME_JOURNALS.map(|journal| {
-        worth_store::physical_runtime::OrderedJournalName::new(journal.name).unwrap()
+        worth_store_ordered_journal::facade::OrderedJournalName::new(journal.name).unwrap()
     });
     let heads = journals.map(|name| selected.journal_head(&serving, name, &request).unwrap());
     assert!(matches!(

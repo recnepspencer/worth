@@ -6,7 +6,8 @@ pub mod readmission;
 use super::denial::RelationalContentDenial as Denial;
 use crate::content::codec::RelationalContentCodec as Codec;
 use std::{collections::BTreeMap, sync::Arc};
-use worth_foundational::facade::{CanonicalDigestId, ContentFormat};
+use worth_foundational::facade::ContentFormat;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Clone, Debug)]
 pub struct RelationalContentFormat(Arc<InstalledFormat>);

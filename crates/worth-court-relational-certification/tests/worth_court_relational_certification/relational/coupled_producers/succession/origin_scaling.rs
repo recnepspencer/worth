@@ -193,7 +193,8 @@ fn edit(
                 else {
                     unreachable!()
                 };
-                meaning.source_epoch = worth_foundational::CanonicalDigestId::new([epoch; 32]);
+                meaning.source_epoch =
+                    worth_foundational_identities::facade::CanonicalDigestId::new([epoch; 32]);
                 let roles = prior
                     .members()
                     .map(|(role, name, _, id)| RequiredOutputRoleTarget {

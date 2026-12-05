@@ -271,7 +271,7 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
         AdoptionRecordDetails, PreparationFailure, PreparedAdoptionPublication,
     };
     let publication=match PreparedAdoptionPublication::prepare(selected,proposal,request,execution,&mut support_custody,AdoptionRecordDetails {
-        source:worth_foundational::facade::CanonicalDigestId::new(*source.as_bytes()),target:worth_foundational::facade::CanonicalDigestId::new(*target.as_bytes()),selected:selected_entity_count as u64,migration:migration_description.as_ref().map(|m|(m.operation().to_owned(),m.effect_count() as u64)),
+        source:worth_foundational_identities::facade::CanonicalDigestId::new(*source.as_bytes()),target:worth_foundational_identities::facade::CanonicalDigestId::new(*target.as_bytes()),selected:selected_entity_count as u64,migration:migration_description.as_ref().map(|m|(m.operation().to_owned(),m.effect_count() as u64)),
     }) {
         Ok(prepared)=>prepared,
         Err(PreparationFailure::Native(cause))=>return Err(map_relational_preparation_denial(cause)),

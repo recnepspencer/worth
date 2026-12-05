@@ -1,4 +1,7 @@
 //! Count-first scheduling reads only bounded descriptive suffix headers.
+use worth_store_ordered_journal::facade::{
+    OrderedJournalName, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+};
 mod memo;
 use super::{ApplicationHomeCheckpointDenial as Denial, ApplicationHomeCheckpointLimits as Limits};
 pub(crate) use memo::CadenceMemo;

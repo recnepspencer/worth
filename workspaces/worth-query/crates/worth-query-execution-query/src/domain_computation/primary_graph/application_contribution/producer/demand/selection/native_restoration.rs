@@ -47,10 +47,10 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 ),
             family: Family::IDENTITY.to_owned(),
             source_scope: source.source_root(),
-            source_partition: worth_foundational::CanonicalDigestId::new(
+            source_partition: worth_foundational_identities::facade::CanonicalDigestId::new(
                 source.partition_identity(),
             ),
-            source_epoch: worth_foundational::CanonicalDigestId::new(
+            source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new(
                 source.checkpoint_identity().bytes(),
             ),
         };

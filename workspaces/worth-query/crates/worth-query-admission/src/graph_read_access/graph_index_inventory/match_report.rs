@@ -14,7 +14,7 @@ use crate::graph_read_access::{
     WorthQueryGraphReadAccessRequirementKind, WorthQueryGraphReadAccessRequirementRow,
     WorthQueryGraphReadAccessRequirementSet, WorthQueryGraphReadRequiredCapabilityOwner,
 };
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use std::fmt::{self, Write};
 

@@ -7,7 +7,8 @@ use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternal
 use worth_query_execution_attempt::facade::ports::InboundReceiptInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryInboundPendingReason;
 
-use worth_foundational::facade::{AspectValue, CanonicalDigestId};
+use worth_foundational::facade::AspectValue;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 

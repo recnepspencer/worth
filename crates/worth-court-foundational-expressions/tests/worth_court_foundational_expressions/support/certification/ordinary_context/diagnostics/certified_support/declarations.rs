@@ -1,3 +1,4 @@
+pub(crate) use worth_foundational_identities::facade::BoundaryHandle;
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use {
     worth_foundational::admit_current_basis_boundary_artifact,
@@ -10,7 +11,7 @@ pub(crate) use {
     worth_foundational::foundational_transition_current_basis_authority,
     worth_foundational::materialize_admitted_foundational_profile,
     worth_foundational::materialize_descriptive_boundary_surface,
-    worth_foundational::request_foundational_profile_set, worth_foundational::BoundaryHandle,
+    worth_foundational::request_foundational_profile_set,
     worth_foundational::CanonicalizationRuleVersion,
     worth_foundational::CertificationPostureProfile,
     worth_foundational::CompatibilityPostureProfile,
@@ -143,11 +144,11 @@ pub(crate) fn current_basis_receipt_source() -> CurrentBasisCommitReceiptArtifac
         .expect("committed authority")
         .issue_receipt(
             worth_foundational::FoundationalCommitReceiptIdentity::new(
-                worth_foundational::BoundaryHandle::new(701),
+                worth_foundational_identities::facade::BoundaryHandle::new(701),
             ),
-            worth_foundational::FoundationalCommitId::new(worth_foundational::BoundaryHandle::new(
-                700,
-            )),
+            worth_foundational::FoundationalCommitId::new(
+                worth_foundational_identities::facade::BoundaryHandle::new(700),
+            ),
             foundational_commit_receipt_issuance(),
         )
         .expect("receipt");

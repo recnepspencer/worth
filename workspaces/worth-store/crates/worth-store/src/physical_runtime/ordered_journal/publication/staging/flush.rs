@@ -1,15 +1,17 @@
 //! Publishing staged entries: alone, ahead of another writer, or as the
 //! prefix of a led publication's single WAL member.
 use super::super::admission::{admit_home_writer, AdmissionReservation};
-use super::super::bundle::plan::PlannedBundle;
 use super::*;
-use crate::physical_runtime::ordered_journal::frame::MAXIMUM_HEADER_BYTES;
 use std::sync::Arc;
+use worth_store_ordered_journal::facade::MAXIMUM_HEADER_BYTES;
 use worth_store_physical_format::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES;
 
 type Failure = OrderedJournalBundleFailure;
 type Interruption = Option<Arc<worth_execution::ExecutionInterruptionView>>;
 type Cell = Arc<Mutex<OrderedJournalStagedFate>>;
+
+mod planning;
+mod required_pin;
 
 fn set(cell: &Cell, fate: OrderedJournalStagedFate) {
     *cell.lock().unwrap_or_else(|p| p.into_inner()) = fate;
@@ -161,11 +163,41 @@ impl ServingPhysicalRuntime {
         owner: (u64, [u8; 32]),
         interruption: Interruption,
     ) -> Result<OrderedJournalPublished, Failure> {
+        let required = journal == OrderedJournalName::relational_canonical_commits()
+            && self.requires_successor_root_pin();
+        let request = if required {
+            Some(
+                self.take_successor_root_pin()
+                    .ok_or_else(|| Failure::FollowerRefused {
+                        detail: "This invocation has already submitted its successor pin"
+                            .to_owned(),
+                    })?,
+            )
+        } else {
+            None
+        };
+        let registry = request.as_ref().map(|_| self.root_protection());
+        let _pin_journal = registry
+            .as_ref()
+            .map(|registry| registry.pins().lock_journal());
+        let pin = request
+            .zip(registry.as_ref())
+            .map(|(request, registry)| request.reserve(registry))
+            .transpose()
+            .map_err(|error| Failure::FollowerRefused {
+                detail: format!("Successor pin admission refused: {error:?}"),
+            })?;
         let deadline = publication.deadline;
         let writer = admit_home_writer(self, &[journal], deadline, interruption.as_deref())?;
         let (payload_bytes, digest) = publication.payload_identity();
         let (staged, _taken) = self.take_staged(&writer);
         let follower = self.take_follower(journal);
+        if pin.is_some() && follower.is_none() {
+            self.restore_staged(staged);
+            return Err(Failure::FollowerRefused {
+                detail: "A successor pin requires the World occurrence".to_owned(),
+            });
+        }
         let lead = OrderedJournalLead {
             journal,
             position: publication.position,
@@ -183,7 +215,21 @@ impl ServingPhysicalRuntime {
                     detail: refusal.detail,
                 });
             }
-            Some(Ok(entries)) => self.position_followers(&staged, (journal, &publication), entries),
+            Some(Ok(entries)) if pin.is_some() && entries.is_empty() => {
+                self.restore_staged(staged);
+                follower
+                    .expect("follower returned no occurrence")
+                    .settle(OrderedJournalFollowerFate::ProvenNoEffect);
+                return Err(Failure::FollowerRefused {
+                    detail: "A successor pin requires the World occurrence".to_owned(),
+                });
+            }
+            Some(Ok(mut entries)) => {
+                if let Some(pin) = &pin {
+                    entries.push((OrderedJournalName::physical_root_pins(), pin.payload()));
+                }
+                self.position_followers(&staged, (journal, &publication), entries)
+            }
             None => Ok(Vec::new()),
         };
         let followers = match followers {
@@ -204,6 +250,18 @@ impl ServingPhysicalRuntime {
                 follower.settle(fate);
             }
         };
+        if let Some(pin) = pin {
+            let mut tail = vec![(journal, publication)];
+            tail.extend(followers);
+            return self.publish_required_pin(
+                staged,
+                tail,
+                pin,
+                &writer,
+                interruption,
+                settle_follower,
+            );
+        }
         if payload_bytes.saturating_add(MAXIMUM_HEADER_BYTES as u64)
             > self.ordered_journal_batch_bytes()
             && let Err(failure) = crate::physical_runtime::ordered_journal::chunks::stage(
@@ -233,7 +291,7 @@ impl ServingPhysicalRuntime {
                 .into_iter()
                 .map(|entry| (entry.journal, entry.publication))
                 .chain(tail);
-            match self.publish_planned(entries, &writer, interruption.clone()) {
+            match self.publish_planned(entries, &writer, interruption.clone(), None) {
                 Ok(Ok(published)) => {
                     let (prefix, rest) = published.entries().split_at(cells.len());
                     for (cell, (_, receipt)) in cells.iter().zip(prefix) {
@@ -299,7 +357,7 @@ impl ServingPhysicalRuntime {
             tail.truncate(1);
             settle_follower(OrderedJournalFollowerFate::Declined);
         }
-        match self.publish_planned(tail, writer, interruption) {
+        match self.publish_planned(tail, writer, interruption, None) {
             Ok(Ok(published)) if !declined => {
                 Ok(self.settle_tail(published.entries(), journal, settle_follower))
             }
@@ -330,65 +388,5 @@ impl ServingPhysicalRuntime {
                 .collect(),
         ));
         tail[0].1
-    }
-
-    /// Plans `entries` as one bundle and appends it when its framed records
-    /// fit one batch. `Err` returns the entries untouched: nothing happened.
-    #[allow(clippy::type_complexity)]
-    fn publish_planned(
-        &self,
-        entries: impl IntoIterator<Item = (OrderedJournalName, OrderedJournalPublication)>,
-        _writer: &AdmissionReservation,
-        interruption: Interruption,
-    ) -> Result<
-        Result<OrderedJournalBundlePublished, Failure>,
-        (
-            Vec<(OrderedJournalName, OrderedJournalPublication)>,
-            Failure,
-        ),
-    > {
-        let mut bundle = self.ordered_journal_bundle();
-        let mut refused = None;
-        for (name, publication) in entries {
-            if refused.is_some() {
-                bundle.entries.push((name, publication));
-                continue;
-            }
-            // Staging validates order and limits; on refusal keep the entry.
-            if let Err(denial) = bundle.check_stage(name, &publication) {
-                refused = Some(Failure::Staging(denial));
-            }
-            bundle.entries.push((name, publication));
-        }
-        if let Some(failure) = refused.or_else(|| bundle.refuse_unresolved().err()) {
-            return Err((bundle.into_entries(), failure));
-        }
-        let deadline = match bundle.deadline() {
-            Ok(deadline) => deadline,
-            Err(failure) => return Err((bundle.into_entries(), failure)),
-        };
-        match bundle.plan(deadline) {
-            Ok(PlannedBundle::Durable(published)) => Ok(Ok(published)),
-            Ok(PlannedBundle::Append(planned))
-                if planned.record_bytes <= self.ordered_journal_batch_bytes() =>
-            {
-                Ok(bundle.execute_planned(
-                    planned.append,
-                    &planned.receipts,
-                    planned.heads,
-                    interruption,
-                ))
-            }
-            Ok(PlannedBundle::Append(planned)) => {
-                let failure = Failure::Batch(
-                    crate::physical_runtime::RecordAppendDenial::BatchByteLimitExceeded {
-                        required_bytes: planned.record_bytes,
-                        maximum_bytes: self.ordered_journal_batch_bytes(),
-                    },
-                );
-                Err((bundle.into_entries(), failure))
-            }
-            Err(failure) => Err((bundle.into_entries(), failure)),
-        }
     }
 }

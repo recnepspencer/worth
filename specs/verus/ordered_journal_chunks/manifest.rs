@@ -1,9 +1,9 @@
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks.rs:28-28 sha256:fc935f537341e7d70274eb29d6943fbbc614c4e46fdcb865259cc3849e97f7a2
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/frame.rs:24-27 sha256:53dbc179cd35aba2038306315a81edb2224071408406d0039544e151a151d7d6
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/frame.rs:192-211 sha256:d25f6b9391e9196e75946e20e60057342ee184b7e7dde8c08396166c3762579a
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks.rs:119-148 sha256:4dbaa88ccd8ce968b334765d69eec3b90b25477feee5b95a463e9b42f604e1f0
+//! proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/chunk_locator.rs:3-3 sha256:5838cb345a3dd605f5f0b3660113ff19aeacf07cf6c33d73e2af83b59bbe6927
+//! proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/frame.rs:24-27 sha256:53dbc179cd35aba2038306315a81edb2224071408406d0039544e151a151d7d6
+//! proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/frame.rs:198-217 sha256:f3224a2c93a98b94602b8a5d610f558c9b52583392384ea94be11a49f1853633
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks.rs:94-123 sha256:4dbaa88ccd8ce968b334765d69eec3b90b25477feee5b95a463e9b42f604e1f0
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks/checkpoint.rs:15-157 sha256:b2cda1c33f8d271788cca668c1faeed3253cc0cf51156217828cd731a4a2f739
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush.rs:207-220 sha256:10a84c9f368c61eb096b0a1709e8eb7a7471efae6c156b8a3f1b6432f3dacdec
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush.rs:265-278 sha256:10a84c9f368c61eb096b0a1709e8eb7a7471efae6c156b8a3f1b6432f3dacdec
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/chunks/read.rs:29-82 sha256:42a4c593b69ed13df898d8fbf78bebcde8b7ccbf49fdaf216d432242a73807b3
 //! A manifest can name only the exact receipts produced by successful
 //! physical chunk appends. Recovery selects the previous entry until the

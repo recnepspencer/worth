@@ -2,6 +2,9 @@ use crate::process::application::wal_first_commits::{payload, placement};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Barrier;
 use std::time::Instant;
+use worth_store_ordered_journal::facade::{
+    OrderedJournalName, OrderedJournalRegistry, WalGroupCommitPolicy,
+};
 
 use worth_proof::TransitionOutcome;
 use worth_store::physical_runtime::*;

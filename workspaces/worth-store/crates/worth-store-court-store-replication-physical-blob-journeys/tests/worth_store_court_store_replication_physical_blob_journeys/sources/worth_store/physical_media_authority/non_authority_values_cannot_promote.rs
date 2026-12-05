@@ -1,12 +1,13 @@
 use core::num::NonZeroU64;
 use std::path::PathBuf;
-use worth_foundational::{CanonicalDigestId, FoundationalProfileDifferenceReport};
+use worth_foundational::FoundationalProfileDifferenceReport;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::{AuthorityMarker, AuthorityWitness, TransitionOutcome};
 use worth_store::physical_runtime::RuntimeIdentity;
 use worth_store_physical_backend::{
     BackendCapabilityClaimWitness, BackendCapabilityStale, MediaOperationOutcome,
-    MediaOperationResult, PositionedReadOutcome, PositionedReadResult,
-    QualifiedDirectIoCapability, RootProfileQualificationReport,
+    MediaOperationResult, PositionedReadOutcome, PositionedReadResult, QualifiedDirectIoCapability,
+    RootProfileQualificationReport,
 };
 use worth_store_physical_format::store_namespace::{
     BridgedStoreNamespaceIdentityBoundary, ProposedStoreIdentity, StoreNamespaceIdentityBoundary,

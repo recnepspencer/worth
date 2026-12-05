@@ -2,9 +2,10 @@ use super::{WorthQueryCanonicalIdentityBasis, WorthQueryCanonicalIdentityStop};
 use crate::graph_read_access::digest_text::admitted_text_clone;
 use worth_foundational::facade::{
     canonicalization, prepare_owned_canonical_basis_sequence_admitted, CanonicalBasisEntry,
-    CanonicalBasisValue, CanonicalDigestAlgorithmId, CanonicalDigestId, CanonicalDigestWorkBudget,
+    CanonicalBasisValue, CanonicalDigestAlgorithmId, CanonicalDigestWorkBudget,
     CanonicalIntegerWidth,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 
 pub(crate) struct WorthQueryAdmittedCanonicalIdentityBasis {

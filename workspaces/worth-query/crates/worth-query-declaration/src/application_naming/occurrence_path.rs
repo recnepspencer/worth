@@ -1,6 +1,6 @@
 use std::fmt;
 use std::str::FromStr;
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 
 /// Separates the segments of a rendered occurrence key.
 const SEGMENT_SEPARATOR: char = '/';

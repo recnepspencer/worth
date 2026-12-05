@@ -88,8 +88,8 @@ fn home_close_does_not_revoke_a_shared_external_authentication_service() {
     let principal = authenticate_operator(home.primary_graph().installed_schema(), &scope);
     let intent = WorthQueryAuthenticationEventIntent::new(
         "certification-account-login",
-        worth_foundational::facade::CanonicalDigestId::new([0x11; 32]),
-        worth_foundational::facade::CanonicalDigestId::new([0x22; 32]),
+        worth_foundational_identities::facade::CanonicalDigestId::new([0x11; 32]),
+        worth_foundational_identities::facade::CanonicalDigestId::new([0x22; 32]),
     )
     .unwrap();
     let event =

@@ -1,6 +1,6 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use sha2::{Digest, Sha256};
 

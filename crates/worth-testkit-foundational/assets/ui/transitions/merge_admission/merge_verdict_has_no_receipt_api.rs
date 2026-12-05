@@ -1,15 +1,17 @@
 use worth_foundational::{
-    foundational_branch_candidate, foundational_merge, BoundaryEpoch, BoundaryHandle,
-    CanonicalDigestId, EquivalenceBasisId, FoundationalBranchCandidateId,
-    FoundationalBranchCandidateForkBasis, FoundationalBranchId, FoundationalBranchCandidateObservationBasis,
-    FoundationalMergeBaseSelectionBasis, FoundationalMergeBasis, FoundationalMergeIntent,
-    FoundationalMergeStructuralSummary, FoundationalStrategyBasis,
+    foundational_branch_candidate, foundational_merge, FoundationalBranchCandidateForkBasis,
+    FoundationalBranchCandidateId, FoundationalBranchCandidateObservationBasis,
+    FoundationalBranchId, FoundationalMergeBaseSelectionBasis, FoundationalMergeBasis,
+    FoundationalMergeIntent, FoundationalMergeStructuralSummary, FoundationalStrategyBasis,
     FoundationalTransitionBasisFamily, FoundationalTransitionBasisIdentity,
     FoundationalTransitionBasisVersion, FoundationalTransitionStrategyContractBasis,
     FoundationalTransitionStrategyDescriptorDigest, FoundationalTransitionStrategyFamily,
     FoundationalTransitionStrategyId, FoundationalTransitionStrategyIdentity,
     FoundationalTransitionStrategyOwnershipClass, FoundationalTransitionStrategySemanticName,
     FoundationalTransitionStrategyVersion,
+};
+use worth_foundational_identities::facade::{
+    BoundaryEpoch, BoundaryHandle, CanonicalDigestId, EquivalenceBasisId,
 };
 use worth_proof::TransitionOutcome;
 

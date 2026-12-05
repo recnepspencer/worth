@@ -25,15 +25,15 @@ pub struct RelationalBranchTarget {
 /// branch-reference grammar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelationalBranchRootDescriptor {
-    truth_root: worth_foundational::CanonicalDigestId,
-    schema_root: worth_foundational::CanonicalDigestId,
+    truth_root: worth_foundational_identities::facade::CanonicalDigestId,
+    schema_root: worth_foundational_identities::facade::CanonicalDigestId,
 }
 
 impl RelationalBranchRootDescriptor {
     pub const fn new(truth_root: [u8; 32], schema_root: [u8; 32]) -> Self {
         Self {
-            truth_root: worth_foundational::CanonicalDigestId::new(truth_root),
-            schema_root: worth_foundational::CanonicalDigestId::new(schema_root),
+            truth_root: worth_foundational_identities::facade::CanonicalDigestId::new(truth_root),
+            schema_root: worth_foundational_identities::facade::CanonicalDigestId::new(schema_root),
         }
     }
 

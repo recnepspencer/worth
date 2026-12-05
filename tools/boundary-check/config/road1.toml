@@ -12,10 +12,28 @@ forbidden_targets = ["worth-store"]
 guidance = "C.11 mechanism crates depend downward; only Store composes Blob, Layout, and LSM owners"
 
 [[source_dependency_allowlists]]
+workspace_manifest = "workspaces/worth-store/Cargo.toml"
+sources = ["worth-store-ordered-journal"]
+allowed_targets = ["sha2", "worth-execution", "worth-foundational-identities", "worth-store-physical-format"]
+guidance = "Ordered journal framing and declarations stay below Store's live runtime and publication authority."
+
+[[source_dependency_allowlists]]
+workspace_manifest = "workspaces/worth-store/Cargo.toml"
+sources = ["worth-store-physical-observations"]
+allowed_targets = ["serde_json", "worth-store", "worth-store-physical-format", "worth-store-physical-integrity", "worth-store-wal"]
+guidance = "Integrity report serialization consumes the managed scrub handle and has no recovery or media dependency."
+
+[[source_dependency_allowlists]]
 workspace_manifest = "Cargo.toml"
 sources = ["worth-dst"]
 allowed_targets = ["serde_json", "worth-execution", "worth-foundational"]
 guidance = "The deterministic simulation testkit stays below domain runtimes; only Execution time, portable values and the trace encoder are allowed"
+
+[[source_dependency_allowlists]]
+workspace_manifest = "Cargo.toml"
+sources = ["worth-foundational-identities"]
+allowed_targets = ["serde", "rmp-serde", "serde_json"]
+guidance = "Portable identities have no WORTH dependencies; Serde keeps the digest ID wire contract and the dev codecs check its bytes."
 
 [[source_dependency_allowlists]]
 workspace_manifest = "Cargo.toml"
@@ -92,6 +110,7 @@ allowed_targets = [
   "sha2",
   "tempfile",
   "worth-foundational",
+  "worth-foundational-identities",
   "worth-proof",
   "worth-store-authority",
   "worth-store-budgets",
@@ -461,6 +480,7 @@ allowed_targets = [
   "sha2",
   "worth-execution",
   "worth-foundational",
+  "worth-foundational-identities",
   "worth-proof",
   "worth-relational",
   "worth-runtime-bridge",
@@ -549,7 +569,7 @@ guidance = "M3 D1: only Query Host composes Store Application; other Query packa
 [[source_dependency_allowlists]]
 workspace_manifest = "workspaces/worth-query/Cargo.toml"
 sources = ["worth-query-host"]
-allowed_targets = ["worth-query-admission", "worth-query-declaration", "worth-query-execution", "worth-query-installation", "worth-query-macros", "worth-query-publication", "worth-query-package-archive", "worth-query-decl", "worth-runtime-bridge", "worth-runtime-world", "worth-execution", "worth-harness", "worth-foundational", "worth-proof", "worth-relational", "worth-store-application", "serde", "sha2"]
+allowed_targets = ["worth-query-admission", "worth-query-declaration", "worth-query-execution", "worth-query-installation", "worth-query-macros", "worth-query-publication", "worth-query-package-archive", "worth-query-decl", "worth-runtime-bridge", "worth-runtime-world", "worth-execution", "worth-harness", "worth-foundational", "worth-foundational-identities", "worth-proof", "worth-relational", "worth-store-application", "serde", "sha2"]
 guidance = "M3 D1: Host may compose only Store Application, never another Store implementation owner"
 
 [[source_identifier_denials]]

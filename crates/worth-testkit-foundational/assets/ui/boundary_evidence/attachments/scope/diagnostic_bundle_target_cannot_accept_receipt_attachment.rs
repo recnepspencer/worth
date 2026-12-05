@@ -1,9 +1,10 @@
 use worth_foundational::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
-    BoundaryHandle, FoundationalDiagnosticLocator, FoundationalTransitionLocator,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
     FoundationalBoundaryEvidenceReceiptBoundary, FoundationalCommitId,
     FoundationalCommitParentBasis, FoundationalCommitParentageLocator,
+    FoundationalDiagnosticLocator, FoundationalTransitionLocator,
 };
+use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 
 fn main() {
     let _ = boundary_evidence()
@@ -19,7 +20,7 @@ fn main() {
                         FoundationalCommitParentageLocator::new(
                             FoundationalCommitId::new(BoundaryHandle::new(2)),
                             FoundationalCommitParentBasis::new(
-                                worth_foundational::EquivalenceBasisId::new(3),
+                                worth_foundational_identities::facade::EquivalenceBasisId::new(3),
                             ),
                         ),
                     ),

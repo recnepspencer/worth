@@ -2,11 +2,10 @@
 use worth_execution::ExecutionRequest;
 use worth_execution::{CancellationSource, SerialMemoryBudget, SerialRequest};
 use worth_foundational::facade::{
-    CanonicalDigestId, DurableWorldOwnerIdentity, HomeProgramRevisionBoundary,
-};
-use worth_foundational::facade::{
     DurableCompositePublicationAttemptIdentity, HomeIdentity, WorldOwnerSlotIdentity,
 };
+use worth_foundational::facade::{DurableWorldOwnerIdentity, HomeProgramRevisionBoundary};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_world::facade::{WorldHomeProgramLineage, WorldReadmissionDenial as Denial};
 fn owner(slot: u64) -> DurableWorldOwnerIdentity {
     DurableWorldOwnerIdentity::from_recorded(

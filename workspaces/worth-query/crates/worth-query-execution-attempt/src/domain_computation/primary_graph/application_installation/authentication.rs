@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::authentication_event::WorthQueryAuthenticationEventIntent;
 
 use crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::RequiredWorkflowApproval;

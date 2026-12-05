@@ -236,7 +236,7 @@ impl ExternalAcknowledgementEvent {
 
 #[cfg(test)]
 mod tests {
-    use worth_foundational::facade::CanonicalDigestId;
+    use worth_foundational_identities::facade::CanonicalDigestId;
 
     use super::*;
 

@@ -1,7 +1,8 @@
 //! Automatic membership admission uses the real Host service, not a manual release.
 use super::*;
 use crate::process::application::query_original_membership::MembershipJournal;
-use worth_foundational::facade::{CanonicalDigestId, WorldOriginalFate};
+use worth_foundational::facade::WorldOriginalFate;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution::facade::query_obligations::{
     QueryObligationRecord, QueryProgramSupportRecord,
 };

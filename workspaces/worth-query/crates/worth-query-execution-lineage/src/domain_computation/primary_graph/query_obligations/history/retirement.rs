@@ -17,11 +17,11 @@ impl WorthQueryProgramSupportRetirementAttempt {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let durable = state.journal.is_some();
         let durable_counts = state.journal.as_ref().map_or((0, 0), |journal| {
-            journal
-                .ledger
-                .counts(&worth_foundational::facade::CanonicalDigestId::new(
+            journal.ledger.counts(
+                &worth_foundational_identities::facade::CanonicalDigestId::new(
                     *self.revision.as_bytes(),
-                ))
+                ),
+            )
         });
         let entry = state
             .entries
@@ -53,11 +53,11 @@ impl WorthQueryProgramSupportRetirementAttempt {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let durable = state.journal.is_some();
         let durable_counts = state.journal.as_ref().map_or((0, 0), |journal| {
-            journal
-                .ledger
-                .counts(&worth_foundational::facade::CanonicalDigestId::new(
+            journal.ledger.counts(
+                &worth_foundational_identities::facade::CanonicalDigestId::new(
                     *self.revision.as_bytes(),
-                ))
+                ),
+            )
         });
         let entry = state
             .entries

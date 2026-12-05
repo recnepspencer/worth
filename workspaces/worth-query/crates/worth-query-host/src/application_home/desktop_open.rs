@@ -173,6 +173,9 @@ where
         .with_checkpoint_limits(config.checkpoint_limits)
         .with_commit_durability(config.commit_durability)
         .with_wal_group_commit_policy(config.wal_group_commit_policy);
+        if let Some(control) = config.opening_control {
+            request = request.with_opening_control_for_test(control);
+        }
         if let Some(authorization) = config.branch_authorization {
             request = request.with_branch_authorization(authorization);
         }

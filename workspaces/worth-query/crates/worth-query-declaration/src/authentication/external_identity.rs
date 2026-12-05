@@ -230,7 +230,7 @@ fn validate_component(
         Some(WorthQueryExternalPrincipalIdentityDenialKind::Empty)
     } else if value.trim() != value {
         Some(WorthQueryExternalPrincipalIdentityDenialKind::SurroundingWhitespace)
-    } else if worth_foundational::facade::has_control_characters(&value) {
+    } else if worth_foundational_identities::facade::has_control_characters(&value) {
         Some(WorthQueryExternalPrincipalIdentityDenialKind::ControlCharacter)
     } else if value.len() > maximum_bytes {
         Some(WorthQueryExternalPrincipalIdentityDenialKind::TooLong)

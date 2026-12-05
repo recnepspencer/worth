@@ -1,6 +1,7 @@
 //! Recorded bindings are descriptive; a changed revision never advances them.
 use super::*;
-use worth_foundational::facade::{ApplicationHomeBinding, CanonicalDigestId, HomeProgramBinding};
+use worth_foundational::facade::{ApplicationHomeBinding, HomeProgramBinding};
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 fn binding(schema: u8, revision: u8) -> ApplicationHomeBinding {
     let program = HomeProgramBinding::new(

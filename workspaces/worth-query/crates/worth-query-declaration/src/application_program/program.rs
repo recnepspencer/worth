@@ -196,7 +196,7 @@ impl<Schema, Program> ValidatedApplicationProgram<Schema, Program> {
 }
 
 fn require_identity(identity: &str) -> Result<(), ApplicationProgramValidationDenial> {
-    if !worth_foundational::facade::is_valid_identifier_text(identity) {
+    if !worth_foundational_identities::facade::is_valid_identifier_text(identity) {
         Err(denial(
             ApplicationProgramValidationDenialKind::InvalidIdentity,
             identity,

@@ -1,7 +1,7 @@
 //! Exercise component comparison with a body acquired from the Native owner.
 use super::*;
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_relational::facade::{
     identity::KindId, runtime::RelationalPinnedRead, schema::NativeMemberDomain,

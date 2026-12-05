@@ -1,11 +1,12 @@
 use worth_foundational::{
     boundary_evidence, boundary_evidence_api::stronger_lane, BoundaryArtifactField,
-    BoundaryArtifactId, BoundaryArtifactLocator, BoundaryHandle,
-    FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceLineageSubject,
-    FoundationalBoundaryEvidenceMaterializationProfile, FoundationalBoundaryEvidenceReceiptBoundary,
-    FoundationalBoundaryEvidenceSourceBasis, FoundationalCommitId, FoundationalCommitParentBasis,
-    FoundationalCommitParentageLocator, FoundationalTransitionLocator,
+    BoundaryArtifactLocator, FoundationalBoundaryEvidenceFreshnessPosture,
+    FoundationalBoundaryEvidenceLineageSubject, FoundationalBoundaryEvidenceMaterializationProfile,
+    FoundationalBoundaryEvidenceReceiptBoundary, FoundationalBoundaryEvidenceSourceBasis,
+    FoundationalCommitId, FoundationalCommitParentBasis, FoundationalCommitParentageLocator,
+    FoundationalTransitionLocator,
 };
+use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 
 fn main() {
     let materialized = boundary_evidence()
@@ -28,7 +29,7 @@ fn main() {
                                 FoundationalCommitParentageLocator::new(
                                     FoundationalCommitId::new(BoundaryHandle::new(120)),
                                     FoundationalCommitParentBasis::new(
-                                        worth_foundational::EquivalenceBasisId::new(121),
+                                        worth_foundational_identities::facade::EquivalenceBasisId::new(121),
                                     ),
                                 ),
                             ),

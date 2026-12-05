@@ -204,8 +204,8 @@ fn compile_capability_without_installed_operation_edge_is_denied() {
     let binding = ApplicationSchemaBindingIdentity::from_installed_parts(
         1,
         1,
-        worth_foundational::facade::CanonicalDigestId::new([1; 32]),
-        worth_foundational::facade::CanonicalDigestId::new([2; 32]),
+        worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]),
+        worth_foundational_identities::facade::CanonicalDigestId::new([2; 32]),
     );
     let context = ApplicationSchemaAuthoringContext::from_installed_declaration(
         binding,

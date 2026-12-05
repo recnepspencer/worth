@@ -10,7 +10,7 @@ use super::{
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use std::collections::BTreeMap;
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_program::{
     ApplicationWorkflowDataFlow, ApplicationWorkflowDefinitionContentIdentity,
 };

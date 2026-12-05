@@ -75,7 +75,7 @@ fn field_value_and_source_locators_share_the_same_structural_locus() {
 #[test]
 fn artifact_locators_preserve_artifact_field_category() {
     let artifact_locator = worth_foundational::BoundaryArtifactLocator::new(
-        worth_foundational::BoundaryArtifactId::new(42),
+        worth_foundational_identities::facade::BoundaryArtifactId::new(42),
         worth_foundational::BoundaryArtifactField::Payload,
     );
     let source_locator =
@@ -83,7 +83,7 @@ fn artifact_locators_preserve_artifact_field_category() {
 
     assert_eq!(
         artifact_locator.artifact_id(),
-        worth_foundational::BoundaryArtifactId::new(42)
+        worth_foundational_identities::facade::BoundaryArtifactId::new(42)
     );
     assert_eq!(
         artifact_locator.field(),

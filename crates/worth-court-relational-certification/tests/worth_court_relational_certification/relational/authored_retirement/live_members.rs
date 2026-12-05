@@ -81,8 +81,8 @@ fn cascade_retires_and_restores_only_the_complete_live_membership() {
         .unwrap(),
         family: "source-owned".into(),
         source_scope: anchor,
-        source_partition: worth_foundational::CanonicalDigestId::new([0; 32]),
-        source_epoch: worth_foundational::CanonicalDigestId::new([1; 32]),
+        source_partition: worth_foundational_identities::facade::CanonicalDigestId::new([0; 32]),
+        source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]),
     };
     let absence = runtime
         .readmit_required_output_route_absence(execution, &installed, &basis(&runtime), &meaning)

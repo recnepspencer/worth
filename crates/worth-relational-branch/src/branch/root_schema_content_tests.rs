@@ -2,7 +2,8 @@
 use super::*;
 use crate::content::*;
 use std::{any::Any, sync::Arc};
-use worth_foundational::facade::{CanonicalDigestId, ContentFormat};
+use worth_foundational::facade::ContentFormat;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
 #[derive(Debug)]

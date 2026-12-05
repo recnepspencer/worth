@@ -248,7 +248,7 @@ pub(in crate::canonicalization) fn sequence_sha256_with_budget(
     budget: CanonicalDigestWorkBudget,
 ) -> Result<
     (
-        crate::identities::CanonicalDigestId,
+        worth_foundational_identities::facade::CanonicalDigestId,
         CanonicalDigestWorkEvidence,
     ),
     CanonicalDigestDerivationDenial,
@@ -285,7 +285,7 @@ pub(in crate::canonicalization) fn sequence_sha256_with_budget(
         }
     })?;
     Ok((
-        crate::identities::CanonicalDigestId::new(material.digest()),
+        worth_foundational_identities::facade::CanonicalDigestId::new(material.digest()),
         CanonicalDigestWorkEvidence::new(entry_count, material.encoded_bytes(), 0),
     ))
 }

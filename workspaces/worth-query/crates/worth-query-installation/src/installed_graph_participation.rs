@@ -1,6 +1,6 @@
 use std::any::Any;
 use std::sync::Arc;
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 
 use worth_foundational::Sha256Digest;
 use worth_proof::{
@@ -164,8 +164,10 @@ impl WorthQueryInstalledGraphParticipationAuthority {
             commit_authority_required,
             commit_group_identity,
             truth_partition_role,
-            authority_identity: worth_foundational::facade::CanonicalDigestId::new(hash.finish())
-                .render_hex(),
+            authority_identity: worth_foundational_identities::facade::CanonicalDigestId::new(
+                hash.finish(),
+            )
+            .render_hex(),
         };
         let resolved = Recipe::<Unresolved, _>::new(candidate).resolve_with_authority(
             InstalledGraphParticipationBasis {

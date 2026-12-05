@@ -7,7 +7,7 @@
 )]
 pub struct RequiredOutputProducingImplementation {
     build: [u8; 16],
-    edition: worth_foundational::CanonicalDigestId,
+    edition: worth_foundational_identities::facade::CanonicalDigestId,
 }
 
 impl RequiredOutputProducingImplementation {
@@ -17,7 +17,7 @@ impl RequiredOutputProducingImplementation {
     ) -> Self {
         Self {
             build: build.bytes(),
-            edition: worth_foundational::CanonicalDigestId::new(edition),
+            edition: worth_foundational_identities::facade::CanonicalDigestId::new(edition),
         }
     }
 
@@ -28,7 +28,7 @@ impl RequiredOutputProducingImplementation {
         }
         Ok(Self {
             build,
-            edition: worth_foundational::CanonicalDigestId::new(edition),
+            edition: worth_foundational_identities::facade::CanonicalDigestId::new(edition),
         })
     }
 

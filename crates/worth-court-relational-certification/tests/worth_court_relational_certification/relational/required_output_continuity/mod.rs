@@ -4,7 +4,7 @@ mod partial_fields;
 mod retirement;
 mod routes;
 use worth_execution::ExecutionRequest;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     identity::{EntityId, KindId, PartitionId},
     mvcc::{

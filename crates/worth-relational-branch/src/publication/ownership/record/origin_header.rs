@@ -4,7 +4,7 @@ use crate::branch::basis_descriptor::RelationalBranchBasisDescriptor;
 use crate::history::data::canonical_commit_envelope::required_output_origin::CanonicalOutputPublication;
 use crate::history::data::RelationalCommitReceipt;
 use std::borrow::Cow;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

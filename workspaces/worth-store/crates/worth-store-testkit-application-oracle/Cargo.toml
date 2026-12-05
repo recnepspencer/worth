@@ -17,6 +17,7 @@ worth-query-testkit-installation = { path = "../../../worth-query/crates/worth-q
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-relational = { path = "../../../../crates/worth-relational" }
 worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
 worth-runtime-world = { path = "../../../../crates/worth-runtime-world" }
