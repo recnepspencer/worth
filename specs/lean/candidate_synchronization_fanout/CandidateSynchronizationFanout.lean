@@ -21,7 +21,7 @@ Mirrors (worth-store)
   worth-store-physical-backend  filesystem_media/admission.rs
                                   `orders_operations_exactly`          -> `boundedWorkerCount` input
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/candidate_synchronization.rs:37-281 sha256:f75dd58534ee98b525495e2fbf71bfba4bd4fa4cc61ae118f03087a55ffe9759
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/candidate_synchronization.rs:37-287 sha256:49c456b1202fa9bfdede1dfeb7cb8db65ca0c092b0ffc85097ae8d4a0c065182
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:260-278 sha256:38847688b686232a8dd3fa2270930b452e0de52f971814848916ff50b1e42347
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:358-380 sha256:786c5f6e4871c468da05918394078b27286ecd9272559fcc04cbbcc638233d0f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_candidate_execution.rs:131-170 sha256:bf5901c43ef7fc3287061034801958a6b570748725ddc3ac70cc8a473fe01f97

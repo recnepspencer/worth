@@ -33,6 +33,7 @@ fn run(
     fails: &[usize],
 ) -> (Vec<Option<Result<usize, usize>>>, Vec<usize>) {
     let executions = (0..count).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>();
+    let drain_hooks = AtomicUsize::new(0);
     let results = take_in_canonical_order(
         count,
         workers,
@@ -46,7 +47,11 @@ fn run(
         },
         Result::is_err,
         |_| false,
+        || {
+            drain_hooks.fetch_add(1, Ordering::Relaxed);
+        },
     );
+    assert_eq!(drain_hooks.load(Ordering::Relaxed), 0);
     let executions = executions
         .iter()
         .map(|count| count.load(Ordering::Relaxed))
@@ -139,6 +144,7 @@ fn several_workers_overlap_independent_synchronizations() {
             },
             |_| false,
             |_| false,
+            || {},
         );
         most.load(Ordering::Acquire)
     };
@@ -180,6 +186,7 @@ enum SimulatedDenial {
 fn helper_pre_effect_deferral_retreats_and_caller_finishes_serially() {
     let in_flight = AtomicUsize::new(0);
     let deferrals = AtomicUsize::new(0);
+    let drain_hooks = AtomicUsize::new(0);
     let barrier_slots = AtomicUsize::new(0);
     let barrier = Barrier::new(2);
     let results = take_in_canonical_order(
@@ -203,8 +210,13 @@ fn helper_pre_effect_deferral_retreats_and_caller_finishes_serially() {
         },
         Result::is_err,
         |result| matches!(result, Err(SimulatedDenial::Deferred)),
+        || {
+            assert_eq!(in_flight.load(Ordering::Acquire), 0);
+            drain_hooks.fetch_add(1, Ordering::AcqRel);
+        },
     );
     assert!(deferrals.load(Ordering::Acquire) > 0);
+    assert_eq!(drain_hooks.load(Ordering::Acquire), 1);
     assert_eq!(
         results,
         (0..12).map(|index| Some(Ok(index))).collect::<Vec<_>>()
@@ -212,6 +224,7 @@ fn helper_pre_effect_deferral_retreats_and_caller_finishes_serially() {
     assert!(every_taken_and(&results, Result::is_ok));
 
     // A persistent deferral fails closed once retried serially on the sole caller.
+    let persistent_hooks = AtomicUsize::new(0);
     let persistent = take_in_canonical_order(
         6,
         4,
@@ -224,7 +237,11 @@ fn helper_pre_effect_deferral_retreats_and_caller_finishes_serially() {
         },
         Result::is_err,
         |result| matches!(result, Err(SimulatedDenial::Deferred)),
+        || {
+            persistent_hooks.fetch_add(1, Ordering::AcqRel);
+        },
     );
+    assert_eq!(persistent_hooks.load(Ordering::Acquire), 1);
     assert_eq!(persistent[3], Some(Err(SimulatedDenial::Deferred)));
     assert!(!every_taken_and(&persistent, Result::is_ok));
     assert!(persistent[..=3].iter().all(Option::is_some));
@@ -248,6 +265,7 @@ fn helper_pre_effect_deferral_retreats_and_caller_finishes_serially() {
         },
         Result::is_err,
         |result| matches!(result, Err(SimulatedDenial::Deferred)),
+        || {},
     );
     assert!(!every_taken_and(&mixed, Result::is_ok));
     let first_failure = mixed
