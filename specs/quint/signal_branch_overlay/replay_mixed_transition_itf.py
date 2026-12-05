@@ -20,10 +20,12 @@ CUTS = ("plan", "native", "signal")
 def read_cut(path):
     trace = json.loads(path.read_text())
     cold, finished = trace["states"]
+    programme = {"topology", "occurrencePreserved"}
+    required = {"native", "signal", "world"}
     for state in (cold, finished):
         if (
-            set(state) - {"topology"} != {"native", "signal", "world"}
-            or ("topology" in state and type(state["topology"]) is not bool)
+            set(state) not in (required, required | programme)
+            or any(type(state[key]) is not bool for key in programme & set(state))
             or type(state["native"]) is not bool
             or any(type(state[k]) is not int or state[k] < 0 for k in ("signal", "world"))
         ):
@@ -39,6 +41,9 @@ def expect(state):
     )
     if "topology" in state:
         check += f'\n    .expect(topologyMatches({str(state["topology"]).lower()}))'
+    if "occurrencePreserved" in state:
+        preserved = str(state["occurrencePreserved"]).lower()
+        check += f"\n    .expect(occurrenceMatches({preserved}))"
     return check
 
 

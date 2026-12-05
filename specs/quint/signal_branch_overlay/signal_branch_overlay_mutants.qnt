@@ -53,3 +53,7 @@ module IncompatibleDefinitionPermitsProgramEffects {
 module MixedSignalKeepsPredecessorTopology {
   import mixed_signal_transition(MUTANT = 3).* from "./signal_branch_overlay"
 }
+
+module MixedSignalReissuesExistingDeclaration {
+  import mixed_signal_transition(MUTANT = 4).* from "./signal_branch_overlay"
+}

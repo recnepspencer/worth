@@ -1,5 +1,8 @@
+// proof-mirror: crates/worth-signal/src/durability/authored_image/codec/primitives.rs:78-84 sha256:87706aa7ff905e876b7771b56f495f555bd51f7f93828c1c94379cab8024270e
+// proof-mirror: crates/worth-signal/src/data/graph/authored_image.rs:36-117 sha256:0cd05636defa44521a749f9588c7fe0961a0a3836ac166e0f0967deaf0c97fe3
+// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_slots.rs:12-46 sha256:79747692a6f92524b5d83ab0b37135d7222c932dd56b147acfad4ca72646bc88
 // proof-mirror: crates/worth-signal/src/data/graph/programme_successor.rs:7-51 sha256:561798f084536dd0c53069a2177a0202731097121919cec64fa628af311d6a38
-// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:230-243 sha256:d2a96f8d95d97b7e9676fdfcfd9377502317674ca195c396153a2d86186e8b5e
+// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:231-244 sha256:d2a96f8d95d97b7e9676fdfcfd9377502317674ca195c396153a2d86186e8b5e
 // proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/authored_section/signal_publication.rs:65-93 sha256:fcc752d69cf0a0b7a5c7ade038f88e512675d69604c3f03e9e7d26174928ab64
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-213 sha256:4bfa679914280ae60aac0434bc4bdf60f3d25226ac6d3734da3ef3a31b409e56
 // proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/fresh_bindings.rs:97-137 sha256:2fbec8e748dfb3d98d05ad2d98212d2a4acb1c3c709880d1435f287cd03d11f3
@@ -271,10 +274,12 @@ module mixed_signal_transition {
   var owners: Owners
   var planned: bool
   var successorTopology: bool
+  var occurrencePreserved: bool
 
   action init = all {
     planned' = false,
     successorTopology' = false,
+    occurrencePreserved' = true,
     owners' = { native: false, signal: 0, world: 0 },
   }
 
@@ -282,6 +287,7 @@ module mixed_signal_transition {
     not(planned),
     planned' = true,
     successorTopology' = successorTopology,
+    occurrencePreserved' = occurrencePreserved,
     owners' = owners,
   }
 
@@ -291,6 +297,7 @@ module mixed_signal_transition {
     planned' = planned,
     owners' = { ...owners, native: true },
     successorTopology' = successorTopology,
+    occurrencePreserved' = occurrencePreserved,
   }
 
   action publishSignal = all {
@@ -300,6 +307,7 @@ module mixed_signal_transition {
     planned' = planned,
     owners' = { ...owners, signal: owners.signal + 1 },
     successorTopology' = MUTANT != 3,
+    occurrencePreserved' = MUTANT != 4,
   }
 
   action selectWorld = all {
@@ -309,12 +317,14 @@ module mixed_signal_transition {
     planned' = planned,
     owners' = { ...owners, world: 1 },
     successorTopology' = successorTopology,
+    occurrencePreserved' = occurrencePreserved,
   }
 
   action reopen = all {
     planned' = planned,
     owners' = owners,
     successorTopology' = successorTopology,
+    occurrencePreserved' = occurrencePreserved,
   }
   action step = any { recordPlan, publishNative, publishSignal, selectWorld, reopen }
 
@@ -324,10 +334,12 @@ module mixed_signal_transition {
       and (owners.world == 1 implies owners.signal == 1)
       and owners.signal <= 1
       and (successorTopology == (owners.signal == 1))
+      and occurrencePreserved
 
   def matches(observed: Owners): bool = owners == observed
   // Compare the selected Signal definition's actual authored graph and runtime images.
   def topologyMatches(observed: bool): bool = observed == successorTopology
+  def occurrenceMatches(observed: bool): bool = observed == occurrencePreserved
 }
 
 module MixedSignalTransition {

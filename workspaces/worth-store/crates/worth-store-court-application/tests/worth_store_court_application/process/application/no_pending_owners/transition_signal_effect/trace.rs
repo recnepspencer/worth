@@ -1,6 +1,11 @@
 //! Report independently observed owner progress from cold Directory opens.
 use super::*;
 
+pub(super) struct ProgrammeObservation {
+    pub(super) topology: bool,
+    pub(super) occurrence_preserved: bool,
+}
+
 pub(super) struct Predecessor {
     pub(super) signal_generation: u64,
     native_schema: [u8; 32],
@@ -37,7 +42,7 @@ impl Predecessor {
         mut cold: serde_json::Value,
         fixture: &WorldHomeFixture,
         selected: &ProductBranchObservation,
-        topology: Option<(bool, bool)>,
+        programme: Option<(ProgrammeObservation, ProgrammeObservation)>,
     ) {
         let Some(directory) = std::env::var_os(directory_variable) else {
             return;
@@ -53,10 +58,12 @@ impl Predecessor {
             selected_native_schema(selected) != self.native_schema,
         );
         let mut variables = vec!["native", "signal", "world"];
-        if let Some((cold_topology, finished_topology)) = topology {
-            variables.push("topology");
-            cold["topology"] = cold_topology.into();
-            finished["topology"] = finished_topology.into();
+        if let Some((before, after)) = programme {
+            variables.extend(["topology", "occurrencePreserved"]);
+            cold["topology"] = before.topology.into();
+            cold["occurrencePreserved"] = before.occurrence_preserved.into();
+            finished["topology"] = after.topology.into();
+            finished["occurrencePreserved"] = after.occurrence_preserved.into();
         }
         let trace = serde_json::json!({
             "#meta": { "format": "ITF" },

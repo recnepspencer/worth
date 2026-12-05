@@ -1,5 +1,8 @@
+-- proof-mirror: crates/worth-signal/src/durability/authored_image/codec/primitives.rs:78-84 sha256:87706aa7ff905e876b7771b56f495f555bd51f7f93828c1c94379cab8024270e
+-- proof-mirror: crates/worth-signal/src/data/graph/authored_image.rs:36-117 sha256:0cd05636defa44521a749f9588c7fe0961a0a3836ac166e0f0967deaf0c97fe3
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_slots.rs:12-46 sha256:79747692a6f92524b5d83ab0b37135d7222c932dd56b147acfad4ca72646bc88
 -- proof-mirror: crates/worth-signal/src/data/graph/programme_successor.rs:7-51 sha256:561798f084536dd0c53069a2177a0202731097121919cec64fa628af311d6a38
--- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:230-243 sha256:d2a96f8d95d97b7e9676fdfcfd9377502317674ca195c396153a2d86186e8b5e
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:231-244 sha256:d2a96f8d95d97b7e9676fdfcfd9377502317674ca195c396153a2d86186e8b5e
 -- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/authored_section/signal_publication.rs:65-93 sha256:fcc752d69cf0a0b7a5c7ade038f88e512675d69604c3f03e9e7d26174928ab64
 -- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-213 sha256:4bfa679914280ae60aac0434bc4bdf60f3d25226ac6d3734da3ef3a31b409e56
 -- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/fresh_bindings.rs:97-137 sha256:2fbec8e748dfb3d98d05ad2d98212d2a4acb1c3c709880d1435f287cd03d11f3
@@ -476,5 +479,32 @@ theorem selected_topology_retains_the_original_definitions
       (fun prepared => selectProgrammeTopology prepared successor true true) =
         some (successor, definitions) := by
   simp [prepareProgrammeTopology, selectProgrammeTopology, allCompatible]
+
+-- The Bridge key selects the durable address. Signal's image writer changes
+-- all construction-local references in the same admitted permutation.
+def recordedNodeSlot (sourceIndex : Nat) (order : List (Nat × Nat)) : Nat :=
+  ((order.find? (fun entry => entry.1 == sourceIndex)).map Prod.snd).getD sourceIndex
+
+def isSlotPermutation (source target : List Nat) : Prop :=
+  source.Nodup ∧ target.Nodup ∧ ∀ index, index ∈ source ↔ index ∈ target
+
+theorem construction_slot_reorder_retains_recorded_slot (sourceIndex slot : Nat)
+    (order : List (Nat × Nat)) :
+    recordedNodeSlot sourceIndex ((sourceIndex, slot) :: order) = slot := by
+  simp [recordedNodeSlot]
+
+theorem admitted_slot_permutation_has_no_duplicate_destination (source target : List Nat)
+    (admitted : isSlotPermutation source target) : target.Nodup := admitted.2.1
+
+theorem admitted_slot_permutation_cannot_overwrite_an_unrelated_slot
+    (source target : List Nat) (admitted : isSlotPermutation source target)
+    (unrelated : Nat) (outsideSource : unrelated ∉ source) : unrelated ∉ target :=
+  fun insideTarget => outsideSource ((admitted.2.2 unrelated).mpr insideTarget)
+
+theorem closing_a_slot_move_preserves_both_nodes (sourceIndex destination : Nat)
+    (distinct : destination ≠ sourceIndex) :
+    recordedNodeSlot sourceIndex [(sourceIndex, destination), (destination, sourceIndex)] = destination ∧
+      recordedNodeSlot destination [(sourceIndex, destination), (destination, sourceIndex)] = sourceIndex := by
+  simp [recordedNodeSlot, Ne.symm distinct]
 
 end SignalBranchOverlay

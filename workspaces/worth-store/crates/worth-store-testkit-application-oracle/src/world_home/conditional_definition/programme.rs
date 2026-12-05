@@ -13,9 +13,12 @@ pub fn open_with_authored_programme(
 }
 
 pub(super) fn nodes(graph: &mut SignalGraph, successor: bool) -> NodeId {
-    let upstream = graph.node().on_demand().build();
+    graph.node().on_demand().build();
     let derived = graph.node().on_demand().build();
     if successor {
+        // This new input initially takes the old conditional's slot. Its edge
+        // must follow it when the declaration reclaims its persisted slot.
+        let upstream = graph.node().on_demand().build();
         graph
             .set_dependencies(derived, [DependencyEdge::new(upstream, Aspect::new(0))])
             .unwrap();
@@ -64,6 +67,25 @@ pub fn reference_programme_value(execution: &ExecutionRequest<'_, '_>, successor
 }
 
 impl WorldHomeFixture {
+    pub fn authored_counter_occurrence(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> DurableSignalConditionalDefinitionOccurrence {
+        let assembly = self.authored_assembly();
+        let node = installed(&assembly).signal_node();
+        let signal = assembly.signal_owner();
+        let descriptor = signal.source_port().observe(root(&assembly)).unwrap();
+        let source = signal
+            .read_definition_source(&descriptor, execution)
+            .unwrap();
+        source
+            .conditional_occurrences()
+            .find(|row| {
+                row.node().index() == node.index() && row.node().generation() == node.generation()
+            })
+            .unwrap()
+    }
+
     pub fn demand_programme_value(
         &self,
         execution: &ExecutionRequest<'_, '_>,

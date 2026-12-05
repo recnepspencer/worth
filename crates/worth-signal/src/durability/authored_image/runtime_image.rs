@@ -54,6 +54,27 @@ impl SignalRuntimeAuthoredImage {
             branch,
         })
     }
+    pub(crate) fn capture_reordered<T: Copy + Ord>(
+        execution: &ExecutionRequest<'_, '_>,
+        branch: worth_foundational::facade::DurableSignalBranchIdentity,
+        view: &codec::RuntimeDefinitionView<'_, T>,
+        order: &std::collections::BTreeMap<
+            crate::data::handle::NodeId,
+            crate::data::handle::NodeId,
+        >,
+    ) -> Result<Self, Denial> {
+        framing::encode(
+            framing::AuthoredSectionKind::Runtime,
+            branch,
+            execution,
+            &mut |out| out.with_node_order(order, |out| codec::write_runtime_rows(out, view)),
+        )
+        .map(|bytes| Self {
+            range: 0..bytes.bytes().len(),
+            bytes,
+            branch,
+        })
+    }
     pub(in crate::durability) fn from_frame_bytes(
         bytes: ExecutionImmutableBytes,
         range: std::ops::Range<usize>,

@@ -34,6 +34,7 @@ fn recover_topology(cut: InterruptedAfter) {
     .unwrap();
     drop(a.bootstrap_root(&execution));
     publish_runtime_definition(&a, &execution);
+    let persisted_occurrence = a.authored_counter_occurrence(&execution);
     let source = select(&a);
     let original_value = a.demand_programme_value(&execution, &source);
     assert_eq!(original_value, 11);
@@ -81,6 +82,8 @@ fn recover_topology(cut: InterruptedAfter) {
     let cold = predecessor.cold_cut(&b, &recovered);
     let cold_topology = b.selects_programme_topology(&execution, &topology);
     assert_eq!(cold_topology, matches!(cut, InterruptedAfter::Signal));
+    let cold_occurrence = b.authored_counter_occurrence(&execution);
+    assert_eq!(cold_occurrence, persisted_occurrence);
     assert_eq!(recovered.attempt_identity().ordinal(), identity.attempt);
     assert_eq!(
         recovered.reserved_commit_identity().ordinal(),
@@ -107,6 +110,10 @@ fn recover_topology(cut: InterruptedAfter) {
         .planned_programme_topology(&execution, &installed)
         .is_none());
     assert_eq!(b.evaluate_authored_conditional(&execution, &installed), 17);
+    assert_eq!(
+        b.authored_counter_occurrence(&execution),
+        persisted_occurrence
+    );
     drop(installed);
     close(b.home, &execution);
 
@@ -117,6 +124,10 @@ fn recover_topology(cut: InterruptedAfter) {
         .planned_programme_topology(&execution, &installed)
         .is_none());
     assert_eq!(b.evaluate_authored_conditional(&execution, &installed), 17);
+    assert_eq!(
+        b.authored_counter_occurrence(&execution),
+        persisted_occurrence
+    );
     let finished_topology = b.selects_programme_topology(&execution, &topology);
     assert!(finished_topology);
     predecessor.record(
@@ -125,7 +136,17 @@ fn recover_topology(cut: InterruptedAfter) {
         cold,
         &b,
         &installed,
-        Some((cold_topology, finished_topology)),
+        Some((
+            trace::ProgrammeObservation {
+                topology: cold_topology,
+                occurrence_preserved: cold_occurrence == persisted_occurrence,
+            },
+            trace::ProgrammeObservation {
+                topology: finished_topology,
+                occurrence_preserved: b.authored_counter_occurrence(&execution)
+                    == persisted_occurrence,
+            },
+        )),
     );
     let (overlay, cold_key) = b.authored_programme_overlay(&installed);
     assert_ne!(

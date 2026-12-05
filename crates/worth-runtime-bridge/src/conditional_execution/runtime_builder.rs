@@ -16,6 +16,7 @@ mod preservation;
 pub use preservation::BridgeAuthoredPreservationDenial;
 mod initial_source;
 mod programme_handoff;
+mod programme_slots;
 pub use initial_source::{
     BridgeInitialSourceDenial, BridgeInitialSourcePreparationRefusal,
     BridgeInitialSourcePublication, BridgePublishedInitialSource,

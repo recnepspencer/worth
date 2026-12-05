@@ -92,7 +92,24 @@ fn programme_builder(
         )
         .unwrap(),
     );
-    builder.install_owned_conditional(installation(2)).unwrap();
+    let incumbent = installation(2);
+    if let Some(successor) = topology {
+        let secondary = counter_definition(
+            "application-home-secondary-counter",
+            23,
+            SignalConditionalVersionComparator::Tolerance(1),
+        );
+        let definitions = if successor {
+            [secondary, incumbent]
+        } else {
+            [incumbent, secondary]
+        };
+        for definition in definitions {
+            builder.install_owned_conditional(definition).unwrap();
+        }
+    } else {
+        builder.install_owned_conditional(incumbent).unwrap();
+    }
     builder
 }
 
@@ -200,23 +217,39 @@ fn installed(
 ) -> Arc<BridgeInstalledConditionalLowering> {
     assembly
         .with_authored_branch(root(assembly), |view| {
-            view.with_conditional_definitions(|items| items.next().unwrap())
+            view.with_conditional_definitions(|items| {
+                std::iter::from_fn(|| items.next())
+                    .find(|lowering| lowering.contract().identity() == CONDITIONAL)
+                    .unwrap()
+            })
         })
         .unwrap()
 }
 
 fn installation(value: u64) -> BridgeOwnedConditionalInstallationRequest {
+    counter_definition(
+        CONDITIONAL,
+        value,
+        SignalConditionalVersionComparator::Exact,
+    )
+}
+
+fn counter_definition(
+    identity: &str,
+    value: u64,
+    output_comparator: SignalConditionalVersionComparator,
+) -> BridgeOwnedConditionalInstallationRequest {
     BridgeOwnedConditionalInstallationRequest {
         contract: BridgeConditionalContract::new(BridgeConditionalContractParts {
-            identity: Arc::from(CONDITIONAL),
+            identity: Arc::from(identity),
             dependency_count: 0,
             condition_dependency_ordinals: Vec::new(),
             condition: BridgeConditionalCondition::OnDemand,
             dependency_comparator: SignalConditionalVersionComparator::Exact,
-            output_comparator: SignalConditionalVersionComparator::Exact,
+            output_comparator,
             artifact_reuse: SignalConditionalArtifactReuse::NotReusable,
         }),
-        location: BridgeConditionalLocation::operation(CONDITIONAL),
+        location: BridgeConditionalLocation::operation(identity),
         dependencies: Vec::new(),
         providers: BridgeConditionalProviderSet::new()
             .authored_trigger(Requested)

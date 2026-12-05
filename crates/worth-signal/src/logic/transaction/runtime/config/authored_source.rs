@@ -33,6 +33,24 @@ impl<T: Copy + Ord> SignalRuntimeConfig<T> {
         self.validate_authored_bindings(graph)?;
         self.capture_authored_nodes(graph.live_node_ids(), vocabulary, branch, execution)
     }
+    pub(crate) fn capture_reordered_authored_image(
+        &self,
+        graph: &SignalGraph,
+        vocabulary: &SignalDurableTierVocabulary<T>,
+        branch: worth_foundational::facade::DurableSignalBranchIdentity,
+        order: &std::collections::BTreeMap<
+            crate::data::handle::NodeId,
+            crate::data::handle::NodeId,
+        >,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<SignalRuntimeAuthoredImage, Denial> {
+        self.validate_authored_bindings(graph)?;
+        let mut view = self.authored_definitions(graph.live_node_ids(), vocabulary)?;
+        view.node_tiers
+            .sort_by_key(|(node, _)| order.get(node).copied().unwrap_or(*node));
+        SignalRuntimeAuthoredImage::capture_reordered(execution, branch, &view, order)
+    }
+
     fn capture_authored_nodes(
         &self,
         nodes: impl IntoIterator<Item = crate::data::handle::NodeId>,

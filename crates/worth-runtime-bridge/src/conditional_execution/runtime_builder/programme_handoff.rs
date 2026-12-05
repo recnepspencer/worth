@@ -93,8 +93,9 @@ impl BridgeReadmittedAuthoredAssembly {
             self.signal.binding().owner(),
             target.branch_id().0,
         );
+        let order = self.successor_slot_order(builder, target_branch)?;
         let (target_graph, target_runtime) =
-            capture_programme_images(builder, target_branch, execution)?;
+            capture_programme_images(builder, target_branch, &order, execution)?;
         let program_digest = crate::canonical_digest::canonical_digest_parts([
             target_graph.as_bytes(),
             target_runtime.as_bytes(),
@@ -349,6 +350,7 @@ fn successor_program(
 fn capture_programme_images(
     builder: &BridgeConditionalRuntimeBuilder,
     branch: DurableSignalBranchIdentity,
+    order: &BTreeMap<worth_signal::facade::NodeId, worth_signal::facade::NodeId>,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<
     (
@@ -357,18 +359,13 @@ fn capture_programme_images(
     ),
     Denial,
 > {
-    let runtime = builder.runtime.lock_signal_runtime();
-    let graph = runtime.graph();
-    let image = graph
-        .capture_authored_image(execution, branch)
-        .map_err(|cause| Denial::Image(Box::new(cause)))?;
     let vocabulary = SignalDurableTierVocabulary::declare([((), "bridge")])
         .map_err(|_| Denial::TierVocabulary)?;
-    let config = runtime
-        .config()
-        .capture_authored_image(graph, &vocabulary, branch, execution)
-        .map_err(|cause| Denial::Image(Box::new(cause)))?;
-    Ok((image, config))
+    builder
+        .runtime
+        .lock_signal_runtime()
+        .capture_programme_images(execution, branch, &vocabulary, order)
+        .map_err(|cause| Denial::Image(Box::new(cause)))
 }
 
 fn signal_source(cause: SignalDurableSourceDenial) -> Denial {
