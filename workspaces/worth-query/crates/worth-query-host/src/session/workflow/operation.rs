@@ -163,6 +163,7 @@ where
             .ok_or(Denial::WorkflowNotRetained)?;
         self.session.observe_mutation::<Binding<S, I>, _>(
             crate::application_home::diagnostics::TransactionKind::Workflow,
+            crate::session::write_refusal::operation,
             |session| {
                 let scope = session.fresh_scope();
                 let principal = session.call_principal();

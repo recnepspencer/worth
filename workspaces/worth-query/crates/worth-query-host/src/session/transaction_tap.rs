@@ -1,4 +1,5 @@
-//! Meter writes only when the Home has a transaction observer.
+//! Meter writes only when the Home has a transaction observer, and classify
+//! a refused write only when an observer keeps refusals.
 use std::sync::Arc;
 
 use worth_execution::{WorkLedgerSink, WorkLedgerSnapshot};
@@ -6,13 +7,17 @@ use worth_query_declaration::facade::{
     application_operation::ApplicationMutationBinding,
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationSchema},
 };
+use worth_query_execution::facade::application_home_integration::home_branch_observation;
 use worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt;
+use worth_runtime_world::facade::ProductBranchObservation;
 
-use super::WorthQueryHostSession;
+use super::{UndoHeadToken, WorthQueryHostSession};
 use crate::application_home::{
-    diagnostics::{SettledHead, TransactionKind, WorkLedgerSummary},
+    diagnostics::{RefusalFacts, RefusedWrite, SettledHead, TransactionKind, WorkLedgerSummary},
     WorthQueryApplicationHome,
 };
+
+pub(crate) mod refusal;
 
 #[derive(Clone)]
 pub(super) struct ObservedWrite {
@@ -25,27 +30,67 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     pub(crate) fn observe_mutation<Binding: ApplicationMutationBinding<Schema>, R>(
         &self,
         kind: TransactionKind,
+        refusal: impl FnOnce(&R) -> Option<RefusalFacts>,
         call: impl FnOnce(&Self) -> R,
     ) -> R {
-        self.observe_write(kind, Binding::Operation::IDENTIFIER, call)
+        self.observe_write(kind, Binding::Operation::IDENTIFIER, refusal, call)
     }
 
+    /// `refusal` classifies a result that committed nothing; it runs only
+    /// while a tap keeps refusals.
     pub(super) fn observe_write<R>(
         &self,
         kind: TransactionKind,
         operation: &'static str,
+        refusal: impl FnOnce(&R) -> Option<RefusalFacts>,
         call: impl FnOnce(&Self) -> R,
     ) -> R {
-        if !self.home.transaction_taps().is_active() {
+        let taps = self.home.transaction_taps();
+        if !taps.is_active() {
             return call(self);
         }
+        let refusals = taps.reports_refusals();
+        let before = refusals.then(|| self.observed_head()).flatten();
         let (mut session, mark) = self.counting();
         session.settings.observed_write = Some(ObservedWrite {
             kind,
             operation,
-            mark,
+            mark: mark.clone(),
         });
-        call(&session)
+        let result = call(&session);
+        if let Some(facts) = refusals.then(|| refusal(&result)).flatten() {
+            session.report_refusal(kind, operation, mark, before, facts);
+        }
+        result
+    }
+
+    fn observed_head(&self) -> Option<ProductBranchObservation> {
+        home_branch_observation(self.home.graph_runtime(), self.settings.branch).ok()
+    }
+
+    fn report_refusal(
+        &self,
+        kind: TransactionKind,
+        operation: &'static str,
+        mut mark: WorkLedgerSnapshot,
+        before: Option<ProductBranchObservation>,
+        facts: RefusalFacts,
+    ) {
+        let after = self.observed_head();
+        let branch_name = after
+            .as_ref()
+            .or(before.as_ref())
+            .map(|head| head.branch_identity().name().as_str().to_owned())
+            .unwrap_or_default();
+        let write = RefusedWrite {
+            kind,
+            operation,
+            branch_name,
+            head_before: before.as_ref().map(UndoHeadToken::of),
+            head_after: after.as_ref().map(UndoHeadToken::of),
+            work_ledger: self.take_work_since(&mut mark),
+        };
+        self.home.transaction_taps().record_refusal(write, facts);
     }
 
     pub(super) fn report_settled_commit(&self, receipt: &WorthQueryApplicationCommitReceipt) {

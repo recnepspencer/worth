@@ -9,6 +9,9 @@ use super::schema::*;
 
 type Failure = HandlerFailure<Denial>;
 
+/// The domain code a non-positive hours entry refuses with.
+pub const HOURS_NOT_POSITIVE: &str = "board.hours_not_positive";
+
 pub struct OpenDecision(Target<BoardSchema, Sprint>);
 pub struct RelabelDecision(Target<BoardSchema, Task>);
 pub struct LogHoursDecision(Target<BoardSchema, Task>, i64);
@@ -86,6 +89,9 @@ impl OperationHandler<BoardSchema, LogHoursBinding> for LogHoursHandler {
         input: &LogHours,
         reader: &mut DecisionReader<'_, '_, '_, BoardSchema, LogHoursBinding>,
     ) -> Result<LogHoursDecision, Failure> {
+        if input.hours <= 0 {
+            return Err(HandlerFailure::domain_refusal(HOURS_NOT_POSITIVE, "Log a positive number of hours."));
+        }
         (|| {
             let task = reader.resolve_entity(TaskRow::COL.task_id, input.task.clone())?;
             let logged: Option<i64> = reader.field(&task, TaskRow::COL.hours)?;

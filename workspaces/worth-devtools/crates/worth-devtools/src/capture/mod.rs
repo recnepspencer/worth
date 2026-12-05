@@ -16,7 +16,7 @@ pub use branches::BranchesView;
 pub use data::{field_value_text, row_matches_filter, DataView, EntityProbe};
 pub use indexes::{IndexRow, IndexesView, SignalDiagnosticsView};
 pub use storage::{JournalRow, JournalView, StorageView};
-pub use transactions::{TransactionFilter, Waterfall};
+pub use transactions::{TransactionFilter, TransactionRow, Waterfall, WaterfallEntry};
 
 use crate::state::Selection;
 

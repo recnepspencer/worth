@@ -5,6 +5,9 @@
 
 mod catalog;
 mod events;
+mod refusal;
+pub(crate) use refusal::{RefusalFacts, RefusedWrite};
+pub use refusal::RefusedTransaction;
 mod schema_catalog;
 mod settlement;
 pub(crate) use settlement::SettledHead;
@@ -123,8 +126,9 @@ impl<'home, P: InstallableProgram> HomeDiagnostics<'home, P> {
         storage_health::capture(self.home)
     }
 
-    /// Opens a transaction tap: every action, batch and branch operation that
-    /// settles on this Home while the guard lives is kept in its bounded ring,
+    /// Opens a transaction tap: every head transition that settles on this
+    /// Home while the guard lives is kept in its bounded ring, and with
+    /// [`TransactionTapConfig::with_refusals`] every refused write too,
     /// and `on_event` is called on the Home's tap notifier thread, outside
     /// every Host and Query lock, after events arrive. The callback should
     /// only signal the reader; a panic in it is contained.

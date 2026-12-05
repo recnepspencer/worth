@@ -13,7 +13,7 @@ use worth_query_host::facade::inspect::InspectCursor;
 use worth_query_host::facade::product::WorthQueryProductBranch;
 use worth_query_host::{Home, InstallableProgram, Session};
 
-use crate::capture::{Captured, Waterfall};
+use crate::capture::{Captured, TransactionRow, Waterfall};
 
 pub(crate) use live::Live;
 pub(crate) use principal::PrincipalKey;
@@ -167,9 +167,9 @@ impl DevToolsState {
         self.selection.schema_focus = Some(entity.to_owned());
     }
 
-    /// Opens the Transactions drawer on the transaction numbered `seq`, or closes it.
-    pub fn inspect_transaction(&mut self, seq: Option<u64>) {
-        self.selection.transaction = seq;
+    /// Opens the Transactions drawer on `row`, committed or refused, or closes it.
+    pub fn inspect_transaction(&mut self, row: Option<TransactionRow>) {
+        self.selection.transaction = row;
     }
 
     /// Clears displayed waterfall entries while keeping `latest_seq` monotonic.

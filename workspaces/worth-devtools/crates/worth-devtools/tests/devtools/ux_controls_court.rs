@@ -1,6 +1,6 @@
 //! Tests for waterfall `⊘ Clear` monotonic `latest_seq`, client-side Data row
 //! filtering, and S8 reset of filter state across entity/principal switches.
-use worth_devtools::capture::row_matches_filter;
+use worth_devtools::capture::{row_matches_filter, TransactionRow};
 use worth_devtools::DevToolsState;
 
 use super::board::Board;
@@ -22,7 +22,7 @@ fn clearing_waterfall_keeps_latest_seq_monotonic_and_never_replays_old_events() 
     let seq_before = state.waterfall().latest_seq();
     assert!(before_count >= 2 && seq_before >= 2, "initial edits captured");
 
-    state.inspect_transaction(Some(seq_before));
+    state.inspect_transaction(Some(TransactionRow::Committed(seq_before)));
     state.clear_waterfall();
     assert!(state.waterfall().is_empty(), "displayed waterfall cleared");
     assert_eq!(state.waterfall().latest_seq(), seq_before, "latest_seq stayed monotonic");

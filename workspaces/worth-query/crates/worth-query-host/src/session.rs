@@ -95,6 +95,7 @@ pub(crate) mod snapshot;
 mod truth_writeback;
 pub use truth_writeback::QueryTruthWritebackAuthority;
 mod transaction_tap;
+pub(crate) use transaction_tap::refusal as write_refusal;
 mod work_ledger;
 pub use work_ledger::{OperationWorkLedger, SessionWorkLedger};
 mod gesture;
