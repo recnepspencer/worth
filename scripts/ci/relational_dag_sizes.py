@@ -46,7 +46,9 @@ def check_owner_sizes(audit, examples):
     # contiguous group-member page domain and Rust -> Lean conformance trace test;
     # +400 for the persistent-naming Rust -> Lean conformance trace tests;
     # +200 for the fork_children and CowMap fork Rust -> Lean conformance traces;
-    # +1,000 for the Store M4 ChunkedCoverage Rust -> Lean conformance trace tests.
-    if all_total > 536_500:
-        failures.append(f'combined Total LOC exceeds 536,500: {all_total:,}')
+    # +1,000 for the Store M4 ChunkedCoverage Rust -> Lean conformance trace tests;
+    # +210 for #851 newest-first, early-stopping publication membership search and
+    # its created-slot court.
+    if all_total > 536_710:
+        failures.append(f'combined Total LOC exceeds 536,710: {all_total:,}')
     return failures

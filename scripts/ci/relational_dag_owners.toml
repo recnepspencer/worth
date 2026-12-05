@@ -25,7 +25,9 @@ layer = 1
 # +250 for #692 lazy cold reopen read-handle cache (`ArtifactHandleCaches`) and residency helpers.
 # +225 for REG11 sparse relation and endpoint publication: composable kind
 # commitments, historical incidence replacement, and sparse page custody.
-cap = 58475
+# +210 for #851 newest-first, early-stopping publication membership search
+# (`SharedColumn::search_allocations_newest_first`) and its created-slot court.
+cap = 58685
 floor = 25400
 depends = ["contracts"]
 
