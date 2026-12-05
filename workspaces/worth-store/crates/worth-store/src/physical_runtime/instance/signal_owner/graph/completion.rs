@@ -43,7 +43,7 @@ impl PhysicalSignalGraph {
         outcome
     }
 
-    pub(super) fn record_settlement_batch(
+    pub(in crate::physical_runtime::instance::signal_owner) fn record_settlement_batch(
         &mut self,
         envelopes: Vec<RawCompletionEnvelope>,
     ) -> Box<[PhysicalSignalSettlementOutcome]> {

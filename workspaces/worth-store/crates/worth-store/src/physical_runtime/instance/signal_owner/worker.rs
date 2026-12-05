@@ -14,17 +14,19 @@ use crate::physical_runtime::work::{
 };
 
 use super::{
-    graph::{PhysicalSignalAbandonmentFailure, PhysicalSignalGraph},
-    route::{
-        PhysicalSignalRouteCommand, PhysicalSignalRouteMailbox, PhysicalSignalRouteOwner,
-        ROUTE_COMMAND_CAPACITY,
-    },
+    graph::PhysicalSignalGraph,
+    mailbox::PhysicalSignalMailbox,
+    route::{PhysicalSignalRouteOwner, ROUTE_COMMAND_CAPACITY},
+    settlement_post::{PhysicalSignalSettlementLane, PostedPhysicalSettlement},
     wake::PhysicalSignalWorkerWake,
     PhysicalSignalAdmissionStatus, PhysicalSignalConstructionFailure,
 };
 
+mod dispatch;
+
 pub(super) struct PhysicalSignalGraphWorker {
     routes: Box<[PhysicalSignalRouteOwner]>,
+    settlements: Arc<PhysicalSignalSettlementLane>,
     worker: Option<JoinHandle<()>>,
     shared: PhysicalSignalWorkerShared,
     abandonment: PhysicalWorkAbandonmentPublisher,
@@ -47,7 +49,8 @@ struct PhysicalSignalWorkerShared {
 
 struct PhysicalSignalWorkerBoot {
     bindings: Arc<PhysicalSignalAspectBindingSet>,
-    mailboxes: Box<[Arc<PhysicalSignalRouteMailbox>]>,
+    mailboxes: Box<[Arc<PhysicalSignalMailbox>]>,
+    settlements: Arc<PhysicalSignalSettlementLane>,
     shared: PhysicalSignalWorkerShared,
     abandonments: PhysicalWorkAbandonmentInbox,
     ready: mpsc::SyncSender<Result<(), PhysicalSignalConstructionFailure>>,
@@ -55,7 +58,8 @@ struct PhysicalSignalWorkerBoot {
 
 struct PhysicalSignalWorkerLivenessGuard {
     admission: PhysicalSignalAdmissionStatus,
-    mailboxes: Box<[Arc<PhysicalSignalRouteMailbox>]>,
+    mailboxes: Box<[Arc<PhysicalSignalMailbox>]>,
+    settlements: Arc<PhysicalSignalSettlementLane>,
     abandonments: PhysicalWorkAbandonmentInbox,
 }
 
@@ -72,6 +76,11 @@ impl PhysicalSignalGraphWorker {
             .into_boxed_slice();
         let shared = PhysicalSignalWorkerShared::new(admission);
         let mailboxes = route_mailboxes(route_ids.len(), &shared);
+        let settlements = Arc::new(PhysicalSignalSettlementLane::new(
+            Arc::clone(&shared.wake),
+            shared.admission.clone(),
+            bindings.capacity().commands(),
+        ));
         let wake: Arc<dyn crate::physical_runtime::work::PhysicalWorkAbandonmentWake> =
             Arc::clone(&shared.wake) as Arc<_>;
         let (abandonment, abandonments) =
@@ -80,6 +89,7 @@ impl PhysicalSignalGraphWorker {
         let worker = spawn_graph_worker(PhysicalSignalWorkerBoot {
             bindings,
             mailboxes: mailboxes.clone(),
+            settlements: Arc::clone(&settlements),
             shared: shared.clone(),
             abandonments,
             ready: ready_sender,
@@ -87,10 +97,24 @@ impl PhysicalSignalGraphWorker {
         let worker = await_graph_readiness(&ready_receiver, worker)?;
         Ok(Self {
             routes: bind_routes(&route_ids, &mailboxes),
+            settlements,
             worker: Some(worker),
             shared,
             abandonment,
         })
+    }
+
+    /// Enqueues one settlement notification on the settlement lane; the
+    /// returned receiver yields its outcome once the worker has applied it.
+    pub(super) fn post_settlement(
+        &self,
+        envelope: worth_signal::facade::RawCompletionEnvelope,
+    ) -> Option<mpsc::Receiver<crate::physical_runtime::PhysicalSignalSettlementOutcome>> {
+        let (reply, outcome) = mpsc::sync_channel(1);
+        self.settlements
+            .enqueue(PostedPhysicalSettlement::new(envelope, reply))
+            .ok()?;
+        Some(outcome)
     }
 
     pub(super) fn abandonment_publisher(&self) -> PhysicalWorkAbandonmentPublisher {
@@ -136,6 +160,14 @@ impl PhysicalSignalGraphWorker {
         route: PhysicalSignalAspectBindingDigest,
     ) -> Option<usize> {
         self.route(route).map(|owner| owner.mailbox.len())
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(super) fn route_commands_for_certification(&self) -> u64 {
+        self.routes
+            .iter()
+            .map(|owner| owner.mailbox.enqueued())
+            .sum()
     }
 
     pub(super) fn len(&self) -> usize {
@@ -198,16 +230,17 @@ impl Drop for PhysicalSignalWorkerLivenessGuard {
         for mailbox in &self.mailboxes {
             mailbox.clear();
         }
+        self.settlements.clear();
     }
 }
 
 fn route_mailboxes(
     route_count: usize,
     shared: &PhysicalSignalWorkerShared,
-) -> Box<[Arc<PhysicalSignalRouteMailbox>]> {
+) -> Box<[Arc<PhysicalSignalMailbox>]> {
     (0..route_count)
         .map(|_| {
-            Arc::new(PhysicalSignalRouteMailbox::new(
+            Arc::new(PhysicalSignalMailbox::new(
                 Arc::clone(&shared.wake),
                 shared.admission.clone(),
                 ROUTE_COMMAND_CAPACITY,
@@ -219,7 +252,7 @@ fn route_mailboxes(
 
 fn bind_routes(
     routes: &[PhysicalSignalAspectBindingDigest],
-    mailboxes: &[Arc<PhysicalSignalRouteMailbox>],
+    mailboxes: &[Arc<PhysicalSignalMailbox>],
 ) -> Box<[PhysicalSignalRouteOwner]> {
     routes
         .iter()
@@ -255,6 +288,7 @@ fn run_graph_worker_boot(boot: PhysicalSignalWorkerBoot) {
     let liveness = PhysicalSignalWorkerLivenessGuard {
         admission: boot.shared.admission.clone(),
         mailboxes: boot.mailboxes,
+        settlements: boot.settlements,
         abandonments: boot.abandonments,
     };
     let result = PhysicalSignalGraph::build(boot.bindings);
@@ -270,7 +304,7 @@ fn run_graph_worker_boot(boot: PhysicalSignalWorkerBoot) {
     if boot.ready.send(Ok(())).is_err() {
         return;
     }
-    run_graph_worker(&mut graph, &liveness, &boot.shared);
+    dispatch::run_graph_worker(&mut graph, &liveness, &boot.shared);
 }
 
 fn await_graph_readiness(
@@ -288,109 +322,4 @@ fn await_graph_readiness(
             Err(PhysicalSignalConstructionFailure::WorkerReadinessLost)
         }
     }
-}
-
-fn run_graph_worker(
-    graph: &mut PhysicalSignalGraph,
-    liveness: &PhysicalSignalWorkerLivenessGuard,
-    shared: &PhysicalSignalWorkerShared,
-) {
-    let mut next_route = 0;
-    let mut prefer_abandonment = true;
-    loop {
-        if shared.stopping.load(Ordering::Acquire) {
-            break;
-        }
-        if prefer_abandonment {
-            match apply_next_abandonment(graph, &liveness.abandonments, shared) {
-                Ok(true) => {
-                    prefer_abandonment = false;
-                    continue;
-                }
-                Ok(false) => {}
-                Err(_) => break,
-            }
-        }
-        if let Some((route_slot, command)) = next_command(&liveness.mailboxes, next_route) {
-            next_route = route_slot.saturating_add(1);
-            #[cfg(feature = "certification-test-authority")]
-            pause_after_dequeue_for_certification(shared);
-            if !graph.apply_command(route_slot, command) {
-                break;
-            }
-            *shared
-                .clock
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = graph.clock_basis();
-            prefer_abandonment = true;
-            continue;
-        }
-        match apply_next_abandonment(graph, &liveness.abandonments, shared) {
-            Ok(true) => {
-                prefer_abandonment = false;
-                continue;
-            }
-            Ok(false) => {}
-            Err(_) => break,
-        }
-        shared.wake.wait(&shared.stopping);
-    }
-}
-
-#[cfg(feature = "certification-test-authority")]
-fn pause_at_gate(slot: &Mutex<Option<super::CertificationPhysicalSignalPauseGate>>) {
-    let gate = slot
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .as_ref()
-        .map(super::CertificationPhysicalSignalPauseGate::worker_handle);
-    if let Some(gate) = gate {
-        gate.arrive_and_wait();
-    }
-}
-
-#[cfg(feature = "certification-test-authority")]
-fn pause_after_dequeue_for_certification(shared: &PhysicalSignalWorkerShared) {
-    pause_at_gate(&shared.pause_after_dequeue);
-}
-
-fn apply_next_abandonment(
-    graph: &mut PhysicalSignalGraph,
-    abandonments: &PhysicalWorkAbandonmentInbox,
-    _shared: &PhysicalSignalWorkerShared,
-) -> Result<bool, PhysicalSignalAbandonmentFailure> {
-    let Some(abandonment) = abandonments.pop() else {
-        return Ok(false);
-    };
-    #[cfg(feature = "certification-test-authority")]
-    pause_after_dequeue_for_certification(_shared);
-    #[cfg(feature = "certification-test-authority")]
-    pause_at_gate(&_shared.pause_abandonment_after_dequeue);
-    #[cfg(feature = "certification-test-authority")]
-    if _shared.fail_next_abandonment.swap(false, Ordering::AcqRel) {
-        return Err(PhysicalSignalAbandonmentFailure::InjectedWorkerFailure);
-    }
-    graph.abandon_work(
-        abandonment.identity(),
-        abandonment.route(),
-        abandonment.consumer(),
-    )?;
-    abandonment.complete();
-    Ok(true)
-}
-
-fn next_command(
-    mailboxes: &[Arc<PhysicalSignalRouteMailbox>],
-    next_route: usize,
-) -> Option<(usize, PhysicalSignalRouteCommand)> {
-    if mailboxes.is_empty() {
-        return None;
-    }
-    for offset in 0..mailboxes.len() {
-        let slot = next_route.wrapping_add(offset) % mailboxes.len();
-        if let Some(command) = mailboxes[slot].pop() {
-            return Some((slot, command));
-        }
-    }
-    None
 }

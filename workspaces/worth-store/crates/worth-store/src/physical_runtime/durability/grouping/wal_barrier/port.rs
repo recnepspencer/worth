@@ -196,8 +196,11 @@ impl PhysicalWalGroupBarrierPort {
         else {
             return indeterminate(appended, PhysicalEffectRecoveryObligation::Cleared);
         };
-        let outcome = match self.execution.execute_physical_work(command) {
-            Ok(outcome) => outcome,
+        let settled = match self
+            .execution
+            .execute_physical_work_posting_settlement(command)
+        {
+            Ok(settled) => settled,
             Err(cause) => {
                 return PhysicalWalGroupBarrierOutcome::BarrierNotStarted {
                     appended,
@@ -205,7 +208,6 @@ impl PhysicalWalGroupBarrierPort {
                 };
             }
         };
-        let settled = outcome.into_settled();
         let recovery = settled.recovery_obligation();
         let work = settled.intent().identity();
         match settled.into_evidence() {

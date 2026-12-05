@@ -11,6 +11,7 @@ mod group_commit;
 mod inline_chain_recovery;
 mod published_selection_tail;
 mod seam_kill_sweep;
+mod signal_settlement_lane;
 mod torn_wal_tail;
 
 use std::path::Path;
