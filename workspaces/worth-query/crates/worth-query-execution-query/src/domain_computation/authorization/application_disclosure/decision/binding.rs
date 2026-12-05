@@ -19,9 +19,10 @@ pub struct WorthQueryApplicationGovernanceBinding {
     scope: EntityId,
     session: WorthQueryGraphWorkSessionIdentity,
     managed_run: WorthQueryGraphWorkManagedRunIdentity,
-    branch: BranchId,
+    // Shares the session's branch and provider names instead of copying them.
+    branch: worth_runtime_bridge::facade::TruthBranchIdentity,
     basis: crate::domain_computation::primary_graph::WorthQueryApplicationBasisIdentity,
-    provider: String,
+    provider: Arc<str>,
 }
 
 impl WorthQueryApplicationGovernanceBinding {
@@ -157,9 +158,9 @@ impl WorthQueryApplicationGovernanceBinding {
             scope,
             session: graph_work.identity(),
             managed_run: graph_work.managed_run_identity(),
-            branch: graph_work.branch().relational().clone(),
+            branch: graph_work.branch().truth().clone(),
             basis,
-            provider: graph_work.provider().to_string(),
+            provider: Arc::clone(graph_work.provider()),
         }
     }
 
@@ -218,8 +219,8 @@ impl WorthQueryApplicationGovernanceBinding {
         self.runtime == graph_work.runtime_authority()
             && self.session == graph_work.identity()
             && self.managed_run == graph_work.managed_run_identity()
-            && self.branch == *graph_work.branch().relational()
-            && self.provider == graph_work.provider()
+            && self.branch == *graph_work.branch().truth()
+            && self.provider == *graph_work.provider()
     }
 }
 

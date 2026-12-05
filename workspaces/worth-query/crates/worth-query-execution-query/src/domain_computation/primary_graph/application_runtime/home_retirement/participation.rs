@@ -15,6 +15,10 @@ use worth_query_installation::facade::{
 
 pub struct PrimaryGraphParticipationCustody {
     original: Option<WorthQueryInstalledGraphParticipationAuthority>,
+    // The installed participation's names, shared by every read's plan,
+    // receipt and graph-work session instead of copied per read.
+    authority_identity: Arc<str>,
+    provider_identity: Arc<str>,
     anchor_share: Option<Arc<WorthQueryGraphProviderAnchor>>,
     anchor: Option<WorthQueryGraphProviderAnchor>,
     _retired_proof: Option<RetiredQueryGraphParticipation>,
@@ -23,12 +27,20 @@ pub struct PrimaryGraphParticipationCustody {
 impl PrimaryGraphParticipationCustody {
     pub fn new(original: WorthQueryInstalledGraphParticipationAuthority) -> Self {
         Self {
+            authority_identity: Arc::from(original.authority_identity()),
+            provider_identity: Arc::from(original.provider_identity()),
             original: Some(original),
             anchor_share: None,
             anchor: None,
             _retired_proof: None,
             retired_anchor: None,
         }
+    }
+    pub const fn authority_identity(&self) -> &Arc<str> {
+        &self.authority_identity
+    }
+    pub const fn provider_identity(&self) -> &Arc<str> {
+        &self.provider_identity
     }
     pub fn preflight(
         &mut self,

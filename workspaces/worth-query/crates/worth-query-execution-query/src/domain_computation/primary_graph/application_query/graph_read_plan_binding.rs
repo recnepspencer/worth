@@ -39,8 +39,8 @@ pub struct WorthQueryAdmittedApplicationQueryPlan<
     pub(crate) retain_projection_for_inspection: bool,
     pub(crate) root_window: Option<super::root_window::WorthQueryApplicationRootWindow>,
     pub(crate) runtime_authority: WorthQueryRuntimeAuthorityIdentity,
-    pub(crate) graph_authority_identity: String,
-    pub(crate) provider_identity: String,
+    pub(crate) graph_authority_identity: std::sync::Arc<str>,
+    pub(crate) provider_identity: std::sync::Arc<str>,
     pub(crate) query:
         &'a WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
     pub principal: &'a WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,

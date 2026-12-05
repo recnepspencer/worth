@@ -220,8 +220,8 @@ impl<'a, S: ApplicationSchema, FQ, FP, FR, SQ, SP, SR, A, I, C>
             ),
         ] {
             bytes = bytes
-                .checked_add(graph.capacity())
-                .and_then(|bytes| bytes.checked_add(provider.capacity()))
+                .checked_add(graph.len())
+                .and_then(|bytes| bytes.checked_add(provider.len()))
                 .ok_or(Denial::ChargedBytesOverflow)?;
         }
         u64::try_from(bytes).map_err(|_| Denial::ChargedBytesOverflow)

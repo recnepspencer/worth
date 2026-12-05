@@ -90,7 +90,7 @@ impl WorthQueryManagedGraphWorkSession {
         principal: EntityId,
         access: WorthQueryGraphWorkAccessContextAffinity,
         lease: Box<dyn crate::ports::PrimaryMutationLease>,
-        provider: &str,
+        provider: &Arc<str>,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         Self::start_mutation_with_control(
             plan,
@@ -117,7 +117,7 @@ impl WorthQueryManagedGraphWorkSession {
         access: WorthQueryGraphWorkAccessContextAffinity,
         lease: Box<dyn crate::ports::PrimaryMutationLease>,
         control: Option<WorthQueryProductObservationLease>,
-        provider: &str,
+        provider: &Arc<str>,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         let branch = WorthQueryGraphWorkBranchAffinity::from_snapshot(lease.snapshot());
         if !branch.admits_snapshot(lease.snapshot()) {

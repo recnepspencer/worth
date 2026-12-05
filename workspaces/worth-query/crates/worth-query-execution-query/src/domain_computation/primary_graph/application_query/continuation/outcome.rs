@@ -166,8 +166,8 @@ fn release_continuation_page_basis<
             .continuation()
             .expect("continuation plans retain an installed continuation contract")
             .digest(),
-        graph_authority_identity: plan.graph_authority_identity.clone(),
-        provider_identity: plan.provider_identity.clone(),
+        graph_authority_identity: plan.graph_authority_identity.to_string(),
+        provider_identity: plan.provider_identity.to_string(),
         index_id: plan
             .continuation_index_id
             .expect("continuation plans retain an installed ordered index"),
