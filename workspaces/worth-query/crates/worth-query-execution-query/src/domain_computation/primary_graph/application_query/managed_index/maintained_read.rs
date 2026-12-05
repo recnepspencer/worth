@@ -18,11 +18,14 @@ use crate::domain_computation::{
                 execute_authorized_read, execute_selected_authorized_body_with_native_access,
             },
             one_shot::{
-                map_authorized_read_denial, map_selected_read_stop,
+                map_authorized_read_denial, map_selected_read_stop, WorthQueryAdmittedOneShotStop,
                 outcome::material::MaterialCompletion,
             },
-            output_source_observation::{SourceQueryObservationStop, SourceQueryReaderAccess},
-            ApplicationQueryNativeAccess, WorthQueryObservedScopeSelector,
+            output_source_observation::{
+                SourceQueryObservationStop, SourceQueryPreparationPhase, SourceQueryReaderAccess,
+            },
+            ApplicationQueryNativeAccess, WorthQueryApplicationQueryAdmissionDenial,
+            WorthQueryObservedScopeSelector,
         },
         source_facts::SourceFactsAllocation,
     },
@@ -215,18 +218,24 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                 .map_err(Denial::GraphRead)?;
             let (observation, _, proof) = if access.head_security.is_some() {
                 execute_authorized_read(execution, application, &plan, |runtime, _, source_plan| {
-                    Ok(checkpoint::observe(
-                        execution, runtime, source_plan.basis.snapshot_handle(), program,
-                        selector.subject(), plan.graph_work.identity(), adapter,
-                        application.installed_schema().value_bindings(),
-                    ))
+                    let permission = application
+                        .require_read_at_selected_truth(execution, runtime, source_plan)
+                        .map_err(|cause| Denial::from(SourceQueryObservationStop::Preparation {
+                            phase: SourceQueryPreparationPhase::Permission,
+                            cause: WorthQueryApplicationQueryAdmissionDenial::from_authorization(cause),
+                        }));
+                    Ok(permission.and_then(|()| {
+                        checkpoint::observe(
+                            execution, runtime, source_plan.basis.snapshot_handle(), program,
+                            selector.subject(), source_plan.graph_work.identity(), adapter,
+                            application.installed_schema().value_bindings(),
+                        )
+                    }))
                 })
                 .map_err(|denial| {
-                    SourceQueryObservationStop::Read(
-                        crate::domain_computation::primary_graph::application_query::one_shot::WorthQueryAdmittedOneShotStop::Execution(
-                            map_authorized_read_denial(denial, plan.query.name()),
-                        ),
-                    )
+                    SourceQueryObservationStop::Read(WorthQueryAdmittedOneShotStop::Execution(
+                        map_authorized_read_denial(denial, plan.query.name()),
+                    ))
                 })?
             } else {
                 execute_selected_authorized_body_with_native_access(

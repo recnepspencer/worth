@@ -1,4 +1,4 @@
-//! A protected Source feeds Public current-only Parents through both real modes.
+//! An ability-gated Source feeds native and on-demand managed indexes.
 use super::{prefix, protected::access, query as ordinary, schema::*};
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::sync::Arc;
@@ -73,7 +73,7 @@ pub(super) fn declare(
     let native = ordinary::authoring(
         NativeParent::reference(),
         ApplicationQueryLaneEligibility::one_shot(),
-        ApplicationQueryBasisSupport::current_only(),
+        ApplicationQueryBasisSupport::current_and_pinned(),
     )
     .public()
     .managed_index(NativeIndex::reference(), probe::<NativeParent>())

@@ -12,8 +12,7 @@ use std::{
 use worth_query_declaration::facade::{
     application_query::{
         ApplicationManagedIndexBindingDescriptor, ApplicationManagedIndexSelectionRecipe,
-        ApplicationQueryAuthorizationRequirement, ApplicationQueryDisclosurePosture,
-        ErasedApplicationManagedIndexDefinition,
+        ApplicationQueryDisclosurePosture, ErasedApplicationManagedIndexDefinition,
     },
     application_schema::{ApplicationSchema, ApplicationSchemaMember},
 };
@@ -170,12 +169,6 @@ fn validate_parent(
     parent: &Binding,
 ) -> Result<(), Denial> {
     let name = &index.parts().name;
-    if source.query().definition().authorization()
-        != &ApplicationQueryAuthorizationRequirement::Public
-        && parent.query().definition().basis_support().pinned()
-    {
-        return Err(denied(Kind::ManagedIndexParentUnsupported, name));
-    }
     let source = source.descriptor();
     let descriptor = parent.descriptor();
     if descriptor.scope_identity() != source.scope_identity()

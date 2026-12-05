@@ -9176,16 +9176,19 @@ projection denial or the original controlled stop.
 
 Source queries have no parameters and use Public disclosure without capability or
 rule governance. Source authorization may be Public or an installed conventional
-READ ability. An ability-authorized Source requires a current-only Parent; the
-ordinary Source query may still declare its own current and pinned support.
+READ ability. Declare pinned support on both the Source and Parent to query a
+natively maintained index at an earlier commit. A historical Parent query checks
+Source READ at the current branch head and at the pinned commit before any
+provider work. Serving an earlier commit after the branch advances requires
+native maintenance.
 Each Source execution admits its actual principal, scope and READ policy. Completed
 caches retain that original authorization support and recheck it before provider
 callbacks; Native maintenance also checks the actual Source READ independently of
 the Parent. A current structural root or Ready cache does not grant permission.
 Parent queries may use Public or Governed disclosure, with their own installed
-READ ability and capability admission. Opaque `InstalledPolicyRequired` disclosure is unsupported. Run index
-requests as current committed one-shot reads with the same admitted principal
-and full-generation scope.
+READ ability and capability admission. Opaque `InstalledPolicyRequired` disclosure
+is unsupported. Run index requests as committed one-shot reads with the same
+admitted principal and full-generation scope.
 Parent admission and current READ/security checks precede cache/provider access;
 ordinary Parent predicates, final ordering, result limits and disclosure still
 apply after candidate selection.

@@ -17,8 +17,6 @@ pub enum ApplicationManagedIndexDefinitionDenial {
     UnsupportedRefinement,
     UnsupportedMaintenance,
     UnsupportedSourcePosture,
-    /// Conventional Source authorization currently requires a current-only Parent.
-    UnsupportedParentBasis,
     UnsupportedSourceShape,
     SourceDependencyCycle,
     MissingSource,
