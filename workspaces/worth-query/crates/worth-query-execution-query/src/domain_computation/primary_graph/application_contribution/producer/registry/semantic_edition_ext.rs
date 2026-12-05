@@ -230,6 +230,21 @@ impl InstalledProducerEditionExt for InstalledProducerEdition {
         } else {
             digest
         };
+        let digest = if declaration.settled_upstream_families.is_empty() {
+            digest
+        } else {
+            application_value_identity(
+                ApplicationValueIdentityDomain::ProducerImplementationEdition,
+                &declaration.identity,
+                &(
+                    "producer-settled-upstream-families.v1",
+                    digest,
+                    &declaration.settled_upstream_families,
+                ),
+            )
+            .map_err(|_| mismatch())?
+            .identity()
+        };
         let digest = application_value_identity(
             ApplicationValueIdentityDomain::ProducerImplementationEdition,
             &declaration.identity,

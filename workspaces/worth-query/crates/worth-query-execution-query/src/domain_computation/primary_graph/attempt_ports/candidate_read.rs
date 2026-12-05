@@ -59,6 +59,12 @@ impl CandidateReadSupportPort for VerifiedAppliedParent {
         self.has_route(meaning)
     }
 
+    fn verified_publication(
+        &self,
+    ) -> Option<&worth_relational::facade::mvcc::RelationalRequiredOutputPublication> {
+        self.publication()
+    }
+
     fn read(&self) -> Option<ParentRead> {
         self.read()
     }

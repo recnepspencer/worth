@@ -139,6 +139,31 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             supports.supersede_retained_parent(execution, read, invalidator)
         })
     }
+    pub fn verified_upstream_publication(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        root: &WorthQueryCoupledRoot,
+        before: &crate::basis::WorthQueryProductBranchLease,
+        reads: &[super::ParentRead],
+        family: &str,
+        scope: EntityId,
+        pin: &worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >,
+    ) -> Result<Option<worth_relational::facade::mvcc::RelationalRequiredOutputPublication>, Denial>
+    {
+        self.graph.with_runtime(execution, |runtime| {
+            let snapshot = crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot(
+                runtime, before.relational_basis(),
+            ).map_err(|_| Denial::new(Kind::StorageUnavailable, "settled upstream publication"))?;
+            let result = self.with_root_support(root, |supports| {
+                supports.verified_publication(execution, runtime, &snapshot, reads, family, scope, pin)
+            });
+            crate::relational_snapshot_release::release_query_snapshot(runtime, &snapshot);
+            result
+        })
+    }
+
     pub fn reset_candidate_read_support(&self, root: &WorthQueryCoupledRoot) -> Result<(), Denial> {
         self.with_root_support(root, |supports| {
             supports.reset();

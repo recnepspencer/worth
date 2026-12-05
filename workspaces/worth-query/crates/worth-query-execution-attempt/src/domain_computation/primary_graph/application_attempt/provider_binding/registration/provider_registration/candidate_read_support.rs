@@ -7,6 +7,7 @@ use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialK
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::identity::EntityId;
 mod outgoing;
+mod verified_publication;
 /// The retained discovery reads of one coupled root's wave. A registered
 /// application attempt holds one; a settlement root holds its own.
 #[derive(Default)]

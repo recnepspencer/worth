@@ -23,6 +23,8 @@ mod program;
 mod recovery_court;
 mod schema;
 mod scoped_court;
+mod settled_gauge;
+mod settled_upstream_court;
 mod settlement_publication_court;
 mod sizing;
 

@@ -4,6 +4,7 @@ use crate::domain_computation::primary_graph::product_operation::current_read::C
 use crate::domain_computation::primary_graph::product_operation::current_read::{
     CurrentReadControl, CurrentReadDenial,
 };
+use crate::domain_computation::primary_graph::WorthQueryProducerOutputFamily as _;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
@@ -45,6 +46,9 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
         }
         self.predecessor = access;
         if B::MERGE_ONLY {
+            let settled = self.settled_upstream.get_mut();
+            settled.family = Some(B::OutputFamily::IDENTITY);
+            settled.upstream = B::SETTLED_UPSTREAM_FAMILIES;
             self.fresh_output_kinds = self
                 .application
                 .installed_producers

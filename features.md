@@ -310,7 +310,12 @@ Instead of field-merging derived outputs (like CAD geometry or computed risk sco
 
 Authored changes and settlement-coupled derived outputs publish atomically in one composite commit on all six settlement paths. These are `merge_reviewed` (through `merge`), `approve_merge`, `cherry_pick`, `revert_commit`, `reapply_undone` (through `reapply_undone_merge`), and `promote_from_fork`. A coupled producer refusal leaves the branch head unchanged, and recovery can finish an interrupted publication once. Remaining uncoupled outputs can be recomputed separately. Lean 4 proofs and Quint models cover the atomic publication contract, with Memory and Directory conformance traces. See [Atomic derived settlement](docs/capability-index.md#atomic-derived-settlement).
 
-A family with an ordinary identity-reconciling producer can install a separate `merge_only` fresh producer for atomic settlement. The fresh operation computes from merged authored inputs.
+A family with an ordinary identity-reconciling producer can install a separate `merge_only` fresh producer for atomic settlement. The fresh operation computes from merged authored inputs. Set
+`settled_upstream_families = &[Family::IDENTITY]` to read a strict prerequisite
+through `DecisionReader::current_output`. Query admits the exact members of
+the prerequisite publication after it settles in the wave or is verified
+clean against the staged merge. This also supports chains between distinct
+instances of one family.
 
 ### Structural Ownership & Incremental Footprints Across Merges
 Ensures 2-parent merges, restores, and cherry-picks never orphan owned children or silently cascade-delete unreviewed subtrees, updates maintained spatial/prefix/predicate indexes and governed watches incrementally without full rebuilds, and supports cold-residency historical reads across 2-parent merge commits.

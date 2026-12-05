@@ -22,6 +22,7 @@ pub mod operation_reader {
     pub mod original;
     pub mod output_availability;
     pub mod predecessor;
+    mod settled_upstream;
     mod source_query_port;
     pub use predecessor::{
         BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation,

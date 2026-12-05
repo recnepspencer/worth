@@ -60,6 +60,7 @@ pub struct DeclaredProducerBinding
     pub reuse_policy: String,
     pub fresh_evaluation: bool,
     pub merge_only: bool,
+    pub settled_upstream_families: std::collections::BTreeSet<&'static str>,
     /// The column the source query is scoped by: entity, aspect and field.
     pub source_scope: (String, String, String),
     pub ownership:
@@ -94,6 +95,7 @@ pub mod output_family_inventory;
 mod pending;
 mod pending_factory;
 pub mod scope_ownership;
+mod settled_upstream;
 pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::producer::registry::semantic_edition;
 pub mod semantic_edition_ext;
 

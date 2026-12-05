@@ -29,6 +29,7 @@ pub mod operation_body;
 pub mod owned_children;
 pub mod predecode_admission;
 mod relation_field;
+pub(super) mod settled_reads;
 pub mod signed_evidence;
 pub mod structural_walk;
 use crate::domain_computation::application_contract_admission::graph_reads_admit_target;
@@ -108,6 +109,7 @@ where
         Ok(type_relations(native_decision::decision_relations(
             self.reader.native_read(),
             self.admitted_contracts.as_deref(),
+            self.source_query,
             self.decision_facts,
             (relation.name(), relation.from(), relation.to()),
             from.native_identity(),
@@ -131,6 +133,7 @@ where
         Ok(type_relations(native_decision::decision_relations(
             self.reader.native_read(),
             self.admitted_contracts.as_deref(),
+            self.source_query,
             self.decision_facts,
             (relation.name(), relation.from(), relation.to()),
             to.native_identity(),
@@ -195,6 +198,8 @@ where
     {
         let target = relation_target(relation.name(), relation.from(), relation.to());
         self.admit_decision_target(&target)?;
+        settled_reads::admit_entity(self.source_query, relation.from(), from.entity_id)?;
+        settled_reads::admit_entity(self.source_query, relation.to(), to.entity_id)?;
         if !self.reader.identity_is_local(from, relation.from())
             || !self.reader.identity_is_local(to, relation.to())
         {

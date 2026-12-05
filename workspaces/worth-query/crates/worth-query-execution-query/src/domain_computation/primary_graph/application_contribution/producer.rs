@@ -207,6 +207,10 @@ where
     /// Ordinary edits still select the ordinary binding for this applicability.
     const MERGE_ONLY: bool = false;
 
+    /// Complete fresh families whose strict prerequisite publications may be
+    /// read through `DecisionReader::current_output` during settlement.
+    const SETTLED_UPSTREAM_FAMILIES: &'static [&'static str] = &[];
+
     /// The pure input preparation owned by this family. Configuration installs
     /// its original handler through `producer_with_input_capture`.
     fn input_capture() -> Option<WorthQueryProducerInputCaptureContract<Schema>> {

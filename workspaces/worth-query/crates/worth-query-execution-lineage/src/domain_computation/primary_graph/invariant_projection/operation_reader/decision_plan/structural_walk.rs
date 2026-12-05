@@ -102,7 +102,24 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                 relation.to(),
             ))
             .map_err(|denial| decision_traversal_denial(&denial))?;
+            for root in roots {
+                settled_reads::admit_entity(self.source_query, relation.from(), root.entity_id)
+                    .map_err(|denial| decision_traversal_denial(&denial))?;
+            }
             let walk = self.reader.read_walk(relation, direction, roots, limits)?;
+            if self
+                .source_query
+                .is_some_and(|access| access.requires_settled_upstream())
+            {
+                for visit in walk.observation().native().visits() {
+                    settled_reads::admit_entity(
+                        self.source_query,
+                        relation.from(),
+                        visit.entity.entity_id,
+                    )
+                    .map_err(|denial| decision_traversal_denial(&denial))?;
+                }
+            }
             if !walk.issued_at(
                 &self.reader.native.origin(self.reader.snapshot),
                 self.reader.authority_identity,
