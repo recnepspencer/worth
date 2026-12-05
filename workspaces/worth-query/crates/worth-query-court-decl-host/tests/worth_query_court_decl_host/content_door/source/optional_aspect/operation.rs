@@ -8,6 +8,7 @@ pub struct Edit {
     pub key: String,
     pub create: bool,
     pub samples: Option<Vec<i64>>,
+    pub attach: bool,
 }
 #[derive(Clone, Debug)]
 pub struct Edited;
@@ -92,6 +93,7 @@ impl ApplicationDeclaredOperation<Schema> for EditOptionalSamples {
                 ),
             )
             .operation_create(Self::reference(), Record::reference())
+            .operation_write(Self::reference(), query::attachment_field())
             .operation_link(Self::reference(), ContainsOptionalSamples::reference())
             .operation_remove_aspect(Self::reference(), Samples::reference())
     }
@@ -225,6 +227,15 @@ impl OperationHandler<Schema, Binding> for Handler {
                     writer
                         .write_content(&target, samples(), &grid)
                         .map_err(HandlerExecutionDenial::new)?;
+                    if input.attach {
+                        writer
+                            .write_content(
+                                &target,
+                                content_field(query::attachment_field(), codec::GridFormat),
+                                &grid,
+                            )
+                            .map_err(HandlerExecutionDenial::new)?;
+                    }
                 } else {
                     writer
                         .remove_aspect(&target, Samples::reference())

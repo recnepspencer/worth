@@ -3,7 +3,10 @@ use super::denial::{ReceiverCause, WorthQueryManagedIndexDenial};
 use super::execution::ProviderExecutionDenial;
 use super::retention::ManagedIndexState;
 use crate::domain_computation::primary_graph::application_query::derived_view::ManagedDerivedViewRegistry;
-use std::sync::{Arc, Weak};
+use std::{
+    fmt,
+    sync::{Arc, Weak},
+};
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
@@ -19,6 +22,14 @@ pub struct WorthQueryManagedIndex<S: ApplicationSchema, I: ApplicationManagedInd
     pub(crate) state: Arc<ManagedIndexState<S, I>>,
     pub(crate) id: u64,
     pub(crate) registry: Weak<ManagedDerivedViewRegistry>,
+}
+impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> fmt::Debug
+    for WorthQueryManagedIndex<S, I>
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WorthQueryManagedIndex")
+            .finish_non_exhaustive()
+    }
 }
 impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> Clone
     for WorthQueryManagedIndex<S, I>

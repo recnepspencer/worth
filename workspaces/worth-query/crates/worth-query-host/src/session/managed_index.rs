@@ -4,6 +4,7 @@ use std::num::NonZeroUsize;
 
 mod governed_watch;
 mod open;
+mod readiness;
 pub use governed_watch::GovernedManagedWatch;
 
 use worth_query_declaration::facade::{

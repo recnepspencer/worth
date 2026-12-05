@@ -1,17 +1,25 @@
 //! Every optional-parent transition is observable through actual provider updates.
 use super::*;
 fn edit(host: &world::Host, create: bool, values: Option<Vec<i64>>, id: &str) {
+    submit_edit(
+        host,
+        operation::Edit {
+            key: "optional-row".into(),
+            create,
+            samples: values,
+            attach: false,
+        },
+        id,
+    );
+}
+fn submit_edit(host: &world::Host, edit: operation::Edit, id: &str) {
     let scope = request_scope();
     let principal = authenticate_operator(host.installed_schema(), &scope);
     let result = host
         .runtime()
         .request(&principal, &scope)
         .advanced()
-        .mutate(operation::Edit {
-            key: "optional-row".into(),
-            create,
-            samples: values,
-        })
+        .mutate(edit)
         .without_source()
         .idempotency(&id.to_owned())
         .execute_in_program(
@@ -42,6 +50,7 @@ fn source_and_index(host: &world::Host) -> Vec<query::Row> {
     let indexed = request
         .query(query::Find {
             root: "record".into(),
+            sample: 0,
         })
         .execute()
         .unwrap()
@@ -63,6 +72,7 @@ fn optional_aspect_content_appearance_replacement_and_removal_reach_source_updat
     let request = host.runtime().request(&principal, &scope);
     let find = || query::Find {
         root: "record".into(),
+        sample: 0,
     };
     let index = request.query(find()).open_index::<Index>().unwrap();
     request.query(find()).rebuild_index(&index).unwrap();
@@ -71,7 +81,8 @@ fn optional_aspect_content_appearance_replacement_and_removal_reach_source_updat
         absent,
         [query::Row {
             key: "optional-row".into(),
-            content: None
+            content: None,
+            attachment: None,
         }]
     );
     for (values, id) in [
@@ -113,6 +124,7 @@ fn optional_aspect_removal_is_a_source_change_when_every_other_projected_field_i
     let request = host.runtime().request(&principal, &scope);
     let find = || query::Find {
         root: "record".into(),
+        sample: 0,
     };
     let index = request.query(find()).open_index::<Index>().unwrap();
     request.query(find()).rebuild_index(&index).unwrap();
@@ -130,5 +142,48 @@ fn optional_aspect_removal_is_a_source_change_when_every_other_projected_field_i
         .lock()
         .unwrap()
         .contains(&(Some(before[0].clone()), Some(after[0].clone()))));
+    index.close();
+}
+
+#[test]
+fn optional_content_matches_only_the_present_attachment_payload() {
+    let host = world::install();
+    for (key, attach) in [("required-only", false), ("attached", true)] {
+        submit_edit(
+            &host,
+            operation::Edit {
+                key: key.into(),
+                create: true,
+                samples: None,
+                attach: false,
+            },
+            &format!("create-{key}"),
+        );
+        submit_edit(
+            &host,
+            operation::Edit {
+                key: key.into(),
+                create: false,
+                samples: Some(vec![23]),
+                attach,
+            },
+            &format!("write-{key}"),
+        );
+    }
+    let scope = request_scope();
+    let principal = authenticate_operator(host.installed_schema(), &scope);
+    let request = host.runtime().request(&principal, &scope);
+    let find = |sample| query::Find {
+        root: "record".into(),
+        sample,
+    };
+    let index = request
+        .query(find(23))
+        .ensure_index_ready::<Index>()
+        .unwrap();
+    let matches = request.query(find(23)).execute().unwrap();
+    assert_eq!(matches.rows().len(), 1);
+    assert_eq!(matches.rows()[0].key, "attached");
+    assert!(request.query(find(24)).execute().unwrap().rows().is_empty());
     index.close();
 }

@@ -39,6 +39,11 @@ the Home and its read basis alive until the snapshot drops.
 A natively maintained managed index can use a Source that requires a READ
 ability. A Parent reading through a pin uses the Source at the pinned commit
 and requires Source READ at both the pinned commit and the current branch head.
+Use `session.ensure_managed_index_ready::<FindItems>(scope_key)` to prepare the
+index before pinning, then call `snapshot.query_indexed(intent)`. Generic
+readers can use `WorthQuerySessionReadBasis` for head or pinned queries and
+installed readings. A managed Source provider can lend an optional attachment
+with `row.with_optional_content(..)`. An absent attachment skips the callback.
 
 On Memory and Directory Homes, `session.run_and_pin(..)` returns the mutation
 result and a snapshot of the revision it committed. Directory Homes commit

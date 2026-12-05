@@ -78,6 +78,8 @@ pub(crate) mod page;
 mod preview;
 mod query_execution;
 mod query_intent;
+mod read_basis;
+pub use read_basis::WorthQuerySessionReadBasis;
 mod reading;
 pub use reading::WorthQueryReadDenial;
 mod recovery;

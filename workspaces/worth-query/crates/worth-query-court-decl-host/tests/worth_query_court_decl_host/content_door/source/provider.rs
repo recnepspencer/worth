@@ -17,7 +17,7 @@ impl std::fmt::Display for Denial {
 impl std::error::Error for Denial {}
 type Stop = WorthQueryManagedIndexProviderStop<Denial>;
 pub struct Provider(pub Arc<Calls>);
-fn content_stop(cause: WorthQueryManagedIndexContentReadDenial) -> Stop {
+pub(super) fn content_stop(cause: WorthQueryManagedIndexContentReadDenial) -> Stop {
     match cause {
         WorthQueryManagedIndexContentReadDenial::Controlled(cause) => cause.into(),
         WorthQueryManagedIndexContentReadDenial::Projection(_) => Stop::Domain(Denial),

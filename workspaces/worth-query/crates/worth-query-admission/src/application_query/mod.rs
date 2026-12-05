@@ -1,5 +1,6 @@
 mod lane;
 mod parameter_binding;
+pub use parameter_binding::admit_managed_index_readiness_parameters;
 mod parameter_canonical_basis;
 pub(crate) mod requirements;
 #[cfg(test)]

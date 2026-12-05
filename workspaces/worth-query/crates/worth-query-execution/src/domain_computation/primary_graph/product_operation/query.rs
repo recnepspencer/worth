@@ -14,6 +14,7 @@ use crate::domain_computation::primary_graph::{
 };
 
 mod batch;
+mod managed_index_readiness;
 pub use batch::WorthQueryRetainedBatchQueryAdmissionDenial;
 
 pub use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;

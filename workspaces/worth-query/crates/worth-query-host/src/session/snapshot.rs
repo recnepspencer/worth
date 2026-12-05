@@ -26,7 +26,7 @@ use crate::program::InstallableProgram;
 use super::eligibility::{WorthQueryEligibilityDenial, WorthQueryEligibilityRoster};
 use super::{
     QueryMarker, UndoDenial, UndoHeadToken, WorthQueryHostSession, WorthQueryPage,
-    WorthQueryPageCursor, WorthQuerySessionQuery,
+    WorthQueryPageCursor, WorthQuerySessionIndexedQuery, WorthQuerySessionQuery,
 };
 
 /// Why [`WorthQueryHostSession::snapshot`] could not pin a basis.
@@ -214,6 +214,20 @@ impl<'home, Schema: ApplicationSchema, Program>
     ) -> Result<Vec<Intent::Row>, WorthQueryApplicationRequestQueryDenial> {
         self.query_result(intent)
             .map(WorthQueryPublishedApplicationResult::into_rows)
+    }
+
+    /// Reads the managed index at this snapshot's pinned basis. Each call
+    /// still admits the request at the current head and checks the Source's
+    /// read authority at both bases. Prepare the index on the session before
+    /// pinning when its root may be cold.
+    pub fn query_indexed<Intent>(
+        &self,
+        intent: Intent,
+    ) -> Result<Vec<Intent::Row>, WorthQueryApplicationRequestQueryDenial>
+    where
+        Intent: WorthQuerySessionQuery<Schema> + WorthQuerySessionIndexedQuery<Schema>,
+    {
+        self.query(intent)
     }
 
     /// [`WorthQueryHostSession::query_page`] at the pinned basis: reading every

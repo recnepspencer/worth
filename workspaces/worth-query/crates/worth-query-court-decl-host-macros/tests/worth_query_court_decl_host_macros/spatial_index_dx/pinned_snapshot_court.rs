@@ -5,6 +5,50 @@
 //! snapshot's immutable committed basis after later commits advance branch head.
 use super::fold_court::{expected, row};
 use super::*;
+use worth_query_host::facade::{
+    application_entry::WorthQueryApplicationRequestQueryDenial,
+    primary_graph::{WorthQueryManagedIndex, WorthQueryManagedIndexLifecycle},
+    WorthQuerySessionReadBasis,
+};
+
+#[test]
+fn typed_readiness_before_pinning_keeps_indexed_and_plain_reads_on_their_basis() {
+    fn read_edges(basis: &impl WorthQuerySessionReadBasis<SpatialSchema>) -> (Vec<u64>, Vec<u64>) {
+        let indexed = basis.query_indexed(find([0.0; 3], [1.0; 3])).unwrap();
+        let plain = basis
+            .query(ReadEdges {
+                model: MODEL.into(),
+            })
+            .unwrap();
+        (ids(&indexed), ids(&plain))
+    }
+
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open(
+        vec![(1, [0.0; 3], [1.0; 3])],
+        &Arc::new(ProviderState::default()),
+        &clock,
+    );
+    let session = home.local_session(local_owner(), &clock).unwrap();
+    let index: WorthQueryManagedIndex<SpatialSchema, EdgeBoxes> = session
+        .ensure_managed_index_ready::<FindEdges>(MODEL.to_owned())
+        .unwrap();
+    assert_eq!(format!("{index:?}"), "WorthQueryManagedIndex { .. }");
+    assert_eq!(index.lifecycle(), WorthQueryManagedIndexLifecycle::Ready);
+    assert!(matches!(
+        session.ensure_managed_index_ready::<FindEdges>("missing-model".to_owned()),
+        Err(WorthQueryApplicationRequestQueryDenial::ScopeResolution(_)),
+    ));
+
+    let snapshot = session.pin_snapshot().unwrap();
+    session.run(add(2, [0.0; 3], [1.0; 3], None)).unwrap();
+    assert_eq!(read_edges(&session), (vec![1, 2], vec![1, 2]));
+    assert_eq!(read_edges(&snapshot), (vec![1], vec![1]));
+    assert_eq!(
+        ids(&snapshot.query_indexed(find([0.0; 3], [1.0; 3])).unwrap()),
+        [1]
+    );
+}
 
 #[test]
 fn pinned_snapshot_reads_historical_managed_index_and_summary_folds() {
@@ -65,6 +109,12 @@ fn pinned_snapshot_reads_historical_managed_index_and_summary_folds() {
         .into_iter()
         .map(|edge| edge.id)
         .collect();
-    assert!(!pinned_hits.contains(&99), "pinned basis leaked head edit: {pinned_hits:?}");
-    assert!(head_hits.contains(&99), "head basis should include new edge 99: {head_hits:?}");
+    assert!(
+        !pinned_hits.contains(&99),
+        "pinned basis leaked head edit: {pinned_hits:?}"
+    );
+    assert!(
+        head_hits.contains(&99),
+        "head basis should include new edge 99: {head_hits:?}"
+    );
 }
