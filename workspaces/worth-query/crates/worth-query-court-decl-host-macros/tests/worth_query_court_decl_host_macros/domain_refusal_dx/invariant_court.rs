@@ -30,14 +30,20 @@ fn a_bin_capacity_violation_refuses_with_its_code_and_leaves_the_home_untouched(
     let denial = session
         .run(over.clone())
         .expect_err("150 units overflow the bin");
-    let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(commit)) =
-        &denial
-    else {
+    let WorthQuerySessionRunDenial::Uncommitted(uncommitted) = &denial else {
+        panic!("the invariant refuses at the commit boundary: {denial:?}");
+    };
+    let WorthQueryApplicationUncommitted::Denied(commit) = uncommitted.as_ref() else {
         panic!("the invariant refuses at the commit boundary: {denial:?}");
     };
     assert_eq!(commit.kind(), Kind::CustomInvariantDenied);
     let message = capacity_message(1, BIN_CAPACITY + 50);
     assert_refusal(denial.domain_refusal(), BIN_CAPACITY_EXCEEDED, &message);
+    let rendered = format!("{denial:?}");
+    assert!(rendered.contains(BIN_CAPACITY_EXCEEDED), "{rendered}");
+    assert!(rendered.contains(&message), "{rendered}");
+    assert!(!rendered.contains("DeclaredValue"), "{rendered}");
+    assert_eq!(denial.domain_refusal().unwrap().to_string(), message);
     let summary = denial.user_summary();
     assert_eq!(summary.category(), Category::Validation);
     assert_eq!(summary.user_message(), message);

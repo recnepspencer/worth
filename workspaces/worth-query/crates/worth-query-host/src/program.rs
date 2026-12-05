@@ -131,6 +131,11 @@ pub(crate) fn check_transition_merge_policies<P: InstallableProgram>() -> Result
 }
 
 impl<P: InstallableProgram> Home<P> {
+    /// The admission clock installed with this Home.
+    pub fn clock(&self) -> &WorthQueryAdmissionClock {
+        self.home.clock()
+    }
+
     pub fn session(
         &self,
         principal: impl Borrow<WorthQueryAuthenticatedExternalPrincipal<P::Schema>>,

@@ -55,7 +55,7 @@ fn decode<Delegate: BinaryValueDelegate>(
     }
     result?;
     if comparison.cursor != raw.len() {
-        return Err(D::InternalInconsistency);
+        return Err(D::NonCanonical);
     }
     Ok(value)
 }
@@ -77,7 +77,7 @@ impl Comparison<'_, '_> {
             .checked_add(bytes.len())
             .ok_or(D::InternalInconsistency)?;
         if self.raw.get(self.cursor..end) != Some(bytes) {
-            return Err(D::InternalInconsistency);
+            return Err(D::NonCanonical);
         }
         self.cursor = end;
         Ok(())

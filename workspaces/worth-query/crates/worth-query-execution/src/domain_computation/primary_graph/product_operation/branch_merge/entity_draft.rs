@@ -65,7 +65,11 @@ impl EntityDraft<'_, '_, '_> {
                 self.draft.intents.delete_entity(sides.target_id);
                 self.fates.insert(sides.target_id, Fate::Deleted);
                 let held = sides.target.expect("only a target record is deleted");
-                self.lifecycle(named, WorthQueryRecordChange::Removed, values(&held));
+                self.lifecycle(
+                    named,
+                    WorthQueryRecordChange::Removed,
+                    values(self.basis.layout, &held),
+                );
             }
             EntityOutcome::Conflict(kind) => self.conflict(named, &sides, kind, false),
             EntityOutcome::Fields(fields) => {
@@ -156,7 +160,7 @@ impl EntityDraft<'_, '_, '_> {
         let referring = |(field, id)| {
             let subject = Subject::Field {
                 entity: named.clone(),
-                column: describe::column(field),
+                column: describe::column(self.basis.layout, field),
             };
             (subject, id)
         };
@@ -169,7 +173,11 @@ impl EntityDraft<'_, '_, '_> {
             Birth::Fresh => Fate::Restored,
         };
         self.fates.insert(id, fate);
-        self.lifecycle(named, WorthQueryRecordChange::Added, values(born));
+        self.lifecycle(
+            named,
+            WorthQueryRecordChange::Added,
+            values(self.basis.layout, born),
+        );
     }
 
     fn lifecycle(
@@ -196,9 +204,15 @@ impl EntityDraft<'_, '_, '_> {
         let conflict = WorthQueryMergeConflict::new(subject, kind)
             .parting_bases(bases_disagree)
             .between(WorthQueryConflictValues::Record {
-                bases: base_values(self.basis.shown, &sides.bases),
-                target: sides.target.as_ref().map(values),
-                source: sides.source.as_ref().map(values),
+                bases: base_values(self.basis.layout, self.basis.shown, &sides.bases),
+                target: sides
+                    .target
+                    .as_ref()
+                    .map(|state| values(self.basis.layout, state)),
+                source: sides
+                    .source
+                    .as_ref()
+                    .map(|state| values(self.basis.layout, state)),
             });
         self.draft.conflicts.push(conflict);
     }
@@ -245,7 +259,7 @@ impl EntityDraft<'_, '_, '_> {
         let created_apart = sides.bases.iter().all(Option::is_none);
         let mut changed = BTreeMap::new();
         for (field, outcome) in fields {
-            let column = describe::column(&field);
+            let column = describe::column(self.basis.layout, &field);
             let merged = match outcome {
                 _ if parted.contains(&field) => Err((Kind::BothModified, true)),
                 FieldOutcome::BothModified if created_apart => {

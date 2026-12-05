@@ -223,7 +223,7 @@ impl DiffBasis<'_> {
         let lifecycle = |state: &EntityState, change| WorthQuerySemanticChange::Entity {
             entity: describe::entity(self.layout, self.shown, state),
             change,
-            values: values(state),
+            values: values(self.layout, state),
         };
         match (before, after) {
             (None, None) => {}
@@ -241,7 +241,7 @@ impl DiffBasis<'_> {
                         .filter(|field| before.fields.get(field) != after.fields.get(field))
                         .map(|field| WorthQuerySemanticChange::Field {
                             entity: entity.clone(),
-                            column: describe::column(field),
+                            column: describe::column(self.layout, field),
                             before: before.fields.get(field).cloned(),
                             after: after.fields.get(field).cloned(),
                             decision: None,
@@ -277,6 +277,7 @@ impl DiffBasis<'_> {
         };
         if self.shown.is_whole() {
             super::relation_payload::describe_changes(
+                self.layout,
                 changes,
                 &named,
                 sides.0.as_ref().map(|state| &state.fields),

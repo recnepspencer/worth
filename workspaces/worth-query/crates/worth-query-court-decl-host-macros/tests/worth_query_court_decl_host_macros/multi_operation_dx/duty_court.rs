@@ -44,9 +44,10 @@ fn a_contribution_declared_invariant_refuses_with_its_domain_reason_and_no_commi
     let denial = session
         .run(ResetMain { value: over })
         .expect_err("the ceiling refuses the reset");
-    let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(commit)) =
-        &denial
-    else {
+    let WorthQuerySessionRunDenial::Uncommitted(uncommitted) = &denial else {
+        panic!("the invariant refuses at the commit boundary: {denial:?}");
+    };
+    let WorthQueryApplicationUncommitted::Denied(commit) = uncommitted.as_ref() else {
         panic!("the invariant refuses at the commit boundary: {denial:?}");
     };
     assert_eq!(commit.kind(), Kind::CustomInvariantDenied);

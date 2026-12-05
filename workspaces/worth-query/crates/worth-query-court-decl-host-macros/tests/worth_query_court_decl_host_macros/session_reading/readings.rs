@@ -46,7 +46,7 @@ impl Probe {
         }
     }
 
-    fn observing_fields(&self) {
+    pub(super) fn observing_fields(&self) {
         if let Some(observation) = &self.observation {
             observation();
         }

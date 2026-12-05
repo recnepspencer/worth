@@ -31,7 +31,7 @@ fn an_expired_lot_refuses_with_its_code_and_message_through_run_and_spawn_run() 
     assert!(
         matches!(
             &denial,
-            WorthQuerySessionRunDenial::DomainDenied(WorthQueryOperationBodyDenial::DomainRefused(
+            WorthQuerySessionRunDenial::DomainDenied(domain_denial) if matches!(domain_denial.as_ref(), WorthQueryOperationBodyDenial::DomainRefused(
                 _
             ))
         ),
@@ -98,9 +98,10 @@ fn an_expired_lot_refuses_with_its_code_and_message_through_run_and_spawn_run() 
 }
 
 fn defect(denial: &RunDenial) -> Option<WorthQueryDomainRefusalDenial> {
-    let WorthQuerySessionRunDenial::Request(Request::Handler(
-        MutationHandlerExecutionDenial::Handler(cause),
-    )) = denial
+    let WorthQuerySessionRunDenial::Request(request_denial) = denial else {
+        return None;
+    };
+    let Request::Handler(MutationHandlerExecutionDenial::Handler(cause)) = request_denial.as_ref()
     else {
         return None;
     };

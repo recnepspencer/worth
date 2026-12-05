@@ -1,4 +1,5 @@
 //! Why a merge makes of a value what it makes of it.
+use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use std::collections::BTreeSet;
 
 use worth_foundational::facade::AspectValue;
@@ -189,17 +190,25 @@ pub enum WorthQueryConflictValues {
     WorkflowDiverged(WorkflowDivergence),
 }
 
-pub(super) fn values(state: &EntityState) -> WorthQueryRecordValues {
-    let named = |(field, value): (_, &AspectValue)| (describe::column(field), value.clone());
+pub(super) fn values(
+    layout: &WorthQueryPrimaryGraphLayout,
+    state: &EntityState,
+) -> WorthQueryRecordValues {
+    let named =
+        |(field, value): (_, &AspectValue)| (describe::column(layout, field), value.clone());
     WorthQueryRecordValues(state.fields.iter().map(named).collect())
 }
 
 /// A record as each base holds it.
 pub(super) fn base_values(
+    layout: &WorthQueryPrimaryGraphLayout,
     shown: &Projection,
     bases: &[Option<EntityState>],
 ) -> Vec<Option<WorthQueryRecordValues>> {
-    let mut bases: Vec<_> = bases.iter().map(|base| base.as_ref().map(values)).collect();
+    let mut bases: Vec<_> = bases
+        .iter()
+        .map(|base| base.as_ref().map(|state| values(layout, state)))
+        .collect();
     if !shown.is_whole() {
         let image = |base: &Option<WorthQueryRecordValues>| {
             let held = base.as_ref()?;

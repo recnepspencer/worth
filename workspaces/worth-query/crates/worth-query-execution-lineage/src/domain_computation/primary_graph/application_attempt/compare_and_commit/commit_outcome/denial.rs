@@ -205,7 +205,6 @@ impl WorthQueryProgramActivationUnresolved {
 /// Nothing was committed. Match on [`kind`](Self::kind); the stage and detail
 /// locate the refusal, and the custom-invariant accessors explain a
 /// `CustomInvariantDenied` kind.
-#[derive(Debug)]
 pub struct WorthQueryApplicationCommitDenial {
     kind: WorthQueryApplicationCommitDenialKind,
     stage: WorthQueryApplicationCommitDenialStage,

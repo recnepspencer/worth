@@ -101,7 +101,7 @@ where
     {
         let scope = self.fresh_scope();
         let lease = self.open_lease(&scope).map_err(|cause| {
-            WorthQuerySessionRunDenial::Request(
+            WorthQuerySessionRunDenial::from(
                 WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
             )
         })?;
@@ -112,7 +112,7 @@ where
                 let seed =
                     durable_branch_seed_in_advancement(graph, self.settings.branch, &phase).map_err(
                         |cause| {
-                            WorthQuerySessionRunDenial::Request(
+                            WorthQuerySessionRunDenial::from(
                                 WorthQueryApplicationRequestMutationDenial::ProductSelection(cause),
                             )
                         },
@@ -136,7 +136,7 @@ where
                             allocation,
                         )
                         .into_outcome()
-                        .map_err(WorthQuerySessionRunDenial::Request)?;
+                        .map_err(WorthQuerySessionRunDenial::from)?;
                     match prepared {
                         WorthQueryApplicationProgramMutationPreparation::Settled(outcome)
                             if is_pre_submission_occupied(&outcome) =>
@@ -171,7 +171,7 @@ where
                 Err(WorthQuerySessionRunDenial::AutoIdempotencyKeysExhausted)
             })
             .map_err(|cause| {
-                WorthQuerySessionRunDenial::Request(
+                WorthQuerySessionRunDenial::from(
                     WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
                 )
             })?

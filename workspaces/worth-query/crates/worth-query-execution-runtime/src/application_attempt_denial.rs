@@ -302,5 +302,12 @@ worth_query_admission::query_denial_report!(WorthQueryApplicationAttemptDenial, 
         _ => {}
     }
     let kind = denial.kind();
+    if kind == WorthQueryApplicationAttemptDenialKind::ImmutableKeyColumn {
+        return describe!(
+            "query.attempt.immutable_key_column",
+            InvalidInput,
+            "A resolve-key column can only be set during entity creation."
+        );
+    }
     DenialDescription::forward(&kind)
 });

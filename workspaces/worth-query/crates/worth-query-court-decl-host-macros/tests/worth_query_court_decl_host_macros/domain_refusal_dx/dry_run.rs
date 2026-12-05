@@ -43,9 +43,10 @@ fn assert_dry_runs(home: &StockHome, clock: &WorthQueryAdmissionClock, path: Opt
         .compute()
         .dry_run(ReceiveLot { lot: 1, quantity })
         .unwrap_err();
-    let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(commit)) =
-        &denial
-    else {
+    let WorthQuerySessionRunDenial::Uncommitted(uncommitted) = &denial else {
+        panic!("expected the installed invariant to refuse the candidate: {denial:?}");
+    };
+    let WorthQueryApplicationUncommitted::Denied(commit) = uncommitted.as_ref() else {
         panic!("expected the installed invariant to refuse the candidate: {denial:?}");
     };
     assert_eq!(
@@ -144,9 +145,8 @@ fn program_typed_home_refuses_an_unchecked_invariant_under_parallel_placement() 
     };
     let denied = session.compute().dry_run(intent.clone()).unwrap_err();
     assert!(matches!(
-        denied,
-        WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(ref cause))
-            if matches!(cause.kind(), WorthQueryApplicationCommitDenialKind::ExecutionUncheckedCustomKernel { .. })
+        &denied,
+        WorthQuerySessionRunDenial::Uncommitted(uncommitted) if matches!(uncommitted.as_ref(), WorthQueryApplicationUncommitted::Denied(cause) if matches!(cause.kind(), WorthQueryApplicationCommitDenialKind::ExecutionUncheckedCustomKernel { .. }))
     ));
     assert_eq!(session.query(ReadLot { lot: 1 }).unwrap()[0].quantity, 40);
     let serial = session.with_placement(ExecutionPlacement::Serial);

@@ -31,7 +31,8 @@ exercises the complete desktop application flow on a real Directory Home:
 use worth_query_decl::facade::application_schema::CanonicalDate;
 use worth_query_decl::facade::{WorthQuery, WorthQueryRow};
 use worth_query_host::facade::{
-    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeCloseOptions,
+    WorthQueryHomeConfig,
 };
 
 // 1. Projected row directly usable as `result = TaskRow` on queries.
@@ -94,7 +95,7 @@ home.session(&me).on_branch(preview.branch().expect("Relational fork")).run(Resc
 let previous = home.adopt_preview(preview)?;
 home.close_branch(previous)?;
 
-home.close_clean()?;
+home.close_with(WorthQueryHomeCloseOptions::DEFAULT)?.reclaim();
 ```
 
 Memory Homes support all four preview modes. Directory Homes support
@@ -132,7 +133,7 @@ module that owns each name:
 ```rust,ignore
 // Illustrative: not compiled.
 // Declare meaning: features, program, workflow authoring.
-use worth_query_decl::facade::application_program::*;
+use worth_query_decl::facade::application_program::{ApplicationFeature, ApplicationProgramDefinition};
 use worth_query_decl::facade::{application_operation, application_query, application_schema};
 
 // Install and run.
@@ -159,10 +160,8 @@ use worth_query_host::facade::{
 | `…host::facade::primary_graph` | `OperationHandler`, `DecisionReader`, `CandidateWriter`, `WorthQuerySelectedProgramInspection` |
 | `…host::facade::admission` | `authenticated_principal::{admit_authentication_adapter, WorthQueryRequestScope}`, `authentication_event::install_authentication_event_owner` |
 
-`worth_query_host::facade::declaration` exposes the same declaration modules,
-so a host crate can reach `declaration::application_program::*` without a
-second import. Most excerpts below do that. The host facade re-exports only
-some declaration macros. `worth_query_mutation_binding!`,
+`worth_query_host::facade::declaration` exposes the declaration modules within
+the host facade. `worth_query_mutation_binding!`,
 `worth_query_query_binding!`, `worth_query_capability!`,
 `worth_query_policy!`, and `worth_query_feature_spec!` are only on
 `worth_query_decl::facade`.
@@ -194,7 +193,7 @@ some declaration macros. `worth_query_mutation_binding!`,
 |---|---|---|---|
 | 1 | Declare schema, rows, actions & unified queries | `#[derive(WorthQuerySchema)]`, `#[derive(WorthQueryRecord)]`, `#[derive(WorthQueryRow)]`, `#[derive(WorthQueryAction)]`, `#[derive(WorthQuery)]` | [Quickstart](#unified-application-quickstart-target-dx-18), [§2](#2-declare-the-schema-and-its-contributions) |
 | 2 | Declare features, managed indexes & the program in one block | `worth_query_application_program!` | [Complete definitions](#complete-feature-definitions), [§3](#3-declare-features-and-the-program) |
-| 3 | Open or reopen a persistent Directory Home | `WorthQueryApplicationHome::open_directory(&path, WorthQueryHomeConfig::desktop_default(build))` / `home.open_disposition()` / `home.close_clean()` | [§4](#4-install-or-reopen) |
+| 3 | Open or reopen a persistent Directory Home | `WorthQueryApplicationHome::open_directory(&path, WorthQueryHomeConfig::desktop_default(build))` / `home.open_disposition()` / `home.close_with(WorthQueryHomeCloseOptions::DEFAULT)?.reclaim()` | [§4](#4-install-or-reopen) |
 | 4 | Run actions, typed queries, whole-result live subscriptions & managed-index watches | `let session = home.session(&me);` → `session.run(...)`, `session.query(...) -> Vec<Row>`, `session.read::<Reading>(...)`, `session.subscribe(...)`, `session.watch(...)`, `session.ensure_index_ready(intent)` / `session.ensure_default_index_ready::<Query>()` | [§5](#5-run-the-program) |
 | 5 | Fork "what-if" previews, and refresh what an edit moved before adopting it | `home.fork_preview(...)` / `home.adopt_preview(...)`, `gesture.run_refreshing::<Family, _>(...)` | [§5](#5-run-the-program) |
 | 6 | Install the workflow vocabulary | `WorthQueryApplicationWorkflowSpecInstallation::begin(..)…finish()`, then `retain_workflow_spec(..)` | [§6.2](#62-install-the-workflow-vocabulary-once) |
@@ -326,7 +325,9 @@ without making the model depend on those features:
 
 <!-- illustrative -->
 ```rust,ignore
-use worth_query_decl::facade::application_schema::fragment::*;
+use worth_query_decl::facade::application_schema::fragment::{
+    aspect, relation, Entity, Extend, Fragment, WithAspects,
+};
 
 impl Entity for Feature {
     const NAME: &'static str = "feature";
@@ -1026,7 +1027,7 @@ schema members:
 <!-- illustrative -->
 ```rust,ignore
 // Illustrative: not compiled.
-use worth_query_decl::facade::{application_schema::*, worth_query_operation};
+use worth_query_decl::facade::worth_query_operation;
 
 worth_query_operation!(pub Edit for Schema, input Input;
     access {
@@ -1198,6 +1199,7 @@ counter's conditional predicate is an actual consumer of this contract; the
 ratio binding is a standalone atomic example and the broken binary binding is
 a refusal fixture. See the [full ownership review and inventory](inline-atomic-content-boundary.md).
 
+Import `ContentRef` or `ContentRefId` from `worth_query_host::facade::primary_graph`.
 Use Native ContentRef for ordered identity-free numerical data, including
 splines at every size. Its digest requires the installed format and real Native
 resolver authority. The 16 MiB content frame limit refuses at admission before
@@ -3674,7 +3676,7 @@ let adapter = admit_authentication_adapter(
     WorthQueryAuthenticationAdapterAdmission::new(
         WorthQueryAuthenticationAudience::of(HostAudience),
         WorthQueryAuthenticationMethod::of(ExampleMethod),
-        admission_clock.clone(), // the observer installed with the runtime time source
+        admission_clock.clone(), // use home.clock().clone() with an open Home
     ),
     IdentityAdapter,          // your impl of WorthQueryAuthenticationAdapter
 )?;
@@ -8641,7 +8643,7 @@ let pending = owned
 | `home.on_commit(..)`, `home.committed_basis_version()` | Reports publication, start, proposal, assessment, approval and advance commits like any other commit (§4.3) |
 | `session.into_owned()` | A `WorthQueryOwnedSession` holding the Home runtime, including its registered workflow configuration |
 | `owned.with_session(\|session\| ..)`, `owned.spawn_with_session(..)` | Borrow `session.workflow_vocabulary::<Spec>()` inside the call. The spawned call completes a `WorthQueryPending` |
-| `home.close_clean()` | Retires the Home and its workflow configuration and releases every owned session: later calls refuse `HomeClosed`, queued calls complete `WorthQueryBackgroundDenial::HomeClosed` |
+| `home.close_with(WorthQueryHomeCloseOptions::DEFAULT)?.reclaim()` | Retires the Home and its workflow configuration and releases every owned session: later calls refuse `HomeClosed`, queued calls complete `WorthQueryBackgroundDenial::HomeClosed` |
 | `session.snapshot_at_commit(&receipt, work)`, `snapshot.record_history::<History>(..)`, `snapshot.workflow_audit::<Spec, Subject, Audit>(..)`, `snapshot.causal_timeline::<..>(..)` | Audit time-travel: a snapshot pinned at an earlier commit, the record's governed change log and the instance's transition audit trail (advancer, executor, proposer, approver) at that commit. See [Causal audit reads](../workspaces/worth-query/docs/capabilities/causal-audit-reads.md) |
 
 While an owned session is attached, `support_workflow_spec` refuses

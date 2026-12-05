@@ -63,6 +63,43 @@ pub enum WorthQueryApplicationRequestQueryDenial {
 }
 
 impl WorthQueryApplicationRequestQueryDenial {
+    /// Whether the query scope's entity lookup found no record for the given key.
+    pub fn is_not_found(&self) -> bool {
+        use worth_query_execution::facade::primary_graph::{
+            WorthQueryEntityResolutionDenialKind as Resolution,
+            WorthQueryEntityResolutionRefusalKind as Refusal,
+            WorthQueryManagedIndexDenialCause as Managed,
+        };
+        let scope = match self {
+            Self::ScopeResolution(cause) => cause,
+            Self::ManagedIndex(cause) => match cause.cause() {
+                Managed::Scope(scope) => scope,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        scope.kind() == Resolution::Refused(Refusal::UnknownEntity)
+    }
+
+    /// Whether a requested result limit was invalid or the query exceeded its row limit.
+    pub fn is_result_limit(&self) -> bool {
+        use worth_query_execution::facade::primary_graph::{
+            WorthQueryApplicationContinuationDenialKind as Continuation,
+            WorthQueryApplicationOneShotDenialKind as Read,
+            WorthQueryManagedIndexDenialCause as Managed,
+        };
+        match self {
+            Self::Limit(_) => true,
+            Self::Execution(cause) => cause.kind() == Read::ResultLimitExceeded,
+            Self::ContinuationExecution(cause) => cause.kind() == Continuation::ResultLimitExceeded,
+            Self::ManagedIndex(cause) => matches!(
+                cause.cause(),
+                Managed::QueryRead(read) if read.kind() == Read::ResultLimitExceeded,
+            ),
+            _ => false,
+        }
+    }
+
     pub const fn kind(&self) -> WorthQueryApplicationRequestQueryDenialKind {
         match self {
             Self::ExecutionRequest(cause) => {

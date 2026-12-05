@@ -13,7 +13,6 @@ use worth_query_host::facade::{
         WorthQueryApplicationRequestQueryDenial,
     },
     application_installation::ApplicationBuildIdentity,
-    primary_graph::{WorthQueryApplicationOneShotDenialKind, WorthQueryManagedIndexDenialCause},
     WorthQueryApplicationHome, WorthQueryHomeConfig, WorthQuerySessionRunDenial,
     WorthQueryTypedLiveRefreshDenial, WorthQueryTypedManagedIndexRefreshDenial,
 };
@@ -58,10 +57,8 @@ fn zero_work_session_fails_closed_across_all_lanes() {
         .expect_err("zero-work session must refuse run on a funded Home");
     assert!(
         matches!(
-            run_err,
-            WorthQuerySessionRunDenial::Request(
-                WorthQueryApplicationRequestMutationDenial::ExecutionRequest(_)
-            )
+            &run_err,
+            WorthQuerySessionRunDenial::Request(request_denial) if matches!(request_denial.as_ref(), WorthQueryApplicationRequestMutationDenial::ExecutionRequest(_))
         ),
         "expected ExecutionRequest refusal on zero-work run, got {run_err:?}"
     );
@@ -165,17 +162,8 @@ fn watch_refresh_enforces_result_limit_and_invalidates_stale_rows() {
         })
         .err()
         .expect("limit 1 must refuse 2-row managed-index watch open");
-    let is_result_limit_exceeded = |denial: &WorthQueryApplicationRequestQueryDenial| match denial {
-        WorthQueryApplicationRequestQueryDenial::Limit(_) => true,
-        WorthQueryApplicationRequestQueryDenial::ManagedIndex(index) => matches!(
-            index.cause(),
-            WorthQueryManagedIndexDenialCause::QueryRead(one_shot)
-                if one_shot.kind() == WorthQueryApplicationOneShotDenialKind::ResultLimitExceeded
-        ),
-        _ => false,
-    };
     assert!(
-        is_result_limit_exceeded(&open_limit_err),
+        open_limit_err.is_result_limit(),
         "expected ResultLimitExceeded/Limit denial on open, got {open_limit_err:?}"
     );
 
@@ -223,7 +211,7 @@ fn watch_refresh_enforces_result_limit_and_invalidates_stale_rows() {
         matches!(
             refresh_err,
             WorthQueryTypedManagedIndexRefreshDenial::Query(ref query_err)
-                if is_result_limit_exceeded(query_err)
+                if query_err.is_result_limit()
         ),
         "expected ResultLimitExceeded/Limit denial on watch refresh, got {refresh_err:?}"
     );

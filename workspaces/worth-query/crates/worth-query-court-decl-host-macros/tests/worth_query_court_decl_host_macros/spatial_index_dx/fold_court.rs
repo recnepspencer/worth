@@ -349,7 +349,7 @@ fn a_decision_that_folded_goes_stale_when_any_edge_of_the_model_changes() {
     // The new edge lies outside the folded range, yet the root fold read it.
     let ended = race(add(30, [0.0; 3], [1.0; 3], None));
     assert!(
-        matches!(&ended, Err(Run::Uncommitted(Uncommitted::Stale(_)))),
+        matches!(&ended, Err(Run::Uncommitted(uncommitted)) if matches!(uncommitted.as_ref(), Uncommitted::Stale(_))),
         "{ended:?}"
     );
     studio

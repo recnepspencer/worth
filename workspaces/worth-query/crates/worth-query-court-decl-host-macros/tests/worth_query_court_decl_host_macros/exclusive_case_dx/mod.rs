@@ -100,9 +100,10 @@ impl Sketch {
 
 /// The fragment refusal a handler returned, with its own typed cause.
 fn fragment_denial(denial: &RunDenial) -> &FragmentDenial {
-    let WorthQuerySessionRunDenial::Request(Request::Handler(
-        MutationHandlerExecutionDenial::Handler(cause),
-    )) = denial
+    let WorthQuerySessionRunDenial::Request(request_denial) = denial else {
+        panic!("a handler refusal: {denial:?}");
+    };
+    let Request::Handler(MutationHandlerExecutionDenial::Handler(cause)) = request_denial.as_ref()
     else {
         panic!("a handler refusal: {denial:?}");
     };

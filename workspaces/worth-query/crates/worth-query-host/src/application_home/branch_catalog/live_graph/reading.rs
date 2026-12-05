@@ -74,9 +74,26 @@ impl<P: InstallableProgram + 'static> BranchLiveObservation<'_, '_, P> {
         R::Value: PartialEq + Send + Sync + 'static,
         Root<P::Schema, R>: Clone,
     {
+        self.subscribe_reading_with_initial::<R>(root)
+            .map(|(watch, _)| watch)
+            .map_err(|denial| *denial)
+    }
+
+    /// Subscribe and return the value authorized during subscription.
+    ///
+    /// Call the watch's current method for a fresh read and authorization.
+    pub fn subscribe_reading_with_initial<R>(
+        &self,
+        root: &Root<P::Schema, R>,
+    ) -> Result<(BranchReadingWatch<P, R>, Arc<R::Value>), Box<BranchReadingWatchDenial<R::Stopped>>>
+    where
+        R: WorthQuerySessionReading<P::Schema, Parameters = ()>,
+        R::Value: PartialEq + Send + Sync + 'static,
+        Root<P::Schema, R>: Clone,
+    {
         use BranchReadingWatchDenial as Denial;
         if self.policy != ObservationPolicy::meaningful_change() {
-            return Err(Denial::UnsupportedPolicy);
+            return Err(Denial::UnsupportedPolicy.into());
         }
         let session = &self.graph.session;
         let branch = self.graph.branch;
@@ -104,7 +121,7 @@ impl<P: InstallableProgram + 'static> BranchLiveObservation<'_, '_, P> {
                 }),
             )
             .map_err(Denial::Notification)?;
-        let view = BranchReadingWatch {
+        let view = BranchReadingWatch::<P, R> {
             session: session.clone().into_owned(),
             branch,
             root: root.clone(),
@@ -116,12 +133,12 @@ impl<P: InstallableProgram + 'static> BranchLiveObservation<'_, '_, P> {
         let initial = view.read()?;
         let mut state = view.hold.lock();
         if state.closed {
-            return Err(Denial::BranchClosed);
+            return Err(Denial::BranchClosed.into());
         }
-        state.value = Some(initial);
+        state.value = Some(initial.clone());
         state.notification = Some(notified);
         drop(state);
-        Ok(view)
+        Ok((view, initial))
     }
 }
 
@@ -206,7 +223,8 @@ where
                         WorthQuerySignalReadingReuse::Standalone,
                         WorthQuerySignalReadingReuse::Previous,
                     );
-                    super::signal_reading::read_signal::<P, R>(&selected, &self.root, reuse)
+                    selected
+                        .read_signal::<R>(&self.root, reuse)
                         .map(|answer| (answer.value, Some(answer.artifacts)))
                         .map_err(Denial::Reading)
                 } else {
