@@ -53,43 +53,34 @@ pub fn authorization_work<'a>(
 ) -> Vec<AuthorizationWork> {
     let mut owners: BTreeMap<String, AuthorizationWork> = BTreeMap::new();
     for ledger in ledgers {
-        for (work, counts) in authorization(ledger) {
+        for ((_, counts), counter) in authorization(ledger).into_iter().zip(COUNTERS) {
             for (owner, count) in counts {
                 let entry = owners.entry(owner.clone()).or_insert_with(|| AuthorizationWork {
                     owner: owner.clone(),
                     ..AuthorizationWork::default()
                 });
-                *entry.counter(work) += count;
+                *counter(entry) += count;
             }
         }
     }
     owners.into_values().collect()
 }
 
-impl AuthorizationWork {
-    fn counter(&mut self, work: &str) -> &mut u64 {
-        match work {
-            PATHS => &mut self.paths_evaluated,
-            EDGES => &mut self.edges_inspected,
-            ENTRIES => &mut self.index_entries_read,
-            FALLBACKS => &mut self.index_fallbacks,
-            _ => &mut self.verdicts_reused,
-        }
-    }
-}
-
-const PATHS: &str = "auth path eval";
-const EDGES: &str = "auth edge inspected";
-const ENTRIES: &str = "auth closure entry read";
-const FALLBACKS: &str = "auth live-walk fallback";
-const REUSED: &str = "auth verdict reused";
+/// Where each of [`authorization`]'s counts is summed, in the same order.
+const COUNTERS: [fn(&mut AuthorizationWork) -> &mut u64; 5] = [
+    |work| &mut work.paths_evaluated,
+    |work| &mut work.edges_inspected,
+    |work| &mut work.index_entries_read,
+    |work| &mut work.index_fallbacks,
+    |work| &mut work.verdicts_reused,
+];
 
 fn authorization(ledger: &WorkLedgerSummary) -> [(&'static str, &BTreeMap<String, u64>); 5] {
     [
-        (PATHS, &ledger.authorization_paths_evaluated),
-        (EDGES, &ledger.authorization_edges_inspected),
-        (ENTRIES, &ledger.authorization_index_entries_read),
-        (FALLBACKS, &ledger.authorization_index_fallbacks),
-        (REUSED, &ledger.authorization_verdicts_reused),
+        ("auth path eval", &ledger.authorization_paths_evaluated),
+        ("auth edge inspected", &ledger.authorization_edges_inspected),
+        ("auth closure entry read", &ledger.authorization_index_entries_read),
+        ("auth live-walk fallback", &ledger.authorization_index_fallbacks),
+        ("auth verdict reused", &ledger.authorization_verdicts_reused),
     ]
 }
