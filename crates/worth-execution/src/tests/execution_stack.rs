@@ -42,3 +42,99 @@ fn execution_stack_unwind_drops_the_original_callback_value_once() {
     assert!(result.is_err());
     assert_eq!(drops.get(), 1);
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native_stack_growth {
+    use super::run_with_execution_stack;
+    use crate::execution_stack::EXECUTION_STACK_RED_ZONE_BYTES;
+
+    const KIB: usize = 1024;
+
+    fn remaining() -> usize {
+        stacker::remaining_stack().expect("this target reports its stack limit")
+    }
+
+    fn on_thread<Output: Send>(stack_bytes: usize, body: impl FnOnce() -> Output + Send) -> Output {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(stack_bytes)
+                .spawn_scoped(scope, body)
+                .expect("the test thread starts")
+                .join()
+                .expect("the test thread completes")
+        })
+    }
+
+    /// Use real stack, 4 KiB at a time, until at most `left` bytes remain.
+    #[inline(never)]
+    fn descend_until<Output>(left: usize, at_depth: &mut dyn FnMut() -> Output) -> Output {
+        let frame = std::hint::black_box([0_u8; 4 * KIB]);
+        let output = if remaining() > left {
+            descend_until(left, at_depth)
+        } else {
+            at_depth()
+        };
+        std::hint::black_box(&frame);
+        output
+    }
+
+    /// Remaining stack before the entry and inside its callback. A callback that
+    /// ran on the caller's stack sees less; one on a fresh segment sees more.
+    fn entry_and_callback_remaining() -> (usize, usize) {
+        let entry = remaining();
+        (entry, run_with_execution_stack(remaining))
+    }
+
+    #[test]
+    fn execution_stack_runs_in_place_when_the_caller_holds_the_red_zone() {
+        let (entry, inside) = on_thread(
+            EXECUTION_STACK_RED_ZONE_BYTES + 256 * KIB,
+            entry_and_callback_remaining,
+        );
+        assert!(
+            entry >= EXECUTION_STACK_RED_ZONE_BYTES,
+            "the fixture enters with the red zone: {entry}"
+        );
+        assert!(
+            inside <= entry,
+            "the callback ran on a fresh segment: {entry} -> {inside}"
+        );
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn optimized_execution_stack_runs_in_place_on_a_default_two_mib_thread() {
+        let (entry, inside) = on_thread(2 * 1024 * KIB, entry_and_callback_remaining);
+        assert!(
+            inside <= entry,
+            "a default thread paid a segment: {entry} -> {inside}"
+        );
+    }
+
+    #[test]
+    fn execution_stack_grows_a_nearly_spent_caller_stack_once_for_nested_entries() {
+        on_thread(1024 * KIB, || {
+            let caller = std::thread::current().id();
+            descend_until(128 * KIB, &mut || {
+                let entry = remaining();
+                assert!(
+                    entry < 160 * KIB,
+                    "the fixture leaves little stack: {entry}"
+                );
+                run_with_execution_stack(|| {
+                    assert_eq!(std::thread::current().id(), caller);
+                    let grown = remaining();
+                    assert!(
+                        grown >= EXECUTION_STACK_RED_ZONE_BYTES,
+                        "grown segment: {grown}"
+                    );
+                    // Far more than the caller had left, so this overflows without growth.
+                    let target = grown - EXECUTION_STACK_RED_ZONE_BYTES * 3 / 4;
+                    let (nested_entry, nested_inside) =
+                        descend_until(target, &mut entry_and_callback_remaining);
+                    assert!(nested_inside <= nested_entry, "a nested entry grew again");
+                });
+            });
+        });
+    }
+}
