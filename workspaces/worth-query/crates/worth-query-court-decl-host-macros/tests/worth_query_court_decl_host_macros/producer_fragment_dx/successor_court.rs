@@ -11,6 +11,20 @@ fn sketches() -> Sketches {
     }
 }
 
+#[test]
+fn an_outline_can_create_and_preserve_after_reading_the_same_relation_field() {
+    let sketches = sketches();
+    sketches.draw(&["a"]);
+    let initial = sketches.outline().expect("create publishes an outline");
+    assert_eq!(initial.runs, 1);
+    assert_eq!(initial.captured, "1/a#1=unsolved");
+
+    sketches.solve("a", Solved::Approximate(7));
+    let preserved = sketches.outline().expect("preserve publishes an outline");
+    assert_eq!(preserved.runs, 2);
+    assert_eq!(preserved.captured, "1/a#1=approximate 7");
+}
+
 fn solve_two_stages(sketches: &Sketches, expected_outline_runs: u64) -> Ended {
     sketches.edit(|edit| {
         for (key, degree, expected_outline_runs) in

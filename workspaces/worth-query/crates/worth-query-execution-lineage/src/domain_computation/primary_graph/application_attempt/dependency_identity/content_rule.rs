@@ -11,6 +11,9 @@ const PAIR: &str = "worth-query-producer-content-pair-v1";
 const EMPTY: &str = "worth-query-producer-content-empty-v1";
 const ROOT: &str = "worth-query-producer-content-root-v1";
 
+#[cfg(test)]
+mod fact_encoding;
+
 pub fn leaf(ordinal: usize, fact: &Fact) -> Derived {
     super::super::super::fact_verification_observation::content_leaf();
     derive_identity(LEAF, fact_entries(ordinal, fact)?)

@@ -206,6 +206,7 @@ impl Registration<SketchSchema> for Contracts {
         Ok(OutlineFeature::declare_members(schema)
             .declared_operation::<DrawOp>(definition(DrawOp::reference()))
             .application_mutation_binding::<DrawBinding>()
+            .operation_initialize_relation_field(DrawOp::reference(), element_position())
             .declared_operation::<SolveElementOp>(definition(SolveElementOp::reference()))
             .application_mutation_binding::<SolveElementBinding>()
             .declared_operation::<StampOp>(definition(StampOp::reference()))

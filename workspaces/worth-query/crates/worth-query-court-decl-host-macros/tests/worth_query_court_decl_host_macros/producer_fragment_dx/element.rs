@@ -128,18 +128,31 @@ impl OperationHandler<SketchSchema, DrawBinding> for ElementHandler {
                     .map_err(execution)?;
             let element = writer
                 .create_entity_in_context(&sketch, Element::reference(), name)
-                .map_err(execution)?
-                .for_fragment();
+                .map_err(execution)?;
+            let fragment_element = element.for_fragment();
             let mut view = writer.fragment(Records).map_err(execution)?;
             let row = ElementRow {
                 key: key.clone(),
                 degree,
             };
-            view.write(&element, ElementFacts, &row, &mut |_, _| Ok(()))
+            view.write(&fragment_element, ElementFacts, &row, &mut |_, _| Ok(()))
                 .map_err(execution)?;
-            view.write_one_of(&element, &Solve::Unsolved, &mut |_, _| Ok(()))
+            view.write_one_of(&fragment_element, &Solve::Unsolved, &mut |_, _| Ok(()))
                 .map_err(execution)?;
-            view.link(&element, ElementOf, &sketch.for_fragment())
+            let link = writer
+                .link_for_initialization(
+                    ElementOf::reference(),
+                    format!("element-of-{}-{key}", input.sketch),
+                    &element,
+                    &sketch,
+                )
+                .map_err(execution)?;
+            writer
+                .initialize_relation_field(
+                    &link,
+                    element_position(),
+                    ApplicationEncodedScalarValue::try_new(degree).map_err(execution)?,
+                )
                 .map_err(execution)?;
         }
         Ok(())
