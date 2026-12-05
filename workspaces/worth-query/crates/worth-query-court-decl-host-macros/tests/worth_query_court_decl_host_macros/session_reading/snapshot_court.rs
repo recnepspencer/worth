@@ -2,13 +2,17 @@
 use worth_query_execution::facade::primary_graph::WorthQuerySessionReadingDenial;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock, WorthQueryReadDenial,
-    WorthQuerySessionSnapshot,
+    WorthQuerySessionReadBasis, WorthQuerySessionSnapshot,
 };
 
 use super::program::{self, AREA, BODY_IDS, OUTSIDER, OWNERS};
 use super::readings::{Display, Governed, Probe};
 use super::schema::{Edit, Verb};
 use super::{BodyProgram, BodySchema};
+
+fn governed_value(basis: &impl WorthQuerySessionReadBasis<BodySchema>, body: u64) -> u64 {
+    *basis.read::<Governed>(&body, &()).unwrap()
+}
 
 #[test]
 fn snapshot_readings_share_the_pinned_commit_on_borrowed_and_owned_sessions() {
@@ -37,8 +41,8 @@ fn snapshot_readings_share_the_pinned_commit_on_borrowed_and_owned_sessions() {
                 .unwrap();
             assert_ne!(writer.pin_snapshot().unwrap().selected_commit(), &commit);
             // Make the newer value a live memo hit candidate before reading the pin.
-            assert_eq!(*reader.read::<Governed>(&body, &()).unwrap(), after);
-            assert_eq!(*snapshot.read::<Governed>(&body, &()).unwrap(), before);
+            assert_eq!(governed_value(&reader, body), after);
+            assert_eq!(governed_value(snapshot, body), before);
             assert_eq!(*snapshot.read::<Display>(&body, &1).unwrap(), before + AREA);
             assert_eq!(*reader.read::<Governed>(&body, &()).unwrap(), after);
         };

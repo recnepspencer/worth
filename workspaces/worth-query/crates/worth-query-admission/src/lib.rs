@@ -22,6 +22,7 @@ pub mod facade;
 
 #[doc(hidden)]
 pub mod integration {
+    pub use crate::application_query::admit_managed_index_readiness_parameters;
     #[doc(hidden)]
     pub mod denial_report {
         pub use crate::denial_report::{report, DenialDescription};

@@ -1,3 +1,4 @@
+use super::super::provider::{content_stop, Denial};
 use super::*;
 #[derive(Clone, Copy)]
 pub struct Node {
@@ -5,14 +6,6 @@ pub struct Node {
     previous: Option<WorthQueryManagedIndexNodeId>,
     count: usize,
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Denial;
-impl std::fmt::Display for Denial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("invalid sample frame")
-    }
-}
-impl std::error::Error for Denial {}
 type Stop = WorthQueryManagedIndexProviderStop<Denial>;
 pub struct Provider(pub Arc<Calls>);
 impl WorthQueryManagedIndexProvider<Schema, Index> for Provider {
@@ -102,12 +95,20 @@ impl WorthQueryManagedIndexProvider<Schema, Index> for Provider {
     }
     fn matches_source(
         &self,
-        _: WorthQueryManagedIndexSourceRow<'_, Schema, Index>,
-        _: &u64,
+        row: WorthQueryManagedIndexSourceRow<'_, Schema, Index>,
+        sample: &u64,
         control: &WorthQueryManagedIndexControl<'_>,
     ) -> Result<bool, Stop> {
         control.checkpoint(1)?;
-        Ok(true)
+        if *sample == 0 {
+            return Ok(true);
+        }
+        row.with_optional_content(query::attachment(), codec::GridFormat, |payload| {
+            assert_eq!(&payload[..8], &[1, 0, 0, 0, 1, 0, 0, 0]);
+            i128::from(i64::from_le_bytes(payload[8..].try_into().unwrap())) == i128::from(*sample)
+        })
+        .map(Option::unwrap_or_default)
+        .map_err(content_stop)
     }
     fn update(
         &self,
@@ -129,6 +130,10 @@ impl WorthQueryManagedIndexProvider<Schema, Index> for Provider {
                     key: row.field(query::key()).map_err(|_| Stop::Domain(Denial))?,
                     content: row
                         .optional_aspect_field(query::content())
+                        .map_err(|_| Stop::Domain(Denial))?
+                        .map(|value| value.0),
+                    attachment: row
+                        .optional_field(query::attachment())
                         .map_err(|_| Stop::Domain(Denial))?
                         .map(|value| value.0),
                 })

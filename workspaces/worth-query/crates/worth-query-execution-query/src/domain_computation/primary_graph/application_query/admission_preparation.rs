@@ -111,7 +111,7 @@ where
         Ok((parameters, controls))
     }
 
-    fn validate_application_query_admission<
+    pub(in crate::domain_computation::primary_graph) fn validate_application_query_admission<
         Query,
         Parameters,
         QueryResult,

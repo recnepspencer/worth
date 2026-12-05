@@ -205,12 +205,44 @@ fn admit_bindings<Schema, Query, Parameters, QueryResult, Scope>(
 {
     bindings.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
     validate_parameter_layout(query, &bindings)?;
-    let canonical = prepare_parameter_basis(&bindings, query.canonical_work_policy().parameters())
-        .map_err(|denial| canonical_work_denial(query.name(), denial))?;
+    canonicalize_bindings(
+        query.name(),
+        query.canonical_work_policy().parameters(),
+        bindings,
+    )
+}
+
+/// Canonicalize the empty parameter set used for an installed Parent's
+/// readiness operation.
+pub fn admit_managed_index_readiness_parameters<Schema, Query, Parameters, QueryResult, Scope>(
+    query: &WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
+) -> Result<WorthQueryAdmittedApplicationQueryParameters, WorthQueryApplicationQueryParameterDenial>
+{
+    if query.read_graph().managed_index_selection().is_none() {
+        return Err(WorthQueryApplicationQueryParameterDenial::new(
+            WorthQueryApplicationQueryParameterDenialKind::ParameterSetMismatch,
+            query.name(),
+        ));
+    }
+    canonicalize_bindings(
+        query.name(),
+        query.canonical_work_policy().parameters(),
+        Vec::new(),
+    )
+}
+
+fn canonicalize_bindings(
+    query: &str,
+    budget: worth_foundational::facade::CanonicalDigestWorkBudget,
+    bindings: Vec<(Cow<'static, str>, AspectValue)>,
+) -> Result<WorthQueryAdmittedApplicationQueryParameters, WorthQueryApplicationQueryParameterDenial>
+{
+    let canonical = prepare_parameter_basis(&bindings, budget)
+        .map_err(|denial| canonical_work_denial(query, denial))?;
     Ok(WorthQueryAdmittedApplicationQueryParameters {
         canonical,
         bindings,
-        budget: query.canonical_work_policy().parameters(),
+        budget,
     })
 }
 

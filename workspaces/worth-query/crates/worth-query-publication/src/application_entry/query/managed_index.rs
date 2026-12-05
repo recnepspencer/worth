@@ -7,6 +7,7 @@ mod completion;
 mod eviction;
 mod fold;
 mod governed;
+mod readiness;
 mod watch;
 
 impl<'application, 'principal, 'scope, Schema, Intent>

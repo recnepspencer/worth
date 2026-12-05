@@ -15,6 +15,7 @@ mod shared_query_basis;
 
 pub mod query {
     use super::WorthQuerySelectedProductOperation;
+    mod managed_index_readiness;
     pub mod retained;
 
     /// Preserve the original request stop instead of relabeling it as a basis mismatch.

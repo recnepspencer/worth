@@ -93,11 +93,11 @@ pub use crate::session::{
     WorthQueryOwnedSessionDenial, WorthQueryOwnedSessionSnapshot, WorthQueryPage,
     WorthQueryPageCursor, WorthQueryPreviewSubscription, WorthQueryPreviewSubscriptionDenial,
     WorthQueryReadDenial, WorthQuerySessionCommit, WorthQuerySessionIndexedQuery,
-    WorthQuerySessionPrincipalSource, WorthQuerySessionQuery, WorthQuerySessionRunAndPinDenial,
-    WorthQuerySessionRunDenial, WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial,
-    WorthQueryTypedLiveCloseDenial, WorthQueryTypedLiveRefreshDenial,
-    WorthQueryTypedLiveSubscription, WorthQueryTypedManagedIndexRefreshDenial,
-    WorthQueryTypedManagedIndexWatch,
+    WorthQuerySessionPrincipalSource, WorthQuerySessionQuery, WorthQuerySessionReadBasis,
+    WorthQuerySessionRunAndPinDenial, WorthQuerySessionRunDenial, WorthQuerySessionSnapshot,
+    WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
+    WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription,
+    WorthQueryTypedManagedIndexRefreshDenial, WorthQueryTypedManagedIndexWatch,
 };
 pub use crate::session::{
     OperationWorkLedger, OwnedPreviewSubscription, OwnedSessionWorkspace, OwnedWorkspaceGesture,
