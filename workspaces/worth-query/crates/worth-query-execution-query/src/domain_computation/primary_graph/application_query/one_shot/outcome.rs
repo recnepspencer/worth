@@ -176,7 +176,8 @@ where
             .original_metadata(plan.query.name())
             .map_err(material_failure)?;
     }
-    let query_identifier = std::sync::Arc::new(plan.query.name().to_owned());
+    // The installed Query's one shared name: observed sources clone the Arc.
+    let query_identifier = std::sync::Arc::clone(plan.query.shared_name());
     let result_set_footprint = set_footprint.materialize();
     let invocation_managed_source = result_set_footprint.maintained_source().cloned();
     let invocation_source_authorization = result_set_footprint.source_authorization().cloned();
