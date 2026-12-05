@@ -21,7 +21,7 @@ pub struct DerivedRelationChangeData {
     pub(super) affected: DerivedAffectedRoots,
 }
 impl DerivedRelationChangeData {
-    /// Native's direct record seeds plus its bounded relation frontier. Seeds
+    /// Native's direct record and changed relation seeds. Seeds
     /// can include unchanged endpoints/neighbors; they are not an exact write set.
     pub fn record_seeds(&self) -> &[RecordRef] {
         &self.records

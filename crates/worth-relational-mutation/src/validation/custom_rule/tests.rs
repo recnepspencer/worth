@@ -106,7 +106,7 @@ fn unrelated_shared_endpoint_does_not_expand_its_existing_adjacency() {
         Arc::new(access),
     );
 
-    assert!(planner.touched().visible_entity_ids().is_empty());
+    assert!(planner.touched().direct_visible_entity_ids().is_empty());
     assert!(planner.touched().visible_relation_ids().is_empty());
     assert_eq!(planner.touched().planned_relation_creates().len(), 1);
 }

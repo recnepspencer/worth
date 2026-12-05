@@ -4,6 +4,7 @@ use crate::facade::runtime::{
 };
 use crate::identity::data::EntityId;
 use crate::validation::data::*;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_foundational::facade::{AspectValue, ContractValidatedAspectValueView};
 
@@ -57,12 +58,32 @@ impl CustomInvariantRule for RequiredChild {
         planner: &mut CustomInvariantScopePlanner<'_>,
     ) -> Result<Self::Scope, CustomInvariantPreparationError> {
         let relations = planner.relations();
-        let mut children = Vec::new();
-        for root in planner.touched().visible_entity_ids() {
-            if relations.readable_entity_kind(*root).ok().flatten() != Some(KindId(1)) {
+        let committed = planner.committed_relations();
+        let mut roots = BTreeSet::new();
+        for &entity in planner.touched().direct_visible_entity_ids() {
+            if relations.readable_entity_kind(entity).ok().flatten() == Some(KindId(1)) {
+                roots.insert(entity);
                 continue;
             }
-            let edges = relations.outgoing_relations_for_entity(*root)?;
+            // A child's own value can change without touching its parent edge.
+            // The committed read also finds the parent when the child is removed.
+            for view in [&relations, &committed] {
+                for edge_id in view.incoming_relations_for_entity(entity)? {
+                    let edge = view.relation(edge_id).map_err(|error| {
+                        CustomInvariantPreparationError::new(format!(
+                            "required parent edge unavailable: {error:?}"
+                        ))
+                    })?;
+                    if relations.readable_entity_kind(edge.source).ok().flatten() == Some(KindId(1))
+                    {
+                        roots.insert(edge.source);
+                    }
+                }
+            }
+        }
+        let mut children = Vec::new();
+        for root in roots {
+            let edges = relations.outgoing_relations_for_entity(root)?;
             if edges.len() != 1 {
                 return Err(CustomInvariantPreparationError::new(
                     "retained root lacks its required child",

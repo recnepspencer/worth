@@ -4,6 +4,7 @@ use worth_query_testkit_execution_primary_graph_application_attempt::domain_comp
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::world::World;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::authorization::authorize;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEffectProgram;
+use worth_relational::facade::identity::EntityId;
 use worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode;
 use worth_execution::ExecutionAllocationPolicy as Allocation;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -12,7 +13,10 @@ pub fn link(
     request: &WorthQueryRequestScope,
     source: u64,
     target: u64,
-) -> WorthQueryApplicationEffectProgram<WalkSchema, ReplaceNext, ReplaceNextInput, Node> {
+) -> (
+    WorthQueryApplicationEffectProgram<WalkSchema, ReplaceNext, ReplaceNextInput, Node>,
+    EntityId,
+) {
     world
         .application
         .with_host_advancement(|phase| {
@@ -53,6 +57,7 @@ pub fn link(
                     WorthQueryPrincipalResolutionMode::Ordinary,
                 )
                 .unwrap();
+            let target_id = to.entity_id();
             let (_, projection, _) = world
                 .invariant
                 .project_admitted_operation(
@@ -125,7 +130,7 @@ pub fn link(
                     &to,
                 )
                 .unwrap();
-            effects.finish().unwrap()
+            (effects.finish().unwrap(), target_id)
         })
         .unwrap()
 }

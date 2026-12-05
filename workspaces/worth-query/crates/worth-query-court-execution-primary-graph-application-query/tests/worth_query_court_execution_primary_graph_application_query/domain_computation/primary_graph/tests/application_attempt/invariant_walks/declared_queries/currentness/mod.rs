@@ -69,7 +69,7 @@ fn complete_query_sources_keep_unrelated_changes_and_reject_non_discovery_and_em
     // Keep the original exact capture across the unrelated and hostile edit;
     // semantic currentness does not authorize re-capturing an old occurrence.
     for (target, key) in [(1, 241), (4, 242)] {
-        let edge = worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::link(&world, &request, 3, target);
+        let (edge, _) = worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::link(&world, &request, 3, target);
         assert!(matches!(
             commit(&world, &request, edge, key),
             WorthQueryApplicationCommitOutcome::Committed(_)

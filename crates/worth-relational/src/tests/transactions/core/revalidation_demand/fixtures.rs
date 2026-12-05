@@ -70,7 +70,7 @@ impl CustomInvariantRule for StrictnessRule {
         context: &CustomInvariantExecutionContext<'_>,
         _scope: &Self::Scope,
     ) -> Result<CustomInvariantVerdict, CustomInvariantExecutionError> {
-        let touched = context.touched().visible_entity_ids().to_vec();
+        let touched = context.touched().direct_visible_entity_ids().to_vec();
         let states = context.aspect_states();
         let mut names = Vec::with_capacity(touched.len());
         for entity_id in touched {

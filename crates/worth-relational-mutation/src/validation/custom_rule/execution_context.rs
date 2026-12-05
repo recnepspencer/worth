@@ -152,8 +152,14 @@ impl<'runtime> CustomInvariantExecutionContext<'runtime> {
         let traversal = BoundedStructuralTraversal::new(
             runtime.performance_access(),
             relations.clone(),
-            &touched,
+            Arc::clone(&touched),
             work.clone(),
+            super::traversal::neighborhood::TraversalNeighborhood::new(
+                observation,
+                version_id,
+                current_version_id,
+                prepared_scope.retained_touched(),
+            ),
         );
         let proposal_identity = observation.proposal_identity().cloned();
         Self {

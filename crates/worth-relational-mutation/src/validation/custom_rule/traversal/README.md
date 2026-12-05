@@ -1,7 +1,10 @@
 # Structural traversal ownership
 
 The private breadth-first driver serves two policies. Bounded scope widening
-retains its existing touched-derived quotas and maximum depth. Complete reads
+starts with the direct mutation footprint. A walk that needs more capacity
+resolves the one-hop neighborhood against the original candidate and rule
+budget. This preserves the touched-derived quotas and maximum depth without
+acquiring adjacency during scope capture. Complete reads
 use one relation kind and exhaust the frontier or return a typed refusal. They
 consume the request sealed on their native view and retain the original meter
 with owned output. The typed invariant adapter consumes those native facts;

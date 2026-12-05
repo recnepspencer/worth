@@ -17,8 +17,7 @@ use super::affected_record_filter::{
 };
 
 pub mod claim_nested;
-pub mod incidence;
-pub mod metadata;
+mod relation_endpoints;
 use claim_nested::claim_intent_nested_allocations;
 
 pub(crate) fn collect_touched_structural_set(
@@ -355,21 +354,16 @@ pub(crate) fn collect_touched_structural_set(
         }
     }
 
-    let direct_visible_entities = incidence::expand(
+    relation_endpoints::include_touched_endpoints(
         &mut visible_entities,
-        &mut visible_relations,
+        &visible_relations,
         &mut touched_partitions,
         state_view,
         before_image_view,
-        access,
         work,
     );
 
     TouchedStructuralSet::new(
-        direct_visible_entities
-            .into_iter()
-            .collect::<Vec<_>>()
-            .into(),
         visible_entities.into_iter().collect::<Vec<_>>().into(),
         visible_relations.into_iter().collect::<Vec<_>>().into(),
         touched_partitions.into_iter().collect::<Vec<_>>().into(),

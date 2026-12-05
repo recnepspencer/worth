@@ -6,7 +6,7 @@ use crate::contracts::validation::data::descriptor::{
     CustomInvariantAccessContract, CustomInvariantAccessContractOwnerPort as _,
 };
 use crate::validation::engine::state_view::InvariantStateView;
-pub(super) fn retains_entity(
+pub(in crate::internal_port::validation::custom_rule) fn retains_entity(
     id: EntityId,
     touched: &TouchedStructuralSet,
     state: &InvariantStateView<'_>,

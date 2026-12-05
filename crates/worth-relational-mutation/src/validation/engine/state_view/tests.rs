@@ -246,8 +246,6 @@ fn sparse_speculative_overlay_reads_untouched_relation_truth_from_base_partition
         state_view.incoming_relations_for_entity(right),
         [relation_id]
     );
-    assert_eq!(state_view.all_relations_for_entity(left), [relation_id]);
-    assert_eq!(state_view.all_relations_for_entity(right), [relation_id]);
 
     let guarded = NoSlotEnumerationForRead::new(&overlay);
     let inputs = Arc::new(

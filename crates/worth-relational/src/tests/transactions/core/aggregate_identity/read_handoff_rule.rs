@@ -249,7 +249,7 @@ impl CustomInvariantRule for ReaderRule {
         Ok(self.observe(
             planner.relations(),
             planner.committed_relations(),
-            planner.touched().visible_entity_ids(),
+            planner.touched().direct_visible_entity_ids(),
             false,
         ))
     }

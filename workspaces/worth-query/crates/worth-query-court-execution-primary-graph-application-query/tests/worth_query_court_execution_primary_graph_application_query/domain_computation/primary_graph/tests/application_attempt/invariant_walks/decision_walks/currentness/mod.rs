@@ -103,7 +103,7 @@ fn retained_walk_handler_candidate_refuses_deep_leaf_and_nondiscovery_changes() 
         let (candidate, key) = prepare(&world, &request, "retained-walk");
         let change = match edit {
             0 => worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::edge::replace_next(&world, &request, 4),
-            1 => worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::link(&world, &request, 3, 4),
+            1 => worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::link(&world, &request, 3, 4).0,
             _ => worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_walks::program::edge::replace_next(&world, &request, 3),
         };
         assert!(matches!(

@@ -1,11 +1,15 @@
 //! Install a real schema and rule, then publish one complete authored graph.
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::probe::{self, Probe};
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::observation::Observation;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
 use worth_query_execution::facade::domain_computation::WorthQueryExecutionRuntimeInstaller;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntityKey;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationEntitySeed;
-use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantFactories;
+use worth_query_execution::facade::application_invariants::{
+    WorthQueryApplicationInvariantFactories, WorthQueryApplicationInvariantRule,
+    WorthQueryApplicationInvariantSchemaResolver,
+};
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationInvariantProjectionAuthority;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationPrincipalKey;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
@@ -51,20 +55,38 @@ impl Graph {
 }
 
 pub fn install(graph: Graph) -> World {
-    install_world(graph, worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::probe::Probe::disabled())
+    install_with_probe(graph, Probe::disabled())
 }
 
-pub fn install_with_probe(
-    graph: Graph,
-    probe: worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::probe::Probe,
-) -> World {
-    install_world(graph, probe)
+pub fn install_with_probe(graph: Graph, probe: Probe) -> World {
+    install_with_probe_factory(graph, move |resolver| probe::resolve(resolver, probe))
 }
 
-pub fn install_world(
+pub fn install_with_probe_factory<Rule>(
     graph: Graph,
-    probe: worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::probe::Probe,
-) -> World {
+    factory: impl FnOnce(
+            &WorthQueryApplicationInvariantSchemaResolver<'_, WalkSchema>,
+        ) -> Result<Rule, String>
+        + Send
+        + 'static,
+) -> World
+where
+    Rule: WorthQueryApplicationInvariantRule<WalkSchema>,
+{
+    install_world(
+        graph,
+        Box::new(move |factories, diagnostic| factories.bind(diagnostic, factory).unwrap()),
+    )
+}
+
+type BindProbe = Box<
+    dyn FnOnce(
+        &mut WorthQueryApplicationInvariantFactories<WalkSchema>,
+        &WorthQueryInstalledApplicationInvariant<WalkSchema, probe::WalkProbe>,
+    ),
+>;
+
+fn install_world(graph: Graph, bind_probe: BindProbe) -> World {
     let observation = Observation::default();
     // Each node authors its own entity plus NodeOwner and GroupRoot relations.
     let setup_items = graph
@@ -121,11 +143,7 @@ pub fn install_world(
                 ApplicationInvariantExecutionPoint::CommitBoundary,
             )
             .unwrap();
-        factories
-            .bind(&diagnostic, move |resolver| {
-                worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::probe::resolve(resolver, probe)
-            })
-            .unwrap();
+        bind_probe(&mut factories, &diagnostic);
         let mut bootstrap = authority.prepare_primary_graph_with_relational_runtime_and_invariants_for_test(
             &phase.bootstrap_for_test(), &runtime, &schema,
             worth_relational::facade::runtime::RelationalRuntimeApi::builder().build().expect("valid native runtime configuration"),

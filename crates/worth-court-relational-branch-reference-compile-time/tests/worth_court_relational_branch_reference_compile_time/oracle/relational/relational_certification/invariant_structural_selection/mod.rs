@@ -177,8 +177,8 @@ fn custom_invariant_structural_reads_stay_on_child_root_after_main_rewire() {
         "child scope is evaluated once after arming"
     );
     assert_eq!(evidence.last_current_version, Some(child_basis_version));
-    assert_eq!(evidence.last_touched_entities, 2);
-    assert_eq!(evidence.last_touched_relations, 1);
+    assert_eq!(evidence.last_touched_entities, 1);
+    assert_eq!(evidence.last_touched_relations, 0);
     assert!(
         evidence.last_traversal_steps >= 2,
         "both bounded structural walks must charge at least the selected relation"

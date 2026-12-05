@@ -4,29 +4,13 @@ macro_rules! assert_selected_views {
         let relations = $relations;
         let traversal = $traversal;
         let expected = $expected;
-        let mut expected_entities = vec![expected.source, expected.target];
-        expected_entities.sort_unstable();
-        assert_eq!(touched.visible_entity_ids(), expected_entities.as_slice());
-        assert_eq!(touched.visible_relation_ids(), &[expected.relation]);
-        let mut expected_partitions = vec![
-            expected.source.partition_id,
-            expected.target.partition_id,
-            expected.relation.partition_id,
-        ];
-        expected_partitions.sort_unstable();
-        expected_partitions.dedup();
-        assert_eq!(touched.touched_partitions(), expected_partitions.as_slice());
-        assert!(
-            !touched
-                .visible_entity_ids()
-                .contains(&expected.moved_source),
-            "selected touched scope must exclude main-only moved source"
-        );
-        assert!(
-            !touched
-                .visible_entity_ids()
-                .contains(&expected.moved_target),
-            "selected touched scope must exclude main-only moved target"
+        // The medical hold changes only cargo fields. The selected booking and
+        // its voyage remain observable through an explicit structural read.
+        assert_eq!(touched.direct_visible_entity_ids(), &[expected.source]);
+        assert!(touched.visible_relation_ids().is_empty());
+        assert_eq!(
+            touched.touched_partitions(),
+            &[expected.source.partition_id]
         );
         let record = relations
             .relation(expected.relation)

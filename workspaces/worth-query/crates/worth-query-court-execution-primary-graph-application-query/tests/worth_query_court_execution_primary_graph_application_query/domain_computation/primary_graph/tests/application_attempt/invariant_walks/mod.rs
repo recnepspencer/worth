@@ -34,3 +34,6 @@ pub mod operation_projection;
 pub mod reobservation;
 #[path = "resources/mod.rs"]
 pub mod resources;
+
+#[path = "hub_scope/mod.rs"]
+mod hub_scope;

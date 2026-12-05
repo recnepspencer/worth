@@ -1,3 +1,4 @@
+//! Direct mutation footprint for a custom invariant registration.
 pub mod planned_records;
 pub mod touched_ids;
 pub use touched_ids::{InvariantEntityIds, InvariantPartitionIds, InvariantRelationIds};
@@ -14,7 +15,6 @@ use crate::identity::data::{EntityId, PartitionId, RelationId};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TouchedStructuralSet {
     direct_visible_entity_ids: Arc<[EntityId]>,
-    visible_entity_ids: Arc<[EntityId]>,
     visible_relation_ids: Arc<[RelationId]>,
     touched_partitions: Arc<[PartitionId]>,
     planned_entity_deletes: Arc<[EntityId]>,
@@ -27,7 +27,6 @@ pub struct TouchedStructuralSet {
 impl TouchedStructuralSet {
     pub fn new(
         direct_visible_entity_ids: Arc<[EntityId]>,
-        visible_entity_ids: Arc<[EntityId]>,
         visible_relation_ids: Arc<[RelationId]>,
         touched_partitions: Arc<[PartitionId]>,
         planned_entity_deletes: Arc<[EntityId]>,
@@ -38,7 +37,6 @@ impl TouchedStructuralSet {
     ) -> Self {
         Self {
             direct_visible_entity_ids,
-            visible_entity_ids,
             visible_relation_ids,
             touched_partitions,
             planned_entity_deletes,
@@ -56,10 +54,8 @@ impl TouchedStructuralSet {
         &self.direct_visible_entity_ids
     }
 
-    pub fn visible_entity_ids(&self) -> &[EntityId] {
-        &self.visible_entity_ids
-    }
-
+    /// Visible changed relations in the rule's affected kinds. Other incident
+    /// relations can be read through the metered structural view.
     pub fn visible_relation_ids(&self) -> &[RelationId] {
         &self.visible_relation_ids
     }
@@ -90,7 +86,7 @@ impl TouchedStructuralSet {
 
     pub fn provenance_summary(&self) -> CustomInvariantTouchedSummary {
         CustomInvariantTouchedSummary {
-            visible_entity_ids: self.visible_entity_ids.clone().into(),
+            visible_entity_ids: self.direct_visible_entity_ids.clone().into(),
             visible_relation_ids: self.visible_relation_ids.clone().into(),
             touched_partition_ids: self.touched_partitions.clone().into(),
             planned_entity_delete_count: self.planned_entity_deletes.len(),

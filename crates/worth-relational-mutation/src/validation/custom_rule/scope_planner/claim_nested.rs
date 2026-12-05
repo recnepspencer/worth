@@ -20,7 +20,6 @@ pub(super) fn claim_restricted_clones(
     // rather than assigning one BTree-node allocation to every copied row.
     let arrays = [
         array_bytes(touched.direct_visible_entity_ids()),
-        array_bytes(touched.visible_entity_ids()),
         array_bytes(touched.visible_relation_ids()),
         array_bytes(touched.touched_partitions()),
         array_bytes(touched.planned_entity_deletes()),

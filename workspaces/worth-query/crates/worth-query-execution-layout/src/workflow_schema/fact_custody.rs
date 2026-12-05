@@ -263,8 +263,6 @@ impl WorkflowFactCustody {
             custody_checkpoint(budget, CUSTODY_CANDIDATE_WORK)?;
             let before = match context.committed_relations().relation(*relation) {
                 Ok(before) => before,
-                // Adjacency expansion includes other relation kinds touching a
-                // workflow member; those are not part of this rule's contract.
                 Err(
                     StructuralReadError::RecordUnavailable
                     | StructuralReadError::OutsideDeclaredAccess,
