@@ -66,11 +66,9 @@ impl CanonicalRecordMutationPort {
         let identity = ready.intent().identity();
         let (reservation, backend) = self
             .scheduler
-            .record_write(
+            .root_publication_record_write(
                 self.record.scheduler_security(),
                 u64::from(coordinate.length()),
-                false,
-                true,
             )
             .map_err(|failure| {
                 CanonicalRecordMutationFailure::scheduler_reservation(identity, failure)

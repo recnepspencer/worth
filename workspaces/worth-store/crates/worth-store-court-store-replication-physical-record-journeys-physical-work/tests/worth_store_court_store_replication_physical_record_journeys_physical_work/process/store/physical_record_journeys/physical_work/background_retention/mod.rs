@@ -159,3 +159,63 @@ fn denied_synchronous_rebuild_quantum_releases_its_fairness_head() {
         worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
     ));
 }
+
+/// Holds a never-served background head until ordinary foreground is refused
+/// its turn, proving a background turn is owed.
+fn owe_background_turn(serving: &worth_store::physical_runtime::ServingPhysicalRuntime) {
+    serving.certification_note_reclamation_background_head();
+    for _ in 0..3 {
+        if serving
+            .reserve_physical_scheduler_foreground(page_write_lane())
+            .is_err()
+        {
+            break;
+        }
+    }
+    assert_owed(serving);
+}
+
+fn assert_owed(serving: &worth_store::physical_runtime::ServingPhysicalRuntime) {
+    assert!(matches!(
+        serving.reserve_physical_scheduler_foreground(page_write_lane()),
+        Err(worth_store::physical_runtime::RecordSchedulerReservationDenial::OwedBackgroundTurn)
+    ));
+}
+
+#[test]
+fn an_owed_background_turn_refuses_no_sealed_commit_wal_step_nor_root_publication() {
+    use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::{
+        completed, extent_record_rewrite::read_record, prepare,
+    };
+    let root = tempdir().unwrap();
+    let serving = worth_store_testkit_store::physical_record_journeys::serving_from_initialization(
+        &root.path().join("store"),
+    );
+    let (_, placement, _) = worth_store_testkit_store::physical_record_journeys::configuration();
+    owe_background_turn(&serving);
+
+    // The WAL append and barrier follow the group seal: refusing either for
+    // the owed turn would leave the sealed commit unresolved.
+    let committed = completed(prepare(&serving, placement, [93; 32], b"owed-turn").execute());
+    assert_owed(&serving);
+    // Root publication is the drain the owed turn waits for: refusing its
+    // frame writes would park the taken chain and revoke serving.
+    assert!(
+        serving.certification_publish_committed_root(),
+        "the WAL-first commit's root publishes while the turn is owed"
+    );
+    assert_owed(&serving);
+
+    serving.certification_cancel_wal_reclamation_background_head();
+    serving
+        .reserve_physical_scheduler_foreground(page_write_lane())
+        .expect("cancelling the head releases the owed turn");
+    let record = committed.into_acknowledgment().record_ids().next().unwrap();
+    let after = completed(prepare(&serving, placement, [94; 32], b"still-serving").execute());
+    assert_eq!(after.persisted_records().len(), 1);
+    assert_eq!(read_record(&serving, record), b"owed-turn");
+    assert!(matches!(
+        serving.close_plan().execute(),
+        worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
+    ));
+}

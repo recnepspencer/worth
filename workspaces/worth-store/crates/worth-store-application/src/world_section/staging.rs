@@ -200,15 +200,33 @@ pub(super) fn withdraw(medium: &ApplicationWorldMedium, subject: &WorldDurableAr
     let Some(retained) = medium.staged.take(subject) else {
         return false;
     };
-    let withdrawn = match (&retained.fate, medium.serving()) {
-        (SubjectFate::Staged(ticket), Ok(serving)) => ticket.withdraw(&serving),
-        _ => false,
+    let withdrawn = match &retained.fate {
+        SubjectFate::Staged(ticket) => withdraw_ticket(ticket, medium.serving().ok().as_deref()),
+        SubjectFate::Committed(_) => false,
     };
     if !withdrawn {
         medium.staged.insert(retained);
     }
     withdrawn
 }
+
+/// Whether a staged ticket left the Home's stage without effect. One whose
+/// carrying member was proven to have had no effect is withdrawn already:
+/// nothing of it is durable and its ticket can no longer publish it.
+fn withdraw_ticket(
+    ticket: &OrderedJournalStagedTicket,
+    serving: Option<&ServingPhysicalRuntime>,
+) -> bool {
+    match ticket.fate() {
+        OrderedJournalStagedFate::Staged => serving.is_some_and(|serving| ticket.withdraw(serving)),
+        OrderedJournalStagedFate::ProvenNoEffect | OrderedJournalStagedFate::Withdrawn => true,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+#[path = "staging_tests.rs"]
+mod tests;
 
 /// Offers World's occurrence during one Relational leg.
 pub(super) fn scope_follower(
