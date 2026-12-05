@@ -19,6 +19,7 @@ impl PhysicalWorkExecutor {
     {
         let tree = PhysicalRecordArtifactTree::new(&self.media);
         if writes_existing_allocated_range(
+            &self.arenas,
             &tree,
             command.coordinate,
             command.extent_allocation.as_ref(),
@@ -99,6 +100,9 @@ impl PhysicalWorkExecutor {
             effect,
         } = command;
         let (dispatched, plan) = work.into_execution_parts(None)?;
+        if matches!(effect, PhysicalPublicationEffect::RemoveArtifact) {
+            self.arenas.forget(artifact);
+        }
         let target = publication_recovery_target(effect, artifact);
         let prepared = self.prepare_effect_recovery(&dispatched, target, None)?;
         let tree = PhysicalRecordArtifactTree::new(&self.media);
@@ -153,13 +157,17 @@ impl PhysicalWorkExecutor {
     }
 }
 
+/// Whether an allocated extent goes into an arena already on media.
 fn writes_existing_allocated_range(
+    arenas: &super::arena_presence::ExtentArenaPresence,
     tree: &PhysicalRecordArtifactTree<'_>,
     coordinate: worth_store_physical_format::RecordFrameCoordinate,
     allocation: Option<&crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation>,
 ) -> bool {
     allocation.is_some_and(|proof| proof.admits(coordinate))
-        && tree.file_exists(coordinate.artifact()).unwrap_or(false)
+        && arenas.exists(coordinate.artifact(), || {
+            tree.file_exists(coordinate.artifact()).unwrap_or(false)
+        })
 }
 
 fn classify_publication_effect(

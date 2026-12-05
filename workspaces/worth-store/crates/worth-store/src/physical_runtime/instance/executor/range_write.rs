@@ -118,6 +118,13 @@ impl PhysicalWorkExecutor {
                 durability,
             )
         };
+        if matches!(
+            physical,
+            ScheduledArtifactRangeWriteOutcome::DeniedBeforeEffect(_)
+        ) {
+            // A write denied before its effect may have found its arena gone.
+            self.arenas.forget(coordinate.artifact());
+        }
         let (outcome, physical_recovery) = self.classify_range_write(plan, physical, payload, role);
         let recovery = self.finish_effect_recovery(prepared, physical_recovery);
         Ok(PhysicalExecutorDispatch::new(dispatched, outcome, recovery))

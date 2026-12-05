@@ -14,6 +14,7 @@ use crate::{
 
 mod arena;
 mod candidate_prefix;
+mod handle_reuse;
 
 #[derive(Clone, Copy)]
 enum ArtifactRangeWritePosture {
@@ -192,6 +193,9 @@ impl ArtifactTreeMedia<'_> {
             Ok(end) => end,
             Err(failure) => return ArtifactRangeWriteOutcome::DeniedBeforeEffect(failure),
         };
+        if let Some(cache) = self.range_slot(request) {
+            return self.write_exact_reusing_handle(cache, request, end);
+        }
         let _coordination = match self
             .owner
             .begin_artifact_mutation(vec![request.artifact.coordination_key()])
@@ -237,20 +241,31 @@ impl ArtifactTreeMedia<'_> {
     ) -> Result<cap_std::fs::File, ArtifactTreeFailure> {
         let directory = self.open_directory(&request.artifact.directory)?;
         let mut file = self.open_mutable_file(&directory, &request.artifact.file_name)?;
-        let length = super::super::artifact_tree_effects::artifact_file_length(self.owner, &file)?;
+        self.position_write_target(request, end, &mut file)?;
+        Ok(file)
+    }
+
+    /// Checks the open file's length against the request and seeks to it.
+    fn position_write_target(
+        &self,
+        request: ArtifactRangeWriteRequest<'_>,
+        end: u64,
+        file: &mut cap_std::fs::File,
+    ) -> Result<(), ArtifactTreeFailure> {
+        let length = super::super::artifact_tree_effects::artifact_file_length(self.owner, file)?;
         if !request.accepts_file_length(length, end) {
             return Err(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ));
         }
         if matches!(request.posture, ArtifactRangeWritePosture::CandidatePrefix) {
-            candidate_prefix::verify(self.owner, &mut file, request.bytes, length)?;
+            candidate_prefix::verify(self.owner, file, request.bytes, length)?;
         }
         file.seek(SeekFrom::Start(request.coordinate.offset()))
+            .map(drop)
             .map_err(|error| {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
-            })?;
-        Ok(file)
+            })
     }
 
     fn settle_exact_write(

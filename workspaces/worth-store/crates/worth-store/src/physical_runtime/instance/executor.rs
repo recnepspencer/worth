@@ -2,6 +2,7 @@ use worth_store_physical_backend::QualifiedFilesystemMedia;
 
 use crate::physical_runtime::{PhysicalExecutorCommand, PhysicalExecutorDispatch};
 
+mod arena_presence;
 mod checkpoint;
 mod inspection_read;
 mod metadata_read;
@@ -26,6 +27,7 @@ pub use yieldpoint::{
 pub(in crate::physical_runtime) struct PhysicalWorkExecutor {
     media: QualifiedFilesystemMedia,
     recovery: crate::physical_runtime::work::PhysicalEffectJournal,
+    arenas: arena_presence::ExtentArenaPresence,
     #[cfg(feature = "certification-test-authority")]
     certification_yieldpoints: yieldpoint::PhysicalExecutorYieldpointOwner,
 }
@@ -36,6 +38,7 @@ impl PhysicalWorkExecutor {
         Self {
             media,
             recovery,
+            arenas: arena_presence::ExtentArenaPresence::new(),
             #[cfg(feature = "certification-test-authority")]
             certification_yieldpoints: yieldpoint::PhysicalExecutorYieldpointOwner::new(),
         }

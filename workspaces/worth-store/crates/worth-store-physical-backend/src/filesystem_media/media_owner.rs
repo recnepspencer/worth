@@ -345,6 +345,21 @@ impl FilesystemMediaOwner {
         Ok(coordinated)
     }
 
+    /// Admits a range write of the existing file `path`, keeping the range handle.
+    pub(super) fn begin_artifact_range_write_mutation(
+        &self,
+        path: String,
+    ) -> Result<
+        super::artifact_mutation_coordinator::CoordinatedArtifactMutation<'_>,
+        FilesystemMediaOwnerAdmissionDenial,
+    > {
+        let ownership = self.admit_mutation()?;
+        let coordinated = self.artifact_mutations.coordinate(ownership, vec![path]);
+        self.artifact_handles
+            .invalidate_for_range_write(coordinated.paths());
+        Ok(coordinated)
+    }
+
     #[cfg(test)]
     pub(super) fn wait_until_artifact_mutation_is_contended(&self) {
         self.artifact_mutations.wait_until_contended();
