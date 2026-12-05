@@ -1,13 +1,17 @@
 /-
 Execution-stack placement: when `run_with_execution_stack` runs an owner
-operation on the caller's stack, when it pays for a fresh segment, and how much
-stack the operation is guaranteed either way.
+operation, or `run_with_read_execution_stack` one public read, on the caller's
+stack, when it pays for a fresh segment, and how much stack the operation is
+guaranteed either way.
 
 Mirrors
   crates/worth-execution/src/execution_stack.rs
     `EXECUTION_STACK_RED_ZONE_BYTES` (both `debug_assertions` arms),
     `EXECUTION_STACK_SEGMENT_BYTES`              -> `unoptimized`, `optimized`
-    `run_with_execution_stack`                   -> `place`, `available`
+    `READ_EXECUTION_STACK_RED_ZONE_BYTES` (both arms)
+                                                 -> `readUnoptimized`, `readOptimized`
+    `run_with_execution_stack`, `run_with_read_execution_stack`, `grow_below`
+                                                 -> `place`, `available`
   stacker 0.1.25 (registry source, not pinnable here)
     `maybe_grow`: grow unless `remaining_stack() >= red_zone`; an unknown
       remaining grows                            -> `place`
@@ -19,12 +23,17 @@ Mirrors
 Measured on Windows x86_64 (Ryzen 7 9700X), growth disabled or forced:
   * optimized (`--release`): every interval between two entries fit in the
     1,016,960 bytes a fresh 1 MiB main thread has at entry; `authored_workflow`
-    and `observable_workflow` overflow with a 768 KiB red zone   -> `optimizedPeakBound`
+    and `observable_workflow` overflow with a 768 KiB red zone. Entering every
+    interval with exactly N bytes left, the largest owner interval needs
+    932 KiB (`observable_workflow` close)                         -> `optimizedPeakBound`
+  * optimized reads, the same way at the read entry only: the largest needs
+    245 KiB (first read after a cold reopen); a warm point read 151 KiB
+                                                                  -> `readPeakBound`
   * unoptimized: 3.08 MiB peaks (commit 398a656cd1)              -> `unoptimizedPeak`
 -/
 
--- proof-mirror: crates/worth-execution/src/execution_stack.rs:10-18 sha256:08aea40e5fc8cee8570ecfaeb93973ed181f6766cd17b2c59586d36442dfb7e4
--- proof-mirror: crates/worth-execution/src/execution_stack.rs:23-36 sha256:b790dc5e7615b430ab2caa3fb4615549cf6d76ebe629e769c37fff7d4380ea1c
+-- proof-mirror: crates/worth-execution/src/execution_stack.rs:14-28 sha256:a72b2875334c4733b2831538aae459e3b6e6c430a80e2de5c4241ebfb630c2a6
+-- proof-mirror: crates/worth-execution/src/execution_stack.rs:30-64 sha256:13a040894d82618018a388c8d8f06f9b14e3e65b8ee03a1dd952599e9da53704
 
 namespace ExecutionStackBounds
 
@@ -169,5 +178,84 @@ theorem mutant_inverted_decision_breaks_safety :
 /-- A red zone that fits the 1 MiB main thread is below the measured bound. -/
 theorem mutant_main_thread_red_zone_misses_the_bound :
     ¬ 3 * optimizedPeakBound ≤ 2 * (MiB - stackerReserve) := by decide
+
+/-! ## Read tier
+
+`run_with_read_execution_stack` is the same decision with its own red zone.
+`debug_assertions` builds keep the owner configuration; optimized builds use a
+red zone sized for the measured read interval, small enough for a 1 MiB main
+thread. An owner entry a read reaches still decides with the owner red zone. -/
+
+/-- Reads in `debug_assertions` builds: the owner configuration. -/
+def readUnoptimized : Config := unoptimized
+/-- Reads in builds without `debug_assertions`. -/
+def readOptimized : Config := ⟨512 * KiB, 8 * MiB⟩
+
+def readPeakBound : Nat := 256 * KiB
+
+theorem read_unoptimized_is_owner_configuration : readUnoptimized = unoptimized := rfl
+
+theorem read_optimized_sound : Sound readOptimized := by unfold Sound; decide
+
+/-- The optimized read red zone is twice the measured read bound. -/
+theorem read_red_zone_margin : 2 * readPeakBound ≤ readOptimized.redZone := by decide
+
+theorem read_peak_fits_every_entry (remaining : Option Nat) :
+    readPeakBound ≤ available readOptimized remaining :=
+  operation_within_red_zone_fits readOptimized read_optimized_sound remaining _ (by decide)
+
+/-- No segment for an optimized read entered within 484 KiB of a fresh 1 MiB thread's base. -/
+theorem read_one_mib_thread_runs_in_place (depth : Nat) (hd : depth ≤ 484 * KiB) :
+    place readOptimized (freshThread MiB depth) = .callerStack ∧
+      segments (place readOptimized (freshThread MiB depth)) = 0 := by
+  simp only [place, freshThread, readOptimized, stackerReserve, MiB, KiB] at *
+  have h : 512 * 1024 ≤ 1024 * 1024 - 28 * 1024 - depth := by omega
+  simp [h, segments]
+
+/-- An owner entry at the same depth still pays its segment. -/
+theorem owner_one_mib_thread_still_grows (depth : Nat) :
+    place optimized (freshThread MiB depth) = .freshSegment :=
+  optimized_one_mib_thread_grows depth
+
+/-- Growth is monotone: a caller with less stack than one that grows also grows. -/
+theorem growth_monotone (c : Config) (r r' : Nat) (hr : r' ≤ r)
+    (hg : place c (some r) = .freshSegment) : place c (some r') = .freshSegment := by
+  unfold place at *
+  by_cases h : c.redZone ≤ r
+  · simp [h] at hg
+  · have h' : ¬ c.redZone ≤ r' := by omega
+    simp [h']
+
+/-- The read tier grows only where the owner tier grows too. -/
+theorem read_grows_only_where_owner_grows (remaining : Option Nat)
+    (hg : place readOptimized remaining = .freshSegment) :
+    place optimized remaining = .freshSegment := by
+  cases remaining with
+  | none => rfl
+  | some r =>
+    simp only [place, readOptimized, optimized, KiB] at *
+    by_cases h : 512 * 1024 ≤ r
+    · simp [h] at hg
+    · have h' : ¬ 1536 * 1024 ≤ r := by omega
+      simp [h']
+
+/-- A read nested in an in-place read on a 1 MiB thread with too little left still grows. -/
+theorem read_nearly_spent_caller_grows (r : Nat) (hr : r < readOptimized.redZone) :
+    place readOptimized (some r) = .freshSegment ∧
+      segments (place readOptimized (some r)) = 1 :=
+  nearly_spent_caller_grows readOptimized r hr
+
+/-! ### Read-tier mutants -/
+
+/-- The read red zone cannot serve owner operations: it is below their measured bound. -/
+theorem mutant_read_red_zone_misses_owner_bound :
+    readOptimized.redZone < optimizedPeakBound := by decide
+
+/-- Using the owner configuration for reads keeps the 1 MiB main-thread segment. -/
+theorem mutant_owner_configuration_for_reads_grows_on_one_mib_thread (depth : Nat) :
+    place optimized (freshThread MiB depth) = .freshSegment ∧
+      segments (place optimized (freshThread MiB depth)) = 1 := by
+  refine ⟨optimized_one_mib_thread_grows depth, ?_⟩
+  rw [optimized_one_mib_thread_grows depth]; rfl
 
 end ExecutionStackBounds

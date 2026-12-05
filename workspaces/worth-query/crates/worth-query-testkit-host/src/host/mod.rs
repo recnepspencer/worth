@@ -19,6 +19,8 @@ pub mod charged_bytes_derive;
 pub mod checkpoint_capture;
 #[path = "support/commit_cost.rs"]
 pub mod commit_cost;
+#[path = "support/stack_placement.rs"]
+pub mod stack_placement;
 #[allow(dead_code, unused_imports)]
 #[path = "conditional_authoring_surface.rs"]
 pub mod conditional_authoring_surface;

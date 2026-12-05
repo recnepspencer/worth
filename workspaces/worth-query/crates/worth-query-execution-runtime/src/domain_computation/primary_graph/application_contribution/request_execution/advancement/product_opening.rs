@@ -46,12 +46,34 @@ impl crate::domain_computation::execution_runtime::product_world::WorthQueryProd
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
         worth_execution::run_with_execution_stack(move || {
-            let _custody = OpeningCustody::enter()?;
-            self.with_execution_placement(|placement| {
-                let execution = QueryRequestExecution::open(placement, request);
-                execution.run_product_advancement(self, retain_returned_outcome, body)
-            })?
+            self.open_request_advancement(request, retain_returned_outcome, body)
         })
+    }
+
+    /// [`Self::with_request_advancement_retaining`] for one public read on the
+    /// read stack tier. Its body only reads: effects belong on an owner entry.
+    pub fn with_read_request_advancement<R>(
+        &self,
+        request: &WorthQueryRequestScope,
+        body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial> {
+        worth_execution::run_with_read_execution_stack(move || {
+            self.open_request_advancement(request, false, body)
+        })
+    }
+
+    #[inline(never)]
+    fn open_request_advancement<R>(
+        &self,
+        request: &WorthQueryRequestScope,
+        retain_returned_outcome: bool,
+        body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial> {
+        let _custody = OpeningCustody::enter()?;
+        self.with_execution_placement(|placement| {
+            let execution = QueryRequestExecution::open(placement, request);
+            execution.run_product_advancement(self, retain_returned_outcome, body)
+        })?
     }
 
     /// Runs a call funded by the caller's explicit allocation policy.

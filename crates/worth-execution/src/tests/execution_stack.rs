@@ -46,7 +46,10 @@ fn execution_stack_unwind_drops_the_original_callback_value_once() {
 #[cfg(not(target_arch = "wasm32"))]
 mod native_stack_growth {
     use super::run_with_execution_stack;
-    use crate::execution_stack::EXECUTION_STACK_RED_ZONE_BYTES;
+    use crate::execution_stack::{
+        EXECUTION_STACK_RED_ZONE_BYTES, READ_EXECUTION_STACK_RED_ZONE_BYTES,
+    };
+    use crate::run_with_read_execution_stack;
 
     const KIB: usize = 1024;
 
@@ -134,6 +137,53 @@ mod native_stack_growth {
                         descend_until(target, &mut entry_and_callback_remaining);
                     assert!(nested_inside <= nested_entry, "a nested entry grew again");
                 });
+            });
+        });
+    }
+
+    fn read_entry_and_callback_remaining() -> (usize, usize) {
+        let entry = remaining();
+        (entry, run_with_read_execution_stack(remaining))
+    }
+
+    #[test]
+    fn read_execution_stack_placement_on_a_one_mib_thread_follows_the_profile() {
+        on_thread(1024 * KIB, || {
+            let (entry, inside) = read_entry_and_callback_remaining();
+            if cfg!(debug_assertions) {
+                // Unoptimized reads keep the owner red zone, which no 1 MiB thread holds.
+                assert!(inside > entry, "an unoptimized read stayed in place");
+                return;
+            }
+            assert!(
+                inside <= entry,
+                "an optimized read paid a segment on a 1 MiB thread: {entry} -> {inside}"
+            );
+            // Owner work a read reaches still checks the owner red zone.
+            let (owner_entry, owner_inside) =
+                run_with_read_execution_stack(entry_and_callback_remaining);
+            assert!(
+                owner_inside > owner_entry,
+                "an owner entry inside a read skipped its segment: {owner_entry} -> {owner_inside}"
+            );
+        });
+    }
+
+    #[test]
+    fn read_execution_stack_grows_a_nearly_spent_caller() {
+        on_thread(1024 * KIB, || {
+            descend_until(96 * KIB, &mut || {
+                let entry = remaining();
+                assert!(
+                    entry < 128 * KIB,
+                    "the fixture leaves little stack: {entry}"
+                );
+                let grown = run_with_read_execution_stack(remaining);
+                assert!(
+                    grown
+                        >= READ_EXECUTION_STACK_RED_ZONE_BYTES.max(EXECUTION_STACK_RED_ZONE_BYTES),
+                    "a nearly spent read caller did not get a full segment: {grown}"
+                );
             });
         });
     }

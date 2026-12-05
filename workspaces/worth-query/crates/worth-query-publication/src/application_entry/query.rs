@@ -185,7 +185,8 @@ where
         let application = self.application;
         let scope = self.scope;
         application
-            .with_application_advancement(scope, |phase| self.execute_in_advancement(&phase))
+            .product_runtime()
+            .with_read_request_advancement(scope, |phase| self.execute_in_advancement(&phase))
             .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
     }
 

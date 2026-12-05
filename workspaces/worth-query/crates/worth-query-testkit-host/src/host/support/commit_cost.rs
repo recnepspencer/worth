@@ -31,6 +31,7 @@ thread_local! {
 struct WindowTracker;
 impl AllocationTracker for WindowTracker {
     fn allocated(&self, _: usize, object_size: usize, _: usize, _: AllocationGroupId) {
+        super::stack_placement::observe_allocation();
         if ACTIVE.with(Cell::get) {
             ALLOC_COUNT.with(|count| count.set(count.get() + 1));
             ALLOC_BYTES.with(|bytes| bytes.set(bytes.get() + object_size as u64));
@@ -58,13 +59,19 @@ impl Drop for WindowReset {
     }
 }
 
-/// Runs `operation` inside one allocation window on the calling thread.
-pub fn measure_allocations<T>(operation: impl FnOnce() -> T) -> (T, AllocDelta) {
+/// Installs this process's one allocation tracker, which also feeds
+/// `stack_placement` windows.
+pub(super) fn install_allocation_tracker() {
     INSTALL_TRACKER.call_once(|| {
         AllocationRegistry::set_global_tracker(WindowTracker)
             .expect("the process installs one allocation tracker");
         AllocationRegistry::enable_tracking();
     });
+}
+
+/// Runs `operation` inside one allocation window on the calling thread.
+pub fn measure_allocations<T>(operation: impl FnOnce() -> T) -> (T, AllocDelta) {
+    install_allocation_tracker();
     ACTIVE.with(|active| {
         assert!(!active.get(), "windows do not nest");
         active.set(true);
