@@ -3,7 +3,7 @@ use super::{Denial, RelationalContentFormatRegistry};
 use crate::content::limits::MAXIMUM_CONTENT_FRAME_BYTES;
 use crate::content::schema::RelationalContentSchemaSnapshot;
 use crate::internal_port::content::registry::RelationalContentFormatOwnerPort as _;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 impl RelationalContentFormatRegistry {
     /// Descriptive carrier validation only. No format handle can be resolved.

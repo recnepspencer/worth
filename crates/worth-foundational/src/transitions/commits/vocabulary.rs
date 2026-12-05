@@ -1,5 +1,5 @@
-use crate::identities::EquivalenceBasisId;
 use crate::transitions::FoundationalMergeVerdictKind;
+use worth_foundational_identities::facade::EquivalenceBasisId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FoundationalAuthorityTransitionOutcomeKind {

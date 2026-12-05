@@ -121,7 +121,7 @@ fn transient_lifecycle_support_is_support_grade_and_subject_explicit() {
         .support()
         .transient_lifecycle(
             worth_foundational::FoundationalBoundaryEvidenceLineageSubject::new(
-                worth_foundational::BoundaryHandle::new(7),
+                worth_foundational_identities::facade::BoundaryHandle::new(7),
             ),
         )
         .with_basis_disclosure(
@@ -141,7 +141,7 @@ fn transient_lifecycle_support_is_support_grade_and_subject_explicit() {
     );
     assert_eq!(
         transient.subject().handle(),
-        worth_foundational::BoundaryHandle::new(7)
+        worth_foundational_identities::facade::BoundaryHandle::new(7)
     );
 }
 

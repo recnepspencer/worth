@@ -8,6 +8,7 @@ use worth_execution::{CancellationSource, ExecutionRequest, SerialRequest};
 use worth_foundational::{
     facade::*, DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     content::*, identity::KindId, mvcc::*, runtime::*, schema::*, symbols::ClientKey,
     transactions::*,

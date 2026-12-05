@@ -190,7 +190,7 @@ impl WriteAdmission<'_, '_, '_, '_> {
                 .read(
                     self.execution,
                     *identity,
-                    worth_foundational::facade::CanonicalDigestId::new(
+                    worth_foundational_identities::facade::CanonicalDigestId::new(
                         format.declaration().identity,
                     ),
                 )

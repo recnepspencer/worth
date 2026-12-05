@@ -7,7 +7,7 @@ use crate::{
     BackupBundleFormatAuthority, BackupBundlePhysicalOwner, PhysicalExtentId, PhysicalGeneration,
     PhysicalGenerationOwner,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[test]
 fn top_level_record_extent_owner_round_trips_without_a_fabricated_segment() {

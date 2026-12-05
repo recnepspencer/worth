@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub fn digest_hash_parts(parts: &[String]) -> String {
     canonical_hash_parts(parts).render_hex()

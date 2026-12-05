@@ -1,4 +1,4 @@
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::{
     AdmitRecipeTransition, AuthorityMarker, AuthorityWitness, CapabilityMarker, CapabilityWitness,
     ContextualTransition, LowerRecipeTransition, Recipe, RecipeResolutionContext,

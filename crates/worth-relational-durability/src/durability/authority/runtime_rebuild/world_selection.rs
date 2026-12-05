@@ -7,7 +7,8 @@ use crate::durability::home_world_catalog::{
 use contracts::durability::data::recovery_stop::RelationalRecoveryStop as Stop;
 use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
-use worth_foundational::{CanonicalDigestId, WorldOriginalFate};
+use worth_foundational::WorldOriginalFate;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::VerifiedHomeWorldSelection;
 use worth_relational_branch::internal_port::branch::basis_descriptor::RelationalBranchBasisDescriptor;
 use worth_relational_branch::internal_port::branch::recorded_basis::RecordedRelationalComponentReference as Recorded;

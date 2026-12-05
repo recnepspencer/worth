@@ -9,7 +9,7 @@ use crate::{
     PhysicalGeneration, PhysicalGenerationAuthority, PhysicalRecordFormatDeclaration,
     SelectedRecordRouteMetadata,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub const EXTENT_COPY_DOMAIN: &[u8] = b"store.physical.extent-copy.v1";
 pub const EXTENT_COPY_V2_DOMAIN: &[u8] = b"store.physical.extent-copy.v2";

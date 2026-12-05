@@ -1,6 +1,7 @@
 use std::mem::size_of;
 
-use worth_foundational::facade::{CanonicalDigestId, CanonicalDigestWorkBudget};
+use worth_foundational::facade::CanonicalDigestWorkBudget;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::{
     WorthQueryInstalledGraphReadContract, WorthQueryPlanningInventoryStop,
 };

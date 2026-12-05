@@ -192,7 +192,7 @@ fn digest(
 ) -> Result<ExternalEffectCorrelationIdentity, WorthQueryInboundCompletionReadDenial> {
     let bytes = digest_bytes(value)?;
     Ok(ExternalEffectCorrelationIdentity::from_digest(
-        worth_foundational::facade::CanonicalDigestId::new(bytes),
+        worth_foundational_identities::facade::CanonicalDigestId::new(bytes),
     ))
 }
 

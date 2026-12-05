@@ -1,9 +1,10 @@
 use worth_foundational::facade::{
     canonical_basis_value_for_aspect_value, canonicalization, prepare_canonical_basis_sequence,
     CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus,
-    CanonicalBasisValue, CanonicalDigestAlgorithmId, CanonicalDigestId, CanonicalIntegerWidth,
+    CanonicalBasisValue, CanonicalDigestAlgorithmId, CanonicalIntegerWidth,
     CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 use worth_relational::facade::identity::{EntityId, RelationId};
 

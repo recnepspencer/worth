@@ -44,7 +44,7 @@ fn grouped_boundary_evidence_surface_exposes_common_lower_and_stronger_lanes() {
             boundary_evidence()
                 .lineage()
                 .continuity(worth_foundational::FoundationalBoundaryEvidenceLineageSubject::new(
-                    worth_foundational::BoundaryHandle::new(20),
+                    worth_foundational_identities::facade::BoundaryHandle::new(20),
                 ))
                 .attested_by(receipt()),
         )

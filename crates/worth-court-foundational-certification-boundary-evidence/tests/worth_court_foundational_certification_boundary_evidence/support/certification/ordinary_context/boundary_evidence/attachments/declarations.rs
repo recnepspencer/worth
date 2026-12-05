@@ -1,3 +1,4 @@
+pub(crate) use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use {
     worth_foundational::attachment, worth_foundational::boundary_evidence,
@@ -7,8 +8,7 @@ pub(crate) use {
     worth_foundational::foundational_boundary_evidence_attachment_target_kind_definitions,
     worth_foundational::foundational_boundary_evidence_continuity_attachment_scope_definitions,
     worth_foundational::foundational_boundary_evidence_materialization_profile_definitions,
-    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactId,
-    worth_foundational::BoundaryArtifactLocator, worth_foundational::BoundaryHandle,
+    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactLocator,
     worth_foundational::CanonicalBasisDomain, worth_foundational::CanonicalDigestAlgorithmId,
     worth_foundational::FoundationalBoundaryEvidenceFreshnessPosture,
     worth_foundational::FoundationalBoundaryEvidenceLineageSubject,
@@ -23,7 +23,7 @@ pub(crate) use {
 
 pub(crate) fn artifact_locator(id: u64) -> BoundaryArtifactLocator {
     worth_foundational::BoundaryArtifactLocator::new(
-        worth_foundational::BoundaryArtifactId::new(id),
+        worth_foundational_identities::facade::BoundaryArtifactId::new(id),
         worth_foundational::BoundaryArtifactField::Basis,
     )
 }
@@ -31,11 +31,11 @@ pub(crate) fn artifact_locator(id: u64) -> BoundaryArtifactLocator {
 pub(crate) fn transition_locator(id: u64) -> FoundationalTransitionLocator {
     worth_foundational::FoundationalTransitionLocator::CommitParentage(
         worth_foundational::FoundationalCommitParentageLocator::new(
-            worth_foundational::FoundationalCommitId::new(worth_foundational::BoundaryHandle::new(
-                id,
-            )),
+            worth_foundational::FoundationalCommitId::new(
+                worth_foundational_identities::facade::BoundaryHandle::new(id),
+            ),
             worth_foundational::FoundationalCommitParentBasis::new(
-                worth_foundational::EquivalenceBasisId::new(id + 100),
+                worth_foundational_identities::facade::EquivalenceBasisId::new(id + 100),
             ),
         ),
     )
@@ -72,7 +72,7 @@ pub(crate) fn attested() -> worth_foundational::FoundationalBoundaryEvidenceAtte
         .lineage()
         .continuity(
             worth_foundational::FoundationalBoundaryEvidenceLineageSubject::new(
-                worth_foundational::BoundaryHandle::new(3),
+                worth_foundational_identities::facade::BoundaryHandle::new(3),
             ),
         )
         .attested_by(receipt())

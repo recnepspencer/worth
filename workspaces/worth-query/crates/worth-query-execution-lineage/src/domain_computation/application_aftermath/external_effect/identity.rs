@@ -1,6 +1,6 @@
 //! Stable posture-event identity and predecessor causal link (R8.23).
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Exact identity of one external-effect causality event.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]

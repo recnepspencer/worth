@@ -2,7 +2,7 @@
 //!
 //! This payload is not a reinterpretation of `store.physical.wal.canonical-redo.v3`.
 
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 mod arena;
 pub use arena::PhysicalExtentArenaRewrite;
 

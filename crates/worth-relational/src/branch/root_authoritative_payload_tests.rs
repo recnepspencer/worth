@@ -17,6 +17,7 @@ fn content_old_retained_contract_cannot_hide_a_reference_after_current_binding_i
         content::*, mvcc::RelationalTransactionIntent, schema::data::*, transactions::data::*,
     };
     use worth_foundational::facade::*;
+    use worth_foundational_identities::facade::CanonicalDigestId;
     let host = worth_harness::facade::execution_fixture::serial_request();
     let execution = worth_execution::ExecutionRequest::serial(&host);
     let format = CanonicalDigestId::new([3; 32]);

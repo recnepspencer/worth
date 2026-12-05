@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::PersistedRecordIdentity;
 
@@ -77,7 +77,9 @@ impl<'a> DropSetManifestV3View<'a> {
         Self::decode_payload(frame.payload)
     }
 
-    pub(in crate::blob_record) fn decode_payload(payload: &'a [u8]) -> Result<Self, BlobRecordDenial> {
+    pub(in crate::blob_record) fn decode_payload(
+        payload: &'a [u8],
+    ) -> Result<Self, BlobRecordDenial> {
         if payload.len() < MINIMUM_PAYLOAD_BYTES + 112 + 24 {
             return Err(BlobRecordDenial::LengthMismatch);
         }

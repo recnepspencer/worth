@@ -34,7 +34,7 @@ fn object_and_locator_continuity_attachments_stay_distinct() {
         .for_transition(transition_locator(11))
         .with_locator_continuity(
             worth_foundational::FoundationalBoundaryEvidenceLineageSubject::new(
-                worth_foundational::BoundaryHandle::new(11),
+                worth_foundational_identities::facade::BoundaryHandle::new(11),
             ),
             worth_foundational::FoundationalDiagnosticLocator::BoundaryArtifact(artifact_locator(
                 11,

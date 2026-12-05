@@ -1,5 +1,5 @@
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::super::envelope::{
     nonzero_16, nonzero_32, visit_canonical_frame, BLOB_RECORD_HEADER_BYTES,

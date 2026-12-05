@@ -40,7 +40,7 @@ use crate::package::{
     WorthQueryPortableApplicationOperationContractRecord,
     WorthQueryPortableNativeAspectContractRecord,
 };
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBindingDescriptor;
 use worth_query_declaration::facade::application_schema::{
     ApplicationAbilityRef, ApplicationEntityRef, ApplicationOperationMarkerIdentity,

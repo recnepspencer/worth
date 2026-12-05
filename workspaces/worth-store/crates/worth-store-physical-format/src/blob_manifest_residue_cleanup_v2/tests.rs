@@ -1,5 +1,5 @@
 use super::*;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 fn record(ordinal: u64) -> PersistedRecordIdentity {
     PersistedRecordIdentity::new([3; 16], ordinal).unwrap()

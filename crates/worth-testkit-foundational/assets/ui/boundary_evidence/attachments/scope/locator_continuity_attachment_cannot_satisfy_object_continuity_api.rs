@@ -1,8 +1,9 @@
 use worth_foundational::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
-    BoundaryHandle, FoundationalBoundaryEvidenceLineageSubject, FoundationalDiagnosticLocator,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
+    FoundationalBoundaryEvidenceLineageSubject, FoundationalDiagnosticLocator,
     FoundationalTransitionLocator,
 };
+use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 
 fn accepts_object_level_attachment(
     _: &worth_foundational::FoundationalBoundaryEvidenceObjectContinuityAttachment,
@@ -16,7 +17,7 @@ fn main() {
             worth_foundational::FoundationalCommitParentageLocator::new(
                 worth_foundational::FoundationalCommitId::new(BoundaryHandle::new(7)),
                 worth_foundational::FoundationalCommitParentBasis::new(
-                    worth_foundational::EquivalenceBasisId::new(8),
+                    worth_foundational_identities::facade::EquivalenceBasisId::new(8),
                 ),
             ),
         ))

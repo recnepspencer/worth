@@ -10,7 +10,7 @@ macro_rules! resource_family {
                     return Err($empty);
                 }
                 if value.trim() != value
-                    || worth_foundational::facade::has_control_characters(&value)
+                    || worth_foundational_identities::facade::has_control_characters(&value)
                 {
                     return Err("invalid-execution-resource-family");
                 }

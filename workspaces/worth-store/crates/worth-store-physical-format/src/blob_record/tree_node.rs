@@ -1,7 +1,7 @@
 use super::envelope::{digest, encode, nonzero_16, nonzero_32};
 use super::{BlobRecordDenial, BlobRecordKind};
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const OCCURRENCE_BYTES: usize = 80;
 const CONTENT_PREFIX_BYTES: usize = 8;

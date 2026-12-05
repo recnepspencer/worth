@@ -6,7 +6,8 @@ use super::{
 };
 use crate::branch::basis::AdmittedRelationalBranchBasis;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
-use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+use worth_foundational::facade::ContentRefId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port::content::registry::RelationalContentFormatRegistryOwnerPort as _;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 

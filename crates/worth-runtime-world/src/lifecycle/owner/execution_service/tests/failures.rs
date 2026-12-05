@@ -194,9 +194,8 @@ fn actual_owner_loss_during_successor_retention_remains_owner_lost() {
 
 #[test]
 fn retired_branch_second_frame_busy_returns_resume_commit_and_treats_fence_as_held() {
-    use super::durability_unresolved::{
-        setup_history_chain, ScriptedHistoryAnswer as Ans, ScriptedHistoryMedium,
-    };
+    use super::durability_unresolved::history_fixture::setup_history_chain;
+    use super::durability_unresolved::{ScriptedHistoryAnswer as Ans, ScriptedHistoryMedium};
     use crate::durability::WorldDurableMediumBinding;
     use crate::history::HistoryReclamationDenial;
 

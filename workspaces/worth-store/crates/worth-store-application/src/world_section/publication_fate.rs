@@ -1,5 +1,6 @@
 //! Only actual task terminals classify a submitted World journal publication.
-use worth_foundational::facade::{CanonicalDigestId, WorldDurableJournal};
+use worth_foundational::facade::WorldDurableJournal;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_world::facade::{
     WorldDurableMediumDenial as Denial, WorldPublicationCompletion, WorldPublicationObservation,
 };

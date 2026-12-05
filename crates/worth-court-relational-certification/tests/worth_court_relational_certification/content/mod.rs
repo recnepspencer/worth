@@ -26,7 +26,8 @@ use fixture::*;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
-use worth_foundational::facade::{CanonicalDigestId, ContentFormat, ContentRefId};
+use worth_foundational::facade::{ContentFormat, ContentRefId};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::content::*;
 
 pub(crate) fn original(cancel: &CancellationSource) -> SerialRequest {

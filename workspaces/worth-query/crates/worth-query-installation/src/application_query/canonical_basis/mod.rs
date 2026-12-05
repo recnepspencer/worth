@@ -7,9 +7,9 @@ use crate::canonical_work::WorthQueryCanonicalWorkEvidence;
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisReadyArtifact, CanonicalBasisValue, CanonicalDigestAlgorithmId,
-    CanonicalDigestDerivationDenial, CanonicalDigestId, CanonicalDigestWorkBudget,
-    CanonicalizationRuleVersion,
+    CanonicalDigestDerivationDenial, CanonicalDigestWorkBudget, CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(in crate::application_query) use continuation::{
     prepare_continuation_basis, ContinuationCanonicalInput,

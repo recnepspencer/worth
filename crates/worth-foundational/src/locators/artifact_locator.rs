@@ -1,4 +1,4 @@
-use crate::identities::BoundaryArtifactId;
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BoundaryArtifactField {

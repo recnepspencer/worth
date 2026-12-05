@@ -25,7 +25,7 @@ pub(super) fn admitted_plan_identity(
         hasher.update(prefix.as_bytes());
         hasher.update(value.as_bytes());
     }
-    worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
+    worth_foundational_identities::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
 }
 
 pub(super) fn admitted_envelope_identity(envelope: &WorthQueryExecutionResourceEnvelope) -> String {

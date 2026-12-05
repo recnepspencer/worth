@@ -9,6 +9,7 @@ use runtime::{
     InvariantExecutionPoint, InvariantFailureEffect, InvariantGroup, InvariantGroupSet,
 };
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     config::{CascadeDeletePolicy, CrossContextPolicy},
     durability::RelationalRecoveryStop,

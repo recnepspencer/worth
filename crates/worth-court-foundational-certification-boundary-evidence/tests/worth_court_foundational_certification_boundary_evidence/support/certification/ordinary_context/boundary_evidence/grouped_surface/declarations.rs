@@ -1,11 +1,11 @@
+pub(crate) use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use {
     worth_foundational::attachment, worth_foundational::boundary_evidence,
     worth_foundational::boundary_evidence_api::common_path,
     worth_foundational::boundary_evidence_api::lower_lane,
     worth_foundational::boundary_evidence_api::stronger_lane,
-    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactId,
-    worth_foundational::BoundaryArtifactLocator, worth_foundational::BoundaryHandle,
+    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactLocator,
     worth_foundational::FoundationalBoundaryEvidenceFreshnessPosture,
     worth_foundational::FoundationalBoundaryEvidenceLineageSubject,
     worth_foundational::FoundationalBoundaryEvidenceMaterializationProfile,
@@ -18,7 +18,7 @@ pub(crate) use {
 
 pub(crate) fn artifact_locator(id: u64) -> BoundaryArtifactLocator {
     worth_foundational::BoundaryArtifactLocator::new(
-        worth_foundational::BoundaryArtifactId::new(id),
+        worth_foundational_identities::facade::BoundaryArtifactId::new(id),
         worth_foundational::BoundaryArtifactField::Basis,
     )
 }
@@ -26,11 +26,11 @@ pub(crate) fn artifact_locator(id: u64) -> BoundaryArtifactLocator {
 pub(crate) fn transition_locator(id: u64) -> FoundationalTransitionLocator {
     worth_foundational::FoundationalTransitionLocator::CommitParentage(
         worth_foundational::FoundationalCommitParentageLocator::new(
-            worth_foundational::FoundationalCommitId::new(worth_foundational::BoundaryHandle::new(
-                id,
-            )),
+            worth_foundational::FoundationalCommitId::new(
+                worth_foundational_identities::facade::BoundaryHandle::new(id),
+            ),
             worth_foundational::FoundationalCommitParentBasis::new(
-                worth_foundational::EquivalenceBasisId::new(id + 10),
+                worth_foundational_identities::facade::EquivalenceBasisId::new(id + 10),
             ),
         ),
     )

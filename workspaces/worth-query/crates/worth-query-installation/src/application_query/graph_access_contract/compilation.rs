@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use worth_foundational::facade::{
-    AspectKey, CanonicalDigestDerivationDenial, CanonicalDigestId, CanonicalDigestWorkBudget,
-    FieldKey,
+    AspectKey, CanonicalDigestDerivationDenial, CanonicalDigestWorkBudget, FieldKey,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryCardinality, ApplicationQueryOrderingTerm, ApplicationQueryResultShape,
     ErasedApplicationQueryDefinition,

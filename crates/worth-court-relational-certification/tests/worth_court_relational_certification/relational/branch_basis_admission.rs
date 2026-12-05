@@ -23,8 +23,8 @@ struct DescriptorTransportPayload {
     reference: RelationalBranchReferenceObservation,
     truth_version: RelationalBranchVersion,
     root_identity: u64,
-    schema_commitment: worth_foundational::CanonicalDigestId,
-    visibility_commitment: worth_foundational::CanonicalDigestId,
+    schema_commitment: worth_foundational_identities::facade::CanonicalDigestId,
+    visibility_commitment: worth_foundational_identities::facade::CanonicalDigestId,
     posture: RelationalBranchBasisPosture,
 }
 
@@ -48,10 +48,10 @@ fn hostile_transport_descriptor(
         reference: descriptor.reference().clone(),
         truth_version: descriptor.truth_version(),
         root_identity: descriptor.root_identity(),
-        schema_commitment: worth_foundational::CanonicalDigestId::new(
+        schema_commitment: worth_foundational_identities::facade::CanonicalDigestId::new(
             descriptor.schema_commitment(),
         ),
-        visibility_commitment: worth_foundational::CanonicalDigestId::new(
+        visibility_commitment: worth_foundational_identities::facade::CanonicalDigestId::new(
             descriptor.visibility_commitment(),
         ),
         posture: descriptor.posture(),
@@ -62,10 +62,12 @@ fn hostile_transport_descriptor(
         DescriptorTransportMutation::TruthVersion(value) => payload.truth_version = value,
         DescriptorTransportMutation::RootIdentity(value) => payload.root_identity = value,
         DescriptorTransportMutation::Schema(value) => {
-            payload.schema_commitment = worth_foundational::CanonicalDigestId::new(value)
+            payload.schema_commitment =
+                worth_foundational_identities::facade::CanonicalDigestId::new(value)
         }
         DescriptorTransportMutation::Visibility(value) => {
-            payload.visibility_commitment = worth_foundational::CanonicalDigestId::new(value)
+            payload.visibility_commitment =
+                worth_foundational_identities::facade::CanonicalDigestId::new(value)
         }
     }
     let encoded = rmp_serde::to_vec_named(&payload).expect("hostile descriptor payload encodes");

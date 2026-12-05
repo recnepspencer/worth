@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use worth_store_operations::{OperationalControlSessionObservation, OperationalControlStore};
 

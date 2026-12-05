@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 worth-foundational = { path = "../worth-foundational" }
+worth-foundational-identities = { path = "../worth-foundational-identities" }
 worth-proof = { path = "../worth-proof" }
 worth-execution = { path = "../worth-execution" }
 serde = { version = "1", features = ["derive", "rc"] }

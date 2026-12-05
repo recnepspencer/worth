@@ -328,8 +328,8 @@ fn installed_query() -> worth_query_installation::facade::WorthQueryInstalledApp
         .unwrap()
 }
 
-fn installed_optional_search_query()
--> worth_query_installation::facade::WorthQueryInstalledApplicationQuery<
+fn installed_optional_search_query(
+) -> worth_query_installation::facade::WorthQueryInstalledApplicationQuery<
     PlanningTestSchema,
     optional_parameters::OptionalSearchQuery,
     ActivityParameters,
@@ -341,8 +341,8 @@ fn installed_optional_search_query()
         .unwrap()
 }
 
-fn installed_required_null_query()
--> worth_query_installation::facade::WorthQueryInstalledApplicationQuery<
+fn installed_required_null_query(
+) -> worth_query_installation::facade::WorthQueryInstalledApplicationQuery<
     PlanningTestSchema,
     optional_parameters::RequiredNullQuery,
     ActivityParameters,
@@ -354,4 +354,5 @@ fn installed_required_null_query()
         .unwrap()
 }
 
-use worth_foundational::facade::{CanonicalDigestId, CanonicalDigestWorkBudget};
+use worth_foundational::facade::CanonicalDigestWorkBudget;
+use worth_foundational_identities::facade::CanonicalDigestId;

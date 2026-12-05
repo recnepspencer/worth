@@ -1,7 +1,8 @@
 //! A where filter lowers to exact field reads and joins graph identity.
 use super::{account_parameter, definition, AccountId};
 use worth_foundational::expression_api::expressions;
-use worth_foundational::facade::{CanonicalDigestId, CanonicalDigestWorkBudget};
+use worth_foundational::facade::CanonicalDigestWorkBudget;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryOrderingDirection, ApplicationQueryParameterRef,
     ApplicationQueryWhereFilterOperands,

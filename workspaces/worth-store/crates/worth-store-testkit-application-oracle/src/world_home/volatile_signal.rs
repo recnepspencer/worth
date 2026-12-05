@@ -1,7 +1,7 @@
 //! Authored graph and exact World handoffs for the live sample court.
 use super::{definition, open_definition, WorldHomeFixture, WorldHomeFixtureRefusal};
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_world::facade::ProductBranchObservation;
 use worth_signal::facade::{
     durability::{DisclosureScopeKey, InputDependencyDigest, OverlayEntryKey, SchemaVersionDigest},

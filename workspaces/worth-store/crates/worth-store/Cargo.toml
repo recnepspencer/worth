@@ -47,6 +47,7 @@ worth-store-wal.workspace = true
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-signal = { path = "../../../../crates/worth-signal" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 sha2 = "0.10"
 serde_json = "1"
 getrandom = "0.4"

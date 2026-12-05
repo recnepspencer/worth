@@ -10,6 +10,7 @@ publish = false
 [dev-dependencies]
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-query-admission = { path = "../worth-query-admission" }
 worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-execution = { path = "../worth-query-execution" }

@@ -3,7 +3,7 @@ use crate::durability::data::DurableBranchRootSchemaImage;
 use contracts::execution::denial_cause::RelationalExecutionDenialCause as Cause;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use worth_execution::{ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionRequest};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port as contracts;
 #[derive(Debug, Default)]
 pub struct CheckpointSchemaImages {

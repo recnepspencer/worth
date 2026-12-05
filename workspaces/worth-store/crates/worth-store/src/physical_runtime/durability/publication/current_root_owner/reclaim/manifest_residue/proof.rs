@@ -131,8 +131,12 @@ impl ManifestResidueProof {
     pub(in crate::physical_runtime) fn wire_proof(self) -> OriginalDropProofV1 {
         match self {
             Self::ProvenNoEffect { fate, reserved } => OriginalDropProofV1::ProvenNoEffect {
-                idempotency: worth_foundational::CanonicalDigestId::new(fate.drop_idempotency),
-                fingerprint: worth_foundational::CanonicalDigestId::new(fate.drop_fingerprint),
+                idempotency: worth_foundational_identities::facade::CanonicalDigestId::new(
+                    fate.drop_idempotency,
+                ),
+                fingerprint: worth_foundational_identities::facade::CanonicalDigestId::new(
+                    fate.drop_fingerprint,
+                ),
                 reserved,
             },
             Self::NeverReserved { .. } => OriginalDropProofV1::NeverReserved,
@@ -140,10 +144,10 @@ impl ManifestResidueProof {
                 recovered,
                 reserved,
             } => OriginalDropProofV1::RecoveredNoBinding {
-                idempotency: worth_foundational::CanonicalDigestId::new(
+                idempotency: worth_foundational_identities::facade::CanonicalDigestId::new(
                     recovered.reservation().request().idempotency(),
                 ),
-                fingerprint: worth_foundational::CanonicalDigestId::new(
+                fingerprint: worth_foundational_identities::facade::CanonicalDigestId::new(
                     recovered.reservation().request().fingerprint(),
                 ),
                 reserved,

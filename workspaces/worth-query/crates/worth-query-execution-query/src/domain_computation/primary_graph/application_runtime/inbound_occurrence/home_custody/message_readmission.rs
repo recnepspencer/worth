@@ -16,7 +16,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
         let correlation =
             worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity::from_digest(
-                worth_foundational::facade::CanonicalDigestId::new(
+                worth_foundational_identities::facade::CanonicalDigestId::new(
                     accepted.claims.correlation_token,
                 ),
             );

@@ -3,6 +3,7 @@ use super::{fixture::*, original};
 use std::sync::Arc;
 use worth_execution::{CancellationSource, ExecutionRequest};
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     identity::KindId, mvcc::*, runtime::*, schema::*, symbols::ClientKey, transactions::*,
 };

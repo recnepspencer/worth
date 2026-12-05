@@ -1,15 +1,18 @@
 use worth_foundational::{
-    admit_authoritative_current_boundary_surface, foundational_branch_candidate, foundational_merge,
-    foundational_boundary_authority_admission, BoundaryEpoch, BoundaryHandle, CanonicalDigestId,
-    EquivalenceBasisId, FoundationalBranchCandidateId, FoundationalBranchCandidateForkBasis,
-    FoundationalBranchId, FoundationalBranchCandidateObservationBasis, FoundationalMergeBaseSelectionBasis,
-    FoundationalMergeBasis, FoundationalMergeIntent, FoundationalMergeStructuralSummary,
-    FoundationalStrategyBasis, FoundationalTransitionBasisFamily,
-    FoundationalTransitionBasisIdentity, FoundationalTransitionBasisVersion,
-    FoundationalTransitionStrategyContractBasis, FoundationalTransitionStrategyDescriptorDigest,
-    FoundationalTransitionStrategyFamily, FoundationalTransitionStrategyId,
-    FoundationalTransitionStrategyIdentity, FoundationalTransitionStrategyOwnershipClass,
-    FoundationalTransitionStrategySemanticName, FoundationalTransitionStrategyVersion,
+    admit_authoritative_current_boundary_surface, foundational_boundary_authority_admission,
+    foundational_branch_candidate, foundational_merge, FoundationalBranchCandidateForkBasis,
+    FoundationalBranchCandidateId, FoundationalBranchCandidateObservationBasis,
+    FoundationalBranchId, FoundationalMergeBaseSelectionBasis, FoundationalMergeBasis,
+    FoundationalMergeIntent, FoundationalMergeStructuralSummary, FoundationalStrategyBasis,
+    FoundationalTransitionBasisFamily, FoundationalTransitionBasisIdentity,
+    FoundationalTransitionBasisVersion, FoundationalTransitionStrategyContractBasis,
+    FoundationalTransitionStrategyDescriptorDigest, FoundationalTransitionStrategyFamily,
+    FoundationalTransitionStrategyId, FoundationalTransitionStrategyIdentity,
+    FoundationalTransitionStrategyOwnershipClass, FoundationalTransitionStrategySemanticName,
+    FoundationalTransitionStrategyVersion,
+};
+use worth_foundational_identities::facade::{
+    BoundaryEpoch, BoundaryHandle, CanonicalDigestId, EquivalenceBasisId,
 };
 
 fn main() {

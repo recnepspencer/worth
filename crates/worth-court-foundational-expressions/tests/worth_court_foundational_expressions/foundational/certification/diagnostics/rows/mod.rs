@@ -105,12 +105,12 @@ fn family_distinct_rows_stay_blind_consumer_interpretable() {
         scope("diagnostics.coverage"),
         worth_foundational::FoundationalDiagnosticSeverity::Failure,
         foundational_diagnostic_boundary_artifact_subject(
-            worth_foundational::BoundaryArtifactId::new(41),
+            worth_foundational_identities::facade::BoundaryArtifactId::new(41),
             worth_foundational::BoundaryArtifactField::Payload,
         ),
         foundational_diagnostic_locator_boundary_artifact(
             worth_foundational::BoundaryArtifactLocator::new(
-                worth_foundational::BoundaryArtifactId::new(41),
+                worth_foundational_identities::facade::BoundaryArtifactId::new(41),
                 worth_foundational::BoundaryArtifactField::Payload,
             ),
         ),
@@ -130,7 +130,7 @@ fn family_distinct_rows_stay_blind_consumer_interpretable() {
                 worth_foundational::FoundationalCommitParentageLocator::new(
                     commit(81),
                     worth_foundational::FoundationalCommitParentBasis::new(
-                        worth_foundational::EquivalenceBasisId::new(401),
+                        worth_foundational_identities::facade::EquivalenceBasisId::new(401),
                     ),
                 ),
             ),
@@ -150,7 +150,7 @@ fn family_distinct_rows_stay_blind_consumer_interpretable() {
                 worth_foundational::FoundationalCommitParentageLocator::new(
                     commit(81),
                     worth_foundational::FoundationalCommitParentBasis::new(
-                        worth_foundational::EquivalenceBasisId::new(401),
+                        worth_foundational_identities::facade::EquivalenceBasisId::new(401),
                     ),
                 ),
             ),
@@ -170,7 +170,7 @@ fn family_distinct_rows_stay_blind_consumer_interpretable() {
         foundational_diagnostic_branch_discard_subject(branch("feature")),
         foundational_diagnostic_locator_boundary_artifact(
             worth_foundational::BoundaryArtifactLocator::new(
-                worth_foundational::BoundaryArtifactId::new(77),
+                worth_foundational_identities::facade::BoundaryArtifactId::new(77),
                 worth_foundational::BoundaryArtifactField::Basis,
             ),
         ),
@@ -178,7 +178,7 @@ fn family_distinct_rows_stay_blind_consumer_interpretable() {
         labels(["provenance"]),
         foundational_diagnostic_locator_boundary_artifact(
             worth_foundational::BoundaryArtifactLocator::new(
-                worth_foundational::BoundaryArtifactId::new(77),
+                worth_foundational_identities::facade::BoundaryArtifactId::new(77),
                 worth_foundational::BoundaryArtifactField::Proofs,
             ),
         ),
@@ -246,7 +246,7 @@ fn omitted_support_rows_are_construction_bugs_not_implied_denials() {
         foundational_diagnostic_committed_authority_subject(commit(91)),
         foundational_diagnostic_locator_boundary_artifact(
             worth_foundational::BoundaryArtifactLocator::new(
-                worth_foundational::BoundaryArtifactId::new(91),
+                worth_foundational_identities::facade::BoundaryArtifactId::new(91),
                 worth_foundational::BoundaryArtifactField::Payload,
             ),
         ),
@@ -266,7 +266,7 @@ fn omitted_support_rows_are_construction_bugs_not_implied_denials() {
         foundational_diagnostic_committed_authority_subject(commit(91)),
         foundational_diagnostic_locator_boundary_artifact(
             worth_foundational::BoundaryArtifactLocator::new(
-                worth_foundational::BoundaryArtifactId::new(91),
+                worth_foundational_identities::facade::BoundaryArtifactId::new(91),
                 worth_foundational::BoundaryArtifactField::Payload,
             ),
         ),
@@ -293,7 +293,7 @@ fn canonical_row_order_is_stable_across_input_order() {
                 foundational_diagnostic_committed_authority_subject(commit(5)),
                 foundational_diagnostic_locator_boundary_artifact(
                     worth_foundational::BoundaryArtifactLocator::new(
-                        worth_foundational::BoundaryArtifactId::new(5),
+                        worth_foundational_identities::facade::BoundaryArtifactId::new(5),
                         worth_foundational::BoundaryArtifactField::Payload,
                     ),
                 ),

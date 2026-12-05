@@ -1,6 +1,7 @@
 //! Lower typed OneOf membership to the same Native keys as its case records.
 use std::collections::{BTreeMap, BTreeSet};
-use worth_foundational::facade::{AspectExclusionGroupSpec, AspectKey, CanonicalDigestId};
+use worth_foundational::facade::{AspectExclusionGroupSpec, AspectKey};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::fragment::FragmentCatalog;
 pub(super) type WorthQueryInstalledAspectExclusionGroup =
     AspectExclusionGroupSpec<BTreeSet<AspectKey>>;

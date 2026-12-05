@@ -41,7 +41,7 @@ struct Identity(
 struct Schema(
     SchemaVersionId,
     (
-        worth_foundational::facade::CanonicalDigestId,
+        worth_foundational_identities::facade::CanonicalDigestId,
         Option<SchemaAuthoritySnapshot>,
     ),
     Option<SchemaTransitionArtifact>,

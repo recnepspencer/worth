@@ -10,7 +10,8 @@ use crate::graph_read_access::{
     digest_order::sort_digest_keys_admitted, digest_text::admitted_digest_text,
 };
 use std::mem::size_of;
-use worth_foundational::facade::{CanonicalDigestId, CanonicalDigestWorkBudget};
+use worth_foundational::facade::CanonicalDigestWorkBudget;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 
 impl WorthQueryGraphReadAccessRequirementSet {

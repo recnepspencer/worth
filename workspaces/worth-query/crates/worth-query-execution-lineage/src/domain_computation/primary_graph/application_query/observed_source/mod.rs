@@ -5,7 +5,7 @@ use std::sync::Arc;
 use worth_query_execution_contracts::facade::WorthQueryRuntimeSourceIdentity;
 use worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind;
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryInstalledApplicationQueryIdentity,
 };

@@ -28,7 +28,7 @@ impl DurableDemandMembership {
 /// only when a performed source or a consumed edge makes it mandatory.
 pub struct DurableDemandRecording {
     pub history: Arc<QueryObligationHistory>,
-    pub revision: worth_foundational::facade::CanonicalDigestId,
+    pub revision: worth_foundational_identities::facade::CanonicalDigestId,
     pub family: String,
     pub producer: String,
     pub query: [u8; 32],

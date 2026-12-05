@@ -42,13 +42,14 @@ fn recorded_component_checkpoint_header_tamper_refuses_without_defaults_or_forei
                         } else {
                             &mut descriptor["schema_commitment"]
                         };
-                        let digest: worth_foundational::CanonicalDigestId =
+                        let digest: worth_foundational_identities::facade::CanonicalDigestId =
                             serde_json::from_value(field.clone()).unwrap();
                         let mut bytes = *digest.bytes();
                         bytes[0] ^= 1;
-                        *field =
-                            serde_json::to_value(worth_foundational::CanonicalDigestId::new(bytes))
-                                .unwrap();
+                        *field = serde_json::to_value(
+                            worth_foundational_identities::facade::CanonicalDigestId::new(bytes),
+                        )
+                        .unwrap();
                     }
                     _ => unreachable!(),
                 }

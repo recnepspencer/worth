@@ -1,7 +1,8 @@
 //! Fresh schema commitments sharing the package's complete canonical allowance.
 use worth_foundational::facade::{
-    CanonicalDigestDerivationDenial as Denial, CanonicalDigestId, CanonicalDigestWorkBudget,
+    CanonicalDigestDerivationDenial as Denial, CanonicalDigestWorkBudget,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::ErasedApplicationSchemaDeclaration;
 
 use crate::application_schema::derive_installed_schema_identity_with_budget;

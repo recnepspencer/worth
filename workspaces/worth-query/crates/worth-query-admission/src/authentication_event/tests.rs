@@ -5,7 +5,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use worth_execution::time::{ControlledTime, TimeSampler};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaDeclaration, ApplicationSchemaDeclarationBuilder,
 };

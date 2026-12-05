@@ -17,7 +17,7 @@ use contracts::publication::patch::data::patch_position::PatchStreamPosition;
 use sha2::{Digest as _, Sha256};
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_branch::internal_port as branch;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;

@@ -23,7 +23,7 @@ pub const MAXIMUM_PORTABLE_BYTES: usize = 64 * 1024;
 struct PortableRequest<Entries = Vec<(WorthQueryCapabilityContextKey, EntityId)>> {
     version: u8,
     recorded_actor: RecordedActorRequest,
-    capability_identity: worth_foundational::CanonicalDigestId,
+    capability_identity: worth_foundational_identities::facade::CanonicalDigestId,
     principal: EntityId,
     resource: EntityId,
     resource_entity: String,

@@ -91,8 +91,8 @@ fn leaf_values() -> (RelationalRootRegionCheckpoint, RelationalCheckpointRegion)
         partition_id,
         content_digest: [1; 32],
         kind_commitment: RelationalRegionKindCommitment {
-            head: worth_foundational::CanonicalDigestId::new([2; 32]),
-            history: worth_foundational::CanonicalDigestId::new([3; 32]),
+            head: worth_foundational_identities::facade::CanonicalDigestId::new([2; 32]),
+            history: worth_foundational_identities::facade::CanonicalDigestId::new([3; 32]),
         },
         directory: std::sync::Arc::new(worth_relational_storage::internal_port::storage::residency::record_directory::RegionRecordDirectory::empty(
             partition_id,
@@ -128,8 +128,8 @@ fn leaf_values() -> (RelationalRootRegionCheckpoint, RelationalCheckpointRegion)
     (selected, captured)
 }
 
-fn disagree_digest(digest: &mut worth_foundational::CanonicalDigestId) {
+fn disagree_digest(digest: &mut worth_foundational_identities::facade::CanonicalDigestId) {
     let mut bytes = *digest.bytes();
     bytes[0] ^= 1;
-    *digest = worth_foundational::CanonicalDigestId::new(bytes);
+    *digest = worth_foundational_identities::facade::CanonicalDigestId::new(bytes);
 }

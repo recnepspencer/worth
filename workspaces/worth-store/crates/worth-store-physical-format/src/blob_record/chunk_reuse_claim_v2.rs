@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::chunk_reuse_claim::BlobChunkReuseClaimV1;
 use super::envelope::{encode, BLOB_RECORD_HEADER_BYTES};

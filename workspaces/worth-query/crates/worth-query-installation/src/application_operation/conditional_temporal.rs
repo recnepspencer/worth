@@ -246,7 +246,7 @@ where
     Projector: WorthQueryTemporalIntentProjector<Node, Clock, QueryResult, Input>,
 {
     let identity = Projector::SEMANTIC_IDENTITY;
-    if !worth_foundational::facade::is_valid_identifier_text(&identity) {
+    if !worth_foundational_identities::facade::is_valid_identifier_text(&identity) {
         Err(conditional_denial(
             WorthQueryConditionalApplicationOperationDenialKind::TemporalIntentProjectorInvalid,
             identity,

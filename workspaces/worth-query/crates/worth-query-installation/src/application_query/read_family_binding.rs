@@ -16,11 +16,13 @@ impl WorthQueryInstalledApplicationReadFamilyBinding {
         Self { planning_contract }
     }
 
-    pub fn identity(&self) -> &worth_foundational::facade::CanonicalDigestId {
+    pub fn identity(&self) -> &worth_foundational_identities::facade::CanonicalDigestId {
         self.planning_contract.canonical_planning_basis().digest()
     }
 
-    pub fn canonical_planning_identity(&self) -> &worth_foundational::facade::CanonicalDigestId {
+    pub fn canonical_planning_identity(
+        &self,
+    ) -> &worth_foundational_identities::facade::CanonicalDigestId {
         self.identity()
     }
 

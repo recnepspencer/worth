@@ -15,6 +15,7 @@ serde_json = "1"
 sha2 = "0.10"
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-merge-algebra = { path = "../../../../crates/worth-merge-algebra" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-relational = { path = "../../../../crates/worth-relational" }

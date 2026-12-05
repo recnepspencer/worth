@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::path::Path;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 mod construction;
 mod process_crash;

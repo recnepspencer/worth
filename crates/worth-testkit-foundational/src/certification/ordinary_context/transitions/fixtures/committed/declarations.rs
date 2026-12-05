@@ -1,6 +1,6 @@
+pub use worth_foundational_identities::facade::EquivalenceBasisId;
 pub use {
     worth_foundational::foundational_committed_authority_admission,
-    worth_foundational::EquivalenceBasisId,
     worth_foundational::FoundationalAuthorityTransitionClass,
     worth_foundational::FoundationalCommitDeltaSummary,
     worth_foundational::FoundationalCommitParentBasis,
@@ -21,7 +21,7 @@ pub fn committed_authority(
 
 pub const fn parent_basis(value: u64) -> FoundationalCommitParentBasis {
     worth_foundational::FoundationalCommitParentBasis::new(
-        worth_foundational::EquivalenceBasisId::new(value),
+        worth_foundational_identities::facade::EquivalenceBasisId::new(value),
     )
 }
 
@@ -41,7 +41,7 @@ pub fn multiparentage_unsorted() -> FoundationalCommitParentage {
 
 pub const fn merge_ancestry_basis(value: u64) -> FoundationalMergeAncestryBasis {
     worth_foundational::FoundationalMergeAncestryBasis::new(
-        worth_foundational::EquivalenceBasisId::new(value),
+        worth_foundational_identities::facade::EquivalenceBasisId::new(value),
     )
 }
 

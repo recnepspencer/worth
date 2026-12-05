@@ -1,7 +1,7 @@
 use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::Path;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use worth_store_offline_verifier::OperationalTruthRegion;
 

@@ -34,7 +34,7 @@ fn custom_scope_evidence_can_carry_partial_admission_no_ops_and_skipped_candidat
         ],
         worth_foundational::FoundationalSkippedOutOfScopeEvidence::new(
             3,
-            Some(worth_foundational::CanonicalDigestId::new([8; 32])),
+            Some(worth_foundational_identities::facade::CanonicalDigestId::new([8; 32])),
         ),
         merge_summary().conflict_check_width(),
     )
@@ -130,7 +130,7 @@ fn selected_no_op_and_skipped_scope_evidence_are_distinct_compact_artifacts() {
     );
     let skipped = worth_foundational::FoundationalSkippedOutOfScopeEvidence::new(
         7,
-        Some(worth_foundational::CanonicalDigestId::new([9; 32])),
+        Some(worth_foundational_identities::facade::CanonicalDigestId::new([9; 32])),
     );
 
     assert!(matches!(

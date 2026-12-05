@@ -25,6 +25,7 @@ smallvec = { version = "1", features = ["serde"] }
 serde_json = { version = "1", features = ["raw_value"] }
 worth-proof = { path = "../worth-proof" }
 worth-foundational = { path = "../worth-foundational" }
+worth-foundational-identities = { path = "../worth-foundational-identities" }
 worth-execution = { path = "../worth-execution" }
 sha2 = "0.10"
 # Retained-storage charges describe im 15.1 nodes; ordered_index courts drift.

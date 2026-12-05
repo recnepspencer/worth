@@ -1,6 +1,6 @@
+pub use worth_foundational_identities::facade::CanonicalDigestId;
 pub use worth_proof::TransitionOutcome;
 pub use {
-    worth_foundational::CanonicalDigestId,
     worth_foundational::FoundationalAdmittedMergeScopeEvidence,
     worth_foundational::FoundationalMergeScope,
     worth_foundational::FoundationalScopeAdmissionBasis,

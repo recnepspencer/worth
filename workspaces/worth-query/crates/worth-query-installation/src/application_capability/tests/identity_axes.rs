@@ -40,8 +40,8 @@ pub(super) fn anchored_graph_rule() -> ApplicationCapabilityGraphRule {
 
 #[test]
 fn every_scope_and_composition_axis_changes_structured_and_digest_identity() {
-    let package = worth_foundational::facade::CanonicalDigestId::new([1; 32]);
-    let schema = worth_foundational::facade::CanonicalDigestId::new([2; 32]);
+    let package = worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]);
+    let schema = worth_foundational_identities::facade::CanonicalDigestId::new([2; 32]);
     let baseline = prepare_capability_basis(&package, &schema, &contract(None)).unwrap();
     let axes = [
         Axis::Action,
@@ -77,8 +77,8 @@ fn every_scope_and_composition_axis_changes_structured_and_digest_identity() {
 
 #[test]
 fn context_and_provenance_marker_types_are_identity_bearing() {
-    let package = worth_foundational::facade::CanonicalDigestId::new([1; 32]);
-    let schema = worth_foundational::facade::CanonicalDigestId::new([2; 32]);
+    let package = worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]);
+    let schema = worth_foundational_identities::facade::CanonicalDigestId::new([2; 32]);
     let baseline = contract_with_markers(
         ApplicationCapabilityContextRef::<Schema, Context>::from_declaration(),
         ApplicationCapabilityProvenanceRef::<Schema, Provenance>::from_declaration(),
@@ -100,8 +100,8 @@ fn context_and_provenance_marker_types_are_identity_bearing() {
 
 #[test]
 fn boolean_grouping_is_identity_bearing_with_the_same_leaf_paths() {
-    let package = worth_foundational::facade::CanonicalDigestId::new([1; 32]);
-    let schema = worth_foundational::facade::CanonicalDigestId::new([2; 32]);
+    let package = worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]);
+    let schema = worth_foundational_identities::facade::CanonicalDigestId::new([2; 32]);
     let alternatives = prepare_capability_basis(
         &package,
         &schema,

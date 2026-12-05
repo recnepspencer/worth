@@ -6,9 +6,8 @@ use crate::identity::{
 };
 use std::sync::{Arc, OnceLock};
 use worth_execution::ExecutionMemoryReservation;
-use worth_foundational::facade::{
-    CanonicalDigestId, CompositeAttemptAssociation, RecordedProductBranchReference,
-};
+use worth_foundational::facade::{CompositeAttemptAssociation, RecordedProductBranchReference};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     durability::{
         ObservedRelationalMemoryCommit, ReadmittedRelationalAssociatedEffect,

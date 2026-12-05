@@ -318,7 +318,7 @@ fn installed_codec_admission_refuses_missing_wrong_and_unexpected_native_meaning
 
 fn imported_native_with_codec<Schema: ApplicationSchema>(
     schema: &crate::application_schema::WorthQueryInstalledApplicationSchema<Schema>,
-    codec: Option<worth_foundational::facade::CanonicalDigestId>,
+    codec: Option<worth_foundational_identities::facade::CanonicalDigestId>,
 ) -> crate::application_schema::WorthQueryInstalledApplicationSchemaContractCatalog {
     use crate::application_schema::{
         compile_native_contract_catalog, compile_portable_native_contract_records,

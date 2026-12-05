@@ -1,5 +1,6 @@
 //! Two independent installations of the same declared codec world.
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     branch::AdmittedRelationalBranchBasis,
     config::RelationalRuntimeProfile,

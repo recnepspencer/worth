@@ -1,11 +1,12 @@
 use worth_foundational::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
-    BoundaryHandle, FoundationalBoundaryEvidenceFreshnessPosture,
-    FoundationalBoundaryEvidenceLineageSubject, FoundationalBoundaryEvidenceMaterializationProfile,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
+    FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceLineageSubject,
+    FoundationalBoundaryEvidenceMaterializationProfile,
     FoundationalBoundaryEvidenceReceiptBoundary, FoundationalBoundaryEvidenceSourceBasis,
     FoundationalCommitId, FoundationalCommitParentBasis, FoundationalCommitParentageLocator,
     FoundationalTransitionLocator,
 };
+use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 
 fn accepts_current_basis_attachment(
     _: &worth_foundational::CurrentBasisBoundaryEvidenceAttachmentBundle,
@@ -33,7 +34,7 @@ fn main() {
                                 FoundationalCommitParentageLocator::new(
                                     FoundationalCommitId::new(BoundaryHandle::new(90)),
                                     FoundationalCommitParentBasis::new(
-                                        worth_foundational::EquivalenceBasisId::new(91),
+                                        worth_foundational_identities::facade::EquivalenceBasisId::new(91),
                                     ),
                                 ),
                             ),

@@ -2,7 +2,7 @@
 use super::*;
 use contracts::history::data::coordinates::CommitId;
 use contracts::identity::data::primitives::PartitionId;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port as contracts;
 
 pub(super) struct CoveredRegions<'a> {

@@ -1,6 +1,6 @@
 //! A separately versioned domain predicate over one genuine projected Source row.
 use crate::archive_decode_authority::{ArchiveDecodeAuthority, ARCHIVE_DECODE};
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ApplicationManagedIndexRefinement {
     identity: &'static str,

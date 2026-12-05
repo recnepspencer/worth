@@ -17,7 +17,7 @@ pub mod application_schema {
         CanonicalTimestamp, CanonicalTimestampTz, FiniteCanonicalF64, InlineBytes,
         InlineBytesLengthDenial, InternedString, ScalarAspectType,
     };
-    pub use worth_foundational::CanonicalDigestId;
+    pub use worth_foundational_identities::facade::CanonicalDigestId;
 }
 
 /// Aftermath declaration: what may happen to an operation's committed change

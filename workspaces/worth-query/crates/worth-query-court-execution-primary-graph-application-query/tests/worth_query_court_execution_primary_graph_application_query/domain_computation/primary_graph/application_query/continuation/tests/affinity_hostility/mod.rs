@@ -126,7 +126,7 @@ fn changed_continuation_contract_denies_as_stale_meaning() {
         })
         .expect("the fixture read owns its installed host call");
     (*continuation.continuation_contract_digest_mut_for_test()) =
-        worth_foundational::facade::CanonicalDigestId::new([0xCC; 32]);
+        worth_foundational_identities::facade::CanonicalDigestId::new([0xCC; 32]);
     let acquisitions = context.basis_acquisitions();
     let request = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope();
 

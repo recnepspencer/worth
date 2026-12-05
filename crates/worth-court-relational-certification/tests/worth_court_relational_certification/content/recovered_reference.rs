@@ -6,6 +6,7 @@ use super::{
 use std::sync::Arc;
 use worth_execution::{CancellationSource, ExecutionRequest};
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     content::*, durability::*, identity::KindId, mvcc::*, runtime::*, schema::*,
     symbols::ClientKey, transactions::*,

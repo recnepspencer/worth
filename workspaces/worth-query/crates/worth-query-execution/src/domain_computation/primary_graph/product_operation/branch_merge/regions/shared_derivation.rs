@@ -154,7 +154,7 @@ impl TouchesByOrigin {
 mod tests {
     use super::super::super::derived_touches::FreshFamilies;
     use super::*;
-    use worth_foundational::CanonicalDigestId;
+    use worth_foundational_identities::facade::CanonicalDigestId;
     use worth_relational::facade::identity::{EntityId, PartitionId};
 
     #[test]

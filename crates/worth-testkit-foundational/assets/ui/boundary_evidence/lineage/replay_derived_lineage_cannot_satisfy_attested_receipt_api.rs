@@ -1,8 +1,9 @@
 use worth_foundational::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
-    BoundaryHandle, FoundationalBoundaryEvidenceFreshnessPosture,
-    FoundationalBoundaryEvidenceLineageSubject, FoundationalBoundaryEvidenceSourceBasis,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactLocator,
+    FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceLineageSubject,
+    FoundationalBoundaryEvidenceSourceBasis,
 };
+use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 
 fn main() {
     let replay = boundary_evidence()
@@ -14,9 +15,14 @@ fn main() {
             boundary_evidence()
                 .provenance()
                 .replay_derived(FoundationalBoundaryEvidenceSourceBasis::boundary_artifact(
-                    BoundaryArtifactLocator::new(BoundaryArtifactId::new(1), BoundaryArtifactField::Basis),
+                    BoundaryArtifactLocator::new(
+                        BoundaryArtifactId::new(1),
+                        BoundaryArtifactField::Basis,
+                    ),
                 ))
-                .with_freshness(FoundationalBoundaryEvidenceFreshnessPosture::ReconstructedFromReplay)
+                .with_freshness(
+                    FoundationalBoundaryEvidenceFreshnessPosture::ReconstructedFromReplay,
+                )
                 .unwrap_success(),
         )
         .unwrap_success();

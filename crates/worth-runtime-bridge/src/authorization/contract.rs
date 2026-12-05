@@ -3,7 +3,7 @@ use super::{
     BridgeAuthorizationRuleEffect,
 };
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::authorization::{
     RelationalAuthorizationObservationEvidence, RelationalAuthorizationObservationIdentity,
     RelationalAuthorizationPathObservation, RelationalAuthorizationRecordedActorObservation,

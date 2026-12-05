@@ -1,6 +1,6 @@
 //! A recorded program boundary in one Home's original World attempt order.
 use super::DurableCompositePublicationAttemptIdentity;
-use crate::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Descriptive history, never permission to change a Home binding or replay a step.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

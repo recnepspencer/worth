@@ -21,7 +21,7 @@ impl ApplicationRelationFieldDefinition {
         &self,
         relation: &str,
         aspect: &str,
-    ) -> Option<worth_foundational::facade::CanonicalDigestId> {
+    ) -> Option<worth_foundational_identities::facade::CanonicalDigestId> {
         self.canonical.as_ref()?;
         let meaning = super::super::canonical_identity::canonical_relation_field_meaning(
             relation, aspect, self,
@@ -37,8 +37,8 @@ impl ApplicationRelationFieldDefinition {
         let derived = worth_foundational::facade::canonicalization()
             .digest()
             .derive(ready);
-        Some(worth_foundational::facade::CanonicalDigestId::new(
-            *derived.value().bytes(),
-        ))
+        Some(
+            worth_foundational_identities::facade::CanonicalDigestId::new(*derived.value().bytes()),
+        )
     }
 }

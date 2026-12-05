@@ -24,6 +24,7 @@ tempfile = "3"
 sysinfo = { version = "0.38.4", default-features = false, features = ["disk"] }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-store-contracts.workspace = true
 worth-store-authority.workspace = true
 worth-store-physical-format.workspace = true

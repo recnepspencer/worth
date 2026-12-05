@@ -74,6 +74,7 @@ sha2 = "0.10"
 toml = "1.0.1"
 tempfile = "3"
 worth-foundational = { path = "../../../../crates/worth-foundational", optional = true }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-proof = { path = "../../../../crates/worth-proof", optional = true }
 worth-store = { workspace = true, optional = true }
 worth-store-aspect-native = { workspace = true, optional = true }

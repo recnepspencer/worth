@@ -1,6 +1,6 @@
 //! Installation meaning from a completed Home transition, without live authority.
 use super::{ApplicationHomeBinding, HomeProgramTransitionTargetMeaning};
-use crate::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HomeProgramTransitionInstallationBinding {

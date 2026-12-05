@@ -8,7 +8,8 @@
 use super::ApplicationWorldMedium;
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
-use worth_foundational::facade::{CanonicalDigestId, WorldDurableJournal};
+use worth_foundational::facade::WorldDurableJournal;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_world::facade::{
     WorldDurableArtifact, WorldDurableMediumDenial as Denial, WorldOccurrenceFollower,
     WorldOccurrenceFollowerFate, WorldOccurrenceFollowerScope, WorldPublicationCompletion,

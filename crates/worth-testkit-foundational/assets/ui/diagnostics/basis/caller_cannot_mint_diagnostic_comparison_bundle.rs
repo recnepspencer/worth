@@ -1,7 +1,8 @@
 use worth_foundational::{
-    foundational_diagnostic_boundary_artifact_subject, BoundaryArtifactField, BoundaryArtifactId,
+    foundational_diagnostic_boundary_artifact_subject, BoundaryArtifactField,
     FoundationalDiagnosticArtifactKind, FoundationalDiagnosticComparisonBundle,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 fn main() {
     let subject = foundational_diagnostic_boundary_artifact_subject(

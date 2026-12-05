@@ -49,7 +49,7 @@ pub(super) fn append_schema_field(
     if let Some(identity) = content_format {
         basis.text(
             format!("{prefix}.content-format"),
-            &worth_foundational::facade::CanonicalDigestId::new(*identity).render_hex(),
+            &worth_foundational_identities::facade::CanonicalDigestId::new(*identity).render_hex(),
         );
     }
 }

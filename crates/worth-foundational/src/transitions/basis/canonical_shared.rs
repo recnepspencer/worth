@@ -2,7 +2,7 @@ use crate::canonicalization::{
     CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus,
     CanonicalBasisValue, CanonicalIntegerWidth,
 };
-use crate::identities::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(super) fn text_entry(locus: &str, value: &str) -> CanonicalBasisEntry {
     CanonicalBasisEntry::new(

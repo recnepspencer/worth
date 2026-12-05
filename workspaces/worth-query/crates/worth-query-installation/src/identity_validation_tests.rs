@@ -1,6 +1,6 @@
 use std::{num::NonZeroU32, sync::Arc};
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::application_aftermath::{
     aftermath_owner_identity_digest, InstalledLoweringCorrespondence,

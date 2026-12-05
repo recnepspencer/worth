@@ -4,9 +4,8 @@ use std::sync::Arc;
 use worth_execution::{
     ExecutionArray, ExecutionMemoryReservation, ExecutionRequest, ExecutionRequestArrayBuilder,
 };
-use worth_foundational::facade::{
-    CanonicalDigestId, DurableWorldOwnerIdentity, HomeProgramRevisionBoundary,
-};
+use worth_foundational::facade::{DurableWorldOwnerIdentity, HomeProgramRevisionBoundary};
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Descriptive source input, not a live Home authority or permission to replay.
 /// Original Home selection and later actual owner attachment remain mandatory.

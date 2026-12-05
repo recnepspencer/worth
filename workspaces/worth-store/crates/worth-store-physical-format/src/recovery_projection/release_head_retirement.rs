@@ -8,7 +8,7 @@ use crate::{
     ReleaseCustodyHeadNodeWriteV1, ReleaseCustodyHeadPathNodeV1, ReleaseCustodyHeadTransitionV1,
     ReleasedGenerationReclaimBasisV1,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::{release_head_tree_claim, PhysicalRecoveryProjectionDenial};
 

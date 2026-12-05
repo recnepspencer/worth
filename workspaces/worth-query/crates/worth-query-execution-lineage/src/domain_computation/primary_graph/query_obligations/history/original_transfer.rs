@@ -1,9 +1,8 @@
 //! Transfer an existing local grant at the actual acknowledged-open seam.
 use super::*;
 use journal::*;
-use worth_foundational::facade::{
-    CanonicalDigestId, ProgramSupportObligationIdentity, ProgramSupportObligationKind,
-};
+use worth_foundational::facade::{ProgramSupportObligationIdentity, ProgramSupportObligationKind};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_world::facade::WorldOpenedPublicationAttempt;
 
 pub struct PendingInterpretationTransfer {

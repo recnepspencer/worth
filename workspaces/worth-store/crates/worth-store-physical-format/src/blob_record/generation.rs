@@ -1,7 +1,7 @@
 use super::envelope::{admitted_chunk_size, nonzero_16, nonzero_32, visit_canonical_frame};
 use super::{BlobRecordDenial, BlobRecordKind};
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const PAYLOAD_BYTES: usize = 188;
 pub(super) const GENERATION_PUBLICATION_FRAME_BYTES: usize =

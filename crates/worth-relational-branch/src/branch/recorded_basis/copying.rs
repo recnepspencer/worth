@@ -80,7 +80,7 @@ impl RecordedRelationalComponentReference {
                 RecordedRelationalComponentTarget::Canonical(RecordedRelationalCanonicalComponent {
                     receipt: target.receipt.clone(),
                     position: target.position,
-                    artifact_digest: worth_foundational::CanonicalDigestId::new(
+                    artifact_digest: worth_foundational_identities::facade::CanonicalDigestId::new(
                         target.artifact_digest,
                     ),
                     roots: target.roots.clone(),

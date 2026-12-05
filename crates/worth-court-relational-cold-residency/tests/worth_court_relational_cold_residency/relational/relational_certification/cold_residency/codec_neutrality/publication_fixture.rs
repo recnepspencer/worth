@@ -1,5 +1,5 @@
 //! Declared meaning and roles for the court's installed native producers.
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     identity::{EntityId, KindId, PartitionId},
     mvcc::{

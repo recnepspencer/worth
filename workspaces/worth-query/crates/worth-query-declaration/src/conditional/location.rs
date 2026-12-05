@@ -47,7 +47,7 @@ impl WorthQueryConditionalNodeLocation {
 }
 
 fn validate_identity(value: &str) -> Result<(), &'static str> {
-    if !worth_foundational::facade::is_valid_identifier_text(value) {
+    if !worth_foundational_identities::facade::is_valid_identifier_text(value) {
         Err("invalid-conditional-node-location-identity")
     } else {
         Ok(())

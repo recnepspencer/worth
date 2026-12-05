@@ -10,7 +10,7 @@ use crate::domain_computation::primary_graph::application_attempt::workflow_inst
 use population::WorkflowPopulation;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::RelationalRuntime,

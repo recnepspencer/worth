@@ -1,6 +1,6 @@
 //! Installation of declared aftermath contracts.
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_aftermath::{
     DeclaredCorrectionDisclosure, PortableCorrectionMechanism,
 };
@@ -127,9 +127,9 @@ pub(crate) fn install_application_aftermath(
         .map(WorthQueryInstalledReconciliationProcedure::from_portable);
     validate_axis_pair(portable, reconciliation.is_some())?;
     let mechanism = match portable.mechanism() {
-        Some(PortableCorrectionMechanism::Compensation(declared)) => {
-            Some(InstalledCorrectionMechanism::from_declared_compensation(declared))
-        }
+        Some(PortableCorrectionMechanism::Compensation(declared)) => Some(
+            InstalledCorrectionMechanism::from_declared_compensation(declared),
+        ),
         Some(PortableCorrectionMechanism::RecordedInverse(_)) => {
             return Err(WorthQueryAftermathInstallationDenial::new(
                 WorthQueryAftermathInstallationDenialKind::InverseUndoUnsupported,

@@ -4,7 +4,7 @@ use crate::{
     PhysicalGenerationAuthority, PhysicalRecordFormatDeclaration, PhysicalRootReference,
     PhysicalSegmentId, RootPublicationCell, SegmentGenerationCell,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::durable_root_routing::{
     decode_identity, decode_reference, encode_identity, encode_reference, ManifestBlockReference,

@@ -5,7 +5,8 @@ use std::sync::{
     Arc,
 };
 use worth_execution::{ExecutionWorkCeiling, SerialRequest};
-use worth_foundational::facade::{CanonicalDigestId, ContentFormat};
+use worth_foundational::facade::ContentFormat;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::content::*;
 
 pub(super) const NAME: &str = "exact-grid-costs";

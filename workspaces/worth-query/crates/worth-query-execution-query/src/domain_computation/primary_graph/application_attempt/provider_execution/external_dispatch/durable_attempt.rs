@@ -56,7 +56,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         crate::domain_computation::application_aftermath::dispatch_journal::QueryDispatchCustody,
     > {
         self.aftermath.dispatch_journal.custody(
-            &worth_foundational::facade::CanonicalDigestId::new(*correlation_token),
+            &worth_foundational_identities::facade::CanonicalDigestId::new(*correlation_token),
         )
     }
 }

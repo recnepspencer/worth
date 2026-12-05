@@ -145,7 +145,7 @@ impl WorthQueryApplicationInspectionTarget {
             _ => None,
         }
     }
-    pub fn parameters(&self) -> worth_foundational::facade::CanonicalDigestId {
+    pub fn parameters(&self) -> worth_foundational_identities::facade::CanonicalDigestId {
         match &self.original {
             InspectionOriginal::Query { original, .. } => {
                 original.source.parameter_binding_identity()
@@ -261,7 +261,9 @@ mod court_doors_for_test {
 
     impl WorthQueryApplicationInspectionTarget {
         #[doc(hidden)]
-        pub fn parameters_for_test(&self) -> worth_foundational::facade::CanonicalDigestId {
+        pub fn parameters_for_test(
+            &self,
+        ) -> worth_foundational_identities::facade::CanonicalDigestId {
             Self::parameters(self)
         }
     }

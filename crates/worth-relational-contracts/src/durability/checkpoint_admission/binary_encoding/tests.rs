@@ -1,7 +1,7 @@
 //! Pure codec observations, with no runtime owner or authority construction.
 use super::BinaryFixedArrays;
 use serde::{Deserialize, Serialize};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct FixedByteFields {

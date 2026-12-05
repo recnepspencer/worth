@@ -9,6 +9,7 @@ description = "Bank-world semantic contract and typed Query declarations."
 publish = false
 
 [dependencies]
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-foundational.workspace = true
 worth-query-decl.workspace = true
 worth-query-host.workspace = true

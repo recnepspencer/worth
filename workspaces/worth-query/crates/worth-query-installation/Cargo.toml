@@ -14,6 +14,7 @@ serde = "1"
 sha2 = "0.10"
 subtle = "2.6"
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-query-declaration = { path = "../worth-query-declaration" }
 zeroize = "1.8"

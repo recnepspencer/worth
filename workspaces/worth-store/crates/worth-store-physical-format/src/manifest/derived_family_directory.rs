@@ -1,5 +1,5 @@
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// The authoritative publication whose selected bytes a derived directory has indexed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

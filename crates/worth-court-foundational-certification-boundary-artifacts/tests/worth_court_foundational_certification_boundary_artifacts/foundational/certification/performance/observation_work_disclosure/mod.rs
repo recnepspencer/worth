@@ -67,8 +67,8 @@ fn every_optional_work_class_is_independently_gated_and_disclosed() {
         let explicit =
             worth_foundational::FoundationalObservationDisposition::ExplicitlyActivated {
                 scope: worth_foundational::FoundationalObservationActivationScope::Operation,
-                session: worth_foundational::BoundaryHandle::new(7),
-                observed_epoch: worth_foundational::BoundaryEpoch::new(3),
+                session: worth_foundational_identities::facade::BoundaryHandle::new(7),
+                observed_epoch: worth_foundational_identities::facade::BoundaryEpoch::new(3),
             };
         let explicit_context = active_context(explicit);
         let claim = claim_with_work(work_class, Some(explicit_context.clone()))
@@ -101,8 +101,8 @@ fn observation_context_changes_comparison_and_canonical_basis() {
     let explicit = active_context(
         worth_foundational::FoundationalObservationDisposition::ExplicitlyActivated {
             scope: worth_foundational::FoundationalObservationActivationScope::Batch,
-            session: worth_foundational::BoundaryHandle::new(8),
-            observed_epoch: worth_foundational::BoundaryEpoch::new(2),
+            session: worth_foundational_identities::facade::BoundaryHandle::new(8),
+            observed_epoch: worth_foundational_identities::facade::BoundaryEpoch::new(2),
         },
     );
     let left = worth_foundational::performance_api::lower_lane::basis::performance_bundle(
@@ -162,8 +162,8 @@ fn observation_context_survives_report_materialization_and_canonicalization() {
     let explicit = active_context(
         worth_foundational::FoundationalObservationDisposition::ExplicitlyActivated {
             scope: worth_foundational::FoundationalObservationActivationScope::Operation,
-            session: worth_foundational::BoundaryHandle::new(9),
-            observed_epoch: worth_foundational::BoundaryEpoch::new(6),
+            session: worth_foundational_identities::facade::BoundaryHandle::new(9),
+            observed_epoch: worth_foundational_identities::facade::BoundaryEpoch::new(6),
         },
     );
     let materialize = |context: FoundationalPerformanceObservationContext| {

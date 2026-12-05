@@ -1,4 +1,4 @@
-use worth_foundational::BoundaryArtifactId;
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 use super::candidate::BlobChunkDedupeCandidate;
 

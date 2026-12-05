@@ -1,4 +1,4 @@
-use crate::BoundaryHandle;
+use worth_foundational_identities::facade::BoundaryHandle;
 
 use super::super::provenance::FoundationalBoundaryEvidenceProvenanceArtifact;
 use super::super::receipts::FoundationalBoundaryEvidenceExecutedReceiptArtifact;

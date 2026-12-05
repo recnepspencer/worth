@@ -1,6 +1,5 @@
-use worth_foundational::facade::{
-    CanonicalDigestDerivationDenial, CanonicalDigestId, CanonicalDigestWorkBudget,
-};
+use worth_foundational::facade::{CanonicalDigestDerivationDenial, CanonicalDigestWorkBudget};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::archive_decode_authority::ArchiveDecodeAuthority;
 
 use super::WorthQueryPortableDomainPackage;
@@ -147,9 +146,9 @@ pub(super) fn preflight_canonical_entries(
     }
     for schema in &package.application_schemas {
         for (_, query) in schema.query_table() {
-            entries = entries.saturating_add(1).saturating_add(
-                query.canonical_basis().basis().payload().entries().len(),
-            );
+            entries = entries
+                .saturating_add(1)
+                .saturating_add(query.canonical_basis().basis().payload().entries().len());
         }
     }
     let actual = u32::try_from(entries).unwrap_or(u32::MAX);
@@ -265,7 +264,9 @@ fn append_contracts_and_schemas(
         for (query_index, (member_ordinal, query)) in schema.query_table().enumerate() {
             let locus = format!("{prefix}.query[{query_index}]");
             if let Ok(ordinal) = u32::try_from(member_ordinal)
-                && let Some(owner) = schema.contributions().iter()
+                && let Some(owner) = schema
+                    .contributions()
+                    .iter()
                     .find(|owner| owner.member_ordinals().binary_search(&ordinal).is_ok())
             {
                 basis.text(format!("{locus}.contribution"), owner.identity().as_str())?;

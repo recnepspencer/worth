@@ -8,7 +8,7 @@ use crate::facade::{
     BridgeAuthorizationRuleEffect::{self, Prohibited, Required},
     BridgeAuthorizationRuleObservation, BridgeAuthorizationRuntime,
 };
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::authorization::RelationalAuthorizationObservationEvidence;
 
 pub(super) fn observed_rule(

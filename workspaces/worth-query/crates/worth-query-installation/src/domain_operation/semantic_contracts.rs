@@ -3,8 +3,8 @@ use super::{
     WorthQueryOperationNativeProjectionContract, WorthQueryOperationTouchContract,
     WorthQueryOperationWorkflowContract,
 };
-use worth_foundational::facade::is_valid_identifier_text;
 use worth_foundational::facade::{AspectIdentity, AspectKey};
+use worth_foundational_identities::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::canonicalization::CanonicalQueryBundle;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

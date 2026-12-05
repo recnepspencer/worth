@@ -1,5 +1,5 @@
-use worth_foundational::facade::CanonicalDigestId;
 use worth_foundational::Sha256Digest;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_capability::ErasedApplicationCapabilityContract;
 
 use crate::application_schema::WorthQueryInstalledApplicationSchema;

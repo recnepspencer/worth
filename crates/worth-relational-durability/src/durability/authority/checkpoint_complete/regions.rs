@@ -1,5 +1,5 @@
 //! Emit required original component roots from independently reconstructed Full DATA.
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port as contracts;
 pub mod covered;
 pub mod emission;

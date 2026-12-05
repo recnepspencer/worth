@@ -5,7 +5,7 @@ use super::reading_memo::{WorthQueryReadingDisclosure, WorthQueryReadingMemo};
 use crate::basis::WorthQueryProductBranchLease;
 use crate::ports::AdmittedOperationPort;
 use serde::Serialize;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_operation::application_canonical_value_bytes;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationValueEncodeDenial,

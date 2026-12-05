@@ -205,7 +205,9 @@ impl<'request, 'scope, 'host> HistoryFolder<'request, 'scope, 'host> {
         super::kind_commitment::verify(
             lane,
             &image.kind_projection,
-            worth_foundational::CanonicalDigestId::new(reference.kind_commitment),
+            worth_foundational_identities::facade::CanonicalDigestId::new(
+                reference.kind_commitment,
+            ),
             self.partition,
             self.execution,
         )?;

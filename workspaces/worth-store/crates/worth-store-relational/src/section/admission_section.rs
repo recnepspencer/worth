@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 use std::ops::Range;
 use worth_execution::{ExecutionImmutableBytes, ExecutionMemoryReservation, ExecutionRequest};
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::durability::{
     CheckpointAdmissionAuthenticationMismatch as Authentication,
     CheckpointAdmissionBindingMismatch as Binding, RelationalCheckpointAdmissionArtifact as Image,

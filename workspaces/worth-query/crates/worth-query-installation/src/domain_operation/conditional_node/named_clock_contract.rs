@@ -171,7 +171,7 @@ pub trait WorthQueryNamedClockSource<Clock: WorthQueryNamedClock>: Send + Sync +
 
 fn validated_clock_identity(identity: impl Into<String>) -> Result<String, &'static str> {
     let identity = identity.into();
-    if !worth_foundational::facade::is_valid_identifier_text(&identity) {
+    if !worth_foundational_identities::facade::is_valid_identifier_text(&identity) {
         Err("invalid-named-clock-identity")
     } else {
         Ok(identity)

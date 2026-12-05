@@ -7,8 +7,8 @@ pub struct RequiredOutputPublicationMeaning {
     pub implementation: super::producing_implementation::RequiredOutputProducingImplementation,
     pub family: String,
     pub source_scope: EntityId,
-    pub source_partition: worth_foundational::CanonicalDigestId,
-    pub source_epoch: worth_foundational::CanonicalDigestId,
+    pub source_partition: worth_foundational_identities::facade::CanonicalDigestId,
+    pub source_epoch: worth_foundational_identities::facade::CanonicalDigestId,
 }
 
 impl RequiredOutputPublicationMeaning {

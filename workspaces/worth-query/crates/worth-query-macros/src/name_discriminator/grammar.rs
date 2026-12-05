@@ -91,7 +91,7 @@ fn string_list(meta: &ParseNestedMeta<'_>) -> syn::Result<Vec<LitStr>> {
 /// The identity grammar installation checks: dotted, not blank, no whitespace.
 fn refuse_malformed_identity(identity: &LitStr) -> syn::Result<()> {
     let text = identity.value();
-    let malformed = !worth_foundational::facade::is_valid_role_identifier(&text);
+    let malformed = !worth_foundational_identities::facade::is_valid_role_identifier(&text);
     if text == RESERVED_IDENTITY {
         return Err(syn::Error::new(
             identity.span(),

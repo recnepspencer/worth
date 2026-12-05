@@ -1,5 +1,5 @@
 use super::*;
-use crate::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[test]
 fn an_uninitialized_home_address_is_not_a_home_identity() {

@@ -1,5 +1,6 @@
 //! The journal model pins sealed publications or explicitly untrusted DATA cuts.
 use super::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 mod mutated_data;
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;

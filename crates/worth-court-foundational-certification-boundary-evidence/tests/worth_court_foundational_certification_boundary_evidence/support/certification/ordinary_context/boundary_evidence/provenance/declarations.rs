@@ -1,3 +1,4 @@
+pub(crate) use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use {
     worth_foundational::admit_requested_foundational_profile,
@@ -11,8 +12,7 @@ pub(crate) use {
     worth_foundational::foundational_profile_progression_authority,
     worth_foundational::request_foundational_profile_set,
     worth_foundational::AdmissionReadinessProfile, worth_foundational::BoundaryArtifactField,
-    worth_foundational::BoundaryArtifactId, worth_foundational::BoundaryArtifactLocator,
-    worth_foundational::BoundaryHandle, worth_foundational::CanonicalEquivalenceBasis,
+    worth_foundational::BoundaryArtifactLocator, worth_foundational::CanonicalEquivalenceBasis,
     worth_foundational::CertificationPostureProfile,
     worth_foundational::CompatibilityPostureProfile, worth_foundational::DiagnosticRichnessProfile,
     worth_foundational::FoundationalBoundaryEvidenceAuthorityPath,
@@ -43,7 +43,7 @@ pub(crate) use {
 pub(crate) fn source_basis() -> FoundationalBoundaryEvidenceSourceBasis {
     worth_foundational::FoundationalBoundaryEvidenceSourceBasis::boundary_artifact(
         worth_foundational::BoundaryArtifactLocator::new(
-            worth_foundational::BoundaryArtifactId::new(41),
+            worth_foundational_identities::facade::BoundaryArtifactId::new(41),
             worth_foundational::BoundaryArtifactField::Basis,
         ),
     )
@@ -54,10 +54,10 @@ pub(crate) fn transition_source_basis() -> FoundationalBoundaryEvidenceSourceBas
         worth_foundational::FoundationalTransitionLocator::CommitParentage(
             worth_foundational::FoundationalCommitParentageLocator::new(
                 worth_foundational::FoundationalCommitId::new(
-                    worth_foundational::BoundaryHandle::new(17),
+                    worth_foundational_identities::facade::BoundaryHandle::new(17),
                 ),
                 worth_foundational::FoundationalCommitParentBasis::new(
-                    worth_foundational::EquivalenceBasisId::new(29),
+                    worth_foundational_identities::facade::EquivalenceBasisId::new(29),
                 ),
             ),
         ),
@@ -69,10 +69,10 @@ pub(crate) fn authority_path() -> FoundationalBoundaryEvidenceAuthorityPath {
         worth_foundational::FoundationalTransitionLocator::CommitParentage(
             worth_foundational::FoundationalCommitParentageLocator::new(
                 worth_foundational::FoundationalCommitId::new(
-                    worth_foundational::BoundaryHandle::new(7),
+                    worth_foundational_identities::facade::BoundaryHandle::new(7),
                 ),
                 worth_foundational::FoundationalCommitParentBasis::new(
-                    worth_foundational::EquivalenceBasisId::new(19),
+                    worth_foundational_identities::facade::EquivalenceBasisId::new(19),
                 ),
             ),
         ),
@@ -83,7 +83,7 @@ pub(crate) fn strategy_basis() -> FoundationalBoundaryEvidenceStrategyBasis {
     worth_foundational::FoundationalBoundaryEvidenceStrategyBasis::strategy(
         worth_foundational::FoundationalTransitionStrategyIdentity::new(
             worth_foundational::FoundationalTransitionStrategyId::new(
-                worth_foundational::BoundaryHandle::new(11),
+                worth_foundational_identities::facade::BoundaryHandle::new(11),
             ),
             worth_foundational::FoundationalTransitionStrategyFamily::new("merge").expect("family"),
             worth_foundational::FoundationalTransitionStrategySemanticName::new("promotion")

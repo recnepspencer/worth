@@ -11,7 +11,7 @@ use worth_execution::{
     ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionOrderedMapDenial, ExecutionRequest,
     MapKernelContext,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port::durability::artifact_payload_emission::funded::{
     FundedBytes, FundedEmissionDenial, FundedWriter,
 };

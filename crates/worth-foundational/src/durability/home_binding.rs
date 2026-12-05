@@ -1,4 +1,4 @@
-use crate::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Recorded program meaning, never declaration or installation authority.
 #[derive(Clone, Debug, Eq, PartialEq)]

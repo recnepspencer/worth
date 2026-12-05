@@ -15,9 +15,10 @@ use super::{
     U8ApplicationValueBinding, UuidApplicationValueBinding, ValueCodecDenial, ValueDecodeAdmission,
 };
 use worth_foundational::facade::{
-    AspectValue, CanonicalDate, CanonicalDigestId, CanonicalF32, CanonicalF64, CanonicalTime,
-    CanonicalTimestamp, CanonicalTimestampTz, InlineBytes, InternedString,
+    AspectValue, CanonicalDate, CanonicalF32, CanonicalF64, CanonicalTime, CanonicalTimestamp,
+    CanonicalTimestampTz, InlineBytes, InternedString,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Checked compile-time sum of binary field wire widths within [`InlineBytes::MAXIMUM_LENGTH`].
 ///

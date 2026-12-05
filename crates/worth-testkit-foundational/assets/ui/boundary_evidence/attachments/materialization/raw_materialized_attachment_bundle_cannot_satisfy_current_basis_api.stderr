@@ -1,7 +1,7 @@
 error[E0308]: mismatched types
-  --> $WORKSPACE/crates/worth-testkit-foundational/assets/ui/boundary_evidence/attachments/materialization/raw_materialized_attachment_bundle_cannot_satisfy_current_basis_api.rs:61:38
+  --> tests/ui/boundary_evidence/attachments/materialization/raw_materialized_attachment_bundle_cannot_satisfy_current_basis_api.rs:62:38
    |
-61 |     accepts_current_basis_attachment(&materialized);
+62 |     accepts_current_basis_attachment(&materialized);
    |     -------------------------------- ^^^^^^^^^^^^^ expected `CurrentBasisBoundaryEvidenceAttachmentBundle`, found `FoundationalMaterializedBoundaryEvidenceAttachmentBundle`
    |     |
    |     arguments to this function are incorrect
@@ -9,9 +9,9 @@ error[E0308]: mismatched types
    = note: expected reference `&CurrentBasisBoundaryEvidenceAttachmentBundle`
               found reference `&FoundationalMaterializedBoundaryEvidenceAttachmentBundle`
 note: function defined here
-  --> $WORKSPACE/crates/worth-testkit-foundational/assets/ui/boundary_evidence/attachments/materialization/raw_materialized_attachment_bundle_cannot_satisfy_current_basis_api.rs:10:4
+  --> tests/ui/boundary_evidence/attachments/materialization/raw_materialized_attachment_bundle_cannot_satisfy_current_basis_api.rs:11:4
    |
-10 | fn accepts_current_basis_attachment(
+11 | fn accepts_current_basis_attachment(
    |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-11 |     _: &worth_foundational::CurrentBasisBoundaryEvidenceAttachmentBundle,
+12 |     _: &worth_foundational::CurrentBasisBoundaryEvidenceAttachmentBundle,
    |     --------------------------------------------------------------------

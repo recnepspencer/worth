@@ -19,10 +19,10 @@ fn recovered_intent() -> BlobManifestResidueCleanup {
         [5; 32],
         [6; 32],
         OriginalDropProofV1::RecoveredNoBinding {
-            idempotency: worth_foundational::CanonicalDigestId::new(expected_drop_key(
-                [1; 16], [2; 16], [7; 32], 1, 10,
-            )),
-            fingerprint: worth_foundational::CanonicalDigestId::new([8; 32]),
+            idempotency: worth_foundational_identities::facade::CanonicalDigestId::new(
+                expected_drop_key([1; 16], [2; 16], [7; 32], 1, 10),
+            ),
+            fingerprint: worth_foundational_identities::facade::CanonicalDigestId::new([8; 32]),
             reserved,
         },
         9,

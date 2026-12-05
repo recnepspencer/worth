@@ -3,7 +3,7 @@ use super::{
     ReleaseCheckpointCertificateDenial, ReleasedDropTipProvenanceV1, ACCUMULATOR_KIND,
     PREFIX_BYTES, RELEASE_CHECKPOINT_TIP_WIRE_BYTES,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub const RELEASE_CHECKPOINT_ACCUMULATOR_WIRE_BYTES: usize = PREFIX_BYTES
     + 24

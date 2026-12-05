@@ -4,7 +4,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::{CanonicalDigestId, DurableProductBranchReference};
+use worth_foundational::facade::DurableProductBranchReference;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_application::facade::PhysicalReclaimBudget;
 use worth_store_testkit_application_oracle::{home_opening, world_home};
 

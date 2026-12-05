@@ -1,5 +1,5 @@
 use super::{WalSegmentIdentity, WAL_FRAME_V1_HEADER_BYTES, WAL_FRAME_V1_VERSION};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const MAGIC: &[u8; 8] = b"WORTHWAL";
 

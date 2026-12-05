@@ -76,7 +76,7 @@ type DeclaredFieldContract<'a> = (
     Option<
         &'a worth_query_declaration::facade::application_schema::ApplicationCanonicalValueContract,
     >,
-    Option<worth_foundational::facade::CanonicalDigestId>,
+    Option<worth_foundational_identities::facade::CanonicalDigestId>,
     worth_query_declaration::facade::application_schema::ApplicationFieldPresence,
 );
 

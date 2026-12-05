@@ -142,8 +142,8 @@ fn capture_publication(
         .unwrap(),
         family: "legacy-history".into(),
         source_scope: source,
-        source_partition: worth_foundational::facade::CanonicalDigestId::new([0; 32]),
-        source_epoch: worth_foundational::facade::CanonicalDigestId::new([1; 32]),
+        source_partition: worth_foundational_identities::facade::CanonicalDigestId::new([0; 32]),
+        source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]),
     };
     let (_, basis) = runtime
         .observe_branch(&runtime.main_branch_identity())

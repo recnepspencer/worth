@@ -5,7 +5,8 @@ use super::identity_derivation::{
 use crate::domain_computation::application_aftermath::WorthQueryAftermathDerivationFailure;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
-use worth_foundational::facade::{CanonicalDigestId, DispatchAttemptIdentity};
+use worth_foundational::facade::DispatchAttemptIdentity;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Clone, Debug)]
 pub struct RecordedCompletionCausality {

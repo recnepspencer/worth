@@ -3,7 +3,7 @@ use std::{marker::PhantomData, sync::Arc};
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::{
     application_query::ApplicationHistoryQueryBinding,
     application_schema::{ApplicationSchema, ApplicationSchemaBindingIdentity},

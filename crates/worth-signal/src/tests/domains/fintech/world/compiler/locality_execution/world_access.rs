@@ -40,7 +40,7 @@ impl super::super::CompiledFinancialWorld {
     pub(in crate::tests::domains::fintech) fn locality_operational_digest_with_work(
         &self,
         performed_work: &FinancialPerformedCanonicalWork,
-    ) -> Result<worth_foundational::facade::CanonicalDigestId, SignalError> {
+    ) -> Result<worth_foundational_identities::facade::CanonicalDigestId, SignalError> {
         self.locality().operational_digest_with_work(performed_work)
     }
 

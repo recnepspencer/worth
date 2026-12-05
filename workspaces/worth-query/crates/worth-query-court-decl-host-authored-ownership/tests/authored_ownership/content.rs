@@ -1,6 +1,7 @@
 //! Content retains its actual field and Native byte custody through writer succession.
 use super::*;
-use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+use worth_foundational::facade::ContentRefId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Clone, Copy)]
 pub struct Format;

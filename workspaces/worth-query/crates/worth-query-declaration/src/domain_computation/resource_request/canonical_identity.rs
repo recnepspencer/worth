@@ -54,7 +54,7 @@ pub(super) fn canonical_resource_request_identity(
         hash(&mut hasher, posture.as_str());
     }
     hash(&mut hasher, request.cancellation_safe_point().as_str());
-    worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
+    worth_foundational_identities::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
 }
 
 fn hash(hasher: &mut Sha256Digest, value: &str) {

@@ -1,6 +1,7 @@
 //! Immutable subject of the physically acknowledged original open.
 use super::WorldOpenedPublicationAttempt;
-use worth_foundational::facade::{CanonicalDigestId, CompositeAttemptAssociation};
+use worth_foundational::facade::CompositeAttemptAssociation;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 impl WorldOpenedPublicationAttempt {
     /// The selected program recorded in this exact acknowledged open.

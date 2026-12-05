@@ -20,6 +20,7 @@ rmp-serde = "1.3"
 "tracking-allocator" = { "version" = "0.4", "default-features" = false }
 
 [dev-dependencies]
+worth-foundational-identities = { path = "../worth-foundational-identities" }
 "worth-dst" = { "path" = "../worth-dst" }
 
 [[test]]

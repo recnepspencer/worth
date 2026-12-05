@@ -1,8 +1,7 @@
 //! Shared install fixtures for aftermath classification tests.
 
-use worth_foundational::facade::{
-    BoundaryProtocolIdentity, BoundaryProtocolVersion, CanonicalDigestId,
-};
+use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_aftermath::{
     DeclaredAftermathPostcondition, DeclaredApplicationAftermathContract, DeclaredCompensation,
     DeclaredCorrectionMechanism, DeclaredLoweringCorrespondenceRef, DeclaredPreImageDemand,

@@ -69,7 +69,7 @@ fn collision_format() -> Format {
             Err(Denial::EncodingInconsistency)
         }
     }
-    let id = worth_foundational::facade::CanonicalDigestId::new([1; 32]);
+    let id = worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]);
     let mut formats = crate::content::RelationalContentFormatRegistry::default();
     formats
         .register(

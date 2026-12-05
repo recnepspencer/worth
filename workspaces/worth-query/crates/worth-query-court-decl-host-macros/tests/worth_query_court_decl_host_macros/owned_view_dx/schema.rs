@@ -1,7 +1,8 @@
 //! Sketches own elements by key. An element's constrained solve carries a
 //! certificate stored as content, and `Datum` joins the same endpoints unowned.
 use serde::{Deserialize, Serialize};
-use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+use worth_foundational::facade::ContentRefId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_schema::{fragment::*, *},

@@ -1,6 +1,6 @@
 //! Exact transient registration associated with a captured primary read set.
 use super::*;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[derive(Clone)]
 pub struct RegisteredPrimaryRead {

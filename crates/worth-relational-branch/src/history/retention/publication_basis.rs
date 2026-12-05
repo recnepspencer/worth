@@ -12,7 +12,7 @@ use std::sync::{Arc, Weak};
 pub struct PublicationBasisRoute {
     family: Arc<str>,
     source: EntityId,
-    partition: worth_foundational::CanonicalDigestId,
+    partition: worth_foundational_identities::facade::CanonicalDigestId,
 }
 impl PublicationBasisRoute {
     pub(super) fn compare_meaning(

@@ -40,7 +40,7 @@ pub trait ApplicationCorrectionBinding<Schema: ApplicationSchema>: Sized + 'stat
     /// factory grants no historical authority, disclosure, or operation admission.
     fn recover_source_input(
         bytes: &[u8],
-        expected: worth_foundational::facade::CanonicalDigestId,
+        expected: worth_foundational_identities::facade::CanonicalDigestId,
         bounds: worth_foundational::facade::ValueDecodeBounds,
     ) -> Result<
         crate::application_operation::ApplicationEncodedInput<
@@ -53,7 +53,7 @@ pub trait ApplicationCorrectionBinding<Schema: ApplicationSchema>: Sized + 'stat
     /// Recovery must never rerun inverse derivation to replace this input.
     fn recover_inverse_input(
         bytes: &[u8],
-        expected: worth_foundational::facade::CanonicalDigestId,
+        expected: worth_foundational_identities::facade::CanonicalDigestId,
         bounds: worth_foundational::facade::ValueDecodeBounds,
     ) -> Result<
         crate::application_operation::ApplicationEncodedInput<

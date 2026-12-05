@@ -1,5 +1,5 @@
 use super::{CanonicalRedoExtentCoordinate, CanonicalRedoTarget, CanonicalRedoTargetIdentity};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 impl CanonicalRedoTarget {
     pub const fn identity(&self) -> CanonicalRedoTargetIdentity {

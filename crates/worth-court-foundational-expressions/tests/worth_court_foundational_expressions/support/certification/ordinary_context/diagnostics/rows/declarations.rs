@@ -1,5 +1,6 @@
-pub(crate) use worth_foundational::EquivalenceBasisId;
 pub(crate) use worth_foundational::FoundationalMergeConflictLocator;
+pub(crate) use worth_foundational_identities::facade::EquivalenceBasisId;
+pub(crate) use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 pub(crate) use {
     worth_foundational::foundational_diagnostic_boundary_artifact_subject,
     worth_foundational::foundational_diagnostic_branch_candidate_subject,
@@ -12,8 +13,7 @@ pub(crate) use {
     worth_foundational::foundational_diagnostic_merge_verdict_subject,
     worth_foundational::foundational_diagnostic_scope,
     worth_foundational::sort_foundational_diagnostic_rows,
-    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactId,
-    worth_foundational::BoundaryArtifactLocator, worth_foundational::BoundaryHandle,
+    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactLocator,
     worth_foundational::FoundationalBranchCandidateId, worth_foundational::FoundationalBranchId,
     worth_foundational::FoundationalCommitId, worth_foundational::FoundationalCommitParentBasis,
     worth_foundational::FoundationalCommitReceiptIdentity,
@@ -55,18 +55,20 @@ pub(crate) fn branch(name: &str) -> FoundationalBranchId {
 }
 
 pub(crate) fn candidate(value: u64) -> FoundationalBranchCandidateId {
-    worth_foundational::FoundationalBranchCandidateId::new(worth_foundational::BoundaryHandle::new(
-        value,
-    ))
+    worth_foundational::FoundationalBranchCandidateId::new(
+        worth_foundational_identities::facade::BoundaryHandle::new(value),
+    )
 }
 
 pub(crate) fn commit(value: u64) -> FoundationalCommitId {
-    worth_foundational::FoundationalCommitId::new(worth_foundational::BoundaryHandle::new(value))
+    worth_foundational::FoundationalCommitId::new(
+        worth_foundational_identities::facade::BoundaryHandle::new(value),
+    )
 }
 
 pub(crate) fn receipt(value: u64) -> FoundationalCommitReceiptIdentity {
     worth_foundational::FoundationalCommitReceiptIdentity::new(
-        worth_foundational::BoundaryHandle::new(value),
+        worth_foundational_identities::facade::BoundaryHandle::new(value),
     )
 }
 

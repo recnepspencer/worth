@@ -4,7 +4,7 @@ use super::{ProjectedMemberDomainDenial as Denial, ProjectedMemberDomainHandle a
 use super::{ProjectedMemberDomainIdentity as Identity, ProjectedMemberDomainParts as Parts};
 use crate::schema::data::RelationalSchemaRegistry;
 use std::sync::Arc;
-use worth_foundational::{is_valid_role_identifier, is_valid_simple_identifier};
+use worth_foundational_identities::facade::{is_valid_role_identifier, is_valid_simple_identifier};
 
 impl RelationalSchemaRegistry {
     /// Validate the receiving carrier and cases before retaining an original

@@ -3,7 +3,8 @@
 use super::*;
 use std::sync::Arc;
 use worth_execution::{ExecutionRequest, ExecutionRequestArrayBuilder};
-use worth_foundational::{CanonicalDigestId, WorldOriginalFate};
+use worth_foundational::WorldOriginalFate;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::{HomeIncarnationFence, HomeWorldSelectionOwner, VerifiedHomeWorldSelection};
 use worth_relational::facade::{
     branch::RelationalBranchTransitionSequence,

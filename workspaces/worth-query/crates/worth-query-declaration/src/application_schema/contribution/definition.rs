@@ -29,7 +29,7 @@ impl ApplicationSchemaContributionIdentity {
     }
 
     pub fn is_valid(&self) -> bool {
-        worth_foundational::facade::is_valid_identifier_text(self.as_str())
+        worth_foundational_identities::facade::is_valid_identifier_text(self.as_str())
     }
 }
 

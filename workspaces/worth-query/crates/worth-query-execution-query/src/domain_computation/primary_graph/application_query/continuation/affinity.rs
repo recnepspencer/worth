@@ -1,4 +1,4 @@
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::application_query::WorthQueryApplicationParameterCanonicalArtifact;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;

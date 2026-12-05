@@ -10,7 +10,7 @@ pub struct TemporalRetiredWakeCompactionReport {
     expired_now: u32,
     retained_width: u32,
     expired_total: u64,
-    expired_digest: worth_foundational::CanonicalDigestId,
+    expired_digest: worth_foundational_identities::facade::CanonicalDigestId,
 }
 
 impl TemporalRetiredWakeCompactionReport {
@@ -24,7 +24,9 @@ impl TemporalRetiredWakeCompactionReport {
             expired_now,
             retained_width,
             expired_total,
-            expired_digest: worth_foundational::CanonicalDigestId::new(expired_digest),
+            expired_digest: worth_foundational_identities::facade::CanonicalDigestId::new(
+                expired_digest,
+            ),
         }
     }
 

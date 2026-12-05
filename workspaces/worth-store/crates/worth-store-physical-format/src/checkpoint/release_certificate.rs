@@ -21,7 +21,7 @@ pub use tip::{ReleasedDropTipProvenanceV1, RELEASE_CHECKPOINT_TIP_WIRE_BYTES};
 use super::identity::{decode_identity, encode_identity};
 use super::PhysicalCheckpointIdentity;
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const DOMAIN: &[u8] = b"store.physical.checkpoint.released-drop-custody.v1";
 const DOMAIN_V2: &[u8] = b"store.physical.checkpoint.released-drop-custody.v2";

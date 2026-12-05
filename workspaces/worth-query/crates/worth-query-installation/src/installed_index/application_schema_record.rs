@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::ErasedApplicationSchemaDeclaration;
 
 use crate::application_schema::WorthQueryInstalledApplicationSchemaContractCatalog;

@@ -402,8 +402,16 @@ dependencies = [
  "serde_stacker",
  "sha2",
  "stacker",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-value-shape-derive",
+]
+
+[[package]]
+name = "worth-foundational-identities"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

@@ -78,6 +78,7 @@ incremental = true
 # compiles them identically and editing one never pays an optimizing rebuild.
 worth-proof.opt-level = 0
 worth-foundational.opt-level = 0
+worth-foundational-identities.opt-level = 0
 worth-execution.opt-level = 0
 worth-relational.opt-level = 0
 worth-relational-contracts.opt-level = 0
@@ -100,6 +101,7 @@ worth-signal.opt-level = 0
 # enforced by workspace [build] rustflags.
 worth-proof.opt-level = 2
 worth-foundational.opt-level = 2
+worth-foundational-identities.opt-level = 2
 worth-execution.opt-level = 2
 worth-relational.opt-level = 2
 worth-relational-contracts.opt-level = 2

@@ -1,5 +1,6 @@
 //! Genuine declaration, installation and closed-roster admission for public Home entries.
-use worth_foundational::facade::{ApplicationHomeBinding, CanonicalDigestId, HomeProgramBinding};
+use worth_foundational::facade::{ApplicationHomeBinding, HomeProgramBinding};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_program::{
     ApplicationFeature, ApplicationFeatureInputLeaf, ApplicationFeatureSpec,
     ApplicationNoOutputGraph, ApplicationProgramAuthoring, ApplicationProgramDefinition,

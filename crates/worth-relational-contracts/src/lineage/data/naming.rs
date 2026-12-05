@@ -175,14 +175,14 @@ impl InstalledPersistentNameScheme {
         structural_identity: bool,
     ) -> Result<Self, String> {
         let scheme_id = scheme_id.into();
-        if !worth_foundational::is_valid_dotted_identifier(&scheme_id) {
+        if !worth_foundational_identities::facade::is_valid_dotted_identifier(&scheme_id) {
             return Err(format!(
                 "invalid persistent name scheme identifier `{scheme_id}`"
             ));
         }
         let subject_name = subject_name.into();
         // Native registrations may use qualified kind names.
-        if !worth_foundational::is_valid_role_identifier(&subject_name) {
+        if !worth_foundational_identities::facade::is_valid_role_identifier(&subject_name) {
             return Err(format!(
                 "persistent name scheme `{scheme_id}` requires a valid subject name"
             ));
@@ -190,7 +190,7 @@ impl InstalledPersistentNameScheme {
         let mut role_ranks = BTreeMap::new();
         for (rank, role) in ordered_roles.into_iter().enumerate() {
             let role = role.into();
-            if !worth_foundational::is_valid_role_identifier(&role) {
+            if !worth_foundational_identities::facade::is_valid_role_identifier(&role) {
                 return Err(format!(
                     "persistent name scheme `{scheme_id}` contains an invalid role name"
                 ));

@@ -1,7 +1,7 @@
 //! Strict current-format completion parsing on the original recovery request.
 use super::super::recovery_denial as denial;
 use super::{request, BootstrapInstallationBinding, Denial, ExecutionRequest, ENCODED_BYTES};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(in crate::domain_computation::primary_graph) fn decode(
     input: &str,

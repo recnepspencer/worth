@@ -1,6 +1,5 @@
-use worth_foundational::facade::{
-    CanonicalDigestDerivationDenial, CanonicalDigestId, CanonicalDigestWorkBudget,
-};
+use worth_foundational::facade::{CanonicalDigestDerivationDenial, CanonicalDigestWorkBudget};
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::canonical_digest_derivation::InstallationCanonicalIdentityBasis;
 use crate::canonical_work::WorthQueryCanonicalWorkEvidence;

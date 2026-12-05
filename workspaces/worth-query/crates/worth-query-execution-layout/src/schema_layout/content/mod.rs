@@ -5,7 +5,8 @@ use crate::denial::{
     WorthQuerySchemaLayoutDenialKind as Kind,
 };
 use std::sync::Arc;
-use worth_foundational::facade::{CanonicalDigestId, ContentFormat};
+use worth_foundational::facade::ContentFormat;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog as Catalog;
 use worth_relational::facade::{
     content::RelationalContentDenial as Denial, schema::RelationalSchemaRegistry,

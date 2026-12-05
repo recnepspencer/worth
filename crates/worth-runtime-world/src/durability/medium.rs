@@ -99,8 +99,8 @@ impl WorldDurableHomeBinding {
             return Err(super::WorldReadmissionDenial::ForeignOwner);
         }
         let boundary = worth_foundational::facade::HomeProgramRevisionBoundary::from_recorded(
-            worth_foundational::facade::CanonicalDigestId::new(self.program_revision),
-            worth_foundational::facade::CanonicalDigestId::new(program_revision),
+            worth_foundational_identities::facade::CanonicalDigestId::new(self.program_revision),
+            worth_foundational_identities::facade::CanonicalDigestId::new(program_revision),
             through,
         );
         let lineage =

@@ -1,6 +1,6 @@
 //! Read-only observation of actual World-performed inbound completion.
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_world::facade::{CompositeCommitIdentity, CompositePublicationAttemptIdentity};
 
 use super::super::WorthQueryPrimaryGraphApplicationRuntime;

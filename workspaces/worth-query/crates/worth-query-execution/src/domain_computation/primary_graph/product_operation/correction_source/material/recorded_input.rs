@@ -1,6 +1,7 @@
 //! Source and performed action DATA share the same checked reconstruction owner.
 use super::super::WorthQueryCorrectionDerivationDenial as Denial;
-use worth_foundational::facade::{CanonicalDigestId, ValueDecodeBounds};
+use worth_foundational::facade::ValueDecodeBounds;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationEncodedInput, ApplicationRetainedInput, ApplicationRetainedInputDenial,

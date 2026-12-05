@@ -231,7 +231,7 @@ where
                 .execution()
                 .authority_identity()
                 .as_u64(),
-            revision: worth_foundational::facade::CanonicalDigestId::new(
+            revision: worth_foundational_identities::facade::CanonicalDigestId::new(
                 *presented.revision().as_bytes(),
             ),
             root_identity,

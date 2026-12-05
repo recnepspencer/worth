@@ -1,9 +1,10 @@
 //! A fixed-width commitment to an exact canonical native aspect contract.
 use worth_foundational::facade::{
     canonicalization, CanonicalBasisDomain, CanonicalBasisReadyArtifact,
-    CanonicalDigestAlgorithmId, CanonicalDigestDerivationDenial, CanonicalDigestId,
-    CanonicalDigestWorkBudget, CanonicalizationRuleVersion,
+    CanonicalDigestAlgorithmId, CanonicalDigestDerivationDenial, CanonicalDigestWorkBudget,
+    CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::canonical_work::WorthQueryCanonicalWorkEvidence;
 

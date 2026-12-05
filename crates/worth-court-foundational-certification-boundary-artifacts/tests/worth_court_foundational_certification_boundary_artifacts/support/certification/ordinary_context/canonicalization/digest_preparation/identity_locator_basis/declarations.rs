@@ -1,3 +1,6 @@
+pub(crate) use worth_foundational_identities::facade::{
+    BoundaryArtifactId, BoundaryEpoch, BoundaryHandle, EquivalenceBasisId,
+};
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use {
     worth_foundational::diagnostic_mask_locator_canonical_basis_entries,
@@ -11,15 +14,13 @@ pub(crate) use {
     worth_foundational::AspectFieldLocator, worth_foundational::AspectKey,
     worth_foundational::AspectLocator, worth_foundational::AspectMask,
     worth_foundational::AspectValueLocator, worth_foundational::BoundaryArtifactField,
-    worth_foundational::BoundaryArtifactId, worth_foundational::BoundaryArtifactLocator,
-    worth_foundational::BoundaryEpoch, worth_foundational::BoundaryHandle,
-    worth_foundational::BoundaryMismatchLocator, worth_foundational::BoundarySourceLocator,
-    worth_foundational::CanonicalBasisDomain, worth_foundational::CanonicalBasisEntryKind,
-    worth_foundational::CanonicalBasisLocus, worth_foundational::CanonicalBasisValue,
-    worth_foundational::CanonicalFieldPath, worth_foundational::CanonicalIdentityInput,
-    worth_foundational::CanonicalIntegerWidth, worth_foundational::CanonicalLocatorInput,
-    worth_foundational::CanonicalizationRuleVersion, worth_foundational::DiagnosticMask,
-    worth_foundational::EquivalenceBasisId, worth_foundational::FieldKey,
+    worth_foundational::BoundaryArtifactLocator, worth_foundational::BoundaryMismatchLocator,
+    worth_foundational::BoundarySourceLocator, worth_foundational::CanonicalBasisDomain,
+    worth_foundational::CanonicalBasisEntryKind, worth_foundational::CanonicalBasisLocus,
+    worth_foundational::CanonicalBasisValue, worth_foundational::CanonicalFieldPath,
+    worth_foundational::CanonicalIdentityInput, worth_foundational::CanonicalIntegerWidth,
+    worth_foundational::CanonicalLocatorInput, worth_foundational::CanonicalizationRuleVersion,
+    worth_foundational::DiagnosticMask, worth_foundational::FieldKey,
     worth_foundational::LocatorAuthority, worth_foundational::MutationMask,
     worth_foundational::ProjectionMask,
 };

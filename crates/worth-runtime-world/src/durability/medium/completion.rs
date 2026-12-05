@@ -1,7 +1,8 @@
 //! One shared physical fate, coupled to its actual committed coordinates.
 use super::WorldDurableMediumDenial;
 use std::num::NonZeroU64;
-use worth_foundational::facade::{CanonicalDigestId, DurablePublicationFate, WorldDurableJournal};
+use worth_foundational::facade::{DurablePublicationFate, WorldDurableJournal};
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Trusted adapter completion data, never a World publication witness.
 /// Only the committed constructor accepts coordinates. The binding validates

@@ -3,9 +3,10 @@ use worth_foundational::facade::{
     prepare_canonical_basis_sequence, prepare_canonical_comparison, AspectValue,
     CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus,
     CanonicalBasisReadyArtifact, CanonicalBasisValue, CanonicalComparisonOutcome,
-    CanonicalDigestAlgorithmId, CanonicalDigestDerivationDenial, CanonicalDigestId,
-    CanonicalDigestWorkBudget, CanonicalEquivalenceBasis, CanonicalizationRuleVersion,
+    CanonicalDigestAlgorithmId, CanonicalDigestDerivationDenial, CanonicalDigestWorkBudget,
+    CanonicalEquivalenceBasis, CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 
 const PARAMETER_DOMAIN: &str = "worth-query.application-query-parameters";

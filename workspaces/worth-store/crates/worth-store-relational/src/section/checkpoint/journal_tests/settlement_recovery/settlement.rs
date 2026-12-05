@@ -1,7 +1,7 @@
 //! Two carried sources publish outputs beside an authored edit of a third source.
 use super::*;
 use std::ops::ControlFlow;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::{
     InstalledReferenceMoveOwner, ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind,
     ReferenceMoveScope,

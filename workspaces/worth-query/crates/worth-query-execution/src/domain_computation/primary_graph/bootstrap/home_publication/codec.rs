@@ -2,7 +2,7 @@
 use super::{denial, request, WorthQueryPrimaryGraphInstallationDenial as Denial};
 use std::fmt::Write;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 mod decoding;
 pub(in crate::domain_computation::primary_graph) use decoding::decode;

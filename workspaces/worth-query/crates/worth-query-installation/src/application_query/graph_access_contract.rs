@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use worth_foundational::facade::{AspectKey, CanonicalDigestId, FieldKey, ScalarAspectType};
+use worth_foundational::facade::{AspectKey, FieldKey, ScalarAspectType};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::ApplicationQueryResultFieldPresence;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryCardinality, ApplicationQueryOrderingDirection, ApplicationQueryResultSlotKey,
@@ -42,7 +43,9 @@ pub struct WorthQueryInstalledGraphProjection {
 }
 
 impl WorthQueryInstalledGraphProjection {
-    pub const fn is_relation_field(&self) -> bool { self.relation_field }
+    pub const fn is_relation_field(&self) -> bool {
+        self.relation_field
+    }
 
     pub fn slot_key_identity(&self) -> Arc<ApplicationQueryResultSlotKey> {
         Arc::clone(&self.slot_key)
@@ -273,7 +276,7 @@ impl WorthQueryInstalledGraphOrdering {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct WorthQueryInstalledGraphReadMeaning {
-    pub(super) schema_basis_digest: worth_foundational::facade::CanonicalDigestId,
+    pub(super) schema_basis_digest: worth_foundational_identities::facade::CanonicalDigestId,
     pub(super) root_entity: String,
     pub(super) cardinality: ApplicationQueryCardinality,
     pub(super) projections: Vec<WorthQueryInstalledGraphProjection>,
@@ -327,7 +330,9 @@ impl WorthQueryInstalledGraphReadContract {
         &self.planning
     }
 
-    pub const fn schema_basis_digest(&self) -> &worth_foundational::facade::CanonicalDigestId {
+    pub const fn schema_basis_digest(
+        &self,
+    ) -> &worth_foundational_identities::facade::CanonicalDigestId {
         &self.meaning.schema_basis_digest
     }
 

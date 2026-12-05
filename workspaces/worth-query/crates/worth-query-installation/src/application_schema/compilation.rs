@@ -2,7 +2,8 @@ use std::sync::Arc;
 pub(crate) mod cascade_authority;
 mod derived_sources;
 
-use worth_foundational::facade::{CanonicalDigestDerivationDenial, CanonicalDigestId};
+use worth_foundational::facade::CanonicalDigestDerivationDenial;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaBindingIdentity, ApplicationSchemaDeclaration,
     ApplicationSchemaMemberProvenance,

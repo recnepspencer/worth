@@ -15,6 +15,7 @@ tracking-allocator = { version = "0.4", default-features = false }
 worth-dst = { path = "../../../../crates/worth-dst" }
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-query-decl = { path = "../worth-query-decl" }
 worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-execution = { path = "../worth-query-execution" }

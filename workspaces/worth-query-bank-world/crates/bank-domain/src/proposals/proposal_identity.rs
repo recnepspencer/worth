@@ -1,8 +1,9 @@
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
-    CanonicalDigestId, CanonicalIntegerWidth, CanonicalizationRuleVersion,
+    CanonicalIntegerWidth, CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const DOMAIN: CanonicalBasisDomain = CanonicalBasisDomain::Future("worth-bank.proposal-identity");
 const RULE_VERSION: &str = "worth-bank-proposal-identity-v2";

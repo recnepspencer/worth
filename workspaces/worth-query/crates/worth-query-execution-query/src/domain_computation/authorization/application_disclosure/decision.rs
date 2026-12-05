@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use worth_foundational::facade::{AspectValue, CanonicalDigestId};
+use worth_foundational::facade::AspectValue;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::ApplicationQueryResultSlotKey;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryIdentity;

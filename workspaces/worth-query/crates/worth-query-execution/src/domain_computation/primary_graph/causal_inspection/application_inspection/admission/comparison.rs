@@ -63,7 +63,7 @@ impl<Schema: ApplicationSchema, Scope> InspectionRead<'_, '_, Schema, Scope> {
             .ok_or(InspectionAdmissionDenial::ForeignIssuedAccess)?;
         run_retained_stage(execution, self.memory, |context, _| {
             let work = u64::try_from(std::mem::size_of::<
-                [worth_foundational::facade::CanonicalDigestId; 2],
+                [worth_foundational_identities::facade::CanonicalDigestId; 2],
             >())
             .ok()
             .and_then(|bytes| bytes.checked_add(2))

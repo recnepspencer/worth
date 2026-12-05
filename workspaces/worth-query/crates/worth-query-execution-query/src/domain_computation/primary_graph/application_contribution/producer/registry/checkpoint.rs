@@ -28,10 +28,12 @@ where
                     checkpoint.scope.local_slot(),
                     checkpoint.scope.generation(),
                 ),
-                source_partition: worth_foundational::CanonicalDigestId::new(
+                source_partition: worth_foundational_identities::facade::CanonicalDigestId::new(
                     checkpoint.source_partition,
                 ),
-                source_epoch: worth_foundational::CanonicalDigestId::new(checkpoint.source),
+                source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new(
+                    checkpoint.source,
+                ),
             },
         )
     }

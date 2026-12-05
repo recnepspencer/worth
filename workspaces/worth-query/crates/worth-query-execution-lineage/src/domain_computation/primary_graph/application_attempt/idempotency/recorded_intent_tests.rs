@@ -175,9 +175,9 @@ fn current_recorded_operation_definition_is_stable_descriptive_meaning() {
         WorthQueryApplicationIdempotencyBinding::recorded_operation_definition(
             &request.intent_text()
         ),
-        Ok(Some(worth_foundational::facade::CanonicalDigestId::new(
-            DEFINITION
-        ))),
+        Ok(Some(
+            worth_foundational_identities::facade::CanonicalDigestId::new(DEFINITION)
+        )),
     );
 }
 

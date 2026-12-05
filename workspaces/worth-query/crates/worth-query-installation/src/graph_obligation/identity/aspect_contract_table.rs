@@ -1,7 +1,8 @@
 //! Identity-local contract interning, in canonical scope first-use order.
 use std::collections::BTreeMap;
 
-use worth_foundational::facade::{CanonicalDigestDerivationDenial, CanonicalDigestId};
+use worth_foundational::facade::CanonicalDigestDerivationDenial;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::application_schema::CanonicalAspectContractCommitment;
 use crate::canonical_digest_derivation::InstallationCanonicalIdentityBasis;

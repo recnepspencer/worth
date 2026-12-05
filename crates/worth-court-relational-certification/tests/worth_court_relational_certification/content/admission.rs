@@ -7,10 +7,11 @@ use std::{
     },
 };
 use worth_execution::{CancellationSource, ExecutionRequest, SerialRequest};
-use worth_foundational::facade::{CanonicalDigestId, ContentFormat};
+use worth_foundational::facade::ContentFormat;
 use worth_foundational::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::content::*;
 
 #[test]

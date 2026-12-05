@@ -4,7 +4,7 @@ use super::denial::{
     WorthQueryApplicationValueBindingInstallationDenialKind as Kind,
 };
 use std::{collections::BTreeMap, sync::Arc};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationContentBindingRecipe, ApplicationFieldBindingLocus, ApplicationFieldValueMeaning,
     ApplicationSchemaMember as Member, ApplicationSchemaMemberProvenance,

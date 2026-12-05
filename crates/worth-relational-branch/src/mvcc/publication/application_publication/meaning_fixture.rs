@@ -36,7 +36,7 @@ pub fn native_meaning_for_test(family: &str) -> RequiredOutputPublicationMeaning
             .unwrap(),
         family: family.to_owned(),
         source_scope: EntityId::new(crate::identity::data::PartitionId::main(), 0, 1),
-        source_partition: worth_foundational::CanonicalDigestId::new([0; 32]),
-        source_epoch: worth_foundational::CanonicalDigestId::new([0; 32]),
+        source_partition: worth_foundational_identities::facade::CanonicalDigestId::new([0; 32]),
+        source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new([0; 32]),
     }
 }

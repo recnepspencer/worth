@@ -12,7 +12,7 @@ pub(super) struct PortableFieldDeclaration {
     pub(super) absence: AbsenceLaw,
     pub(super) evolution: PortableAspectEvolution,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) codec: Option<crate::CanonicalDigestId>,
+    pub(super) codec: Option<worth_foundational_identities::facade::CanonicalDigestId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) record_format: Option<crate::value_shape::CanonicalRecordFormat>,
 }

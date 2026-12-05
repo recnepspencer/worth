@@ -27,3 +27,6 @@ path = "tests/worth_court_runtime_world.rs"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+worth-foundational-identities = { path = "../worth-foundational-identities" }

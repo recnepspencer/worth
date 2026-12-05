@@ -1,4 +1,4 @@
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::ApplicationQueryCardinality;
 use worth_query_installation::facade::{
     prepare_canonical_read_graph_planning_basis, WorthQueryApplicationCanonicalArtifact,

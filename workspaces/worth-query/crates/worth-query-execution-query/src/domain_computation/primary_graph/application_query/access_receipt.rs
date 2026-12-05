@@ -1,6 +1,6 @@
 use super::WorthQueryApplicationBasisIdentity;
 use crate::domain_computation::primary_graph::read_observation::WorthQueryInvariantProjectionWork;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::application_query::WorthQueryApplicationQueryLane;
 use worth_query_execution_contracts::facade::WorthQueryApplicationQueryOmissionPosture;
 use worth_query_installation::facade::{

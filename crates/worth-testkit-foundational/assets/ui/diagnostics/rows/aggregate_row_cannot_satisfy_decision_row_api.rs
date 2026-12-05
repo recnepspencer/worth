@@ -1,12 +1,13 @@
 use worth_foundational::{
     foundational_diagnostic_branch_candidate_subject, foundational_diagnostic_code,
-    foundational_diagnostic_locator_transition, foundational_diagnostic_scope, BoundaryHandle,
+    foundational_diagnostic_locator_transition, foundational_diagnostic_scope,
     FoundationalBranchCandidateId, FoundationalBranchCandidateLocator, FoundationalBranchId,
     FoundationalDiagnosticDecisionRow, FoundationalDiagnosticLocalityClaim,
     FoundationalDiagnosticOutcomeKind, FoundationalDiagnosticRow,
     FoundationalDiagnosticSemanticLabelSet, FoundationalDiagnosticSeverity,
     FoundationalDiagnosticWidenedFalloutPosture, FoundationalTransitionLocator,
 };
+use worth_foundational_identities::facade::BoundaryHandle;
 
 fn needs_decision_row(_row: FoundationalDiagnosticDecisionRow) {}
 

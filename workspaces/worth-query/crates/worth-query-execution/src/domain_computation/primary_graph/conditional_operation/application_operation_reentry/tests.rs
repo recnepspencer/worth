@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::conditional_operation::canonical_i
     prepare_temporal_runtime_binding_identity, TemporalBindingIdentityParts,
     TemporalRuntimeBindingIdentityParts, WorthQueryTemporalRuntimeBindingIdentity,
 };
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 use worth_query_installation::facade::{
     WorthQueryClockCoordinate, WorthQueryTemporalIntentIdempotencyRelation,

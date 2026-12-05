@@ -4,7 +4,7 @@ use crate::domain_computation::application_aftermath::dispatch_journal::{
     QueryInboundDispatchSource, WorthQueryDispatchJournal,
 };
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 impl InstalledTransportCompletion {
     pub fn from_recorded_observation(

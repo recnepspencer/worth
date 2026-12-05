@@ -71,14 +71,14 @@ impl ApplicationSigningProvenanceMetadata {
 #[serde(deny_unknown_fields)]
 pub struct ApplicationSigningProvenanceParts {
     pub metadata: ApplicationSigningProvenanceMetadata,
-    pub operation_meaning: worth_foundational::CanonicalDigestId,
-    pub logical_request: worth_foundational::CanonicalDigestId,
-    pub input: worth_foundational::CanonicalDigestId,
+    pub operation_meaning: worth_foundational_identities::facade::CanonicalDigestId,
+    pub logical_request: worth_foundational_identities::facade::CanonicalDigestId,
+    pub input: worth_foundational_identities::facade::CanonicalDigestId,
     pub subject: ApplicationSigningEntityCoordinates,
     pub signer: ApplicationSigningEntityCoordinates,
-    pub signing_intent: worth_foundational::CanonicalDigestId,
-    pub subject_coverage: worth_foundational::CanonicalDigestId,
-    pub event_reference: worth_foundational::CanonicalDigestId,
+    pub signing_intent: worth_foundational_identities::facade::CanonicalDigestId,
+    pub subject_coverage: worth_foundational_identities::facade::CanonicalDigestId,
+    pub event_reference: worth_foundational_identities::facade::CanonicalDigestId,
     /// Named-clock coordinates. They are not UTC without a separately declared UTC timeline.
     pub issued_at_nanoseconds: u64,
     pub observed_at_nanoseconds: u64,

@@ -1,15 +1,16 @@
 use worth_foundational::{
     materialize_diagnostic_explanation_bundle, materialize_diagnostic_support_report,
-    AdmissionReadinessProfile, BoundaryArtifactField, BoundaryArtifactId,
-    CertificationPostureProfile, CompatibilityPostureProfile, DiagnosticRichnessProfile,
-    ExecutionObjectiveProfile, FoundationalDiagnosticArtifactKind,
-    FoundationalDiagnosticCounterSnapshot, FoundationalDiagnosticDeliveryClass,
-    FoundationalDiagnosticExplanationInput, FoundationalDiagnosticOutcomeKind,
-    FoundationalDiagnosticPartiality, FoundationalDiagnosticSubject,
-    FoundationalDiagnosticSupportClaimStrength, FoundationalDiagnosticSupportInput,
-    FoundationalDiagnosticSurfaceAvailability, FoundationalProfileSet, FoundationalProfileSetInput,
-    ObservationActivationProfile, RetentionDeliveryProfile, SupportPostureProfile,
+    AdmissionReadinessProfile, BoundaryArtifactField, CertificationPostureProfile,
+    CompatibilityPostureProfile, DiagnosticRichnessProfile, ExecutionObjectiveProfile,
+    FoundationalDiagnosticArtifactKind, FoundationalDiagnosticCounterSnapshot,
+    FoundationalDiagnosticDeliveryClass, FoundationalDiagnosticExplanationInput,
+    FoundationalDiagnosticOutcomeKind, FoundationalDiagnosticPartiality,
+    FoundationalDiagnosticSubject, FoundationalDiagnosticSupportClaimStrength,
+    FoundationalDiagnosticSupportInput, FoundationalDiagnosticSurfaceAvailability,
+    FoundationalProfileSet, FoundationalProfileSetInput, ObservationActivationProfile,
+    RetentionDeliveryProfile, SupportPostureProfile,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 use worth_store_aspect_native::{
     StoreDiagnosticExplanationBundleEvidence, StoreDiagnosticSupportReportEvidence,
     StorePhysicalBoundaryWitness,

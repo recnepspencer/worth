@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{CurrentPhysicalRecordPlacement, PhysicalExtentCopyIntent, PhysicalExtentCopyRecord};
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Exact reference to an independently durable source-copy intent. The intent
 /// envelope LSN belongs to data frames, not to the later root publication WAL.

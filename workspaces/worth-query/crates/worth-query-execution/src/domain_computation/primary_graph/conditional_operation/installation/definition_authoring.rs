@@ -79,7 +79,7 @@ impl<Schema: ApplicationSchema + 'static>
         );
         material.digest(
             "application-definition",
-            worth_foundational::facade::CanonicalDigestId::new(
+            worth_foundational_identities::facade::CanonicalDigestId::new(
                 node.operation()
                     .application_operation()
                     .definition_identity_bytes(),

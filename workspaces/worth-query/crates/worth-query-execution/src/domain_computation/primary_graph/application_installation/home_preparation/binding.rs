@@ -1,6 +1,7 @@
 //! Home descriptors are admitted by the actual installed schema and closed roster.
 use super::*;
-use worth_foundational::facade::{ApplicationHomeBinding, CanonicalDigestId, HomeProgramBinding};
+use worth_foundational::facade::{ApplicationHomeBinding, HomeProgramBinding};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::AdmittedApplicationHomeBinding;
 use worth_query_execution_runtime::facade::ports::into_world_installation_resources;
 use worth_query_installation::facade::{
@@ -112,7 +113,8 @@ impl<Schema: ApplicationSchemaComposition, Program> HomeApplicationState<Schema,
         Option<std::sync::Arc<worth_execution::ExecutionAuthority>>,
         worth_signal::facade::runtime::SignalConditionalEvaluationBudget,
     ) {
-        let (budgets, clock, _, execution) = into_world_installation_resources(self.limits.world.clone());
+        let (budgets, clock, _, execution) =
+            into_world_installation_resources(self.limits.world.clone());
         (
             budgets,
             worth_runtime_world::facade::RuntimeWorldClock::new(clock.sampler().clone()),

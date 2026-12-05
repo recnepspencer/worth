@@ -63,7 +63,7 @@ impl ApplicationQueryManagedIndexMeaning {
             (2, Some(refinement)) => refinement.validate()?,
             _ => return Err(Denial::UnsupportedRefinement),
         }
-        use worth_foundational::facade::is_valid_identifier_text;
+        use worth_foundational_identities::facade::is_valid_identifier_text;
         if !is_valid_identifier_text(&self.parts.index)
             || !is_valid_identifier_text(&self.parts.probe_parameter)
         {
