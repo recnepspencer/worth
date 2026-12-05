@@ -209,6 +209,7 @@ impl DeclaredProducerBinding {
             input_capture: None,
             fresh_evaluation: false,
             merge_only: false,
+            settled_upstream_families: Default::default(),
             source_scope: Default::default(),
             ownership,
             owned_scope_entity,

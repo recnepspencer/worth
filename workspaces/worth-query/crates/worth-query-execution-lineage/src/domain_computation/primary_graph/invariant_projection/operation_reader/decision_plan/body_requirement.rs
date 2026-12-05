@@ -118,10 +118,17 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             to: to.clone(),
         };
         use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection as Adjacency;
-        let adjacency = match *direction {
-            Direction::Outgoing => Adjacency::Outgoing,
-            Direction::Incoming => Adjacency::Incoming,
+        let (adjacency, endpoint) = match *direction {
+            Direction::Outgoing => (Adjacency::Outgoing, to),
+            Direction::Incoming => (Adjacency::Incoming, from),
         };
+        super::settled_reads::admit_adjacency(
+            self.source_query,
+            source.scope_entity(),
+            identity.entity_id,
+            endpoint,
+        )
+        .map_err(HandlerExecutionDenial::new)?;
         let observed =
             self.recorded_adjacency(&target, identity.entity_id, adjacency, |reader| {
                 reader.body_related_items(identity, source, execution, context)
@@ -133,11 +140,9 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             },
             DecisionReadOutcome::Observed,
         );
-        let endpoint = match *direction {
-            Direction::Outgoing => to,
-            Direction::Incoming => from,
-        };
         for entity_id in &observed.ids {
+            super::settled_reads::admit_entity(self.source_query, endpoint, *entity_id)
+                .map_err(HandlerExecutionDenial::new)?;
             self.decision_facts.record(
                 WorthQueryApplicationFactKey::Entity {
                     entity: endpoint.clone(),

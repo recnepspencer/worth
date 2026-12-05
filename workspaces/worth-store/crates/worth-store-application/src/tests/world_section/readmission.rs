@@ -10,6 +10,8 @@ mod background_upkeep;
 mod branch_custody_checkpoint;
 #[path = "readmission/checkpoint_accounting.rs"]
 mod checkpoint_accounting;
+#[path = "readmission/checkpoint_predrain.rs"]
+mod checkpoint_predrain;
 #[path = "readmission/committed_backlog_drain.rs"]
 mod committed_backlog_drain;
 #[path = "readmission/discard_derived.rs"]

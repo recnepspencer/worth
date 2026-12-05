@@ -1,5 +1,5 @@
 //! One Native candidate owns the declared authored stages and required producer wave.
-use super::authored_edit::CapturedAuthoredEditStage;
+use super::authored_edit::{AuthoredCandidateRound, CapturedAuthoredEditStage};
 use super::producer::execution::{CoupledSourceReadStop, PreparedCoupledWriter};
 use super::producer::{
     execution, registry, synchronous_outputs, WorthQueryOutputDemandDenial,
@@ -83,6 +83,7 @@ pub struct CoupledApplicationAssembly<
     authored: RefCell<Vec<AuthoredWriter<'run, S>>>,
     denial: RefCell<Option<WorthQueryOutputDemandDenial>>,
     abort_failures: RefCell<Vec<crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted>>,
+    next_candidate_round: Cell<AuthoredCandidateRound>,
     /// The last assembly round ended the edit (`Break`).
     broke: std::cell::Cell<bool>,
     /// The demand that owes the work now being prepared.
@@ -222,6 +223,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             authored: RefCell::new(Vec::new()),
             denial: RefCell::new(denial),
             abort_failures: RefCell::new(Vec::new()),
+            next_candidate_round: Cell::new(AuthoredCandidateRound::Initial),
             broke: std::cell::Cell::new(false),
             owing: RefCell::new(OwedDemand::at(0)),
             parent_reads: std::cell::Cell::new(0),

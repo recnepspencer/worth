@@ -37,6 +37,7 @@ pub use envelope::{
     with_resolved_edit_envelope, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial,
     UnseenAuthoredEnvelope,
 };
+pub(in crate::domain_computation::primary_graph) use positioned::AuthoredCandidateRound;
 mod results;
 mod stage_encoding_denial;
 pub use admission::AuthoredEditStageAdmission;

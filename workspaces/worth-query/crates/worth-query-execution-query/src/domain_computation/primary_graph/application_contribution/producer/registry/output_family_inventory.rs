@@ -6,19 +6,41 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::WorthQueryInstalledApplicationProducerRegistry;
 
+impl super::DeclaredProducerBinding {
+    pub(super) fn output_entities(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.output_role_descriptors
+            .iter()
+            .map(|role| role.entity())
+            .chain(
+                self.output_role_families
+                    .iter()
+                    .map(|family| family.entity()),
+            )
+    }
+
+    pub(super) fn outputs_entity(&self, entity: &str) -> bool {
+        self.output_entities().any(|kind| kind == entity)
+    }
+}
+
 impl<Schema> WorthQueryInstalledApplicationProducerRegistry<Schema>
 where
     Schema: ApplicationSchema,
 {
     pub(crate) fn output_entities(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.entries.values().flat_map(|entry| {
-            let roles = &entry.declaration.output_role_descriptors;
-            let families = &entry.declaration.output_role_families;
-            roles
-                .iter()
-                .map(|role| role.entity())
-                .chain(families.iter().map(|family| family.entity()))
-        })
+        self.entries
+            .values()
+            .flat_map(|entry| entry.declaration.output_entities())
+    }
+
+    pub(crate) fn output_entities_for<'a>(
+        &'a self,
+        family: &'a str,
+    ) -> impl Iterator<Item = &'static str> + 'a {
+        self.entries
+            .values()
+            .filter(move |entry| entry.declaration.output_family == family)
+            .flat_map(|entry| entry.declaration.output_entities())
     }
 
     /// Each output family's operation bindings, with the output role each

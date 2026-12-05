@@ -142,6 +142,18 @@ impl RecordPublicationDirector {
         })
     }
 
+    /// Carries the roster to the current selected root and discards the pins.
+    /// A checkpoint calls it before fencing installs, so its fenced
+    /// derivation advances the roster by only the routing delta committed
+    /// since. A denial carries nothing; the fenced derivation reports its own.
+    pub(in crate::physical_runtime) fn carry_selected_blob_manifest_pins(
+        &self,
+        maximum_pins: usize,
+        memory_budget: u64,
+    ) {
+        drop(self.selected_blob_manifest_pins(maximum_pins, memory_budget));
+    }
+
     /// One protected capture of the selected root, with its roster bound,
     /// reader and scan scratch.
     fn selected_roster_inputs(

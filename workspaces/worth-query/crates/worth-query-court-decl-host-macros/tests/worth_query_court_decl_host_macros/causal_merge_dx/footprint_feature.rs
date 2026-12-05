@@ -4,6 +4,7 @@ use super::fresh_measure::FreshRemeasureBinding;
 use super::measure::{FirstMeasureProducer, RemeasureProducer};
 use super::program::{FootprintGraph, PartInput};
 use super::schema::*;
+use super::settled_gauge::GaugePrerequisite;
 use worth_query_decl::facade::{application_program::*, application_schema::*};
 use worth_query_host::facade::application_contribution::*;
 
@@ -11,7 +12,10 @@ pub struct FootprintFeature;
 impl ApplicationFeature<PartSchema> for FootprintFeature {
     type Inputs = ApplicationFeatureInputList<
         PartInput,
-        ApplicationFeatureInputList<FramePrerequisite, ApplicationFeatureInputLeaf>,
+        ApplicationFeatureInputList<
+            FramePrerequisite,
+            ApplicationFeatureInputList<GaugePrerequisite, ApplicationFeatureInputLeaf>,
+        >,
     >;
     const IDENTITY: &'static str = "causal-merge.dx.footprints.v1";
 }

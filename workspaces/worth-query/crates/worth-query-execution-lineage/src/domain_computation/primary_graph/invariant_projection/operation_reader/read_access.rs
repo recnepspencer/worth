@@ -70,7 +70,7 @@ where
         Entity: ApplicationEntityMarkerIdentity<Schema> + OperationReads<Operation>,
     {
         let execution = *self.reader.execution;
-        self.live_current_identity(
+        self.admitted_live_identity(
             &execution,
             Entity::IDENTIFIER,
             worth_relational::facade::identity::EntityId::new(

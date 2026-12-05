@@ -1,4 +1,5 @@
 //! Query, authorization, and graph-integration boundary ports.
+use crate::domain_computation::primary_graph::WorthQueryCurrentOutputDenial;
 
 use crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ObservationComponents;
 use std::any::Any;
@@ -8,6 +9,15 @@ use worth_relational::facade::{
     runtime::{RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime},
     snapshots::SnapshotHandle,
 };
+
+/// Live members of an exact, proved prerequisite publication.
+pub struct SettledUpstreamRoster {
+    pub root: EntityId,
+    pub members: Vec<EntityId>,
+    pub reservation: Option<worth_execution::ExecutionMemoryReservation>,
+}
+#[path = "settled_upstream_roster.rs"]
+mod settled_upstream_roster;
 
 /// Lower lineage-side port for owned managed-index denial causes.
 pub trait ManagedIndexCausePort: Send + Sync {
@@ -79,6 +89,7 @@ pub trait GraphIntegrationPort: Any + Send + Sync {
 /// Applied output selection returned across the source-query reader port.
 pub struct AppliedOutputsSelection {
     pub replaced: Vec<(Option<crate::equality_type_id::EqualityTypeId>, [u8; 32])>,
+    pub upstream: Option<SettledUpstreamRoster>,
     pub outputs:
         Vec<crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence>,
 }
@@ -87,7 +98,31 @@ pub struct AppliedOutputsSelection {
 pub trait SourceQueryReaderPort<Schema> {
     /// Refuse a handler's value read of derived output during fresh settlement.
     /// Write preimages are recorded separately and never exposed to the handler.
-    fn refuses_output_value(&self, entity: &str) -> bool;
+    fn refuses_output_search(&self, kind: &str) -> bool;
+    fn refuses_output_entity_read(&self, kind: &str, entity: EntityId) -> bool;
+    fn refuses_output_adjacency(
+        &self,
+        anchor_kind: &str,
+        anchor: EntityId,
+        related_kind: &str,
+    ) -> bool;
+
+    fn requires_settled_upstream(&self) -> bool;
+    fn check_settled_upstream_route(&self, family: &str, scope: EntityId) -> bool;
+    fn admit_settled_upstream_roster(
+        &self,
+        family: &str,
+        scope: EntityId,
+        roster: SettledUpstreamRoster,
+    );
+
+    fn clean_upstream_roster(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        family: &str,
+        scope: EntityId,
+        pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+    ) -> Result<Option<SettledUpstreamRoster>, WorthQueryCurrentOutputDenial>;
 
     fn applied_outputs(
         &self,
@@ -95,11 +130,9 @@ pub trait SourceQueryReaderPort<Schema> {
         binding_identity: &worth_query_installation::facade::ApplicationSchemaBindingIdentity,
         family: &'static str,
         producer: EntityId,
+        settled_only: bool,
         pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    ) -> Result<
-        AppliedOutputsSelection,
-        crate::domain_computation::primary_graph::WorthQueryCurrentOutputDenial,
-    >;
+    ) -> Result<AppliedOutputsSelection, WorthQueryCurrentOutputDenial>;
 
     fn with_committed_runtime_dyn(
         &self,

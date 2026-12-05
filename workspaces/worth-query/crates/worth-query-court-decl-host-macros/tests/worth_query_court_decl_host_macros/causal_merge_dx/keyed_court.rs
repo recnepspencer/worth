@@ -32,9 +32,11 @@ fn a_part_both_branches_added_has_its_source_footprint_derived_by_key() {
         1,
         "only the side measures it"
     );
-    // A footprint measured the first time settles on the next demand.
-    assert_eq!(measure(&workshop, &on_side, 4), 1);
-    assert_eq!(measure(&workshop, &on_side, 4), 0);
+    assert_eq!(
+        measure(&workshop, &on_side, 4),
+        0,
+        "the first canonical measurement can be reused immediately"
+    );
     assert_eq!(footprint(&session, 4), None);
 
     let preview = match branches.preview_merge(main, side) {
