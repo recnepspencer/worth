@@ -220,6 +220,15 @@ pub(crate) fn session_update(session: &Session<'_>, balance: u64) {
     assert_eq!(*committed.result(), balance, "one genuine ordinary commit");
 }
 
+/// Opens account `id` (`label(id)`, balance `initial_balance(id)`) through
+/// `session.run`, creating it in the seeded rows' partition.
+pub(crate) fn session_open_account(session: &Session<'_>, id: u64) {
+    let committed = session
+        .run(fixture::native_mutation::OpenAccountNumber(id))
+        .unwrap_or_else(|refused| panic!("ordinary registration: {refused:?}"));
+    assert_eq!(*committed.result(), id, "one genuine ordinary registration");
+}
+
 /// Reads row `id`'s balance through the public point query.
 pub(crate) fn read(home: &Home, scope: &WorthQueryRequestScope, id: u64) -> u64 {
     let runtime = home.runtime();

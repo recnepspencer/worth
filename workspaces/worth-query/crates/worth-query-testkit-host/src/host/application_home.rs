@@ -33,6 +33,14 @@ impl ApplicationActionDelivery<HomeIdentitySchema, native_mutation::SetBalanceBi
     type Mode = ApplicationSourceCompletion;
     const IDENTITY: &'static str = "worth.query.host.home.balance-completion.v1";
 }
+/// Delivery for the program's account registration action.
+pub struct OpenAccountCompletion;
+impl ApplicationActionDelivery<HomeIdentitySchema, native_mutation::OpenAccountBinding>
+    for OpenAccountCompletion
+{
+    type Mode = ApplicationSourceCompletion;
+    const IDENTITY: &'static str = "worth.query.host.home.open-account-completion.v1";
+}
 pub struct IdentityFeature;
 /// The program's source-completion balance action.
 pub type BalanceAction = ApplicationActionReference<
@@ -56,6 +64,8 @@ impl ApplicationProgramDefinition<HomeIdentitySchema> for HomeProgram {
         vec![
             ApplicationFeatureSpec::root::<HomeIdentitySchema, IdentityFeature>()
                 .action::<native_mutation::SetBalanceBinding, BalanceCompletion>()
+                .finish_action()
+                .action::<native_mutation::OpenAccountBinding, OpenAccountCompletion>()
                 .finish_action()
                 .finish(),
         ]

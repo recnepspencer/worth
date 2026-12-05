@@ -239,6 +239,8 @@ fn controlled_full_commitment_clone_retains_only_its_actual_node_backing() {
     })
 }
 
+#[path = "tests/created_slot_locality.rs"]
+mod created_slot_locality;
 #[path = "tests/incremental_locality.rs"]
 pub mod incremental_locality;
 use incremental_locality::publish_one_slot_and_assert;

@@ -1,8 +1,11 @@
 //! A Home-only authored contribution; existing identity fixtures stay unchanged.
-use super::schema::{Account, AccountIdentity, AccountOwner, HomeIdentitySchema, HomeRecords, IdentityBinding, Principal};
+use super::schema::{
+    Account, AccountIdentity, AccountOwner, HomeIdentitySchema, HomeRecords, IdentityBinding,
+    Principal,
+};
 use super::{balance_query, native_mutation::*};
 use worth_query_decl::facade::application_schema::{
-    fragment::{self, FieldSelection, Registration},
+    fragment::{self, Registration},
     *,
 };
 use worth_query_host::facade::{
@@ -20,6 +23,8 @@ impl ApplicationSchemaContribution<HomeIdentitySchema> for HomeNativeSurface {
         IdentityBinding,
         SetBalance,
         SetBalanceBinding,
+        OpenAccount,
+        OpenAccountBinding,
         balance_query::AccountQuery,
         balance_query::AccountReadBinding,
     );
@@ -45,11 +50,15 @@ impl Registration<HomeIdentitySchema> for SetBalance {
         Ok(builder
             .ability(ability)
             .policy(policy)
-            .ability_policy(ability, policy, [
-                ApplicationAuthorizationPathBuilder::from_principal(principal)
-                    .forward(AccountOwner::reference())
-                    .allow(account)
-            ])
+            .ability_policy(
+                ability,
+                policy,
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(principal)
+                        .forward(AccountOwner::reference())
+                        .allow(account),
+                ],
+            )
             .operation(
                 SetBalance::reference()
                     .definition()
@@ -59,20 +68,9 @@ impl Registration<HomeIdentitySchema> for SetBalance {
             )
             .operation_projection_work_budget(SetBalance::reference(), 4)
             .operation_requires_ability(SetBalance::reference(), ability)
-            .operation_read_field(
-                SetBalance::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(
-                    "AccountNumber",
-                ),
-            )
-            .operation_read_field(
-                SetBalance::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
-            )
-            .operation_write(
-                SetBalance::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
-            ))
+            .operation_read_field(SetBalance::reference(), AccountIdentity::NUMBER)
+            .operation_read_field(SetBalance::reference(), AccountIdentity::BALANCE)
+            .operation_write(SetBalance::reference(), AccountIdentity::BALANCE))
     }
 }
 impl Registration<HomeIdentitySchema> for SetBalanceBinding {
@@ -112,6 +110,7 @@ impl WorthQueryApplicationContribution<HomeIdentitySchema> for HomeNativeSurface
         setup: &mut WorthQueryApplicationContributionSetup<'_, HomeIdentitySchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<SetBalanceBinding, _>(BalanceHandler(configuration))?;
+        setup.handler::<OpenAccountBinding, _>(OpenAccountHandler)?;
         Ok(())
     }
 }

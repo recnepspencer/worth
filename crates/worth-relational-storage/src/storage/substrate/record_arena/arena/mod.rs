@@ -2,7 +2,9 @@ pub mod allocation;
 #[cfg(test)]
 pub use allocation::RecordArenaAllocationInventory;
 #[cfg(test)]
-pub use extra_allocations::extra_delta_resolve_scans_on_current_thread;
+pub use extra_allocations::{
+    extra_delta_resolve_scans_on_current_thread, extra_delta_resolved_carriers_on_current_thread,
+};
 pub use extra_allocations::{ExtraDeltaCollector, SealedAllocationWatermarks};
 pub mod entity_lineage;
 pub mod extra_allocations;

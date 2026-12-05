@@ -121,6 +121,16 @@ impl StorageAllocationVisitor for MembershipResolver<'_> {
         !self.collector.unresolved.is_empty()
     }
 }
+impl MembershipResolver<'_> {
+    /// Ends a membership search once every candidate is resolved.
+    fn remaining(&self) -> std::ops::ControlFlow<()> {
+        if self.collector.unresolved.is_empty() {
+            std::ops::ControlFlow::Break(())
+        } else {
+            std::ops::ControlFlow::Continue(())
+        }
+    }
+}
 
 fn previously_retained<K: RecordKind>(
     arena: &RecordArena<K>,
@@ -175,6 +185,22 @@ thread_local! {
 #[cfg(test)]
 pub fn extra_delta_resolve_scans_on_current_thread() -> u64 {
     EXTRA_DELTA_RESOLVE_SCANS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+thread_local! {
+    static EXTRA_DELTA_RESOLVED_CARRIERS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Prior carriers a membership search on this thread has opened.
+#[cfg(test)]
+pub fn extra_delta_resolved_carriers_on_current_thread() -> u64 {
+    EXTRA_DELTA_RESOLVED_CARRIERS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+fn count_resolved_carrier() {
+    EXTRA_DELTA_RESOLVED_CARRIERS.with(|count| count.set(count.get() + 1));
 }
 
 impl<K: RecordKind> RecordArena<K> {
@@ -276,33 +302,43 @@ impl<K: RecordKind> RecordArena<K> {
         #[cfg(test)]
         EXTRA_DELTA_RESOLVE_SCANS.with(|count| count.set(count.get() + 1));
         let mut resolver = MembershipResolver { seen, collector };
-        self.extra
-            .visit_allocations(false, &mut IgnoreColumns, &mut |extra, allocation, _| {
-                if !resolver.collector.has_unresolved() {
-                    return;
-                }
+        // Membership is order-independent. A commit's unresolved carriers are
+        // shared with the slots and versions most recently written, so the
+        // search visits those first and stops once nothing remains unresolved.
+        let resolved = self.extra.search_allocations_newest_first(
+            false,
+            &mut IgnoreColumns,
+            &mut |extra, allocation, _| {
+                #[cfg(test)]
+                count_resolved_carrier();
                 if allocation.visit(&mut resolver) {
                     K::visit_extra_allocations(extra, false, &mut resolver);
                 }
-            });
-        if !resolver.collector.has_unresolved() {
+                resolver.remaining()
+            },
+        );
+        if resolved.is_break() {
             return;
         }
-        self.metadata_history
-            .visit_allocations(false, &mut IgnoreColumns, &mut |history, _, _| {
-                if !resolver.collector.has_unresolved() {
-                    return;
-                }
-                history.visit_allocations(false, &mut IgnoreColumns, &mut |meta, _, _| {
-                    if !resolver.collector.has_unresolved() {
-                        return;
-                    }
-                    let extra = K::metadata_extra(meta);
-                    if resolver.visit(extra.observation(false)) {
-                        K::visit_extra_allocations(extra, false, &mut resolver);
-                    }
-                });
-            });
+        let _ = self.metadata_history.search_allocations_newest_first(
+            false,
+            &mut IgnoreColumns,
+            &mut |history, _, _| {
+                history.search_allocations_newest_first(
+                    false,
+                    &mut IgnoreColumns,
+                    &mut |meta, _, _| {
+                        #[cfg(test)]
+                        count_resolved_carrier();
+                        let extra = K::metadata_extra(meta);
+                        if resolver.visit(extra.observation(false)) {
+                            K::visit_extra_allocations(extra, false, &mut resolver);
+                        }
+                        resolver.remaining()
+                    },
+                )
+            },
+        );
     }
 
     #[cfg(test)]
