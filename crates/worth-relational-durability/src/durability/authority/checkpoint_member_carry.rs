@@ -96,10 +96,9 @@ pub(super) fn unavailable(
 }
 
 /// A cold prior `derived_indexes` member may only be carried verbatim when
-/// every branch issued by its original checkpoint is still issued at the same
-/// target. Otherwise readmit the cold image and filter it through
-/// `issued_index_checkpoint` so deleted or retargeted branches cannot leave
-/// unissued scoped generations or orphaned bases in the new checkpoint.
+/// every branch issued by its original checkpoint still selects the same
+/// target and every original root image remains selected. Otherwise readmit
+/// and filter the cold image through the current checkpoint's root inventory.
 pub(super) fn resolve_carried_index_image(
     basis: &mut CapturedCheckpointBasis,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -133,7 +132,13 @@ pub(super) fn resolve_carried_index_image(
                     _ => false,
                 }
             });
-    if all_prior_branches_preserved {
+    let all_prior_roots_preserved = directory.manifest.roots.iter().all(|prior| {
+        basis
+            .branch_roots
+            .binary_search_by_key(&prior.commit_id, |root| root.commit_id())
+            .is_ok()
+    });
+    if all_prior_branches_preserved && all_prior_roots_preserved {
         crate::durability::derived_index_artifacts::original_capture::read(&original, execution)
             .map_err(contracts::durability::data::native_checkpoint_capture_denial::capture_stop)?;
         return Ok(Some(directory.manifest.derived_indexes));

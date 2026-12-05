@@ -16,6 +16,7 @@ mod effect_denial_court;
 mod explained_court;
 mod field_policy_court;
 mod governance_court;
+mod historical_index_reopen;
 pub(crate) mod handler;
 mod history_trace;
 mod invariant;
