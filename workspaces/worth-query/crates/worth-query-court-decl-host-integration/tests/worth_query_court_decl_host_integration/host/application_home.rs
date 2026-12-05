@@ -16,6 +16,7 @@ mod warm_commit_allocations;
 mod warm_point_read_admission;
 mod warm_point_read_allocations;
 mod warm_point_read_determinism;
+mod warm_point_read_stack_placement;
 mod warm_session_run_scaling;
 mod workflow_configuration;
 use std::{

@@ -40,7 +40,7 @@ fn bind_extra_accounts(
     Ok(())
 }
 
-fn open_seeded(
+pub(super) fn open_seeded(
     rows: u64,
     prior_checkpoints: usize,
     execution: worth_execution::ExecutionRequest<'_, '_>,

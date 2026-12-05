@@ -9,7 +9,7 @@
 //! leases and use checked patterns; they do not control the physical backend.
 
 mod execution_stack;
-pub use execution_stack::run_with_execution_stack;
+pub use execution_stack::{run_with_execution_stack, run_with_read_execution_stack};
 
 mod monotonic_clock;
 mod monotonic_deadline;
