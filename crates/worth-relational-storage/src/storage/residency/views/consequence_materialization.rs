@@ -65,7 +65,7 @@ impl super::RelationalRegionHeadView<'_> {
                 )?;
             }
             let staged = working.partitions.entry(id).or_insert_with(|| {
-                prior.clone_graph_with_sparse_entity_slots_and_relation_shape(&BTreeSet::new())
+                prior.clone_graph_with_sparse_entity_slots(&BTreeSet::new(), true)
             });
             // Promotion is per partition: an earlier consequence may already
             // have promoted the WorkingState while this partition still holds

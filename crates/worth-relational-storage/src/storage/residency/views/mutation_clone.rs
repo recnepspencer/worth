@@ -36,15 +36,14 @@ impl RelationalRegionHeadView<'_> {
             }
         }
         match (mode, entity_slots, sparse_relations) {
-            (PartitionCloneMode::GraphSparseEntities, Some(slots), true) if !slots.is_empty() => {
-                self.partition
-                    .clone_graph_with_sparse_entity_slots_and_relation_shape(slots)
-            }
             (PartitionCloneMode::EntityOnly, Some(slots), _) if !slots.is_empty() => {
                 self.partition.clone_entity_slots_for_overlay(slots)
             }
-            (PartitionCloneMode::GraphSparseEntities, Some(slots), _) if !slots.is_empty() => {
-                self.partition.clone_graph_with_sparse_entity_slots(slots)
+            (PartitionCloneMode::GraphSparseEntities, Some(slots), sparse_relations)
+                if !slots.is_empty() =>
+            {
+                self.partition
+                    .clone_graph_with_sparse_entity_slots(slots, sparse_relations)
             }
             (PartitionCloneMode::GraphSparseEntities, None, true) => {
                 self.partition.clone_graph_with_sparse_relation_shape()
