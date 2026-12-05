@@ -56,4 +56,22 @@ impl RootProtectionRegistry {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.roots.first_in(first..=last).is_some()
     }
+
+    /// The root generations in `first..=last` an in-process registration
+    /// reads, at most the retained-root limit of them. Durable pins are not
+    /// consulted: checkpoint writes every pinned root.
+    pub(in crate::physical_runtime) fn registered_roots_between(
+        &self,
+        first: u64,
+        last: u64,
+    ) -> Vec<u64> {
+        if first > last {
+            return Vec::new();
+        }
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.roots.keys_in(first..=last)
+    }
 }

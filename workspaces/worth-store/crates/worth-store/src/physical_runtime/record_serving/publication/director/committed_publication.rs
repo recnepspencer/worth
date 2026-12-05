@@ -298,11 +298,12 @@ impl RecordPublicationDirector {
             self.root_owner.settle_published_delta(delta, written);
             self.note_superseded_inline_generation(&delta.source_root, &delta.root);
         }
+        let reached = self.retain_intermediate_reader_frames(&chain, superseded);
         self.root_owner
             .release_superseded_frames(SupersededCommittedFrames::between(
                 durable.generation(),
                 published_root.generation(),
-                superseded,
+                reached,
             ));
         Ok(())
     }

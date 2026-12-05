@@ -9,6 +9,7 @@ mod dirty_frame_ceiling;
 mod exact_retry;
 mod group_commit;
 mod inline_chain_recovery;
+mod intermediate_reader_retention;
 mod published_selection_tail;
 mod seam_kill_sweep;
 mod signal_settlement_lane;

@@ -16,6 +16,8 @@ fn ordered_searches_charge_the_comparisons_the_tree_makes() {
         assert_eq!(prefix, (0..=10).collect::<Vec<_>>());
         assert_eq!(map.first_in(11..=21), Some(12));
         assert_eq!(map.first_in(11..12), None);
+        assert_eq!(map.keys_in(11..=21), vec![12, 14, 16, 18, 20]);
+        assert_eq!(map.keys_in(11..12), Vec::<u64>::new());
         let before = map.examined();
         assert_eq!(map.get(&(size * 2 - 2)), Some(&(size - 1)));
         (insertion_steps / size, map.examined() - before)

@@ -38,4 +38,10 @@ impl ServingPhysicalRuntime {
             .publish_committed_chain()
             .expect("committed-root publication completes")
     }
+
+    /// Frames collapsed committed chains hold resident for readers of their
+    /// intermediate roots.
+    pub fn certification_superseded_committed_frames(&self) -> usize {
+        self.parts.publication.superseded_committed_frames()
+    }
 }

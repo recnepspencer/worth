@@ -85,6 +85,10 @@ impl RecordPublicationDirector {
         self.root_owner.unpublished_frame_count()
     }
 
+    pub(in crate::physical_runtime) fn superseded_committed_frames(&self) -> usize {
+        self.root_owner.superseded_frame_count()
+    }
+
     pub(in crate::physical_runtime) fn pause_mutation_at_for_certification(
         &self,
         checkpoint: crate::physical_runtime::durability::CertificationPhysicalMutationCheckpoint,
