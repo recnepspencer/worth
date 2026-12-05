@@ -6,9 +6,10 @@ use std::{
 };
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_query::HistoryRefValue;
-use worth_runtime_world::facade::{CompositeCommitIdentity, RuntimeWorldHistoryCustodyPort};
-
-use super::WorthQueryApplicationHistoryDenial as Denial;
+use worth_runtime_world::facade::{
+    CompositeCommitIdentity, RuntimeWorldHistoryCustodyPort, RuntimeWorldServiceDenial,
+    WorldDurableMediumDenial,
+};
 
 /// The value a commit is disclosed as. It names the commit without revealing
 /// its coordinates and confers no permission.
@@ -16,10 +17,8 @@ pub fn occurrence_reference(
     history: &RuntimeWorldHistoryCustodyPort,
     request: &ExecutionRequest<'_, '_>,
     commit: &CompositeCommitIdentity,
-) -> Result<HistoryRefValue, Denial> {
-    let reference = history
-        .blind_history_occurrence(request, commit)
-        .map_err(|cause| Denial::OccurrenceReference(Box::new(cause)))?;
+) -> Result<HistoryRefValue, RuntimeWorldServiceDenial<WorldDurableMediumDenial>> {
+    let reference = history.blind_history_occurrence(request, commit)?;
     Ok(match reference {
         Some(bytes) => HistoryRefValue::from_opaque_bytes(bytes),
         None => blind_reference(

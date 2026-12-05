@@ -1,5 +1,15 @@
 //! One metered preparation loop for automatic-key publication and dry-run.
 use super::*;
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryApplicationCommitDenialKind as CommitDenial,
+    WorthQueryApplicationUncommitted as Uncommitted,
+    WorthQueryOperationAuthorizationDenialKind as Authorization,
+    WorthQueryOperationAuthorizationRefusalKind as Refusal,
+    WorthQueryProductBranchAdmissionRefusalKind as BasisRefusal,
+};
+
+// Re-admissions share the original deadline, cancellation and work ceiling.
+const MAX_BASIS_RETRIES: usize = 8;
 
 type AutoMutationResult<S, B> = Result<
     WorthQueryApplicationRetainedMutationOutcome<
@@ -21,8 +31,8 @@ where
     Program: ApplicationProgramDefinition<Schema>,
 {
     /// Runs a sourceless program mutation with a deterministic, restart-safe
-    /// auto idempotency key derived from canonical durable branch state,
-    /// charging cumulative work across seed read and probes to one request.
+    /// auto idempotency key derived from canonical durable branch state and
+    /// the invocation's probe range. One request funds preparation and retries.
     pub fn run<Intent>(
         &self,
         intent: Intent,
@@ -100,6 +110,11 @@ where
             >,
     {
         let scope = self.fresh_scope();
+        let keys = self
+            .home
+            .auto_key_claims()
+            .claim()
+            .ok_or(WorthQuerySessionRunDenial::AutoIdempotencyKeysExhausted)?;
         let lease = self.open_lease(&scope).map_err(|cause| {
             WorthQuerySessionRunDenial::from(
                 WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
@@ -119,53 +134,63 @@ where
                     )?;
                 let principal = self.call_principal();
                 let request = self.request_as(&principal, &scope);
-                for probe in 0..MAX_AUTO_KEY_PROBES {
+                let mut basis_retries = MAX_BASIS_RETRIES;
+                'probe: for probe in keys.probes() {
                     let key =
                         <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey::derive_auto_key(
                             seed, probe,
                         );
-                    let mut staged = request
-                        .advanced()
-                        .mutate(intent.clone())
-                        .without_source()
-                        .idempotency(&key);
-                    let prepared = staged
-                        .prepare_in_program_report_in_advancement(
-                            &phase,
-                            self.home.runtime(),
-                            allocation,
-                        )
-                        .into_outcome()
-                        .map_err(WorthQuerySessionRunDenial::from)?;
-                    match prepared {
-                        WorthQueryApplicationProgramMutationPreparation::Settled(outcome)
-                            if is_pre_submission_occupied(&outcome) =>
-                        {
-                            continue;
-                        }
-                        WorthQueryApplicationProgramMutationPreparation::Settled(outcome) => {
-                            return Ok(WorthQueryApplicationRetainedMutationOutcome::Other(outcome));
-                        }
-                        WorthQueryApplicationProgramMutationPreparation::Prepared(candidate) => {
-                            use WorthQueryApplicationRetainedMutationOutcome as Retained;
-                            let committed = match mode {
-                                AutoMutationMode::Publish => Retained::Other(
-                                    candidate.commit_report_in_advancement(&phase, allocation).into_outcome(),
-                                ),
-                                AutoMutationMode::DryRun => Retained::Other(
-                                    candidate.dry_run_in_advancement(&phase, allocation),
-                                ),
-                                AutoMutationMode::Pin => {
-                                    candidate.commit_retaining_in_advancement(&phase, allocation)
-                                }
-                            };
-                            match &committed {
-                                Retained::Other(WorthQueryApplicationMutationOutcome::IdempotencyIntentDrift) => continue,
-                                Retained::Other(outcome) => self.settle_mutation(&phase, outcome),
-                                Retained::Committed {receipt, ..} => self.settle_commit(&phase, receipt),
+                    loop {
+                        use WorthQueryApplicationProgramMutationPreparation as Preparation;
+                        use WorthQueryApplicationRetainedMutationOutcome as Retained;
+                        let prepared = request
+                            .advanced()
+                            .mutate(intent.clone())
+                            .without_source()
+                            .idempotency(&key)
+                            .prepare_in_program_report_in_advancement(
+                                &phase,
+                                self.home.runtime(),
+                                allocation,
+                            )
+                            .into_outcome();
+                        let candidate = match prepared {
+                            Ok(Preparation::Settled(outcome)) if is_pre_submission_occupied(&outcome) => {
+                                continue 'probe;
                             }
-                            return Ok(committed);
+                            Ok(Preparation::Settled(outcome)) => return Ok(Retained::Other(outcome)),
+                            Ok(Preparation::Prepared(candidate)) => candidate,
+                            Err(cause) if basis_retries > 0 && preparation_basis_stale(&cause) => {
+                                basis_retries -= 1;
+                                continue;
+                            }
+                            Err(cause) => return Err(WorthQuerySessionRunDenial::from(cause)),
+                        };
+                        let committed = match mode {
+                            AutoMutationMode::Publish => Retained::Other(
+                                candidate.commit_report_in_advancement(&phase, allocation).into_outcome(),
+                            ),
+                            AutoMutationMode::DryRun => Retained::Other(
+                                candidate.dry_run_in_advancement(&phase, allocation),
+                            ),
+                            AutoMutationMode::Pin => {
+                                candidate.commit_retaining_in_advancement(&phase, allocation)
+                            }
+                        };
+                        match &committed {
+                            Retained::Other(outcome) if is_auto_key_drift(outcome) => {
+                                continue 'probe;
+                            }
+                            Retained::Other(WorthQueryApplicationMutationOutcome::Commit(outcome))
+                                if basis_retries > 0 && commit_basis_stale(outcome) =>
+                            {
+                                basis_retries -= 1;
+                                continue;
+                            }
+                            Retained::Other(outcome) => self.settle_mutation(&phase, outcome),
+                            Retained::Committed {receipt, ..} => self.settle_commit(&phase, receipt),
                         }
+                        return Ok(committed);
                     }
                 }
                 Err(WorthQuerySessionRunDenial::AutoIdempotencyKeysExhausted)
@@ -176,4 +201,43 @@ where
                 )
             })?
     }
+}
+
+fn preparation_basis_stale(cause: &WorthQueryApplicationRequestMutationDenial) -> bool {
+    use worth_query_execution::facade::primary_graph::WorthQueryProductBranchAdmissionDenial;
+    use WorthQueryApplicationRequestMutationDenial as Denial;
+
+    match cause {
+        Denial::Authorization(cause) => authorization_basis_stale(cause.kind()),
+        Denial::Idempotency(cause) => cause
+            .authorization()
+            .is_some_and(|cause| authorization_basis_stale(cause.kind())),
+        Denial::ProductSelection(WorthQueryProductBranchAdmissionDenial::Refused(
+            BasisRefusal::ObservationStaleSourceHead,
+        )) => true,
+        _ => false,
+    }
+}
+
+fn commit_basis_stale(outcome: &Uncommitted) -> bool {
+    match outcome {
+        Uncommitted::ProductStale(_) | Uncommitted::Stale(_) => true,
+        Uncommitted::Denied(cause) => {
+            cause.kind() == CommitDenial::ProductBasisStale
+                || cause
+                    .authorization_denial_kind()
+                    .is_some_and(authorization_basis_stale)
+        }
+        _ => false,
+    }
+}
+
+fn authorization_basis_stale(kind: Authorization) -> bool {
+    matches!(
+        kind,
+        Authorization::Refused(
+            Refusal::StaleAuthorization
+                | Refusal::ProductSecurityBasis(BasisRefusal::ObservationStaleSourceHead)
+        )
+    )
 }

@@ -17,7 +17,7 @@ use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationRequestMutationDenial, WorthQueryApplicationRetainedMutationOutcome,
 };
 
-use super::auto_key::{durable_branch_seed_in_advancement, MAX_AUTO_KEY_PROBES};
+use super::auto_key::durable_branch_seed_in_advancement;
 use super::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQuerySessionCommit,
     WorthQuerySessionRunDenial,
@@ -64,6 +64,19 @@ fn is_pre_submission_occupied<D, R>(outcome: &WorthQueryApplicationMutationOutco
             | WorthQueryApplicationMutationOutcome::RecoveredCommitted(_)
             | WorthQueryApplicationMutationOutcome::IdempotencyIntentDrift
     )
+}
+
+fn is_auto_key_drift<D, R>(outcome: &WorthQueryApplicationMutationOutcome<D, R>) -> bool {
+    use worth_query_execution::facade::primary_graph::{
+        WorthQueryApplicationCommitDenialKind, WorthQueryApplicationUncommitted,
+    };
+    match outcome {
+        WorthQueryApplicationMutationOutcome::IdempotencyIntentDrift => true,
+        WorthQueryApplicationMutationOutcome::Commit(WorthQueryApplicationUncommitted::Denied(
+            cause,
+        )) => cause.kind() == WorthQueryApplicationCommitDenialKind::IdempotencyIntentDrift,
+        _ => false,
+    }
 }
 
 impl<S: ApplicationSchema, P> WorthQueryHostSession<'_, S, P> {
@@ -207,6 +220,8 @@ where
             >,
 {
         self.observe_mutation::<Intent::Binding, _>(crate::application_home::diagnostics::TransactionKind::Action, crate::session::write_refusal::run, |session| {
+            let keys = session.home.auto_key_claims().claim()
+                .ok_or(WorthQuerySessionRunDenial::AutoIdempotencyKeysExhausted)?;
             let scope = session.fresh_scope();
             let lease = session.open_lease(&scope).map_err(|cause| {
                 WorthQuerySessionRunDenial::from(
@@ -227,12 +242,12 @@ where
                         )?;
                     let principal = session.call_principal();
                     let request = session.request_as(&principal, &scope);
-                    for probe in 0..MAX_AUTO_KEY_PROBES {
+                    for probe in keys.probes() {
                         let key =
                             <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey::derive_auto_key(
                                 seed, probe,
                             );
-                        let mut staged = request
+                        let staged = request
                             .advanced()
                             .mutate(intent.clone())
                             .without_source()
@@ -257,10 +272,7 @@ where
                                 let committed = candidate
                                     .commit_report_in_advancement(&phase, allocation)
                                     .into_outcome();
-                                if matches!(
-                                    committed,
-                                    WorthQueryApplicationMutationOutcome::IdempotencyIntentDrift
-                                ) {
+                                if is_auto_key_drift(&committed) {
                                     continue;
                                 }
                                 session.settle_mutation(&phase, &committed);

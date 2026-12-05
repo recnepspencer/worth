@@ -100,14 +100,14 @@ fn every_primary_refusal_family_explains_itself_without_debug_structure() {
         (
             &WorthQueryTypedLiveRefreshDenial::ResultLimitExceeded,
             Category::Capacity,
-            true,
+            false,
         ),
         (
             &WorthQueryAdvancementDenial::Interrupted(
                 WorthQueryManagedComputationInterruption::DeadlineExceeded,
             ),
             Category::Interrupted,
-            true,
+            false,
         ),
         (
             &WorthQueryHomeRetirementStop::Close {
@@ -147,17 +147,17 @@ fn every_primary_refusal_family_explains_itself_without_debug_structure() {
         (
             Box::new(admission(Kind::Cancelled)),
             Category::Interrupted,
-            true,
+            false,
         ),
         (
             Box::new(admission(Kind::StalePrincipal)),
             Category::PermissionDenied,
-            false,
+            true,
         ),
         (
             Box::new(admission(Kind::StaleScope)),
             Category::NotFound,
-            false,
+            true,
         ),
         (
             Box::new(admission(Kind::BasisUnavailable)),
@@ -172,7 +172,7 @@ fn every_primary_refusal_family_explains_itself_without_debug_structure() {
         (
             Box::new(keyed(Resolution::Unseen)),
             Category::Unavailable,
-            true,
+            false,
         ),
     ];
     for (refusal, category, retryable) in &classified {

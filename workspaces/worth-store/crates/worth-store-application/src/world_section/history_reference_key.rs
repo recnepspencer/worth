@@ -35,8 +35,9 @@ impl HistoryReferenceKeyCache {
         }
         let _initialization = self
             .initialization
-            .try_lock()
-            .map_err(|_| Denial::PublicationBusy)?;
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        request.consult().map_err(Denial::Request)?;
         if let Some(key) = self.key.get() {
             return Ok(key);
         }

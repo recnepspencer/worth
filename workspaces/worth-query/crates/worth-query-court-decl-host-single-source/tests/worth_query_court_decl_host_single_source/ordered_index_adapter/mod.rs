@@ -1,5 +1,6 @@
 //! Public Decl+Host courts & 64-seed DST for `WorthQueryOrderedIndexAdapter`.
 mod authorization;
+mod concurrent_disclosure;
 mod courts;
 mod courts_edges;
 mod courts_rollback;
@@ -169,7 +170,8 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
         setup
             .managed_index_provider::<ranked_titles::RankedTitles, _>(
                 ranked_disclosure_court::persisted_ranking::provider::CheckpointTitles::new(
-                    configuration.ranked_emissions, configuration.ranked_checkpoint_damage,
+                    configuration.ranked_emissions,
+                    configuration.ranked_checkpoint_damage,
                 ),
             )
             .install()?;

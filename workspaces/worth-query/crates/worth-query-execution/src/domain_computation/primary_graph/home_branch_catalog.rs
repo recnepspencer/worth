@@ -26,7 +26,7 @@ use worth_runtime_world::facade::{
     ProductBranchCreationPlans, ProductBranchIncarnation, ProductBranchObservation,
     RelationalBranchCreationPlan, RuntimeWorldBranchAdmissionDenial,
     RuntimeWorldCancellationSource, RuntimeWorldReferenceDenial, RuntimeWorldServiceDenial,
-    SignalBranchCreationPlan,
+    SignalBranchCreationPlan, WorldDurableMediumDenial,
 };
 
 const LOOKUP_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
@@ -40,8 +40,8 @@ pub enum WorthQueryBranchCatalogDenial {
     HistoryUnavailable,
     /// The commit is in no history it was looked for in.
     NotAnAncestor,
-    /// The reference could not be blinded for comparison.
-    Disclosure,
+    /// World could not issue an opaque history occurrence reference.
+    OccurrenceReference(Box<RuntimeWorldServiceDenial<WorldDurableMediumDenial>>),
     Reference(RuntimeWorldReferenceDenial),
     Ancestry(RuntimeWorldServiceDenial<CompositeMergeBaseDenial>),
 }
@@ -54,7 +54,7 @@ worth_query_admission::query_denial_report!(
         Self::RetainedFork(cause) => (from cause),
         Self::Observation(cause) => (from cause),
         Self::HistoryUnavailable | Self::NotAnAncestor => (NotFound),
-        Self::Disclosure => (Unavailable),
+        Self::OccurrenceReference(cause) => (from cause.as_ref()),
         Self::Reference(cause) => (from cause),
         Self::Ancestry(cause) => (from cause),
     }
@@ -250,7 +250,7 @@ fn disclose<S>(
         execution,
         commit,
     )
-    .map_err(|_| Denial::Disclosure)
+    .map_err(|cause| Denial::OccurrenceReference(Box::new(cause)))
 }
 
 /// Visit `branch`'s history from its head, along first parents, while `visit`

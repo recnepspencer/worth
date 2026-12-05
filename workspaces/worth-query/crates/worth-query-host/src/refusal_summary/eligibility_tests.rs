@@ -1,6 +1,6 @@
 //! Eligibility, roster and authority-inventory refusals: a withheld roster
 //! is a permission refusal, an uninstalled or elevation-only capability a
-//! caller defect, and an interrupted question retryable.
+//! caller defect, and an interrupted question a request stop.
 use worth_query_execution::facade::{
     application_contribution::{
         WorthQueryAdvancementDenial, WorthQueryManagedComputationInterruption,
@@ -49,5 +49,5 @@ fn eligibility_refusals_name_disclosure_defects_and_interruptions_apart() {
             WorthQueryManagedComputationInterruption::Cancelled,
         ));
     assert_renders(&interrupted, Category::Interrupted);
-    assert!(interrupted.retryable());
+    assert!(!interrupted.retryable());
 }

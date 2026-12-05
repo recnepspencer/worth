@@ -39,7 +39,7 @@ fn memory_home(clock: &WorthQueryAdmissionClock) -> DaymarkHome {
 fn assert_summary(refusal: &dyn WorthQueryUserFacingRefusal, category: Category) {
     let summary = refusal.user_summary();
     assert_eq!(summary.category(), category, "{:?}", summary.user_message());
-    assert_eq!(refusal.retryable(), category.retryable());
+    assert_eq!(refusal.retryable(), summary.retry_hint().is_some());
     assert_readable(summary.user_message());
 }
 
@@ -169,7 +169,7 @@ fn discarding_a_held_command_explains_its_close_refusal() {
             WorthQueryManagedComputationInterruption::Cancelled,
         ));
     assert_summary(&cancelled, Category::Interrupted);
-    assert!(cancelled.retryable());
+    assert!(!cancelled.retryable());
     // Misusing the close (a different request) is a defect, never retried.
     let mismatch = WorthQueryOperationCloseDenial::FreshRequestMismatch;
     assert_summary(&mismatch, Category::Internal);

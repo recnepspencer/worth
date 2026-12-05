@@ -57,7 +57,7 @@ fn nested_cancellation_deadline_and_storage_stops_keep_their_category() {
         ),
     );
     assert_category(&stopped_authorization, Category::Interrupted);
-    assert!(stopped_authorization.retryable());
+    assert!(!stopped_authorization.retryable());
 
     let live_authorization = WorthQueryTypedLiveRefreshDenial::AuthorizationDenied(Box::new(
         WorthQueryOperationAuthorizationDenial::new(

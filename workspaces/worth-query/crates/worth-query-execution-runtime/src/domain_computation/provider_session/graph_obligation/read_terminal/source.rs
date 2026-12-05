@@ -60,6 +60,10 @@ impl WorthQueryGraphReadCompletion {
 }
 
 impl WorthQueryCompletedSourceRead {
+    pub(crate) fn has_independent_authorization_basis(&self) -> bool {
+        self.context.has_independent_authorization_basis()
+    }
+
     pub fn admits_parent<Stop>(
         &self,
         parent: &super::super::session::WorthQueryManagedGraphWorkSession,

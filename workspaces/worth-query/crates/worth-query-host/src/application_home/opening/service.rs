@@ -130,6 +130,7 @@ pub(in crate::application_home) fn finish_service<
         checkpoint_limits,
         open_disposition,
         scope_access_sequence: std::sync::Mutex::default(),
+        auto_key_claims: Default::default(),
         root_change: std::sync::Mutex::default(),
         owned: std::sync::Arc::default(),
         commit_watch: std::sync::Arc::default(),

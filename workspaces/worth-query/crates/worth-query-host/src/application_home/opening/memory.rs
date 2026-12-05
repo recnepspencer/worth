@@ -70,6 +70,7 @@ where
                 checkpoint_limits: request.checkpoint_limits,
                 open_disposition: WorthQueryHomeOpenDisposition::Created,
                 scope_access_sequence: std::sync::Mutex::default(),
+                auto_key_claims: Default::default(),
                 root_change: std::sync::Mutex::default(),
                 owned: std::sync::Arc::default(),
                 commit_watch: std::sync::Arc::default(),
