@@ -136,7 +136,7 @@ pub(crate) enum WorldArtifactInput<'a> {
     PlannedSignalLeg {
         association: &'a CompositeAttemptAssociation,
         custody: DurableProductUnpublishedOwnerEffectsIdentity,
-        leg: &'a worth_runtime_bridge::facade::BridgePlannedDefinitionLeg,
+        leg: &'a worth_runtime_bridge::facade::BridgePlannedSignalLeg,
     },
     Continued {
         association: &'a CompositeAttemptAssociation,

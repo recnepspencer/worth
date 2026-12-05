@@ -22,7 +22,7 @@ pub enum QueryHomeWorkflowDispositionDenial {
 }
 
 impl<Schema: ApplicationSchemaComposition, Program>
-    PreparedHomeProgramTransitionTarget<Schema, Program>
+    PreparedHomeTransitionSignalProgram<Schema, Program>
 {
     /// Stage only framework-owned workflow effects; the Host appends them after
     /// the authored-body fence and before the canonical plan digest.
@@ -36,7 +36,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
         choices: Option<&WorthQueryWorkflowDispositions>,
         maximum_work_units: usize,
     ) -> Result<Option<WorkerIntentBatch>, QueryHomeWorkflowDispositionDenial> {
-        let target = &self._pending._state;
+        let target = &self.program.state;
         let source_schema = predecessor.predecessor_installed_schema();
         let source_roster = predecessor.predecessor_program_roster();
         let source_revision = predecessor.predecessor_activation().0;

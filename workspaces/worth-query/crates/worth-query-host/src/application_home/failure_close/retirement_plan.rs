@@ -140,27 +140,14 @@ fn prepare_existing_and_transition_world<Schema: ApplicationSchemaComposition, P
 ) -> Result<OpeningClosePlan<Schema, Program>, Box<OpenFailure<Schema, Program>>> {
     use OpenFailure::*;
     Ok(match *source {
-        TransitionComposition { query, home, cause } => world(
-            WorldQueryPreparation::TransitionComposition {
-                _query: query,
-                _cause: cause,
-            },
-            home,
-        ),
-        TransitionSignalProgramPreparation { query, home } => world(
-            WorldQueryPreparation::TransitionSignal { _query: query },
-            home,
-        ),
         TransitionProgrammeHandoff {
             query,
             home,
             handoff,
-            _bindings,
         } => world(
             WorldQueryPreparation::TransitionProgramme {
                 _query: query,
                 _handoff: handoff,
-                _bindings,
             },
             home,
         ),

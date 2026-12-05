@@ -24,9 +24,7 @@ where
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
         apply: F,
         admit_activation: H,
-        definition: Option<
-            std::sync::Arc<crate::publication::AuthoredConditionalDefinitionAttemptCustody>,
-        >,
+        definition: Option<std::sync::Arc<crate::publication::AuthoredSignalAttemptCustody>>,
     ) -> Result<(), SignalExecutionFailure>
     where
         F: FnOnce(&mut SignalTransaction<'_, D, I, E, Ctx, T>) -> Result<(), SignalError>,

@@ -6,8 +6,8 @@ mod topology;
 mod workspace;
 use super::{SignalDurableBranchHandle, SignalOwner, SignalOwnerUnavailable};
 use crate::branch::{
-    SignalBranchBasisObservationDenial, SignalBranchBasisReadmissionDenial,
-    SignalBranchRetentionAcquisitionDenial,
+    AdmittedSignalBranchBasis, SignalBranchBasisObservationDenial,
+    SignalBranchBasisReadmissionDenial, SignalBranchRetentionAcquisitionDenial,
 };
 use crate::durability::{
     SignalAuthoredImage, SignalAuthoredImageDenial, SignalDurableBranchDescriptor,
@@ -26,6 +26,7 @@ pub enum SignalDurableSourceDenial {
     Retention(SignalBranchRetentionAcquisitionDenial),
     Frame(SignalDurableFrameDenial),
     Image(SignalAuthoredImageDenial),
+    Readmission(Box<crate::durability::SignalOwnerReadmissionDenial>),
     HomeIncarnation(worth_proof::HomeIncarnationDenial),
     ForeignOwner,
     ForeignBasis,
@@ -201,11 +202,43 @@ where
             .map_err(SignalDurableSourceDenial::Frame)?;
         self.readmit_descriptor(&descriptor)
     }
-    pub fn capture_authored_images(
+    /// Readmit a projection against the current branch's unchanged installed
+    /// graph. Durable definition occurrences still belong to the same source.
+    pub fn readmit_unchanged_authored_branch(
         &self,
         branch: &SignalDurableBranchHandle,
+        definition: &crate::durability::SignalDefinitionTransitionArtifact,
+        contracts: &[crate::data::conditional_execution::InstalledSignalConditionalContract],
+        installation: &mut dyn crate::durability::SignalAuthoredOwnerInstallation,
         execution: &ExecutionRequest<'_, '_>,
-    ) -> Result<(SignalAuthoredImage, SignalRuntimeAuthoredImage), SignalDurableSourceDenial> {
+    ) -> Result<(), SignalDurableSourceDenial> {
+        use SignalDurableSourceDenial as D;
+        let (owner, basis) = self.owned_durable_branch(branch)?;
+        let admission = owner
+            .admit()
+            .map_err(super::basis_port::denial_mapping::map_basis_admission_denial)
+            .map_err(D::Admission)?;
+        let id = basis.owner_branch_id();
+        let cell = owner
+            .lookup_cell(&admission, id)
+            .map_err(|denial| super::owner::basis::map_basis_registry_denial(denial, id))
+            .map_err(D::Observation)?;
+        cell.readmit_unchanged_authored_branch(
+            &owner,
+            &admission,
+            basis,
+            definition,
+            contracts,
+            installation,
+            execution,
+        )
+    }
+
+    fn owned_durable_branch<'a>(
+        &self,
+        branch: &'a SignalDurableBranchHandle,
+    ) -> Result<(Arc<SignalOwner<D, I, T>>, &'a AdmittedSignalBranchBasis), SignalDurableSourceDenial>
+    {
         use SignalDurableSourceDenial as D;
         if branch.descriptor().owner() != self.identity {
             return Err(D::ForeignOwner);
@@ -218,6 +251,15 @@ where
         if !owner.basis_has_owner_affinity(basis) {
             return Err(D::ForeignBasis);
         }
+        Ok((owner, basis))
+    }
+    pub fn capture_authored_images(
+        &self,
+        branch: &SignalDurableBranchHandle,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<(SignalAuthoredImage, SignalRuntimeAuthoredImage), SignalDurableSourceDenial> {
+        use SignalDurableSourceDenial as D;
+        let (owner, basis) = self.owned_durable_branch(branch)?;
         let admission = owner
             .admit()
             .map_err(super::basis_port::denial_mapping::map_basis_admission_denial)

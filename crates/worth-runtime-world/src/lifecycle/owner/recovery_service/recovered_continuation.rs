@@ -73,6 +73,7 @@ where
             match self.complete_recovered_signal_leg(
                 execution,
                 &effects.record,
+                &mut None,
                 &cancellation.token(),
             ) {
                 Ok(super::recovered_signal_leg::SignalLegProgress::Durable) => {}

@@ -14,11 +14,22 @@ use worth_signal::facade::{
 };
 use worth_store_application::{facade::DirectorySignalOverlay, *};
 
+mod programme;
+pub use programme::{open_with_authored_programme, reference_programme_value};
+
 const CONDITIONAL: &str = "application-home-counter";
 
 pub fn open_with_authored_conditional(
     request: ApplicationHomeRequest,
     execution: &ExecutionRequest<'_, '_>,
+) -> Result<WorldHomeFixture, WorldHomeFixtureRefusal> {
+    open_authored(request, execution, None)
+}
+
+fn open_authored(
+    request: ApplicationHomeRequest,
+    execution: &ExecutionRequest<'_, '_>,
+    topology: Option<bool>,
 ) -> Result<WorldHomeFixture, WorldHomeFixtureRefusal> {
     use WorldHomeFixtureRefusal as D;
     let recovered = recover_home(request, execution).map_err(|cause| D::Home(Box::new(cause)))?;
@@ -48,14 +59,7 @@ pub fn open_with_authored_conditional(
     )
     .map_err(|cause| D::World(Box::new(cause)))?;
     let (_, bridge) = source.query_source_parts();
-    let mut builder = Box::new(
-        BridgeConditionalRuntimeBuilder::with_owned_signal_graph(
-            bridge,
-            worth_signal::facade::runtime::SignalConditionalEvaluationBudget::development(),
-        )
-        .unwrap(),
-    );
-    builder.install_owned_conditional(installation(2)).unwrap();
+    let builder = programme_builder(bridge, topology);
     let mut bindings = Bindings(builder.retain_fresh_authored_bindings(execution).unwrap());
     let signal = readmit_query_signal(source, builder, &mut bindings, execution)
         .map_err(|cause| D::World(Box::new(cause)))?;
@@ -69,6 +73,44 @@ pub fn open_with_authored_conditional(
         .consume(|home| home);
         Ok(WorldHomeFixture { home, authored })
     })
+}
+
+fn programme_builder(
+    bridge: RuntimeBridge,
+    topology: Option<bool>,
+) -> Box<BridgeConditionalRuntimeBuilder> {
+    use worth_signal::facade::SignalGraph;
+    let mut graph = Box::new(SignalGraph::new());
+    if let Some(successor) = topology {
+        programme::nodes(&mut graph, successor);
+    }
+    let mut builder = Box::new(
+        BridgeConditionalRuntimeBuilder::new(
+            bridge,
+            graph,
+            worth_signal::facade::runtime::SignalConditionalEvaluationBudget::development(),
+        )
+        .unwrap(),
+    );
+    let incumbent = installation(2);
+    if let Some(successor) = topology {
+        let secondary = counter_definition(
+            "application-home-secondary-counter",
+            23,
+            SignalConditionalVersionComparator::Tolerance(1),
+        );
+        let definitions = if successor {
+            [secondary, incumbent]
+        } else {
+            [incumbent, secondary]
+        };
+        for definition in definitions {
+            builder.install_owned_conditional(definition).unwrap();
+        }
+    } else {
+        builder.install_owned_conditional(incumbent).unwrap();
+    }
+    builder
 }
 
 impl WorldHomeFixture {
@@ -175,23 +217,39 @@ fn installed(
 ) -> Arc<BridgeInstalledConditionalLowering> {
     assembly
         .with_authored_branch(root(assembly), |view| {
-            view.with_conditional_definitions(|items| items.next().unwrap())
+            view.with_conditional_definitions(|items| {
+                std::iter::from_fn(|| items.next())
+                    .find(|lowering| lowering.contract().identity() == CONDITIONAL)
+                    .unwrap()
+            })
         })
         .unwrap()
 }
 
 fn installation(value: u64) -> BridgeOwnedConditionalInstallationRequest {
+    counter_definition(
+        CONDITIONAL,
+        value,
+        SignalConditionalVersionComparator::Exact,
+    )
+}
+
+fn counter_definition(
+    identity: &str,
+    value: u64,
+    output_comparator: SignalConditionalVersionComparator,
+) -> BridgeOwnedConditionalInstallationRequest {
     BridgeOwnedConditionalInstallationRequest {
         contract: BridgeConditionalContract::new(BridgeConditionalContractParts {
-            identity: Arc::from(CONDITIONAL),
+            identity: Arc::from(identity),
             dependency_count: 0,
             condition_dependency_ordinals: Vec::new(),
             condition: BridgeConditionalCondition::OnDemand,
             dependency_comparator: SignalConditionalVersionComparator::Exact,
-            output_comparator: SignalConditionalVersionComparator::Exact,
+            output_comparator,
             artifact_reuse: SignalConditionalArtifactReuse::NotReusable,
         }),
-        location: BridgeConditionalLocation::operation(CONDITIONAL),
+        location: BridgeConditionalLocation::operation(identity),
         dependencies: Vec::new(),
         providers: BridgeConditionalProviderSet::new()
             .authored_trigger(Requested)

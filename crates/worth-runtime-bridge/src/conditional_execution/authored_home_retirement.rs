@@ -40,7 +40,7 @@ impl BridgeReadmittedAuthoredAssembly {
         request: &ExecutionRequest<'_, '_>,
         native: &RelationalRuntime,
     ) -> Result<(), Denial> {
-        self.program
+        self.program()
             .bridge
             .preflight_home_retirement(native, request)?;
         if Arc::strong_count(&self.branches) != 1 {
@@ -79,7 +79,13 @@ impl BridgeReadmittedAuthoredAssembly {
                 }
             }
         }
-        if Arc::strong_count(&self.program) != 1 {
+        if Arc::strong_count(
+            &self
+                .program
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        ) != 1
+        {
             return Err(Denial::Busy);
         }
         self.signal
@@ -170,8 +176,13 @@ impl BridgeReadmittedAuthoredAssembly {
             installation: _,
             async_definitions: _,
             conditional_evaluation_budget: _,
-        } = Arc::try_unwrap(program)
-            .unwrap_or_else(|_| unreachable!("checked holders leave the original programme"));
+            _async_memory: _,
+        } = Arc::try_unwrap(
+            program
+                .into_inner()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
+        .unwrap_or_else(|_| unreachable!("checked holders leave the original programme"));
         *prepared.state = Some(RetiringAuthoredState {
             _stopped_signal: stopped_signal,
             bridge: Some(bridge),

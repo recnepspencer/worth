@@ -7,7 +7,7 @@
 
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
-use worth_query_execution::facade::application_home_integration::PreparedHomeProgramTransitionTarget;
+use worth_query_execution::facade::application_home_integration::PreparedHomeTransitionSignalProgram;
 use worth_relational::facade::{
     indexes::DerivedIndexMaintenanceBudget, runtime::RelationalRuntime,
 };
@@ -25,7 +25,7 @@ pub(super) fn preflight_fresh_target_budget<Schema: ApplicationSchemaComposition
     native: &RelationalRuntime,
     source: &ProductBranchObservation,
     plan: &WorthQueryHomeProgramTransitionPlan,
-    target: &PreparedHomeProgramTransitionTarget<Schema, Program>,
+    target: &PreparedHomeTransitionSignalProgram<Schema, Program>,
     resources: DerivedIndexMaintenanceBudget,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {

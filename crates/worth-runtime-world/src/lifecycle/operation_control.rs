@@ -8,8 +8,8 @@ use std::sync::{
     Arc, Condvar, Mutex, Weak,
 };
 use std::time::Duration;
-#[path = "operation_control/recovered_disposition.rs"]
-mod recovered_disposition;
+#[path = "operation_control/publication_stage.rs"]
+mod publication_stage;
 
 #[path = "operation_control/currentness_hold.rs"]
 mod currentness_hold;
@@ -23,7 +23,8 @@ mod workspace;
 #[derive(Clone, Default)]
 pub struct RuntimeWorldOperationControlForTest {
     performed_publication: Arc<performed_publication::PerformedPublicationSlot>,
-    recovered_disposition: Arc<recovered_disposition::RecoveredDispositionSlot>,
+    recovered_disposition: Arc<publication_stage::PublicationStageSlot>,
+    planned_signal_leg: Arc<publication_stage::PublicationStageSlot>,
     pending_product_compare: Arc<ProductCompareSlot>,
     pending_currentness: Arc<ProductCurrentnessSlot>,
     workspace: Arc<workspace::WorkspaceControls>,

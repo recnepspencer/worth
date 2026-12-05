@@ -76,7 +76,7 @@ pub struct BridgeAuthoredDependencyDescription {
     meaning: Arc<FundedMeaning>,
 }
 impl BridgeAuthoredDependencyDescription {
-    pub(super) fn capture(
+    pub(in crate::conditional_execution) fn capture(
         execution: &ExecutionRequest<'_, '_>,
         candidate: &BridgeSemanticDependencyCandidate,
     ) -> Result<Self, D> {

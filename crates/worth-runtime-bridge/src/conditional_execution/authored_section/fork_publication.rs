@@ -193,7 +193,7 @@ impl BridgeReadmittedAuthoredAssembly {
                 target,
                 phase: Phase::Preparing,
             },
-            program: Arc::clone(&self.program),
+            program: self.program(),
             inherited,
             prepared: None,
             _memory: memory,

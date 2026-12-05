@@ -12,6 +12,9 @@ use crate::recovery::{
 };
 use std::ops::ControlFlow;
 use std::sync::Arc;
+use worth_runtime_bridge::facade::{
+    BridgeDurableDefinitionPublicationDenial, BridgePreparedAuthoredSignalLeg,
+};
 use worth_signal::facade::durability::SignalReadmittedSourcePoint;
 
 /// Whether the original now holds Signal's durable effect.
@@ -30,9 +33,17 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         record: &RecoveredWorldPublicationRecord,
+        staged: &mut Option<BridgePreparedAuthoredSignalLeg>,
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
     ) -> Result<SignalLegProgress, Denial> {
         let Some(leg) = &record.planned_signal else {
+            if staged.is_some() {
+                return Err(Denial::SignalLeg(
+                    crate::lifecycle::WorldSignalLegDenial::Bridge(Box::new(
+                        BridgeDurableDefinitionPublicationDenial::PlannedLegChanged,
+                    )),
+                ));
+            }
             return Ok(SignalLegProgress::Durable);
         };
         let RuntimeWorldSignalServices::Authored(attachment) = &self.state.signal else {
@@ -47,6 +58,7 @@ where
                         leg.planned.leg(),
                         record.expected.basis().signal_basis(),
                         record.open.association.clone(),
+                        staged,
                     )
                     .map_err(Denial::SignalLeg)?;
                 // From here a lost fate must never begin a second leg.

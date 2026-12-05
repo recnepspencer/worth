@@ -39,9 +39,7 @@ pub(crate) trait RuntimeWorldOwnerExecutionService {
         &self,
         execution: worth_execution::ExecutionRequest<'_, '_>,
         prepared: PreparedCompositePublicationWithSignal,
-        publication: std::sync::Arc<
-            crate::publication::AuthoredConditionalDefinitionAttemptCustody,
-        >,
+        publication: std::sync::Arc<crate::publication::AuthoredSignalAttemptCustody>,
         runtime_ctx: &mut Self::SignalContext,
         cancellation: &RuntimeWorldCancellationToken,
         apply: F,

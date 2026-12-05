@@ -68,12 +68,30 @@ pub fn predecessor_request(
 pub fn successor_request(
     location: std::path::PathBuf,
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
+    successor_with_configuration(location, configuration())
+}
+
+pub fn successor_with_incompatible_predicate(
+    location: std::path::PathBuf,
+) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
+    let mut configuration = configuration();
+    configuration.0.installation_predicate = configuration
+        .0
+        .installation_predicate
+        .with_authored_protocol_version(2);
+    successor_with_configuration(location, configuration)
+}
+
+fn successor_with_configuration(
+    location: std::path::PathBuf,
+    configuration: (TemporalContributionConfiguration,),
+) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
     WorthQueryApplicationHomeRequest::new(
         WorthQueryApplicationHomeLocation::Directory(location),
         validated_program(),
         application_installation::WorthQueryApplicationProgramRoster::new(),
         TemporalHostSchema::declaration().unwrap(),
-        configuration(),
+        configuration,
         ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111").unwrap(),
         checkpoint::checkpoint_limits(),
         |_, _, _| panic!("existing Home cannot initialize during successor open"),

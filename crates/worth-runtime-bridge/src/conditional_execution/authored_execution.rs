@@ -45,6 +45,7 @@ impl BridgeReadmittedAuthoredAssembly {
         &self,
         branch: worth_foundational::facade::DurableSignalBranchIdentity,
     ) -> Result<BridgeAuthoredConditionalExecution<'_>, BridgeAuthoredBranchDenial> {
+        let program = self.program();
         let projection = self.branches.projection(branch)?;
         let serving = projection.serving(branch)?;
         Ok(BridgeAuthoredConditionalExecution {
@@ -52,7 +53,7 @@ impl BridgeReadmittedAuthoredAssembly {
             async_declarations: Arc::clone(&serving.async_declarations),
             async_observation_authority: Arc::clone(&serving.async_observation_authority),
             signal: &self.signal,
-            program: Arc::clone(&self.program),
+            program,
             lowerings: Arc::clone(&serving.lowerings),
             retention: Arc::clone(&serving.retention),
             allocations: Arc::clone(&serving._allocations),

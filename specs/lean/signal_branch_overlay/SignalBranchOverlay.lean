@@ -1,3 +1,20 @@
+-- proof-mirror: crates/worth-signal/src/durability/authored_image/codec/primitives.rs:78-84 sha256:87706aa7ff905e876b7771b56f495f555bd51f7f93828c1c94379cab8024270e
+-- proof-mirror: crates/worth-signal/src/data/graph/authored_image.rs:36-117 sha256:0cd05636defa44521a749f9588c7fe0961a0a3836ac166e0f0967deaf0c97fe3
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_slots.rs:12-46 sha256:79747692a6f92524b5d83ab0b37135d7222c932dd56b147acfad4ca72646bc88
+-- proof-mirror: crates/worth-signal/src/data/graph/programme_successor.rs:7-51 sha256:561798f084536dd0c53069a2177a0202731097121919cec64fa628af311d6a38
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:240-255 sha256:c71c867f5b59b60c1ca4611cce9c138c26f66b6c7ab323232e87ffd7b4197d8b
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/authored_section/signal_publication.rs:68-92 sha256:e757eecdf34f7461aaf2995c31a5ba80dbf29d1eaf5c374db2f836784e30ef1e
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:116-182 sha256:c925721ebdfe7f8c3b45954535bb6640e12ae73c6759dbfb210583b5688a89cc
+-- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/composite_programme.rs:108-143 sha256:1584e88b83f124cd6337790d1a673b7168c15d672e401f36f3b8be101e56bd35
+-- proof-mirror: crates/worth-runtime-world/src/lifecycle/authored_signal/signal_leg.rs:82-106 sha256:8f37e488abcc7982dbd31b99d2761bf2113a6ef3f858bfd78227bcb0cdba968d
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-213 sha256:4bfa679914280ae60aac0434bc4bdf60f3d25226ac6d3734da3ef3a31b409e56
+-- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/fresh_bindings.rs:97-137 sha256:2fbec8e748dfb3d98d05ad2d98212d2a4acb1c3c709880d1435f287cd03d11f3
+-- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/authored_provenance.rs:86-114 sha256:2c1b028e50d79c2759ec80ad270e68531f20d8a6d7d4e6b0770b31a661a602fd
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/readmission/transition/intent.rs:61-76 sha256:8c3d55c94e7070b00ce8c3cb480e711f391c3508364b25c6a7a5a5830f360266
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs:86-109 sha256:ca3583afdfd5cb331be9048384cade4276cf8c2f4264d094b59a80bbd4ea81a2
+-- proof-mirror: crates/worth-runtime-world/src/durability/planned_signal_leg.rs:27-60 sha256:289e7780535c33df2fd7931c8de857ed5924b50d2af4589505e4deb2ab99aaf3
+-- proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:102-138 sha256:e94980d98ba99a1d8a6ee8cbaab5b5fc11036c371cf022718af22532d98154f9
+-- proof-mirror: crates/worth-runtime-world/src/lifecycle/builder/home_readmission/reconcile/unpublished.rs:153-168 sha256:fa7e1bad517609345589e6e5df740bbbc2d1cd895f1f1402560d446799dc040c
 -- proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/dirty_cone.rs:11-51 sha256:c910ffc61c32a47f36de92aebece5c34b1ea87d86ccb5f5708aa7250e0fd2acc
 -- proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/resolution_preparation.rs:155-174 sha256:0d4e6c3b8bccf5ca45f62712de876ba1c645b7d9ae35e6d959bf452554ca72a1
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/persistent_fork.rs:17-62 sha256:c5be903362da976f04d56152666f0b06d07aa3df706bffe35cd87b2ae8ba2bbf
@@ -190,6 +207,20 @@ theorem retained_predecessor_page_is_a_miss
   apply (corrupted_or_mismatched_sidecar_fails_closed _ _ _).2
   exact Or.inr (Or.inr (Or.inr (Or.inl changed)))
 
+-- Bounded reclaim removes leaves only from the exact superseded root.
+def reclaimSidecarRoot (superseded : SidecarBasis)
+    (pages : SidecarBasis → Option α) : SidecarBasis → Option α :=
+  fun expected => if expected = superseded then none else pages expected
+
+theorem reclaim_superseded_root_preserves_successor_page
+    (predecessor successor : SidecarBasis) (pages : SidecarBasis → Option α)
+    (differentSchema : successor.schema ≠ predecessor.schema) :
+    reclaimSidecarRoot predecessor pages successor = pages successor := by
+  have differentBasis : successor ≠ predecessor := by
+    intro same
+    exact differentSchema (congrArg SidecarBasis.schema same)
+  simp [reclaimSidecarRoot, differentBasis]
+
 structure OverlayGraph (size : Nat) where
   isVolatile : Fin size → Bool
   upstream : Fin size → List (Fin size)
@@ -338,5 +369,170 @@ theorem stable_cone_permits_page_write (graph : OverlayGraph size) (slot : Nat)
     persist graph slot pages candidate =
       (some slot, fun index => if index = slot then some candidate else pages index) := by
   simp [persist, (overlay_nodes_are_persistable_iff _ _).mpr clear]
+
+
+structure PreservedSignalHome where
+  world : Nat
+  signal : Nat
+  definitions : List Nat
+  deriving DecidableEq
+
+-- The declaration, dependency and provider checks yield one verdict per
+-- installed runtime-authored definition. The unchanged graph keeps the
+-- selected Signal basis and original definition occurrences.
+def preparePreservedSignalHome (admitted : Nat → Bool)
+    (home : PreservedSignalHome) : Option PreservedSignalHome :=
+  if home.definitions.all admitted then some home else none
+
+def finishPreservedSignalHome (admitted : Nat → Bool)
+    (home : PreservedSignalHome) : PreservedSignalHome :=
+  match preparePreservedSignalHome admitted home with
+  | none => home
+  | some preserved => { preserved with world := preserved.world + 1 }
+
+theorem incompatible_definition_refuses_before_effects (admitted : Nat → Bool)
+    (home : PreservedSignalHome) (rejected : Nat) (persisted : rejected ∈ home.definitions)
+    (incompatible : admitted rejected = false) :
+    preparePreservedSignalHome admitted home = none ∧
+      finishPreservedSignalHome admitted home = home := by
+  have denied : home.definitions.all admitted = false := by
+    cases verdict : home.definitions.all admitted with
+    | false => rfl
+    | true =>
+      have accepted := (List.all_eq_true.mp verdict) rejected persisted
+      simp [incompatible] at accepted
+  simp [preparePreservedSignalHome, finishPreservedSignalHome, denied]
+
+theorem compatible_program_keeps_original_signal_definitions (admitted : Nat → Bool)
+    (home : PreservedSignalHome) (accepted : home.definitions.all admitted = true) :
+    finishPreservedSignalHome admitted home = { home with world := home.world + 1 } := by
+  simp [finishPreservedSignalHome, preparePreservedSignalHome, accepted]
+
+inductive RecoveredMixedSignalLeg
+  | noOwnerEffect
+  | continueSignal
+  | selectExistingEffects
+  deriving DecidableEq
+
+-- A continued disposition must already name both owners' durable effects.
+def readmitMixedSignalLeg (planned native signal continued : Bool) :
+    Option RecoveredMixedSignalLeg :=
+  match planned, native, signal, continued with
+  | _, false, false, false => some .noOwnerEffect
+  | true, true, false, false => some .continueSignal
+  | true, true, true, _ => some .selectExistingEffects
+  | _, _, _, _ => none
+
+theorem native_effect_requires_recorded_signal_plan (signal continued : Bool) :
+    readmitMixedSignalLeg false true signal continued = none := by
+  cases signal <;> cases continued <;> rfl
+
+theorem signal_effect_requires_native_effect (planned continued : Bool) :
+    readmitMixedSignalLeg planned false true continued = none := by
+  cases planned <;> cases continued <;> rfl
+
+theorem cold_mixed_transition_recovers_each_durable_cut :
+    readmitMixedSignalLeg true false false false = some .noOwnerEffect ∧
+    readmitMixedSignalLeg true true false false = some .continueSignal ∧
+    readmitMixedSignalLeg true true true false = some .selectExistingEffects := by decide
+
+theorem selecting_existing_mixed_effects_requires_both_owners
+    (planned native signal continued : Bool)
+    (selected : readmitMixedSignalLeg planned native signal continued = some .selectExistingEffects) :
+    planned = true ∧ native = true ∧ signal = true := by
+  cases planned <;> cases native <;> cases signal <;> cases continued <;>
+    simp_all [readmitMixedSignalLeg]
+
+-- The mixed leg prepares on the original definition source and binds the
+-- entire successor image. The owned definitions come from that exact source.
+structure PreparedProgrammeTopology where
+  original : Nat
+  successor : Nat
+  definitions : List Nat
+  deriving DecidableEq
+
+def prepareProgrammeTopology (current original successor : Nat)
+    (retained : List Nat) (compatible : Nat → Bool) : Option PreparedProgrammeTopology :=
+  if current = original ∧ retained.all compatible then
+    some ⟨original, successor, retained⟩
+  else none
+
+def selectProgrammeTopology (prepared : PreparedProgrammeTopology) (published : Nat)
+    (native signal : Bool) : Option (Nat × List Nat) :=
+  if native ∧ signal ∧ prepared.successor = published then
+    some (published, prepared.definitions)
+  else none
+
+theorem preparing_topology_requires_the_exact_original
+    (current original successor : Nat) (retained : List Nat) (compatible : Nat → Bool)
+    (foreign : current ≠ original) :
+    prepareProgrammeTopology current original successor retained compatible = none := by
+  simp [prepareProgrammeTopology, foreign]
+
+theorem selecting_topology_requires_the_exact_published_successor
+    (prepared : PreparedProgrammeTopology) (published : Nat)
+    (foreign : prepared.successor ≠ published) (native signal : Bool) :
+    selectProgrammeTopology prepared published native signal = none := by
+  simp [selectProgrammeTopology, foreign]
+
+theorem selected_topology_retains_the_original_definitions
+    (original successor : Nat) (definitions : List Nat) (compatible : Nat → Bool)
+    (allCompatible : definitions.all compatible = true) :
+    (prepareProgrammeTopology original original successor definitions compatible).bind
+      (fun prepared => selectProgrammeTopology prepared successor true true) =
+        some (successor, definitions) := by
+  simp [prepareProgrammeTopology, selectProgrammeTopology, allCompatible]
+
+-- A prepared graph is usable only with its admitted live source. On recovery
+-- a supplied stage must also carry the exact recorded programme before Signal begins.
+def admitStagedProgramme (prepared : PreparedProgrammeTopology)
+    (liveSource recordedSuccessor : Nat) : Option PreparedProgrammeTopology :=
+  if prepared.original = liveSource ∧ prepared.successor = recordedSuccessor then
+    some prepared
+  else none
+
+theorem mismatched_staging_cannot_begin_the_recovered_signal_leg
+    (prepared : PreparedProgrammeTopology) (liveSource recordedSuccessor : Nat)
+    (mismatched : prepared.successor ≠ recordedSuccessor) :
+    admitStagedProgramme prepared liveSource recordedSuccessor = none := by
+  simp [admitStagedProgramme, mismatched]
+
+theorem foreign_live_staging_cannot_supply_a_programme_graph
+    (prepared : PreparedProgrammeTopology) (liveSource recordedSuccessor : Nat)
+    (foreign : prepared.original ≠ liveSource) :
+    admitStagedProgramme prepared liveSource recordedSuccessor = none := by
+  simp [admitStagedProgramme, foreign]
+
+theorem admitted_staging_delivers_the_prepared_graph
+    (prepared : PreparedProgrammeTopology) :
+    admitStagedProgramme prepared prepared.original prepared.successor = some prepared := by
+  simp [admitStagedProgramme]
+
+-- The Bridge key selects the durable address. Signal's image writer changes
+-- all construction-local references in the same admitted permutation.
+def recordedNodeSlot (sourceIndex : Nat) (order : List (Nat × Nat)) : Nat :=
+  ((order.find? (fun entry => entry.1 == sourceIndex)).map Prod.snd).getD sourceIndex
+
+def isSlotPermutation (source target : List Nat) : Prop :=
+  source.Nodup ∧ target.Nodup ∧ ∀ index, index ∈ source ↔ index ∈ target
+
+theorem construction_slot_reorder_retains_recorded_slot (sourceIndex slot : Nat)
+    (order : List (Nat × Nat)) :
+    recordedNodeSlot sourceIndex ((sourceIndex, slot) :: order) = slot := by
+  simp [recordedNodeSlot]
+
+theorem admitted_slot_permutation_has_no_duplicate_destination (source target : List Nat)
+    (admitted : isSlotPermutation source target) : target.Nodup := admitted.2.1
+
+theorem admitted_slot_permutation_cannot_overwrite_an_unrelated_slot
+    (source target : List Nat) (admitted : isSlotPermutation source target)
+    (unrelated : Nat) (outsideSource : unrelated ∉ source) : unrelated ∉ target :=
+  fun insideTarget => outsideSource ((admitted.2.2 unrelated).mpr insideTarget)
+
+theorem closing_a_slot_move_preserves_both_nodes (sourceIndex destination : Nat)
+    (distinct : destination ≠ sourceIndex) :
+    recordedNodeSlot sourceIndex [(sourceIndex, destination), (destination, sourceIndex)] = destination ∧
+      recordedNodeSlot destination [(sourceIndex, destination), (destination, sourceIndex)] = sourceIndex := by
+  simp [recordedNodeSlot, Ne.symm distinct]
 
 end SignalBranchOverlay

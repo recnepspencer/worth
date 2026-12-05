@@ -86,7 +86,7 @@ pub(in crate::domain_computation::primary_graph) struct PreparedPrimaryGraphMean
     pub(in crate::domain_computation::primary_graph) recovered_checkpoint_restore_work:
         Option<worth_relational::facade::durability::CheckpointRestoreWork>,
     pub(in crate::domain_computation::primary_graph) invariant_installation_receipt:
-        RelationalInitialSchemaInstallationReceipt,
+        Option<RelationalInitialSchemaInstallationReceipt>,
     pub(in crate::domain_computation::primary_graph) expected_invariant_inventory_digest: [u8; 32],
     pub(in crate::domain_computation::primary_graph) typed_rows:
         super::super::typed_bootstrap::TypedBootstrapRows,

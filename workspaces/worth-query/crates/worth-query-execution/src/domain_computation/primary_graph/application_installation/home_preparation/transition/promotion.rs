@@ -1,11 +1,14 @@
 //! Consume the original B preparation only with its actual installed receipt.
-use super::super::super::super::bootstrap::native_meaning::PreparedNativeSchemaMeaning;
+use super::super::super::super::root::application_publication::ApplicationPublication;
 use super::*;
 use worth_foundational::facade::HomeProgramTransitionInstallationBinding;
 use worth_proof::AdmittedHomeProgramTransitionSuccessor;
+use worth_query_execution_lineage::facade::ports::{
+    PrimaryGraphIntegrationHandleInternalPort as _, PrimaryGraphInternalPort as _,
+};
 
 pub struct QueryHomeTransitionPromotionRefused<Schema: ApplicationSchemaComposition, Program> {
-    _target: PreparedHomeProgramTransitionTarget<Schema, Program>,
+    _target: PreparedHomeTransitionSignalProgram<Schema, Program>,
     _receipt: Box<RelationalInitialSchemaInstallationReceipt>,
     _installation: AdmittedHomeProgramTransitionSuccessor<HomeProgramTransitionInstallationBinding>,
     cause: QueryHomeTransitionPreparationDenial,
@@ -18,31 +21,31 @@ impl<Schema: ApplicationSchemaComposition, Program>
     }
 }
 impl<Schema: ApplicationSchemaComposition, Program>
-    PreparedHomeProgramTransitionTarget<Schema, Program>
+    PreparedHomeTransitionSignalProgram<Schema, Program>
 {
     pub fn finish_home_program_transition(
-        self,
+        mut self,
         native: &RelationalRuntime,
         receipt: RelationalInitialSchemaInstallationReceipt,
         installation: AdmittedHomeProgramTransitionSuccessor<
             HomeProgramTransitionInstallationBinding,
         >,
     ) -> Result<
-        ReadmittedExistingHomeNativeMeaning<Schema, Program>,
+        PreparedExistingHomeSignalProgram<Schema, Program>,
         QueryHomeTransitionPromotionRefused<Schema, Program>,
     > {
         let checked = (|| {
             native
                 .admit_installed_home_program_target(&self.contracts, &receipt, &installation)
                 .map_err(QueryHomeTransitionPreparationDenial::Native)?;
-            let installed = self._pending._state.installed.binding_identity();
+            let installed = self.program.state.installed.binding_identity();
             let meaning = installation.binding();
             if meaning.successor()
                 != [
                     *installed.package_identity(),
                     *installed.schema_identity(),
                     worth_foundational::facade::CanonicalDigestId::new(
-                        *self._pending._state.support.initial_revision.as_bytes(),
+                        *self.program.state.support.initial_revision.as_bytes(),
                     ),
                 ]
                 || receipt.runtime_instance_id() != native.runtime_instance_id()
@@ -53,10 +56,20 @@ impl<Schema: ApplicationSchemaComposition, Program>
                     RelationalHomeProgramContractDenial::TargetCatalogMismatch,
                 ));
             }
-            self._pending
-                ._inventory
+            self.inventory
                 .require_receipt(&receipt)
-                .map_err(QueryHomeTransitionPreparationDenial::Compiler)
+                .map_err(QueryHomeTransitionPreparationDenial::Compiler)?;
+            self.program
+                .bootstrap
+                .graph
+                .integration_handle()
+                .source_owner_ref()
+                .activate_home_transition_source(&receipt, &installation)
+                .map_err(|cause| {
+                    QueryHomeTransitionPreparationDenial::Compiler(author_source::denied(format!(
+                        "successor Native companion attachment refused: {cause:?}"
+                    )))
+                })
         })();
         if let Err(cause) = checked {
             return Err(QueryHomeTransitionPromotionRefused {
@@ -66,26 +79,22 @@ impl<Schema: ApplicationSchemaComposition, Program>
                 cause,
             });
         }
-        let HomeTransitionTargetCustody {
-            mut _state,
-            _layout,
-            _managed_sources,
-            _source_initializer,
-            _inventory,
-        } = *self._pending;
-        _state.transition_installation = Some(installation);
-        let schema = Box::new(
-            PreparedNativeSchemaMeaning {
-                managed_sources: _managed_sources,
-                source_initializer: _source_initializer,
-                layout: _layout,
-                receipt,
-                expected_invariant_inventory_digest: _inventory.digest(),
-            }
-            .bind_sources(&native.main_branch_identity()),
-        );
-        Ok(ReadmittedExistingHomeNativeMeaning::from_transition(
-            _state, schema,
-        ))
+        self.program.state.transition_installation = Some(installation);
+        let ownership = self
+            .program
+            .source_scope_ownership
+            .take()
+            .expect("a staged program retains its prepared ownership declarations");
+        let publication = ownership.attach(ApplicationPublication::installed(&receipt));
+        self.program
+            .bootstrap
+            .graph
+            .attach_home_transition_publication(publication);
+        self.program
+            .bootstrap
+            .attach_transition_native_receipt(receipt);
+        Ok(PreparedExistingHomeSignalProgram {
+            prepared: self.program,
+        })
     }
 }

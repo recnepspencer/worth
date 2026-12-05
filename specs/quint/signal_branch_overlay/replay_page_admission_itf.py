@@ -1,4 +1,9 @@
-"""Replay the Directory court's WORTH_SIGNAL_OVERLAY_ITF trace against Quint."""
+"""Replay independent cold Directory page observations against Quint.
+
+Run the cold_overlay_pages_require_the_exact_branch_head_schema_scope_and_checksum
+court with WORTH_SIGNAL_OVERLAY_ITF set to the output path, then pass that path
+to this script.
+"""
 
 import argparse
 import json

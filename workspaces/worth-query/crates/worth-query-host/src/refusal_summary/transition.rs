@@ -60,7 +60,8 @@ impl WorthQueryUserFacingRefusal for WorthQueryHomeProgramTransitionDenial {
             | Self::Continuation(_)
             | Self::Observation(_)
             | Self::Composition(_)
-            | Self::BridgeProgramme(_) => UPGRADE_UNFINISHED,
+            | Self::BridgeProgramme(_)
+            | Self::AuthoredSignalPreservation { .. } => UPGRADE_UNFINISHED,
         }
     }
 }
@@ -75,7 +76,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
             Phase::Configuration(cause)
             | Phase::BeforeCompilation { cause, .. }
             | Phase::Transition { cause, .. } => cause.user_summary(),
-            Phase::Compilation { .. } => INTERNAL,
+            Phase::Compilation { .. } | Phase::SignalPreparation { .. } => INTERNAL,
             Phase::Promotion { .. } => UPGRADE_UNFINISHED,
         }
     }

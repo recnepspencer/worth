@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 mod authored;
-pub(crate) use authored::AuthoredConditionalDefinitionAttemptCustody;
+pub(crate) use authored::AuthoredSignalAttemptCustody;
 
 use worth_runtime_bridge::facade::BridgeAppliedConditionalInstallationExtension;
 use worth_runtime_bridge::facade::BridgePreparedConditionalInstallationExtension;
@@ -14,7 +14,7 @@ use super::ActiveAttemptCustody;
 /// catalog record. Its caller lease never holds a World lock across Bridge work.
 #[derive(Default)]
 pub(crate) struct ConditionalDefinitionAttemptCustody {
-    authored: Mutex<Option<Arc<AuthoredConditionalDefinitionAttemptCustody>>>,
+    authored: Mutex<Option<Arc<AuthoredSignalAttemptCustody>>>,
     prepared: Mutex<Option<BridgePreparedConditionalInstallationExtension>>,
     publication: Mutex<Option<AdmittedSignalConditionalDefinitionPublication>>,
     binding: Mutex<Option<SignalConditionalDefinitionAdvanceBinding>>,

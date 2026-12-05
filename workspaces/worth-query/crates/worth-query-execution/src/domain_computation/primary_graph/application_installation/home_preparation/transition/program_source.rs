@@ -1,6 +1,6 @@
 //! Observe the source branch's admitted programme once, before reserving its open.
 use super::*;
-impl<S: ApplicationSchemaComposition, P> PreparedHomeProgramTransitionTarget<S, P> {
+impl<S: ApplicationSchemaComposition, P> PreparedHomeTransitionSignalProgram<S, P> {
     pub fn admit_home_transition_program_source<A: ApplicationSchemaComposition, AP>(
         &self,
         predecessor: &PreparedExistingHomeSignalProgram<A, AP>,
@@ -30,7 +30,7 @@ impl<S: ApplicationSchemaComposition, P> PreparedHomeProgramTransitionTarget<S, 
             usize::MAX,
             "transition branch does not activate either admitted programme",
             |rendering| {
-                selected = predecessor.predecessor_program_for_rendering(rendering).or_else(|| self._pending._state.support.roster.entries().iter().find(|entry| super::super::super::super::program_occurrence::program_revision_rendering(entry.revision()) == *rendering).map(|entry| *entry.revision()));
+                selected = predecessor.predecessor_program_for_rendering(rendering).or_else(|| self.program.state.support.roster.entries().iter().find(|entry| super::super::super::super::program_occurrence::program_revision_rendering(entry.revision()) == *rendering).map(|entry| *entry.revision()));
                 selected.is_some()
             },
         )?;

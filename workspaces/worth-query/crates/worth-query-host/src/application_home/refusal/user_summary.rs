@@ -49,8 +49,7 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
             }
             Phase::Binding { .. }
             | Phase::TransitionProgrammeHandoff { .. }
-            | Phase::TransitionSignalProgramPreparation { .. }
-            | Phase::TransitionComposition { .. } => VERSION_MISMATCH,
+            => VERSION_MISMATCH,
             Phase::Preparation(Preparation::InitialState(cause) | Preparation::Publication(cause)) =>
                 Summary::of(refusal_category(cause)),
             Phase::InitialState { cause, .. } => Summary::of(refusal_category(cause)),

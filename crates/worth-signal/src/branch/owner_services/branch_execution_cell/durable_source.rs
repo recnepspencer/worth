@@ -64,6 +64,51 @@ where
             Ok((descriptor, observation))
         })
     }
+    pub(in crate::branch::owner_services) fn readmit_unchanged_authored_branch(
+        &self,
+        owner: &SignalOwner<Dm, I, T>,
+        admission: &SignalOwnerOperationAdmission<'_>,
+        basis: &AdmittedSignalBranchBasis,
+        definition: &crate::durability::SignalDefinitionTransitionArtifact,
+        contracts: &[crate::data::conditional_execution::InstalledSignalConditionalContract],
+        installation: &mut dyn crate::durability::SignalAuthoredOwnerInstallation,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), D> {
+        self.inspect_durable_source(admission, |state| {
+            let live = state.observation().map_err(|error| {
+                D::Observation(
+                    crate::branch::SignalBranchBasisObservationDenial::InvalidOwnerObservation {
+                        error,
+                    },
+                )
+            })?;
+            if !owner.is_current_canonical_basis(
+                basis,
+                self.branch_id,
+                self.incarnation().get(),
+                &live,
+            ) {
+                return Err(D::ForeignBasis);
+            }
+            let descriptor = state
+                .durable_descriptor()
+                .map_err(D::Frame)?
+                .ok_or(D::SourceNotInstalled)?;
+            if descriptor.definition() != definition.reference()
+                || descriptor.branch() != definition.branch()
+            {
+                return Err(D::DescriptorMismatch);
+            }
+            crate::durability::readmit_retained_programme_projection(
+                state.state().graph(),
+                definition,
+                contracts,
+                installation,
+                execution,
+            )
+        })
+    }
+
     pub(in crate::branch::owner_services) fn capture_durable_source(
         &self,
         owner: &SignalOwner<Dm, I, T>,

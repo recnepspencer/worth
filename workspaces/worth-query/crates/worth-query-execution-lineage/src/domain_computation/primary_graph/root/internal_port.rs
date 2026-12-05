@@ -10,7 +10,7 @@ use worth_relational::facade::runtime::RelationalRuntime;
 
 use super::super::ordinary_read::WorthQueryReadingTable;
 use super::super::schema_layout::WorthQueryPrimaryGraphLayout;
-use super::application_publication::ApplicationPublication;
+use super::application_publication::{ApplicationPublication, ApplicationPublicationSlot};
 use super::home_retirement::PrimaryGraphSourceCustody;
 use super::{WorthQueryPrimaryGraph, WorthQueryPrimaryGraphIntegrationHandle};
 use crate::domain_computation::execution_runtime::{
@@ -47,7 +47,7 @@ pub trait PrimaryGraphInternalPort: Sized {
     fn retain_layout(&self) -> Arc<WorthQueryPrimaryGraphLayout>;
     fn layout_ref(&self) -> &Arc<WorthQueryPrimaryGraphLayout>;
     fn application_publication_ref(&self) -> Option<&Arc<ApplicationPublication>>;
-    fn application_publication_mut(&mut self) -> &mut Option<Arc<ApplicationPublication>>;
+    fn take_installation_application_publication(&mut self) -> Option<Arc<ApplicationPublication>>;
     fn set_application_publication(&mut self, publication: Option<Arc<ApplicationPublication>>);
     fn managed_derived_views(&self) -> Arc<dyn ManagedDerivedViewPort>;
     fn integration_handle(&self) -> WorthQueryPrimaryGraphIntegrationHandle;
@@ -139,12 +139,28 @@ impl PrimaryGraphInternalPort for WorthQueryPrimaryGraph {
         self.application_publication.as_ref()
     }
 
-    fn application_publication_mut(&mut self) -> &mut Option<Arc<ApplicationPublication>> {
-        &mut self.application_publication
+    fn take_installation_application_publication(&mut self) -> Option<Arc<ApplicationPublication>> {
+        assert!(!matches!(
+            self.application_publication,
+            ApplicationPublicationSlot::Transition(_)
+        ));
+        match std::mem::take(&mut self.application_publication) {
+            ApplicationPublicationSlot::Installed(publication) => Some(publication),
+            ApplicationPublicationSlot::Unbound => None,
+            ApplicationPublicationSlot::Transition(_) => {
+                unreachable!("the transition slot remains shared until promotion")
+            }
+        }
     }
 
     fn set_application_publication(&mut self, publication: Option<Arc<ApplicationPublication>>) {
-        self.application_publication = publication;
+        assert!(!matches!(
+            self.application_publication,
+            ApplicationPublicationSlot::Transition(_)
+        ));
+        self.application_publication = publication
+            .map(ApplicationPublicationSlot::Installed)
+            .unwrap_or_default();
     }
 
     fn managed_derived_views(&self) -> Arc<dyn ManagedDerivedViewPort> {
