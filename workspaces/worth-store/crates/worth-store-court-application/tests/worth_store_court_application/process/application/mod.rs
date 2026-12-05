@@ -10,6 +10,7 @@ mod no_pending_owners;
 mod publication_close;
 mod query_correction_transport;
 mod query_readmission;
+mod sealed_page_repack;
 mod signal_overlay_reclamation;
 pub(crate) mod wal_first_commits;
 mod world_branch_retirement;

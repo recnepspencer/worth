@@ -61,8 +61,8 @@ impl RecordPublicationDirector {
             _ => {
                 if let Some(source) = prepared.extent_rewrite_source() {
                     self.build_extent_record_rewrite(&prepared, source)
-                } else if let Some(target) = prepared.sealed_page_repack() {
-                    self.build_sealed_page_repack(&prepared, target)
+                } else if let Some(source) = prepared.sealed_page_repack() {
+                    self.build_sealed_page_repack(&prepared, source)
                 } else if prepared.selected_segment_rewrite() {
                     self.build_selected_segment_rewrite(&prepared)
                 } else {

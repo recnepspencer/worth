@@ -32,15 +32,15 @@ full monolithic 64-entry-per-pass (256-per-round) superseded-inline throughput
 while bounding both retired artifacts and discovery steps.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:19-35 sha256:8d407c7abaffc3c91ce73f6d806c4f1647f7d43201bbfeb683d443a6947216dc
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:90-159 sha256:b2e6fe18f642e453873c57019bdfe55ee2711b988210058a48f6197bb43f3b45
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:161-200 sha256:1d246c9c6ce31eae4acf36cf14416a83a4ec8cd65b88101041c6b7eebd86168e
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:202-240 sha256:f4dd911c9b38dae4640774da525fd1c4e6744c245464bf14d07901da8c67132e
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:19-36 sha256:57b9cc3556befc0c04703d227d8e704c9ecf5fb870c695a1c7ecb0a7bd3d8642
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:94-168 sha256:a54fa66ca9a08e9a107140d7e80a774a9d3ac427792143815a8c2a9fcfd79334
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:170-209 sha256:1d246c9c6ce31eae4acf36cf14416a83a4ec8cd65b88101041c6b7eebd86168e
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:211-254 sha256:c642228383a9402c3d0845568b3d0462cb520ac972f1f9196348ae3af88b8d34
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:41-70 sha256:473059d9f018b8bf53ee0c5904c907efc1c6e23d16c3458816c8053ad45b6f85
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:90-138 sha256:d3d6db216dbfc943fd6c5e1b7253cf551ac1291a0cbbe17d091272a7060ccb91
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:161-178 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:90-146 sha256:880fbba0962100addb6b983689020833f9dfbbbef8a1c48e76056b7aa91e3386
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:169-186 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_retirement.rs:84-105 sha256:99a07062310ca9af8c316d960f439417320a521b7f7a7f1debc0267bca306389
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:45-126 sha256:39ffb029d4a3da2a829c46fba04144ca3a4f24023a653e9003c53e3306b6a73c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:52-136 sha256:dfc03acade97c351ae1637e9532330099d91eedaedf663bb477f4ea62ab721d7
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/retirement.rs:79-111 sha256:5e2e8959b6ddccda20dca384fceb069a14116204d5ee760bf0f42d0b35063424
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/superseded_inline.rs:86-108 sha256:de8930e7b50d46a53e7793b789c5afe22c42a52a264f68ca70d0034940ed6cf3
 
@@ -90,12 +90,14 @@ inductive ReclaimEnd | drained | budgetExhausted | denied (denial : Denial)
 
 inductive Slice
   | repack (generations : Nat)
+  | repackCheckpoint
   | evacuate (moves : Nat)
   | reclaim (artifacts bytes : Nat)
   deriving DecidableEq, Repr
 
 inductive Outcome
   | repacked (count : Nat) (ending : RepackEnd)
+  | repackCheckpointed
   | evacuated (count : Nat) (ending : EvacuationEnd)
   | reclaimed (retired discovered bytes : Nat) (ending : ReclaimEnd)
   | stopped
@@ -108,6 +110,7 @@ inductive Failure | retirement | execution | unanswered
 
 inductive Phase
   | repack (repacked : Nat)
+  | repackCheckpoint
   | evacuate (repacked : Bool) (moved : Nat)
   | reclaim (progressed : Bool) (pass spent bytes : Nat)
   | done
@@ -142,6 +145,7 @@ def reclaimSlice (b : Budget) (spent : Nat) : Nat :=
 def nextSlice (b : Budget) (s : Schedule) : Option Slice :=
   match s.phase with
   | .repack r => some (.repack (repackSlice b r))
+  | .repackCheckpoint => some .repackCheckpoint
   | .evacuate _ m => some (.evacuate (evacuationSlice b m))
   | .reclaim _ _ spent bytes => some (.reclaim (reclaimSlice b spent) (b.passBytes - bytes))
   | .done => none
@@ -155,7 +159,8 @@ def afterRound (b : Budget) (s : Schedule) (progressed : Bool) : Schedule :=
 def afterRepack (b : Budget) (r count : Nat) (ending : RepackEnd) : Phase :=
   let full := ending == .budgetExhausted && count == repackSlice b r
   if full && r + count < b.repackGenerations then .repack (r + count)
-  else .evacuate (decide (r + count > 0) || ending == .budgetExhausted) 0
+  else if r + count > 0 then .repackCheckpoint
+  else .evacuate (ending == .budgetExhausted) 0
 
 /-- `after_evacuation`. -/
 def afterEvacuation (b : Budget) (repacked : Bool) (m count : Nat) (ending : EvacuationEnd) :
@@ -190,6 +195,10 @@ def recordWith (defers : Denial → Bool) (stepWorkFn : Nat → Nat → Nat)
   | .repacked count ending =>
     match s.phase with
     | .repack r => .next ⟨s.round, afterRepack b r count ending⟩
+    | _ => .failed .unanswered
+  | .repackCheckpointed =>
+    match s.phase with
+    | .repackCheckpoint => .next ⟨s.round, .evacuate true 0⟩
     | _ => .failed .unanswered
   | .evacuated count ending =>
     match s.phase with
@@ -238,6 +247,7 @@ def run := runWith record
 
 def WithinHold (b : Budget) : Slice → Prop
   | .repack g => g ≤ b.sliceGenerations
+  | .repackCheckpoint => True
   | .evacuate m => m ≤ b.sliceMoves
   | .reclaim a bytes => a ≤ b.sliceArtifacts ∧ bytes ≤ b.passBytes
 
@@ -245,7 +255,8 @@ theorem nextSlice_within_hold (b : Budget) (s : Schedule) (slice : Slice)
     (h : nextSlice b s = some slice) : WithinHold b slice := by
   unfold nextSlice at h
   split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
-    simp only [WithinHold, repackSlice, evacuationSlice, reclaimSlice] <;> omega
+    simp only [WithinHold, repackSlice, evacuationSlice, reclaimSlice] <;>
+    first | trivial | omega
 
 theorem run_holds_within_hold (b : Budget) (s : Schedule) (steps : List Step) :
     ∀ slice ∈ (runWith record b s steps).1, WithinHold b slice := by
@@ -274,6 +285,7 @@ theorem run_holds_within_hold (b : Budget) (s : Schedule) (steps : List Step) :
 
 def PhaseInv (b : Budget) : Phase → Prop
   | .repack r => r < b.repackGenerations
+  | .repackCheckpoint => True
   | .evacuate _ m => m < b.evacuationMoves
   | .reclaim _ pass spent bytes => pass < b.passes ∧ spent < b.passArtifacts ∧ bytes < b.passBytes
   | .done => True
@@ -294,6 +306,7 @@ theorem nextSlice_within_remaining (b : Budget) (s : Schedule)
     (hs : PositiveSlices b) (hi : Inv b s) :
     match s.phase with
     | .repack r => 0 < repackSlice b r ∧ r + repackSlice b r ≤ b.repackGenerations
+    | .repackCheckpoint => True
     | .evacuate _ m => 0 < evacuationSlice b m ∧ m + evacuationSlice b m ≤ b.evacuationMoves
     | .reclaim _ _ spent bytes =>
       0 < reclaimSlice b spent ∧ spent + reclaimSlice b spent ≤ b.passArtifacts ∧
@@ -302,7 +315,8 @@ theorem nextSlice_within_remaining (b : Budget) (s : Schedule)
   obtain ⟨_, hp⟩ := hi
   obtain ⟨h1, h2, h3⟩ := hs
   cases hph : s.phase <;> simp only [hph, PhaseInv] at hp ⊢ <;>
-    simp only [repackSlice, evacuationSlice, reclaimSlice] <;> omega
+    simp only [repackSlice, evacuationSlice, reclaimSlice] <;>
+    first | trivial | omega
 
 theorem afterRound_inv (b : Budget) (s : Schedule) (p : Bool) (hb : PositiveBudget b)
     (hr : s.round < b.rounds) : Inv b (afterRound b s p) := by
@@ -329,7 +343,13 @@ theorem record_inv (b : Budget) (s s' : Schedule) (o : Outcome)
     split
     · rename_i h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h
       simp only [PhaseInv]; exact h.2
-    · simp only [PhaseInv]; exact hb.2.2.1
+    · split
+      · trivial
+      · simp only [PhaseInv]; exact hb.2.2.1
+  | repackCheckpointed =>
+    cases hph : s.phase <;> simp only [hph, reduceCtorEq] at hr
+    simp only [Recorded.next.injEq] at hr; subst hr
+    exact ⟨hround, hb.2.2.1⟩
   | evacuated count ending =>
     cases hph : s.phase <;> simp only [hph, reduceCtorEq] at hr
     simp only [Recorded.next.injEq] at hr; subst hr
@@ -383,7 +403,7 @@ theorem ceilDiv_step_lt (n d : Nat) (hn : 0 < n) (hd : 0 < d) (hgt : d < n) :
 
 /-- Maximum writer holds one round can ever execute. -/
 def roundMaxHolds (b : Budget) : Nat :=
-  ceilDiv b.repackGenerations b.sliceGenerations +
+  ceilDiv b.repackGenerations b.sliceGenerations + 1 +
     ceilDiv b.evacuationMoves b.sliceMoves +
     b.passes * ceilDiv b.passArtifacts b.sliceArtifacts
 
@@ -399,8 +419,11 @@ def phaseMeasure (b : Budget) (s : Schedule) : Nat :=
   | .evacuate _ m =>
     ceilDiv (b.evacuationMoves - m) b.sliceMoves +
       b.passes * passHolds + tailRounds
+  | .repackCheckpoint =>
+    1 + ceilDiv b.evacuationMoves b.sliceMoves +
+      b.passes * passHolds + tailRounds
   | .repack r =>
-    ceilDiv (b.repackGenerations - r) b.sliceGenerations +
+    ceilDiv (b.repackGenerations - r) b.sliceGenerations + 1 +
       ceilDiv b.evacuationMoves b.sliceMoves +
       b.passes * passHolds + tailRounds
 
@@ -439,6 +462,8 @@ theorem record_decreases_measure (b : Budget) (s s' : Schedule) (o : Outcome)
       simp only [hph, PhaseInv] at hp
       have hpos := ceilDiv_pos (b.repackGenerations - r) b.sliceGenerations (by omega) hs1
       simp only [phaseMeasure, hph]; omega
+    | repackCheckpoint =>
+      simp only [phaseMeasure, hph]; omega
     | evacuate _ m =>
       simp only [hph, PhaseInv] at hp
       have hpos := ceilDiv_pos (b.evacuationMoves - m) b.sliceMoves (by omega) hs2
@@ -461,8 +486,15 @@ theorem record_decreases_measure (b : Budget) (s s' : Schedule) (o : Outcome)
       have hlt := ceilDiv_step_lt (b.repackGenerations - r) b.sliceGenerations (by omega) hs1 (by omega)
       have hsub : b.repackGenerations - (r + count) = b.repackGenerations - r - b.sliceGenerations := by omega
       simp only [phaseMeasure, hph, hsub]; omega
-    · have hpos := ceilDiv_pos (b.repackGenerations - r) b.sliceGenerations (by omega) hs1
-      simp only [phaseMeasure, hph, Nat.sub_zero]; omega
+    · split
+      · have hpos := ceilDiv_pos (b.repackGenerations - r) b.sliceGenerations (by omega) hs1
+        simp only [phaseMeasure, hph]; omega
+      · have hpos := ceilDiv_pos (b.repackGenerations - r) b.sliceGenerations (by omega) hs1
+        simp only [phaseMeasure, hph, Nat.sub_zero]; omega
+  | repackCheckpointed =>
+    cases hph : s.phase <;> simp only [hph, reduceCtorEq] at hr
+    simp only [Recorded.next.injEq] at hr; subst hr
+    simp only [phaseMeasure, hph, Nat.sub_zero]; omega
   | evacuated count ending =>
     cases hph : s.phase <;> simp only [hph, reduceCtorEq] at hr
     rename_i repacked m
@@ -549,6 +581,8 @@ theorem run_holds_le_measure (b : Budget) (s : Schedule) (steps : List Step)
           simp only [hph, PhaseInv] at hp
           have h := ceilDiv_pos (b.repackGenerations - r) b.sliceGenerations (by omega) hs1
           simp only [phaseMeasure, hph]; omega
+        | repackCheckpoint =>
+          simp only [phaseMeasure, hph]; omega
         | evacuate _ m =>
           simp only [hph, PhaseInv] at hp
           have h := ceilDiv_pos (b.evacuationMoves - m) b.sliceMoves (by omega) hs2
@@ -574,27 +608,30 @@ theorem run_holds_le_measure (b : Budget) (s : Schedule) (steps : List Step)
             simp only [hrec, List.length_cons]
             omega
 
-/-- Production schedule never executes more than 224 writer holds on any input
-sequence, adversarial zero-progress answers included. -/
-theorem prod_run_holds_le_224 (steps : List Step) :
-    (run prod start steps).1.length ≤ 224 := by
+/-- Production schedule never executes more than 226 writer holds on any input
+sequence, adversarial zero-progress answers included (2 rounds × (16 repack +
+1 trailing repack checkpoint + 64 move + 32 reclaim)). -/
+theorem prod_run_holds_le_226 (steps : List Step) :
+    (run prod start steps).1.length ≤ 226 := by
   have hb : PositiveBudget prod := by
     simp [PositiveBudget, prod]
   have hs : PositiveSlices prod := by
     simp [PositiveSlices, prod]
   have h := run_holds_le_measure prod start steps hb hs (start_inv prod hb)
-  have hm : phaseMeasure prod start = 224 := by decide
+  have hm : phaseMeasure prod start = 226 := by decide
   omega
 
 /-! ## Monolithic ceiling & discovery throughput conservation -/
 
 def fullAnswer : Slice → Except Failure Outcome
   | .repack g => .ok (.repacked g .budgetExhausted)
+  | .repackCheckpoint => .ok .repackCheckpointed
   | .evacuate m => .ok (.evacuated m .budgetExhausted)
   | .reclaim a _ => .ok (.reclaimed a 0 0 .budgetExhausted)
 
 def discoveryOnlyAnswer : Slice → Except Failure Outcome
   | .repack _ => .ok (.repacked 0 .idle)
+  | .repackCheckpoint => .ok .repackCheckpointed
   | .evacuate _ => .ok (.evacuated 0 .idle)
   | .reclaim a _ => .ok (.reclaimed 0 a 0 .budgetExhausted)
 
@@ -605,6 +642,11 @@ def repackTotal : List Slice → Nat
   | [] => 0
   | .repack g :: rest => g + repackTotal rest
   | _ :: rest => repackTotal rest
+
+def repackCheckpointTotal : List Slice → Nat
+  | [] => 0
+  | .repackCheckpoint :: rest => 1 + repackCheckpointTotal rest
+  | _ :: rest => repackCheckpointTotal rest
 
 def evacuationTotal : List Slice → Nat
   | [] => 0
@@ -625,7 +667,9 @@ def slicedTotals (b : Budget) (holds : Nat) : Nat × Nat × Nat :=
   (repackTotal held, evacuationTotal held, reclaimTotal held)
 
 theorem full_slices_reach_the_monolithic_ceiling :
-    slicedTotals prod 300 = ceiling prod ∧ (run prod start (fullSteps 300)).1.length = 224 ∧
+    slicedTotals prod 300 = ceiling prod ∧
+      repackCheckpointTotal (run prod start (fullSteps 300)).1 = prod.rounds ∧
+      (run prod start (fullSteps 300)).1.length = 226 ∧
       (run prod start (fullSteps 300)).2 = .ended := by
   decide +kernel
 
@@ -787,10 +831,10 @@ theorem vector_idle :
 
 theorem vector_progressing_round :
     scripted [.repacked 1 .budgetExhausted, .repacked 1 .budgetExhausted,
-      .repacked 0 .budgetExhausted, .evacuated 0 .awaitingRetirement,
+      .repacked 0 .budgetExhausted, .repackCheckpointed, .evacuated 0 .awaitingRetirement,
       .reclaimed 8 0 1048576 .budgetExhausted, .reclaimed 3 0 0 .drained,
       .repacked 0 .idle, .evacuated 0 .idle, .reclaimed 0 0 0 .drained] =
-      ([.repack 1, .repack 1, .repack 1, .evacuate 1, .reclaim 8 67108864,
+      ([.repack 1, .repack 1, .repack 1, .repackCheckpoint, .evacuate 1, .reclaim 8 67108864,
         .reclaim 8 66060288, .repack 1, .evacuate 1, .reclaim 8 67108864], .ended) := by decide
 
 theorem vector_fatal_after_new_pass :
@@ -800,8 +844,8 @@ theorem vector_fatal_after_new_pass :
         .failed .retirement) := by decide
 
 theorem vector_stopped_mid_round :
-    scripted [.repacked 1 .budgetExhausted, .repacked 0 .refused, .evacuated 1 .budgetExhausted,
-      .stopped, .reclaimed 0 0 0 .drained] =
-      ([.repack 1, .repack 1, .evacuate 1, .evacuate 1], .ended) := by decide
+    scripted [.repacked 1 .budgetExhausted, .repacked 0 .refused, .repackCheckpointed,
+      .evacuated 1 .budgetExhausted, .stopped, .reclaimed 0 0 0 .drained] =
+      ([.repack 1, .repack 1, .repackCheckpoint, .evacuate 1, .evacuate 1], .ended) := by decide
 
 end ReclaimSliceBounds
