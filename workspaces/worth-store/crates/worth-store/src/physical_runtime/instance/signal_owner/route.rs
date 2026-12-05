@@ -12,19 +12,16 @@ use crate::physical_runtime::work::{
     PhysicalWorkIdentity, PhysicalWorkPreEffectDenial, PhysicalWorkReadiness, ReadyPhysicalWork,
 };
 
-use super::PhysicalSignalDeltaApplicationFailure;
+use super::{mailbox::PhysicalSignalMailbox, PhysicalSignalDeltaApplicationFailure};
 
 mod command;
-mod mailbox;
 
 pub(in crate::physical_runtime::instance::signal_owner) use command::PhysicalSignalRouteCommand;
-pub(in crate::physical_runtime::instance::signal_owner) use mailbox::{
-    PhysicalSignalRouteMailbox, ROUTE_COMMAND_CAPACITY,
-};
+pub(in crate::physical_runtime::instance::signal_owner) const ROUTE_COMMAND_CAPACITY: usize = 8;
 
 pub(super) struct PhysicalSignalRouteOwner {
     pub(super) route: PhysicalSignalAspectBindingDigest,
-    pub(super) mailbox: Arc<PhysicalSignalRouteMailbox>,
+    pub(super) mailbox: Arc<PhysicalSignalMailbox>,
 }
 
 impl PhysicalSignalRouteOwner {

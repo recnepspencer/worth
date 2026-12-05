@@ -1,2 +1,2 @@
 mod backlog_upkeep;
-mod wal_group_commit;
+pub(crate) mod wal_group_commit;

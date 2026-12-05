@@ -110,7 +110,7 @@ fn measure(round: usize, writers: usize, name: &str, policy: WalGroupCommitPolic
     let _closed = serving.close();
 }
 
-fn publish(serving: &ServingPhysicalRuntime, writer: usize, position: u64) {
+pub(crate) fn publish(serving: &ServingPhysicalRuntime, writer: usize, position: u64) {
     let mut bundle = serving.ordered_journal_bundle();
     bundle
         .stage(
@@ -130,7 +130,7 @@ fn publish(serving: &ServingPhysicalRuntime, writer: usize, position: u64) {
     );
 }
 
-fn open_store(path: &std::path::Path) -> ServingPhysicalRuntime {
+pub(crate) fn open_store(path: &std::path::Path) -> ServingPhysicalRuntime {
     let runtime = PhysicalStore::admit(
         PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), path).unwrap(),
     )

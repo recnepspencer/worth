@@ -16,13 +16,8 @@ impl PhysicalWorkSignalOwner {
         &self,
         settled: &SettledPhysicalWork,
     ) -> PhysicalSignalSettlementOutcome {
-        if !completion_fate(settled.evidence().fate()) {
-            if !settled.retry_is_physically_safe()
-                && let Some(route) = self.route(settled.signal_binding())
-            {
-                route.release(settled.intent().identity());
-            }
-            return PhysicalSignalSettlementOutcome::ReconciledFromPhysicalTruth;
+        if let Some(outcome) = self.settle_without_derived_completion(settled) {
+            return outcome;
         }
         if !self.retain_settlement_obligation(settled) {
             self.admission_status.revoke();
@@ -41,6 +36,23 @@ impl PhysicalWorkSignalOwner {
             self.reconciliation.resolve(settled.intent().identity());
         }
         outcome
+    }
+
+    /// Work whose fate completes nothing derived settles from physical truth;
+    /// unless it may be retried, its Signal locality is released.
+    pub(super) fn settle_without_derived_completion(
+        &self,
+        settled: &SettledPhysicalWork,
+    ) -> Option<PhysicalSignalSettlementOutcome> {
+        if completion_fate(settled.evidence().fate()) {
+            return None;
+        }
+        if !settled.retry_is_physically_safe()
+            && let Some(route) = self.route(settled.signal_binding())
+        {
+            route.release(settled.intent().identity());
+        }
+        Some(PhysicalSignalSettlementOutcome::ReconciledFromPhysicalTruth)
     }
 
     pub(in crate::physical_runtime) fn retain_settlement_obligation(
@@ -243,7 +255,7 @@ fn completion_fate(fate: PhysicalWorkEffectFate) -> bool {
     )
 }
 
-fn settlement_envelope(
+pub(super) fn settlement_envelope(
     settled: &SettledPhysicalWork,
 ) -> worth_signal::facade::RawCompletionEnvelope {
     let signal = settled.signal_evidence();

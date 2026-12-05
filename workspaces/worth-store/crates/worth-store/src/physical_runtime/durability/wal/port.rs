@@ -241,8 +241,11 @@ impl PhysicalWalAppendPort {
         reserved
             .root_projection()
             .expose_arena_reservations_to_wal();
-        let outcome = match self.execution.execute_physical_work(command) {
-            Ok(outcome) => outcome,
+        let settled = match self
+            .execution
+            .execute_physical_work_posting_settlement(command)
+        {
+            Ok(settled) => settled,
             Err(cause) => {
                 reserved.root_projection().arena_wal_proven_no_effect();
                 return PhysicalWalGroupMemberAppendOutcome::NotStarted {
@@ -251,7 +254,6 @@ impl PhysicalWalAppendPort {
                 };
             }
         };
-        let settled = outcome.into_settled();
         let work = settled.intent().identity();
         match settled.into_evidence() {
             PhysicalWorkSettlementEvidence::WalAppend {

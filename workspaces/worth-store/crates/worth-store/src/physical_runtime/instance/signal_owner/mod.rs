@@ -1,9 +1,11 @@
 mod availability;
 mod graph;
 mod lifecycle_join;
+mod mailbox;
 mod outcome;
 mod reconciliation;
 mod route;
+mod settlement_post;
 mod wake;
 mod worker;
 #[cfg(feature = "certification-test-authority")]
@@ -114,6 +116,14 @@ impl PhysicalWorkSignalOwner {
         route: PhysicalSignalAspectBindingDigest,
     ) -> Option<usize> {
         self.graph_worker.route_depth_for_certification(route)
+    }
+
+    /// Commands handed to the Signal worker through route mailboxes. Every
+    /// one but a release is a round trip its caller waits on; posted
+    /// settlements travel the settlement lane instead.
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn route_commands_for_certification(&self) -> u64 {
+        self.graph_worker.route_commands_for_certification()
     }
 
     pub(in crate::physical_runtime) const fn runtime_identity(
@@ -290,6 +300,7 @@ impl PhysicalWorkSignalOwner {
     }
 
     pub(in crate::physical_runtime) fn dispose(mut self) -> PhysicalSignalShutdownOutcome {
+        let _ = self.harvest_posted_settlements();
         let (pending, overflow) = self.reconciliation.counts();
         let owner_was_available = self.admission_status.is_available();
         self.admission_status.revoke();

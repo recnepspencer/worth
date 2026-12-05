@@ -7,6 +7,7 @@ mod retirement;
 pub use retirement::CertificationRetirementPause;
 mod cutover;
 mod root_completion;
+mod signal_handoffs;
 mod tier_epoch;
 mod wal_durable;
 

@@ -57,14 +57,7 @@ impl crate::physical_runtime::instance::PhysicalStoreWorkRuntime {
         }
         let signals = self.signal.record_settlement_batch(&settled);
         for (work, signal) in settled.iter().zip(signals.iter()) {
-            self.submission
-                .record_derived_completion_causality(work.intent().identity(), *signal);
-            if *signal
-                == crate::physical_runtime::PhysicalSignalSettlementOutcome::DerivedStateUnavailable
-            {
-                self.submission
-                    .record_derived_reconciliation_deferred(work.intent().identity());
-            }
+            self.record_signal_settlement(work.intent().identity(), *signal);
         }
         derived_guard.complete();
         drop(effect_activities);

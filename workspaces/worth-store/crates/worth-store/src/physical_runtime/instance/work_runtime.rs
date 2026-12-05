@@ -127,6 +127,9 @@ impl PhysicalStoreWorkRuntime {
     }
 
     pub(in crate::physical_runtime) fn reconcile_signal_derivation(&self) {
+        for (identity, outcome) in self.signal.harvest_posted_settlements() {
+            self.record_signal_settlement(identity, outcome);
+        }
         for (identity, outcome) in self.signal.reconcile_settlements() {
             self.submission
                 .record_reconciled_derived_completion(identity, outcome);
@@ -162,6 +165,29 @@ impl PhysicalWorkExecution {
         &self,
         command: PhysicalExecutorCommand,
     ) -> Result<PhysicalWorkExecutionOutcome, PhysicalWorkPreEffectDenial> {
+        self.execute_admitted(command, PhysicalStoreWorkRuntime::execute_physical_work)
+    }
+
+    /// Executes WAL commit work whose Signal settlement is posted rather than
+    /// awaited; see `PhysicalStoreWorkRuntime::execute_physical_work_posting_settlement`.
+    pub(in crate::physical_runtime) fn execute_physical_work_posting_settlement(
+        &self,
+        command: PhysicalExecutorCommand,
+    ) -> Result<crate::physical_runtime::SettledPhysicalWork, PhysicalWorkPreEffectDenial> {
+        self.execute_admitted(
+            command,
+            PhysicalStoreWorkRuntime::execute_physical_work_posting_settlement,
+        )
+    }
+
+    fn execute_admitted<T>(
+        &self,
+        command: PhysicalExecutorCommand,
+        execute: impl FnOnce(
+            &PhysicalStoreWorkRuntime,
+            PhysicalExecutorCommand,
+        ) -> Result<T, PhysicalWorkPreEffectDenial>,
+    ) -> Result<T, PhysicalWorkPreEffectDenial> {
         let call = self.admit_call()?;
         let runtime = self
             .runtime
@@ -172,7 +198,7 @@ impl PhysicalWorkExecution {
             drop(call);
             return Err(PhysicalWorkPreEffectDenial::StaleGeneration);
         }
-        let outcome = runtime.execute_physical_work(command);
+        let outcome = execute(&runtime, command);
         drop(runtime);
         drop(call);
         outcome
