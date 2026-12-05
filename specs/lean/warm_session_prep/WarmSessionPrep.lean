@@ -39,7 +39,7 @@ The seed now admits only the occurrence's lease. The model shows:
     retention and one program binding fewer.
 -/
 
--- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/auto_key.rs:73-95 sha256:6bc1ce893d2fe8123592c8b07e938d58d374e73a1ade7e4d5b3b18267505974e
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/auto_key.rs:120-142 sha256:6bc1ce893d2fe8123592c8b07e938d58d374e73a1ade7e4d5b3b18267505974e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/context.rs:247-297 sha256:144d686d6b2b8e48da555c6d280b972f67c8a3d6e5669cc822353739456d002e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/context.rs:220-230 sha256:172675dede7ca3c6ec54782b42c500f925a463c128aeaf20bbe6ba71744aa604
 

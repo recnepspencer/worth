@@ -105,6 +105,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 ManagedParentCapture::Watch,
             )?;
             let selection = read
+                .observation
                 .selection
                 .take()
                 .ok_or(ReceiverCause::Refused(Refusal::ForeignSelection))?;

@@ -79,6 +79,7 @@ pub struct HomeInner<Schema, Program> {
     pub(super) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
     pub(super) open_disposition: WorthQueryHomeOpenDisposition,
     pub(crate) scope_access_sequence: Mutex<crate::shared_access::ScopeAccessSequence>,
+    pub(crate) auto_key_claims: Arc<crate::session::auto_key::AutoKeyClaims>,
     /// Coordinates Home writeback and branch lifecycle with root adoption.
     pub(super) root_change: Mutex<()>,
     /// Owned sessions and live subscriptions this Home must release on close.

@@ -1,6 +1,6 @@
 // Independent reference movement, tap delivery and redo custody obligations.
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/diagnostics/settlement.rs:25-80 sha256:d5a1ba021e17f6ea9143c62d3afbdca2402d77ec40ffeca1f9c67fe1abd5ed0a
-// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/execution.rs:70-101 sha256:6b20089613ba998cf7651f4fec31d2db39aa2a96981706b8c6fb1635487793e3
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/execution.rs:83-114 sha256:6b20089613ba998cf7651f4fec31d2db39aa2a96981706b8c6fb1635487793e3
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/transaction_tap.rs:32-113 sha256:3b69c4f8c5ae5959fcc9daaf9fdad3e6d4a81a468245627687a39b71aad49fac
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step/labels.rs:11-49 sha256:4f8e9d5d9d44183ad81c1e50cd8951dcdd9379f83be155cae0efdc33f08e8222
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/preview.rs:323-362 sha256:41e3659f87f1b4709b0fc3b67b7493ba011581e3d67e2427f63ec89f4edf4632

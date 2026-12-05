@@ -100,6 +100,7 @@ pub struct WorthQueryQuerySourceContext {
     principal: worth_relational::facade::identity::EntityId,
     scope: worth_relational::facade::identity::EntityId,
     occurrence: crate::basis::WorthQueryProductBranchReadIdentity,
+    independent_authorization_basis: bool,
 }
 
 impl WorthQueryQuerySourceContext {
@@ -124,6 +125,10 @@ impl WorthQueryQuerySourceContext {
     }
     pub fn scope(&self) -> worth_relational::facade::identity::EntityId {
         self.scope
+    }
+
+    pub(crate) const fn has_independent_authorization_basis(&self) -> bool {
+        self.independent_authorization_basis
     }
 }
 
@@ -172,7 +177,10 @@ impl WorthQueryManagedGraphWorkSession {
         &self,
     ) -> Result<WorthQueryQuerySourceContext, WorthQueryManagedGraphReadDenial> {
         let super::ProductReadBasis {
-            identity, _product, ..
+            identity,
+            _product,
+            authorization_product,
+            ..
         } = self.query_read_basis()?;
         if !self.branch.admits_query_basis(identity) {
             return Err(WorthQueryManagedGraphReadDenial::ForeignBasis);
@@ -180,14 +188,19 @@ impl WorthQueryManagedGraphWorkSession {
         let scope = self
             .entity_access_context()
             .ok_or(WorthQueryManagedGraphReadDenial::ForeignReadIntent)?;
+        let occurrence = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
+            _product.observation(),
+        );
+        let authorization = authorization_product.observation();
         Ok(WorthQueryQuerySourceContext {
             session: self.identity,
             runtime: self.runtime,
             principal: self.principal,
             scope,
-            occurrence: crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
-                _product.observation(),
-            ),
+            independent_authorization_basis: occurrence
+                .same_branch_occurrence_observation(authorization)
+                && !occurrence.matches_observation(authorization),
+            occurrence,
         })
     }
 

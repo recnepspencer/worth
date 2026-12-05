@@ -219,7 +219,10 @@ fn every_work_budget_stop_admission_or_inspection_refuses_as_capacity() {
             "{denial:?} renders {:?}",
             denial.refusal_category()
         );
-        assert!(denial.retryable());
+        assert_eq!(
+            denial.retryable(),
+            denial.user_summary().retry_hint().is_some()
+        );
         assert!(!denial.user_message().contains("WorthQuery"));
     }
     assert_eq!(

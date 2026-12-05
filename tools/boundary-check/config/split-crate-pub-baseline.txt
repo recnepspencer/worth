@@ -5171,7 +5171,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_quer
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::receiver::context::ParentContext
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::receiver::context::ParentContext::recheck_current
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::receiver::context::prepare
-worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::receiver::context::prepare_with_mode
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::receiver::watch::ManagedParentCompletionCapture
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::receiver::watch::WatchState
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::receiver::watch::open::live_denial

@@ -1,6 +1,8 @@
 //! Deterministic, restart-safe auto idempotency key derivation rooted purely
 //! in canonical durable branch and commit identity components (never process
 //! owner ordinals, live incarnation fences, or wall-clock samples).
+use std::sync::{Mutex, PoisonError};
+
 use sha2::{Digest, Sha256};
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
@@ -15,6 +17,51 @@ use worth_query_execution::facade::{
 /// Bounded so cumulative probing inside one metered request exhausts cleanly
 /// into `AutoIdempotencyKeysExhausted` within the default host work ceiling.
 pub(crate) const MAX_AUTO_KEY_PROBES: u64 = 64;
+
+/// Concurrent automatic submissions reserve disjoint probe ranges. An
+/// isolated submission starts at zero, including after a Directory reopen.
+#[derive(Default)]
+pub(crate) struct AutoKeyClaims(Mutex<AutoKeyClaimState>);
+
+#[derive(Default)]
+struct AutoKeyClaimState {
+    in_flight: u64,
+    next_probe: u64,
+}
+
+pub(crate) struct AutoKeyClaim<'home> {
+    claims: &'home AutoKeyClaims,
+    first_probe: u64,
+}
+
+impl AutoKeyClaims {
+    pub(crate) fn claim(&self) -> Option<AutoKeyClaim<'_>> {
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let first_probe = state.next_probe;
+        state.next_probe = first_probe.checked_add(MAX_AUTO_KEY_PROBES)?;
+        state.in_flight += 1;
+        Some(AutoKeyClaim {
+            claims: self,
+            first_probe,
+        })
+    }
+}
+
+impl AutoKeyClaim<'_> {
+    pub(crate) fn probes(&self) -> std::ops::Range<u64> {
+        self.first_probe..self.first_probe + MAX_AUTO_KEY_PROBES
+    }
+}
+
+impl Drop for AutoKeyClaim<'_> {
+    fn drop(&mut self) {
+        let mut state = self.claims.0.lock().unwrap_or_else(PoisonError::into_inner);
+        state.in_flight -= 1;
+        if state.in_flight == 0 {
+            state.next_probe = 0;
+        }
+    }
+}
 
 /// Deterministic restart-safe auto idempotency key derivation for
 /// [`WorthQueryHostSession::run`](super::WorthQueryHostSession::run).

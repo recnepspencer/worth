@@ -49,7 +49,7 @@ impl KnownProjectedHeapBytes for TaskRow {
 
 const SEED: &[(u64, &str, i64, i64)] = &[(1, "Beta", 20, 40), (2, "Alpha", 5, 15)];
 
-fn open(path: Option<&std::path::Path>, initialize: bool) -> Home {
+pub(super) fn open(path: Option<&std::path::Path>, initialize: bool) -> Home {
     let build = ApplicationBuildIdentity::parse("7b7b7b7b-7b7b-7b7b-7b7b-7b7b7b7b7b7b").unwrap();
     let config = WorthQueryHomeConfig::new(build, (Configuration::default(),)).with_initial_state(
         move |_, graph, installed| {
@@ -65,7 +65,7 @@ fn open(path: Option<&std::path::Path>, initialize: bool) -> Home {
     }
 }
 
-fn session(home: &Home) -> WorthQueryHostSession<'_, DaymarkSchema, Program> {
+pub(super) fn session(home: &Home) -> WorthQueryHostSession<'_, DaymarkSchema, Program> {
     let principal = authenticate_operator(home.runtime().installed_schema(), &request_scope());
     home.session(principal)
 }

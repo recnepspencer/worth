@@ -1,6 +1,8 @@
 //! Managed-Index Hard DX acceptance courts and 64-seed 4-family differential DST.
 //! Wired end-to-end through Target DX #7 (`#[worth_binary]`, `#[worth_index(..., kind = ..)]`,
 //! and `worth_query_application_program!` `managed_indexes: [...]`).
+mod authorization;
+mod concurrent_home;
 mod courts;
 mod courts_f64;
 mod courts_lifecycle;
@@ -49,7 +51,7 @@ worth_query_application_program! {
         identity: "hard_dx.shop.program.v1",
         contribution: Contribution {
             identity: "hard_dx.shop.contribution.v1",
-            members: [ShopFloor, PrincipalBinding],
+            members: [ShopFloor, PrincipalBinding, authorization::AssetMutationAuthorization],
         },
         managed_indexes: [
             TitlePrefixIndex,

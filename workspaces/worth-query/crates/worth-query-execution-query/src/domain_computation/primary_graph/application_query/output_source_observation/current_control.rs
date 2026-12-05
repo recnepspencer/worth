@@ -37,8 +37,8 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
         }
     }
 
-    /// Attaches a freshly selected branch-head observation for Source
-    /// authorization when `shared` pins an older historical snapshot.
+    /// Attaches the branch-head observation for ordinary Source authorization.
+    /// The shared data snapshot can be retained across a head advance.
     pub fn with_head_security(
         mut self,
         head_security: Option<

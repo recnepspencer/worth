@@ -149,6 +149,7 @@ pub(super) fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBi
                 .owner_ref()
                 .history_custody_port();
             super::reference::occurrence_reference(&history, &execution, occurrence)
+                .map_err(|cause| Denial::OccurrenceReference(Box::new(cause)))
         })
         .transpose()?;
     let (mut accepted, _, proof) = execute_authorized_read_with_access(

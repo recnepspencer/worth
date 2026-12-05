@@ -55,6 +55,9 @@ enum ManagedParentCapture {
 }
 struct ManagedParentRead<'plan, S: ApplicationSchema, B: ApplicationQueryBinding<S>> {
     plan: BoundPlan<'plan, S, B>,
+    observation: ManagedParentObservation,
+}
+struct ManagedParentObservation {
     kernel: read_execution::RawNonLiveKernelOutcome,
     authorization: super::super::WorthQueryApplicationAuthorizationWorkEvidence,
     proof: crate::domain_computation::provider_session::WorthQuerySessionGraphReadProof,
@@ -106,19 +109,26 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         B: ApplicationQueryBinding<S>,
         ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
     {
-        let context =
-            context::prepare_with_mode(execution, self, binding, &mut plan, allocation, true)?;
-        let read = self.read_managed_parent::<B>(
+        let observation = context::with_maintained_read(
             execution,
-            plan,
-            context,
-            external,
+            self,
+            binding,
+            &mut plan,
             allocation,
-            ManagedParentCapture::None,
+            |plan, context| {
+                self.observe_managed_parent::<B>(
+                    execution,
+                    plan,
+                    context,
+                    external,
+                    allocation,
+                    ManagedParentCapture::None,
+                )
+            },
         )?;
         self.finish_managed_parent::<B>(
             execution,
-            read,
+            ManagedParentRead { plan, observation },
             watch::ManagedParentCompletionCapture::None,
         )
         .map(|completed| completed.read)
@@ -149,9 +159,9 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             self,
             &decode,
             read.plan,
-            read.kernel,
-            read.authorization,
-            read.proof,
+            read.observation.kernel,
+            read.observation.authorization,
+            read.observation.proof,
             |kernel, governance, request, query| {
                 read_execution::project_non_live_kernel_with_decode::<
                     S,
@@ -192,6 +202,25 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         B: ApplicationQueryBinding<S>,
         ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
     {
+        let observation = self.observe_managed_parent::<B>(
+            execution, &plan, context, external, allocation, capture,
+        )?;
+        Ok(ManagedParentRead { plan, observation })
+    }
+
+    fn observe_managed_parent<B>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        plan: &BoundPlan<'_, S, B>,
+        context: context::ParentContext<'_, S>,
+        external: &WorthQueryAuthenticatedExternalPrincipal<S>,
+        allocation: &Arc<SourceFactsAllocation>,
+        capture: ManagedParentCapture,
+    ) -> Result<ManagedParentObservation, ReceiverCause>
+    where
+        B: ApplicationQueryBinding<S>,
+        ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
+    {
         let adapter = self
             .managed_indexes
             .executor(execution, &context.association, allocation)?
@@ -218,7 +247,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             .find(|(name, _)| name.as_ref() == parameter.as_str())
             .map(|(_, value)| value)
             .ok_or(ReceiverCause::Refused(Refusal::MissingProbe))?;
-        let lease = if let Some(head_security) = context.head_security.as_ref() {
+        let lease = if let Some(head_security) = context.maintained_read_security() {
             let shared = context
                 .selected
                 .retain_selection(execution)?
@@ -271,7 +300,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             .rows(&plan.graph_work, plan.controls.request_scope())
             .map_err(|cause| ReceiverCause::Provider(ProviderExecutionDenial::Selection(cause)))?;
         let (kernel, authorization, proof) =
-            execute_authorized_read(execution, self, &plan, |runtime, graph, plan| {
+            execute_authorized_read(execution, self, plan, |runtime, graph, plan| {
                 let mut read = ReadPlan::of(plan);
                 read.managed_rows = Some(rows);
                 read.material_source = Some(allocation);
@@ -317,8 +346,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         // The genuine SDK request/session loan never enters the Sync read plan
         // and ends before the Parent's consuming Query terminal.
         drop(lease);
-        Ok(ManagedParentRead {
-            plan,
+        Ok(ManagedParentObservation {
             kernel,
             authorization,
             proof,

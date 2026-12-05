@@ -7,6 +7,10 @@ pub enum ManagedIndexReadSource {
     Applied(Arc<WorthQueryAppliedSourceRead>),
 }
 impl ManagedIndexReadSource {
+    pub(super) fn has_independent_authorization_basis(&self) -> bool {
+        matches!(self, Self::Positioned(source) if source.has_independent_authorization_basis())
+    }
+
     pub(super) fn admits_parent<Stop>(
         &self,
         parent: &WorthQueryManagedGraphWorkSession,

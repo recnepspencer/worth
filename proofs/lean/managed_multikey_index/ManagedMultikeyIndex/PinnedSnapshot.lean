@@ -1,4 +1,4 @@
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/receiver/context.rs:69-169 sha256:5c597f9da92ab2e1319b1df854478f5e1931f18c37852a53f10cd8272fea16c6
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/receiver/context.rs:73-179 sha256:059a85cbb2b07ea9c680bdd8d91b94c7e0cf706403f590c08f7f8927a360a436
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorization_observation.rs:60-107 sha256:969832aa46f6aba743a3a2a83a804a008efdc92494d9f2cf337151b1386202bc
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read.rs:219-239 sha256:644f1971d2b5e0bf9ac2290e5c7956d4423f7f7f8138ef091b53cbc1ce0afdab
 import StoreM4.PinSafety

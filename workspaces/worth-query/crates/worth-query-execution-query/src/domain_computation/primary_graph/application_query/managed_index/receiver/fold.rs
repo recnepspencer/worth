@@ -70,16 +70,27 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         })?;
         let allocation = SourceFactsAllocation::open(&execution)
             .map_err(|cause| managed_index_denial(ReceiverCause::Execution(cause), None))?;
-        self.fold_parent_source::<B, I>(&execution, binding, external, &mut plan, rows, &allocation)
-            .map_err(|cause| managed_index_denial(cause, Some(allocation)))
+        context::with_maintained_read(
+            &execution,
+            self,
+            binding,
+            &mut plan,
+            &allocation,
+            |plan, context| {
+                self.fold_parent_source::<B, I>(
+                    &execution, external, plan, context, rows, &allocation,
+                )
+            },
+        )
+        .map_err(|cause| managed_index_denial(cause, Some(allocation)))
     }
 
     fn fold_parent_source<B, I>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        binding: &WorthQueryInstalledApplicationQueryBinding<S, B>,
         external: &WorthQueryAuthenticatedExternalPrincipal<S>,
-        plan: &mut BoundPlan<'_, S, B>,
+        plan: &BoundPlan<'_, S, B>,
+        context: context::ParentContext<'_, S>,
         rows: &IndexRows<'_, S, I>,
         allocation: &Arc<SourceFactsAllocation>,
     ) -> Result<AdmittedOrderedIndexFold<I::Summary>, ReceiverCause>
@@ -87,7 +98,6 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         B: ApplicationQueryBinding<S>,
         I: WorthQueryManagedIndexFold<S>,
     {
-        let context = context::prepare_with_mode(execution, self, binding, plan, allocation, true)?;
         let adapter = self
             .managed_indexes
             .get_admitted::<I>(execution, allocation)?
@@ -104,7 +114,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             })?;
         let request = plan.controls.request_scope();
         let access = SourceQueryReaderAccess::ordinary(self, &shared, external, request)
-            .with_head_security(context.head_security.as_ref());
+            .with_head_security(context.maintained_read_security());
         maintained_read::fold::fold::<S, I>(
             execution,
             self,

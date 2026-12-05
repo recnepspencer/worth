@@ -8,6 +8,7 @@ use worth_query_execution::facade::{
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
 };
 
+use super::auto_key::AutoKeyClaims;
 use crate::application_home::branch_catalog::BranchAuthorization;
 use crate::application_home::diagnostics::TransactionTapRegistry;
 use crate::application_home::environment_fork::{EnvironmentForks, ForkAuthorization};
@@ -20,6 +21,7 @@ pub(crate) struct SessionHome<'home, Schema, Program> {
     holds: &'home Arc<OwnedRuntimeHolds>,
     commit_watch: &'home Arc<CommitWatchRegistry>,
     transaction_taps: &'home Arc<TransactionTapRegistry>,
+    auto_key_claims: &'home Arc<AutoKeyClaims>,
     environments: &'home Arc<EnvironmentForks>,
     home: Option<&'home WorthQueryApplicationHome<Schema, Program>>,
     installed_branch_authorization: Option<&'home Arc<BranchAuthorization<Schema>>>,
@@ -41,6 +43,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             holds: &home.owned,
             commit_watch: &home.commit_watch,
             transaction_taps: &home.transaction_taps,
+            auto_key_claims: &home.auto_key_claims,
             environments: &home.environments,
             home: Some(home),
             installed_branch_authorization: home.branch_authorization.as_ref(),
@@ -54,6 +57,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
         holds: &'home Arc<OwnedRuntimeHolds>,
         commit_watch: &'home Arc<CommitWatchRegistry>,
         transaction_taps: &'home Arc<TransactionTapRegistry>,
+        auto_key_claims: &'home Arc<AutoKeyClaims>,
         environments: &'home Arc<EnvironmentForks>,
         installed_branch_authorization: Option<&'home Arc<BranchAuthorization<Schema>>>,
         installed_fork_authorization: Option<&'home Arc<ForkAuthorization<Schema>>>,
@@ -63,6 +67,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             holds,
             commit_watch,
             transaction_taps,
+            auto_key_claims,
             environments,
             home: None,
             installed_branch_authorization,
@@ -102,6 +107,10 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
 
     pub(crate) const fn transaction_taps(&self) -> &'home Arc<TransactionTapRegistry> {
         self.transaction_taps
+    }
+
+    pub(crate) const fn auto_key_claims(&self) -> &'home Arc<AutoKeyClaims> {
+        self.auto_key_claims
     }
 
     pub(crate) const fn environments(&self) -> &'home Arc<EnvironmentForks> {

@@ -66,7 +66,7 @@ impl OperatorReport {
         self.denial_class
     }
 
-    pub fn disposition(&self) -> Disposition {
+    pub const fn disposition(&self) -> Disposition {
         self.disposition
     }
 

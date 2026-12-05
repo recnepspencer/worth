@@ -154,11 +154,13 @@ impl<'a, 'request, 'authority> WorthQueryManagedIndexReadSession<'a, 'request, '
         let head_auth = self.parent.authorization_product();
         self.product
             .with_product_observation(selected.branch_identity(), |actual| {
-                let current_ok = if let Some(auth_head) = head_auth
-                    && !selected.matches_observation(auth_head.observation())
+                let current_ok = if self.source.has_independent_authorization_basis()
+                    || head_auth
+                        .is_some_and(|head| !selected.matches_observation(head.observation()))
                 {
-                    // Pinned historical snapshot read: the immutable pinned root stays
-                    // valid as long as the branch lifecycle incarnation is unchanged.
+                    // A completed Source can carry fresh authorization over a
+                    // retained root after a one-shot Parent's head advances.
+                    // The retained root still belongs to this live occurrence.
                     actual.lifecycle_incarnation() == selected.product_branch().occurrence()
                 } else {
                     selected.matches_observation(&actual)

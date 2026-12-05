@@ -9,8 +9,9 @@ use worth_query_execution::facade::domain_refusal::WorthQueryDomainRefusal;
 
 /// What kind of problem stopped an operation, from the end user's side.
 ///
-/// Closed and machine-readable: branch on it for UI treatment (retry button,
-/// sign-in prompt, refresh). The variant names never reach end-user text.
+/// Closed and machine-readable for presentation. Use
+/// [`WorthQueryRefusalSummary::retry_hint`] to decide whether to offer a retry.
+/// The variant names never reach end-user text.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub enum WorthQueryRefusalCategory {
     /// The input or a rule declared by the application refused the request.
@@ -39,14 +40,6 @@ pub enum WorthQueryRefusalCategory {
 }
 
 impl WorthQueryRefusalCategory {
-    /// Whether repeating the same request unchanged can reasonably succeed.
-    pub const fn retryable(self) -> bool {
-        matches!(
-            self,
-            Self::Capacity | Self::Interrupted | Self::Unavailable | Self::SessionExpired
-        )
-    }
-
     /// A short, jargon-free sentence describing the category to an end user.
     pub const fn default_message(self) -> &'static str {
         match self {
@@ -142,10 +135,13 @@ impl WorthQueryRefusalSummary {
     }
 
     /// The owner's condition for retrying, when it reported one.
-    pub fn retry_hint(&self) -> Option<RetryHint> {
-        match self.operator_report()?.disposition() {
-            Disposition::Retry(hint) => Some(hint),
-            _ => None,
+    pub const fn retry_hint(&self) -> Option<RetryHint> {
+        match self.operator_report() {
+            Some(report) => match report.disposition() {
+                Disposition::Retry(hint) => Some(hint),
+                _ => None,
+            },
+            None => None,
         }
     }
 
@@ -187,8 +183,9 @@ impl WorthQueryRefusalSummary {
         &self.message
     }
 
+    /// Whether the owner's disposition advises retrying under a named condition.
     pub const fn retryable(&self) -> bool {
-        self.category.retryable()
+        self.retry_hint().is_some()
     }
 
     /// The business rule that refused, when the application named one; branch
@@ -231,7 +228,7 @@ pub trait WorthQueryUserFacingRefusal {
     }
 
     fn retryable(&self) -> bool {
-        self.refusal_category().retryable()
+        self.user_summary().retryable()
     }
 }
 
@@ -261,6 +258,75 @@ mod tests {
     use worth_query_execution::facade::primary_graph::{
         QueryObligationDenial, WorthQueryOutputDemandDenialKind,
     };
+
+    #[derive(Debug)]
+    struct ClassifiedRefusal(DenialClass, Disposition);
+
+    impl fmt::Display for ClassifiedRefusal {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("Classified refusal")
+        }
+    }
+
+    impl Error for ClassifiedRefusal {}
+
+    impl Reportable for ClassifiedRefusal {
+        fn denial_class(&self) -> DenialClass {
+            self.0
+        }
+
+        fn disposition(&self) -> Disposition {
+            self.1
+        }
+
+        fn report_code(&self) -> worth_execution::report::ReportCode {
+            worth_execution::report::ReportCode::new("query.test.refusal").unwrap()
+        }
+    }
+
+    #[test]
+    fn denial_class_never_overrides_retry_disposition() {
+        for class in [
+            DenialClass::InvalidInput,
+            DenialClass::NotFound,
+            DenialClass::Conflict,
+            DenialClass::Authorization,
+            DenialClass::Invariant,
+            DenialClass::RelationLaw,
+            DenialClass::DeadlineElapsed,
+            DenialClass::Cancelled,
+            DenialClass::Exhausted,
+            DenialClass::Unavailable,
+            DenialClass::ExternalEffect,
+            DenialClass::Indeterminate,
+            DenialClass::Defect,
+        ] {
+            for (disposition, expected) in [
+                (
+                    Disposition::Retry(RetryHint::AfterBasisAdvance),
+                    Some(RetryHint::AfterBasisAdvance),
+                ),
+                (Disposition::CorrectInput, None),
+                (Disposition::Reauthorize, None),
+                (Disposition::Escalate, None),
+                (Disposition::Final, None),
+            ] {
+                let summary =
+                    WorthQueryRefusalSummary::from_denial(&ClassifiedRefusal(class, disposition));
+                assert_eq!(summary.retry_hint(), expected, "{class:?} {disposition:?}");
+                assert_eq!(
+                    summary.retryable(),
+                    expected.is_some(),
+                    "{class:?} {disposition:?}"
+                );
+                assert_eq!(
+                    WorthQueryUserFacingRefusal::retryable(&summary),
+                    expected.is_some(),
+                    "{class:?} {disposition:?}",
+                );
+            }
+        }
+    }
 
     #[test]
     fn unresolved_obligation_publication_escalates_instead_of_offering_retry() {
