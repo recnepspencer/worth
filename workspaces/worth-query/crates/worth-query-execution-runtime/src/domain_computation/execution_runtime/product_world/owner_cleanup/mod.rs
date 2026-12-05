@@ -67,7 +67,7 @@ pub enum WorthQueryProductBranchOwnerCleanupDenial {
     RelationalDurabilityUnresolved,
     SignalOwnerDenied,
     SignalObservation(worth_signal::facade::branch::SignalBranchBasisObservationDenial),
-    DurableSignalRetirementRequired,
+    SignalDurabilityUnresolved,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -179,10 +179,21 @@ fn cold_owner_rebuilds_conditional_definitions_and_retention_on_every_branch_for
                 assert_eq!(decision.signal().output_version(), 41);
                 let (image, runtime_image) =
                     source.capture_authored_images(&branch, &execution).unwrap();
-                assert_eq!(image.as_bytes(), definition.authored_image().as_bytes());
+                assert_eq!(
+                    image.as_bytes(),
+                    definition
+                        .materialized_topology()
+                        .unwrap()
+                        .graph()
+                        .as_bytes()
+                );
                 assert_eq!(
                     runtime_image.as_bytes(),
-                    definition.authored_runtime_image().as_bytes()
+                    definition
+                        .materialized_topology()
+                        .unwrap()
+                        .runtime()
+                        .as_bytes()
                 );
             }
         }

@@ -1,0 +1,325 @@
+//! Exact derived-reading work across Memory and cold Directory branch heads.
+use super::{program, readings::Probe, schema::*};
+use std::time::Duration;
+use worth_query_decl::facade::{application_schema::*, worth_query_operation, WorthQueryReading};
+use worth_query_host::facade::{
+    admission::authenticated_principal::WorthQueryAdmissionClock,
+    application_contribution::{
+        WorthQueryManagedComputationCheckpoint as Checkpoint, WorthQueryManagedComputationDenial,
+    },
+    branches::{
+        BranchName, BranchReadingDelivery, BranchSignalRoot, SignalReadingInputs,
+        SignalReadingTopology, WorthQuerySignalReadingEvaluator,
+    },
+    primary_graph::{
+        InspectProjectionReader, ObservationPolicy, WorthQueryInvariantEntityIdentity as Identity,
+        WorthQueryReading as Reading,
+    },
+    WorthQueryHomeCloseOptions,
+};
+
+worth_query_operation!(
+    pub BranchDagRead for BodySchema, input UnitApplicationValueBinding;
+    access { read_entities: [Body]; read_relations: [NextBody]; }
+);
+
+const NODE_COUNT: usize = 200;
+const PREDECESSORS: [[usize; 1]; NODE_COUNT] = {
+    let mut edges = [[0]; NODE_COUNT];
+    let mut index = 1;
+    while index < NODE_COUNT {
+        edges[index] = [index - 1];
+        index += 1;
+    }
+    edges
+};
+const DAG: [&[usize]; NODE_COUNT] = {
+    let mut edges: [&[usize]; NODE_COUNT] = [&[]; NODE_COUNT];
+    edges[2] = &[0, 1];
+    let mut index = 3;
+    while index < NODE_COUNT {
+        edges[index] = &PREDECESSORS[index];
+        index += 1;
+    }
+    edges
+};
+
+#[derive(WorthQueryReading)]
+#[worth_query(
+    schema = BodySchema, identity = "session-reading.branch-dag.v1", scope = Body,
+    operation = BranchDagRead, root = BodyRow::COL.id, context = Desk, stopped = String
+)]
+pub(super) struct BranchDag(pub Probe);
+
+impl Reading<BodySchema> for BranchDag {
+    const SIGNAL_TOPOLOGY: Option<SignalReadingTopology> = Some(SignalReadingTopology::new(&DAG));
+    type Observation = [u64; 2];
+    type Value = u64;
+
+    fn observe(
+        &self,
+        reader: &mut InspectProjectionReader<'_, '_, BodySchema, BranchDagRead>,
+        body: &Identity<BodySchema, Body>,
+        (): &(),
+    ) -> Result<Self::Observation, String> {
+        let id = reader.field(body, BodyRow::COL.id).ok_or("root id")?;
+        let size = reader.field(body, BodyRow::COL.size).ok_or("root size")?;
+        let orbit = reader
+            .orbit(NextBody::reference(), body)
+            .map_err(|cause| cause.to_string())?;
+        let other = orbit
+            .members()
+            .find(|member| {
+                reader
+                    .field(member, BodyRow::COL.id)
+                    .is_some_and(|other| other != id)
+            })
+            .ok_or("second body")?;
+        let other_size = reader
+            .field(&other, BodyRow::COL.size)
+            .ok_or("second size")?;
+        Ok([size, other_size])
+    }
+
+    fn compute(
+        &self,
+        [first, second]: Self::Observation,
+        _: &mut Checkpoint<'_>,
+    ) -> Result<u64, WorthQueryManagedComputationDenial<String>> {
+        Ok(first / 2 + second / 2)
+    }
+
+    fn signal_evaluator(
+        &self,
+    ) -> Option<
+        &dyn WorthQuerySignalReadingEvaluator<
+            Observation = [u64; 2],
+            Value = u64,
+            Stopped = String,
+        >,
+    > {
+        Some(self)
+    }
+}
+
+impl WorthQuerySignalReadingEvaluator for BranchDag {
+    type Observation = [u64; 2];
+    type Value = u64;
+    type Stopped = String;
+
+    fn source(&self, observation: &Self::Observation, node: usize) -> Vec<u8> {
+        observation[node].to_le_bytes().to_vec()
+    }
+
+    fn compute_node(
+        &self,
+        node: usize,
+        inputs: SignalReadingInputs<'_>,
+        _: &mut Checkpoint<'_>,
+    ) -> Result<Vec<u8>, WorthQueryManagedComputationDenial<String>> {
+        self.0.computing();
+        let decoded = |bytes| {
+            self.decode_root(bytes).ok_or_else(|| {
+                WorthQueryManagedComputationDenial::Owner(format!("invalid node {node} input"))
+            })
+        };
+        let value = match inputs {
+            SignalReadingInputs::Source(bytes) => decoded(bytes)? / 2,
+            SignalReadingInputs::Derived(inputs) => {
+                let mut sum = 0;
+                for input in inputs {
+                    sum += decoded(input)?;
+                }
+                sum
+            }
+        };
+        Ok(value.to_le_bytes().to_vec())
+    }
+
+    fn decode_root(&self, bytes: &[u8]) -> Option<u64> {
+        Some(u64::from_le_bytes(bytes.try_into().ok()?))
+    }
+}
+
+#[test]
+fn two_recomputations_and_198_shared_nodes_match_cold_directory() {
+    let directory = crate::test_directory::TestDirectory::new("branch-signal-parity");
+    let clock = WorthQueryAdmissionClock::system();
+    let key = BranchSignalRoot::<BodySchema, BranchDag>::new(program::BODY_IDS[0]);
+    let name = BranchName::new("exp").unwrap();
+    let mut memory = None;
+    for path in [None, Some(directory.path())] {
+        let probe = Probe::default();
+        let home = program::open_on(path, &clock, &probe, false).unwrap();
+        let session = home
+            .local_session(program::local(program::OWNERS[0]), &clock)
+            .unwrap();
+        let branches = session.branches();
+        let main = session.branch();
+        let main_watch = branches
+            .live_graph(&main)
+            .unwrap()
+            .observe(ObservationPolicy::meaningful_change())
+            .subscribe_reading::<BranchDag>(&key)
+            .unwrap();
+        assert_eq!(*main_watch.current().unwrap(), program::AREA);
+        drop(main_watch);
+        if path.is_some() {
+            let other = BranchSignalRoot::<BodySchema, BranchDag>::new(program::BODY_IDS[1]);
+            let before_other = probe.computes();
+            let other_watch = branches
+                .live_graph(&main)
+                .unwrap()
+                .observe(ObservationPolicy::meaningful_change())
+                .subscribe_reading::<BranchDag>(&other)
+                .unwrap();
+            assert_eq!(*other_watch.current().unwrap(), program::AREA);
+            assert_eq!(probe.computes() - before_other, NODE_COUNT);
+        }
+        let parent_pages = path.map(overlay_branches);
+        assert!(parent_pages.as_ref().is_none_or(|pages| pages.len() == 1));
+        let copied = home.diagnostics().signal_nodes_copied_on_forks().unwrap();
+        let basis = branches.observe(main).unwrap().revision();
+        let exp = branches.create_branch(main, &name, basis).unwrap().branch();
+        assert_eq!(path.map(overlay_branches), parent_pages);
+        assert_eq!(
+            home.diagnostics().signal_nodes_copied_on_forks(),
+            Some(copied)
+        );
+        for body in &program::BODY_IDS[..2] {
+            session
+                .clone()
+                .on_branch(exp)
+                .run(Edit {
+                    body: *body,
+                    verb: Verb::Resize(program::AREA + 1),
+                })
+                .unwrap();
+        }
+        drop(session);
+        let (home, probe) = if path.is_some() {
+            assert!(home.close_with(WorthQueryHomeCloseOptions::DEFAULT).is_ok());
+            let probe = Probe::default();
+            (
+                program::open_on(path, &clock, &probe, false).unwrap(),
+                probe,
+            )
+        } else {
+            (home, probe)
+        };
+        let session = home
+            .local_session(program::local(program::OWNERS[0]), &clock)
+            .unwrap();
+        let branches = session.branches();
+        let main = session.branch();
+        let exp = branches.branch(&name).unwrap().unwrap().branch();
+        let before = probe.computes();
+        let (comparison, ledger) = session.with_work_ledger().record(|session| {
+            session
+                .branches()
+                .compare_derived_to_target(&exp, &main, &key)
+                .unwrap()
+        });
+        assert_eq!(comparison.recomputed_nodes_on_branch(), 2);
+        assert_eq!(comparison.shared_unchanged_nodes(), 198);
+        assert_eq!(ledger.signal_branch_recomputed::<BranchDag>(), 2);
+        assert_eq!(ledger.signal_branch_shared::<BranchDag>(), 198);
+        let performed = probe.computes() - before;
+        if path.is_some() {
+            assert_eq!(performed, 2, "cold target reuse must come from its sidecar");
+        }
+        let graph = branches.live_graph(&exp).unwrap();
+        let mut watch = graph
+            .observe(ObservationPolicy::meaningful_change())
+            .subscribe_reading::<BranchDag>(&key)
+            .unwrap();
+        let values = (
+            comparison.branch_value().to_le_bytes(),
+            comparison.target_value().to_le_bytes(),
+            watch.current().unwrap().to_le_bytes(),
+        );
+        if let Some(memory) = memory {
+            assert_eq!(values, memory);
+        } else {
+            memory = Some(values);
+        }
+        let outsider = home
+            .local_session(program::local(program::OUTSIDER), &clock)
+            .unwrap();
+        let denied = outsider
+            .branches()
+            .compare_derived_to_target(&exp, &main, &key)
+            .is_err();
+        assert!(denied);
+        assert!(outsider.branches().live_graph(&exp).is_err());
+        let before_cutoff = probe.computes();
+        session
+            .clone()
+            .on_branch(exp)
+            .run(Edit {
+                body: program::BODY_IDS[0],
+                verb: Verb::Resize(program::AREA),
+            })
+            .unwrap();
+        assert!(watch.next(Duration::ZERO).unwrap().is_none());
+        assert_eq!(probe.computes() - before_cutoff, 1);
+        session
+            .clone()
+            .on_branch(exp)
+            .run(Edit {
+                body: program::BODY_IDS[0],
+                verb: Verb::Resize(15),
+            })
+            .unwrap();
+        assert!(matches!(watch.next(super::PROMPTLY).unwrap(),
+            Some(BranchReadingDelivery::Value(value)) if *value == 12));
+        branches.delete_branch(&name).unwrap();
+        let closed = matches!(
+            watch.next(Duration::ZERO).unwrap(),
+            Some(BranchReadingDelivery::BranchClosed)
+        );
+        assert!(closed);
+        if let Some(path) = path {
+            assert_eq!(overlay_branches(path).len(), 2);
+            let funding = worth_execution::SerialRequest::from_memory(
+                worth_execution::SerialMemoryBudget::new(Some(64 << 20)),
+                worth_execution::CancellationSource::new().token(),
+                None,
+            );
+            home.storage()
+                .reclaim_within_budget(
+                    &worth_execution::ExecutionRequest::serial(&funding),
+                    worth_query_host::facade::storage::PhysicalReclaimBudget::new(64, 64 << 20),
+                )
+                .unwrap()
+                .unwrap();
+            let reclaimed = path.join("families/signal-overlays").is_dir()
+                && Some(overlay_branches(path)) == parent_pages;
+            assert!(reclaimed);
+            if let Some(trace) = std::env::var_os("WORTH_SIGNAL_HOST_PARITY_ITF") {
+                let memory = memory.unwrap();
+                let evidence = serde_json::json!({"states": [{}, {
+                    "recomputed": ledger.signal_branch_recomputed::<BranchDag>(),
+                    "shared": ledger.signal_branch_shared::<BranchDag>(),
+                    "memoryValue": u64::from_le_bytes(memory.0),
+                    "directoryValue": u64::from_le_bytes(values.0),
+                    "watchValue": u64::from_le_bytes(values.2),
+                    "coldComputes": performed,
+                    "denied": denied, "closed": closed, "reclaimed": reclaimed,
+                }]});
+                std::fs::write(trace, evidence.to_string()).unwrap();
+            }
+        }
+    }
+}
+
+fn overlay_branches(directory: &std::path::Path) -> std::collections::BTreeSet<std::ffi::OsString> {
+    let media = directory.join("families/signal-overlays");
+    if !media.exists() {
+        return Default::default();
+    }
+    std::fs::read_dir(media)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect()
+}

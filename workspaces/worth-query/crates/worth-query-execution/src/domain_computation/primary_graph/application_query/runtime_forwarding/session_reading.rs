@@ -1,9 +1,10 @@
 //! Forwards a session's reading onto `worth-query-execution-query`.
 
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-use crate::domain_computation::primary_graph::ordinary_read::WorthQuerySessionReading;
+use crate::domain_computation::primary_graph::ordinary_read::{
+    WorthQueryInstalledReadingAnswer, WorthQuerySessionReading, WorthQuerySignalReadingRequest,
+};
 use serde::Serialize;
-use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -25,7 +26,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
         root: &<R::Root as RecordSelection>::Value,
         parameters: &R::Parameters,
-    ) -> Result<Arc<R::Value>, WorthQuerySessionReadingDenial<R::Stopped>>
+        overlay: Option<WorthQuerySignalReadingRequest<'_>>,
+    ) -> Result<
+        WorthQueryInstalledReadingAnswer<R::Value>,
+        WorthQuerySessionReadingDenial<R::Stopped>,
+    >
     where
         R: WorthQuerySessionReading<Schema>,
         R::Parameters: Serialize,
@@ -40,6 +45,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             request,
             root,
             parameters,
+            overlay,
         )
     }
 }

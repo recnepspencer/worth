@@ -59,13 +59,13 @@ where
                 original,
             }));
         }
-        if !table.tasks.is_empty() {
+        if table.original_count() != 0 {
             let mut originals =
-                ExecutionRequestArrayBuilder::allocate(*execution, table.tasks.len())
+                ExecutionRequestArrayBuilder::allocate(*execution, table.original_count())
                     .map_err(|cause| map(SignalDurableAdvanceDenial::Backing(cause)))?;
-            for original in table.tasks.keys() {
+            for original in table.originals() {
                 originals
-                    .push(*original)
+                    .push(original)
                     .map_err(|cause| map(SignalDurableAdvanceDenial::Backing(cause)))?;
             }
             return Err(Dn::PendingOriginals {

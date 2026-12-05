@@ -1,6 +1,7 @@
 //! Bridge's authored declaration section inside a Signal definition transition.
 pub(super) mod branch_projection;
 pub(crate) mod branch_registry;
+mod branch_retirement;
 pub(super) mod capture;
 mod definition;
 pub(super) mod definition_publication;
@@ -26,6 +27,7 @@ mod targets;
 pub use branch_projection::{
     BridgeAuthoredBranchDenial, BridgeAuthoredBranchView, BridgeReadmittedAuthoredAssembly,
 };
+pub use branch_retirement::BridgeAuthoredBranchRetirementDenial;
 pub(super) use definition::BridgeReadmittedDefinitionSource;
 pub use definition_publication::{
     BridgeDurableDefinitionCompletion, BridgeDurableDefinitionCompletionDenial,

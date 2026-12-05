@@ -2,7 +2,7 @@
 use super::SignalDurablePublicationState;
 use crate::durability::{
     SignalBranchAdvanceArtifact, SignalDefinitionTransitionArtifact, SignalDurableBranchDescriptor,
-    SignalDurableHomeBinding, SignalOwnerReadmissionDenial as Dn,
+    SignalDurableHomeBinding, SignalOwnerReadmissionDenial as Dn, SignalReadmittedDefinition,
 };
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::SignalBranchAdvanceIdentity;
@@ -38,6 +38,19 @@ where
             .definition_record(descriptor)?;
         original.read(self.medium.as_ref(), execution)
     }
+    pub(crate) fn read_definition_with_topology(
+        &self,
+        descriptor: &SignalDurableBranchDescriptor,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<SignalReadmittedDefinition, Dn> {
+        let original = self
+            .source
+            .lock()
+            .map_err(|_| Dn::PublicationStatePoisoned)?
+            .definition_record(descriptor)?;
+        original.read_with_topology(self.medium.as_ref(), execution)
+    }
+
     pub(crate) fn read_original_advance(
         &self,
         identity: SignalBranchAdvanceIdentity,
@@ -57,13 +70,7 @@ where
         &self,
         point: &crate::durability::SignalRecordedSourcePoint,
         execution: &ExecutionRequest<'_, '_>,
-    ) -> Result<
-        (
-            SignalBranchAdvanceArtifact,
-            SignalDefinitionTransitionArtifact,
-        ),
-        Dn,
-    > {
+    ) -> Result<(SignalBranchAdvanceArtifact, SignalReadmittedDefinition), Dn> {
         if point.descriptor().owner() != self.binding().owner() {
             return Err(Dn::ForeignOwner);
         }
@@ -83,7 +90,7 @@ where
         {
             return Err(Dn::SourcePointMismatch(point.reference()));
         }
-        let definition = definition.read(self.medium.as_ref(), execution)?;
+        let definition = definition.read_with_topology(self.medium.as_ref(), execution)?;
         Ok((artifact, definition))
     }
 }

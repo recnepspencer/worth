@@ -2,7 +2,7 @@
 mod driving;
 use super::publication_binding::SignalCommittedAdvanceRecord;
 use super::readmission::{
-    SignalAdvanceLocationReservation, SignalDefinitionLocationReservation,
+    PreparedSignalDefinitionLocation, SignalAdvanceLocationReservation,
     SignalDefinitionSourceRecord,
 };
 use super::*;
@@ -95,7 +95,7 @@ where
     pub(crate) admission: SignalDurableOwnerAdmission,
     pub(crate) definition: SignalDefinitionTransitionArtifact,
     pub(crate) advance: SignalBranchAdvanceArtifact,
-    pub(crate) definition_custody: Option<SignalDefinitionLocationReservation>,
+    pub(crate) definition_custody: Option<PreparedSignalDefinitionLocation>,
     pub(crate) _advance_custody: SignalAdvanceLocationReservation,
     pub(crate) _memory: Option<ExecutionMemoryReservation>,
 }

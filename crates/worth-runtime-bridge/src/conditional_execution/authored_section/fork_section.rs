@@ -18,7 +18,7 @@ impl BridgeAuthoredSection {
         execution: &ExecutionRequest<'_, '_>,
         context: &SignalForkPublicationContext<'_>,
     ) -> Result<Self, D> {
-        let bytes = context.predecessor().bridge_bytes();
+        let bytes = context.predecessor_bridge().as_bytes();
         framing::work(execution, bytes.len())?;
         let layout = Layout::read(bytes)?;
         layout.inspect()?;

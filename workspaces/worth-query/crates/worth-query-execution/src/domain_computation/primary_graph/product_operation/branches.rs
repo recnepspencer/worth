@@ -189,18 +189,13 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
                     occurrence.incarnation(),
                 );
         }
-        let conditional = self.application.inner.bridge.conditional_operations();
         self.application
             .inner
             .product_runtime
             .pending_owner_cleanup()
             .into_iter()
             .map(|cleanup| {
-                WorthQueryApplicationProductBranchCleanup::new(
-                    cleanup,
-                    conditional.clone(),
-                    obligations.clone(),
-                )
+                WorthQueryApplicationProductBranchCleanup::new(cleanup, self.application)
             })
             .collect()
     }

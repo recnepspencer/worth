@@ -145,6 +145,11 @@ pub mod forks {
 pub mod branches {
     pub use crate::application_home::branch_catalog::*;
 }
+pub use branches::{
+    BranchLiveGraph, BranchLiveObservation, BranchReadingDelivery, BranchReadingWatch,
+    BranchReadingWatchDenial, BranchSignalComparison, BranchSignalComparisonDenial,
+    BranchSignalRoot, SignalReadingInputs, SignalReadingTopology, WorthQuerySignalReadingEvaluator,
+};
 /// Read-only Home diagnostics: schema catalog, storage health and the
 /// session principal's branch capabilities.
 pub mod diagnostics {

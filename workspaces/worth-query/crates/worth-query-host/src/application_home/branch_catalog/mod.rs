@@ -38,6 +38,7 @@ mod disclosure;
 mod environment_listing;
 mod impact_preview;
 pub mod inspect;
+mod live_graph;
 mod merge;
 mod name;
 mod patch;
@@ -58,6 +59,14 @@ pub use catalog::{BranchEntry, BranchPage};
 pub use denial::BranchDenial;
 pub use environment_listing::{EnvironmentForkEntry, EnvironmentForkPage};
 pub use impact_preview::MergeImpactQuery;
+pub use live_graph::{
+    BranchLiveGraph, BranchLiveObservation, BranchReadingDelivery, BranchReadingWatch,
+    BranchReadingWatchDenial,
+};
+pub use live_graph::{
+    BranchSignalComparison, BranchSignalComparisonDenial, BranchSignalRoot, SignalReadingInputs,
+    SignalReadingTopology, WorthQuerySignalReadingEvaluator,
+};
 pub use merge::MergeOutcome;
 pub use name::{BranchName, ProductRevision};
 pub use patch::{CherryPickOptions, PatchOutcome};

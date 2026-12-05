@@ -64,6 +64,7 @@ pub use crate::branch::{
     RuntimeWorldBranchAdmissionDenial, RuntimeWorldBranchArchiveDenial,
     RuntimeWorldBranchRetirementDenial, RuntimeWorldRetainedBranchAdmissionDenial,
     SignalBranchCreationPlan, WorldDurableBootstrapOutcome, WorldDurableBootstrapRefusal,
+    WorldOwnedSignalRetirement,
 };
 
 pub use crate::budget::{
@@ -127,6 +128,7 @@ pub use crate::lifecycle::{
     RuntimeWorldResultSnapshotCleanupDenial, RuntimeWorldResultSnapshotCleanupProgress,
     RuntimeWorldRetainedRecordReport, RuntimeWorldServiceDenial, RuntimeWorldUnboundHomeBuilder,
     WorldHomeProgramBindingDenial, WorldSignalForkPreparationDenial, WorldSignalLegDenial,
+    WorldSignalRetirementDenial,
 };
 
 pub use crate::publication::{

@@ -79,26 +79,26 @@ pub fn create_environment_branch<S: ApplicationSchema>(
     source: WorthQueryProductBranch,
     name: &str,
 ) -> Result<ProductBranchIncarnation, WorthQueryEnvironmentBranchDenial> {
-    create_copied_branch(application, phase, execution, source, |fork| {
-        fork.with_declared_name(name.to_owned())
-    })
+    create_copied_branch(
+        phase,
+        execution,
+        application
+            .branches()
+            .fork(source)
+            .with_declared_name(name.to_owned())
+            .components(|owners| owners.fork_relational().reuse_exact_signal_basis()),
+    )
 }
 
 /// Create the branch `named` names, with its own copy of `source`'s records.
-pub(super) fn create_copied_branch<S: ApplicationSchema>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+pub(super) fn create_copied_branch(
     phase: &WorthQueryAdvancementPhase<'_>,
     execution: &ExecutionRequest<'_, '_>,
-    source: WorthQueryProductBranch,
-    named: impl FnOnce(
-        crate::basis::WorthQueryProductBranchFork<'_>,
-    ) -> crate::basis::WorthQueryProductBranchFork<'_>,
+    fork: crate::basis::WorthQueryProductBranchFork<'_>,
 ) -> Result<ProductBranchIncarnation, WorthQueryEnvironmentBranchDenial> {
     use WorthQueryEnvironmentBranchDenial as Denial;
     use WorthQueryProductBranchCreateError as Failure;
-    let created = named(application.branches().fork(source))
-        .components(|owners| owners.fork_relational().reuse_exact_signal_basis())
-        .create(phase);
+    let created = fork.create(phase);
     match created {
         Ok(branch) => Ok(branch.occurrence()),
         Err(Failure::ProductUnpublished(recovery)) => drive_creation(phase, execution, recovery),

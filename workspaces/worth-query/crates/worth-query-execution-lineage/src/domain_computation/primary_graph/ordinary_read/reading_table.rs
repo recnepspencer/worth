@@ -2,7 +2,7 @@
 use std::{
     any::Any,
     collections::{BTreeMap, HashMap},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 use worth_foundational::Sha256Digest;
 use worth_foundational_identities::facade::CanonicalDigestId;
@@ -14,6 +14,8 @@ use worth_query_installation::facade::{
     WorthQueryInstalledApplicationOperation, WorthQueryInstalledApplicationOperationAuthorization,
     WorthQueryInstalledApplicationSchema,
 };
+use worth_runtime_bridge::facade::{BridgeConditionalDenial, BridgeConditionalRuntimeBuilder};
+use worth_signal::facade::durability::{InstalledSignalReading, SignalReadingTopology};
 
 use super::super::invariant_projection::read_basis::reading_epochs::ReadingTouchEpochs;
 use super::reading::WorthQueryReadingMeta;
@@ -31,12 +33,14 @@ struct Entry {
     definition: [u8; 32],
     reading: Arc<dyn Any + Send + Sync>,
     memo: Option<InstalledReadingMemo>,
+    signal: Option<(SignalReadingTopology, OnceLock<InstalledSignalReading>)>,
 }
 
 /// One installed reading and the answers its home keeps for it.
 pub(super) struct InstalledReading<'table, R> {
     pub(super) reading: &'table R,
     pub(super) memo: Option<&'table InstalledReadingMemo>,
+    pub(super) signal: Option<&'table InstalledSignalReading>,
 }
 
 /// Each entry binds an authored reading to an installed read-only operation.
@@ -91,6 +95,7 @@ impl WorthQueryReadingTable {
         contribution: &str,
         operation: &WorthQueryInstalledApplicationOperation<S, R::Operation, Input>,
         reading: R,
+        signal: Option<SignalReadingTopology>,
     ) -> Result<(), WorthQueryReadingRegistrationDenial> {
         use WorthQueryReadingRegistrationDenial as Denial;
         if schema.binding_identity() != self.binding
@@ -152,6 +157,7 @@ impl WorthQueryReadingTable {
                     definition: operation.definition_identity_bytes(),
                     reading: Arc::new(reading),
                     memo: R::MEMO.map(InstalledReadingMemo::new),
+                    signal: signal.map(|topology| (topology, OnceLock::new())),
                 });
                 Ok(())
             }
@@ -182,7 +188,28 @@ impl WorthQueryReadingTable {
         Some(InstalledReading {
             reading: entry.reading.downcast_ref()?,
             memo: entry.memo.as_ref(),
+            signal: entry
+                .signal
+                .as_ref()
+                .and_then(|(_, installed)| installed.get()),
         })
+    }
+
+    /// Lower the declared reading graphs in the same order in every Home.
+    pub fn install_signal_readings(
+        &self,
+        builder: &mut BridgeConditionalRuntimeBuilder,
+    ) -> Result<(), BridgeConditionalDenial> {
+        for (topology, installed) in self
+            .entries
+            .values()
+            .filter_map(|entry| entry.signal.as_ref())
+        {
+            let binding = builder.install_signal_reading(*topology)?;
+            let nodes = installed.get_or_init(|| binding);
+            debug_assert_eq!(nodes.dependencies(), topology.dependencies());
+        }
+        Ok(())
     }
 
     /// Digest of the installed reading inventory, in canonical key order.
@@ -196,6 +223,16 @@ impl WorthQueryReadingTable {
             }
             digest.update(&key.version.to_be_bytes());
             digest.update(&entry.definition);
+            if let Some((topology, _)) = &entry.signal {
+                digest.update(b"Signal topology");
+                digest.update(&(topology.dependencies().len() as u64).to_be_bytes());
+                for inputs in topology.dependencies() {
+                    digest.update(&(inputs.len() as u64).to_be_bytes());
+                    for input in *inputs {
+                        digest.update(&(*input as u64).to_be_bytes());
+                    }
+                }
+            }
         }
         CanonicalDigestId::new(digest.finish())
     }

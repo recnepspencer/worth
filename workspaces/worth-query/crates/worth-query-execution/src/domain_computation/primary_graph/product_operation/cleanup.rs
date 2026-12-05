@@ -3,6 +3,11 @@
 use worth_query_execution_runtime::facade::ports::ProductBranchOwnerCleanupInternalPort as _;
 use worth_runtime_bridge::facade::BridgeConditionalDenial;
 
+use crate::domain_computation::primary_graph::{
+    conditional_operation::lifecycle::RetiredConditionalCustody,
+    managed_bridge::conditional_owner::ConditionalOwner, WorthQueryPrimaryGraphApplicationRuntime,
+};
+
 use crate::domain_computation::execution_runtime::product_world::{
     OwnerCleanupRetirements, WorthQueryProductBranchOwnerCleanup,
     WorthQueryProductBranchOwnerCleanupDenial, WorthQueryProductBranchOwnerCleanupReceipt,
@@ -23,7 +28,8 @@ pub enum WorthQueryApplicationProductBranchCleanupDenial {
 #[must_use = "product cleanup must be completed or retained for retry"]
 pub struct WorthQueryApplicationProductBranchCleanup {
     product: WorthQueryProductBranchOwnerCleanup,
-    conditional: crate::domain_computation::primary_graph::managed_bridge::conditional_owner::ConditionalOwner,
+    conditional: ConditionalOwner,
+    release_conditionals: std::sync::Arc<dyn RetiredConditionalCustody>,
     obligations: Option<
         std::sync::Arc<
             crate::domain_computation::primary_graph::query_obligations::history::QueryObligationHistory,
@@ -41,19 +47,17 @@ impl std::fmt::Debug for WorthQueryApplicationProductBranchCleanup {
 }
 
 impl WorthQueryApplicationProductBranchCleanup {
-    pub(in crate::domain_computation) fn new(
+    pub(super) fn new<Schema: worth_query_installation::facade::ApplicationSchema>(
         product: WorthQueryProductBranchOwnerCleanup,
-        conditional: crate::domain_computation::primary_graph::managed_bridge::conditional_owner::ConditionalOwner,
-        obligations: Option<
-            std::sync::Arc<
-                crate::domain_computation::primary_graph::query_obligations::history::QueryObligationHistory,
-            >,
-        >,
+        application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     ) -> Self {
         Self {
             product,
-            conditional,
-            obligations,
+            conditional: application.inner.bridge.conditional_operations(),
+            obligations: application
+                .installed_program_support()
+                .map(|support| support.obligation_history()),
+            release_conditionals: application.conditional_cleanup.routes.retirement_port(),
         }
     }
 
@@ -148,11 +152,10 @@ impl WorthQueryApplicationProductBranchCleanup {
             product,
             conditional,
             obligations,
+            release_conditionals,
         } = self;
-        if let Some((history, occurrence)) = obligations
-            .as_ref()
-            .zip(product.retired_application_occurrence())
-        {
+        let retired = product.retired_application_occurrence();
+        if let Some((history, occurrence)) = obligations.as_ref().zip(retired.as_ref()) {
             let branch_name = occurrence.branch().name().as_str();
             let lifecycle = occurrence.incarnation().ordinal();
             for position in history.active_output_demands_for_branch(branch_name, lifecycle) {
@@ -166,23 +169,25 @@ impl WorthQueryApplicationProductBranchCleanup {
                 }
             }
         }
+        if let Some(occurrence) = retired {
+            release_conditionals
+                .release_occurrence(execution, occurrence.incarnation(), conditional)
+                .map_err(Denial::ConditionalRetirement)?;
+        }
         if let Err(denial) = product.release_retired_history_with_request(execution, retirements) {
             return Err(Denial::Product(denial));
         }
-        let bases = match product.pending_signal_bases() {
-            Ok(bases) => bases,
-            Err(denial) => {
-                return Err(Denial::SignalBasisObservation(denial));
-            }
-        };
-        for basis in bases {
-            let result = match &conditional {
-                crate::domain_computation::primary_graph::managed_bridge::conditional_owner::ConditionalOwner::Memory(owner) => owner.write().unwrap_or_else(std::sync::PoisonError::into_inner).retire_owned_conditionals_on_signal_branch(&basis),
-                crate::domain_computation::primary_graph::managed_bridge::conditional_owner::ConditionalOwner::Authored(_)
-                | crate::domain_computation::primary_graph::managed_bridge::conditional_owner::ConditionalOwner::Stopped => Err(BridgeConditionalDenial::operation_route_refused("individual authored branch retirement requires its durable disposition")),
-            };
-            if let Err(denial) = result {
-                return Err(Denial::ConditionalRetirement(denial));
+        if let ConditionalOwner::Memory(owner) = conditional {
+            let bases = product
+                .pending_signal_bases()
+                .map_err(Denial::SignalBasisObservation)?;
+            let mut owner = owner
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for basis in bases {
+                owner
+                    .retire_owned_conditionals_on_signal_branch(&basis)
+                    .map_err(Denial::ConditionalRetirement)?;
             }
         }
         product

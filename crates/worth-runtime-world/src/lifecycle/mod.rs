@@ -73,7 +73,9 @@ pub(crate) use authored_signal::PreparedWorldSignalFork;
 pub use authored_signal::{
     RuntimeWorldAuthoredSignalAttachment, RuntimeWorldAuthoredSignalAttachmentDenial,
 };
-pub use authored_signal::{WorldSignalForkPreparationDenial, WorldSignalLegDenial};
+pub use authored_signal::{
+    WorldSignalForkPreparationDenial, WorldSignalLegDenial, WorldSignalRetirementDenial,
+};
 
 mod signal_services;
 

@@ -34,7 +34,7 @@ pub use durable_publication::{
     SignalDurableAdvanceCompletion, SignalDurableAdvanceDenial, SignalDurableAdvanceDriveRefusal,
     SignalDurableAdvanceOutput, SignalDurableAdvanceProgress, SignalDurableAdvanceTask,
     SignalDurableBranchMutationPort, SignalDurableForkResult, SignalDurableOwnerEffect,
-    SignalDurableTransactionResult,
+    SignalDurableRetirementDenial, SignalDurableTransactionResult,
 };
 pub use durable_source_port::{SignalDurableBranchSourcePort, SignalDurableSourceDenial};
 mod operation_control;

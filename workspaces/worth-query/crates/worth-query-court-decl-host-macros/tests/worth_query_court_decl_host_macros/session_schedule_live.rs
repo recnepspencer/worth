@@ -282,6 +282,10 @@ fn retiring_a_named_branch_closes_its_watch_while_history_is_retained() {
         ));
         assert!(main_watch.check_open().is_ok());
         drop(pinned);
+        pending
+            .into_cleanup()
+            .retry()
+            .expect("a closed clock leaves no World history hold");
     }
 }
 

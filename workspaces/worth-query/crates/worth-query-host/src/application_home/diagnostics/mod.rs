@@ -75,6 +75,14 @@ impl<P: InstallableProgram> WorthQueryApplicationHome<P::Schema, P> {
 }
 
 impl<'home, P: InstallableProgram> HomeDiagnostics<'home, P> {
+    /// Signal nodes copied by this Home's branch forks since the owner opened.
+    pub fn signal_nodes_copied_on_forks(&self) -> Option<u64> {
+        self.home
+            .graph_runtime()
+            .product_runtime()
+            .signal_nodes_copied_on_forks()
+    }
+
     /// The installed schema with its declared laws, contracts, authorization
     /// topology and the program's merge policies, every list sorted.
     pub fn schema_catalog(&self) -> SchemaCatalog {

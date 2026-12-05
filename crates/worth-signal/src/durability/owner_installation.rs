@@ -28,6 +28,11 @@ impl<'a> SignalAuthoredBranchInstallation<'a> {
     pub fn graph(&self) -> &SignalGraph {
         self.graph
     }
+    /// The installation samples the receiving graph's serving clock.
+    pub fn time_sampler(&self) -> &worth_execution::time::TimeSampler {
+        self.graph.time_sampler()
+    }
+
     pub fn branch(&self) -> DurableSignalBranchIdentity {
         self.branch
     }

@@ -24,6 +24,15 @@ pub struct InstalledClock {
 }
 
 impl WorthQueryInstalledConditionalOperation<TestSchema> for InstalledClock {
+    fn release_retired_occurrence(
+        &mut self,
+        _: &worth_execution::ExecutionRequest<'_, '_>,
+        _: worth_runtime_world::facade::ProductBranchIncarnation,
+        _: &worth_query_execution::court_doors_for_test::domain_computation::primary_graph::conditional_operation::lifecycle::installed_operation::ConditionalHandoffBridge<'_>,
+    ) -> Result<(), worth_runtime_bridge::facade::BridgeConditionalDenial> {
+        unreachable!("the lease and lock fixture owns no branch bindings")
+    }
+
     fn pending_managed_cleanup(
         &self,
     ) -> Option<

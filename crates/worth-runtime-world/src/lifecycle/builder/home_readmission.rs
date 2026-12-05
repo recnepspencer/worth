@@ -7,6 +7,7 @@ mod fresh_source;
 mod native_effects;
 mod occurrence_owners;
 mod reconcile;
+mod retired_signal;
 #[cfg(test)]
 pub(crate) use reconcile::require_retained_native_predecessor;
 mod signal_effects;

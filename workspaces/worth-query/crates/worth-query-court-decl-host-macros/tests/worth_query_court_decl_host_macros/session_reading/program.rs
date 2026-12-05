@@ -14,6 +14,7 @@ use worth_query_host::facade::{
     WorthQueryDirectoryOpenDenial, WorthQueryHomeConfig,
 };
 
+use super::branch_signal_parity::{BranchDag, BranchDagRead};
 use super::derived_graph::{
     self, Artifact, CountBinding, CountCollection, CountComputation, CountOp, Counted,
     LiveIntroductions, RelatedBodies,
@@ -38,6 +39,7 @@ pub const AREA: u64 = 10;
 
 pub struct GovernedAuthorization;
 impl OperationRequiresAbility<GovernedRead> for GovernedAuthorization {}
+impl OperationRequiresAbility<BranchDagRead> for GovernedAuthorization {}
 impl Registration<BodySchema> for GovernedAuthorization {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<BodySchema>,
@@ -63,7 +65,8 @@ impl Registration<BodySchema> for GovernedAuthorization {
             .policy(policy)
             .ability(ability)
             .ability_policy(ability, policy, grants)
-            .operation_requires_ability(GovernedRead::reference(), ability))
+            .operation_requires_ability(GovernedRead::reference(), ability)
+            .operation_requires_ability(BranchDagRead::reference(), ability))
     }
 }
 
@@ -121,6 +124,13 @@ impl Registration<BodySchema> for Contracts {
                 )
                 .declared_operation::<GovernedRead>(
                     governed.no_external_effect().no_aftermath().finish(),
+                )
+                .declared_operation::<BranchDagRead>(
+                    BranchDagRead::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish(),
                 )
                 .components(Clusters::definition())
                 .components(Groups::definition()),
@@ -180,6 +190,7 @@ impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
             ReachableFaceGroups(probe.clone()),
         )?;
         setup.reading(GovernedRead::reference(), Governed(probe.clone()))?;
+        setup.reading(BranchDagRead::reference(), BranchDag(probe.clone()))?;
         if undisclosed {
             setup.reading(GovernedRead::reference(), Undisclosed(probe))?;
         }
@@ -216,6 +227,7 @@ impl worth_query_host::InstallableProgram for BodyProgram {
         Some(
             BranchAuthorization::reading(owner())
                 .creating(owner())
+                .deleting(owner())
                 .merging(owner())
                 .administering(owner()),
         )

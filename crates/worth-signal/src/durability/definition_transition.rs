@@ -10,6 +10,9 @@ use worth_foundational::facade::{
     SignalDefinitionTransitionIdentity, SignalDefinitionTransitionReference,
 };
 
+const MATERIALIZED_DEFINITION: u32 = 1;
+const INHERITED_DEFINITION: u32 = 6;
+
 /// The contents and version are defined and readmitted by Bridge, never Store.
 /// This descriptive carrier grants no installed-definition authority.
 #[derive(Clone, Debug)]
@@ -36,8 +39,7 @@ pub struct SignalDefinitionTransitionArtifact {
     identity: SignalDefinitionTransitionIdentity,
     branch: DurableSignalBranchIdentity,
     predecessor: Option<SignalDefinitionTransitionReference>,
-    image: Range<usize>,
-    runtime: Range<usize>,
+    topology: Option<ImageRanges>,
     conditional: Range<usize>,
     bridge: Range<usize>,
 }
@@ -52,14 +54,6 @@ impl SignalDefinitionTransitionArtifact {
         conditional: &[DurableSignalConditionalDefinitionOccurrence],
         bridge: &SignalBridgeAuthoredSection,
     ) -> Result<Self, D> {
-        if identity.ordinal() == 0 {
-            return Err(D::Malformed);
-        }
-        if identity.owner() != branch.owner()
-            || predecessor.is_some_and(|p| p.identity().owner() != identity.owner())
-        {
-            return Err(D::ForeignOwner);
-        }
         if image.branch().owner() != identity.owner()
             || runtime.branch().owner() != identity.owner()
         {
@@ -67,6 +61,53 @@ impl SignalDefinitionTransitionArtifact {
         }
         if image.branch() != branch || runtime.branch() != branch {
             return Err(D::ForeignBranch);
+        }
+        Self::capture_definition(
+            execution,
+            identity,
+            branch,
+            predecessor,
+            Some((image, runtime)),
+            conditional,
+            bridge,
+        )
+    }
+
+    pub(crate) fn capture_fork(
+        execution: &ExecutionRequest<'_, '_>,
+        identity: SignalDefinitionTransitionIdentity,
+        branch: DurableSignalBranchIdentity,
+        source: SignalDefinitionTransitionReference,
+        conditional: &[DurableSignalConditionalDefinitionOccurrence],
+        bridge: &SignalBridgeAuthoredSection,
+    ) -> Result<Self, D> {
+        Self::capture_definition(
+            execution,
+            identity,
+            branch,
+            Some(source),
+            None,
+            conditional,
+            bridge,
+        )
+    }
+
+    fn capture_definition(
+        execution: &ExecutionRequest<'_, '_>,
+        identity: SignalDefinitionTransitionIdentity,
+        branch: DurableSignalBranchIdentity,
+        predecessor: Option<SignalDefinitionTransitionReference>,
+        images: Option<(&SignalAuthoredImage, &SignalRuntimeAuthoredImage)>,
+        conditional: &[DurableSignalConditionalDefinitionOccurrence],
+        bridge: &SignalBridgeAuthoredSection,
+    ) -> Result<Self, D> {
+        if identity.ordinal() == 0 {
+            return Err(D::Malformed);
+        }
+        if identity.owner() != branch.owner()
+            || predecessor.is_some_and(|p| p.identity().owner() != identity.owner())
+        {
+            return Err(D::ForeignOwner);
         }
         let mut previous = None;
         for row in conditional {
@@ -81,7 +122,12 @@ impl SignalDefinitionTransitionArtifact {
             }
             previous = Some(row.node());
         }
-        let bytes = frame::encode(1, execution, &mut |out| {
+        let kind = if images.is_some() {
+            MATERIALIZED_DEFINITION
+        } else {
+            INHERITED_DEFINITION
+        };
+        let bytes = frame::encode(kind, execution, &mut |out| {
             out.owner(identity.owner())?;
             out.number(identity.ordinal())?;
             out.branch(branch)?;
@@ -89,8 +135,10 @@ impl SignalDefinitionTransitionArtifact {
             if let Some(previous) = predecessor {
                 out.definition(previous)?;
             }
-            out.blob(image.as_bytes())?;
-            out.blob(runtime.as_bytes())?;
+            if let Some((image, runtime)) = images {
+                out.blob(image.as_bytes())?;
+                out.blob(runtime.as_bytes())?;
+            }
             out.number(conditional.len() as u64)?;
             for row in conditional {
                 out.conditional_definition(*row)?;
@@ -117,8 +165,7 @@ impl SignalDefinitionTransitionArtifact {
             identity,
             branch,
             predecessor,
-            image,
-            runtime,
+            topology,
             conditional,
             bridge,
         } = fields;
@@ -128,14 +175,13 @@ impl SignalDefinitionTransitionArtifact {
             identity,
             branch,
             predecessor,
-            image,
-            runtime,
+            topology,
             conditional,
             bridge,
         }
     }
     fn inspect(bytes: &[u8]) -> Result<DefinitionFields, D> {
-        let mut input = frame::payload(bytes, 1)?;
+        let (kind, mut input) = Self::frame_payload(bytes)?;
         let identity =
             SignalDefinitionTransitionIdentity::from_recorded(input.owner()?, input.number()?);
         let branch = input.branch()?;
@@ -152,19 +198,14 @@ impl SignalDefinitionTransitionArtifact {
         {
             return Err(D::ForeignOwner);
         }
-        let image_bytes = input.blob()?;
-        let image_branch = super::authored_image::validate_bytes(image_bytes).map_err(D::Image)?;
-        let image = (input.position - image_bytes.len())..input.position;
-        let runtime_bytes = input.blob()?;
-        let runtime_branch =
-            super::authored_image::validate_runtime_bytes(runtime_bytes).map_err(D::Image)?;
-        let runtime = (input.position - runtime_bytes.len())..input.position;
-        if image_branch.owner() != identity.owner() || runtime_branch.owner() != identity.owner() {
-            return Err(D::ForeignOwner);
-        }
-        if image_branch != branch || runtime_branch != branch {
-            return Err(D::ForeignBranch);
-        }
+        let topology = if kind == MATERIALIZED_DEFINITION {
+            Some(ImageRanges::read(&mut input, branch)?)
+        } else {
+            if predecessor.is_none() {
+                return Err(D::Malformed);
+            }
+            None
+        };
         let count: usize = input.number()?.try_into().map_err(|_| D::SizeLimit)?;
         if count > input.bytes.len() / 80 {
             return Err(D::Malformed);
@@ -195,8 +236,7 @@ impl SignalDefinitionTransitionArtifact {
             identity,
             branch,
             predecessor,
-            image,
-            runtime,
+            topology,
             conditional,
             bridge,
         })
@@ -216,35 +256,43 @@ impl SignalDefinitionTransitionArtifact {
     pub const fn predecessor(&self) -> Option<SignalDefinitionTransitionReference> {
         self.predecessor
     }
-    pub fn image_bytes(&self) -> &[u8] {
-        &self.bytes.bytes()[self.image.clone()]
+    /// The graph and runtime bodies when this transition owns them.
+    pub fn materialized_topology(&self) -> Option<SignalDefinitionTopology> {
+        let ranges = self.topology.as_ref()?;
+        Some(SignalDefinitionTopology {
+            graph: SignalAuthoredImage::from_frame_bytes(
+                self.bytes.clone(),
+                ranges.image.clone(),
+                self.branch,
+            ),
+            runtime: SignalRuntimeAuthoredImage::from_frame_bytes(
+                self.bytes.clone(),
+                ranges.runtime.clone(),
+                self.branch,
+            ),
+        })
     }
-    pub fn runtime_bytes(&self) -> &[u8] {
-        &self.bytes.bytes()[self.runtime.clone()]
+
+    pub(crate) fn inherits_topology(&self) -> bool {
+        self.topology.is_none()
     }
-    pub fn authored_image(&self) -> SignalAuthoredImage {
-        SignalAuthoredImage::from_frame_bytes(self.bytes.clone(), self.image.clone(), self.branch)
+
+    pub(super) fn frame_payload(bytes: &[u8]) -> Result<(u32, frame::Reader<'_>), D> {
+        let (kind, input) = frame::typed_payload(bytes, frame::SIGNAL_OWNER_FRAME_MAXIMUM_BYTES)?;
+        match kind {
+            MATERIALIZED_DEFINITION | INHERITED_DEFINITION => Ok((kind, input)),
+            _ => Err(D::Malformed),
+        }
     }
-    pub fn authored_runtime_image(&self) -> SignalRuntimeAuthoredImage {
-        SignalRuntimeAuthoredImage::from_frame_bytes(
-            self.bytes.clone(),
-            self.runtime.clone(),
-            self.branch,
-        )
-    }
+
     pub fn conditional_occurrences(
         &self,
     ) -> impl ExactSizeIterator<Item = DurableSignalConditionalDefinitionOccurrence> + '_ {
-        self.bytes.bytes()[self.conditional.clone()]
-            .as_chunks::<80>()
-            .0
-            .iter()
-            .map(|bytes| {
-                let mut input = frame::Reader { bytes, position: 0 };
-                input
-                    .conditional_definition()
-                    .expect("validated immutable conditional occurrence")
-            })
+        super::fork_projection::conditional_occurrences(self.conditional_bytes())
+    }
+
+    pub(super) fn conditional_bytes(&self) -> &[u8] {
+        &self.bytes.bytes()[self.conditional.clone()]
     }
     pub fn bridge_bytes(&self) -> &[u8] {
         &self.bytes.bytes()[self.bridge.clone()]
@@ -263,11 +311,53 @@ struct DefinitionFields {
     identity: SignalDefinitionTransitionIdentity,
     branch: DurableSignalBranchIdentity,
     predecessor: Option<SignalDefinitionTransitionReference>,
-    image: Range<usize>,
-    runtime: Range<usize>,
+    topology: Option<ImageRanges>,
     conditional: Range<usize>,
     bridge: Range<usize>,
 }
+#[derive(Clone, Debug)]
+struct ImageRanges {
+    image: Range<usize>,
+    runtime: Range<usize>,
+}
+
+impl ImageRanges {
+    fn read(input: &mut frame::Reader<'_>, branch: DurableSignalBranchIdentity) -> Result<Self, D> {
+        let image_bytes = input.blob()?;
+        let image = (input.position - image_bytes.len())..input.position;
+        let image_branch = super::authored_image::validate_bytes(image_bytes).map_err(D::Image)?;
+        let runtime_bytes = input.blob()?;
+        let runtime = (input.position - runtime_bytes.len())..input.position;
+        let runtime_branch =
+            super::authored_image::validate_runtime_bytes(runtime_bytes).map_err(D::Image)?;
+        if image_branch.owner() != branch.owner() || runtime_branch.owner() != branch.owner() {
+            return Err(D::ForeignOwner);
+        }
+        if image_branch != branch || runtime_branch != branch {
+            return Err(D::ForeignBranch);
+        }
+        Ok(Self { image, runtime })
+    }
+}
+
+/// Immutable authored topology carried by a materialized definition. A fork
+/// uses the original body's local slot and generation coordinates.
+#[derive(Clone, Debug)]
+pub struct SignalDefinitionTopology {
+    graph: SignalAuthoredImage,
+    runtime: SignalRuntimeAuthoredImage,
+}
+
+impl SignalDefinitionTopology {
+    pub fn graph(&self) -> &SignalAuthoredImage {
+        &self.graph
+    }
+
+    pub fn runtime(&self) -> &SignalRuntimeAuthoredImage {
+        &self.runtime
+    }
+}
+
 impl worth_foundational::facade::DurableArtifactRetention for SignalDefinitionTransitionArtifact {
     const RETENTION_CLASS: worth_foundational::facade::RetentionClass =
         worth_foundational::facade::RetentionClass::Authoritative;

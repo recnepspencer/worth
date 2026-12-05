@@ -236,7 +236,8 @@ impl Pending {
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if source.section.as_signal_section().as_bytes() != context.predecessor().bridge_bytes()
+            if source.section.as_signal_section().as_bytes()
+                != context.predecessor_bridge().as_bytes()
             {
                 return Err(D::SourceChanged);
             }

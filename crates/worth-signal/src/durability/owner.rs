@@ -2,7 +2,7 @@
 use super::readmission::SignalOwnerSourceReadmission;
 use super::{
     SignalDefinitionTransitionArtifact, SignalDurableBranchDescriptor, SignalDurableHomeBinding,
-    SignalDurableMedium, SignalOwnerReadmissionDenial,
+    SignalDurableMedium, SignalOwnerReadmissionDenial, SignalReadmittedDefinition,
 };
 use crate::branch::owner_services::durable_publication::{
     SignalDurableBranchMutationPort, SignalDurablePublicationState,
@@ -186,6 +186,16 @@ where
         self.publication
             .read_definition_source(descriptor, execution)
     }
+    /// Resolve the original graph and runtime bodies, including inherited topology.
+    pub fn read_definition_with_topology(
+        &self,
+        descriptor: &SignalDurableBranchDescriptor,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<SignalReadmittedDefinition, SignalOwnerReadmissionDenial> {
+        self.publication
+            .read_definition_with_topology(descriptor, execution)
+    }
+
     /// Inspect runtime-authored definitions in an exact durable source. The
     /// work follows authoritative definition history and runs only on upgrade.
     pub fn runtime_authored_conditional_definitions(

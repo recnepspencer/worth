@@ -83,6 +83,12 @@ where
             creation_forks,
             request,
         )?;
+        let signal = root
+            .state
+            .signal
+            .authored()
+            .expect("readmitted authored owner");
+        super::retired_signal::retire_disposed_signal_branches(signal, recovered, request)?;
         Ok(RuntimeWorldOwner::from_root(root))
     }
     fn construct_home_root(

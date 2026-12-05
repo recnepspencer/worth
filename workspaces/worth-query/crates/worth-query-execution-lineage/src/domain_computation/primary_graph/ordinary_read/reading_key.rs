@@ -79,7 +79,7 @@ fn part(key: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 /// Every component of an entity identity, generation included.
-fn entity(identity: EntityId) -> [u8; 16] {
+pub(super) fn entity(identity: EntityId) -> [u8; 16] {
     let mut bytes = [0; 16];
     bytes[..4].copy_from_slice(&identity.partition_value().to_be_bytes());
     bytes[4..12].copy_from_slice(&identity.local_slot_value().to_be_bytes());

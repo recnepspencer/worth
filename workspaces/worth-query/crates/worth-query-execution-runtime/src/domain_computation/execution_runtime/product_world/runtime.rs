@@ -153,6 +153,26 @@ impl WorthQueryProductRuntime {
         branch.occurrence().owner_identity() == self.fields().owner.owner_identity()
     }
 
+    #[doc(hidden)]
+    pub fn admit_signal_reading_topology(
+        &self,
+        branch: &worth_runtime_world::facade::ProductBranchObservation,
+        reading: &worth_signal::facade::durability::InstalledSignalReading,
+    ) -> Result<(), worth_signal::facade::branch::SignalBranchBasisReadmissionDenial> {
+        self.fields()
+            .signal_basis
+            .admit_reading_topology(branch.basis().signal_basis(), reading)
+    }
+
+    #[doc(hidden)]
+    pub fn signal_nodes_copied_on_forks(&self) -> Option<u64> {
+        self.fields()
+            .signal_basis
+            .owner_service_cost_snapshot()
+            .ok()
+            .map(|cost| cost.forked_mutable_graph_nodes_copied())
+    }
+
     /// Query token for the installed root product occurrence.
     pub fn root_product_branch(&self) -> crate::basis::WorthQueryProductBranch {
         let fields = self.fields();

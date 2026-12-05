@@ -13,6 +13,8 @@ use crate::durability::{
 use crate::state::{SignalBranchHandle, SignalBranchId, SignalSnapshotId};
 use std::{collections::BTreeMap, sync::Arc};
 use worth_execution::ExecutionRequest;
+mod topology;
+use topology::ColdAuthoredTopologies;
 
 impl<Dm, I, E, Ctx, T> SignalRuntime<Dm, I, E, Ctx, T>
 where
@@ -75,15 +77,31 @@ where
         let bindings = SignalGraphInstallationBindings::consume(program_graph);
         // Every body participates in identity resumption, including a body that
         // an original advance never selected. No derived bytes are read.
-        for location in &source.definitions {
-            let artifact = source.read_location(location, execution)?;
-            let (graph, _) = bindings
-                .readmit(execution, &artifact.authored_image())
-                .map_err(D::Image)?
-                .into_parts();
-            source
-                .frontiers
-                .observe_graph(artifact.branch(), &graph, execution)?;
+        for index in 0..source.definitions.len() {
+            let location = &source.definitions[index];
+            let node_issuance = match source.inherited_node_issuance(location)? {
+                Some(bounds) => {
+                    source.frontiers.observe_inherited_issuance(
+                        location.branch(),
+                        &bounds,
+                        execution,
+                    )?;
+                    bounds
+                }
+                None => {
+                    let artifact = source.read_location(location, execution)?;
+                    let (graph, _) = bindings
+                        .readmit(execution, artifact.topology().graph())
+                        .map_err(D::Image)?
+                        .into_parts();
+                    source.frontiers.observe_graph(
+                        artifact.transition().branch(),
+                        &graph,
+                        execution,
+                    )?
+                }
+            };
+            source.definitions[index].node_issuance = node_issuance;
         }
         source.frontiers.check_issuable()?;
         let branches = std::mem::take(&mut source.branches);
@@ -108,21 +126,22 @@ where
                 )
             })
             .collect::<BTreeMap<_, _>>();
+        let mut recovered_topologies = ColdAuthoredTopologies::new(
+            branches.len().saturating_add(source.snapshots.len()),
+            execution,
+        )?;
         let mut seeds = Vec::with_capacity(branches.len());
         let mut contracts = BTreeMap::new();
         for (identity, branch) in branches {
-            let artifact = source.read_definition(branch.head.descriptor(), execution)?;
-            let (mut graph, installed) = bindings
-                .readmit(execution, &artifact.authored_image())
-                .map_err(D::Image)?
-                .into_parts();
+            let artifact = source.select_definition(branch.head.descriptor(), execution)?;
+            let (mut graph, config, installed) =
+                recovered_topologies.fork(execution, &bindings, &artifact, &vocabulary)?;
             graph.install_recorded_node_issuance(source.frontiers.node_issuance_root(identity));
             graph
                 .diagnostics_state_mut()
                 .synchronize_branch_catalog(&catalog, SignalBranchId(identity.ordinal()));
-            let config = crate::logic::transaction::runtime::config::SignalRuntimeConfig::readmit_authored_image(
-                execution, &artifact.authored_runtime_image(), &graph, &vocabulary).map_err(D::Image)?;
             let mut occurrences = artifact
+                .transition
                 .conditional_occurrences()
                 .map(|row| (row.node(), row))
                 .collect::<BTreeMap<_, _>>();
@@ -150,7 +169,7 @@ where
                         &graph,
                         branch.head.descriptor().branch(),
                         &restored_contracts,
-                        artifact.bridge_bytes(),
+                        artifact.transition.bridge_bytes(),
                     ),
                     execution,
                 )
@@ -176,13 +195,9 @@ where
         let mut snapshots = BTreeMap::new();
         for (snapshot, saved) in &source.snapshots {
             let descriptor = &saved.descriptor;
-            let artifact = source.read_definition(descriptor, execution)?;
-            let (graph, _) = bindings
-                .readmit(execution, &artifact.authored_image())
-                .map_err(D::Image)?
-                .into_parts();
-            let config = crate::logic::transaction::runtime::config::SignalRuntimeConfig::readmit_authored_image(
-                execution, &artifact.authored_runtime_image(), &graph, &vocabulary).map_err(D::Image)?;
+            let artifact = source.select_definition(descriptor, execution)?;
+            let (graph, config, _) =
+                recovered_topologies.fork(execution, &bindings, &artifact, &vocabulary)?;
             let handle = SignalBranchHandle {
                 id: SignalBranchId(descriptor.branch().ordinal()),
                 name: saved.name.clone(),

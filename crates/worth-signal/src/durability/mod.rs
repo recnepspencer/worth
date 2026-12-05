@@ -74,8 +74,14 @@ pub use authored_image::{
     SIGNAL_RUNTIME_AUTHORED_IMAGE_PROTOCOL,
 };
 pub use branch_advance::{SignalAuthoredBranchChange, SignalBranchAdvanceArtifact};
-pub use definition_transition::{SignalBridgeAuthoredSection, SignalDefinitionTransitionArtifact};
+pub use definition_transition::{
+    SignalBridgeAuthoredSection, SignalDefinitionTopology, SignalDefinitionTransitionArtifact,
+};
+mod readmitted_definition;
+pub use readmitted_definition::SignalReadmittedDefinition;
+mod fork_projection;
 pub use descriptor::SignalDurableBranchDescriptor;
+pub(crate) use fork_projection::SignalForkProjection;
 pub use frame::{
     SignalDurableFrameDenial, SIGNAL_OWNER_FRAME_MAXIMUM_BYTES, SIGNAL_OWNER_FRAME_PROTOCOL,
     SIGNAL_OWNER_FRAME_VERSION,

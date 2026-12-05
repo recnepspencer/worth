@@ -99,6 +99,21 @@ where
         self.basis.schema_version()
     }
 
+    pub fn inspect<R>(
+        &self,
+        slot: u32,
+        scope: DisclosureScopeKey,
+        request: &ExecutionRequest<'_, '_>,
+        inspect: impl FnOnce(SignalOverlayPage<'_>) -> Option<R>,
+    ) -> Option<R> {
+        self.branch_is_retained()
+            .then(|| {
+                self.serving
+                    .inspect_signal_overlay_page(self.basis, scope, slot, request, inspect)
+            })
+            .flatten()
+    }
+
     /// An unavailable, corrupt or incompatible page goes through the exact
     /// same retained branch source as a cold computation.
     pub fn lookup_or_recompute<R, E>(
@@ -109,17 +124,9 @@ where
         decode: impl FnOnce(&[u8]) -> Option<R>,
         recompute: impl FnOnce(&ProductBranchObservation) -> Result<R, E>,
     ) -> Result<R, E> {
-        let cached = if self.branch_is_retained() {
-            self.serving.inspect_signal_overlay_page(
-                self.basis,
-                key.disclosure_scope_key,
-                slot,
-                request,
-                |page| decode(page.lookup(key)?),
-            )
-        } else {
-            None
-        };
+        let cached = self.inspect(slot, key.disclosure_scope_key, request, |page| {
+            decode(page.lookup(key)?)
+        });
         if let Some(value) = cached {
             return Ok(value);
         }

@@ -18,6 +18,7 @@ use super::{
 
 pub(super) mod denial_mapping;
 pub(super) mod descriptor_validation;
+mod reading_topology;
 mod recorded_initial_root;
 mod runtime_diagnostics;
 #[cfg(test)]

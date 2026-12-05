@@ -3,7 +3,7 @@ pub use crate::branch::owner_services::{
     SignalDurableAdvanceCompletion, SignalDurableAdvanceDenial, SignalDurableAdvanceDriveRefusal,
     SignalDurableAdvanceOutput, SignalDurableAdvanceProgress, SignalDurableAdvanceTask,
     SignalDurableBranchMutationPort, SignalDurableForkResult, SignalDurableOwnerEffect,
-    SignalDurableTransactionResult,
+    SignalDurableRetirementDenial, SignalDurableTransactionResult,
 };
 pub use crate::branch::owner_services::{
     SignalDurableBranchHandle, SignalDurableBranchSourcePort, SignalDurableSourceDenial,
@@ -14,7 +14,7 @@ pub use crate::durability::{
     SignalAuthoredHomeStopDenial, SignalAuthoredImage, SignalAuthoredImageDenial,
     SignalAuthoredInstallationRefused, SignalAuthoredOwnerInstallation,
     SignalBranchAdvanceArtifact, SignalBridgeAuthoredSection, SignalCompositeAdvanceBinding,
-    SignalCompositeOwnerServicePorts, SignalDefinitionPublicationContext,
+    SignalCompositeOwnerServicePorts, SignalDefinitionPublicationContext, SignalDefinitionTopology,
     SignalDefinitionTransitionArtifact, SignalDurableBranchDescriptor,
     SignalDurableDefinitionPublication, SignalDurableFrameDenial, SignalDurableHomeBinding,
     SignalDurableMedium, SignalDurableMediumDenial, SignalDurableOwner,
@@ -24,9 +24,9 @@ pub use crate::durability::{
     SignalOwnerReadmissionDenial, SignalPlannedConditionalDefinition,
     SignalPreparedAuthoredHomeStop, SignalPreparedProgrammeTopology, SignalPublicationCompletion,
     SignalPublicationObservation, SignalPublicationTaskPosture,
-    SignalReadmittedConditionalContract, SignalRecordedIdentityContribution,
-    SignalRetainedAuthoredHomeAllocation, SignalRuntimeAuthoredImage,
-    SIGNAL_AUTHORED_IMAGE_PROTOCOL, SIGNAL_AUTHORED_IMAGE_VERSION,
+    SignalReadmittedConditionalContract, SignalReadmittedDefinition,
+    SignalRecordedIdentityContribution, SignalRetainedAuthoredHomeAllocation,
+    SignalRuntimeAuthoredImage, SIGNAL_AUTHORED_IMAGE_PROTOCOL, SIGNAL_AUTHORED_IMAGE_VERSION,
     SIGNAL_OWNER_FRAME_MAXIMUM_BYTES, SIGNAL_OWNER_FRAME_PROTOCOL, SIGNAL_OWNER_FRAME_VERSION,
     SIGNAL_RUNTIME_AUTHORED_IMAGE_PROTOCOL,
 };
@@ -49,7 +49,9 @@ pub use crate::durability::{
 pub use crate::durability::{SignalReadmittedSourcePoint, SignalSourcePointReadmissionDenial};
 
 pub use crate::durability::overlay::{
-    DisclosureScopeKey, EncodedSignalOverlayPage, InputDependencyDigest, OverlayEntryKey,
-    OverlayInputDependency, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
-    SignalOverlayPageDenial, SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
+    DisclosureScopeKey, EncodedSignalOverlayPage, InputDependencyDigest, InstalledSignalReading,
+    OverlayEntryKey, OverlayInputDependency, SchemaVersionDigest, SignalOverlayBasis,
+    SignalOverlayPage, SignalOverlayPageDenial, SignalReadingTopology,
+    SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
 };
+pub use crate::durability::overlay::{SignalReadingInputs, SignalReadingOverlay};

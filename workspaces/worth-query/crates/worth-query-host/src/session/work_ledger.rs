@@ -83,6 +83,17 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
         self.sink.count(Event::ReadingCacheHit, R::IDENTITY)
     }
 
+    /// Nodes recomputed on the compared branch of an installed Signal reading.
+    pub fn signal_branch_recomputed<R: WorthQueryReadingMeta<Schema>>(&self) -> u64 {
+        self.sink
+            .count(Event::SignalBranchNodeRecomputed, R::IDENTITY)
+    }
+
+    /// Nodes sharing their evaluated artifacts with the comparison target.
+    pub fn signal_branch_shared<R: WorthQueryReadingMeta<Schema>>(&self) -> u64 {
+        self.sink.count(Event::SignalBranchNodeShared, R::IDENTITY)
+    }
+
     /// Incremental updates of one managed index.
     pub fn managed_index_updates<Index>(&self) -> u64
     where

@@ -38,14 +38,10 @@ where
             .map_err(|_| Dn::PublicationStatePoisoned)?
             .definition_record(&source)
             .map_err(Dn::Readmission)?;
-        let previous = previous
-            .read(self.medium.as_ref(), execution)
-            .map_err(Dn::Readmission)?;
+        let projection = previous.fork_projection();
         let location =
             SignalAdvanceLocationReservation::reserve(execution).map_err(Dn::Readmission)?;
-        let definition_location =
-            SignalDefinitionLocationReservation::reserve(execution).map_err(Dn::Readmission)?;
-        let count = previous.conditional_occurrences().count();
+        let count = projection.occurrences().len();
         let bytes = crate::data::retained_storage::RetainedStorageCharge::capacity::<
             DurableSignalConditionalDefinitionOccurrence,
         >(count)
@@ -72,9 +68,9 @@ where
                 .map_err(Dn::Readmission)?;
             source
                 .frontiers
-                .observe_graph(branch, graph, execution)
+                .observe_inherited_issuance(branch, previous.node_issuance(), execution)
                 .map_err(Dn::Readmission)?;
-            for inherited in previous.conditional_occurrences() {
+            for inherited in projection.occurrences() {
                 let node = inherited.node();
                 let occurrence = source
                     .frontiers
@@ -94,14 +90,6 @@ where
             }
             identity
         };
-        let image = graph
-            .capture_authored_image(execution, branch)
-            .map_err(Dn::Image)?;
-        let runtime = state
-            .state()
-            .config()
-            .capture_authored_image(graph, &self.vocabulary, branch, execution)
-            .map_err(Dn::Image)?;
         let bridge = publication.prepare(
             execution,
             SignalForkPublicationContext {
@@ -109,17 +97,15 @@ where
                 branch,
                 observation: &observation,
                 graph,
-                predecessor: &previous,
+                predecessor: projection.bridge(),
                 occurrences: &occurrences,
             },
         )?;
-        let definition = SignalDefinitionTransitionArtifact::capture(
+        let definition = SignalDefinitionTransitionArtifact::capture_fork(
             execution,
             identity,
             branch,
-            Some(source.definition()),
-            &image,
-            &runtime,
+            source.definition(),
             &occurrences,
             &bridge,
         )
@@ -142,6 +128,12 @@ where
             },
         )
         .map_err(Dn::Frame)?;
+        let definition_location = PreparedSignalDefinitionLocation::prepare(
+            &definition,
+            previous.node_issuance().clone(),
+            execution,
+        )
+        .map_err(Dn::Readmission)?;
         Ok(TaskPhase::Definition(Box::new(DefinitionPending {
             advance: ReadyPublication {
                 prepared: PreparedSignalOwnerEffect::Forked(Box::new(prepared)),

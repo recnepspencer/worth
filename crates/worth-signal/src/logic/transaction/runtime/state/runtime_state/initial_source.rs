@@ -2,7 +2,7 @@
 use super::SignalRuntime;
 use crate::durability::initial_source::{InitialSourceCustody, InitialSourcePhase};
 use crate::durability::readmission::{
-    SignalAdvanceLocationReservation, SignalDefinitionLocationReservation,
+    PreparedSignalDefinitionLocation, SignalAdvanceLocationReservation,
 };
 use crate::durability::{
     SignalAuthoredBranchChange, SignalAuthoredInstallationRefused, SignalBranchAdvanceArtifact,
@@ -161,7 +161,7 @@ where
             .merge(&source.identity_contribution(), execution)
             .map_err(D::Readmission)?;
         let branch = DurableSignalBranchIdentity::from_recorded(medium.binding().owner(), 0);
-        contribution
+        let node_issuance = contribution
             .observe_graph(branch, &self.graph, execution)
             .map_err(D::Readmission)?;
         let identity = contribution.issue_definition().map_err(D::Readmission)?;
@@ -244,7 +244,8 @@ where
         .map_err(D::Frame)?;
         contribution.check_issuable().map_err(D::Readmission)?;
         let definition_custody =
-            SignalDefinitionLocationReservation::reserve(execution).map_err(D::Readmission)?;
+            PreparedSignalDefinitionLocation::prepare(&definition, node_issuance, execution)
+                .map_err(D::Readmission)?;
         let advance_custody =
             SignalAdvanceLocationReservation::reserve(execution).map_err(D::Readmission)?;
         let memory = execution
@@ -274,7 +275,7 @@ struct PreparedInitialFrames {
     advance: SignalBranchAdvanceArtifact,
     contribution: SignalRecordedIdentityContribution,
     admission: crate::durability::SignalDurableOwnerAdmission,
-    definition_custody: SignalDefinitionLocationReservation,
+    definition_custody: PreparedSignalDefinitionLocation,
     advance_custody: SignalAdvanceLocationReservation,
     memory: Option<worth_execution::ExecutionMemoryReservation>,
 }

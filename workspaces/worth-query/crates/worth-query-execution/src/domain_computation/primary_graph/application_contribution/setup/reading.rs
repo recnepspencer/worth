@@ -21,7 +21,7 @@ impl<S: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, S> {
         <R::Operation as ApplicationOperationMarkerIdentity<S>>::InputBinding:
             ApplicationStructuredValueBinding<Value = Input>,
     {
-        self.register_reading(operation, reading)
+        self.register_reading(operation, reading, R::SIGNAL_TOPOLOGY)
     }
 
     pub fn simple_reading<R: WorthQuerySimpleReading<S>, Input: 'static>(
@@ -33,7 +33,7 @@ impl<S: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, S> {
         <R::Operation as ApplicationOperationMarkerIdentity<S>>::InputBinding:
             ApplicationStructuredValueBinding<Value = Input>,
     {
-        self.register_reading(operation, reading)
+        self.register_reading(operation, reading, None)
     }
 
     /// Lets a session refresh family `F`. Its output reading is registered
@@ -56,6 +56,7 @@ impl<S: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, S> {
         &mut self,
         operation: ApplicationOperationRef<S, R::Operation, Input>,
         reading: R,
+        signal: Option<worth_signal::facade::durability::SignalReadingTopology>,
     ) -> Result<(), Denial>
     where
         <R::Operation as ApplicationOperationMarkerIdentity<S>>::InputBinding:
@@ -78,6 +79,7 @@ impl<S: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, S> {
                 self.contribution.identity().as_str(),
                 &operation,
                 reading,
+                signal,
             )
             .map_err(|cause| {
                 let kind = match cause {

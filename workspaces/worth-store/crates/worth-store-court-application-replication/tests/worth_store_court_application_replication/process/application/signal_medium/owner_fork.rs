@@ -11,11 +11,12 @@ fn durable_fork_resumes_the_same_original_and_reopens_inherited_authored_state_c
     let funding = media::serial_request();
     let execution = ExecutionRequest::serial(&funding);
     let (serving, medium) = media::open(directory.path(), true, &execution);
-    let mut reference = fixture::seed(medium.as_ref(), &execution);
+    let mut reference = fixture::seed_derived_chain(medium.as_ref(), &execution);
     let owner = fixture::readmit(medium.clone(), &execution);
     let port = owner.source_port();
     let parent = reference.heads.values().next().unwrap();
     let source = port.readmit_descriptor(parent).unwrap();
+    let before = owner.basis_port().owner_service_cost_snapshot().unwrap();
     let memory_source = reference
         .memory
         .branch_handle(SignalBranchId(parent.branch().ordinal()))
@@ -65,10 +66,21 @@ fn durable_fork_resumes_the_same_original_and_reopens_inherited_authored_state_c
         panic!("real fork effect required")
     };
     assert_eq!(fork.result().created_branch(), expected.created_branch());
+    let after = owner.basis_port().owner_service_cost_snapshot().unwrap();
+    let copied_nodes =
+        after.forked_mutable_graph_nodes_copied() - before.forked_mutable_graph_nodes_copied();
+    assert_eq!(copied_nodes, 0);
     let definition = owner
         .read_definition_source(output.branch().descriptor(), &execution)
         .unwrap();
     assert_eq!(definition.predecessor(), Some(parent.definition()));
+    let copied_topology = definition.materialized_topology().is_some();
+    assert!(!copied_topology);
+    let shared_topology = owner
+        .read_definition_with_topology(output.branch().descriptor(), &execution)
+        .unwrap();
+    assert_eq!(shared_topology.topology_reference(), parent.definition());
+    drop(shared_topology);
     assert_eq!(definition.conditional_occurrences().count(), 1);
     assert!(
         matches!(output.artifact().change(), SignalAuthoredBranchChange::Created { name, parent: Some(recorded) }
@@ -98,6 +110,14 @@ fn durable_fork_resumes_the_same_original_and_reopens_inherited_authored_state_c
     assert_eq!(owner.source_port().observe(target).unwrap(), descriptor);
     let actual = owner.source_port().readmit_descriptor(&descriptor).unwrap();
     assert_eq!(actual.source_point(), &original_point);
+    let source = owner
+        .read_definition_with_topology(&descriptor, &execution)
+        .unwrap();
+    assert_eq!(source.topology_reference(), parent.definition());
+    assert_eq!(source.topology().graph().branch(), parent.branch());
+    let recovered_source = source.topology().graph().branch().ordinal();
+    let source_matches = source.topology_reference() == parent.definition();
+    drop(source);
     let expected_handle = reference
         .memory
         .branch_handle(expected.created_branch().id)
@@ -106,6 +126,7 @@ fn durable_fork_resumes_the_same_original_and_reopens_inherited_authored_state_c
         .memory
         .switch_branch(expected_handle.clone())
         .unwrap();
+    assert_eq!(reference.memory.graph().active_node_count(), 200);
     let (image, runtime) = owner
         .source_port()
         .capture_authored_images(&actual, &execution)
@@ -163,7 +184,72 @@ fn durable_fork_resumes_the_same_original_and_reopens_inherited_authored_state_c
         .unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), before + 1);
     drop(fixture::finish(task, &execution));
-    drop((actual, owner));
+    drop(actual);
+    let port = owner.source_port();
+    let head = port.observe(target).unwrap();
+    let retained = port.readmit_descriptor(&head).unwrap();
+    let denied = owner
+        .mutation_port()
+        .retire_branch(&execution, port.readmit_descriptor(&head).unwrap());
+    assert!(
+        matches!(
+            denied,
+            Err(SignalDurableRetirementDenial::Retirement(
+                SignalBranchRetirementDenial::RetainedAdmittedBasis { .. }
+                    | SignalBranchRetirementDenial::SharedAdmittedBasis { .. }
+            ))
+        ),
+        "{denied:?}"
+    );
+    let receipt = owner
+        .mutation_port()
+        .retire_branch(&execution, retained)
+        .unwrap();
+    assert_eq!(receipt.retired_branch().id.0, target.ordinal());
+    assert!(port.observe(target).is_err());
+    assert_eq!(port.observe(parent.branch()).unwrap(), *parent);
+    drop((port, owner));
+    media::close(serving, medium, &execution);
+
+    let (serving, medium) = media::open_with_identity(
+        directory.path(),
+        false,
+        3,
+        "33333333-3333-4333-8333-333333333333",
+        &execution,
+    );
+    let owner = fixture::readmit(medium.clone(), &execution);
+    let port = owner.source_port();
+    let retired_cold = matches!(
+        port.observe(target),
+        Err(SignalDurableSourceDenial::Observation(
+            SignalBranchBasisObservationDenial::UnknownBranch { .. }
+        ))
+    );
+    let parent_preserved = port.observe(parent.branch()).unwrap() == *parent;
+    assert!(retired_cold);
+    assert!(parent_preserved);
+    if let Some(path) = std::env::var_os("WORTH_SIGNAL_FORK_TOPOLOGY_ITF") {
+        let parent = parent.branch().ordinal();
+        let child = descriptor.branch().ordinal();
+        let trace = format!(
+            concat!(
+                r#"{{"states":[{{}},{{"parent":{parent},"child":{child},"copied":{copied_topology},"#,
+                r#""copiedNodes":{copied_nodes},"recoveredSource":{recovered_source},"sourceMatches":{source_matches},"#,
+                r#""retired":{retired_cold},"parentPreserved":{parent_preserved}}}]}}"#,
+            ),
+            parent = parent,
+            child = child,
+            copied_topology = copied_topology,
+            copied_nodes = copied_nodes,
+            recovered_source = recovered_source,
+            source_matches = source_matches,
+            retired_cold = retired_cold,
+            parent_preserved = parent_preserved,
+        );
+        std::fs::write(path, trace).unwrap();
+    }
+    drop((port, owner));
     media::close(serving, medium, &execution);
 }
 

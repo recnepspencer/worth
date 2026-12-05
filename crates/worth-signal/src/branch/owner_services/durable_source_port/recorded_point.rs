@@ -2,7 +2,7 @@
 use super::SignalDurableBranchSourcePort;
 use crate::branch::owner_services::SignalDurableSourceDenial as S;
 use crate::durability::{
-    SignalAuthoredBranchChange, SignalBranchAdvanceArtifact, SignalDefinitionTransitionArtifact,
+    SignalAuthoredBranchChange, SignalBranchAdvanceArtifact, SignalReadmittedDefinition,
     SignalReadmittedSourcePoint, SignalRecordedSourcePoint,
     SignalSourcePointReadmissionDenial as D,
 };
@@ -36,7 +36,7 @@ where
         &self,
         point: &SignalRecordedSourcePoint,
         original: SignalBranchAdvanceArtifact,
-        definition: SignalDefinitionTransitionArtifact,
+        definition: SignalReadmittedDefinition,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<SignalReadmittedSourcePoint, D> {
         let restored = match original.change() {
@@ -62,12 +62,12 @@ where
         // Replay the exact authored body through the installed program. Merely
         // possessing valid coordinates or a newer derived value is insufficient.
         let (graph, _) = bindings
-            .readmit(execution, &definition.authored_image())
+            .readmit(execution, definition.topology().graph())
             .map_err(D::Image)?
             .into_parts();
         crate::logic::transaction::SignalRuntimeConfig::readmit_authored_image(
             execution,
-            &definition.authored_runtime_image(),
+            definition.topology().runtime(),
             &graph,
             &self.vocabulary,
         )

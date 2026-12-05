@@ -4,9 +4,9 @@ mod source_catalog;
 mod source_custody;
 mod source_locations;
 pub use identity_frontiers::SignalRecordedIdentityContribution;
-pub(crate) use source_catalog::SignalOwnerSourceReadmission;
+pub(crate) use source_catalog::{SignalColdDefinition, SignalOwnerSourceReadmission};
 pub(crate) use source_custody::{
-    SignalAdvanceLocationReservation, SignalDefinitionLocationReservation,
+    PreparedSignalDefinitionLocation, SignalAdvanceLocationReservation,
 };
 pub(crate) use source_locations::{SignalDefinitionSourceRecord, SignalRecoveredSourceLocations};
 use worth_foundational::facade::{

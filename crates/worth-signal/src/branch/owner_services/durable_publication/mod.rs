@@ -20,6 +20,8 @@ mod port;
 mod preparation;
 pub(in crate::branch::owner_services) mod prepared;
 mod registration;
+mod retirement;
+pub use retirement::SignalDurableRetirementDenial;
 mod source_access;
 mod task;
 mod task_storage;
@@ -28,7 +30,7 @@ mod volatile_input;
 use super::{SignalOwner, SignalOwnerUnavailable};
 use crate::branch::retention::SignalBranchAdmissionReservation;
 use crate::durability::readmission::{
-    SignalAdvanceLocationReservation, SignalDefinitionLocationReservation,
+    PreparedSignalDefinitionLocation, SignalAdvanceLocationReservation,
 };
 use crate::durability::readmission::{
     SignalDefinitionSourceRecord, SignalRecoveredSourceLocations,
@@ -104,7 +106,7 @@ where
 {
     advance: ReadyPublication<D, I, T>,
     definition: SignalDefinitionTransitionArtifact,
-    location: SignalDefinitionLocationReservation,
+    location: PreparedSignalDefinitionLocation,
 }
 struct BranchPending<D, I, T>
 where
@@ -153,8 +155,23 @@ where
     T: Copy + Ord + 'static,
 {
     capture_active: bool,
+    retirement: Option<SignalBranchAdvanceIdentity>,
     branches: BTreeMap<SignalBranchId, SignalBranchAdvanceIdentity>,
     tasks: BTreeMap<SignalBranchAdvanceIdentity, Arc<Mutex<TaskSlot<D, I, T>>>>,
+}
+impl<D, I, T> TaskTable<D, I, T>
+where
+    D: Copy + Ord + std::fmt::Debug + 'static,
+    I: Copy + Ord,
+    T: Copy + Ord,
+{
+    fn original_count(&self) -> usize {
+        self.tasks.len() + usize::from(self.retirement.is_some())
+    }
+
+    fn originals(&self) -> impl Iterator<Item = SignalBranchAdvanceIdentity> + '_ {
+        self.tasks.keys().copied().chain(self.retirement)
+    }
 }
 pub(crate) struct SignalDurablePublicationState<D, I, T>
 where
@@ -202,6 +219,7 @@ where
             source: Mutex::new(source),
             tasks: Mutex::new(TaskTable {
                 capture_active: false,
+                retirement: None,
                 branches: BTreeMap::new(),
                 tasks: BTreeMap::new(),
             }),

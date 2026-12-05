@@ -111,7 +111,7 @@ pub(super) fn install_bridge<S: ApplicationSchema>(
             )
             .expect("the published primary application branch remains owner registered")
     });
-    let bridge = super::super::super::managed_bridge::install_application_bridge(
+    let mut bridge = super::super::super::managed_bridge::install_application_bridge(
         installed_schema,
         &bridge_layout,
         relational_source.clone(),
@@ -121,6 +121,16 @@ pub(super) fn install_bridge<S: ApplicationSchema>(
                 .with_conditional_evaluation_budget(conditional_evaluation_budget)
         }),
     )?;
+    if let Some(readings) = graph.readings() {
+        readings
+            .install_signal_readings(bridge.conditional_builder())
+            .map_err(|cause| {
+                WorthQueryPrimaryGraphInstallationDenial::new(
+                    WorthQueryPrimaryGraphInstallationDenialKind::RuntimeBridgeRejected,
+                    cause.detail(),
+                )
+            })?;
+    }
     let truth_partition_role = graph.truth_partition_role().cloned();
     let maximum_concurrent_graph_work = runtime
         .application_query_resource_profile()

@@ -96,7 +96,13 @@ impl OwnerCreatedComponentCustodyRecord {
                 OwnerRetirementWork::RelationalBranchRetirement { target, identity }
             }
             ComponentBranchTarget::Signal { target, reference } => {
-                OwnerRetirementWork::SignalBranchRetirement { target, reference }
+                OwnerRetirementWork::SignalBranchRetirement {
+                    target,
+                    retirement: WorldOwnedSignalRetirement {
+                        world: self.product_branch.owner_identity(),
+                        reference,
+                    },
+                }
             }
         }
     }
@@ -112,8 +118,25 @@ pub enum OwnerRetirementWork {
     },
     SignalBranchRetirement {
         target: ValidatedSignalBranchName,
-        reference: ManagedSignalBranchReference,
+        retirement: WorldOwnedSignalRetirement,
     },
+}
+
+/// One World-owned Signal branch released from its product occurrence.
+#[derive(Debug, PartialEq, Eq)]
+pub struct WorldOwnedSignalRetirement {
+    world: crate::identity::RuntimeWorldOwnerIdentity,
+    reference: ManagedSignalBranchReference,
+}
+
+impl WorldOwnedSignalRetirement {
+    pub(crate) const fn world(&self) -> crate::identity::RuntimeWorldOwnerIdentity {
+        self.world
+    }
+
+    pub const fn reference(&self) -> &ManagedSignalBranchReference {
+        &self.reference
+    }
 }
 
 impl OwnerRetirementWork {
@@ -139,8 +162,8 @@ impl OwnerRetirementWork {
             Self::RelationalBranchRetirement { identity, .. } => {
                 identity == basis.relational_basis().identity()
             }
-            Self::SignalBranchRetirement { reference, .. } => {
-                reference.targets_basis(basis.signal_basis())
+            Self::SignalBranchRetirement { retirement, .. } => {
+                retirement.reference().targets_basis(basis.signal_basis())
             }
         }
     }

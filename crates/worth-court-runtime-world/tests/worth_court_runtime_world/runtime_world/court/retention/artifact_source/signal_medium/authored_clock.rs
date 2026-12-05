@@ -46,8 +46,7 @@ impl SignalAuthoredOwnerInstallation for ReadmittedClock {
         branch: SignalAuthoredBranchInstallation<'_>,
         _: &ExecutionRequest<'_, '_>,
     ) -> Result<(), SignalAuthoredInstallationRefused> {
-        let observation = SignalRuntime::build_for::<()>(branch.graph().clone());
-        self.0 = Some(observation.time_sampler().monotonic());
+        self.0 = Some(branch.time_sampler().monotonic());
         Ok(())
     }
 }

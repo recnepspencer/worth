@@ -26,7 +26,7 @@ pub(super) fn readmit(
     let mut memory = execution
         .reserve_retained_memory(charge)
         .map_err(D::Request)?;
-    let mut read = |kind| -> Result<Vec<Range<usize>>, D> {
+    let mut read = |definitions| -> Result<Vec<Range<usize>>, D> {
         let count: usize = input
             .number()
             .map_err(D::Frame)?
@@ -49,7 +49,13 @@ pub(super) fn readmit(
         for _ in 0..count {
             let start = input.position.checked_add(8).ok_or(D::MetadataCapacity)?;
             let record = input.blob().map_err(D::Frame)?;
-            let mut original = frame::payload(record, kind).map_err(D::Frame)?;
+            let mut original = if definitions {
+                crate::durability::SignalDefinitionTransitionArtifact::frame_payload(record)
+                    .map_err(D::Frame)?
+                    .1
+            } else {
+                frame::payload(record, 2).map_err(D::Frame)?
+            };
             if original.owner().map_err(D::Frame)? != bounds.owner() {
                 return Err(D::ForeignOwner);
             }
@@ -61,8 +67,8 @@ pub(super) fn readmit(
         }
         Ok(offsets)
     };
-    let definitions = read(1)?;
-    let advances = read(2)?;
+    let definitions = read(true)?;
+    let advances = read(false)?;
     drop(read);
     input.finish().map_err(D::Frame)?;
     Ok(SignalAuthoredHomeImage {

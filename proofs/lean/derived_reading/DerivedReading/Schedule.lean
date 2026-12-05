@@ -1,7 +1,7 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/feature_refresh.rs:33-98 sha256:310131458dbda8e8351b9bc1387565080e0864e1cc877a349a08caa59aa0f853
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/authored_edit/discovery.rs:1-90 sha256:a8125668a1e1555bfee42a946997680b10a08c067e1a01dd193d73c4a24a5d89
 -- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh/touch_coverage.rs:1-75 sha256:4b350d8054196771902c7d72929e6b00433025375a8c32185909cb2a4c2d16e2
--- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh/schedule.rs:1-185 sha256:7779745c3a49677d8cd8c28e786409ae0c8bf15f8f01dbc616cf45920e8b5eb2
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh/schedule.rs:1-186 sha256:5a6c7d3c3a7bfe830685beae1fa1b963f4f561d3dbc0a22974209dd9c0309e38
 /-
 The order an edit's downstream features settle in.
 

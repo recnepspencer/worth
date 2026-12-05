@@ -53,10 +53,10 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchOwnerCleanupD
             InvalidInput,
             "Product branch owner cleanup: signal owner denied.",
         ),
-        Self::DurableSignalRetirementRequired => description!(
-            "query.runtime.product_branch_owner_cleanup.durable_signal_retirement_required",
-            InvalidInput,
-            "Product branch owner cleanup: durable signal retirement required.",
+        Self::SignalDurabilityUnresolved => description!(
+            "query.runtime.product_branch_owner_cleanup.signal_durability_unresolved",
+            Indeterminate,
+            "The Signal branch retirement needs Home readmission.",
         ),
     }
 });
@@ -74,7 +74,7 @@ impl std::error::Error for WorthQueryProductBranchOwnerCleanupDenial {
             | Self::RelationalDurabilityUnresolved
             | Self::SignalObservation(_)
             | Self::SignalOwnerDenied
-            | Self::DurableSignalRetirementRequired => None,
+            | Self::SignalDurabilityUnresolved => None,
         }
     }
 }

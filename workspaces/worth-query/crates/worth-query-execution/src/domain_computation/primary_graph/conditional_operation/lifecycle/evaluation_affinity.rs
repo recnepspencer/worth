@@ -1,14 +1,13 @@
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_runtime_bridge::facade::BridgeConditionalSignalBasisBinding;
 
-/// Retained custody for one exact World-selected conditional evaluation.
-///
-/// The identity is an index key only. The retained product and Signal binding
-/// remain the authority used by reconstruction and execution.
+/// Identifies the World selection used to build a conditional evaluation.
+/// The Signal binding retains execution authority. The World identity and
+/// Relational ceiling describe that selection without pinning its history.
 pub(in crate::domain_computation::primary_graph::conditional_operation) struct WorthQueryConditionalEvaluationAffinity
 {
     identity: crate::basis::WorthQueryProductBranchReadIdentity,
-    product: crate::basis::WorthQueryProductBranchLease,
+    relational_commit_ceiling: Option<worth_relational::facade::history::CommitId>,
     signal_basis: BridgeConditionalSignalBasisBinding,
 }
 
@@ -17,11 +16,21 @@ impl WorthQueryConditionalEvaluationAffinity {
         product: &crate::basis::WorthQueryProductBranchLease,
         signal_basis: BridgeConditionalSignalBasisBinding,
     ) -> Self {
+        use worth_foundational::facade::FoundationalBranchTarget;
+        use worth_relational::facade::history::CommitId;
+
+        let relational_commit_ceiling =
+            match product.relational_basis_descriptor().reference().target() {
+                FoundationalBranchTarget::Empty => None,
+                FoundationalBranchTarget::Basis(target) => {
+                    Some(CommitId(target.selected_commit_id()))
+                }
+            };
         Self {
             identity: crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
                 product.observation(),
             ),
-            product: product.retained_clone(),
+            relational_commit_ceiling,
             signal_basis,
         }
     }
@@ -42,17 +51,7 @@ impl WorthQueryConditionalEvaluationAffinity {
     pub(super) fn relational_commit_ceiling(
         &self,
     ) -> Option<worth_relational::facade::history::CommitId> {
-        match self
-            .product
-            .relational_basis_descriptor()
-            .reference()
-            .target()
-        {
-            worth_foundational::facade::FoundationalBranchTarget::Empty => None,
-            worth_foundational::facade::FoundationalBranchTarget::Basis(target) => Some(
-                worth_relational::facade::history::CommitId(target.selected_commit_id()),
-            ),
-        }
+        self.relational_commit_ceiling
     }
 
     pub(super) fn signal_basis(&self) -> &BridgeConditionalSignalBasisBinding {

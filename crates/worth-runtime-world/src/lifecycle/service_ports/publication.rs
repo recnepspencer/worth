@@ -27,6 +27,7 @@ mod home_transition_step;
 mod home_transition_unopened;
 mod open_attempt;
 mod owned_async;
+mod retirement;
 
 /// Executes the concrete component-owner progression and exact product CAS.
 pub struct RuntimeWorldPublicationPort<D, I, E, Ctx, T>

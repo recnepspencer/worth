@@ -79,6 +79,7 @@ pub enum WorldReadmissionDenial {
     AuthoredSignalRequired,
     SignalDiscovery(Box<worth_signal::facade::durability::SignalOwnerReadmissionDenial>),
     SignalSource(Box<worth_signal::facade::durability::SignalSourcePointReadmissionDenial>),
+    SignalRetirement(Box<crate::lifecycle::WorldSignalRetirementDenial>),
     BridgeBaseline(worth_runtime_bridge::facade::RuntimeWorldBaselineRefusal),
     NativeRecorded(worth_relational::facade::branch::RelationalRecordedComponentRefusal),
     RootAdmission(crate::branch::RuntimeWorldBootstrapNoEffectCause),
@@ -303,6 +304,11 @@ crate::denial_report::world_denial_report!(WorldReadmissionDenial, "readmission"
         "signal_source",
         "Signal refused the recorded World source point.",
         (via crate::denial_report::signal_source_point(cause))
+    ),
+    Self::SignalRetirement(_) => (
+        "signal_retirement",
+        "The readmitted World could not complete a disposed Signal branch retirement.",
+        (Unavailable, Retry(AfterBackoff))
     ),
     Self::BridgeBaseline(cause) => (
         "bridge_baseline",

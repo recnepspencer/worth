@@ -164,16 +164,33 @@ pub(super) fn seed(
     medium: &dyn SignalDurableMedium,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Reference {
-    seed_inner(Some(medium), execution)
+    seed_inner(Some(medium), execution, 0)
 }
 pub(super) fn memory_only(execution: &ExecutionRequest<'_, '_>) -> Reference {
-    seed_inner(None, execution)
+    seed_inner(None, execution, 0)
 }
+pub(super) fn seed_derived_chain(
+    medium: &dyn SignalDurableMedium,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Reference {
+    seed_inner(Some(medium), execution, 198)
+}
+
 fn seed_inner(
     medium: Option<&dyn SignalDurableMedium>,
     execution: &ExecutionRequest<'_, '_>,
+    derived_nodes: usize,
 ) -> Reference {
     let (mut memory, node, conditional) = program();
+    let mut previous = node;
+    for _ in 0..derived_nodes {
+        let next = memory.graph_mut().node().on_demand().build();
+        memory
+            .graph_mut()
+            .set_dependencies(next, [DependencyEdge::new(previous, Aspect::new(0))])
+            .unwrap();
+        previous = next;
+    }
     let main = memory.current_branch();
     let branch = DurableSignalBranchIdentity::from_recorded(medium_fixture::owner(), main.id.0);
     let mut base_graph = SignalGraph::new();

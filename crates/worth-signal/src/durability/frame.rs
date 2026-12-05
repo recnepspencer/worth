@@ -121,12 +121,21 @@ pub(super) fn payload_bounded(
     if bytes.len() > maximum {
         return Err(D::SizeLimit);
     }
-    let (_, payload) = inspect_framed_envelope(spec(maximum), bytes, |_| Ok::<_, D>(()))?;
-    let (recorded, payload) = payload.split_at_checked(4).ok_or(D::Malformed)?;
-    if recorded != kind.to_le_bytes() {
+    let (recorded, payload) = typed_payload(bytes, maximum)?;
+    if recorded != kind {
         return Err(D::Malformed);
     }
-    Ok(Reader::new(payload))
+    Ok(payload)
+}
+
+pub(super) fn typed_payload(
+    bytes: &[u8],
+    maximum: usize,
+) -> Result<(u32, Reader<'_>), SignalDurableFrameDenial> {
+    use SignalDurableFrameDenial as D;
+    let (_, payload) = inspect_framed_envelope(spec(maximum), bytes, |_| Ok::<_, D>(()))?;
+    let (kind, payload) = payload.split_first_chunk::<4>().ok_or(D::Malformed)?;
+    Ok((u32::from_le_bytes(*kind), Reader::new(payload)))
 }
 
 impl From<FramedEnvelopeError> for SignalDurableFrameDenial {

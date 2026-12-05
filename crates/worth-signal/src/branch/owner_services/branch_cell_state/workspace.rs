@@ -113,7 +113,7 @@ where
         &self,
         execution: &ExecutionRequest<'_, '_>,
         target: &AdmittedSignalBranchBasis,
-        definition: &crate::durability::SignalDefinitionTransitionArtifact,
+        definition: &crate::durability::SignalReadmittedDefinition,
         vocabulary: &crate::durability::SignalDurableTierVocabulary<T>,
     ) -> Result<(), Denial> {
         let point = target
@@ -125,12 +125,12 @@ where
         let bindings =
             crate::data::graph::SignalGraphInstallationBindings::capture(self.state.graph());
         let (graph, _) = bindings
-            .readmit(execution, &definition.authored_image())
+            .readmit(execution, definition.topology().graph())
             .map_err(|_| Denial::Capacity)?
             .into_parts();
         let config = crate::logic::transaction::SignalRuntimeConfig::readmit_authored_image(
             execution,
-            &definition.authored_runtime_image(),
+            definition.topology().runtime(),
             &graph,
             vocabulary,
         )

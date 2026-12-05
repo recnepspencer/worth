@@ -68,6 +68,19 @@ impl<Schema> WorthQueryConditionalOperationRegistry<Schema> {
         }
         Ok(())
     }
+    pub(in crate::domain_computation::primary_graph) fn release_retired_occurrence(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+        bridge: &super::installed_operation::ConditionalHandoffBridge<'_>,
+    ) -> Result<(), worth_runtime_bridge::facade::BridgeConditionalDenial> {
+        for cell in self.installed.values() {
+            cell.lock_operation()
+                .release_retired_occurrence(request, occurrence, bridge)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::domain_computation::primary_graph) fn len(&self) -> usize {
         self.installed.len()
     }

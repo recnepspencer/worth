@@ -133,7 +133,7 @@ impl OwnedRuntimeHolds {
         outcome
     }
 
-    fn release_branch_holds(&self, branch: WorthQueryProductBranch) {
+    pub(super) fn release_branch_holds(&self, branch: WorthQueryProductBranch) {
         let holds = self
             .holds
             .lock()

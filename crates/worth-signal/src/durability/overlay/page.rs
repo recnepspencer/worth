@@ -10,7 +10,7 @@ use worth_execution::{
     FramedEnvelopeError, FramedEnvelopeSpec,
 };
 
-const MAX_ROWS: usize = 256;
+pub(super) const MAX_ROWS: usize = 256;
 const VERSION: u32 = 1;
 pub const SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES: usize = 1 << 20;
 
