@@ -170,6 +170,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         branch: WorthQueryProductBranch,
         owner: EntityId,
         unrelated: EntityId,
+        directory: &std::path::Path,
         request: &WorthQueryRequestScope,
     ) -> Result<
         Result<Vec<Result<(), TransactionCommitError>>, TransactionCommitError>,
@@ -191,6 +192,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
                         product.relational_basis(),
                         owner,
                         unrelated,
+                        directory,
                     )
                 }))
         })?

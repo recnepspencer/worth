@@ -105,7 +105,12 @@ impl<K: Ord + Copy, V: StoredValue> SharedMap<K, V> {
         if !self.contains_key(key) {
             return Ok(None);
         }
-        MapNode::get_mut_for_request(&mut self.root, key, request)
+        super::node_memory::scoped(Some(request), |scope| {
+            MapNode::get_mut_for_request(&mut self.root, key, scope).map(drop)
+        })?;
+        // Proof: the scoped write above left every node on this path uniquely
+        // owned, so this borrow detaches nothing and needs no admission.
+        MapNode::get_mut_for_request(&mut self.root, key, None)
     }
 
     pub fn contains_key(&self, key: &K) -> bool {
@@ -118,7 +123,7 @@ impl<K: Ord + Copy, V: StoredValue> SharedMap<K, V> {
         MapNode::insert(
             &mut self.root,
             key,
-            V::from_value(value),
+            &mut Some(V::from_value(value)),
             &mut copied_bytes,
             None,
         )
@@ -134,13 +139,10 @@ impl<K: Ord + Copy, V: StoredValue> SharedMap<K, V> {
     ) -> Result<u64, Cause> {
         request.consult()?;
         let mut copied = 0;
-        MapNode::insert(
-            &mut self.root,
-            key,
-            V::from_value(value),
-            &mut copied,
-            Some(request),
-        )?;
+        let mut value = Some(V::from_value(value));
+        super::node_memory::scoped(Some(request), |scope| {
+            MapNode::insert(&mut self.root, key, &mut value, &mut copied, scope)
+        })?;
         Ok(copied)
     }
     pub fn remove_for_request(
@@ -153,7 +155,10 @@ impl<K: Ord + Copy, V: StoredValue> SharedMap<K, V> {
             return Ok((false, 0));
         }
         let mut copied = 0;
-        let removed = MapNode::remove(&mut self.root, key, &mut copied, Some(request))?.is_some();
+        // Removal unlinks before its rebalancing may detach a shared sibling,
+        // so each node keeps its own checkpoint.
+        let scope = super::node_memory::standalone(Some(request));
+        let removed = MapNode::remove(&mut self.root, key, &mut copied, scope)?.is_some();
         Ok((removed, copied))
     }
 
@@ -173,7 +178,7 @@ impl<K: Ord + Copy, V: StoredValue> SharedMap<K, V> {
         MapNode::insert(
             &mut self.root,
             key,
-            source.value.clone(),
+            &mut Some(source.value.clone()),
             &mut copied_bytes,
             None,
         )

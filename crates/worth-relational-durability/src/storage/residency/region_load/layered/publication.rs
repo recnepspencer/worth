@@ -5,7 +5,7 @@
 use super::history_member::{HistoryEdit, SupersededRows};
 use super::page_edit::{edited_roster, touched_pages, PageEditContext};
 use super::source::{LayeredColdSource, OverlayMember};
-use super::sparse_read::{decode_image, decode_payload, merged_rows, read_page};
+use super::sparse_read::{decode_payload, merged_rows, read_page};
 use super::*;
 use std::collections::BTreeMap;
 use worth_relational_storage::internal_port::storage::data::region_head_pages::RegionHeadPage;
@@ -145,13 +145,13 @@ pub(in super::super) fn publish(
         )
         .map_err(storage)?;
         let storage_cause = |cause| RegionContentFailure::Storage(unavailable(cold, cause));
-        let before = decode_image(
+        let before = decode_partial_image(
             lane,
             cold,
             merged_rows(cold.partition_id, pages.values()).map_err(storage_cause)?,
             execution,
         )?;
-        let after = decode_image(
+        let after = decode_partial_image(
             lane,
             cold,
             merged_rows(cold.partition_id, edited.iter().map(|page| &page.page))

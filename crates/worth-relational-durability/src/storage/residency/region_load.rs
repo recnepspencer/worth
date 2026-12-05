@@ -14,6 +14,7 @@ use worth_relational_contracts::internal_port::storage::data::storage_unavailabl
     RelationalStorageUnavailableCause as Cause,
 };
 use worth_relational_contracts::internal_port::storage::substrate::maintenance::reconstruction::ReconstructionLane;
+use worth_relational_storage::internal_port::storage::data::partition_checkpoint_image::PartitionCheckpointImage;
 use worth_relational_storage::internal_port::storage::overlay::partition::PartitionState;
 use worth_relational_storage::internal_port::storage::overlay::partition_content::PartitionContentCommitment;
 use worth_relational_storage::internal_port::storage::partition::adjacency_direction::AdjacencyKindBasis;
@@ -34,6 +35,26 @@ pub static CHECKPOINT_REGION_READMISSION: worth_relational_storage::internal_por
         owned_partition::with_codec,
         layered::SPARSE_REGION_CODEC,
     );
+
+/// Decodes a partial checkpoint image under the region's aspect contracts.
+/// Ownership admission needs the complete head, including origin-entry links
+/// and all publication, catalog and position rows.
+fn decode_partial_image(
+    lane: &ReconstructionLane<'_>,
+    cold: &RelationalColdRegion,
+    image: PartitionCheckpointImage,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<PartitionState, Failure> {
+    let contracts = contracts(cold).map_err(|cause| unavailable(cold, cause))?;
+    partition_from_image_for_request(
+        lane,
+        image,
+        cold.schema.aspect_plans(),
+        &contracts,
+        execution,
+    )
+    .map_err(|cause| owned_partition::image_failure(cause, cold.partition_id))
+}
 
 fn load_head(
     cold: &RelationalColdRegion,

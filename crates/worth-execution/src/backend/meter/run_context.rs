@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::authority::{ExecutionResourceLease, SerialRequest};
 
 use super::{
-    activity, cancellation_lineage::CancellationLineage, NestedComputationStop, NestedStopOwner,
-    PhysicalActivity, RunLimits, WorkerActivity, ACTIVE_METER,
+    activity, cancellation_lineage::CancellationLineage, ActivityCell, NestedComputationStop,
+    NestedStopOwner, PhysicalActivity, RunLimits, ACTIVE_METER,
 };
 
 impl RunLimits {
@@ -46,8 +46,8 @@ impl RunLimits {
                     .ceiling
                     .map(|ceiling| ceiling.saturating_sub(parent.work())),
                 parent.limits.ceiling_owner,
-                Arc::clone(&parent.limits.worker_activity),
-                Arc::clone(&parent.limits.physical_activity),
+                parent.limits.worker_activity.clone(),
+                parent.limits.physical_activity.clone(),
                 false,
                 parent.limits.force_serial,
                 parent.limits.bound_to_lease,
@@ -56,16 +56,16 @@ impl RunLimits {
         } else {
             let certification = activity::active_certification_physical();
             let (physical, charged) = match (prepared_activity, certification) {
-                (Some(physical), _) => (physical, prepared_cell_charged),
-                (None, Some(physical)) => (physical, false),
-                (None, None) => (Arc::new(PhysicalActivity::default()), true),
+                (Some(physical), _) => (physical.into(), prepared_cell_charged),
+                (None, Some(physical)) => (physical.into(), false),
+                (None, None) => (ActivityCell::fresh(), true),
             };
             (
                 CancellationLineage::default(),
                 None,
                 None,
                 NestedStopOwner::Request,
-                Arc::new(WorkerActivity::default()),
+                ActivityCell::fresh(),
                 physical,
                 charged,
                 false,

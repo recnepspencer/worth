@@ -5,7 +5,7 @@
 //! whole recapture would read off the region commitment. Superseded versions
 //! leave the page for the history member.
 use super::history_member::SupersededRows;
-use super::sparse_read::{decode_image, merged_rows, page_partition};
+use super::sparse_read::{merged_rows, page_partition};
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_relational_storage::internal_port::storage::data::partition_checkpoint_image::{
@@ -73,7 +73,7 @@ impl PageEditContext<'_> {
         let damaged = |cause| Failure::from(unavailable(cold, cause));
         let before = match base {
             Some(page) => page_partition(lane, cold, page, execution)?,
-            None => decode_image(
+            None => decode_partial_image(
                 lane,
                 cold,
                 merged_rows(cold.partition_id, std::iter::empty()).map_err(damaged)?,

@@ -27,6 +27,7 @@ pub(crate) mod serial_lineage;
 #[path = "work_ceiling/mod.rs"]
 pub(crate) mod work_ceiling;
 
+mod checkpoint_allocations;
 mod framing;
 mod interruption_view;
 mod request_bytes;

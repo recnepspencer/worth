@@ -36,9 +36,14 @@ fn adoption_counts_actual_path_copies_without_cloning_values() {
     let page_bytes = (PAGE_LEN
         * std::mem::size_of::<Option<crate::storage::substrate::StorageAllocation<Counted>>>())
         as u64;
+    let branch_bytes =
+        ColumnNode::<crate::storage::substrate::StorageAllocation<Counted>>::array_bytes(false)
+            .unwrap();
+    // 32 pages sit under one 32-way root: the first write detaches root + page.
+    assert_eq!(original.height, 1);
     assert_eq!(
         changed.copy_value_from(0, &original, 1),
-        6 * node_bytes + page_bytes
+        2 * node_bytes + branch_bytes + page_bytes
     );
     assert_eq!(changed.copy_value_from(1, &original, 2), 0);
     assert_eq!(
@@ -113,7 +118,7 @@ fn dense_restore_bootstrap_preserves_pages_and_future_copy_on_write() {
         });
         assert_eq!(
             column.height,
-            len.div_ceil(PAGE_LEN).next_power_of_two().trailing_zeros() as usize
+            fanout::height_for_pages(len.div_ceil(PAGE_LEN).max(1))
         );
         if let Some(root) = column.root.as_ref() {
             let mut level = len.div_ceil(PAGE_LEN);
@@ -123,7 +128,7 @@ fn dense_restore_bootstrap_preserves_pages_and_future_copy_on_write() {
                 if level == 1 {
                     break;
                 }
-                level = level.div_ceil(2);
+                level = level.div_ceil(fanout::BRANCH_LEN);
             }
             assert_eq!(root.page_count, len.div_ceil(PAGE_LEN));
             assert_eq!(root.value_count, len);
