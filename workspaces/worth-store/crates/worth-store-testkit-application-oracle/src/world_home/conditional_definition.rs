@@ -15,7 +15,7 @@ use worth_signal::facade::{
 use worth_store_application::{facade::DirectorySignalOverlay, *};
 
 mod programme;
-pub use programme::open_with_authored_programme;
+pub use programme::{open_with_authored_programme, reference_programme_value};
 
 const CONDITIONAL: &str = "application-home-counter";
 
@@ -82,19 +82,7 @@ fn programme_builder(
     use worth_signal::facade::SignalGraph;
     let mut graph = Box::new(SignalGraph::new());
     if let Some(successor) = topology {
-        let upstream = graph.node().on_demand().build();
-        let derived = graph.node().on_demand().build();
-        if successor {
-            graph
-                .set_dependencies(
-                    derived,
-                    [worth_signal::facade::DependencyEdge::new(
-                        upstream,
-                        Aspect::new(0),
-                    )],
-                )
-                .unwrap();
-        }
+        programme::nodes(&mut graph, successor);
     }
     let mut builder = Box::new(
         BridgeConditionalRuntimeBuilder::new(

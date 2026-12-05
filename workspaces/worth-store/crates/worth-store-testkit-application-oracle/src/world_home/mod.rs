@@ -1,6 +1,8 @@
 //! Actual Native/Bridge/Signal/World composition for filesystem Home courts.
 mod conditional_definition;
-pub use conditional_definition::{open_with_authored_conditional, open_with_authored_programme};
+pub use conditional_definition::{
+    open_with_authored_conditional, open_with_authored_programme, reference_programme_value,
+};
 mod definition;
 mod derived_signal;
 pub use derived_signal::{open_with_derived_signal, reference_signal_value};

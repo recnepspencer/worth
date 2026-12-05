@@ -1,7 +1,8 @@
 //! The whole topology is the original's recoverable Signal leg.
 use super::*;
 use worth_store_testkit_application_oracle::{
-    home_opening, world_home::open_with_authored_programme,
+    home_opening,
+    world_home::{open_with_authored_programme, reference_programme_value},
 };
 
 #[test]
@@ -34,12 +35,19 @@ fn recover_topology(cut: InterruptedAfter) {
     drop(a.bootstrap_root(&execution));
     publish_runtime_definition(&a, &execution);
     let source = select(&a);
+    let original_value = a.demand_programme_value(&execution, &source);
+    assert_eq!(original_value, 11);
+    assert_eq!(
+        original_value.to_be_bytes(),
+        reference_programme_value(&execution, false).to_be_bytes()
+    );
+    drop(source);
+    let source = select(&a);
     let predecessor = trace::Predecessor::observe(&a, &source);
     let predecessor_generation = source.reference_generation();
     let signal_generation = predecessor.signal_generation;
-    let original_value = a.evaluate_authored_conditional(&execution, &source);
-    assert_eq!(original_value, 17);
-    let (overlay, predecessor_key) = a.authored_conditional_overlay(&source);
+    assert_eq!(a.evaluate_authored_conditional(&execution, &source), 17);
+    let (overlay, predecessor_key) = a.authored_programme_overlay(&source);
     overlay
         .persist(
             0,
@@ -109,38 +117,6 @@ fn recover_topology(cut: InterruptedAfter) {
         .planned_programme_topology(&execution, &installed)
         .is_none());
     assert_eq!(b.evaluate_authored_conditional(&execution, &installed), 17);
-    let (overlay, successor_key) = b.authored_conditional_overlay(&installed);
-    assert_ne!(
-        successor_key.schema_version_digest,
-        predecessor_key.schema_version_digest
-    );
-    assert_eq!(
-        overlay.lookup_or_recompute(
-            0,
-            predecessor_key,
-            &execution,
-            |_| panic!("the predecessor page has a superseded schema"),
-            |source| Ok::<_, std::convert::Infallible>(
-                b.evaluate_authored_conditional(&execution, source)
-            ),
-        ),
-        Ok(original_value),
-    );
-    overlay
-        .persist(
-            0,
-            successor_key.disclosure_scope_key,
-            &execution,
-            &[(successor_key, &original_value.to_be_bytes())],
-        )
-        .unwrap();
-    b.home
-        .storage()
-        .reclaim_within_budget(
-            &execution,
-            worth_store_application::facade::PhysicalReclaimBudget::new(64, 16 << 20),
-        )
-        .unwrap();
     let finished_topology = b.selects_programme_topology(&execution, &topology);
     assert!(finished_topology);
     predecessor.record(
@@ -151,12 +127,52 @@ fn recover_topology(cut: InterruptedAfter) {
         &installed,
         Some((cold_topology, finished_topology)),
     );
+    let (overlay, cold_key) = b.authored_programme_overlay(&installed);
+    assert_ne!(
+        cold_key.schema_version_digest,
+        predecessor_key.schema_version_digest
+    );
+    let value = overlay
+        .lookup_or_recompute(
+            0,
+            predecessor_key,
+            &execution,
+            |_| panic!("the predecessor page has a superseded schema"),
+            |source| {
+                Ok::<_, std::convert::Infallible>(b.demand_programme_value(&execution, source))
+            },
+        )
+        .unwrap();
+    assert_eq!(value, 42);
+    assert_eq!(
+        value.to_be_bytes(),
+        reference_programme_value(&execution, true).to_be_bytes()
+    );
+    drop(installed);
+
+    let installed = select(&b);
+    let (overlay, successor_key) = b.authored_programme_overlay(&installed);
+    overlay
+        .persist(
+            0,
+            successor_key.disclosure_scope_key,
+            &execution,
+            &[(successor_key, &value.to_be_bytes())],
+        )
+        .unwrap();
+    b.home
+        .storage()
+        .reclaim_within_budget(
+            &execution,
+            worth_store_application::facade::PhysicalReclaimBudget::new(64, 16 << 20),
+        )
+        .unwrap();
     drop(installed);
     close(b.home, &execution);
 
     let b = open();
     let installed = select(&b);
-    let (overlay, key) = b.authored_conditional_overlay(&installed);
+    let (overlay, key) = b.authored_programme_overlay(&installed);
     assert_eq!(key, successor_key);
     assert_eq!(
         overlay.lookup_or_recompute(
@@ -166,7 +182,7 @@ fn recover_topology(cut: InterruptedAfter) {
             |value| Some(u64::from_be_bytes(value.try_into().ok()?)),
             |_| Err("the successor overlay should still be present"),
         ),
-        Ok(original_value),
+        Ok(value),
     );
     drop(installed);
     close(b.home, &execution);
