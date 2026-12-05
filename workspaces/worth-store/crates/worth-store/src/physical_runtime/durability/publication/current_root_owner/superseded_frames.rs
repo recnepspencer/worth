@@ -3,10 +3,11 @@
 //! Checkpoint publishes only the last root of a committed chain, so a frame
 //! that only intermediate committed roots read is never written. A reader
 //! that captured one of those roots before the collapse still reads such a
-//! frame from residency, so the frame stays resident until no reader
-//! registration reaches the intermediate roots. No new reader can capture
-//! one: the committed root was already the published root when the chain was
-//! taken.
+//! frame from residency, so the frames a registered intermediate root reaches
+//! stay resident until no reader registration reaches the intermediate roots;
+//! frames no registered root reaches are discarded at the collapse. No new
+//! reader can capture one: the committed root was already the published root
+//! when the chain was taken.
 
 use super::PhysicalCurrentRootOwner;
 use crate::physical_runtime::record_serving::StagedCandidateFrame;
@@ -64,6 +65,17 @@ impl PhysicalCurrentRootOwner {
         )
     }
 
+    /// Committed root generations in `first..=last` an in-process reader
+    /// registration reads. No new registration can name one of them, so a
+    /// later answer is a subset of this one.
+    pub(in crate::physical_runtime) fn registered_roots_between(
+        &self,
+        first: u64,
+        last: u64,
+    ) -> Vec<u64> {
+        self.read_protection.registered_roots_between(first, last)
+    }
+
     /// Holds `parked`, then releases every held set no live reader
     /// registration reaches. A durable pin needs none of these frames:
     /// checkpoint writes every pinned root. Called by every checkpoint
@@ -108,6 +120,12 @@ impl PhysicalCurrentRootOwner {
     #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime) fn unpublished_frame_count(&self) -> usize {
         self.lock_publication_state().unpublished.len()
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn superseded_frame_count(&self) -> usize {
+        let state = self.lock_publication_state();
+        state.superseded.iter().map(|set| set.frames.len()).sum()
     }
 }
 

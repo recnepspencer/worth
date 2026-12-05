@@ -32,6 +32,7 @@ mod durable_preparation;
 pub(in crate::physical_runtime) mod extent_copy;
 mod extent_record_rewrite;
 mod group_wal_planning;
+mod intermediate_reader_frames;
 mod lifecycle;
 mod managed_mutation;
 mod manifest_residue;

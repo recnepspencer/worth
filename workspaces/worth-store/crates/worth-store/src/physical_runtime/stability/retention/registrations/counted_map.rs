@@ -88,6 +88,16 @@ impl<K: Ord + Copy, V> CountedMap<K, V> {
         (Bound::Unbounded, end).contains(key).then_some(key.0)
     }
 
+    pub(super) fn keys_in(&self, range: impl RangeBounds<K>) -> Vec<K> {
+        let _probe = Probe::begin(&self.probes, &self.examined);
+        let start = range.start_bound().map(|key| CountedKey(*key));
+        let end = range.end_bound().map(|key| CountedKey(*key));
+        self.entries
+            .range((start, end))
+            .map(|(key, _)| key.0)
+            .collect()
+    }
+
     pub(super) fn any_at_or_below(&self, end: K, mut matches: impl FnMut(&V) -> bool) -> bool {
         let _probe = Probe::begin(&self.probes, &self.examined);
         self.entries.range(..=CountedKey(end)).any(|(_, value)| {
