@@ -18,6 +18,7 @@ pub struct CandidateRegistrationInputs<'a> {
     pub symbols: &'a RuntimeSymbolTable,
     pub instrumentation: &'a RuntimeInstrumentation,
     pub history: &'a RelationalPreparationHistory,
+    pub indexes: &'a worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexDefinitionReadBinding,
 }
 
 pub(super) struct CandidateRegistration {
@@ -157,6 +158,7 @@ impl CandidateRegistration {
             candidate.retain_coupled_read(
                 inputs.symbols.clone(),
                 inputs.instrumentation.clone(),
+                inputs.indexes.clone(),
                 decision_basis,
                 proposal,
             );

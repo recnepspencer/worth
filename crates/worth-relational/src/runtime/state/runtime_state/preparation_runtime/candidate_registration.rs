@@ -15,6 +15,7 @@ impl RelationalPreparationRuntime {
             symbols,
             instrumentation: &self.services.instrumentation,
             history: &self.history,
+            indexes: &self.index_definitions,
         }
     }
 }

@@ -10,9 +10,12 @@ use worth_relational_contracts::internal_port::transactions::data::outcomes::tra
 use crate::visibility::materialization::read_records::reader::pinned_read::RelationalAppliedCandidateReadIdentity;
 use crate::visibility::materialization::read_records::reader::pinned_read::RelationalPinnedRead;
 
+use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexDefinitionReadBinding;
+
 pub(super) struct CoupledCandidateReadContext {
     dictionary: RuntimeSymbolTable,
     instrumentation: RuntimeInstrumentation,
+    indexes: IndexDefinitionReadBinding,
     before: AdmittedRelationalBranchBasis,
     proposal: RelationalMutationProposalIdentity,
 }
@@ -21,6 +24,7 @@ impl PreparedRelationalCommitCandidate {
         &mut self,
         dictionary: RuntimeSymbolTable,
         instrumentation: RuntimeInstrumentation,
+        indexes: IndexDefinitionReadBinding,
         before: AdmittedRelationalBranchBasis,
         proposal: RelationalMutationProposalIdentity,
     ) {
@@ -39,6 +43,7 @@ impl PreparedRelationalCommitCandidate {
             .replace(CoupledCandidateReadContext {
                 dictionary,
                 instrumentation,
+                indexes,
                 before,
                 proposal,
             })
@@ -69,6 +74,7 @@ impl PreparedRelationalCommitCandidate {
             execution,
             &read.dictionary,
             &read.instrumentation,
+            &read.indexes,
             self.runtime_instance_id,
             &read.before,
             &read.proposal,

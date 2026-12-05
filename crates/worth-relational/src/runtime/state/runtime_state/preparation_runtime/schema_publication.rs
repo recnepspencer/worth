@@ -70,6 +70,7 @@ impl<'a> From<&'a RelationalPreparationRuntime> for AppliedCandidateCapture<'a> 
         Self {
             history: &runtime.history,
             instrumentation: &runtime.services.instrumentation,
+            indexes: &runtime.index_definitions,
             runtime_instance_id: runtime.runtime_instance_id(),
         }
     }

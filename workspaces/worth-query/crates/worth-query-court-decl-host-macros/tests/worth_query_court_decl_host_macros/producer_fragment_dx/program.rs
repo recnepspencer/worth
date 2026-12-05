@@ -15,6 +15,7 @@ use worth_query_host::facade::{
 };
 use worth_query_host::Home;
 
+use super::branch_governance::{branch_authorization, BranchGovernance};
 use super::create_sketch::*;
 use super::element::*;
 use super::operation::*;
@@ -238,7 +239,7 @@ pub struct OutlineContribution;
 impl ApplicationSchemaContribution<SketchSchema> for OutlineContribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("producer-fragment.dx.contribution.v1");
-    type Members = (Records, OwnerBinding, Contracts);
+    type Members = (Records, OwnerBinding, Contracts, BranchGovernance);
 }
 impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
     type Configuration = bool;
@@ -280,6 +281,11 @@ impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
 pub struct SketchProgram;
 impl worth_query_host::InstallableProgram for SketchProgram {
     type Schema = SketchSchema;
+
+    fn branch_authorization(
+    ) -> Option<worth_query_host::facade::branches::BranchAuthorization<SketchSchema>> {
+        Some(branch_authorization())
+    }
 }
 
 /// The seeded sketches. The last already owns one unsolved element.

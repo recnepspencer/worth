@@ -31,12 +31,13 @@ mod catalog_certification_tests;
 pub mod generation_publication_gate;
 #[cfg(test)]
 pub mod identity_exhaustion_tests;
+pub mod pinned_owned_key;
 pub mod prepared_publication;
 use generation_publication_gate::GenerationPublicationGate;
 pub(crate) use prepared_publication::PreparedGenerationBatch;
+mod catalog_lifecycle;
 pub mod discard;
 pub mod generation_catalog;
-mod catalog_lifecycle;
 
 pub mod publication_retirement;
 #[doc(hidden)]
