@@ -117,6 +117,7 @@ pub(in crate::domain_computation::primary_graph) trait AuthoredEditStageExecutor
     ) -> Result<super::envelope::Resolution, super::envelope::Denial>;
     fn prepare<'run>(
         &self,
+        round: AuthoredCandidateRound,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, 'run, '_, S>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,

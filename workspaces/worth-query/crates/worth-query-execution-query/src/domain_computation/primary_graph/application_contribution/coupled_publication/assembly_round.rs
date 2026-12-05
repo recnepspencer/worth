@@ -52,6 +52,9 @@ impl<S: ApplicationSchema> RelationalAuthoredCoupledProducerAssembly
         *self.candidate_reads.borrow_mut() = Default::default();
         self.successors.set(0);
         self.superseding.set(false);
+        let round = self
+            .next_candidate_round
+            .replace(AuthoredCandidateRound::ColdRetry);
         let prepared = self
             .application
             .primary_provider
@@ -61,7 +64,7 @@ impl<S: ApplicationSchema> RelationalAuthoredCoupledProducerAssembly
                     execution::denial::candidate_support_denied(cause).into(),
                 )
             })
-            .and_then(|()| self.prepare(execution, candidate));
+            .and_then(|()| self.prepare(execution, candidate, round));
         match prepared {
             Ok(()) => Ok(ControlFlow::Continue(())),
             Err(CoupledSourceReadStop::Native(cause)) => Err(cause),

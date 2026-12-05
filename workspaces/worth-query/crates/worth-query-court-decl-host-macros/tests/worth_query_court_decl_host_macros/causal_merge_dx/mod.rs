@@ -2,6 +2,7 @@
 //! reads it moved, on Memory and Directory Homes.
 mod archive_court;
 mod atomic_merge_court;
+mod cold_batch_court;
 mod creation;
 pub(crate) mod custody_journey;
 mod footprint_feature;
@@ -21,6 +22,7 @@ mod placement_edit;
 mod prerequisite_court;
 mod program;
 mod recovery_court;
+mod resize;
 mod schema;
 mod scoped_court;
 mod settlement_publication_court;
