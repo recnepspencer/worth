@@ -5,7 +5,7 @@ use super::schema::{
 };
 use super::{balance_query, native_mutation::*};
 use worth_query_decl::facade::application_schema::{
-    fragment::{self, FieldSelection, Registration},
+    fragment::{self, Registration},
     *,
 };
 use worth_query_host::facade::{
@@ -68,20 +68,9 @@ impl Registration<HomeIdentitySchema> for SetBalance {
             )
             .operation_projection_work_budget(SetBalance::reference(), 4)
             .operation_requires_ability(SetBalance::reference(), ability)
-            .operation_read_field(
-                SetBalance::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(
-                    "AccountNumber",
-                ),
-            )
-            .operation_read_field(
-                SetBalance::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
-            )
-            .operation_write(
-                SetBalance::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
-            ))
+            .operation_read_field(SetBalance::reference(), AccountIdentity::NUMBER)
+            .operation_read_field(SetBalance::reference(), AccountIdentity::BALANCE)
+            .operation_write(SetBalance::reference(), AccountIdentity::BALANCE))
     }
 }
 impl Registration<HomeIdentitySchema> for SetBalanceBinding {

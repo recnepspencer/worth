@@ -52,7 +52,7 @@ impl ApplicationMutationBinding<HomeIdentitySchema> for SetBalanceBinding {
     const HANDLER_IDENTITY: &'static str = "worth.query.host.home.set-balance-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.host.home.set-balance-command.v1";
     fn scope_field() -> FieldSelection<HomeRecords, Account, AccountIdentity, String> {
-        FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at("AccountNumber")
+        AccountIdentity::NUMBER
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         HomeIdentitySchema,
@@ -76,10 +76,7 @@ impl ApplicationMutationIntent<HomeIdentitySchema> for SetAccountBalance {
         &self.balance
     }
     fn scope_binding(&self) -> BalanceScope {
-        BalanceScope::new(
-            FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at("AccountNumber"),
-            self.account.clone(),
-        )
+        BalanceScope::new(AccountIdentity::NUMBER, self.account.clone())
     }
 }
 pub struct BalanceHandler(pub Arc<AtomicUsize>);
@@ -94,17 +91,12 @@ impl OperationHandler<HomeIdentitySchema, SetBalanceBinding> for BalanceHandler 
     ) -> Result<WorthQueryInvariantMutationTarget<HomeIdentitySchema, Account>, HandlerFailure<()>>
     {
         self.0.fetch_add(1, Ordering::SeqCst);
-        let entity = match reader.resolve_entity(
-            FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at("AccountNumber"),
-            "account-001".to_owned(),
-        ) {
+        let entity = match reader.resolve_entity(AccountIdentity::NUMBER, "account-001".to_owned())
+        {
             Ok(entity) => entity,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        if let Err(cause) = reader.field(
-            &entity,
-            FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
-        ) {
+        if let Err(cause) = reader.field(&entity, AccountIdentity::BALANCE) {
             return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&entity) {
@@ -126,11 +118,7 @@ impl OperationHandler<HomeIdentitySchema, SetBalanceBinding> for BalanceHandler 
                 )))
             }
         };
-        match writer.write_field(
-            &entity,
-            FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
-            *value,
-        ) {
+        match writer.write_field(&entity, AccountIdentity::BALANCE, *value) {
             Ok(()) => Ok(*value),
             Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                 cause,

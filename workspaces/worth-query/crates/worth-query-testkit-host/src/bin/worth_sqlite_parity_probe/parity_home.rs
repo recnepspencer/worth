@@ -193,31 +193,6 @@ pub(crate) fn update(home: &Home, scope: &WorthQueryRequestScope, key: u64, bala
     );
 }
 
-/// Opens account `id` (`label(id)`, balance `initial_balance(id)`) as one
-/// ordinary local mutation creating into the seeded rows' partition.
-pub(crate) fn open_account(home: &Home, scope: &WorthQueryRequestScope, key: u64, id: u64) {
-    let runtime = home.runtime();
-    let principal = identity::inspection_authentication::authenticate(
-        runtime.runtime().installed_schema(),
-        scope,
-    );
-    let outcome = runtime
-        .request(&principal, scope)
-        .advanced()
-        .mutate(fixture::native_mutation::OpenAccountNumber(id))
-        .without_source()
-        .idempotency(&key)
-        .execute_in_program(runtime, ExecutionAllocationPolicy::SystemAllocation)
-        .expect("ordinary registration");
-    assert!(
-        matches!(
-            outcome,
-            WorthQueryApplicationMutationOutcome::Committed { .. }
-        ),
-        "one genuine ordinary registration: {outcome:?}"
-    );
-}
-
 /// A warm Host session acting as the parity principal on the active branch.
 pub(crate) type Session<'home> = worth_query_host::facade::WorthQueryHostSession<
     'home,
@@ -243,6 +218,15 @@ pub(crate) fn session_update(session: &Session<'_>, balance: u64) {
         })
         .unwrap_or_else(|refused| panic!("ordinary session commit: {refused:?}"));
     assert_eq!(*committed.result(), balance, "one genuine ordinary commit");
+}
+
+/// Opens account `id` (`label(id)`, balance `initial_balance(id)`) through
+/// `session.run`, creating it in the seeded rows' partition.
+pub(crate) fn session_open_account(session: &Session<'_>, id: u64) {
+    let committed = session
+        .run(fixture::native_mutation::OpenAccountNumber(id))
+        .unwrap_or_else(|refused| panic!("ordinary registration: {refused:?}"));
+    assert_eq!(*committed.result(), id, "one genuine ordinary registration");
 }
 
 /// Reads row `id`'s balance through the public point query.

@@ -52,23 +52,10 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<HomeId
             )
             .operation_projection_work_budget(OpenAccount::reference(), 4)
             .operation_requires_ability(OpenAccount::reference(), ability)
-            .operation_read_field(
-                OpenAccount::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(
-                    "AccountNumber",
-                ),
-            )
+            .operation_read_field(OpenAccount::reference(), AccountIdentity::NUMBER)
             .operation_create(OpenAccount::reference(), account)
-            .operation_write(
-                OpenAccount::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(
-                    "AccountNumber",
-                ),
-            )
-            .operation_write(
-                OpenAccount::reference(),
-                FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
-            ))
+            .operation_write(OpenAccount::reference(), AccountIdentity::NUMBER)
+            .operation_write(OpenAccount::reference(), AccountIdentity::BALANCE))
     }
 }
 impl worth_query_decl::facade::application_schema::fragment::Registration<HomeIdentitySchema>
@@ -110,7 +97,7 @@ impl ApplicationMutationBinding<HomeIdentitySchema> for OpenAccountBinding {
     const HANDLER_IDENTITY: &'static str = "worth.query.host.home.open-account-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.host.home.open-account-command.v1";
     fn scope_field() -> FieldSelection<HomeRecords, Account, AccountIdentity, String> {
-        FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at("AccountNumber")
+        AccountIdentity::NUMBER
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         HomeIdentitySchema,
@@ -133,10 +120,7 @@ impl ApplicationMutationIntent<HomeIdentitySchema> for OpenAccountNumber {
         &self.0
     }
     fn scope_binding(&self) -> BalanceScope {
-        BalanceScope::new(
-            FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at("AccountNumber"),
-            "account-001".to_owned(),
-        )
+        BalanceScope::new(AccountIdentity::NUMBER, "account-001".to_owned())
     }
 }
 
@@ -152,12 +136,7 @@ impl OperationHandler<HomeIdentitySchema, OpenAccountBinding> for OpenAccountHan
     ) -> Result<WorthQueryInvariantMutationTarget<HomeIdentitySchema, Account>, HandlerFailure<()>>
     {
         let context = reader
-            .resolve_entity(
-                FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(
-                    "AccountNumber",
-                ),
-                "account-001".to_owned(),
-            )
+            .resolve_entity(AccountIdentity::NUMBER, "account-001".to_owned())
             .map_err(HandlerFailure::Execution)?;
         reader
             .mutation_target(&context)
@@ -181,18 +160,12 @@ impl OperationHandler<HomeIdentitySchema, OpenAccountBinding> for OpenAccountHan
         writer
             .initialize_field(
                 &created,
-                FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(
-                    "AccountNumber",
-                ),
+                AccountIdentity::NUMBER,
                 format!("account-{id:03}"),
             )
             .map_err(denied)?;
         writer
-            .initialize_field(
-                &created,
-                FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
-                7 * *id,
-            )
+            .initialize_field(&created, AccountIdentity::BALANCE, 7 * *id)
             .map_err(denied)?;
         Ok(*id)
     }

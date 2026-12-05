@@ -6,10 +6,6 @@
 use super::pending_support::scope;
 use super::warm_session_run_scaling::open_with_rows;
 use super::*;
-use worth_query_host::facade::{
-    application_entry::{WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestExt},
-    runtime::ExecutionAllocationPolicy,
-};
 use worth_query_testkit_host::facade::host::commit_cost::measure_allocations;
 
 /// The fewest allocations of the measured registrations after `rows` rows.
@@ -17,27 +13,16 @@ fn warm_registration_allocations(rows: u64) -> u64 {
     let lease = checkpoint_capture::lease(1 << 30);
     let home = open_with_rows(rows, worth_execution::ExecutionRequest::leased(&lease));
     let (_, live) = scope();
-    let runtime = home.runtime();
     let principal = identity::inspection_authentication::authenticate(
-        runtime.runtime().installed_schema(),
+        home.runtime().runtime().installed_schema(),
         &live,
     );
+    let session = home.session(principal);
     let open = |id: u64| {
-        let outcome = runtime
-            .request(&principal, &live)
-            .advanced()
-            .mutate(fixture::native_mutation::OpenAccountNumber(id))
-            .without_source()
-            .idempotency(&id)
-            .execute_in_program(runtime, ExecutionAllocationPolicy::SystemAllocation)
-            .expect("ordinary registration");
-        assert!(
-            matches!(
-                outcome,
-                WorthQueryApplicationMutationOutcome::Committed { .. }
-            ),
-            "one genuine registration: {outcome:?}"
-        );
+        let committed = session
+            .run(fixture::native_mutation::OpenAccountNumber(id))
+            .unwrap_or_else(|refused| panic!("ordinary registration: {refused:?}"));
+        assert_eq!(*committed.result(), id, "one genuine registration");
     };
     // The first registration brings the layout's keys into the partition.
     open(rows + 1);

@@ -204,16 +204,17 @@ pub(crate) fn run(scenario: &Scenario) -> serde_json::Value {
         }
         "registration_insert" => {
             // Commit `j` opens account `rows + j` in the seeded rows' partition.
+            let session = parity_home::session(&home, &scope);
             let mut opened = scenario.rows;
             let mut open = || {
-                committer.next += 1;
                 opened += 1;
-                parity_home::open_account(&home, &scope, committer.next, opened);
+                parity_home::session_open_account(&session, opened);
             };
             (0..scenario.warmup).for_each(|_| open());
             let samples: Vec<Sample> = (0..scenario.measured)
                 .map(|_| measure(Some(&observer), &mut open))
                 .collect();
+            drop(session);
             let checksum = parity_home::state_checksum(&home, opened);
             close(home, &execution);
             report(&identity, &samples, checksum, serde_json::json!({}))
