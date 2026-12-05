@@ -36,8 +36,7 @@ pub(in crate::physical_runtime) struct PhysicalCheckpointCaptureFoundation {
     pub(in crate::physical_runtime) reclamation:
         crate::physical_runtime::durability::PhysicalWalReclamationOwner,
     pub(in crate::physical_runtime) selected_checkpoint_sequence: u64,
-    pub(in crate::physical_runtime) selected_checkpoint_basis:
-        Option<(CheckpointRootBasis, u64)>,
+    pub(in crate::physical_runtime) selected_checkpoint_basis: Option<(CheckpointRootBasis, u64)>,
 }
 
 pub(super) struct PhysicalCheckpointCaptureOwner {
@@ -150,13 +149,24 @@ impl PhysicalCheckpointCaptureOwner {
                 PhysicalCheckpointCaptureFailureKind::RuntimeUnavailable,
             ),
         )?;
+        let publication_failed = |_| {
+            PhysicalCheckpointCaptureFailure::before_candidate(
+                PhysicalCheckpointCaptureFailureKind::CommittedRootPublicationFailed,
+            )
+        };
+        // The backlog is written, and the pin roster carried to the root it
+        // reached, beside commits, as the background drainer would: the
+        // fenced steps then cover only what installed meanwhile.
+        publication
+            .publish_committed_chain()
+            .map_err(publication_failed)?;
+        publication.carry_selected_blob_manifest_pins(
+            self.idempotency_policy.live_binding_limit().get().get() as usize,
+            self.checkpoint_policy.memory_limit().get().get(),
+        );
         let install_fence = publication
             .fence_and_publish_committed_chain()
-            .map_err(|_| {
-                PhysicalCheckpointCaptureFailure::before_candidate(
-                    PhysicalCheckpointCaptureFailureKind::CommittedRootPublicationFailed,
-                )
-            })?;
+            .map_err(publication_failed)?;
         let wal = self.wal.checkpoint_source_range().ok_or(
             PhysicalCheckpointCaptureFailure::before_candidate(
                 PhysicalCheckpointCaptureFailureKind::NoDurableWalSource,

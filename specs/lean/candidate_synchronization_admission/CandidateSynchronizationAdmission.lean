@@ -5,7 +5,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:205-214 sha256:1720f759c51ad081d7de50435d5f73241950d1a75adce9a010274bd75765ba7b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/admission.rs:45-69 sha256:f138ec218e067bb90d9ac8de8c9fad6bd22c443154abb79c5592765cf9e68ebc
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/lowering.rs:150-178 sha256:4be387bd03f38f01dcaa5d89d6e1142b71b5e59ff3bddd9bd81428176b6ab7f6
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:259-283 sha256:5aceab96d94cb04ec3945dfd05d653059fd66ae02865a6f1ff987b465774ecbd
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:260-284 sha256:5aceab96d94cb04ec3945dfd05d653059fd66ae02865a6f1ff987b465774ecbd
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/candidate_synchronization_tests.rs:71-165 sha256:76aa63309f66e953968f8bbba956afb2b142ddbafbca7eeb8ea745237dddd07a
 /-
 Physical effect admission of a committed-chain publication's candidate
