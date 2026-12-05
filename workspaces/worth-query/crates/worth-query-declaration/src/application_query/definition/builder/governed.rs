@@ -12,6 +12,7 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
 {
     /// Admit a root into a one-shot query only when the principal holds this
     /// ability on it. The ability's installed scope paths govern membership.
+    /// The query uses a public field disclosure contract.
     pub fn disclose_rows_by<Ability, Root>(
         mut self,
         ability: ApplicationAbilityRef<Schema, Ability, Root>,

@@ -29,7 +29,8 @@ pub(super) fn validate(
     }
     if let ApplicationQueryAuthorizationRequirement::RowAbility { scope_entity, .. } =
         definition.authorization()
-        && (scope_entity != definition.root_entity()
+        && (disclosure.posture() != ApplicationQueryDisclosurePosture::Public
+            || scope_entity != definition.root_entity()
             || definition.lanes().live_enabled()
             || definition.lanes().historical_enabled()
             || definition.lanes().preview_enabled()

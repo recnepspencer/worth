@@ -249,7 +249,7 @@ When a user is only allowed to see part of a database (for example, one site or 
 
 ### Per-row query disclosure
 
-Declare an installed entity-scoped ability with `query_definition.disclose_rows_by(ability)`. Its scope paths determine which roots can enter a one-shot query. This covers direct reads, stored root-path reads with flat result shapes, and native managed-index Parent queries with flat Sources. Root-path queries order and page the admitted rows. A managed-index query builds and ranks its request-local Source from admitted occurrences, including when it uses BM25 top-k.
+Declare an installed entity-scoped ability with `query_definition.disclose_rows_by(ability)` on a query with a public field disclosure contract. Its scope paths determine which roots can enter a one-shot query. This covers direct reads, stored root-path reads with flat result shapes, and native managed-index Parent queries with flat Sources. Root-path queries order and page the admitted rows. A managed-index query builds and ranks its request-local Source from admitted occurrences, including when it uses BM25 top-k.
 
 `Session::query` and pinned `Snapshot::query` use the same declaration. A pinned read requires row authority at the pin and at the current head. `query_result` reports the returned row count and disclosed projection work. Its row-scoped receipt withholds branch basis coordinates and physical work. Managed-index Sources still require their own read admission.
 
