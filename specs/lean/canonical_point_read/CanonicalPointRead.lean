@@ -398,11 +398,10 @@ def noExactCheck (p : Plan) (current : Snapshot) : Bool :=
     && !p.principalExpired && decide (current = p.basis)
 
 theorem mutant_no_exact_check_reads_after_revocation :
-    let revokedBasis := { base with authEpoch := 1 }
     let p : Plan := { plan none base none false with basis := { base with authEpoch := 2 } }
-    revokedBasis = base ∧ Admitted home p ∧
+    Admitted home p ∧
       (warmWith noExactCheck home p p.basis).val ≠ (coldRead home p p.basis).val := by
-  refine ⟨rfl, ⟨by decide, fun s hs => by cases hs⟩, by decide⟩
+  refine ⟨⟨by decide, fun s hs => by cases hs⟩, by decide⟩
 
 /-- Without the expiry check an expired principal keeps reading. -/
 def noExpiryCheck (p : Plan) (current : Snapshot) : Bool :=

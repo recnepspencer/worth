@@ -47,9 +47,9 @@ In `workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/
   1k to 10k rows and across 10× checkpoint history (≤ 1.10×).
 - `warm_point_read_admission/twins.rs`: a missing key and a retired branch get the
   cold read's typed outcome on a warm request.
-
-In `workspaces/worth-query/crates/worth-query-installation/src/application_query/tests/installed_identity.rs`,
-equivalent installed handles share one `shared_name` `Arc`, equal to `name()`.
 - `warm_point_read_determinism.rs` and `warm_point_read_admission.rs`: branch
   delete and recreate under the same name, pinned versus live head, and
   revocation of live and pinned reads, checked against the cold one-shot oracle.
+
+In `workspaces/worth-query/crates/worth-query-installation/src/application_query/tests/installed_identity.rs`,
+equivalent installed handles share one `shared_name` `Arc`, equal to `name()`.

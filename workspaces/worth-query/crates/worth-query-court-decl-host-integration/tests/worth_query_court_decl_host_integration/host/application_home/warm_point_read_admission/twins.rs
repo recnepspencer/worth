@@ -56,6 +56,18 @@ fn fork(world: &current_read::CourtroomWorld) -> WorthQueryProductBranch {
         .expect("host phase")
 }
 
+fn close_branch(world: &current_read::CourtroomWorld, branch: WorthQueryProductBranch) {
+    let application = &world.application;
+    application
+        .with_host_advancement(|phase| {
+            application
+                .on_branch(branch)
+                .close(&phase)
+                .expect("retire the fork")
+        })
+        .expect("host phase");
+}
+
 #[test]
 fn warm_point_read_missing_key_and_retired_branch_match_the_cold_outcome() {
     let world = current_read::CourtroomWorld::publish("ready");
@@ -71,6 +83,14 @@ fn warm_point_read_missing_key_and_retired_branch_match_the_cold_outcome() {
             .request(&principal, &scope)
             .query(intent("intent-absent"))
             .execute(),
+    );
+    assert_eq!(
+        cold_missing,
+        Err((
+            WorthQueryApplicationRequestQueryDenialKind::ScopeResolution,
+            None,
+        )),
+        "a missing key is refused at scope resolution"
     );
     let warm = application.request(&principal, &scope);
     let mut served = Vec::new();
@@ -93,30 +113,29 @@ fn warm_point_read_missing_key_and_retired_branch_match_the_cold_outcome() {
     assert_eq!(after.rows(), served[0]);
     assert!(served.iter().all(|rows| *rows == served[0]));
 
-    // Retired branch: warm reads on a fork, then the fork closes. The warm
-    // request and a fresh request are refused alike, and the live head reads.
-    let branch = fork(&world);
-    let on_branch = application.request(&principal, &scope).on_branch(branch);
-    for _ in 0..2 {
-        let read = on_branch.query(intent("intent-1")).execute();
-        assert_eq!(read.expect("fork reads").rows()[0].input, "payload");
-    }
-    application
-        .with_host_advancement(|phase| {
-            application
-                .on_branch(branch)
-                .close(&phase)
-                .expect("retire the fork")
-        })
-        .expect("host phase");
+    // Retired branch: compare a warmed fork that closes against a separate
+    // unwarmed fork closed without any prior reads, so the oracle is genuinely
+    // cold. The live head keeps reading.
+    let unwarmed_branch = fork(&world);
+    close_branch(&world, unwarmed_branch);
     let cold_retired = outcome(
         application
             .request(&principal, &scope)
-            .on_branch(branch)
+            .on_branch(unwarmed_branch)
             .query(intent("intent-1"))
             .execute(),
     );
     assert!(cold_retired.is_err(), "a retired branch serves no read");
+
+    let warmed_branch = fork(&world);
+    let on_branch = application
+        .request(&principal, &scope)
+        .on_branch(warmed_branch);
+    for _ in 0..2 {
+        let read = on_branch.query(intent("intent-1")).execute();
+        assert_eq!(read.expect("fork reads").rows()[0].input, "payload");
+    }
+    close_branch(&world, warmed_branch);
     for key in ["intent-1", "intent-absent"] {
         let warm_retired = outcome(on_branch.query(intent(key)).execute());
         assert_eq!(
