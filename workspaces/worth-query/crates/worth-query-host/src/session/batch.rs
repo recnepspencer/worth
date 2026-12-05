@@ -109,6 +109,7 @@ where
         self.session.observe_write(
             crate::application_home::diagnostics::TransactionKind::Batch,
             "edit_envelope",
+            crate::session::write_refusal::batch,
             |session| {
                 let scope = session.fresh_scope();
                 let principal = session.call_principal();

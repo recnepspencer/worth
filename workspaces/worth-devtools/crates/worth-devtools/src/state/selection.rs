@@ -8,7 +8,7 @@ use worth_query_host::facade::inspect::InspectCursor;
 use worth_query_host::facade::world_management::RuntimeWorldPublicationCursor;
 
 use crate::capture::branches::{DiffFilter, DiffMode};
-use crate::capture::TransactionFilter;
+use crate::capture::{TransactionFilter, TransactionRow};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum SchemaSubTab {
@@ -44,7 +44,7 @@ pub(crate) struct Selection {
     pub schema_focus: Option<String>,
     pub schema_subtab: SchemaSubTab,
     pub filter: TransactionFilter,
-    pub transaction: Option<u64>,
+    pub transaction: Option<TransactionRow>,
 }
 
 impl Selection {

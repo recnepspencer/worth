@@ -67,6 +67,7 @@ where
         let publish = || {
             self.observe_mutation::<Intent::Binding, _>(
                 crate::application_home::diagnostics::TransactionKind::Action,
+                crate::session::write_refusal::retained,
                 |session| session.advance_auto_intent(intent, AutoMutationMode::Pin),
             )
         };

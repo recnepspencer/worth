@@ -17,6 +17,7 @@ use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
 use worth_query_host::facade::DEFAULT_HOST_EXECUTION_POLICY;
 use worth_query_host::{Home, Session};
 
+pub use handler::HOURS_NOT_POSITIVE;
 pub use program::{BoardProgram, PUBLIC_SPRINT, SECRET_TASK};
 use schema::{LogHours, OpenTask, Relabel};
 
@@ -88,6 +89,19 @@ impl Board {
         let log = LogHours { task: task.to_owned(), hours };
         let logged = self.owner().on_branch(branch).run_with_key(log, &next_key());
         logged.unwrap_or_else(|denial| panic!("the owner logs hours on {task}: {denial:?}"));
+    }
+
+    /// The owner logs no hours, which the handler refuses by its domain code.
+    pub fn log_no_hours(&self, branch: Branch, task: &str) {
+        let log = LogHours { task: task.to_owned(), hours: 0 };
+        let refused = self.owner().on_branch(branch).run_with_key(log, &next_key());
+        assert!(refused.is_err(), "logging no hours is refused");
+    }
+
+    /// A revoked member tries to relabel `task`.
+    pub fn revoked_relabels(&self, task: &str) {
+        let relabel = Relabel { task: task.to_owned(), label: "revoked".to_owned() };
+        assert!(self.session_of("revoked").run(relabel).is_err(), "a revoked member may not relabel");
     }
 
     /// Cuts `name` from the head of `from`.

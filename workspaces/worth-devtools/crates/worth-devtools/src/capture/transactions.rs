@@ -1,34 +1,123 @@
 //! The Transaction Waterfall: what the Home's transaction tap reported while
-//! the session could read the whole product. Withholding clears it.
+//! the session could read the whole product, head transitions and refused
+//! writes in the order they settled. Withholding clears it.
 use std::collections::{BTreeMap, VecDeque};
 
 use worth_query_host::facade::diagnostics::{
-    TransactionEvent, TransactionKind, TransactionOutcome, TransactionTapGuard,
+    RefusedTransaction, TransactionEvent, TransactionKind, TransactionOutcome, TransactionTapGuard,
+    WorkLedgerSummary,
 };
 
-/// The newest transactions the waterfall keeps.
+/// The newest transactions, and separately the newest refusals, the waterfall keeps.
 pub const WATERFALL_CAPACITY: usize = 512;
+
+/// One waterfall row's identity: a head transition's or a refusal's own `seq`.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum TransactionRow {
+    Committed(u64),
+    Refused(u64),
+}
+
+/// One waterfall row.
+#[derive(Clone, Copy, Debug)]
+pub enum WaterfallEntry<'a> {
+    Committed(&'a TransactionEvent),
+    Refused(&'a RefusedTransaction),
+}
+
+impl<'a> WaterfallEntry<'a> {
+    pub fn row(self) -> TransactionRow {
+        match self {
+            Self::Committed(event) => TransactionRow::Committed(event.seq),
+            Self::Refused(refused) => TransactionRow::Refused(refused.seq),
+        }
+    }
+
+    pub fn is_refused(self) -> bool {
+        matches!(self, Self::Refused(_))
+    }
+
+    pub fn kind(self) -> TransactionKind {
+        match self {
+            Self::Committed(event) => event.kind,
+            Self::Refused(refused) => refused.kind,
+        }
+    }
+
+    pub fn operation_id(self) -> &'a str {
+        match self {
+            Self::Committed(event) => &event.operation_id,
+            Self::Refused(refused) => &refused.operation_id,
+        }
+    }
+
+    pub fn branch_name(self) -> &'a str {
+        match self {
+            Self::Committed(event) => &event.branch_name,
+            Self::Refused(refused) => &refused.branch_name,
+        }
+    }
+
+    pub fn work_ledger(self) -> &'a WorkLedgerSummary {
+        match self {
+            Self::Committed(event) => &event.work_ledger,
+            Self::Refused(refused) => &refused.work_ledger,
+        }
+    }
+
+    /// The `#seq` column: a refusal is numbered after the commit it follows.
+    pub fn label(self) -> String {
+        match self {
+            Self::Committed(event) => format!("#{}", event.seq),
+            Self::Refused(refused) => format!("#{}×{}", refused.after_seq, refused.seq),
+        }
+    }
+
+    /// The status column: committed revision, or the refusal's codes.
+    pub fn status_text(self) -> String {
+        match self {
+            Self::Committed(event) => status_text(&event.outcome),
+            Self::Refused(refused) => refusal_text(refused),
+        }
+    }
+
+    /// Where the row sits: a refusal right after the commit it follows.
+    fn order(self) -> (u64, bool, u64) {
+        match self {
+            Self::Committed(event) => (event.seq, false, 0),
+            Self::Refused(refused) => (refused.after_seq, true, refused.seq),
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Waterfall {
     events: VecDeque<TransactionEvent>,
+    refusals: VecDeque<RefusedTransaction>,
     latest_seq: u64,
     dropped_total: u64,
+    refusals_dropped_total: u64,
     withheld: bool,
 }
 
 impl Waterfall {
-    /// Kept events, oldest first.
+    /// Kept head transitions, oldest first.
     pub fn events(&self) -> impl DoubleEndedIterator<Item = &TransactionEvent> {
         self.events.iter()
     }
 
+    /// Kept refused writes, oldest first.
+    pub fn refusals(&self) -> impl DoubleEndedIterator<Item = &RefusedTransaction> {
+        self.refusals.iter()
+    }
+
+    /// Kept rows, committed and refused.
     pub fn len(&self) -> usize {
-        self.events.len()
+        self.events.len() + self.refusals.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.events.is_empty()
+        self.len() == 0
     }
 
     /// The session lacked whole-product read authority at the last refresh.
@@ -36,9 +125,9 @@ impl Waterfall {
         self.withheld
     }
 
-    /// Events the tap's ring overwrote before they were read.
+    /// Rows the tap's rings overwrote before they were read.
     pub fn dropped_total(&self) -> u64 {
-        self.dropped_total
+        self.dropped_total + self.refusals_dropped_total
     }
 
     /// Highest transaction sequence drained so far; stays monotonic across [`Self::clear`].
@@ -46,21 +135,37 @@ impl Waterfall {
         self.latest_seq
     }
 
-    /// Clears displayed events while keeping `latest_seq` monotonic so old events do not replay.
+    /// Clears displayed rows while keeping `latest_seq` monotonic so old events do not replay.
     pub fn clear(&mut self) {
         self.events.clear();
+        self.refusals.clear();
     }
 
-    /// Kept events `filter` admits, newest first.
-    pub fn filtered(&self, filter: TransactionFilter) -> Vec<&TransactionEvent> {
-        self.events.iter().rev().filter(|event| filter.admits(event)).collect()
+    /// Kept rows `filter` admits, newest first.
+    pub fn filtered(&self, filter: TransactionFilter) -> Vec<WaterfallEntry<'_>> {
+        let committed = self.events.iter().map(WaterfallEntry::Committed);
+        let refused = self.refusals.iter().map(WaterfallEntry::Refused);
+        let mut rows: Vec<_> = committed.chain(refused).filter(|row| filter.admits(*row)).collect();
+        rows.sort_by_key(|row| std::cmp::Reverse(row.order()));
+        rows
     }
 
     pub fn event(&self, seq: u64) -> Option<&TransactionEvent> {
         self.events.iter().find(|event| event.seq == seq)
     }
 
-    /// Managed-index updates across every kept event, by declared index.
+    pub fn refusal(&self, seq: u64) -> Option<&RefusedTransaction> {
+        self.refusals.iter().find(|refused| refused.seq == seq)
+    }
+
+    pub fn entry(&self, row: TransactionRow) -> Option<WaterfallEntry<'_>> {
+        match row {
+            TransactionRow::Committed(seq) => self.event(seq).map(WaterfallEntry::Committed),
+            TransactionRow::Refused(seq) => self.refusal(seq).map(WaterfallEntry::Refused),
+        }
+    }
+
+    /// Managed-index updates across every kept commit, by declared index.
     pub fn index_updates(&self) -> BTreeMap<String, u64> {
         let mut totals = BTreeMap::new();
         for event in &self.events {
@@ -76,9 +181,14 @@ impl Waterfall {
         self.withheld = false;
         self.latest_seq = self.latest_seq.max(batch.latest_seq);
         self.dropped_total = batch.dropped_total;
+        self.refusals_dropped_total = batch.refusals_dropped_total;
         self.events.extend(batch.events);
+        self.refusals.extend(batch.refusals);
         while self.events.len() > WATERFALL_CAPACITY {
             self.events.pop_front();
+        }
+        while self.refusals.len() > WATERFALL_CAPACITY {
+            self.refusals.pop_front();
         }
     }
 
@@ -119,24 +229,33 @@ impl TransactionFilter {
         }
     }
 
-    pub fn admits(self, event: &TransactionEvent) -> bool {
-        let committed = matches!(event.outcome, TransactionOutcome::Committed { .. });
+    pub fn admits(self, row: WaterfallEntry<'_>) -> bool {
         match self {
             Self::All => true,
-            Self::Committed => committed,
-            Self::Refused => !committed,
-            Self::Actions => event.kind == TransactionKind::Action,
-            Self::Batches => event.kind == TransactionKind::Batch,
-            Self::Branches => event.kind == TransactionKind::BranchOperation,
+            Self::Committed => !row.is_refused(),
+            Self::Refused => row.is_refused(),
+            Self::Actions => row.kind() == TransactionKind::Action,
+            Self::Batches => row.kind() == TransactionKind::Batch,
+            Self::Branches => row.kind() == TransactionKind::BranchOperation,
         }
     }
 }
 
-/// The status column: committed revision, or the refusal's structural codes.
+/// A committed status: its revision.
 pub fn status_text(outcome: &TransactionOutcome) -> String {
     match outcome {
         TransactionOutcome::Committed { revision: Some(revision) } => format!("✓ r{revision}"),
         TransactionOutcome::Committed { revision: None } => "✓".into(),
+    }
+}
+
+/// A refused status: the domain code when the rule named one, else the
+/// refusing owner's report code.
+pub fn refusal_text(refused: &RefusedTransaction) -> String {
+    let code = refused.domain_refusal_code.as_deref().unwrap_or(&refused.report_code);
+    match refused.category {
+        Some(category) => format!("× {category:?} · {code}"),
+        None => format!("× {code}"),
     }
 }
 
@@ -152,9 +271,8 @@ pub fn kind_text(kind: TransactionKind) -> &'static str {
     }
 }
 
-/// Every unit of work one transaction's ledger counted.
-pub fn work_total(event: &TransactionEvent) -> u64 {
-    let ledger = &event.work_ledger;
+/// Every unit of work one row's ledger counted.
+pub fn work_total(ledger: &WorkLedgerSummary) -> u64 {
     ledger.invariant_evals_total()
         + ledger.managed_index_updates_total()
         + ledger.producer_evals_total()

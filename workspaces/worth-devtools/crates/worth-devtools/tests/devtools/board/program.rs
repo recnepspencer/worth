@@ -106,10 +106,14 @@ fn seed(
     let binding = installed
         .principal_binding(MemberBinding::reference())
         .expect("members bind");
-    for (subject, id) in [("owner", OWNER), ("contractor", CONTRACTOR)] {
+    let (enabled, disabled) =
+        (WorthQueryPrincipalMappingStatus::Enabled, WorthQueryPrincipalMappingStatus::Disabled);
+    // A revoked member's mapping is disabled: every write it tries is refused.
+    for (subject, id, status) in
+        [("owner", OWNER, enabled), ("contractor", CONTRACTOR, enabled), ("revoked", 3, disabled)]
+    {
         let principal = WorthQueryApplicationPrincipalKey::new(subject).expect("a principal key");
-        let enabled = WorthQueryPrincipalMappingStatus::Enabled;
-        graph.bind_principal(&binding, principal, id, identity(subject), enabled)?;
+        graph.bind_principal(&binding, principal, id, identity(subject), status)?;
     }
     for sprint in [PUBLIC_SPRINT, SECRET_SPRINT] {
         graph.bind_entity(

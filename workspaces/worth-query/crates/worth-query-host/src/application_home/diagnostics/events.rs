@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use worth_execution::{WorkLedgerEvent as Work, WorkLedgerSnapshot};
 
+use super::RefusedTransaction;
 use crate::session::UndoHeadToken;
 
 /// The most events one tap keeps undrained.
@@ -14,6 +15,7 @@ pub const MAX_TAP_CAPACITY: usize = 4096;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TransactionTapConfig {
     capacity: usize,
+    refusals: bool,
 }
 
 impl TransactionTapConfig {
@@ -24,11 +26,27 @@ impl TransactionTapConfig {
                 requested: capacity,
             });
         }
-        Ok(Self { capacity })
+        Ok(Self {
+            capacity,
+            refusals: false,
+        })
+    }
+
+    /// Also keep every refused action, batch, workflow and writeback, up to
+    /// the same capacity, in [`TransactionEventBatch::refusals`]. Writes
+    /// classify and observe their refusals only while such a tap is open.
+    pub const fn with_refusals(mut self) -> Self {
+        self.refusals = true;
+        self
     }
 
     pub const fn capacity(self) -> usize {
         self.capacity
+    }
+
+    /// Whether the tap keeps refused writes.
+    pub const fn reports_refusals(self) -> bool {
+        self.refusals
     }
 }
 
@@ -47,8 +65,12 @@ pub enum DiagnosticsDenial {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TransactionEventBatch {
     pub events: Vec<TransactionEvent>,
+    /// Every held refusal, oldest first, when the tap keeps them.
+    pub refusals: Vec<RefusedTransaction>,
     /// Events this tap dropped, since it opened, to stay within capacity.
     pub dropped_total: u64,
+    /// Refusals this tap dropped, since it opened, to stay within capacity.
+    pub refusals_dropped_total: u64,
     /// The sequence number of the tap's newest event, `0` before any.
     pub latest_seq: u64,
 }

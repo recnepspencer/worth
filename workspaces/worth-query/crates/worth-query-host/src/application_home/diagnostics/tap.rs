@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use super::events::{DiagnosticsDenial, TransactionEvent, TransactionEventBatch};
-use super::TransactionTapConfig;
+use super::{RefusedTransaction, TransactionTapConfig};
 use crate::application_home::owned_holds::{OwnedRuntimeHold, OwnedRuntimeHolds};
 use crate::background::thread_site::spawn_named;
 
@@ -26,6 +26,7 @@ const NOTIFIER_RECHECK: Duration = Duration::from_secs(1);
 #[derive(Default)]
 pub(crate) struct TransactionTapRegistry {
     active_taps: AtomicUsize,
+    refusal_taps: AtomicUsize,
     state: Mutex<TapState>,
     wake: Condvar,
 }
@@ -43,6 +44,7 @@ struct TapState {
 struct TapSink {
     ring: Mutex<Ring>,
     on_event: WakeCallback,
+    refusals: bool,
 }
 
 struct Ring {
@@ -50,6 +52,9 @@ struct Ring {
     capacity: usize,
     last_seq: u64,
     dropped_total: u64,
+    refusals: VecDeque<RefusedTransaction>,
+    last_refusal_seq: u64,
+    refusals_dropped_total: u64,
 }
 
 impl Ring {
@@ -61,6 +66,17 @@ impl Ring {
             self.dropped_total += 1;
         }
         self.events.push_back(event);
+    }
+
+    fn push_refusal(&mut self, mut refusal: RefusedTransaction) {
+        self.last_refusal_seq += 1;
+        refusal.seq = self.last_refusal_seq;
+        refusal.after_seq = self.last_seq;
+        if self.refusals.len() == self.capacity {
+            self.refusals.pop_front();
+            self.refusals_dropped_total += 1;
+        }
+        self.refusals.push_back(refusal);
     }
 }
 
@@ -84,6 +100,7 @@ impl std::fmt::Debug for TransactionTapGuard {
 impl TransactionTapGuard {
     /// Takes every held event numbered after `seq`; those at or before it are
     /// discarded as already seen. `drain_since(0)` takes everything held.
+    /// Every held refusal is taken too.
     pub fn drain_since(&self, seq: u64) -> TransactionEventBatch {
         let mut ring = lock(&self.sink.ring);
         let events = ring
@@ -93,7 +110,9 @@ impl TransactionTapGuard {
             .collect();
         TransactionEventBatch {
             events,
+            refusals: ring.refusals.drain(..).collect(),
             dropped_total: ring.dropped_total,
+            refusals_dropped_total: ring.refusals_dropped_total,
             latest_seq: ring.last_seq,
         }
     }
@@ -104,6 +123,9 @@ impl Drop for TransactionTapGuard {
         let mut state = self.registry.lock();
         if state.taps.remove(&self.key).is_some() {
             self.registry.active_taps.fetch_sub(1, Ordering::Relaxed);
+            if self.sink.refusals {
+                self.registry.refusal_taps.fetch_sub(1, Ordering::Relaxed);
+            }
         }
         drop(state);
         self.registry.wake.notify_all();
@@ -114,6 +136,11 @@ impl TransactionTapRegistry {
     /// Whether any tap is open: the one load a detached call pays.
     pub(crate) fn is_active(&self) -> bool {
         self.active_taps.load(Ordering::Relaxed) != 0
+    }
+
+    /// Whether an open tap keeps refusals: checked once a tap is active.
+    pub(crate) fn reports_refusals(&self) -> bool {
+        self.refusal_taps.load(Ordering::Relaxed) != 0
     }
 
     pub(crate) fn active_taps(&self) -> usize {
@@ -152,11 +179,18 @@ impl TransactionTapRegistry {
                 capacity: config.capacity(),
                 last_seq: 0,
                 dropped_total: 0,
+                refusals: VecDeque::new(),
+                last_refusal_seq: 0,
+                refusals_dropped_total: 0,
             }),
             on_event,
+            refusals: config.reports_refusals(),
         });
         state.taps.insert(key, Arc::clone(&sink));
         self.active_taps.fetch_add(1, Ordering::Relaxed);
+        if sink.refusals {
+            self.refusal_taps.fetch_add(1, Ordering::Relaxed);
+        }
         drop(state);
         Ok(TransactionTapGuard {
             registry: Arc::clone(self),
@@ -174,6 +208,26 @@ impl TransactionTapRegistry {
         }
         for sink in state.taps.values() {
             lock(&sink.ring).push(event.clone());
+        }
+        state.pending = true;
+        drop(state);
+        self.wake.notify_all();
+    }
+
+    /// Appends `refusal` to every open tap that keeps refusals and wakes the
+    /// notifier. Never runs a callback.
+    pub(super) fn publish_refusal(&self, refusal: RefusedTransaction) {
+        let mut state = self.lock();
+        if state.closed {
+            return;
+        }
+        let mut delivered = false;
+        for sink in state.taps.values().filter(|sink| sink.refusals) {
+            lock(&sink.ring).push_refusal(refusal.clone());
+            delivered = true;
+        }
+        if !delivered {
+            return;
         }
         state.pending = true;
         drop(state);

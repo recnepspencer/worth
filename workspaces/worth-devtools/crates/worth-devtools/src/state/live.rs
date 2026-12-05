@@ -10,7 +10,7 @@ use worth_query_host::facade::diagnostics::{TransactionTapConfig, TransactionTap
 use worth_query_host::facade::WorthQueryCommitWatchGuard;
 use worth_query_host::{Home, InstallableProgram, Session};
 
-/// The tap keeps this many unread events; older ones count as dropped.
+/// The tap keeps this many unread events and refusals; older ones count as dropped.
 const TAP_CAPACITY: usize = 512;
 /// How long the catalog watcher waits on custody before checking its stop flag.
 const CATALOG_WAIT: Duration = Duration::from_millis(250);
@@ -92,6 +92,7 @@ impl Live {
 
     fn open_tap<P: InstallableProgram>(&mut self, home: &Home<P>) -> Option<TransactionTapGuard> {
         let opened = TransactionTapConfig::bounded(TAP_CAPACITY).and_then(|config| {
+            let config = config.with_refusals();
             home.diagnostics().subscribe_transactions(config, waker(&self.dirty, &self.wake))
         });
         opened.map_err(|denial| self.errors.push(format!("Transaction tap: {denial:?}"))).ok()

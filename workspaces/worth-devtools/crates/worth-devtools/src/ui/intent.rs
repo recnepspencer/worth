@@ -5,7 +5,7 @@ use worth_query_host::facade::inspect::InspectCursor;
 use worth_query_host::facade::world_management::RuntimeWorldPublicationCursor;
 
 use crate::capture::branches::{DiffFilter, DiffMode};
-use crate::capture::TransactionFilter;
+use crate::capture::{TransactionFilter, TransactionRow};
 use crate::state::{DevToolsState, DevToolsTab, DockSide, SchemaSubTab};
 
 #[derive(Clone, Debug)]
@@ -28,7 +28,7 @@ pub(crate) enum Intent {
     ReturnToLive,
     Filter(TransactionFilter),
     ClearWaterfall,
-    Transaction(Option<u64>),
+    Transaction(Option<TransactionRow>),
     SchemaFocus(String),
     SchemaSubTab(SchemaSubTab),
     JournalNext(RuntimeWorldPublicationCursor),

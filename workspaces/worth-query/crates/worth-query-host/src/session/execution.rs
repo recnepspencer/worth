@@ -146,6 +146,7 @@ where
     {
         self.observe_mutation::<Intent::Binding, _>(
             crate::application_home::diagnostics::TransactionKind::Action,
+            crate::session::write_refusal::run,
             |session| {
                 let scope = session.fresh_scope();
                 let principal = session.call_principal();
@@ -205,7 +206,7 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
 {
-        self.observe_mutation::<Intent::Binding, _>(crate::application_home::diagnostics::TransactionKind::Action, |session| {
+        self.observe_mutation::<Intent::Binding, _>(crate::application_home::diagnostics::TransactionKind::Action, crate::session::write_refusal::run, |session| {
             let scope = session.fresh_scope();
             let lease = session.open_lease(&scope).map_err(|cause| {
                 WorthQuerySessionRunDenial::Request(
@@ -310,6 +311,7 @@ where
 {
         self.observe_mutation::<Intent::Binding, _>(
             crate::application_home::diagnostics::TransactionKind::Action,
+            crate::session::write_refusal::run,
             |session| {
                 let scope = session.fresh_scope();
                 let principal = session.call_principal();

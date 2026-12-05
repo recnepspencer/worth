@@ -45,6 +45,7 @@ where
     {
         self.observe_mutation::<Intent::Binding, _>(
             crate::application_home::diagnostics::TransactionKind::Action,
+            crate::session::write_refusal::run,
             |session| {
                 map_mutation_outcome(
                     session

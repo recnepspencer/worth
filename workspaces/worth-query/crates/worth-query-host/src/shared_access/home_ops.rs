@@ -165,25 +165,29 @@ where
     {
         self.home
             .session(owner)
-            .observe_mutation::<Intent::Binding, _>(TransactionKind::Action, |session| {
-                let lease = session
-                    .open_lease(request_scope)
-                    .map_err(SharedAccessDenial::GrantMutationStopped)?;
-                let outcome = session
-                    .request_as(owner, request_scope)
-                    .advanced()
-                    .mutate(intent)
-                    .without_source()
-                    .idempotency(key)
-                    .execute_in_program_with_settlement(
-                        self.home.runtime(),
-                        ExecutionAllocationPolicy::Execution(&lease),
-                        |phase, receipt| session.settle_commit(phase, receipt),
-                    )
-                    .into_outcome()
-                    .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
-                require_committed_changes(outcome)
-            })
+            .observe_mutation::<Intent::Binding, _>(
+                TransactionKind::Action,
+                |result| crate::session::write_refusal::summarized(result, "query.host.shared_access"),
+                |session| {
+                    let lease = session
+                        .open_lease(request_scope)
+                        .map_err(SharedAccessDenial::GrantMutationStopped)?;
+                    let outcome = session
+                        .request_as(owner, request_scope)
+                        .advanced()
+                        .mutate(intent)
+                        .without_source()
+                        .idempotency(key)
+                        .execute_in_program_with_settlement(
+                            self.home.runtime(),
+                            ExecutionAllocationPolicy::Execution(&lease),
+                            |phase, receipt| session.settle_commit(phase, receipt),
+                        )
+                        .into_outcome()
+                        .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
+                    require_committed_changes(outcome)
+                },
+            )
     }
 
     /// Revokes a previously issued scope-access grant immediately and durably.

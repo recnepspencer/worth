@@ -113,6 +113,7 @@ where
         use WorthQuerySessionWorkflowBirthDenial as Denial;
         self.session.observe_mutation::<Binding<Schema, Intent>, _>(
             crate::application_home::diagnostics::TransactionKind::Workflow,
+            crate::session::write_refusal::birth,
             |session| {
                 let vocabulary = || self.vocabulary::<Spec>().ok_or(Denial::WorkflowNotRetained);
                 let scope = session.fresh_scope();

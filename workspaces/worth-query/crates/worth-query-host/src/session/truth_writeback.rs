@@ -43,6 +43,21 @@ enum WritebackStop {
     Uncommitted(Box<WorthQueryApplicationUncommitted>),
 }
 
+/// A refused writeback's cause, for a tap that keeps refusals.
+fn writeback_refusal(
+    result: &Result<TruthWritebackReceipt, WritebackStop>,
+) -> Option<crate::application_home::diagnostics::RefusalFacts> {
+    use crate::application_home::diagnostics::RefusalFacts as Facts;
+    use crate::refusal_summary::WorthQueryRefusalCategory as Category;
+    Some(match result.as_ref().err()? {
+        WritebackStop::Rejected(_) => Facts::new("query.host.truth_writeback", Some(Category::Validation)),
+        WritebackStop::AuthorityDenial(_) => {
+            Facts::new("query.host.truth_writeback", Some(Category::PermissionDenied))
+        }
+        WritebackStop::Uncommitted(cause) => crate::session::write_refusal::uncommitted(cause),
+    })
+}
+
 impl From<Failure> for WritebackStop {
     fn from(failure: Failure) -> Self {
         Self::Rejected(failure)
@@ -161,6 +176,7 @@ where
             commit: Box::new(move |request| {
                 session.observe_mutation::<Intent::Binding, _>(
                     crate::application_home::diagnostics::TransactionKind::Writeback,
+                    writeback_refusal,
                     |session| session.commit_writeback(home, request, &map, &semantic_noop),
                 )
             }),
