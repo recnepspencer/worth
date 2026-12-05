@@ -202,10 +202,6 @@ impl<Event> DeliveryWindow<Event> {
         super::BridgeLivePublicationWakes::collect(wakes)
     }
 
-    pub(super) fn consumer_wakes(&self) -> super::BridgeLivePublicationWakes {
-        super::BridgeLivePublicationWakes::collect(self.state().wakes())
-    }
-
     pub(super) fn close(&self) {
         self.close_deferred().wake();
     }

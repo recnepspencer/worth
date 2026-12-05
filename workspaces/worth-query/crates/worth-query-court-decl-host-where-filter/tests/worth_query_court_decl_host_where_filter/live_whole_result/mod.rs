@@ -19,7 +19,8 @@ use queries::{ReadyIntent, TodayIntent};
 use world::{install, live_limits, run_mutate, TaskSeed, FUTURE_DUE_DAYS, TODAY_CUTOFF_DAYS};
 use worth_query_host::facade::application_entry::WorthQueryApplicationRequestExt;
 use worth_query_host::facade::primary_graph::{
-    WorthQueryApplicationLiveCloseOutcome, WorthQueryApplicationWholeResultLiveOutcome,
+    BridgeLiveSubscriptionWake, ObservationPolicy, WorthQueryApplicationLiveCloseOutcome,
+    WorthQueryApplicationWholeResultLiveOutcome,
 };
 use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::{
     authenticate_operator, request_scope,
@@ -79,6 +80,7 @@ fn today_whole_result_wakes_on_due_date_entry_exit_and_ignores_unrelated_edits()
     );
     let scope = request_scope();
     let principal = authenticate_operator(host.installed_schema(), &scope);
+    let wake = std::sync::Arc::new(BridgeLiveSubscriptionWake::default());
     let mut sub = host
         .runtime()
         .request(&principal, &scope)
@@ -86,7 +88,11 @@ fn today_whole_result_wakes_on_due_date_entry_exit_and_ignores_unrelated_edits()
             project: "p1".into(),
             cutoff_days: TODAY_CUTOFF_DAYS,
         })
-        .subscribe_whole_result(live_limits())
+        .subscribe_whole_result(
+            live_limits()
+                .with_observation(ObservationPolicy::meaningful_change())
+                .with_wake(wake.clone()),
+        )
         .expect("today whole-result subscription opens");
     assert_eq!(
         sub.initial()
@@ -105,6 +111,9 @@ fn today_whole_result_wakes_on_due_date_entry_exit_and_ignores_unrelated_edits()
 
     // 1. Negative evidence: Task 3 has Due = None -> Some(today) => MUST wake & enter!
     run_mutate(&host, mutate_op("p1", 1, 3, 0, TODAY_CUTOFF_DAYS, ""), 1);
+    // This title is first observed on the pending update. Its later edit must
+    // still reach the subscriber before the new footprint has been installed.
+    run_mutate(&host, mutate_op("p1", 4, 3, 0, 0, "Renamed 3"), 100);
     assert_eq!(
         keys_of(
             sub.next(&host.runtime().request(&principal, &scope))
@@ -112,6 +121,13 @@ fn today_whole_result_wakes_on_due_date_entry_exit_and_ignores_unrelated_edits()
         ),
         vec![1, 3]
     );
+    let outcome = sub
+        .next(&host.runtime().request(&principal, &scope))
+        .unwrap();
+    let WorthQueryApplicationWholeResultLiveOutcome::Delivered(update) = outcome else {
+        panic!("expected the queued title change, got {outcome:?}");
+    };
+    assert_eq!(update.snapshot().rows()[1].title, "Renamed 3");
 
     // 2. Negative evidence: Task 2 has Due = Some(future) -> Some(today) => MUST wake & enter!
     run_mutate(&host, mutate_op("p1", 1, 2, 0, TODAY_CUTOFF_DAYS, ""), 2);
@@ -123,16 +139,39 @@ fn today_whole_result_wakes_on_due_date_entry_exit_and_ignores_unrelated_edits()
         vec![1, 2, 3]
     );
 
+    let generation = wake.generation();
+    let every_commit_wake = std::sync::Arc::new(BridgeLiveSubscriptionWake::default());
+    let mut every_commit = host
+        .runtime()
+        .request(&principal, &scope)
+        .query(TodayIntent {
+            project: "p1".into(),
+            cutoff_days: TODAY_CUTOFF_DAYS,
+        })
+        .subscribe_whole_result(
+            live_limits()
+                .with_observation(ObservationPolicy::visited())
+                .with_wake(every_commit_wake.clone()),
+        )
+        .expect("every-commit subscription opens");
+    let every_commit_generation = every_commit_wake.generation();
     // 3. Unrelated Project-2 edit MUST NOT wake Project-1 subscription!
     run_mutate(&host, mutate_op("p2", 1, 5, 0, TODAY_CUTOFF_DAYS, ""), 3);
-    assert!(matches!(
-        sub.next(&host.runtime().request(&principal, &scope))
-            .unwrap(),
-        WorthQueryApplicationWholeResultLiveOutcome::Pending
-    ));
+    let unrelated_generation = wake.generation();
 
-    // 4. Unexamined `Notes` aspect field edit on Task 1 MUST NOT wake!
+    // 4. Editing Task 1's unobserved TaskNotes aspect MUST NOT wake!
     run_mutate(&host, mutate_op("p1", 5, 1, 0, 0, "updated-notes"), 4);
+    assert_eq!([unrelated_generation, wake.generation()], [generation; 2]);
+    assert_eq!(every_commit_wake.generation(), every_commit_generation + 2);
+    assert_eq!(
+        keys_of(
+            every_commit
+                .next(&host.runtime().request(&principal, &scope))
+                .unwrap()
+        ),
+        [1, 2, 3]
+    );
+    drop(every_commit);
     assert!(matches!(
         sub.next(&host.runtime().request(&principal, &scope))
             .unwrap(),
@@ -141,6 +180,7 @@ fn today_whole_result_wakes_on_due_date_entry_exit_and_ignores_unrelated_edits()
 
     // 5. Positive evidence: projected `Title` edit on returned Task 1 MUST wake!
     run_mutate(&host, mutate_op("p1", 4, 1, 0, 0, "Renamed 1"), 5);
+    assert_eq!(wake.generation(), generation + 1);
     let update = match sub
         .next(&host.runtime().request(&principal, &scope))
         .unwrap()
@@ -183,6 +223,38 @@ fn today_whole_result_wakes_on_due_date_entry_exit_and_ignores_unrelated_edits()
     assert!(matches!(
         sub.close(),
         WorthQueryApplicationLiveCloseOutcome::Completed(_)
+    ));
+}
+
+#[test]
+fn revoking_the_principal_wakes_an_idle_public_whole_result_subscription() {
+    let host = install(&[seed(1, "p1", "open", Some(TODAY_CUTOFF_DAYS))], &[]);
+    let scope = request_scope();
+    let principal = authenticate_operator(host.installed_schema(), &scope);
+    let wake = std::sync::Arc::new(BridgeLiveSubscriptionWake::default());
+    let mut sub = host
+        .runtime()
+        .request(&principal, &scope)
+        .query(TodayIntent {
+            project: "p1".into(),
+            cutoff_days: TODAY_CUTOFF_DAYS,
+        })
+        .subscribe_whole_result(
+            live_limits()
+                .with_observation(ObservationPolicy::meaningful_change())
+                .with_wake(wake.clone()),
+        )
+        .expect("the public subscription opens for the enabled principal");
+    assert_eq!(sub.initial().unwrap().rows()[0].key, 1);
+    let generation = wake.generation();
+
+    run_mutate(&host, mutate_op("p1", 7, 0, 0, 0, ""), 1);
+
+    assert_eq!(wake.generation(), generation + 1);
+    assert!(matches!(
+        sub.next(&host.runtime().request(&principal, &scope))
+            .unwrap(),
+        WorthQueryApplicationWholeResultLiveOutcome::StalePrincipal
     ));
 }
 

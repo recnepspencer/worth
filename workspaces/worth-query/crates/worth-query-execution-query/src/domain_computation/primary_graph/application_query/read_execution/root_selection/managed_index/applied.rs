@@ -27,6 +27,7 @@ pub fn select_applied(
         plan,
         AdmittedRootSelection {
             roots: rows.roots,
+            order: rows.order,
             source: DeclaredManagedIndexSelection {
                 access: Arc::clone(rows.association.access_contract()),
                 dependencies: Arc::clone(rows.dependencies),

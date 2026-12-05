@@ -45,7 +45,7 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
             return Err(SelectionDenial::ForeignSelection);
         }
         let execution = proof.execution();
-        let (slots, coverage) = selected.into_parts();
+        let (slots, coverage, order) = selected.into_parts();
         let roots = controlled(&execution, |control| {
             let mut output = ExecutionRequestArrayBuilder::allocate(execution, slots.len())
                 .map_err(|cause| control.refuse(Stop::Storage(cause)))?;
@@ -77,6 +77,7 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
                 association: association.clone(),
                 scope,
                 roots,
+                order,
                 dependencies,
                 coverage,
                 currency: Arc::new(MaintainedCurrency {

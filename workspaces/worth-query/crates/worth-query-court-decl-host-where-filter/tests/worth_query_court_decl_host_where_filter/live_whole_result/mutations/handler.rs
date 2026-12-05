@@ -184,7 +184,7 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
                             reader.field(
                                 &task,
                                 select_field::<_, _, _, String, _, _>(
-                                    Board, Task, TaskFacts, "Notes",
+                                    Board, Task, TaskNotes, "Notes",
                                 ),
                             )?;
                             Ok(Some(Plan::SetNotes(
@@ -297,7 +297,7 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
                     writer
                         .write_field(
                             &task,
-                            select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"),
+                            select_field::<_, _, _, String, _, _>(Board, Task, TaskNotes, "Notes"),
                             notes,
                         )
                         .map_err(HandlerExecutionDenial::new)
@@ -319,12 +319,11 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
                         )
                         .map_err(HandlerExecutionDenial::new)
                 }),
-            Plan::SetPrincipalStatus(target, status) => {
-                writer
-                    .projected_entity(&target)
-                    .map_err(HandlerExecutionDenial::new)
-                    .and_then(|mapping| {
-                        writer
+            Plan::SetPrincipalStatus(target, status) => writer
+                .projected_entity(&target)
+                .map_err(HandlerExecutionDenial::new)
+                .and_then(|mapping| {
+                    writer
                             .write_field(
                                 &mapping,
                                 select_field::<
@@ -340,8 +339,7 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
                                 status,
                             )
                             .map_err(HandlerExecutionDenial::new)
-                    })
-            }
+                }),
             Plan::CreateTask(project) => create_task(writer, &project, input),
             Plan::DeleteTask(project, task) => (|| {
                 let project = writer

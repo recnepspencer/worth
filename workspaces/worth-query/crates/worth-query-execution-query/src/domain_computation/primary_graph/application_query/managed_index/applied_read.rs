@@ -8,7 +8,7 @@ use super::{
     adapter::InstalledIndexProvider,
     execution::{purpose, ProviderExecutionDenial as Denial},
     source::service::{ManagedSourceRoot, Payload},
-    WorthQueryManagedIndexStop as Stop,
+    CandidateOrder, WorthQueryManagedIndexStop as Stop,
 };
 use crate::domain_computation::{
     primary_graph::{
@@ -46,6 +46,7 @@ pub struct AppliedManagedSelectionLease<'a, 'request, 'authority> {
     source: Arc<WorthQueryAppliedSourceRead>,
     association: WorthQueryInstalledManagedIndexParent,
     roots: ExecutionArray<EntityId>,
+    order: CandidateOrder,
     coverage: Option<Arc<RetainedCoverage>>,
     support: Arc<AppliedManagedSourceSupport>,
     dependencies: Arc<super::super::observed_source::ManagedSourceDependencies>,
@@ -55,6 +56,7 @@ pub struct AppliedManagedSelectionLease<'a, 'request, 'authority> {
 pub struct AppliedSelectionRows<'a> {
     pub association: &'a WorthQueryInstalledManagedIndexParent,
     pub roots: &'a [EntityId],
+    pub(crate) order: CandidateOrder,
     pub coverage: Option<&'a Arc<RetainedCoverage>>,
     pub dependencies: &'a Arc<super::super::observed_source::ManagedSourceDependencies>,
     candidate: &'a worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
@@ -94,6 +96,7 @@ impl AppliedManagedSelectionLease<'_, '_, '_> {
         Ok(AppliedSelectionRows {
             association: &self.association,
             roots: self.roots.elements(),
+            order: self.order,
             coverage: self.coverage.as_ref(),
             dependencies: &self.dependencies,
             candidate: self.source.candidate(),
@@ -187,7 +190,7 @@ where
     })
     .map_err(Denial::Work)?;
     let proof = purpose.complete(callback).map_err(Denial::Session)?;
-    let (slots, coverage) = selected.into_parts();
+    let (slots, coverage, order) = selected.into_parts();
     let roots = super::invocation::controlled(execution, |control| {
         let mut roots = ExecutionRequestArrayBuilder::allocate(*execution, slots.len())
             .map_err(|cause| control.refuse(Stop::Storage(cause)))?;
@@ -222,6 +225,7 @@ where
     let result = AppliedManagedSelectionLease {
         proof,
         roots,
+        order,
         coverage,
         association: association.clone(),
         source,

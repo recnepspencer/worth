@@ -105,7 +105,7 @@ macro_rules! board_entity {
 board_entity!(ExternalMapping, (ExternalIdentity,), (MappingTarget,));
 board_entity!(Principal, (PrincipalFacts,), (GrantGrantee, GrantGrantor));
 board_entity!(Project, (ProjectFacts,), (Contains,));
-board_entity!(Task, (TaskFacts,), (BlockedBy,));
+board_entity!(Task, (TaskFacts, TaskNotes), (BlockedBy,));
 board_entity!(BoardGrant, (BoardGrantFacts,), (GrantResource, GrantParent));
 
 pub struct ExternalIdentity;
@@ -167,7 +167,6 @@ pub struct TaskFacts;
 pub struct TaskFactsValue {
     pub key: u64,
     pub title: String,
-    pub notes: Option<String>,
     pub status: String,
     pub due: Option<CanonicalDate>,
 }
@@ -181,21 +180,35 @@ impl Record<TaskFactsValue> for BoardBindings {
             .equality_queryable(true)
             .read_only()
             .and("Title", |r: &TaskFactsValue| r.title.clone())
-            .and("Notes", |r: &TaskFactsValue| r.notes.clone())
             .and("Status", |r: &TaskFactsValue| r.status.clone())
             .equality_queryable(true)
             .and("Due", |r: &TaskFactsValue| r.due)
             .build(
-                |key, title, notes, status, due, _: &mut ValueDecodeAdmission<'_>| {
+                |key, title, status, due, _: &mut ValueDecodeAdmission<'_>| {
                     Ok::<_, std::convert::Infallible>(TaskFactsValue {
                         key,
                         title,
-                        notes,
                         status,
                         due,
                     })
                 },
             )
+    }
+}
+
+pub struct TaskNotes;
+pub struct NotesRow(pub Option<String>);
+impl Aspect for TaskNotes {
+    const NAME: &'static str = "TaskNotes";
+    type Row = NotesRow;
+}
+impl Record<NotesRow> for BoardBindings {
+    fn record() -> impl Shape<NotesRow, Self> {
+        field("Notes", |row: &NotesRow| row.0.clone()).build(
+            |notes, _: &mut ValueDecodeAdmission<'_>| {
+                Ok::<_, std::convert::Infallible>(NotesRow(notes))
+            },
+        )
     }
 }
 
@@ -247,7 +260,7 @@ pub type PrincipalIdentity = FieldSelection<Board, Principal, PrincipalFacts, u6
 pub type ProjectKey = FieldSelection<Board, Project, ProjectFacts, String>;
 pub type TaskKey = FieldSelection<Board, Task, TaskFacts, u64>;
 pub type Title = FieldSelection<Board, Task, TaskFacts, String>;
-pub type Notes = FieldSelection<Board, Task, TaskFacts, String>;
+pub type Notes = FieldSelection<Board, Task, TaskNotes, String>;
 pub type Status = FieldSelection<Board, Task, TaskFacts, String>;
 pub type Due = FieldSelection<Board, Task, TaskFacts, CanonicalDate>;
 pub type GrantIdentity = FieldSelection<Board, BoardGrant, BoardGrantFacts, String>;

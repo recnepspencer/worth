@@ -62,6 +62,7 @@ pub struct WorthQueryLiveDeliverySourceState {
     partitions: BTreeMap<WorthQueryLiveProductKey, WorthQueryLiveProductPartition>,
     published_commit_count: usize,
     subscriber_count: usize,
+    next_whole_result_window: u64,
     closed: bool,
 }
 

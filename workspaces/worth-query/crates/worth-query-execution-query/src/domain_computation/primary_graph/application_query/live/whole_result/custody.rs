@@ -118,6 +118,7 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
         let Self {
             opening_product,
             subscription,
+            wake_selection,
             footprint,
             initial,
             basis,
@@ -137,6 +138,7 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
         Ok(WorthQueryApplicationWholeResultLiveLease {
             opening_product,
             subscription,
+            wake_selection,
             footprint,
             initial,
             basis,
