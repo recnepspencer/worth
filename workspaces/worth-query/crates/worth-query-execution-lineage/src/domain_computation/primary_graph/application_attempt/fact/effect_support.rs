@@ -1,6 +1,7 @@
 //! Native paired reads for facts whose owner compares an exact physical coordinate.
 use super::{
     image::FactReadImage,
+    relation_field::RelationFieldRevision,
     source_currentness::{comparison::workflow::observe_adjacency, Comparison, Stop},
     WorthQueryApplicationAdjacencyDirection as Direction,
     WorthQueryApplicationObservedFact as Fact,
@@ -149,6 +150,20 @@ impl CoupledImages<'_> {
                     .image(self.complete)
                     .relations(execution, kind, from, to)?)
         })
+    }
+
+    pub(super) fn relation_field(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        field: &RelationFieldRevision,
+    ) -> Result<bool, Denial> {
+        field
+            .support_equal_between(
+                execution,
+                &self.after_own.project_candidate(),
+                &self.complete.project_candidate(),
+            )
+            .map_err(physical)
     }
 
     pub(super) fn adjacency(

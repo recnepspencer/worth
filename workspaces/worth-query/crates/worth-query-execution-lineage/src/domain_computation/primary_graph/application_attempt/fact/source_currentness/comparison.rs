@@ -47,7 +47,7 @@ impl WorthQueryApplicationObservedFact {
             |pin: &Candidate| SourceReadVerification::open_applied(runtime, snapshot, pin);
         match self {
             Self::RelationFieldRevision(observed_field) => {
-                support!(pair => pair.recorded_equal(self, execution));
+                support!(pair => pair.relation_field(execution, observed_field));
                 let unavailable = Stop::Observation(Failure::Unavailable);
                 let view = image.view().ok_or(unavailable)?;
                 let equal = observed_field.remains_equal(execution, &view);

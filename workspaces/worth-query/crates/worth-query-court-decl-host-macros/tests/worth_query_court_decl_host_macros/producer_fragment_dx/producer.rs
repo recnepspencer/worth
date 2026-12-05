@@ -48,9 +48,10 @@ pub struct Captured {
     pub elements: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Outliner {
     pub read_elements_in_decision: bool,
+    pub link_effect: Option<super::outline_link::LinkEffect>,
 }
 
 pub struct FirstProducer;
