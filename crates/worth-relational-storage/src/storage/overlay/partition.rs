@@ -211,26 +211,51 @@ impl PartitionState {
         overlay: &mut Self,
         journal: &PartitionMutationJournal,
     ) -> u64 {
+        let adopt_relation_image = !overlay.relation_overlay_is_sparse
+            && journal
+                .relation_slots
+                .iter()
+                .filter(|&&slot| self.relation_arena.physical_index(slot).is_none())
+                .zip(self.relation_arena.slot_count()..)
+                .all(|(&slot, row)| overlay.relation_arena.physical_index(slot) == Some(row));
+        let copied = self.apply_overlay(overlay, journal, adopt_relation_image);
+        self.relation_overlay_is_sparse = false;
+        copied
+    }
+
+    pub(super) fn adopt_sequential_overlay(
+        &mut self,
+        overlay: &mut Self,
+        journal: &PartitionMutationJournal,
+    ) {
+        // A complete suffix supplies the relation row shape that an entity-only
+        // prefix omitted. Consequence admission uses that shape to quote writes
+        // to untouched rows. Publication orders the combined journal later.
+        let adopt_relation_image = !overlay.relation_overlay_is_sparse;
+        self.apply_overlay(overlay, journal, adopt_relation_image);
+        // An entity-only suffix leaves the prefix's materialization posture.
+        self.relation_overlay_is_sparse |= !journal.relation_slots.is_empty();
+    }
+
+    fn apply_overlay(
+        &mut self,
+        overlay: &mut Self,
+        journal: &PartitionMutationJournal,
+        adopt_relation_image: bool,
+    ) -> u64 {
         let entities = self
             .entity_arena
             .merge_slots_from_owned(&mut overlay.entity_arena, &journal.entity_slots);
         let slots = &journal.relation_slots;
         let relations = if slots.is_empty() {
             0
-        } else if !overlay.relation_overlay_is_sparse
-            && slots
-                .iter()
-                .filter(|&&slot| self.relation_arena.physical_index(slot).is_none())
-                .zip(self.relation_arena.slot_count()..)
-                .all(|(&slot, row)| overlay.relation_arena.physical_index(slot) == Some(row))
-        {
+        } else if adopt_relation_image {
             self.relation_arena = overlay.relation_arena.clone();
             0
         } else {
             self.relation_arena
                 .merge_slots_from_owned(&mut overlay.relation_arena, slots)
         };
-        self.relation_overlay_is_sparse = false;
         entities
             .saturating_add(relations)
             .saturating_add(self.merge_adjacency_from(overlay, journal))
