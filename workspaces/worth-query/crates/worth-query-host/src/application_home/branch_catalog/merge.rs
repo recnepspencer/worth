@@ -208,6 +208,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 let _turn = operation.session.home.environments().lifecycle();
                 operation.recover_pending_on(into.occurrence_ordinal())?;
                 let target = operation.observe(into)?;
+                operation.admit_merge_target(&target)?;
                 if target.reference_generation().get() != expected.get() {
                     return Err(BranchDenial::Moved);
                 }
@@ -231,6 +232,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let _turn = self.session.home.environments().lifecycle();
         self.recover_pending_on(into.occurrence_ordinal())?;
         let (target, source) = self.heads(into, from)?;
+        self.admit_merge_protection(&target, &source)?;
         // Before the target is taken to hold the source already: a reverted
         // merge leaves the source in its history.
         self.refuse_undone_merge(&target, &source)?;

@@ -1,5 +1,24 @@
 //! Recorded product heads preserve whether their owner ever claimed durability.
-use super::{DurableProductBranchNameDenial, DurableProductBranchReference};
+use super::{
+    DurableCompositeCommitIdentity, DurableProductBranchNameDenial, DurableProductBranchReference,
+};
+
+/// Descriptive commit data. Only the Directory variant carries a durable coordinate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecordedCommitIdentity {
+    Home(DurableCompositeCommitIdentity),
+    /// Valid within the originating Memory Home's process.
+    Memory {
+        owner: u64,
+        ordinal: u64,
+    },
+}
+
+impl From<DurableCompositeCommitIdentity> for RecordedCommitIdentity {
+    fn from(commit: DurableCompositeCommitIdentity) -> Self {
+        Self::Home(commit)
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RecordedProductBranchReference {
@@ -52,6 +71,16 @@ impl MemoryProductBranchReference {
 }
 
 impl RecordedProductBranchReference {
+    pub const fn selected_commit(&self) -> RecordedCommitIdentity {
+        match self {
+            Self::Home(value) => RecordedCommitIdentity::Home(value.selected_commit()),
+            Self::Memory(value) => RecordedCommitIdentity::Memory {
+                owner: value.owner(),
+                ordinal: value.selected_commit(),
+            },
+        }
+    }
+
     pub fn durable(&self) -> Option<&DurableProductBranchReference> {
         match self {
             Self::Home(value) => Some(value),

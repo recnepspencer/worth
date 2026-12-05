@@ -10,9 +10,9 @@ retirement (`retire_judged`, `begin_durable_retirement`) and a protection
 change (`begin_protection_change`) all judge there. Readmission after a crash
 (`restore_readmitted`) replays a recorded movement and never judges again.
 
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:86-92 sha256:a94a9ce72410c3fe1ac359b1244f94ccb56ce7877f4b66fa843c7b27ec9bfb96
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:118-140 sha256:fd1a8db58d075f17e2f73503d2876eb157140d10ead1c1252f9c8156f1398ee5
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:176-223 sha256:ffc9cc5c3fa2cf87940b4ade3895e02d2ff6e69d06fb8f6ddab4a826df9e20ff
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:110-116 sha256:a94a9ce72410c3fe1ac359b1244f94ccb56ce7877f4b66fa843c7b27ec9bfb96
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:154-183 sha256:035356a07fabecc5c141893df9d6ffa2c73f243ca9743585b305c6d1b2445e8f
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:222-268 sha256:9bba2c4d6cf281f8b1581b6fcc8b194003bb3a48581f34ab9252f6293ea424b9
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:93-194 sha256:8b09a83f76354a9580100d7cee0731f6b07abdd8fe39d95b72c7abe56cd69918
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:119-153 sha256:b0b031d494f097cb35c481e6a25aafe171d13d502b83bc2005ad9d0b27b3fe84
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:255-271 sha256:4c75c0a261f2e2ffacfdfe55b08c3332cec700ebba746f3d84ed5ad719bb658a
@@ -31,7 +31,7 @@ inductive MoveKind where
   | write | merge | fastForward | retire | administer | navigate
   deriving DecidableEq, Repr
 
-/-- `BranchProtection`, as its canonical bits name it. -/
+/-- The rules the movement kernel reads. Isolation also implies shared custody. -/
 structure Rules where
   forbidDirectWrites : Bool
   forbidDelete : Bool
@@ -42,7 +42,8 @@ structure Rules where
   deriving DecidableEq, Repr
 
 def Rules.ofBits (bits : Nat) : Rules :=
-  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3, bits.testBit 4, bits.testBit 5⟩
+  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3, bits.testBit 4,
+    bits.testBit 5 || bits.testBit 6 || bits.testBit 7 || bits.testBit 8⟩
 
 /-- Any rule at all: the branch is shared, never a personal workspace. -/
 def Rules.any (rules : Rules) : Bool :=

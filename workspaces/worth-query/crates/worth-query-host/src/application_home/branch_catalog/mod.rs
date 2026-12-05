@@ -129,6 +129,7 @@ pub use worth_runtime_world::facade::{
     CompositeCommitIdentity as CommitId, FrontierTag, HomeFrontierId, TagName,
 };
 
+pub(crate) use protection::admit_branch_from;
 pub(crate) use tags::tagged_branch;
 
 pub(crate) use worth_store_application::HomeUndoStepLabel;

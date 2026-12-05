@@ -130,6 +130,9 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
 impl<Schema: ApplicationSchema, Program> SessionGraph<'_, '_, Schema, Program> {
     /// A complete breadth-first walk or a typed read refusal. Disclosed vertices
     /// and edges come from the same installed query and selected branch.
+    /// An unguarded, stored one-hop scope path proves membership by seeking
+    /// from each reached candidate back to the admitted scope. Filtered and
+    /// derived selections use the installed query's complete root selection.
     pub fn walk<Intent, Capability, Operation, Input>(
         &self,
         request: WorthQueryRelationWalkRequest<Schema, Intent, Capability, Operation, Input>,

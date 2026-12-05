@@ -97,11 +97,13 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 BranchLabel::Named(name.as_str()),
                 || {
                     operation.require(BranchAbility::CreateBranch)?;
+                    let _turn = self.session.home.environments().lifecycle();
                     operation.refuse_fork_branch(from)?;
                     if operation.installed(name.as_str())?.is_some() {
                         return Err(BranchDenial::BranchAlreadyExists);
                     }
                     let head = operation.observe(from)?;
+                    super::admit_branch_from(operation.graph, operation.execution, &head)?;
                     let at_head = match operation
                         .branch_port()
                         .frontier_tag(head.lifecycle_incarnation())?

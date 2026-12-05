@@ -42,6 +42,12 @@ pub enum BranchDenial {
     Moved,
     /// The branch to merge is past the head that was reviewed.
     SourceMoved,
+    /// The source branch's protection forbids using it for a merge, pick or advance.
+    MergeSourceForbidden,
+    /// The target branch's protection forbids merging or advancing into it.
+    MergeTargetForbidden,
+    /// The source branch's protection forbids creating a branch from it.
+    BranchFromForbidden,
     /// The merge is of the reviewed branches, exchanged.
     ReviewExchanged,
     /// The branch of this side is not the one that was reviewed. One deleted and cut
@@ -260,6 +266,9 @@ worth_query_admission::query_denial_report!(
         Self::ServingBranch => (code "query.host.branch.serving_branch", Conflict),
         Self::Moved => (code "query.host.branch.moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::SourceMoved => (code "query.host.branch.source_moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::MergeSourceForbidden => (code "query.host.branch.merge_source_forbidden", Authorization),
+        Self::MergeTargetForbidden => (code "query.host.branch.merge_target_forbidden", Authorization),
+        Self::BranchFromForbidden => (code "query.host.branch.branch_from_forbidden", Authorization),
         Self::ReviewExchanged => (code "query.host.branch.review_exchanged", InvalidInput),
         Self::ReviewedOtherBranch(_) => (code "query.host.branch.reviewed_other_branch", Conflict),
         Self::Reference(cause) => (from cause),

@@ -123,10 +123,14 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         (parent, usage): (WorthQueryPatchParent, WorthQueryPatchUse),
     ) -> Result<PatchOutcome, BranchDenial> {
         self.admit_whole()?;
+        let _turn = self.session.home.environments().lifecycle();
         self.refuse_fork_branch(target)?;
         let target = self.observe(target)?;
         self.resume_pending_settlement(&target)?;
         let commit = self.observe_commit(commit)?;
+        if matches!(usage, WorthQueryPatchUse::Pick { .. }) {
+            self.admit_merge_source(&commit)?;
+        }
         // Bound to the commit, the parent and the use, so a decision about one
         // change admits no other.
         let draft = [

@@ -36,6 +36,14 @@ impl WorthQueryApplicationWorkingProjectionTree {
 }
 
 impl WorthQueryApplicationDisclosedProjectionTree {
+    /// Move freshly projected rows into another ordinary result at the same basis.
+    pub fn take_ordinary_rows(&mut self) -> Option<Vec<WorthQueryApplicationProjectionNode>> {
+        match &mut self.rows {
+            DisclosedRows::Owned(rows) => rows.take_ordinary_rows(),
+            DisclosedRows::Shared(_) => None,
+        }
+    }
+
     pub fn from_managed(rows: OwnedProjectionRows) -> Self {
         Self {
             rows: DisclosedRows::Owned(rows),

@@ -27,7 +27,7 @@ then.with_request(|at| at.read_workflow_history::<Spec, Subject, Audit>(..));
 | Call | Selects |
 |---|---|
 | `session.snapshot_at_commit(&receipt, work)` | The commit a live receipt of the session's branch committed |
-| `session.snapshot_at_recorded_commit(durable_commit, work)` | A durable commit coordinate kept in an audit log, including before a Directory reopen |
+| `session.snapshot_at_recorded_commit(commit, work)` | A commit identity from the live Memory or Directory Home, or a durable Directory commit coordinate recorded before reopen |
 | `session.snapshot_at_original_receipt(&recovered, work)` | The commit an original recovered receipt names |
 
 Each returns an ordinary `WorthQuerySessionSnapshot`. Selection walks at most

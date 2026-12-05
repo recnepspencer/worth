@@ -1,6 +1,6 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/resolution_choice.rs:37-75 sha256:4c4b7c9b672e4ed6d3c849022fb6fe722ed40fdff7f6e21f1c725d46059eaf36
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/session.rs:251-297 sha256:07d0afb1b400128377fa3a784cefd82cbf262d0b67d5934f2087d272b6c28db6
-// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/approval.rs:166-193 sha256:ec3adf8dc5cd22492810f9b8be9e4c7e556cbf3fe18dea0a3884a842e5a7ce2c
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/approval.rs:166-194 sha256:e1d42a4c430a6b53fd76da300a1f7e76ccb85d4b0a5041af600f3d34e9b802d6
 // The Rust court encodes the stockroom's bolt, nut, washer and owned wing as
 // vertices 0..3. Graph rows read back the target, and packet rows carry the
 // choice bytes that the Home reconstructed after the review was submitted.

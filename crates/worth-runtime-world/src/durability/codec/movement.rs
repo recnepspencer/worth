@@ -194,7 +194,13 @@ pub(super) fn write_policy(
     number(out, policy.publishing_incarnation.get())?;
     match &policy.change {
         WorldReferencePolicyChange::Protection { state, decision } => {
-            out(&[0, state.rules.bits()])?;
+            let bits = state.rules.bits();
+            if bits <= LEGACY_PROTECTION_MASK {
+                out(&[0, bits as u8])?;
+            } else {
+                out(&[2])?;
+                out(&bits.to_le_bytes())?;
+            }
             number(out, state.epoch)?;
             write_decision(out, Some(decision))
         }
@@ -220,8 +226,14 @@ pub(super) fn read_policy(input: &mut Read<'_>) -> Result<WorldReferencePolicyRe
     let publishing_incarnation =
         HomeIncarnation::from_recorded(input.number()?).ok_or(Frame::Malformed)?;
     let change = match input.fixed::<1>()? {
-        [0] => {
-            let [bits] = input.fixed::<1>()?;
+        [tag @ (0 | 2)] => {
+            let bits = match tag {
+                0 => u16::from(input.fixed::<1>()?[0]),
+                _ => u16::from_le_bytes(input.fixed::<2>()?),
+            };
+            if (tag == 0) != (bits <= LEGACY_PROTECTION_MASK) {
+                return Err(Frame::Malformed);
+            }
             WorldReferencePolicyChange::Protection {
                 state: BranchProtectionState {
                     rules: BranchProtection::from_bits(bits).ok_or(Frame::Malformed)?,
@@ -253,6 +265,8 @@ pub(super) fn read_policy(input: &mut Read<'_>) -> Result<WorldReferencePolicyRe
     policy.validate_description()?;
     Ok(policy)
 }
+
+const LEGACY_PROTECTION_MASK: u16 = 0b11_1111;
 
 /// Both heads, the publishing incarnation, the decision and attribution.
 pub(super) fn write_navigation(

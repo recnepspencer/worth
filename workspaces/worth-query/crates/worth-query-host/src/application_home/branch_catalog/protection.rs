@@ -1,11 +1,18 @@
 //! Protecting branches, and advancing a protected one.
 
+use worth_execution::ExecutionRequest;
 use worth_proof::ReferenceMoveKind;
+use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
-    application_home_integration::{admit_reference_move, fast_forward_product_root},
+    application_home_integration::{
+        admit_reference_move, fast_forward_product_root, home_world_ports,
+    },
+    primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::WorthQueryProductBranch,
 };
-use worth_runtime_world::facade::{BranchProtection, BranchProtectionState, WorkspaceCustodyMode};
+use worth_runtime_world::facade::{
+    BranchProtection, BranchProtectionState, ProductBranchObservation, WorkspaceCustodyMode,
+};
 
 use super::audit_trail::{AuditedOutcome, BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
@@ -27,9 +34,13 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             operation.audited(BranchAuditOperation::SetProtection, label, || {
                 operation.require(BranchAbility::AdministerBranchProtection)?;
                 operation.refuse_fork_branch(branch)?;
+                let _turn = self.session.home.environments().lifecycle();
                 let head = operation.observe(branch)?;
-                let decided =
-                    operation.decide(&head, ReferenceMoveKind::Administer, &[rules.bits()])?;
+                let decided = operation.decide(
+                    &head,
+                    ReferenceMoveKind::Administer,
+                    &rules.bits().to_le_bytes(),
+                )?;
                 let branch = head.lifecycle_incarnation().ordinal();
                 let target = admit_reference_move(operation.graph, head, &decided)?;
                 let port = operation.branch_port();
@@ -101,6 +112,46 @@ impl AuditedOutcome for BranchProtectionState {
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    /// Judge both references while the Home lifecycle turn excludes policy changes.
+    pub(super) fn admit_merge_protection(
+        &self,
+        target: &ProductBranchObservation,
+        source: &ProductBranchObservation,
+    ) -> Result<(), BranchDenial> {
+        self.admit_merge_source(source)?;
+        self.admit_merge_target(target)
+    }
+
+    pub(super) fn admit_merge_target(
+        &self,
+        target: &ProductBranchObservation,
+    ) -> Result<(), BranchDenial> {
+        if self.protection_rules(target)?.forbids_merge_into() {
+            return Err(BranchDenial::MergeTargetForbidden);
+        }
+        Ok(())
+    }
+
+    pub(super) fn admit_merge_source(
+        &self,
+        source: &ProductBranchObservation,
+    ) -> Result<(), BranchDenial> {
+        if origin_protection(self.graph, self.execution, source)?.forbids_merge_as_source() {
+            return Err(BranchDenial::MergeSourceForbidden);
+        }
+        Ok(())
+    }
+
+    fn protection_rules(
+        &self,
+        branch: &ProductBranchObservation,
+    ) -> Result<BranchProtection, BranchDenial> {
+        Ok(self
+            .branch_port()
+            .branch_protection(branch.lifecycle_incarnation())?
+            .rules)
+    }
+
     fn fast_forward(
         &self,
         home: &crate::application_home::WorthQueryApplicationHome<P::Schema, P>,
@@ -113,6 +164,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let _root_change = home.lock_root_change();
         let root = self.observe(self.graph.current_world())?;
         let target = self.observe(candidate)?;
+        self.admit_merge_protection(&root, &target)?;
         if target.reference_generation().get() != revision.get() {
             return Err(BranchDenial::Moved);
         }
@@ -131,4 +183,46 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         self.settled_reference(BranchAuditOperation::FastForward.code(), &target);
         Ok(replaced)
     }
+}
+
+/// Check the same origin rule for a named branch and an environment fork.
+/// The caller holds the Home lifecycle turn through creation.
+pub(crate) fn admit_branch_from<Schema: ApplicationSchema>(
+    graph: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    execution: &ExecutionRequest<'_, '_>,
+    source: &ProductBranchObservation,
+) -> Result<(), BranchDenial> {
+    if origin_protection(graph, execution, source)?.forbids_branch_from() {
+        return Err(BranchDenial::BranchFromForbidden);
+    }
+    Ok(())
+}
+
+fn origin_protection<Schema: ApplicationSchema>(
+    graph: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    execution: &ExecutionRequest<'_, '_>,
+    source: &ProductBranchObservation,
+) -> Result<BranchProtection, BranchDenial> {
+    let ports = home_world_ports(graph);
+    let branch = ports.branch_port();
+    let mut occurrence = source.lifecycle_incarnation();
+    if let Some(mut tag) = branch.frontier_tag(occurrence)? {
+        let installed = ports
+            .observation_port()
+            .installed_product_branches(execution)
+            .map_err(BranchDenial::Inventory)?;
+        while let Some(origin) = installed
+            .branches()
+            .iter()
+            .map(|metadata| metadata.lifecycle_incarnation())
+            .find(|origin| origin.ordinal() == tag.tagged_ref())
+        {
+            occurrence = origin;
+            let Some(parent) = branch.frontier_tag(origin)? else {
+                break;
+            };
+            tag = parent;
+        }
+    }
+    Ok(branch.branch_protection(occurrence)?.rules)
 }

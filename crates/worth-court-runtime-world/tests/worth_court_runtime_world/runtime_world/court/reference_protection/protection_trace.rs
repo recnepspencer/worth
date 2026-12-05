@@ -59,7 +59,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
     let request = ExecutionRequest::serial(&funding);
     let world = Governed::new();
     let mut trace = String::new();
-    for bits in 0..64u8 {
+    for bits in (0..64u16).chain([1 << 6, 1 << 7, 1 << 8]) {
         let rules = BranchProtection::from_bits(bits).unwrap();
         let mut line = |kind: &str, abilities: u8, scope: &str, result: &str| {
             writeln!(

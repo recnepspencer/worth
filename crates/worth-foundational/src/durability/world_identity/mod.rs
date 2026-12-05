@@ -7,7 +7,9 @@ mod recorded_attempt;
 mod recorded_reference;
 pub use recorded_attempt::RecordedCompositePublicationAttemptIdentity;
 mod reference;
-pub use recorded_reference::{MemoryProductBranchReference, RecordedProductBranchReference};
+pub use recorded_reference::{
+    MemoryProductBranchReference, RecordedCommitIdentity, RecordedProductBranchReference,
+};
 #[cfg(test)]
 mod tests;
 pub use branch::{
