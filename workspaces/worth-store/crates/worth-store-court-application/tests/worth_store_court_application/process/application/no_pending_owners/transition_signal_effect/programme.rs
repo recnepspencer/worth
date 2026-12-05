@@ -98,9 +98,20 @@ fn recover_topology(cut: InterruptedAfter) {
         drop(recovered);
         open_only::resume(&mut b, &execution, identity);
     } else {
+        let (staged, mismatched) = if matches!(cut, InterruptedAfter::Native) {
+            let source = select(&b);
+            (
+                Some(b.prepare_programme_signal_leg(&execution, &source, &topology)),
+                Some(BridgePreparedAuthoredSignalLeg::Definition(
+                    b.prepare_authored_conditional_change(&execution, 999),
+                )),
+            )
+        } else {
+            (None, None)
+        };
         assert_eq!(
-            continue_original(&b, &execution, recovered),
-            identity.commit
+            continue_original(&b, &execution, recovered, staged, mismatched),
+            identity.commit,
         );
     }
     let installed = select(&b);
@@ -139,10 +150,12 @@ fn recover_topology(cut: InterruptedAfter) {
         Some((
             trace::ProgrammeObservation {
                 topology: cold_topology,
+                staging_refused: false,
                 occurrence_preserved: cold_occurrence == persisted_occurrence,
             },
             trace::ProgrammeObservation {
                 topology: finished_topology,
+                staging_refused: matches!(cut, InterruptedAfter::Native),
                 occurrence_preserved: b.authored_counter_occurrence(&execution)
                     == persisted_occurrence,
             },

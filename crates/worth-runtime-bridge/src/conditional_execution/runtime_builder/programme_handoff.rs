@@ -40,6 +40,7 @@ pub struct BridgePreparedAuthoredProgrammeHandoff {
     branches: Vec<(DurableSignalBranchIdentity, Arc<BranchProjection>)>,
     published: usize,
     topology: Option<BridgePlannedProgrammeLeg>,
+    publication: Option<crate::conditional_execution::BridgePreparedAuthoredSignalLeg>,
     program_digest: [u8; 32],
     _memory: Option<ExecutionMemoryReservation>,
 }
@@ -47,6 +48,11 @@ pub struct BridgePreparedAuthoredProgrammeHandoff {
 impl BridgePreparedAuthoredProgrammeHandoff {
     pub fn topology(&self) -> Option<&BridgePlannedProgrammeLeg> {
         self.topology.as_ref()
+    }
+    pub fn take_publication(
+        &mut self,
+    ) -> Option<crate::conditional_execution::BridgePreparedAuthoredSignalLeg> {
+        self.publication.take()
     }
     pub fn program_digest(&self) -> [u8; 32] {
         self.program_digest
@@ -88,7 +94,7 @@ impl BridgeReadmittedAuthoredAssembly {
             .reserve_retained_memory(bytes as u64)
             .map_err(Denial::Request)?;
         let mut projections = Vec::with_capacity(branches.len());
-        let mut topology = None;
+        let mut publication = None;
         let target_branch = DurableSignalBranchIdentity::from_recorded(
             self.signal.binding().owner(),
             target.branch_id().0,
@@ -121,7 +127,6 @@ impl BridgeReadmittedAuthoredAssembly {
                 let candidate = self
                     .prepare_programme_publication(execution, &leg, target)
                     .map_err(|cause| Denial::Programme(Box::new(cause)))?;
-                topology = Some(leg);
                 Some(candidate)
             } else {
                 None
@@ -156,6 +161,9 @@ impl BridgeReadmittedAuthoredAssembly {
                 .branches
                 .remove(&branch)
                 .ok_or(Denial::BranchUnavailable)?;
+            if let Some(candidate) = candidate {
+                publication = Some(candidate);
+            }
             let signal_branch = handle.basis().observation().branch_id().clone();
             projections.push((
                 branch,
@@ -167,7 +175,11 @@ impl BridgeReadmittedAuthoredAssembly {
             successor,
             branches: projections,
             published,
-            topology,
+            topology: publication
+                .as_ref()
+                .map(|candidate| candidate.recorded().clone()),
+            publication: publication
+                .map(crate::conditional_execution::BridgePreparedAuthoredSignalLeg::Programme),
             program_digest,
             _memory: memory,
         })

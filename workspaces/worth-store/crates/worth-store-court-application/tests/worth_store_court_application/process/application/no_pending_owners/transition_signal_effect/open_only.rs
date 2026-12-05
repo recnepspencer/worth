@@ -99,7 +99,7 @@ fn execute(
             fixture.prepare_authored_conditional_change(request, version),
         ),
         None => port
-            .prepare_authored_signal_leg(request, &opened, None)
+            .prepare_authored_signal_leg(request, &opened)
             .unwrap()
             .expect("the recovered original retains its acknowledged Signal plan"),
     };

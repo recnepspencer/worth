@@ -13,6 +13,9 @@ use worth_relational::facade::{
     mvcc::RelationalTransactionIntent,
     runtime::{home_program_transition_body_digest, PreparedRelationalHomeProgramContracts},
 };
+use worth_runtime_bridge::facade::{
+    BridgeDurableDefinitionPublicationDenial, BridgePreparedAuthoredSignalLeg,
+};
 use worth_runtime_world::facade::*;
 use worth_store_testkit_application_oracle::world_home::{
     open_with_authored_conditional, WorldHomeFixture,
@@ -120,7 +123,7 @@ fn recover_from_cut(cut: InterruptedAfter) {
         fixture
     } else {
         assert_eq!(
-            continue_original(&fixture, &request, claim),
+            continue_original(&fixture, &request, claim, None, None),
             identity.commit
         );
         fixture
@@ -235,6 +238,8 @@ fn continue_original(
     fixture: &WorldHomeFixture,
     request: &ExecutionRequest<'_, '_>,
     mut claim: WorldRecoveredUnpublishedEffects,
+    mut staged: Option<BridgePreparedAuthoredSignalLeg>,
+    mut mismatched: Option<BridgePreparedAuthoredSignalLeg>,
 ) -> u64 {
     let contracts = target_contracts(fixture, request);
     let port = fixture.home.world().publication_port();
@@ -257,26 +262,66 @@ fn continue_original(
         .unwrap();
     let cancellation = RuntimeWorldCancellationSource::new();
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    let publication = loop {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the same original must finish"
-        );
-        match port.continue_home_transition_effect(
+    let continue_effect = |claim, staged: &mut Option<_>| {
+        port.continue_home_transition_effect(
             request,
             grant.plan(),
             HomeProgramTransitionStepAssociation::from_recorded(grant.plan().identity(), 0),
             grant.original(),
             grant.admission(),
             claim,
+            staged,
             &cancellation.token(),
             None,
-        ) {
+        )
+    };
+    if mismatched.is_some() {
+        let signal = fixture.authored_signal_generation();
+        let world = fixture.home.world().observation_port();
+        let predecessor = world.observe_root_product_branch().unwrap();
+        claim = match continue_effect(claim, &mut mismatched) {
+            WorldHomeTransitionEffectOutcome::Refused {
+                cause:
+                    WorldHomeTransitionEffectDenial::SignalContinuation(
+                        WorldRecoveredContinuationDenial::SignalLeg(WorldSignalLegDenial::Bridge(
+                            cause,
+                        )),
+                    ),
+                custody,
+            } if matches!(
+                *cause,
+                BridgeDurableDefinitionPublicationDenial::PlannedLegChanged
+            ) =>
+            {
+                custody
+            }
+            other => panic!("the differing prepared leg must refuse: {other:?}"),
+        };
+        assert!(mismatched.is_some());
+        assert_eq!(fixture.authored_signal_generation(), signal);
+        assert_eq!(
+            world
+                .observe_root_product_branch()
+                .unwrap()
+                .selected_commit(),
+            predecessor.selected_commit(),
+        );
+    }
+    let publication = loop {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the same original must finish"
+        );
+        match continue_effect(claim, &mut staged) {
             WorldHomeTransitionEffectOutcome::Continued(publication) => break publication,
             WorldHomeTransitionEffectOutcome::Pending(pending) => claim = pending,
             other => panic!("the authorized original must continue: {other:?}"),
         }
     };
+    assert!(
+        staged.is_none(),
+        "the original must consume the admitted staging"
+    );
     assert_eq!(publication.native_receipt(), &native);
     assert_eq!(publication.attempt_identity().ordinal(), attempt);
     assert_eq!(publication.after().selected_commit().ordinal(), commit);

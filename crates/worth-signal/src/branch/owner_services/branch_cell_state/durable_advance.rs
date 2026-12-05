@@ -22,7 +22,7 @@ where
             &crate::durability::SignalDurableConditionalDefinitionChange,
             super::super::conditional_execution::SignalConditionalInstallationCustody,
         )>,
-        programme: Option<Box<crate::durability::SignalPreparedProgrammeTopology<T>>>,
+        programme: Option<Box<crate::durability::SignalProgrammeInstallation<T>>>,
         apply: F,
     ) -> Result<Result<SignalPreparedDurableAdvance<Dm, I, T>, D>, SignalCanonicalCallerUnwind>
     where
@@ -36,7 +36,7 @@ where
             Err(denial) => return Ok(Err(D::Frame(denial))),
         };
         let mut candidate = match programme {
-            Some(programme) if programme.source() == &predecessor => {
+            Some(programme) if programme.source == predecessor => {
                 self.state.stage_programme_successor(*programme)
             }
             Some(_) => return Ok(Err(D::Source(

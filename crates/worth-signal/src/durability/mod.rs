@@ -14,8 +14,8 @@ pub use fork_publication::{
     SignalDurableForkPublication, SignalForkPublicationContext, SignalOnlyForkPublication,
 };
 mod programme_topology;
-pub(crate) use programme_topology::SignalDurableAuthoredChange;
 pub use programme_topology::SignalPreparedProgrammeTopology;
+pub(crate) use programme_topology::{SignalDurableAuthoredChange, SignalProgrammeInstallation};
 mod projection_publication;
 pub use projection_publication::SignalDurableProjectionPublication;
 mod definition_transition;

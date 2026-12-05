@@ -20,7 +20,7 @@ CUTS = ("plan", "native", "signal")
 def read_cut(path):
     trace = json.loads(path.read_text())
     cold, finished = trace["states"]
-    programme = {"topology", "occurrencePreserved"}
+    programme = {"topology", "occurrencePreserved", "stagingRefused"}
     required = {"native", "signal", "world"}
     for state in (cold, finished):
         if (
@@ -44,6 +44,9 @@ def expect(state):
     if "occurrencePreserved" in state:
         preserved = str(state["occurrencePreserved"]).lower()
         check += f"\n    .expect(occurrenceMatches({preserved}))"
+    if "stagingRefused" in state:
+        refused = str(state["stagingRefused"]).lower()
+        check += f"\n    .expect(stagingRefusalMatches({refused}))"
     return check
 
 
@@ -51,6 +54,9 @@ def test(cut, before, cold, finished):
     lines = [f"  run coldReopenAfter{cut.title()}Test = init", "    .then(recordPlan)"]
     lines.extend(f"    .then({effect})" for effect in EFFECTS[:before])
     lines.extend(("    .then(reopen)", expect(cold)))
+    if finished.get("stagingRefused", False):
+        lines.extend(("    .then(refuseMismatchedStaging)",
+                      expect({**cold, "stagingRefused": True})))
     lines.extend(f"    .then({effect})" for effect in EFFECTS[before:])
     lines.extend(("    .then(reopen)", expect(finished)))
     return "\n".join(lines)

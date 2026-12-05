@@ -108,7 +108,15 @@ pub(super) fn resume<
             Resumption::Recovered { step, grant, claim } => match claim.native_receipt() {
                 // World holds the durable Native effect: continue that original.
                 Some(_) => {
-                    continue_original(home, &grant, step, claim, request, &cancellation)?;
+                    continue_original(
+                        home,
+                        &grant,
+                        step,
+                        claim,
+                        steps.take_signal_leg(step),
+                        request,
+                        &cancellation,
+                    )?;
                     continue;
                 }
                 // Only the World open is durable: resume it, then run the body once.
@@ -157,6 +165,7 @@ fn continue_original(
     grant: &AdmittedApplicationHomeProgramStep,
     step: u32,
     mut claim: WorldRecoveredUnpublishedEffects,
+    mut signal_leg: Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
     request: &ExecutionRequest<'_, '_>,
     cancellation: &RuntimeWorldCancellationSource,
 ) -> Result<(), Denial> {
@@ -169,6 +178,7 @@ fn continue_original(
             grant.original(),
             grant.admission(),
             claim,
+            &mut signal_leg,
             &cancellation.token(),
             None,
         ) {

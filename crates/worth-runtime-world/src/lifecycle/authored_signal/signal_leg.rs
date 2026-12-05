@@ -77,9 +77,22 @@ where
         planned: &BridgePlannedSignalLeg,
         expected: &worth_signal::facade::branch::AdmittedSignalBranchBasis,
         association: CompositeAttemptAssociation,
+        staged: &mut Option<BridgePreparedAuthoredSignalLeg>,
     ) -> Result<PreparedWorldSignalLeg, WorldSignalLegDenial> {
-        let (assembly, definition) =
-            self.prepare_recorded_signal_leg(request, planned, expected)?;
+        let assembly = self.signal_leg_assembly()?;
+        if let Some(staged) = staged.as_ref() {
+            if !staged.admits_signal_basis(expected) {
+                return Err(WorldSignalLegDenial::SourceMoved);
+            }
+            let actual = staged
+                .planned_leg(request)
+                .map_err(|cause| WorldSignalLegDenial::Bridge(Box::new(cause)))?;
+            if &actual != planned {
+                return Err(WorldSignalLegDenial::Bridge(Box::new(
+                    BridgeDurableDefinitionPublicationDenial::PlannedLegChanged,
+                )));
+            }
+        }
         let backing = WorldDurableSignalBacking::reserve(request)
             .map_err(|_| WorldSignalLegDenial::Capacity)?;
         let binding = assembly
@@ -87,6 +100,10 @@ where
             .mutation_port()
             .prepare_composite_binding(request, expected, association.clone())
             .map_err(|cause| WorldSignalLegDenial::Signal(Box::new(cause)))?;
+        let definition = match staged.take() {
+            Some(definition) => definition,
+            None => Self::readmit_signal_leg(&assembly, request, planned, expected)?,
+        };
         Ok(PreparedWorldSignalLeg {
             original: association,
             assembly,
@@ -101,26 +118,35 @@ where
         request: &ExecutionRequest<'_, '_>,
         planned: &BridgePlannedSignalLeg,
         expected: &worth_signal::facade::branch::AdmittedSignalBranchBasis,
-    ) -> Result<
-        (
-            Arc<BridgeReadmittedAuthoredAssembly>,
-            BridgePreparedAuthoredSignalLeg,
-        ),
-        WorldSignalLegDenial,
-    > {
+    ) -> Result<BridgePreparedAuthoredSignalLeg, WorldSignalLegDenial> {
+        let assembly = self.signal_leg_assembly()?;
+        Self::readmit_signal_leg(&assembly, request, planned, expected)
+    }
+
+    fn signal_leg_assembly(
+        &self,
+    ) -> Result<Arc<BridgeReadmittedAuthoredAssembly>, WorldSignalLegDenial> {
         let WorldAuthoredSignalProjectionOwner::Bridge(owner) = &self.projection else {
             return Err(WorldSignalLegDenial::BridgeUnavailable);
         };
-        let assembly = owner
+        owner
             .upgrade()
-            .ok_or(WorldSignalLegDenial::BridgeUnavailable)?;
+            .ok_or(WorldSignalLegDenial::BridgeUnavailable)
+    }
+
+    fn readmit_signal_leg(
+        assembly: &BridgeReadmittedAuthoredAssembly,
+        request: &ExecutionRequest<'_, '_>,
+        planned: &BridgePlannedSignalLeg,
+        expected: &worth_signal::facade::branch::AdmittedSignalBranchBasis,
+    ) -> Result<BridgePreparedAuthoredSignalLeg, WorldSignalLegDenial> {
         let definition = assembly
             .prepare_recorded_signal_leg(request, planned, expected)
             .map_err(|cause| WorldSignalLegDenial::Bridge(Box::new(cause)))?;
         if !definition.admits_signal_basis(expected) {
             return Err(WorldSignalLegDenial::SourceMoved);
         }
-        Ok((assembly, definition))
+        Ok(definition)
     }
 }
 

@@ -6,7 +6,7 @@ use super::{
 use crate::branch::owner_services::{SignalDurableBranchSourcePort, SignalDurableSourceDenial};
 use crate::durability::{
     SignalAuthoredImage, SignalCompositeAdvanceBinding, SignalDurableAuthoredChange,
-    SignalPreparedProgrammeTopology, SignalRuntimeAuthoredImage,
+    SignalPreparedProgrammeTopology, SignalProgrammeInstallation, SignalRuntimeAuthoredImage,
 };
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
@@ -25,7 +25,7 @@ where
         image: &SignalAuthoredImage,
         runtime: &SignalRuntimeAuthoredImage,
         request: &ExecutionRequest<'_, '_>,
-    ) -> Result<SignalPreparedProgrammeTopology<T>, Denial> {
+    ) -> Result<SignalPreparedProgrammeTopology, Denial> {
         let state = self.state.upgrade().ok_or(Denial::OwnerUnavailable)?;
         let owner = state.owner()?;
         if !owner.basis_has_owner_affinity(expected) {
@@ -79,18 +79,17 @@ where
                     .graph()
                     .prepare_programme_successor(request, image, issuance)
                     .map_err(Denial::Image)?;
-                let config =
-                    crate::logic::transaction::SignalRuntimeConfig::readmit_authored_image(
-                        request,
-                        runtime,
-                        &graph,
-                        &state.vocabulary,
-                    )
-                    .map_err(Denial::Image)?;
+                crate::logic::transaction::SignalRuntimeConfig::readmit_authored_image(
+                    request,
+                    runtime,
+                    &graph,
+                    &state.vocabulary,
+                )
+                .map_err(Denial::Image)?;
                 Ok(SignalPreparedProgrammeTopology {
-                    source: descriptor,
+                    expected: actual,
                     graph,
-                    config,
+                    runtime: runtime.clone(),
                 })
             })())
         })
@@ -104,16 +103,43 @@ where
         grant: worth_proof::AdmittedCompositeSignalPublication,
         runtime_ctx: &mut Ctx,
         cancellation: &super::super::SignalOwnerCancellationToken,
-        successor: SignalPreparedProgrammeTopology<T>,
+        successor: SignalPreparedProgrammeTopology,
     ) -> Result<SignalDurableAdvanceTask, Denial> {
         let (expected, association, commitment) = binding.into_parts();
+        let SignalPreparedProgrammeTopology {
+            expected: staged,
+            graph,
+            runtime,
+        } = successor;
+        if staged.descriptor() != expected.descriptor()
+            || staged.basis().admission_identity() != expected.basis().admission_identity()
+            || staged.fence() != expected.fence()
+        {
+            return Err(Denial::Source(
+                SignalDurableSourceDenial::DescriptorMismatch,
+            ));
+        }
+        let state = self.state.upgrade().ok_or(Denial::OwnerUnavailable)?;
+        let config = crate::logic::transaction::SignalRuntimeConfig::readmit_authored_image(
+            &execution,
+            &runtime,
+            &graph,
+            &state.vocabulary,
+        )
+        .map_err(Denial::Image)?;
         self.begin_prepared(
             execution,
             &expected,
             runtime_ctx,
             cancellation,
             |_| Ok(()),
-            Some(SignalDurableAuthoredChange::Programme(Box::new(successor))),
+            Some(SignalDurableAuthoredChange::Programme(Box::new(
+                SignalProgrammeInstallation {
+                    source: staged.descriptor().clone(),
+                    graph,
+                    config,
+                },
+            ))),
             Some(CompositePublicationAuthorization {
                 grant,
                 association,

@@ -5,12 +5,12 @@ use crate::logic::transaction::SignalRuntimeConfig;
 
 /// The replacement graph uses the current graph's authority. This custody
 /// carries no permission to publish and cannot change to a different head.
-pub struct SignalPreparedProgrammeTopology<T: Copy + Ord> {
-    pub(crate) source: SignalDurableBranchDescriptor,
+pub struct SignalPreparedProgrammeTopology {
+    pub(crate) expected: crate::branch::owner_services::SignalDurableBranchHandle,
     pub(crate) graph: Box<SignalGraph>,
-    pub(crate) config: SignalRuntimeConfig<T>,
+    pub(crate) runtime: super::SignalRuntimeAuthoredImage,
 }
-impl<T: Copy + Ord> SignalPreparedProgrammeTopology<T> {
+impl SignalPreparedProgrammeTopology {
     pub fn readmit_projection(
         &self,
         definition: &super::SignalDefinitionTransitionArtifact,
@@ -19,8 +19,8 @@ impl<T: Copy + Ord> SignalPreparedProgrammeTopology<T> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<(), crate::branch::owner_services::SignalDurableSourceDenial> {
         use crate::branch::owner_services::SignalDurableSourceDenial as Denial;
-        if self.source.definition() != definition.reference()
-            || self.source.branch() != definition.branch()
+        if self.source().definition() != definition.reference()
+            || self.source().branch() != definition.branch()
         {
             return Err(Denial::DescriptorMismatch);
         }
@@ -33,11 +33,20 @@ impl<T: Copy + Ord> SignalPreparedProgrammeTopology<T> {
         )
     }
 
-    pub fn source(&self) -> &SignalDurableBranchDescriptor {
-        &self.source
+    pub fn admits_basis(&self, basis: &crate::branch::AdmittedSignalBranchBasis) -> bool {
+        self.expected.basis().admission_identity() == basis.admission_identity()
     }
+
+    pub fn source(&self) -> &SignalDurableBranchDescriptor {
+        self.expected.descriptor()
+    }
+}
+pub(crate) struct SignalProgrammeInstallation<T: Copy + Ord> {
+    pub(crate) source: SignalDurableBranchDescriptor,
+    pub(crate) graph: Box<SignalGraph>,
+    pub(crate) config: SignalRuntimeConfig<T>,
 }
 pub(crate) enum SignalDurableAuthoredChange<T: Copy + Ord> {
     Conditional(Box<SignalDurableConditionalDefinitionChange>),
-    Programme(Box<SignalPreparedProgrammeTopology<T>>),
+    Programme(Box<SignalProgrammeInstallation<T>>),
 }

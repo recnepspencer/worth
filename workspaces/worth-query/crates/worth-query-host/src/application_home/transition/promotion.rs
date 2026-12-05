@@ -24,7 +24,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
             binding,
             plan,
             origin,
-            signal_handoff,
+            mut signal_handoff,
             resources,
         } = self;
         let ReadmittedHomeProgramTransition {
@@ -34,7 +34,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
             source,
         } = *owners;
         let request = phase.execution_request();
-        let steps = HomeProgramTransitionSteps::new(plan, signal_handoff.topology().cloned());
+        let steps = HomeProgramTransitionSteps::new(plan, signal_handoff.take_publication());
         let performed = (|| {
             // B's managed Sources are prepared through A's companion while
             // the positioned steps commit under B's contracts.

@@ -24,7 +24,7 @@ where
         cancellation: &super::super::SignalOwnerCancellationToken,
         recorded_nodes: worth_execution::ExecutionOrderedMap<u32, u32>,
         change: Option<&crate::durability::SignalDurableConditionalDefinitionChange>,
-        programme: Option<Box<crate::durability::SignalPreparedProgrammeTopology<T>>>,
+        programme: Option<Box<crate::durability::SignalProgrammeInstallation<T>>>,
         apply: F,
     ) -> Result<SignalPreparedDurableAdvance<Dm, I, T>, D>
     where

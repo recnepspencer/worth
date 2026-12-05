@@ -48,13 +48,11 @@ where
 }
 
 impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
-    /// Match the staged successor to any recorded Signal leg at this original
-    /// open, then admit it on the original Signal source before Native begins.
+    /// Readmit the recorded Signal leg of this original open before Native begins.
     pub fn prepare_authored_signal_leg(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         open: &WorldOpenedPublicationAttempt,
-        proposed: Option<&worth_runtime_bridge::facade::BridgePlannedSignalLeg>,
     ) -> Result<
         Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
         crate::lifecycle::WorldSignalLegDenial,
@@ -72,23 +70,15 @@ impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
         {
             return Err(WorldSignalLegDenial::ForeignOpen);
         }
-        let recorded = open.original.durable_custody.recorded_signal_leg();
-        if let (Some(plan), Some(proposed)) = (&recorded, proposed)
-            && plan.leg() != proposed
-        {
-            return Err(WorldSignalLegDenial::Bridge(Box::new(
-                worth_runtime_bridge::facade::BridgeDurableDefinitionPublicationDenial::PlannedLegChanged,
-            )));
-        }
-        let Some(leg) = recorded.as_ref().map(|row| row.leg()).or(proposed) else {
+        let Some(recorded) = open.original.durable_custody.recorded_signal_leg() else {
             return Ok(None);
         };
         let RuntimeWorldSignalServices::Authored(attachment) = &owner.state.signal else {
             return Err(WorldSignalLegDenial::BridgeUnavailable);
         };
-        let (_, prepared) = attachment.prepare_recorded_signal_leg(
+        let prepared = attachment.prepare_recorded_signal_leg(
             request,
-            leg,
+            recorded.leg(),
             open.expected_head().basis().signal_basis(),
         )?;
         Ok(Some(prepared))

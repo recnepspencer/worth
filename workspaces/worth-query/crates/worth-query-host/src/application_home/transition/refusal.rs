@@ -74,7 +74,6 @@ pub enum WorthQueryHomeProgramTransitionDenial {
         cause: Box<worth_runtime_bridge::facade::BridgeAuthoredPreservationDenial>,
     },
     BridgeProgramme(Box<worth_runtime_bridge::facade::BridgeAuthoredProgrammeHandoffDenial>),
-    SignalLeg(Box<worth_runtime_world::facade::WorldSignalLegDenial>),
     Request(worth_execution::WorkCeilingDenial),
 }
 
@@ -330,7 +329,7 @@ worth_query_admission::query_denial_report!(
         Self::IntentOutcome(_) | Self::Open(_) | Self::Publication(_) |
         Self::Completion(_) | Self::Resumption(_) | Self::ResumedOpen(_) | Self::Continuation(_) => (Indeterminate),
         Self::Native(_) | Self::Body(_) | Self::Staging(_) | Self::Indexes(_)
-        | Self::Intent(_) | Self::Plan(_) | Self::Composition(_) | Self::BridgeProgramme(_) | Self::SignalLeg(_) => (Unavailable),
+        | Self::Intent(_) | Self::Plan(_) | Self::Composition(_) | Self::BridgeProgramme(_) => (Unavailable),
     }
 );
 

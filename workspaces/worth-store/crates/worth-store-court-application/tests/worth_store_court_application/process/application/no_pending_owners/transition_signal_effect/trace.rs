@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct ProgrammeObservation {
     pub(super) topology: bool,
     pub(super) occurrence_preserved: bool,
+    pub(super) staging_refused: bool,
 }
 
 pub(super) struct Predecessor {
@@ -59,9 +60,11 @@ impl Predecessor {
         );
         let mut variables = vec!["native", "signal", "world"];
         if let Some((before, after)) = programme {
-            variables.extend(["topology", "occurrencePreserved"]);
+            variables.extend(["topology", "occurrencePreserved", "stagingRefused"]);
             cold["topology"] = before.topology.into();
             cold["occurrencePreserved"] = before.occurrence_preserved.into();
+            cold["stagingRefused"] = before.staging_refused.into();
+            finished["stagingRefused"] = after.staging_refused.into();
             finished["topology"] = after.topology.into();
             finished["occurrencePreserved"] = after.occurrence_preserved.into();
         }

@@ -20,9 +20,8 @@ pub enum BridgePreparedAuthoredSignalLeg {
 }
 
 pub struct BridgePreparedProgrammePublication {
-    expected: worth_signal::facade::durability::SignalDurableBranchHandle,
     leg: BridgePlannedProgrammeLeg,
-    candidate: worth_signal::facade::durability::SignalPreparedProgrammeTopology<()>,
+    candidate: worth_signal::facade::durability::SignalPreparedProgrammeTopology,
 }
 
 impl std::fmt::Debug for BridgePreparedProgrammePublication {
@@ -34,9 +33,13 @@ impl std::fmt::Debug for BridgePreparedProgrammePublication {
     }
 }
 impl BridgePreparedProgrammePublication {
+    pub(in crate::conditional_execution) fn recorded(&self) -> &BridgePlannedProgrammeLeg {
+        &self.leg
+    }
+
     pub(in crate::conditional_execution) fn candidate(
         &self,
-    ) -> &worth_signal::facade::durability::SignalPreparedProgrammeTopology<()> {
+    ) -> &worth_signal::facade::durability::SignalPreparedProgrammeTopology {
         &self.candidate
     }
 }
@@ -77,18 +80,12 @@ impl BridgeReadmittedAuthoredAssembly {
         if descriptor.definition().digest() != leg.source() {
             return Err(Denial::SourceBasisMismatch);
         }
-        let actual = source.readmit_descriptor(&descriptor).map_err(|cause| {
-            Denial::Signal(Box::new(
-                worth_signal::facade::durability::SignalDurableAdvanceDenial::Source(cause),
-            ))
-        })?;
         let candidate = self
             .signal_owner()
             .mutation_port()
             .prepare_programme_topology(expected, leg.image(), leg.runtime(), request)
             .map_err(|cause| Denial::Signal(Box::new(cause)))?;
         Ok(BridgePreparedProgrammePublication {
-            expected: actual,
             leg: leg.clone(),
             candidate,
         })
@@ -98,9 +95,7 @@ impl BridgePreparedAuthoredSignalLeg {
     pub fn admits_signal_basis(&self, expected: &AdmittedSignalBranchBasis) -> bool {
         match self {
             Self::Definition(definition) => definition.admits_signal_basis(expected),
-            Self::Programme(programme) => {
-                programme.expected.basis().admission_identity() == expected.admission_identity()
-            }
+            Self::Programme(programme) => programme.candidate.admits_basis(expected),
         }
     }
     pub fn completion(&self) -> Option<BridgeDurableDefinitionCompletion> {
@@ -148,29 +143,16 @@ impl BridgePreparedAuthoredSignalLeg {
                 cancellation,
                 apply,
             ),
-            Self::Programme(programme) => {
-                let candidate = mutation
-                    .prepare_programme_topology(
-                        binding.source().basis(),
-                        programme.leg.image(),
-                        programme.leg.runtime(),
-                        &execution,
-                    )
-                    .map_err(|cause| Denial::Signal(Box::new(cause)))?;
-                if candidate.source().definition().digest() != programme.leg.source() {
-                    return Err(Denial::SourceBasisMismatch);
-                }
-                mutation
-                    .begin_composite_programme_publication(
-                        execution,
-                        binding,
-                        grant,
-                        runtime_ctx,
-                        cancellation,
-                        candidate,
-                    )
-                    .map_err(|cause| Denial::Signal(Box::new(cause)))
-            }
+            Self::Programme(programme) => mutation
+                .begin_composite_programme_publication(
+                    execution,
+                    binding,
+                    grant,
+                    runtime_ctx,
+                    cancellation,
+                    programme.candidate,
+                )
+                .map_err(|cause| Denial::Signal(Box::new(cause))),
         }
     }
 }

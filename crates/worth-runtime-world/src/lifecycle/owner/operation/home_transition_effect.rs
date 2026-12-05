@@ -30,6 +30,7 @@ where
             worth_relational::facade::branch::RelationalBranchBasisAdmissionIdentity,
         >,
         mut claim: WorldRecoveredUnpublishedEffects,
+        staged_signal: &mut Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
         cancellation: &RuntimeWorldCancellationToken,
         deadline: Option<RuntimeWorldInstant>,
     ) -> Outcome {
@@ -131,7 +132,12 @@ where
                         return Err(Denial::Source(NoEffectCause::StaleExpectedProductHead));
                     }
                     use super::super::recovery_service::SignalLegProgress;
-                    match self.complete_recovered_signal_leg(request, record, cancellation) {
+                    match self.complete_recovered_signal_leg(
+                        request,
+                        record,
+                        staged_signal,
+                        cancellation,
+                    ) {
                         Ok(SignalLegProgress::Durable) => {}
                         Ok(SignalLegProgress::Pending) => {
                             return Ok(OriginalContinuationAdvance::Pending);

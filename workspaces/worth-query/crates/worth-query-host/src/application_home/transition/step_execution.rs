@@ -22,18 +22,18 @@ use worth_store_application::AdmittedApplicationHomeProgramStep;
 pub(super) struct HomeProgramTransitionSteps {
     plan: WorthQueryHomeProgramTransitionPlan,
     taken: Vec<bool>,
-    topology: Option<worth_runtime_bridge::facade::BridgePlannedProgrammeLeg>,
+    signal_leg: Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
 }
 impl HomeProgramTransitionSteps {
     pub(super) fn new(
         plan: WorthQueryHomeProgramTransitionPlan,
-        topology: Option<worth_runtime_bridge::facade::BridgePlannedProgrammeLeg>,
+        signal_leg: Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
     ) -> Self {
         let taken = vec![false; plan.steps.len()];
         Self {
             plan,
             taken,
-            topology,
+            signal_leg,
         }
     }
     pub(super) fn count(&self) -> Result<u32, Denial> {
@@ -42,19 +42,19 @@ impl HomeProgramTransitionSteps {
     /// The positioned World change: only the target step carries the schema.
     pub(super) fn component_intent(&self, position: u32) -> CompositeComponentIntent {
         let change = self.plan.intent(position);
-        if self.topology_at(position).is_some() {
+        if position == self.plan.target && self.signal_leg.is_some() {
             CompositeComponentIntent::relational_and_signal(change)
         } else {
             CompositeComponentIntent::relational_only(change)
         }
     }
 
-    fn topology_at(
-        &self,
+    pub(super) fn take_signal_leg(
+        &mut self,
         position: u32,
-    ) -> Option<&worth_runtime_bridge::facade::BridgePlannedProgrammeLeg> {
+    ) -> Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg> {
         if position == self.plan.target {
-            self.topology.as_ref()
+            self.signal_leg.take()
         } else {
             None
         }
@@ -123,13 +123,7 @@ pub(super) fn execute<Schema: ApplicationSchemaComposition, Program>(
         .validate(request, native)
         .map_err(Denial::Commit)?;
     let port = home.world().publication_port();
-    let mut outcome = if let Some(topology) = steps.topology_at(position) {
-        let proposed =
-            worth_runtime_bridge::facade::BridgePlannedSignalLeg::Programme(topology.clone());
-        let leg = port
-            .prepare_authored_signal_leg(request, &opened, Some(&proposed))
-            .map_err(|cause| Denial::SignalLeg(Box::new(cause)))?
-            .ok_or(Denial::InvalidPlan)?;
+    let mut outcome = if let Some(leg) = steps.take_signal_leg(position) {
         let prepared = opened
             .prepare_signal(native, request, Some(proposal))
             .map_err(Denial::NativePreparation)?;

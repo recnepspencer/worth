@@ -30,7 +30,7 @@ where
     }
     pub(crate) fn stage_programme_successor(
         &self,
-        topology: crate::durability::SignalPreparedProgrammeTopology<T>,
+        topology: crate::durability::SignalProgrammeInstallation<T>,
     ) -> Box<Self> {
         let mut checkpoint = crate::logic::checkpoint::CheckpointRuntime::new(
             self.derived.checkpoint.policy().clone(),

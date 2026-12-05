@@ -2,8 +2,11 @@
 // proof-mirror: crates/worth-signal/src/data/graph/authored_image.rs:36-117 sha256:0cd05636defa44521a749f9588c7fe0961a0a3836ac166e0f0967deaf0c97fe3
 // proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_slots.rs:12-46 sha256:79747692a6f92524b5d83ab0b37135d7222c932dd56b147acfad4ca72646bc88
 // proof-mirror: crates/worth-signal/src/data/graph/programme_successor.rs:7-51 sha256:561798f084536dd0c53069a2177a0202731097121919cec64fa628af311d6a38
-// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:231-244 sha256:d2a96f8d95d97b7e9676fdfcfd9377502317674ca195c396153a2d86186e8b5e
-// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/authored_section/signal_publication.rs:65-93 sha256:fcc752d69cf0a0b7a5c7ade038f88e512675d69604c3f03e9e7d26174928ab64
+// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:240-255 sha256:c71c867f5b59b60c1ca4611cce9c138c26f66b6c7ab323232e87ffd7b4197d8b
+// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/authored_section/signal_publication.rs:68-92 sha256:e757eecdf34f7461aaf2995c31a5ba80dbf29d1eaf5c374db2f836784e30ef1e
+// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:116-182 sha256:c925721ebdfe7f8c3b45954535bb6640e12ae73c6759dbfb210583b5688a89cc
+// proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/composite_programme.rs:108-143 sha256:1584e88b83f124cd6337790d1a673b7168c15d672e401f36f3b8be101e56bd35
+// proof-mirror: crates/worth-runtime-world/src/lifecycle/authored_signal/signal_leg.rs:82-106 sha256:8f37e488abcc7982dbd31b99d2761bf2113a6ef3f858bfd78227bcb0cdba968d
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-213 sha256:4bfa679914280ae60aac0434bc4bdf60f3d25226ac6d3734da3ef3a31b409e56
 // proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/fresh_bindings.rs:97-137 sha256:2fbec8e748dfb3d98d05ad2d98212d2a4acb1c3c709880d1435f287cd03d11f3
 // proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/authored_provenance.rs:86-114 sha256:2c1b028e50d79c2759ec80ad270e68531f20d8a6d7d4e6b0770b31a661a602fd
@@ -275,17 +278,20 @@ module mixed_signal_transition {
   var planned: bool
   var successorTopology: bool
   var occurrencePreserved: bool
+  var stagingRefused: bool
 
   action init = all {
     planned' = false,
     successorTopology' = false,
     occurrencePreserved' = true,
+    stagingRefused' = false,
     owners' = { native: false, signal: 0, world: 0 },
   }
 
   action recordPlan = all {
     not(planned),
     planned' = true,
+    stagingRefused' = stagingRefused,
     successorTopology' = successorTopology,
     occurrencePreserved' = occurrencePreserved,
     owners' = owners,
@@ -295,6 +301,7 @@ module mixed_signal_transition {
     planned,
     not(owners.native),
     planned' = planned,
+    stagingRefused' = stagingRefused,
     owners' = { ...owners, native: true },
     successorTopology' = successorTopology,
     occurrencePreserved' = occurrencePreserved,
@@ -305,9 +312,21 @@ module mixed_signal_transition {
     owners.world == 0,
     owners.signal == 0 or MUTANT == 1,
     planned' = planned,
+    stagingRefused' = stagingRefused,
     owners' = { ...owners, signal: owners.signal + 1 },
     successorTopology' = MUTANT != 3,
     occurrencePreserved' = MUTANT != 4,
+  }
+
+  // A live stage offered after cold reopen must carry the recorded leg.
+  action refuseMismatchedStaging = all {
+    owners.native,
+    owners.signal == 0,
+    planned' = planned,
+    occurrencePreserved' = occurrencePreserved,
+    successorTopology' = successorTopology,
+    stagingRefused' = MUTANT != 5,
+    owners' = if (MUTANT == 5) { ...owners, signal: owners.signal + 1 } else owners,
   }
 
   action selectWorld = all {
@@ -315,6 +334,7 @@ module mixed_signal_transition {
     owners.signal == 1 or MUTANT == 2,
     owners.world == 0,
     planned' = planned,
+    stagingRefused' = stagingRefused,
     owners' = { ...owners, world: 1 },
     successorTopology' = successorTopology,
     occurrencePreserved' = occurrencePreserved,
@@ -322,11 +342,12 @@ module mixed_signal_transition {
 
   action reopen = all {
     planned' = planned,
+    stagingRefused' = stagingRefused,
     owners' = owners,
     successorTopology' = successorTopology,
     occurrencePreserved' = occurrencePreserved,
   }
-  action step = any { recordPlan, publishNative, publishSignal, selectWorld, reopen }
+  action step = any { recordPlan, publishNative, publishSignal, refuseMismatchedStaging, selectWorld, reopen }
 
   val orderedOwnerEffects =
     (owners.native implies planned)
@@ -336,6 +357,7 @@ module mixed_signal_transition {
       and (successorTopology == (owners.signal == 1))
       and occurrencePreserved
 
+  def stagingRefusalMatches(observed: bool): bool = stagingRefused == observed
   def matches(observed: Owners): bool = owners == observed
   // Compare the selected Signal definition's actual authored graph and runtime images.
   def topologyMatches(observed: bool): bool = observed == successorTopology
