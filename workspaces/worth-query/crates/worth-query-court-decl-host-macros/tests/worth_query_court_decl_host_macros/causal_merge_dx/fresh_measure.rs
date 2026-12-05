@@ -5,6 +5,11 @@ use super::schema::*;
 use super::settled_gauge::{Gauge, GaugeFamily, GaugePart, GaugeRow, UsesGauge};
 use super::{execution, Failure};
 use serde::{Deserialize, Serialize};
+use std::sync::{Arc, OnceLock};
+use worth_foundational::facade::{
+    AspectFieldLocator, AspectKey, AspectValue, CanonicalFieldPath, EntityId, FieldKey,
+    LocatorAuthority, PartitionId,
+};
 use worth_query_decl::facade::{
     application_operation::*,
     application_schema::{fragment::*, *},
@@ -65,13 +70,46 @@ const FRESH: &str = "causal-merge.dx.fresh-remeasure.v1";
 )]
 pub struct FreshRemeasureProducer;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Debug)]
 pub enum ForbiddenRead {
     Predecessor,
     Original,
     OutputField,
+    OpaqueOutputField,
+    HistoricalOutput(Arc<OnceLock<EntityId>>),
     OwnScope,
     UnadmittedParent,
+}
+
+impl ForbiddenRead {
+    pub(super) fn capture_historical_footprint(
+        &self,
+        seed: &WorthQueryApplicationCommitReceipt,
+        part: u64,
+    ) {
+        let Self::HistoricalOutput(entity) = self else {
+            return;
+        };
+        let part_column = FootprintRow::COL.part;
+        let locator = AspectFieldLocator::new(
+            LocatorAuthority::Authoritative,
+            AspectKey::new(part_column.aspect()).unwrap(),
+            CanonicalFieldPath::single(FieldKey::new(part_column.field()).unwrap()),
+        );
+        let outputs = seed
+            .committed_changes()
+            .created_entities_with_field_value(&locator, &AspectValue::UInt64(part));
+        let [id] = outputs.as_slice() else {
+            panic!("the seed published one footprint for part {part}: {outputs:?}");
+        };
+        entity
+            .set(EntityId::new(
+                PartitionId(id.partition_value()),
+                id.local_slot_value(),
+                id.generation_value(),
+            ))
+            .unwrap();
+    }
 }
 
 #[derive(Clone)]
@@ -107,7 +145,7 @@ impl OperationHandler<PartSchema, FreshRemeasureBinding> for FreshMeasurer {
         measuring()?;
         self.measure.record(MeasureEvent::Fresh(input.part));
         let footprint = footprint_target(reader)?;
-        match self.forbidden_read {
+        match &self.forbidden_read {
             Some(ForbiddenRead::Predecessor) => {
                 let _ = reader.predecessor_observation(ReadOldPart::reference(), |_| ());
             }
@@ -118,6 +156,13 @@ impl OperationHandler<PartSchema, FreshRemeasureBinding> for FreshMeasurer {
             }
             Some(ForbiddenRead::OutputField) => {
                 let _ = reader.field(&footprint, FootprintRow::COL.area);
+            }
+            Some(ForbiddenRead::OpaqueOutputField) => {
+                let _ = reader.reader().field(&footprint, FootprintRow::COL.area);
+            }
+            Some(ForbiddenRead::HistoricalOutput(entity)) => {
+                let _ = reader
+                    .resolve_historical_entity(Footprint::reference(), *entity.get().unwrap());
             }
             Some(ForbiddenRead::OwnScope) => {
                 let part = reader

@@ -5,9 +5,9 @@ use super::measure::MeasureEvent;
 use super::program::{FootprintGraph, MeasureConfig};
 use super::sizing::{Deepen, Widen, WidenAndMeasure};
 use super::*;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use worth_query_host::facade::{
-    application_entry::WorthQueryEditEnvelopeOutcome,
+    application_entry::{WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt},
     branches::{
         BranchName, BranchRequestKey, CherryPickOptions, CherryPickParent, CommitId,
         ProposeOutcome, RefSpec,
@@ -56,7 +56,7 @@ fn open(
     Workshop { home, clock }
 }
 
-fn seed(session: &Session<'_>) {
+fn seed(session: &Session<'_>) -> WorthQueryEditEnvelopeReceipt {
     let result = session
         .batch()
         .ordered()
@@ -66,11 +66,11 @@ fn seed(session: &Session<'_>) {
         })
         .map(Result::unwrap)
         .unwrap();
-    assert!(
-        matches!(result, WorthQueryEditEnvelopeOutcome::Committed(_)),
-        "{result:?}"
-    );
+    let WorthQueryEditEnvelopeOutcome::Committed(receipt) = result else {
+        panic!("the seeded measurements commit: {result:?}");
+    };
     assert_areas(session, [8, 8, 6]);
+    receipt
 }
 
 fn assert_areas(session: &Session<'_>, expected: [u64; 3]) {
@@ -301,16 +301,20 @@ fn a_clean_upstream_footprint_is_reused_without_running_its_producer() {
 #[test]
 fn a_swallowed_output_or_history_read_refusal_vetoes_settlement() {
     let _gauges = GaugeSettlement::enable();
+    let historical_output = Arc::new(OnceLock::new());
     for forbidden in [
+        ForbiddenRead::OpaqueOutputField,
+        ForbiddenRead::HistoricalOutput(historical_output.clone()),
         ForbiddenRead::OwnScope,
         ForbiddenRead::UnadmittedParent,
         ForbiddenRead::Predecessor,
         ForbiddenRead::Original,
     ] {
         let trace = Trace::default();
-        let workshop = open(None, &trace, Some(forbidden));
+        let workshop = open(None, &trace, Some(forbidden.clone()));
         let session = workshop.session();
-        seed(&session);
+        let seeded = seed(&session);
+        forbidden.capture_historical_footprint(seeded.receipt(), 3);
         let main = session.branch();
         let side = cut(&session, main, "unadmitted-input");
         edit_leaf(&session.clone().on_branch(side), 5);
@@ -332,7 +336,7 @@ fn a_swallowed_output_or_history_read_refusal_vetoes_settlement() {
             before,
             BranchRequestKey::new("refuse-unadmitted").unwrap(),
         );
-        assert!(outcome.is_err(), "{outcome:?}");
+        assert!(outcome.is_err(), "{forbidden:?} was allowed: {outcome:?}");
         assert_eq!(trace.lock().unwrap().last(), Some(&MeasureEvent::Fresh(3)));
         assert_eq!(branches.observe(main).unwrap().revision(), before);
         assert_areas(&session, [8, 8, 6]);

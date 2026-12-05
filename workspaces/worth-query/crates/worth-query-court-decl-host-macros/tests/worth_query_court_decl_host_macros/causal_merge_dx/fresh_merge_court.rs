@@ -21,7 +21,7 @@ fn atomic_derived_merge_uses_fresh_operation_and_refuses_history() {
                 &clock,
                 MeasureConfig {
                     trace: Some(trace.clone()),
-                    forbidden_read,
+                    forbidden_read: forbidden_read.clone(),
                     ..MeasureConfig::default()
                 },
             );
