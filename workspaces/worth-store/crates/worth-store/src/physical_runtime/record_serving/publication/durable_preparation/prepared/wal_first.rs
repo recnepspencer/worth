@@ -12,8 +12,13 @@ impl PreparedPhysicalMutation {
         }
     }
 
-    /// An ordinary append may leave its successor root resident after its
-    /// WAL barrier. New preparation fields must declare their eligibility.
+    /// An ordinary append, or exactly the shape `mark_sealed_page_repack`
+    /// produces, may leave its successor root resident after its WAL barrier.
+    /// A covered repack's member is replayable like an append (recovery folds
+    /// its relocations and page removals into the chain), its displaced file
+    /// settles when a checkpoint publishes its root, and that file is retired
+    /// only under a checkpoint captured past it. New preparation fields must
+    /// declare their eligibility.
     pub(in crate::physical_runtime::record_serving) fn commits_wal_first(&self) -> bool {
         use super::super::PhysicalManifestCapacityTransition as Capacity;
         use super::{
@@ -70,15 +75,20 @@ impl PreparedPhysicalMutation {
             PreparedPhysicalMutationData::Unplanned { copy: Some(_), .. }
             | PreparedPhysicalMutationData::Planned { .. } => false,
         };
+        let ordinary_append = append_content
+            && !selected_segment_rewrite
+            && *rewrite_pages == 0
+            && sealed_repack.is_none();
+        let sealed_repack_shape = sealed_repack.is_some()
+            && *selected_segment_rewrite
+            && *rewrite_pages == 1
+            && matches!(selected_content_class, Content::UnknownLegacy);
         fresh
-            && append_content
             && preserves_capacity
             && retains_all_routes
             && !data_planned
-            && !selected_segment_rewrite
-            && *rewrite_pages == 0
             && rewrite_anchor.is_none()
-            && sealed_repack.is_none()
+            && (ordinary_append || sealed_repack_shape)
             && blob_record_kind.is_none()
             && derived_directory_basis.is_none()
             && released_drop_basis.is_none()

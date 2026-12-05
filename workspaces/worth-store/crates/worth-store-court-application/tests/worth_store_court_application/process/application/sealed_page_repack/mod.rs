@@ -5,8 +5,10 @@
 //! reclaim can retire what it vacated, and every current value reads exactly
 //! as published through repacks, a crash and recovery.
 mod checkpoint_coverage;
+mod covering_reuse;
 mod crash_recovery;
 mod racing_commits;
+mod wal_first;
 
 use super::wal_first_commits::{open, records};
 use std::path::Path;

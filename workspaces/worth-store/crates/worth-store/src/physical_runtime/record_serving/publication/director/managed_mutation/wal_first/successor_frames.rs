@@ -12,7 +12,8 @@ pub(super) fn bound(
 ) -> u64 {
     let capacity = u64::from(root.node_capacity());
     let routes = planned.placements.len() as u64;
-    let pages = planned.segment_updates.len() as u64;
+    let pages = (planned.segment_updates.len() as u64)
+        .saturating_add(planned.segment_removals.len() as u64);
     let mut arena_frontier = free.next_arena();
     let mut extents = 0_u64;
     for placement in planned.placements.values() {
@@ -99,5 +100,62 @@ mod tests {
         assert_eq!(tree_frames(Some(12), 1, 64), 2 * 12 + 3);
         assert_eq!(tree_frames(Some(12), 0, 64), 0);
         assert_eq!(tree_frames(None, 65, 64), 3);
+    }
+
+    #[test]
+    fn a_segment_removal_only_projection_admits_its_membership_frames_in_the_bound() {
+        use crate::physical_runtime::{
+            AdmittedPhysicalRecordFormat, PhysicalRecordFormatDeclaration,
+            PhysicalRecordPlacementPolicy,
+        };
+        use std::num::NonZeroU64;
+        use worth_store_physical_format::{
+            ManifestBlockReference, PersistedRecordIdentity, PhysicalPageId, PhysicalSegmentId,
+            SegmentManifestBlockReference, SegmentPageKey,
+        };
+
+        let key = SegmentPageKey::new(
+            PhysicalSegmentId::from_raw(1).unwrap(),
+            PhysicalPageId::from_raw(1).unwrap(),
+        );
+        let routing_root = ManifestBlockReference::new(
+            1,
+            1,
+            1,
+            1,
+            PersistedRecordIdentity::new([1; 16], 1).unwrap(),
+            PersistedRecordIdentity::new([1; 16], 65).unwrap(),
+        )
+        .unwrap();
+        let segment_root = SegmentManifestBlockReference::new(1, 1, 1, 1, key, key).unwrap();
+        let root = DurablePhysicalRootManifest::builder(1, 1, 64, 1)
+            .record_count(65)
+            .next_block(2)
+            .next_segment_block(2)
+            .routing_root(Some(routing_root))
+            .segment_root(Some(segment_root))
+            .admit()
+            .unwrap();
+        let free =
+            DurableFreeSpaceManifestHeader::new(1, 1, 64, 4, 0, 1, 1, 1, 1, 65_536, 4_096, 1, None)
+                .unwrap();
+        let format = AdmittedPhysicalRecordFormat::admit(
+            PhysicalRecordFormatDeclaration::builder().admit().unwrap(),
+        );
+        let placement = PhysicalRecordPlacementPolicy::builder()
+            .admit(format)
+            .unwrap();
+        let mut planned = PreparedPhysicalRootProjection::record_less(
+            root.clone(),
+            placement,
+            NonZeroU64::new(4_096).unwrap(),
+        );
+        let baseline = bound(&root, &free, &planned);
+        planned.segment_removals.insert(key);
+        assert_eq!(
+            bound(&root, &free, &planned),
+            baseline + tree_frames(Some(1), 1, 64),
+            "empty-generation segment removals must charge segment-membership frames"
+        );
     }
 }

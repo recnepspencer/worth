@@ -76,6 +76,17 @@ impl RecordPublicationDirector {
         &self,
         durable: WalDurablePhysicalMutation,
     ) -> Result<(DataSettledPhysicalMutation, Vec<StagedCandidateFrame>), StagingFailure> {
+        // A membership-only repack stages no data frame.
+        if durable.root_only().is_some() {
+            return match DataDispatchedPhysicalMutation::from_root_only(durable)
+                .settle_exact_effects()
+            {
+                PhysicalDataSettlementOutcome::Settled(settled) => Ok((settled, Vec::new())),
+                PhysicalDataSettlementOutcome::InspectionRequired { .. } => {
+                    Err(StagingFailure::Data)
+                }
+            };
+        }
         let declaration =
             super::durable_data::candidate_declaration(&durable, self.current_root().generation())
                 .ok_or(StagingFailure::Data)?;
@@ -176,7 +187,8 @@ impl RecordPublicationDirector {
             .map_err(|_| ())?;
         let frames = stage_root_frames(&mut plan, &mut residency)?;
         if residency.require_complete().is_err() {
-            return Err(discard(frames, ()));
+            discard_frames(frames);
+            return Err(());
         }
         let mut artifacts = frames
             .iter()
@@ -228,7 +240,10 @@ fn stage_root_frames(
     for (role, coordinate, bytes) in manifests.chain(root) {
         match residency.stage_frame(CandidateFrame::new(role, coordinate, bytes)) {
             Ok(staged) => frames.push(staged),
-            Err(_) => return Err(discard(frames, ())),
+            Err(_) => {
+                discard_frames(frames);
+                return Err(());
+            }
         }
     }
     Ok(frames)
@@ -237,8 +252,12 @@ fn stage_root_frames(
 /// Discards frames staged by a commit that did not install; they were never
 /// readable through any root.
 pub(super) fn discard<Failure>(frames: Vec<StagedCandidateFrame>, failure: Failure) -> Failure {
+    discard_frames(frames);
+    failure
+}
+
+fn discard_frames(frames: Vec<StagedCandidateFrame>) {
     for frame in frames {
         let _ = frame.into_resident().discard_candidate();
     }
-    failure
 }
