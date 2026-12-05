@@ -1,7 +1,6 @@
 //! Business-neighbour selectors belong only to removal and linked-owner preflights.
 use super::*;
 use std::collections::BTreeSet;
-use worth_relational_contracts::internal_port::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 
 pub fn selectors(
     execution: &ExecutionRequest<'_, '_>,

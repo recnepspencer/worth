@@ -25,7 +25,7 @@ impl PreparedMeterContext {
         Self {
             parent,
             certification,
-            physical: Arc::clone(&limits.physical_activity),
+            physical: limits.physical_activity.share(),
             physical_cell_charged: limits.physical_cell_charged,
         }
     }

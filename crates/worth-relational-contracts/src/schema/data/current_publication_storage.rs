@@ -26,14 +26,9 @@ pub struct CurrentPublicationStorage {
     pub entity_kinds: Vec<KindId>,
 }
 
-/// Operations used by the Relational owners.
-pub trait CurrentPublicationStorageOwnerPort: Sized {
-    fn metadata_kinds(&self) -> [KindId; 12];
-    fn canonical_bytes(&self) -> Vec<u8>;
-}
-
-impl CurrentPublicationStorageOwnerPort for CurrentPublicationStorage {
-    fn metadata_kinds(&self) -> [KindId; 12] {
+impl CurrentPublicationStorage {
+    /// The reserved physical kinds used by this ownership grammar.
+    pub fn metadata_kinds(&self) -> [KindId; 12] {
         [
             self.catalog_kind,
             self.publication_kind,
@@ -50,19 +45,31 @@ impl CurrentPublicationStorageOwnerPort for CurrentPublicationStorage {
         ]
     }
 
-    fn canonical_bytes(&self) -> Vec<u8> {
-        let mut bytes = b"WORTH_CURRENT_PUBLICATION_STORAGE_V4\0".to_vec();
-        for kind in self.metadata_kinds() {
-            bytes.extend(kind.0.to_be_bytes());
-        }
-        for aspect in [
+    /// The aspects stored by these private kinds.
+    pub fn metadata_aspects(&self) -> [AspectIdentity; 6] {
+        [
             self.catalog_aspect,
             self.publication_aspect,
             self.edge_aspect,
             self.position_aspect,
             self.link_aspect,
             self.origin_entry_aspect,
-        ] {
+        ]
+    }
+}
+
+/// Operations used by the Relational owners.
+pub trait CurrentPublicationStorageOwnerPort: Sized {
+    fn canonical_bytes(&self) -> Vec<u8>;
+}
+
+impl CurrentPublicationStorageOwnerPort for CurrentPublicationStorage {
+    fn canonical_bytes(&self) -> Vec<u8> {
+        let mut bytes = b"WORTH_CURRENT_PUBLICATION_STORAGE_V4\0".to_vec();
+        for kind in self.metadata_kinds() {
+            bytes.extend(kind.0.to_be_bytes());
+        }
+        for aspect in self.metadata_aspects() {
             bytes.extend(aspect.0.to_be_bytes());
         }
         bytes.extend((self.entity_kinds.len() as u64).to_be_bytes());

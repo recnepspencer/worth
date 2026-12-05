@@ -18,6 +18,7 @@ use worth_relational_storage::internal_port::storage::overlay::current_access::C
 use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 pub(super) use changes::AppliedReadChanges;
+use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexDefinitionReadBinding;
 
 /// The real applied proposal and assembly revision that supplied every row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +65,7 @@ impl RelationalAppliedCandidateReadIdentity {
 pub struct AppliedCandidateCapture<'a> {
     pub history: &'a RelationalPreparationHistory,
     pub instrumentation: &'a RuntimeInstrumentation,
+    pub indexes: &'a IndexDefinitionReadBinding,
     pub runtime_instance_id: u64,
 }
 
@@ -191,6 +193,7 @@ impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
                     execution,
                     &dictionary,
                     inputs.instrumentation,
+                    inputs.indexes,
                     inputs.runtime_instance_id,
                     basis,
                     RelationalAppliedCandidateReadIdentity {
@@ -210,6 +213,7 @@ impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         dictionary: &RuntimeSymbolTable,
         instrumentation: &RuntimeInstrumentation,
+        indexes: &IndexDefinitionReadBinding,
         runtime_instance_id: u64,
         basis: &AdmittedRelationalBranchBasis,
         proposal: &RelationalMutationProposalIdentity,
@@ -221,6 +225,7 @@ impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
             execution,
             dictionary,
             instrumentation,
+            indexes,
             runtime_instance_id,
             basis,
             RelationalAppliedCandidateReadIdentity {
@@ -238,6 +243,7 @@ impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         dictionary: &RuntimeSymbolTable,
         instrumentation: &RuntimeInstrumentation,
+        indexes: &IndexDefinitionReadBinding,
         runtime_instance_id: u64,
         basis: &AdmittedRelationalBranchBasis,
         identity: RelationalAppliedCandidateReadIdentity,
@@ -285,12 +291,23 @@ impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
         );
         let resident = ResidentVisibilitySnapshotBasis::admit(source, execution, dictionary)
             .map_err(request_stop)?;
+        let owned_key_predecessor = match previous_changes {
+            Some(previous) => previous.owned_key_predecessor.clone(),
+            None => execution
+                .run_native_with_checkpoint(|context| {
+                    indexes.pin_owned_key_predecessor(context, basis)
+                })
+                .map_err(request_stop)?
+                .0
+                .map_err(request_stop)?,
+        };
         let applied_changes = changes::capture(
             execution,
             basis.owner_inner().root.id(),
             aggregate,
             previous_changes,
             fields,
+            owned_key_predecessor,
         )?;
         Ok(Self {
             aggregate_naming: None,

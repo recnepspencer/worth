@@ -1,9 +1,8 @@
 pub mod aspect_merge_policy;
-pub mod declaration_readmission;
-pub mod identity_declarations;
-use crate::internal_port::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 pub mod authority_projection;
 pub mod current_publication_storage;
+pub mod declaration_readmission;
+pub mod identity_declarations;
 pub mod primary_schema_version;
 pub mod program_activation;
 pub use current_publication_storage::CurrentPublicationStorage;

@@ -213,6 +213,7 @@ mod retry_custody;
 
 mod succession;
 
+mod owned_child_lookup;
 mod owned_publication_replay;
 mod staged_link_replay;
 

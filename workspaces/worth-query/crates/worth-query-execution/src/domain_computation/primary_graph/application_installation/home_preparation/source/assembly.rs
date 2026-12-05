@@ -50,12 +50,9 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
         crate::domain_computation::primary_graph::WorkflowRetentionStore::new(),
     ));
     graph.install_readings(state.pending.readings.take());
-    if let Some(receipt) = &schema.receipt {
-        graph.set_application_publication(Some(Arc::new(
-            super::super::super::super::root::application_publication::ApplicationPublication::installed(
-                receipt,
-            ),
-        )));
+    if let Some(receipt) = schema.receipt.as_ref() {
+        let publication = super::super::super::super::root::application_publication::ApplicationPublication::installed(receipt);
+        graph.set_application_publication(Some(Arc::new(publication)));
     } else {
         graph.stage_home_transition_publication();
     }

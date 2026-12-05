@@ -33,9 +33,7 @@ fn visit_node<T: super::StoredValue>(
     value: &mut dyn FnMut(&T::Value, StoredValueObservation, &mut dyn StorageAllocationVisitor),
 ) {
     let mut allocation = node.observation(ancestor_unique);
-    if let ColumnStorage::Page(values) = &node.storage {
-        allocation.bytes += (values.capacity() * std::mem::size_of::<Option<T>>()) as u64;
-    }
+    allocation.bytes += node.backing_bytes();
     if !visitor.visit(allocation) {
         return;
     }

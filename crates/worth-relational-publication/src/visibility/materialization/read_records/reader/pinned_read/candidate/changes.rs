@@ -4,6 +4,7 @@ use std::fmt;
 use std::ops::Deref;
 use worth_execution::ExecutionMemoryReservation;
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::pinned_owned_key::PinnedOwnedKeyPredecessor;
 
 trait AppliedReadChangesBacking: Send + Sync {
     fn as_changes(&self) -> &AppliedReadChanges;
@@ -40,6 +41,7 @@ pub struct AppliedReadChanges {
     pub(in crate::internal_port::visibility::materialization::read_records::reader) aggregate:
         Option<worth_relational_mutation::internal_port::aggregate_identity::candidate_read::AggregateCandidateRead>,
     pub(crate) fields: Arc<worth_relational_indexes::internal_port::indexes::authority::maintenance::applied_field::AppliedFieldImage>,
+    pub(in crate::internal_port::visibility::materialization::read_records::reader) owned_key_predecessor: PinnedOwnedKeyPredecessor,
     _memory: ExecutionMemoryReservation,
 }
 
@@ -49,6 +51,7 @@ pub(super) fn capture(
     aggregate: Option<worth_relational_mutation::internal_port::aggregate_identity::candidate_read::AggregateCandidateRead>,
     previous: Option<&AppliedReadChanges>,
     fields: Arc<worth_relational_indexes::internal_port::indexes::authority::maintenance::applied_field::AppliedFieldImage>,
+    owned_key_predecessor: PinnedOwnedKeyPredecessor,
 ) -> Result<SharedAppliedReadChanges, TransactionCommitError> {
     if previous.is_some_and(|prior| prior.before_root != before_root) {
         return Err(
@@ -67,6 +70,7 @@ pub(super) fn capture(
         before_root,
         fields,
         aggregate,
+        owned_key_predecessor,
         _memory: memory,
     })))
 }

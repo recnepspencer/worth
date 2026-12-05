@@ -1,7 +1,6 @@
 //! Closed Native ordinary-write preflights, starting from Query's real publication.
 use contracts::identity::data::primitives::KindId;
 use contracts::identity::data::record_ids::EntityId;
-use contracts::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 use contracts::schema::data::RelationalSchemaRegistryFieldsPort as _;
 use contracts::transactions::data::intents::mutation_intent::CreateIntent;
 use contracts::transactions::data::intents::mutation_intent::DeleteEntityIntent;

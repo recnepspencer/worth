@@ -2,10 +2,7 @@ use std::{
     cell::RefCell,
     marker::PhantomData,
     rc::Rc,
-    sync::{
-        atomic::{AtomicU64, AtomicUsize, Ordering},
-        Arc,
-    },
+    sync::{atomic::Ordering, Arc},
 };
 
 use crate::{
@@ -40,6 +37,9 @@ pub(crate) fn active_stop() -> Option<KernelStop> {
 
 mod activity;
 use activity::KernelMeterGuard;
+mod activity_cell;
+use activity_cell::{ActivityCell, PhysicalActivity, WorkerActivity};
+pub(crate) use activity_cell::{MemoryActivityGuard, WorkerActivityGuard};
 mod cancellation_lineage;
 mod kernel_state_pool;
 mod observation_scope;
@@ -117,8 +117,8 @@ pub(crate) struct RunLimits {
     deadline: Option<crate::MonotonicDeadline>,
     ceiling: Option<u64>,
     ceiling_owner: NestedStopOwner,
-    worker_activity: Arc<WorkerActivity>,
-    physical_activity: Arc<PhysicalActivity>,
+    worker_activity: ActivityCell<WorkerActivity>,
+    physical_activity: ActivityCell<PhysicalActivity>,
     physical_cell_charged: bool,
     force_serial: bool,
     bound_to_lease: bool,
@@ -126,73 +126,6 @@ pub(crate) struct RunLimits {
     /// every lease-free descendant.
     serial_memory: Option<SerialMemoryBudget>,
     accounted: bool,
-}
-
-#[derive(Default)]
-struct WorkerActivity {
-    current: AtomicUsize,
-    peak: AtomicUsize,
-}
-
-#[derive(Debug, Default)]
-struct PhysicalActivity {
-    current_memory: AtomicU64,
-    peak_memory: AtomicU64,
-    discarded_work: AtomicU64,
-}
-
-#[derive(Debug)]
-pub(crate) struct MemoryActivityGuard(Arc<PhysicalActivity>, u64);
-
-impl MemoryActivityGuard {
-    pub(crate) fn resize(&mut self, bytes: u64) -> Result<(), crate::MemoryLimitDenial> {
-        if bytes >= self.1 {
-            let added = bytes - self.1;
-            let previous = {
-                let mut held = self.0.current_memory.load(Ordering::Acquire);
-                loop {
-                    let Some(updated_value) = held.checked_add(added) else {
-                        break Err(held);
-                    };
-                    match self.0.current_memory.compare_exchange_weak(
-                        held,
-                        updated_value,
-                        Ordering::AcqRel,
-                        Ordering::Acquire,
-                    ) {
-                        Ok(previous) => break Ok(previous),
-                        Err(reloaded_value) => held = reloaded_value,
-                    }
-                }
-            }
-            .map_err(|charged| {
-                crate::MemoryLimitDenial::overflow(added, charged, crate::MemoryLimitLevel::Process)
-            })?;
-            self.0
-                .peak_memory
-                .fetch_max(previous + added, Ordering::AcqRel);
-        } else {
-            self.0
-                .current_memory
-                .fetch_sub(self.1 - bytes, Ordering::AcqRel);
-        }
-        self.1 = bytes;
-        Ok(())
-    }
-}
-
-impl Drop for MemoryActivityGuard {
-    fn drop(&mut self) {
-        self.0.current_memory.fetch_sub(self.1, Ordering::AcqRel);
-    }
-}
-
-pub(crate) struct WorkerActivityGuard(Arc<WorkerActivity>);
-
-impl Drop for WorkerActivityGuard {
-    fn drop(&mut self) {
-        self.0.current.fetch_sub(1, Ordering::AcqRel);
-    }
 }
 
 impl RunLimits {
@@ -251,7 +184,7 @@ impl RunLimits {
         self.worker_activity
             .peak
             .fetch_max(active, Ordering::AcqRel);
-        Some(WorkerActivityGuard(Arc::clone(&self.worker_activity)))
+        Some(WorkerActivityGuard(self.worker_activity.clone()))
     }
 
     pub(crate) fn worker_high_watermark(&self) -> usize {
@@ -267,7 +200,7 @@ impl RunLimits {
         self.physical_activity
             .peak_memory
             .fetch_max(current, Ordering::AcqRel);
-        MemoryActivityGuard(Arc::clone(&self.physical_activity), bytes)
+        MemoryActivityGuard(self.physical_activity.clone(), bytes)
     }
 
     pub(crate) fn peak_memory(&self) -> u64 {

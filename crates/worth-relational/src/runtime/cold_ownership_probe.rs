@@ -1,5 +1,7 @@
 //! Bind cold ownership courts to the installed checkpoint, recovery and preparation services.
-use worth_relational_durability::internal_port::durability::data::native_checkpoint::roster_corruption::RelationalNativeCheckpointOwnerPort as _;
+use worth_relational_durability::internal_port::durability::data::native_checkpoint::roster_corruption::{
+    RelationalNativeCheckpointOwnerPort as _, CHANGE_ORIGIN_ENTRY,
+};
 use super::RelationalRuntime;
 use crate::branch::basis::AdmittedRelationalBranchBasis;
 use crate::durability::data::{RecoveryVerificationMode, RelationalCheckpointArtifactPolicy};
@@ -24,6 +26,7 @@ impl RelationalRuntime {
         basis: &AdmittedRelationalBranchBasis,
         owner: EntityId,
         unrelated: EntityId,
+        directory: &std::path::Path,
     ) -> Result<Vec<Result<(), TransactionCommitError>>, TransactionCommitError> {
         let fail = |detail| origin_denial(format!("actual cold ownership court: {detail:?}"));
         let publication = cold_pairing_court::selected_publication(execution, basis, owner)?;
@@ -32,8 +35,17 @@ impl RelationalRuntime {
             "unrelated access must load the corrupted region"
         );
         let mut answers = Vec::new();
-        for change in [3, 4] {
-            let source = self.capture_ownership_probe(execution, Some((publication, change)));
+        for (name, change) in [
+            ("intact", None),
+            ("missing-publication", Some(3)),
+            ("missing-position", Some(4)),
+            ("changed-origin-entry", Some(CHANGE_ORIGIN_ENTRY)),
+        ] {
+            let source = self.capture_ownership_probe(
+                execution,
+                change.map(|change| (publication, change)),
+                Some(&directory.join(name)),
+            );
             let (_cold, selected) = self.restore_ownership_probe(
                 execution,
                 source,
@@ -99,7 +111,7 @@ impl RelationalRuntime {
             )
             .map_err(|cause| TransactionCommitError::conflict(cause.into_conflict()))?;
         drop(ordinary.commit(execution, self)?);
-        let recovery = self.capture_ownership_probe(execution, None);
+        let recovery = self.capture_ownership_probe(execution, None, None);
         let (cold, selected) = self.restore_ownership_probe(execution, recovery, &branch, fail)?;
         locality_court::inspect_recovered_locality(
             execution,
@@ -128,6 +140,7 @@ impl RelationalRuntime {
         &self,
         execution: &ExecutionRequest<'_, '_>,
         corruption: Option<(CommitId, u8)>,
+        directory: Option<&std::path::Path>,
     ) -> RelationalDurableRecoverySource {
         let checkpoint = self
             .durability_authority()
@@ -153,9 +166,11 @@ impl RelationalRuntime {
         } else {
             checkpoint
         };
-        Source::archive(checkpoint, || {
-            self.durability().canonical_commit_artifacts(execution)
-        })
+        Source::archive(
+            checkpoint,
+            directory,
+            self.durability().canonical_commit_artifacts(execution),
+        )
     }
 
     fn restore_ownership_probe(

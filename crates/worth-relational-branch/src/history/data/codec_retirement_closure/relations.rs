@@ -4,7 +4,6 @@ use crate::branch::root::RelationalRootRead;
 use crate::history::data::canonical_commit_envelope::OutputOriginHistory;
 use crate::identity::data::RelationId;
 use worth_execution::{ExecutionMemoryReservation, ExecutionResourceLease, MapKernelContext};
-use worth_relational_contracts::internal_port::schema::data::current_publication_storage::CurrentPublicationStorageOwnerPort as _;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
 pub mod association;

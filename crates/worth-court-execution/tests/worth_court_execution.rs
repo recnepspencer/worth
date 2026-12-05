@@ -1,4 +1,9 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
+/// Attributes allocations to the calling thread's open group for the
+/// checkpoint allocation courts; untracked threads pay one branch.
+#[global_allocator]
+static ALLOCATOR: tracking_allocator::Allocator<std::alloc::System> =
+    tracking_allocator::Allocator::system();
 #[allow(dead_code, unused_imports)]
 #[path = "worth_court_execution/support/array_backing/mod.rs"]
 pub(crate) mod array_backing;

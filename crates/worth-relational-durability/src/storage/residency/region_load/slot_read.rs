@@ -1,6 +1,7 @@
 //! Slot-scoped Head readmission: one head page read under the member limit,
 //! preflighted before Serde allocates, admitted only when its rows recompute
 //! the roster's content summary, and only the demanded row kept.
+//! Cross-domain ownership is checked by whole-head readmission.
 use super::*;
 use std::collections::BTreeSet;
 use worth_relational_storage::internal_port::storage::data::region_head_pages::slot_facts::facts_of_slot;
@@ -58,15 +59,7 @@ pub(super) fn load_slot(
         let Some(image) = slot_image(page, slot).map_err(|cause| unavailable(cold, cause))? else {
             return Ok(None);
         };
-        let contracts = contracts(cold).map_err(|cause| unavailable(cold, cause))?;
-        let mut partition = partition_from_image_for_request(
-            lane,
-            image,
-            cold.schema.aspect_plans(),
-            &contracts,
-            execution,
-        )
-        .map_err(|cause| owned_partition::image_failure(cause, cold.partition_id))?;
+        let mut partition = decode_partial_image(lane, cold, image, execution)?;
         install_slot_adjacency_kinds(
             cold,
             &mut partition.adjacency,
@@ -86,11 +79,6 @@ pub(super) fn load_slot(
             execution,
         )
         .map_err(|cause| funding::at_region(cause, cold.partition_id))?;
-        worth_relational_branch::internal_port::history::data::required_output_positions::presence::admission::validate(
-            execution,
-            &partition,
-            cold.schema.registry(),
-        )?;
         let requirements =
             worth_relational_storage::internal_port::storage::residency::required_symbols::CapturedSymbolRequirements::capture_for_request(
                 lane, &partition, false, execution,
