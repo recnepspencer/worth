@@ -8,6 +8,7 @@ use worth_foundational::ExecutionRequestPolicy;
 use super::lease::LeaseMemory;
 use super::{ExecutionResourceLease, LeaseDenial};
 mod ledger_issue_order;
+mod lineage;
 mod observation;
 mod result;
 use ledger_issue_order::LedgerIssueOrder;
@@ -195,77 +196,8 @@ impl SerialMemoryBudget {
     }
 }
 
-impl SerialMemoryBudget {
-    /// Retain the child's own limit and draw every reservation from its parent.
-    pub(crate) fn within_parent(&self, parent: &Self) -> Self {
-        let mut ledgers = self.ledgers.to_vec();
-        for ledger in parent.ledgers.iter() {
-            if !ledgers.iter().any(|own| Arc::ptr_eq(own, ledger)) {
-                ledgers.push(Arc::clone(ledger));
-            }
-        }
-        Self {
-            ledgers: ledgers.into(),
-        }
-    }
-
-    pub(in crate::authority) fn same_lineage(&self, other: &Self) -> bool {
-        self.ledgers.len() == other.ledgers.len()
-            && self
-                .ledgers
-                .iter()
-                .zip(other.ledgers.iter())
-                .all(|(a, b)| Arc::ptr_eq(a, b))
-    }
-
-    pub(in crate::authority) fn resize(&self, from: u64, to: u64) -> Result<(), MemoryLimitDenial> {
-        // Requests can share budgets across threads. Issue order keeps overlapping
-        // lineages deadlock-free; refusal order remains innermost policy first.
-        let order = self.lock_order();
-        let mut charges: Vec<_> = order
-            .iter()
-            .map(|(index, ledger)| {
-                (
-                    *index,
-                    ledger
-                        .charged
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner),
-                )
-            })
-            .collect();
-        for (ancestor, ledger) in self.ledgers.iter().enumerate() {
-            let charge = charges
-                .iter()
-                .find(|(index, _)| *index == ancestor)
-                .unwrap();
-            let charged = *charge.1 - from;
-            let level = MemoryLimitLevel::Policy {
-                ancestor: ancestor as u32,
-            };
-            if let Some(ceiling) = ledger.ceiling {
-                let admitted = ceiling.saturating_sub(charged);
-                if to > admitted {
-                    return Err(MemoryLimitDenial::refused(to, admitted, level));
-                }
-            }
-            charged
-                .checked_add(to)
-                .ok_or_else(|| MemoryLimitDenial::overflow(to, charged, level))?;
-        }
-        for (_, charge) in &mut charges {
-            **charge = **charge - from + to;
-        }
-        Ok(())
-    }
-
-    fn lock_order(&self) -> Vec<(usize, &Arc<SerialLedger>)> {
-        let mut order: Vec<_> = self.ledgers.iter().enumerate().collect();
-        order.sort_unstable_by(|(_, a), (_, b)| a.issue_order.cmp(&b.issue_order));
-        order
-    }
-}
-
+#[cfg(test)]
+mod lineage_tests;
 #[cfg(test)]
 mod lock_order_tests;
 #[cfg(test)]

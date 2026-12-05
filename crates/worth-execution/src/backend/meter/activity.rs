@@ -53,7 +53,7 @@ pub(crate) fn enter_certification_activity() -> CertificationActivityGuard {
             active
                 .borrow()
                 .last()
-                .map(|meter| Arc::clone(&meter.borrow().limits.physical_activity))
+                .map(|meter| meter.borrow().limits.physical_activity.share())
         })
         .or_else(active_certification_physical)
         .unwrap_or_else(|| Arc::new(PhysicalActivity::default()));
@@ -116,9 +116,9 @@ pub(crate) fn enter_retained_memory(bytes: u64) -> Option<MemoryActivityGuard> {
             active
                 .borrow()
                 .last()
-                .map(|meter| Arc::clone(&meter.borrow().limits.physical_activity))
+                .map(|meter| meter.borrow().limits.physical_activity.clone())
         })
-        .or_else(active_certification_physical)?;
+        .or_else(|| active_certification_physical().map(Into::into))?;
     let current = physical.current_memory.fetch_add(bytes, Ordering::AcqRel) + bytes;
     physical.peak_memory.fetch_max(current, Ordering::AcqRel);
     Some(MemoryActivityGuard(physical, bytes))
