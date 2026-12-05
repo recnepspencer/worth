@@ -183,7 +183,10 @@ pub struct ApplicationInvariantDefinition<Schema, Invariant> {
     execution_point: ApplicationInvariantExecutionPoint,
     work_budget: RelationalInvariantWorkBudget,
     operational: ApplicationInvariantOperationalContract,
-    managed_indexes: Vec<crate::application_query::ErasedApplicationManagedIndexDefinition>,
+    managed_indexes: Vec<(
+        crate::application_query::ErasedApplicationManagedIndexDefinition,
+        bool,
+    )>,
     managed_index_cold: worth_foundational::facade::ManagedIndexColdSourcePosture,
 }
 
@@ -232,11 +235,12 @@ where
         &self,
     ) -> impl Iterator<Item = crate::application_query::ApplicationInvariantManagedIndexSource> + '_
     {
-        self.managed_indexes.iter().map(|index| {
+        self.managed_indexes.iter().map(|(index, dispatches)| {
             crate::application_query::ApplicationInvariantManagedIndexSource::from_untrusted_parts(
                 ARCHIVE_DECODE,
                 index.clone(),
                 self.managed_index_cold,
+                *dispatches,
             )
         })
     }
@@ -251,10 +255,31 @@ where
     pub fn managed_index_source<
         I: crate::application_query::ApplicationManagedIndexBinding<Schema>,
     >(
-        mut self,
+        self,
         _index: crate::application_query::ApplicationManagedIndexRef<Schema, I>,
     ) -> Self {
-        self.managed_indexes.push(I::descriptor().meaning().clone());
+        self.require_managed_index::<I>(true)
+    }
+
+    /// Declare a managed index read for an ordinary touched-footprint invariant.
+    /// During preparation, select a scope with an entity observed by the planner.
+    pub fn managed_index_read<
+        I: crate::application_query::ApplicationManagedIndexBinding<Schema>,
+    >(
+        self,
+        _index: crate::application_query::ApplicationManagedIndexRef<Schema, I>,
+    ) -> Self {
+        self.require_managed_index::<I>(false)
+    }
+
+    fn require_managed_index<
+        I: crate::application_query::ApplicationManagedIndexBinding<Schema>,
+    >(
+        mut self,
+        dispatches: bool,
+    ) -> Self {
+        self.managed_indexes
+            .push((I::descriptor().meaning().clone(), dispatches));
         self.managed_indexes.sort();
         self.managed_indexes.dedup();
         self

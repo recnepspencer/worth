@@ -7,6 +7,7 @@ use crate::archive_decode_authority::ArchiveDecodeAuthority;
 pub struct ApplicationInvariantManagedIndexSource {
     definition: ErasedApplicationManagedIndexDefinition,
     cold: ApplicationManagedIndexColdSource,
+    dispatches: bool,
 }
 
 impl ApplicationInvariantManagedIndexSource {
@@ -21,8 +22,18 @@ impl ApplicationInvariantManagedIndexSource {
         _: ArchiveDecodeAuthority,
         definition: ErasedApplicationManagedIndexDefinition,
         cold: ApplicationManagedIndexColdSource,
+        dispatches: bool,
     ) -> Self {
-        Self { definition, cold }
+        Self {
+            definition,
+            cold,
+            dispatches,
+        }
+    }
+
+    /// Whether this requirement selects Native Source scope dispatch.
+    pub const fn dispatches(&self) -> bool {
+        self.dispatches
     }
 
     pub fn definition(&self) -> &ErasedApplicationManagedIndexDefinition {

@@ -208,7 +208,8 @@ pub(super) fn decode(
         58 => application_naming::decode_group(input, budget),
         57 => application_naming::decode(input, budget),
         tag @ 55..=56 => decision_read_scope::decode(tag, input, budget),
-        49 => invariant_source::decode(input, budget),
+        invariant_source::DISPATCH_TAG => invariant_source::decode(input, budget, true),
+        invariant_source::READ_TAG => invariant_source::decode(input, budget, false),
         50 => Ok(ApplicationSchemaMember::ScalarAspectField {
             entity: input.text()?.to_owned(),
             aspect: input.text()?.to_owned(),
@@ -239,10 +240,13 @@ pub(super) fn decode(
             schema::decode(tag, input, budget)
         }
         tag @ (6..=10 | 33 | 59) => capability::decode(tag, input, budget),
-        tag @ 11..=14 | tag @ 16..=18 | tag @ (29 | 30 | 35 | operation::INBOUND_WITH_COMPLETION_TAG) => {
+        tag @ 11..=14
+        | tag @ 16..=18
+        | tag @ (29 | 30 | 35 | operation::INBOUND_WITH_COMPLETION_TAG) => {
             operation::decode(tag, input, budget)
         }
-        tag @ (19..=22 | authorization::PRINCIPAL_ONLY_TAG | authorization::MATERIALIZATION_TAG) => {
+        tag
+        @ (19..=22 | authorization::PRINCIPAL_ONLY_TAG | authorization::MATERIALIZATION_TAG) => {
             authorization::decode(tag, input, budget)
         }
         tag @ 23..=24 => vocabulary::decode(tag, input),
@@ -262,7 +266,13 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::OperationDecisionReadScope { .. } => 56,
         ApplicationSchemaMember::ContentFormat { .. } => 52,
         ApplicationSchemaMember::Field { .. } => schema::field_tag(member),
-        ApplicationSchemaMember::InvariantManagedIndexSource { .. } => 49,
+        ApplicationSchemaMember::InvariantManagedIndexSource { requirement, .. } => {
+            if requirement.dispatches() {
+                invariant_source::DISPATCH_TAG
+            } else {
+                invariant_source::READ_TAG
+            }
+        }
         ApplicationSchemaMember::ScalarAspectField { .. } => 50,
         ApplicationSchemaMember::ManagedIndex { .. } => 48,
         ApplicationSchemaMember::ProjectedMemberDomain { .. } => 44,

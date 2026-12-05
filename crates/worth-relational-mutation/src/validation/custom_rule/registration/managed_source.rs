@@ -11,6 +11,7 @@ impl CustomInvariantRegistration {
     pub fn with_managed_index_sources(
         mut self,
         sources: Vec<ManagedIndexSourceProgram>,
+        dispatch_by_source: bool,
     ) -> Result<Self, DerivedRelationDenial> {
         if !self.managed_sources.is_empty() {
             return Err(DerivedRelationDenial::ForeignDefinition);
@@ -19,7 +20,7 @@ impl CustomInvariantRegistration {
             return Ok(self);
         }
         let mut scope = None;
-        for source in &sources {
+        for source in sources.iter().filter(|_| dispatch_by_source) {
             source.require_access(self.access_contract())?;
             if scope
                 .replace(source.scope_kind())
@@ -29,10 +30,12 @@ impl CustomInvariantRegistration {
             }
         }
         self.managed_sources = sources.into();
-        self.executable = std::sync::Arc::new(execution::SourceScopedRule::new(
+        self.dispatch_by_source = dispatch_by_source;
+        self.executable = std::sync::Arc::new(execution::ManagedSourceRule::new(
             self.executable,
             self.managed_sources.clone(),
             self.descriptor.identity.clone(),
+            dispatch_by_source,
         ));
         Ok(self)
     }

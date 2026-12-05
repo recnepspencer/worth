@@ -122,6 +122,9 @@ impl WorthQueryInstalledApplicationInvariantDescriptor {
             parts.push("invariant-managed-index-sources.v1".to_owned());
             parts.push(self.managed_index_sources.len().to_string());
             for source in &self.managed_index_sources {
+                if !source.dispatches() {
+                    parts.push("ordinary-read".to_owned());
+                }
                 parts.push(source.index().to_owned());
                 parts.push(source.interpretation().canonical_token().to_owned());
                 parts.push(source.cold().canonical_token().to_owned());

@@ -97,6 +97,7 @@ pub(super) fn extend(members: &mut Vec<ApplicationSchemaMember>) {
                 ARCHIVE_DECODE,
                 index,
                 ApplicationManagedIndexColdSource::Refuse,
+                true,
             ),
         },
     ]);

@@ -232,7 +232,7 @@ impl CustomInvariantRule for SourceTriggerRule {
     ) -> Result<Self::Scope, CustomInvariantPreparationError> {
         Ok(Arc::new(
             planner
-                .prepare_managed_index_source(&self.program)
+                .prepare_managed_index_source(&self.program, None)
                 .map_err(|cause| CustomInvariantPreparationError::new(format!("{cause:?}")))?,
         ))
     }

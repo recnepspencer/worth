@@ -1,5 +1,6 @@
 //! A CAD-shaped model of straight and curved edges, indexed two ways: a custom
 //! domain that keeps curved edges reachable, and the stock closed 3D box.
+use super::ordinary_scope::Realization;
 use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
@@ -39,7 +40,7 @@ pub struct SpatialSchema;
     fragment,
     name = "spatial_dx",
     bindings = Codecs,
-    members(Owner, Mapping, Model, Edge)
+    members(Owner, Mapping, Model, Edge, Realization)
 )]
 pub struct Records;
 

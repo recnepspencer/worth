@@ -169,7 +169,7 @@ impl Harness {
             relation_kinds,
         })
         .unwrap()
-        .with_managed_index_sources(vec![program])
+        .with_managed_index_sources(vec![program], true)
         .unwrap();
         let runtime = RelationalRuntimeApi::builder()
             .schema_registry(registry)

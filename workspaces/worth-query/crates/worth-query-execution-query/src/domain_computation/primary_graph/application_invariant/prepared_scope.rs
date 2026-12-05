@@ -109,6 +109,23 @@ impl ApplicationInvariantAdmissionAccess {
         }
     }
 
+    pub(super) fn require_entity(
+        &self,
+        entity_id: EntityId,
+        budget: CustomInvariantReadBudget<'_>,
+    ) -> Result<(), WorthQueryInvariantAccessDenial> {
+        budget.checkpoint(1).map_err(retention_denial)?;
+        let admitted = match self {
+            Self::Planning(admission) => admission
+                .lock()
+                .map_err(|_| denial("prepared scope"))?
+                .entities
+                .contains(&entity_id),
+            Self::Evaluation(admission) => admission.entities.contains(&entity_id),
+        };
+        admitted.then_some(()).ok_or_else(|| denial("entity"))
+    }
+
     pub fn relation(
         &self,
         relation_id: RelationId,

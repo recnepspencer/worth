@@ -77,10 +77,11 @@ pub(super) fn eligible_registrations<'state>(
                 work = work.with_lease(budget);
             }
             let access = registration.access_contract();
+            let sources = registration.dispatched_sources();
             let has_declared_applicability = !access.affected_entity_kinds.is_empty()
                 || !access.affected_relation_kinds.is_empty();
             let unrelated = !runtime.rejudges_home_target()
-                && registration.managed_sources.is_empty()
+                && sources.is_none()
                 && has_declared_applicability
                 && touched_kinds
                     .get_or_init(|| {
@@ -133,14 +134,11 @@ pub(super) fn eligible_registrations<'state>(
             // including indirect endpoint changes. An empty invocation set is
             // non-applicability, never a successful zero-callback execution.
             // Association failures continue through the rule's refusal path.
-            if !registration.managed_sources.is_empty()
-                && crate::validation::candidate_source::observed_scopes(
-                    &registration.managed_sources,
-                    &planner.committed_relations(),
-                    &planner.relations(),
-                )
-                .is_ok_and(|scopes| scopes.is_empty())
-            {
+            if sources.is_some_and(|programs| {
+                crate::validation::candidate_source::observed_scopes(
+                    programs, &planner.committed_relations(), &planner.relations(),
+                ).is_ok_and(|scopes| scopes.is_empty())
+            }) {
                 return Some(InvariantPacketRegistration::CustomNotApplicable {
                     registration: registration.clone(),
                     prepared_scope,
@@ -150,7 +148,7 @@ pub(super) fn eligible_registrations<'state>(
                 });
             }
             if request.semantic_plan().is_some()
-                && registration.managed_sources.is_empty()
+                && sources.is_none()
                 && has_declared_applicability
                 && !planner.has_applicable_touches()
                 && !work.exceeded()
@@ -163,36 +161,21 @@ pub(super) fn eligible_registrations<'state>(
                     basis: CustomInvariantNonApplicability::NoApplicableTouch,
                 });
             }
-            let prepared_execution = if !registration.supports_checked_preparation()
-                && runtime.custom_kernel_posture == worth_foundational::ExecutionPosture::Serial
-            {
-                // The request cannot schedule this kernel on another worker.
-                // Scope capture still uses the same request-backed meter.
-                registration
-                    .executable()
-                    .prepare_for_execution(runtime, &mut planner)
-            } else if let Some(budget) = preparation_budget {
-                match registration.executable().prepare_for_execution_checked(
-                    runtime,
-                    &mut planner,
-                    &work,
-                ) {
-                    Some(execution) => execution,
-                    None => {
-                        budget.deny_unchecked();
-                        return Some(InvariantPacketRegistration::CustomNotApplicable {
-                            registration: registration.clone(),
-                            prepared_scope,
-                            retained_touched: planner.retained_touched(),
-                            work,
-                            basis: CustomInvariantNonApplicability::PreparationRefused,
-                        });
-                    }
+            let serial_ordinary = !registration.supports_checked_preparation()
+                && runtime.custom_kernel_posture == worth_foundational::ExecutionPosture::Serial;
+            let checked = preparation_budget.filter(|_| !serial_ordinary)
+                .map(|_| &work as &dyn crate::validation::custom_rule::CustomInvariantLeaseBudget);
+            let Some(prepared_execution) = registration.executable().prepare(runtime, &mut planner, checked) else {
+                if let Some(budget) = preparation_budget {
+                    budget.deny_unchecked();
                 }
-            } else {
-                registration
-                    .executable()
-                    .prepare_for_execution(runtime, &mut planner)
+                return Some(InvariantPacketRegistration::CustomNotApplicable {
+                    registration: registration.clone(),
+                    prepared_scope,
+                    retained_touched: planner.retained_touched(),
+                    work,
+                    basis: CustomInvariantNonApplicability::PreparationRefused,
+                });
             };
             if preparation_budget.is_some_and(|budget| budget.stop().is_some()) {
                 return None;

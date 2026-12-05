@@ -211,16 +211,12 @@ where
                     &key.0,
                 )
             })?;
-            if !self.factories.contains_key(&key) {
-                return Err(denial(
+            let factory = self.factories.remove(&key).ok_or_else(|| {
+                denial(
                     WorthQueryPrimaryGraphInstallationDenialKind::MissingInvariantFactory,
                     &key.0,
-                ));
-            }
-            let factory = self
-                .factories
-                .remove(&key)
-                .expect("checked factory remains present");
+                )
+            })?;
             let resolver = WorthQueryApplicationInvariantSchemaResolver {
                 layout,
                 descriptor: &installed,
@@ -267,6 +263,10 @@ where
                         })
                 })
                 .collect::<Result<Vec<_>, _>>()?;
+            let dispatches = installed
+                .managed_index_sources()
+                .iter()
+                .any(|source| source.dispatches());
             let registration = rule
                 .into_registration(
                     descriptor,
@@ -280,7 +280,7 @@ where
                         detail,
                     )
                 })?
-                .with_managed_index_sources(programs)
+                .with_managed_index_sources(programs, dispatches)
                 .map_err(|cause| {
                     denial(
                         WorthQueryPrimaryGraphInstallationDenialKind::UnsupportedInvariantSource,

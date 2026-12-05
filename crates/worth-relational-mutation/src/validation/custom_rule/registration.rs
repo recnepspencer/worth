@@ -16,7 +16,7 @@ use super::scope_planner::CustomInvariantScopePlanner;
 use crate::contracts::validation::data::custom_rule::errors::{
     CustomInvariantExecutionError, CustomInvariantFailure, CustomInvariantFailureKind,
     CustomInvariantFailurePhase, CustomInvariantPreparationError, CustomInvariantVerdict,
-    PreparedCustomInvariantExecutionOutcome,
+    PreparedCustomInvariantExecutionOutcome as Outcome,
 };
 use crate::contracts::validation::data::descriptor::CustomInvariantDescriptor;
 use crate::contracts::validation::data::rule_id::{
@@ -74,13 +74,8 @@ pub(crate) trait PreparedCustomInvariantExecution: Send + Sync {
     fn evaluate(
         &self,
         context: &CustomInvariantExecutionContext<'_>,
-    ) -> PreparedCustomInvariantExecutionOutcome;
-
-    fn evaluate_checked(
-        &self,
-        context: &CustomInvariantExecutionContext<'_>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<PreparedCustomInvariantExecutionOutcome>;
+        checked: Option<&dyn CustomInvariantLeaseBudget>,
+    ) -> Option<Outcome>;
 
     fn work_meter(&self) -> super::CustomInvariantWorkMeter;
 }
@@ -88,17 +83,11 @@ pub(crate) trait PreparedCustomInvariantExecution: Send + Sync {
 pub(crate) trait ErasedCustomInvariantRule: Send + Sync {
     fn supports_checked_preparation(&self) -> bool;
 
-    fn prepare_for_execution(
+    fn prepare(
         &self,
         runtime: &InvariantRuntimeView,
         planner: &mut CustomInvariantScopePlanner<'_>,
-    ) -> Arc<dyn PreparedCustomInvariantExecution>;
-
-    fn prepare_for_execution_checked(
-        &self,
-        runtime: &InvariantRuntimeView,
-        planner: &mut CustomInvariantScopePlanner<'_>,
-        budget: &dyn CustomInvariantLeaseBudget,
+        checked: Option<&dyn CustomInvariantLeaseBudget>,
     ) -> Option<Arc<dyn PreparedCustomInvariantExecution>>;
 }
 
@@ -125,56 +114,22 @@ impl<R: CustomInvariantRule> PreparedCustomInvariantExecution
     fn evaluate(
         &self,
         context: &CustomInvariantExecutionContext<'_>,
-    ) -> PreparedCustomInvariantExecutionOutcome {
+        checked: Option<&dyn CustomInvariantLeaseBudget>,
+    ) -> Option<Outcome> {
         if self.work.exceeded() {
-            return PreparedCustomInvariantExecutionOutcome::Failure(
-                CustomInvariantFailure::execution_error(
-                    &self.identity,
-                    CustomInvariantExecutionError::new(
-                        "custom invariant execution exhausted its installed work budget",
-                    ),
-                ),
-            );
+            return Some(self.execution_failure(
+                "custom invariant execution exhausted its installed work budget",
+            ));
         }
-        context
-            .performance_access()
-            .count_custom_invariant_execution();
-        match run_custom_rule_safely(
-            self.identity.clone(),
-            CustomInvariantFailurePhase::Execution,
-            || self.rule.evaluate(context, &self.scope),
-        ) {
-            Ok(Ok(verdict)) => PreparedCustomInvariantExecutionOutcome::Verdict(verdict),
-            Ok(Err(error)) => PreparedCustomInvariantExecutionOutcome::Failure(
-                CustomInvariantFailure::execution_error(&self.identity, error),
-            ),
-            Err(failure) => PreparedCustomInvariantExecutionOutcome::Failure(failure),
+        if checked.is_none() {
+            context
+                .performance_access()
+                .count_custom_invariant_execution();
         }
-    }
-
-    fn evaluate_checked(
-        &self,
-        context: &CustomInvariantExecutionContext<'_>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<PreparedCustomInvariantExecutionOutcome> {
-        if self.work.exceeded() {
-            return Some(self.evaluate(context));
-        }
-        let result = run_custom_rule_safely(
-            self.identity.clone(),
-            CustomInvariantFailurePhase::Execution,
-            || self.rule.evaluate_checked(context, &self.scope, budget),
-        );
-        match result {
-            Ok(Some(Ok(verdict))) => {
-                Some(PreparedCustomInvariantExecutionOutcome::Verdict(verdict))
-            }
-            Ok(Some(Err(error))) => Some(PreparedCustomInvariantExecutionOutcome::Failure(
-                CustomInvariantFailure::execution_error(&self.identity, error),
-            )),
-            Ok(None) => None,
-            Err(failure) => Some(PreparedCustomInvariantExecutionOutcome::Failure(failure)),
-        }
+        self.run(|| match checked {
+            Some(budget) => self.rule.evaluate_checked(context, &self.scope, budget),
+            None => Some(self.rule.evaluate(context, &self.scope)),
+        })
     }
 
     fn work_meter(&self) -> super::CustomInvariantWorkMeter {
@@ -182,22 +137,41 @@ impl<R: CustomInvariantRule> PreparedCustomInvariantExecution
     }
 }
 
+impl<R: CustomInvariantRule> PreparedCustomInvariantAdapter<R> {
+    fn execution_failure(&self, detail: &'static str) -> Outcome {
+        Outcome::Failure(CustomInvariantFailure::execution_error(
+            &self.identity,
+            CustomInvariantExecutionError::new(detail),
+        ))
+    }
+
+    fn run(
+        &self,
+        evaluate: impl FnOnce() -> Option<Result<CustomInvariantVerdict, CustomInvariantExecutionError>>,
+    ) -> Option<Outcome> {
+        let result = run_custom_rule_safely(
+            &self.identity,
+            CustomInvariantFailurePhase::Execution,
+            evaluate,
+        );
+        Some(match result.transpose()? {
+            Ok(Ok(verdict)) => Outcome::Verdict(verdict),
+            Ok(Err(error)) => Outcome::Failure(CustomInvariantFailure::execution_error(
+                &self.identity,
+                error,
+            )),
+            Err(failure) => Outcome::Failure(failure),
+        })
+    }
+}
+
 impl PreparedCustomInvariantExecution for FailedPreparedCustomInvariantExecution {
     fn evaluate(
         &self,
         _context: &CustomInvariantExecutionContext<'_>,
-    ) -> PreparedCustomInvariantExecutionOutcome {
-        PreparedCustomInvariantExecutionOutcome::Failure(self.failure.clone())
-    }
-
-    fn evaluate_checked(
-        &self,
-        _context: &CustomInvariantExecutionContext<'_>,
-        _budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<PreparedCustomInvariantExecutionOutcome> {
-        Some(PreparedCustomInvariantExecutionOutcome::Failure(
-            self.failure.clone(),
-        ))
+        _checked: Option<&dyn CustomInvariantLeaseBudget>,
+    ) -> Option<Outcome> {
+        Some(Outcome::Failure(self.failure.clone()))
     }
 
     fn work_meter(&self) -> super::CustomInvariantWorkMeter {
@@ -210,104 +184,74 @@ impl<R: CustomInvariantRule> ErasedCustomInvariantRule for CustomInvariantAdapte
         self.rule.supports_checked_preparation()
     }
 
-    fn prepare_for_execution(
+    fn prepare(
         &self,
         runtime: &InvariantRuntimeView,
         planner: &mut CustomInvariantScopePlanner<'_>,
-    ) -> Arc<dyn PreparedCustomInvariantExecution> {
-        let identity = self.identity.clone();
-        let work = planner.work_meter();
-        if work.exceeded() {
-            return Arc::new(FailedPreparedCustomInvariantExecution {
-                failure: CustomInvariantFailure::preparation_error(
-                    &identity,
-                    CustomInvariantPreparationError::new(
-                        "custom invariant scope exhausted its installed work budget",
-                    ),
-                ),
-                work,
-            });
-        }
-        runtime
-            .performance_access()
-            .count_custom_invariant_preparation();
-        match run_custom_rule_safely(
-            identity.clone(),
-            CustomInvariantFailurePhase::Preparation,
-            || self.rule.prepare_scope(planner),
-        ) {
-            Ok(Ok(scope)) => Arc::new(PreparedCustomInvariantAdapter {
-                rule: Arc::clone(&self.rule),
-                identity,
-                scope,
-                work,
-            }),
-            Ok(Err(error)) => Arc::new(FailedPreparedCustomInvariantExecution {
-                failure: CustomInvariantFailure::preparation_error(&identity, error),
-                work,
-            }),
-            Err(failure) => {
-                if failure.kind == CustomInvariantFailureKind::Panic {
-                    runtime.performance_access().count_custom_invariant_panic();
-                }
-                Arc::new(FailedPreparedCustomInvariantExecution { failure, work })
-            }
-        }
-    }
-
-    fn prepare_for_execution_checked(
-        &self,
-        runtime: &InvariantRuntimeView,
-        planner: &mut CustomInvariantScopePlanner<'_>,
-        budget: &dyn CustomInvariantLeaseBudget,
+        checked: Option<&dyn CustomInvariantLeaseBudget>,
     ) -> Option<Arc<dyn PreparedCustomInvariantExecution>> {
-        let identity = self.identity.clone();
         let work = planner.work_meter();
         if work.exceeded() {
-            return Some(Arc::new(FailedPreparedCustomInvariantExecution {
-                failure: CustomInvariantFailure::preparation_error(
-                    &identity,
-                    CustomInvariantPreparationError::new(
-                        "custom invariant scope exhausted its installed work budget",
-                    ),
-                ),
-                work,
-            }));
+            return Some(self.missing_scope(planner));
         }
-        runtime
-            .performance_access()
-            .count_custom_invariant_preparation();
-        match run_custom_rule_safely(
-            identity.clone(),
+        let performance = runtime.performance_access();
+        performance.count_custom_invariant_preparation();
+        let result = run_custom_rule_safely(
+            &self.identity,
             CustomInvariantFailurePhase::Preparation,
-            || self.rule.prepare_scope_checked(planner, budget),
-        ) {
-            Ok(Some(Ok(scope))) => Some(Arc::new(PreparedCustomInvariantAdapter {
-                rule: Arc::clone(&self.rule),
-                identity,
-                scope,
-                work,
-            })),
-            Ok(Some(Err(error))) => Some(Arc::new(FailedPreparedCustomInvariantExecution {
-                failure: CustomInvariantFailure::preparation_error(&identity, error),
-                work,
-            })),
-            Ok(None) => None,
-            Err(failure) => Some(Arc::new(FailedPreparedCustomInvariantExecution {
-                failure,
-                work,
-            })),
-        }
+            || match checked {
+                Some(budget) => self.rule.prepare_scope_checked(planner, budget),
+                None => Some(self.rule.prepare_scope(planner)),
+            },
+        );
+        let failure = match result.transpose()? {
+            Ok(Ok(scope)) => {
+                return Some(Arc::new(PreparedCustomInvariantAdapter {
+                    rule: Arc::clone(&self.rule),
+                    identity: self.identity.clone(),
+                    scope,
+                    work,
+                }))
+            }
+            Ok(Err(error)) => CustomInvariantFailure::preparation_error(&self.identity, error),
+            Err(failure) => {
+                if checked.is_none() && failure.kind == CustomInvariantFailureKind::Panic {
+                    performance.count_custom_invariant_panic();
+                }
+                failure
+            }
+        };
+        Some(Arc::new(FailedPreparedCustomInvariantExecution {
+            failure,
+            work,
+        }))
+    }
+}
+
+impl<R: CustomInvariantRule> CustomInvariantAdapter<R> {
+    fn missing_scope(
+        &self,
+        planner: &CustomInvariantScopePlanner<'_>,
+    ) -> Arc<dyn PreparedCustomInvariantExecution> {
+        Arc::new(FailedPreparedCustomInvariantExecution {
+            failure: CustomInvariantFailure::preparation_error(
+                &self.identity,
+                CustomInvariantPreparationError::new(
+                    "custom invariant scope exhausted its installed work budget",
+                ),
+            ),
+            work: planner.work_meter(),
+        })
     }
 }
 
 fn run_custom_rule_safely<T>(
-    identity: CustomInvariantSemanticIdentity,
+    identity: &CustomInvariantSemanticIdentity,
     phase: CustomInvariantFailurePhase,
     run: impl FnOnce() -> T,
 ) -> Result<T, CustomInvariantFailure> {
     catch_unwind(AssertUnwindSafe(run)).map_err(|panic_value| {
-        CustomInvariantFailure::panic(&identity, phase, panic_value_message(panic_value))
+        CustomInvariantFailure::panic(identity, phase, panic_value_message(panic_value))
     })
 }
 
@@ -315,7 +259,8 @@ fn run_custom_rule_safely<T>(
 pub struct CustomInvariantRegistration {
     descriptor: CustomInvariantDescriptor,
     executable: Arc<dyn ErasedCustomInvariantRule>,
-    pub(crate) managed_sources: Arc<[ManagedIndexSourceProgram]>,
+    managed_sources: Arc<[ManagedIndexSourceProgram]>,
+    dispatch_by_source: bool,
 }
 
 impl fmt::Debug for CustomInvariantRegistration {
@@ -344,6 +289,7 @@ impl CustomInvariantRegistration {
             descriptor,
             executable,
             managed_sources: Arc::from([]),
+            dispatch_by_source: false,
         })
     }
 
@@ -383,6 +329,10 @@ impl CustomInvariantRegistration {
 
     pub fn rule_id(&self) -> &CustomInvariantRuleId {
         &self.descriptor.identity.rule_id
+    }
+
+    pub(crate) fn dispatched_sources(&self) -> Option<&Arc<[ManagedIndexSourceProgram]>> {
+        self.dispatch_by_source.then_some(&self.managed_sources)
     }
 
     pub(crate) fn executable(&self) -> &Arc<dyn ErasedCustomInvariantRule> {

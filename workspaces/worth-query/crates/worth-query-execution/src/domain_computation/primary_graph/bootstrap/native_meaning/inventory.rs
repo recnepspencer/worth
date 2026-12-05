@@ -26,7 +26,9 @@ impl NativeSchemaInventory {
                 // public Source audience when borrowing an applied prefix.
                 // WhenRequired still does not create a Source requirement.
                 .filter(|source| {
-                    source.public_parent || source.definition.maintenance().native_cold().is_some()
+                    source.ordinary_invariant_read
+                        || source.public_parent
+                        || source.definition.maintenance().native_cold().is_some()
                 })
                 .map(|source| source.program.clone())
                 .collect(),

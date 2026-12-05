@@ -1,5 +1,6 @@
 //! A declared index is borrowed through EACH actual Native observation.
 mod entity_hits;
+mod scope_selection;
 
 use super::{
     map_structural_error, ApplicationInvariantAdmissionAccess,
@@ -50,9 +51,10 @@ impl<S, I> Clone for WorthQueryApplicationInvariantManagedIndexBinding<S, I> {
 pub struct WorthQueryPreparedInvariantManagedIndex<S, I> {
     binding: WorthQueryApplicationInvariantManagedIndexBinding<S, I>,
     native: PreparedManagedIndexSourceRead,
+    selected_scope: bool,
 }
 impl<S, I> WorthQueryPreparedInvariantManagedIndex<S, I> {
-    /// Describes the Native-discovered invocation. This identity admits no read.
+    /// Identifies the selected scope. This identity carries no read grant.
     pub const fn scope_identity(&self) -> worth_relational::facade::identity::EntityId {
         self.native.scope()
     }
@@ -77,12 +79,23 @@ impl<'runtime, S: ApplicationSchema> WorthQueryApplicationInvariantScopePlanner<
         &self,
         binding: &WorthQueryApplicationInvariantManagedIndexBinding<S, I>,
     ) -> Result<WorthQueryPreparedInvariantManagedIndex<S, I>, Denial> {
+        self.retain_index(binding, None)
+    }
+
+    fn retain_index<I: ApplicationManagedIndexBinding<S>>(
+        &self,
+        binding: &WorthQueryApplicationInvariantManagedIndexBinding<S, I>,
+        scope: Option<EntityId>,
+    ) -> Result<WorthQueryPreparedInvariantManagedIndex<S, I>, Denial> {
         if self.binding_identity != binding.binding_identity {
             return Err(Denial::ForeignSource);
         }
         Ok(WorthQueryPreparedInvariantManagedIndex {
             binding: binding.clone(),
-            native: self.lower.prepare_managed_index_source(&binding.program)?,
+            native: self
+                .lower
+                .prepare_managed_index_source(&binding.program, scope)?,
+            selected_scope: scope.is_some(),
         })
     }
 
@@ -251,12 +264,13 @@ where
         &self,
         probe: &WorthQueryManagedIndexProbeValue<S, I>,
     ) -> Result<Vec<ManagedSourceValue<S, I>>, WorthQueryManagedIndexInvariantDenial> {
-        let planning = matches!(self.pair.observation, IndexObservation::Planning(_));
-        if planning {
+        let check_hits = self.pair.prepared.selected_scope
+            || matches!(self.pair.observation, IndexObservation::Planning(_));
+        if check_hits {
             self.require_source_kind()?;
         }
         self.query_hits(probe, &mut |id, value, budget| {
-            if planning {
+            if check_hits {
                 admit_hit(self.pair.admission, budget, id)?;
             }
             Ok(value)
