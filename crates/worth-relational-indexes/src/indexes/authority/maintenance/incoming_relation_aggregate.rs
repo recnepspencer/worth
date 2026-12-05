@@ -131,7 +131,7 @@ fn edit(
     if next != State::default() {
         work.derive_row()?;
         allocation.prepare_key::<EntityId>(work)?;
-        let (path, _) = row_copy_bounds::<State>(1, rows.is_inline())?;
+        let (path, _) = row_copy_bounds::<State>(1)?;
         work.prepare(
             1,
             (path

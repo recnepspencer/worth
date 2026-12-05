@@ -7,7 +7,8 @@ use worth_query_decl::facade::{
     authentication::*,
     worth_query_identity, worth_query_identity_namespace, worth_query_native_scalar_bindings,
     worth_query_principal_binding, worth_query_structured_value_binding, WorthQuery,
-    WorthQueryEdit, WorthQueryRecord, WorthQueryRelation, WorthQueryRow, WorthQuerySchema,
+    WorthQueryEdit, WorthQueryOneOf, WorthQueryRecord, WorthQueryRelation, WorthQueryRow,
+    WorthQuerySchema,
 };
 use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
 
@@ -62,7 +63,10 @@ pub struct Mapping;
 pub struct Part;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(FootprintFacts), reference(PartSchema, Records))]
+#[worth_query(
+    entity, aspects(FootprintFacts, Option<Exclusive<MeasureOutcomeCases>>),
+    reference(PartSchema, Records)
+)]
 pub struct Footprint;
 
 #[derive(WorthQueryRelation)]
@@ -107,6 +111,14 @@ pub struct FootprintRow {
     pub part: u64,
     pub area: u64,
     pub label: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, WorthQueryOneOf)]
+#[worth_query(bindings = Codecs, fragment = Records, entity = Footprint)]
+pub enum MeasureOutcome {
+    Ready { area: u64 },
+    Failed { code: u64 },
+    NeedsChoice { alternatives: u64 },
 }
 
 worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {
@@ -175,6 +187,8 @@ pub struct FootprintView {
     pub part: u64,
     #[worth_query(field = FootprintRow::COL.area)]
     pub area: u64,
+    #[worth_query(one_of = MeasureOutcomeCases)]
+    pub outcome: Option<MeasureOutcome>,
 }
 
 #[derive(Clone, Debug, WorthQuery)]

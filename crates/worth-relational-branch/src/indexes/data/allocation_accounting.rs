@@ -1,4 +1,5 @@
 use super::{DerivedIndexEntryMap, DerivedIndexRows};
+use worth_relational_contracts::internal_port::indexes::data::entry_map::DerivedIndexRowsOwnerPort as _;
 use worth_relational_contracts::internal_port::indexes::data::related_entity_ordering::RelatedEntityOrderingEntryOwnerPort as _;
 
 use crate::identity::data::EntityId;
@@ -105,17 +106,16 @@ fn vector_capacity_bytes<Value>(values: &Vec<Value>) -> u64 {
 }
 
 fn row_payload_bytes<Value>(values: &DerivedIndexRows<Value>) -> u64 {
-    // Each row has an Arc allocation plus a vector handle; im node capacity is
-    // deliberately excluded from this logical reachable-payload estimate.
+    // Each row owns one fixed tree node and one shared payload allocation.
     let per_row = worth_foundational::allocation_layout::arc_bytes::<Value>()
         .expect("sized Arc layout")
-        .saturating_add(std::mem::size_of::<std::sync::Arc<Value>>());
+        .saturating_add(DerivedIndexRows::<Value>::node_bytes());
     (values.len() as u64).saturating_mul(per_row as u64)
 }
 
 impl DerivedIndexArtifacts {
-    /// Actual allocations made by Clone; persistent map/vector nodes and row
-    /// payloads are shared by pinned im 15.1 rather than newly allocated.
+    /// Actual allocations made by Clone. The persistent map and bucket nodes
+    /// and their row payloads are shared.
     pub(crate) fn clone_header_storage_bytes(&self) -> Option<u64> {
         let roster = std::alloc::Layout::array::<DerivedIndexGeneration>(self.generations.len())
             .ok()?

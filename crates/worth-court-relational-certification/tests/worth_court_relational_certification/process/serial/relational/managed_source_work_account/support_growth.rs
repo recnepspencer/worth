@@ -77,7 +77,7 @@ fn sample(count: usize, memory: u64, cancel: bool) -> Sample {
         maximum_work: None,
     }))
     .unwrap()
-    .with_managed_index_sources(vec![program])
+    .with_managed_index_sources(vec![program], true)
     .unwrap();
     let runtime = RelationalRuntimeApi::builder()
         .schema_registry(registry)

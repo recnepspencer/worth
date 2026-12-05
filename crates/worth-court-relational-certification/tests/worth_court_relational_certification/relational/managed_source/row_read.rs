@@ -160,7 +160,7 @@ fn current_row_reads_keep_current_membership_and_original_field_cancellation() {
             court: court.clone(),
         })
         .unwrap()
-        .with_managed_index_sources(vec![program])
+        .with_managed_index_sources(vec![program], true)
         .unwrap();
         let runtime = RelationalRuntimeApi::builder()
             .schema_registry(registry)

@@ -255,10 +255,15 @@ impl OwnedClosure {
                     let contracts = EndpointDeletionContracts::of(registration);
                     let inside = self.members.contains_key(&edge.source)
                         && self.members.contains_key(&edge.target);
-                    if contracts.rejects_live_incidence {
+                    let (restricts, remove) = contract_fold::incidence(
+                        inside,
+                        contracts.rejects_live_incidence,
+                        contracts.needs_internal_removal(),
+                    );
+                    if restricts {
                         return Err(restricted(child, relation, edge.kind_id).into());
                     }
-                    if inside && contracts.needs_internal_removal() {
+                    if remove {
                         insert(&mut internal, relation, execution)?;
                     }
                     Ok(())

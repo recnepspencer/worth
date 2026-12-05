@@ -42,8 +42,8 @@ pub(super) fn checked_push<K: Ord, R>(
     context.claim_result(
         final_key
             .saturating_add(
-                (size_of::<R>()
-                    + worth_foundational::allocation_layout::arc_bytes::<Arc<R>>()
+                (DerivedIndexRows::<R>::node_bytes()
+                    + worth_foundational::allocation_layout::arc_bytes::<R>()
                         .expect("sized Arc layout")) as u64,
             )
             .saturating_add(row_owned_bytes),
@@ -62,11 +62,10 @@ pub(in crate::internal_port::indexes) fn checked_finish<K: Ord + Clone, R: Clone
     let mut output = DerivedIndexEntryMap::default();
     for (key, rows) in entries {
         context.checkpoint(1)?;
-        let mut converted = DerivedIndexRows::default();
-        for row in rows {
-            context.checkpoint(1)?;
-            converted.insert(converted.len(), row);
-        }
+        let converted = DerivedIndexRows::try_collect(
+            rows.into_iter()
+                .map(|row| context.checkpoint(1).map(|()| row)),
+        )?;
         output.replace(key, converted);
     }
     Ok(output)

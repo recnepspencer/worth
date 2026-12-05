@@ -96,15 +96,16 @@ fn one_large_index_build_stops_at_its_request_memory_without_publication() {
         .build_for_commit(execution, request.clone());
     assert!(serial.execution_denial.is_none());
     let published = serial.generations[0].generation_id;
-    // The 128-key build needs more than this request's 64 KiB memory policy.
-    // The request's own policy refuses it, and nothing is published.
-    let mut request_lease = lease_request(64 * 1024, worth_execution::CancellationToken::new());
+    // The lease is smaller than the scratch and persistent backing required
+    // to build 128 distinct rows. The previously published generation stays live.
+    const MEMORY_LIMIT: u64 = 16 * 1024;
+    let mut request_lease = lease_request(MEMORY_LIMIT, worth_execution::CancellationToken::new());
     request_lease.policy = worth_foundational::ExecutionRequestPolicy::new(
         worth_foundational::ExecutionPosture::Automatic,
         worth_foundational::DeterminismContract::CanonicalBitwise,
         worth_foundational::ExecutionBudget::new(
             std::num::NonZeroUsize::MIN,
-            Some(64 * 1024),
+            Some(MEMORY_LIMIT),
             Some(1_000_000),
         ),
     );
@@ -115,17 +116,22 @@ fn one_large_index_build_stops_at_its_request_memory_without_publication() {
         &worth_execution::ExecutionRequest::leased(&lease),
         request.clone(),
     );
+    // The build packet charges its caller's lease through one parent.
     let Some(worth_relational::facade::indexes::DerivedIndexExecutionDenialKind::Cause(worth_relational::facade::transactions::RelationalExecutionDenialCause::PolicyMemoryExhausted {
         requested,
-        admitted: 65_536,
-        ancestor: 0,
+        admitted,
+        ancestor: 1,
     })) = stopped.execution_denial.map(|denial| denial.kind)
     else {
-        panic!("the request's memory policy refuses the build");
+        panic!(
+            "the request's memory policy must refuse publication, got {:?} with {} generations",
+            stopped.execution_denial,
+            stopped.generations.len(),
+        );
     };
     assert!(
-        requested > 64 * 1024,
-        "the refused charge exceeds the request: {requested}"
+        admitted < MEMORY_LIMIT && requested > admitted,
+        "the refused reservation was {requested} bytes with {admitted} bytes available"
     );
     assert!(stopped.generations.is_empty());
     assert_eq!(

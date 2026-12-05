@@ -88,7 +88,7 @@ fn fixture() -> (
         court: court.clone(),
     })
     .unwrap()
-    .with_managed_index_sources(vec![program.clone()])
+    .with_managed_index_sources(vec![program.clone()], true)
     .unwrap();
     let runtime = RelationalRuntimeApi::builder()
         .schema_registry(registry)

@@ -125,7 +125,7 @@ fn ordered_birth_reports_row_dependency_records_and_excludes_scope_entity() {
         control: control.clone(),
     })
     .unwrap()
-    .with_managed_index_sources(vec![program])
+    .with_managed_index_sources(vec![program], true)
     .unwrap();
     let runtime = RelationalRuntimeApi::builder()
         .schema_registry(registry)

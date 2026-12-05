@@ -28,6 +28,8 @@ use worth_query_host::facade::{application_contribution::*, primary_graph::*};
         read_fields: [PartRow::COL.id, FootprintRow::COL.area, GaugeRow::COL.part, GaugeRow::COL.adjustment];
         read_relations: [PlacedOn, ChildFrame, PartFootprint, UsesGauge, GaugePart];
         writes: [FootprintRow::COL.area];
+        reads_one_of: [MeasureOutcomeCases];
+        writes_one_of: [MeasureOutcomeCases];
     )
 )]
 pub struct FreshRemeasure {
@@ -273,11 +275,18 @@ impl OperationHandler<PartSchema, FreshRemeasureBinding> for FreshMeasurer {
         }
         .into_edit()
         .map_err(execution)?;
-        writer
-            .fragment(Records)
-            .map_err(execution)?
-            .apply_edit(&footprint.for_fragment(), FootprintFacts, edit)
+        let mut view = writer.fragment(Records).map_err(execution)?;
+        let target = footprint.for_fragment();
+        view.apply_edit(&target, FootprintFacts, edit)
             .map_err(execution)?;
+        if self.measure.publish_outcome {
+            view.write_one_of(
+                &target,
+                &super::published_outcome_court::outcome(area),
+                &mut |_, _| Ok(()),
+            )
+            .map_err(execution)?;
+        }
         writer
             .preserve_output::<FreshlyKeptFootprint>(&footprint)
             .map_err(execution)

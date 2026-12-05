@@ -4,7 +4,9 @@ use super::{
     persistent_allocation::prepare_empty_map,
     request_payment,
 };
-use crate::contracts::indexes::data::entry_map::{DerivedIndexEntryMap, DerivedIndexRows};
+use crate::contracts::indexes::data::entry_map::{
+    DerivedIndexEntryMap, DerivedIndexRows, DerivedIndexRowsOwnerPort as _,
+};
 use crate::contracts::indexes::data::maintenance::{
     DerivedIndexMaintenanceBudget, DerivedIndexMaintenanceDenialKind as Denial,
 };
@@ -20,11 +22,13 @@ fn height(mut n: usize) -> usize {
     h
 }
 fn full_bytes(n: usize) -> u64 {
-    // im node: 64 key/inline-vector pairs, 65 child pointers, four offsets,
+    // im node: 64 key/bucket pairs, 65 child pointers, four offsets,
     // two Arc words. 31-key minimum occupancy, two roots, one 3h+2 transient path.
     let node = 64 * size_of::<(Arc<u64>, DerivedIndexRows<u64>)>() + 71 * size_of::<usize>();
     ((n.div_ceil(31) + 2 + 3 * height(n) + 2) * node
-        + n * (2 * size_of::<u64>() + 4 * size_of::<usize>())) as u64
+        + n * (2 * size_of::<u64>()
+            + 4 * size_of::<usize>()
+            + 2 * DerivedIndexRows::<u64>::node_bytes())) as u64
 }
 fn budget() -> DerivedIndexMaintenanceBudget {
     DerivedIndexMaintenanceBudget {
@@ -119,26 +123,12 @@ fn edit_credit_is_monotone_and_bounded_by_a_fresh_map() {
 }
 
 #[test]
-fn row_copy_bound_prices_inline_leaf_and_branch_representations() {
+fn editing_a_wide_bucket_reserves_only_a_search_path() {
     use super::persistent_allocation::row_copy_bounds;
-    let inline = sized_chunks::InlineArray::<Arc<u64>, im::vector::Rrb<Arc<u64>>>::CAPACITY;
-    assert_eq!(row_copy_bounds::<u64>(inline, true).unwrap(), (0, 0));
-    let leaf = (64 * size_of::<Arc<u64>>()) + 4 * size_of::<usize>();
-    assert_eq!(
-        leaf,
-        size_of::<sized_chunks::Chunk<Arc<u64>>>() + 2 * size_of::<usize>()
-    );
-    assert_eq!(row_copy_bounds::<u64>(8, false).unwrap(), (leaf, leaf));
-    assert_eq!(row_copy_bounds::<u64>(64, false).unwrap(), (leaf, leaf));
-    let h = height(2000);
-    let branch = 332 * size_of::<usize>();
-    let leaves = 2 * 2000usize.div_ceil(32) + 4;
-    let branches = 2 * leaves.div_ceil(32) + 4 * h + 4;
-    assert_eq!(
-        row_copy_bounds::<u64>(2000, false).unwrap(),
-        (
-            (5 * h + 4) * branch + 4 * leaf,
-            leaves * leaf + branches * branch
-        )
-    );
+
+    let (small_path, small_whole) = row_copy_bounds::<u64>(200).unwrap();
+    let (wide_path, wide_whole) = row_copy_bounds::<u64>(2_000).unwrap();
+    assert_eq!(wide_whole, small_whole * 10);
+    assert!(wide_path < small_path * 2);
+    assert!(wide_path < wide_whole);
 }

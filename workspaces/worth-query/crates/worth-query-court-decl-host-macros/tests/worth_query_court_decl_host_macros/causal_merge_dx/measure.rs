@@ -30,6 +30,8 @@ const PRESERVE: &str = "causal-merge.dx.remeasure.v1";
         creates: [Footprint];
         links: [PartFootprint];
         writes_records: [FootprintFacts];
+        reads_one_of: [MeasureOutcomeCases];
+        writes_one_of: [MeasureOutcomeCases];
     )
 )]
 pub struct FirstMeasure {
@@ -52,6 +54,8 @@ impl ApplicationOperationAuthorization<PartSchema> for FirstMeasureOp {
         read_fields: [PartRow::COL.id, FootprintRow::COL.area];
         read_relations: [PartFootprint];
         writes: [FootprintRow::COL.area];
+        reads_one_of: [MeasureOutcomeCases];
+        writes_one_of: [MeasureOutcomeCases];
     )
 )]
 pub struct Remeasure {
@@ -172,6 +176,7 @@ pub(super) fn publication_key(identity: &[u8; 32]) -> u64 {
 #[derive(Clone)]
 pub struct Measurer {
     pub material_probes: usize,
+    pub publish_outcome: bool,
     pub trace: Option<std::sync::Arc<std::sync::Mutex<Vec<MeasureEvent>>>>,
 }
 
@@ -291,6 +296,14 @@ impl OperationHandler<PartSchema, FirstMeasureBinding> for Measurer {
         let mut view = writer.fragment(Records).map_err(execution)?;
         view.write(&created, FootprintFacts, &row, &mut |_, _| Ok(()))
             .map_err(execution)?;
+        if self.publish_outcome {
+            view.write_one_of(
+                &created,
+                &super::published_outcome_court::outcome(input.area),
+                &mut |_, _| Ok(()),
+            )
+            .map_err(execution)?;
+        }
         view.link(&carrier, PartFootprint, &created)
             .map_err(execution)?;
         writer
@@ -370,6 +383,14 @@ impl OperationHandler<PartSchema, RemeasureBinding> for Measurer {
         let mut view = writer.fragment(Records).map_err(execution)?;
         view.apply_edit(&kept, FootprintFacts, edit)
             .map_err(execution)?;
+        if self.publish_outcome {
+            view.write_one_of(
+                &kept,
+                &super::published_outcome_court::outcome(input.area),
+                &mut |_, _| Ok(()),
+            )
+            .map_err(execution)?;
+        }
         writer
             .preserve_output::<KeptFootprint>(&footprint)
             .map_err(execution)

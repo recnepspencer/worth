@@ -74,7 +74,7 @@ fn native_managed_source_stages_all_scopes_before_validation_and_reborrows_each_
         court: court.clone(),
     })
     .unwrap()
-    .with_managed_index_sources(vec![program])
+    .with_managed_index_sources(vec![program], true)
     .unwrap();
     let runtime = RelationalRuntimeApi::builder()
         .schema_registry(registry)
@@ -208,7 +208,7 @@ fn with_event_source(
         control: control.clone(),
     })
     .unwrap()
-    .with_managed_index_sources(vec![program])
+    .with_managed_index_sources(vec![program], true)
     .unwrap();
     let runtime = RelationalRuntimeApi::builder()
         .schema_registry(registry)

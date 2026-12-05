@@ -1,7 +1,13 @@
 //! Typed reconstructive inspection; these values confer no recovery authority.
+use contracts::durability::data::recovery_errors::{
+    DurabilityError, DurabilityErrorOwnerPort as _,
+};
 use contracts::history::data::record_allocation_class::RecordAllocationClass;
+use contracts::identity::data::PartitionId;
+use serde::de::{DeserializeSeed, Deserializer, SeqAccess, Visitor};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator;
 pub mod model_comparison;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,6 +50,55 @@ pub struct NativeRecordAllocationBytes<'a> {
     pub(crate) generation_high_water: Option<&'a [u8]>,
     pub(crate) partition_high_water: Option<&'a [u8]>,
     pub(crate) pages: &'a [u8],
+}
+
+impl NativeRecordAllocationBytes<'_> {
+    /// Highest partition recorded by the allocator header.
+    pub fn partition_high_water(&self) -> Result<Option<u32>, DurabilityError> {
+        let bytes = self.partition_high_water.ok_or_else(|| {
+            DurabilityError::corrupt_checkpoint("missing partition high-water mark")
+        })?;
+        rmp_serde::from_slice::<Option<PartitionId>>(bytes)
+            .map(|partition| partition.map(|partition| partition.0))
+            .map_err(|error| DurabilityError::corrupt_checkpoint(error.to_string()))
+    }
+
+    /// Visit the external pages carrying this allocator image. The model
+    /// bytes separately protect the reusable and pending table roots.
+    pub fn visit_member_locators(
+        &self,
+        visit: impl FnMut(RelationalDurableMemberLocator),
+    ) -> Result<(), DurabilityError> {
+        let mut decoder = rmp_serde::Deserializer::new(self.pages);
+        AllocationMembers(visit)
+            .deserialize(&mut decoder)
+            .map_err(|error| DurabilityError::corrupt_checkpoint(error.to_string()))
+    }
+}
+
+struct AllocationMembers<F>(F);
+
+impl<'de, F: FnMut(RelationalDurableMemberLocator)> DeserializeSeed<'de> for AllocationMembers<F> {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, decoder: D) -> Result<(), D::Error> {
+        decoder.deserialize_seq(self)
+    }
+}
+
+impl<'de, F: FnMut(RelationalDurableMemberLocator)> Visitor<'de> for AllocationMembers<F> {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("the record allocator page roster")
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(mut self, mut roster: S) -> Result<(), S::Error> {
+        while let Some(locator) = roster.next_element()? {
+            (self.0)(locator);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug)]

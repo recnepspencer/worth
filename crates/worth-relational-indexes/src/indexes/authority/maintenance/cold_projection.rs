@@ -165,7 +165,7 @@ fn seal<K: Ord + Clone, R: Clone>(
 ) -> Result<DerivedIndexEntryMap<K, R>, Denial> {
     let mut bytes = funding::tree_bytes::<(std::sync::Arc<K>, DerivedIndexRows<R>)>(rows.len())?;
     for bucket in rows.values() {
-        let (_, vector) = super::persistent_allocation::row_copy_bounds::<R>(bucket.len(), false)?;
+        let (_, vector) = super::persistent_allocation::row_copy_bounds::<R>(bucket.len())?;
         bytes = bytes
             .checked_add(vector as u64)
             .and_then(|n| {
