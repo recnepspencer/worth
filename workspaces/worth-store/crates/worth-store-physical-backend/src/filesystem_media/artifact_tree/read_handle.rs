@@ -1,4 +1,5 @@
-//! Bounded read-only artifact handle cache owned beside the append handle cache.
+//! Bounded read-only artifact handle cache owned beside the append and range
+//! write handle slots.
 //!
 //! Invalidated on every non-append mutation, lost ownership, and owner close
 //! through `ArtifactHandleCaches`, and disabled whenever a fault schedule
@@ -95,10 +96,15 @@ impl ArtifactReadHandleCache {
     }
 }
 
-/// Coordinates invalidation and sealing across the append and read handle caches.
+/// Coordinates invalidation and sealing across the append and read handle
+/// caches and the range write slot. The range slot is a second slot of the
+/// append slot's kind (`append_handle`), with the same lifecycle: it keeps
+/// the file a completed range write of an existing artifact used, so the next
+/// write to that artifact reopens nothing (`range_write::handle_reuse`).
 #[derive(Debug, Default)]
 pub(in crate::filesystem_media) struct ArtifactHandleCaches {
     append: ArtifactAppendHandleCache,
+    range: ArtifactAppendHandleCache,
     read: ArtifactReadHandleCache,
 }
 
@@ -116,6 +122,21 @@ impl ArtifactHandleCaches {
         handle: CachedArtifactAppend,
     ) {
         self.append.restore(lease, handle);
+    }
+
+    pub(in crate::filesystem_media) fn take_range(
+        &self,
+        key: &str,
+    ) -> (AppendHandleLease<'_>, Option<CachedArtifactAppend>) {
+        self.range.take(key)
+    }
+
+    pub(in crate::filesystem_media) fn restore_range(
+        &self,
+        lease: AppendHandleLease<'_>,
+        handle: CachedArtifactAppend,
+    ) {
+        self.range.restore(lease, handle);
     }
 
     pub(in crate::filesystem_media) fn take_read(
@@ -138,13 +159,29 @@ impl ArtifactHandleCaches {
         self.append.cached_key()
     }
 
+    #[cfg(test)]
+    pub(in crate::filesystem_media) fn cached_range_key(&self) -> Option<String> {
+        self.range.cached_key()
+    }
+
     pub(in crate::filesystem_media) fn invalidate(&self) {
         self.read.invalidate();
         self.append.invalidate();
+        self.range.invalidate();
     }
 
-    /// Every read handle closes; only append handles related to `paths` do.
+    /// Every read handle closes; only append and range handles related to
+    /// `paths` do.
     pub(in crate::filesystem_media) fn invalidate_related(&self, paths: &[String]) {
+        self.read.invalidate();
+        self.append.invalidate_related(paths);
+        self.range.invalidate_related(paths);
+    }
+
+    /// A range write of existing files changes no name, so the range slot is
+    /// kept for the write to take; read and related append handles close as
+    /// for any other write.
+    pub(in crate::filesystem_media) fn invalidate_for_range_write(&self, paths: &[String]) {
         self.read.invalidate();
         self.append.invalidate_related(paths);
     }
@@ -152,6 +189,7 @@ impl ArtifactHandleCaches {
     pub(in crate::filesystem_media) fn seal(&self) {
         self.read.seal();
         self.append.seal();
+        self.range.seal();
     }
 }
 

@@ -33,5 +33,47 @@ fn an_existing_arena_file_cannot_authorize_an_allocated_range_write() {
         tree.file_exists(coordinate.artifact()).unwrap(),
         "the untracked file exists"
     );
-    assert!(!writes_existing_allocated_range(&tree, coordinate, None));
+    let arenas = super::super::arena_presence::ExtentArenaPresence::new();
+    assert!(
+        arenas.exists(coordinate.artifact(), || true),
+        "even when remembered"
+    );
+    assert!(!writes_existing_allocated_range(
+        &arenas, &tree, coordinate, None
+    ));
+}
+
+#[test]
+fn an_arena_seen_on_media_is_probed_once_until_its_removal() {
+    let arenas = super::super::arena_presence::ExtentArenaPresence::new();
+    let arena = RecordArtifactFile::ExtentArena { arena: 7 };
+    let probes = std::cell::Cell::new(0);
+    let probe = |present| {
+        let probes = &probes;
+        move || {
+            probes.set(probes.get() + 1);
+            present
+        }
+    };
+    assert!(!arenas.exists(arena, probe(false)), "absent stays unknown");
+    assert!(arenas.exists(arena, probe(true)));
+    for _ in 0..8 {
+        assert!(arenas.exists(arena, probe(false)), "remembered");
+    }
+    assert_eq!(probes.get(), 2, "only the first sighting probed");
+    arenas.forget(arena);
+    assert!(
+        !arenas.exists(arena, probe(false)),
+        "a removal probes again"
+    );
+    let segment = RecordArtifactFile::Segment {
+        segment: 1,
+        generation: 1,
+    };
+    assert!(arenas.exists(segment, probe(true)));
+    assert!(
+        !arenas.exists(segment, probe(false)),
+        "only arenas are remembered"
+    );
+    assert_eq!(probes.get(), 5);
 }

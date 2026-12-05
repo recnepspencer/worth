@@ -7,6 +7,7 @@ mod artifact_metadata_read;
 mod artifact_mutation_coordination;
 mod artifact_new_write;
 mod artifact_publication_effect;
+mod artifact_range_write_handle;
 mod capability_profile;
 mod capability_qualification;
 mod directory_synchronization;
