@@ -12,9 +12,9 @@ Mirrors (worth-store `record_serving/`)
   publication/director/sealed_page_scan/generation_scan.rs
                                         `newest_page_lsn` fold   -> `newest`
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:98-111 sha256:7e225007e3f5bed971c150fc0ead41035bc5e2b296126fa7b2ddfb20e92ba9c8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:113-171 sha256:4a2493242678dc27a2444e62f90cb7f006df481ab53ef2e29fca63bf5acb1874
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:176-185 sha256:fcb52936ed4fb26508e40f960c9d8666d838b6b846f1216ce9d5666d83b377e0
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:191-217 sha256:202ed082b8ed3bb70ce4756224b1b50facd058280f839962297a1c21abf0707f
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:219-277 sha256:0a396514f834655e16c1fb90a6239b03c5b985f625d081a2e95ab75661c6764c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:282-291 sha256:fcb52936ed4fb26508e40f960c9d8666d838b6b846f1216ce9d5666d83b377e0
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_repack_source.rs:38-43 sha256:25bb2cb37c6612917967eb9c04a0f468e033a6d6bba8f5e9f6330d56f1b30be3
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_repack_source.rs:53-64 sha256:3368f0228a82384d1807575edd0122acc2f1bdcb449b5d24664b8def7ead54b6
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_repack_source.rs:122-129 sha256:6a4b49f0b3862a7c9ea54245c27676b45c4aecae361d6afd7fcb2736d8b0b0a5

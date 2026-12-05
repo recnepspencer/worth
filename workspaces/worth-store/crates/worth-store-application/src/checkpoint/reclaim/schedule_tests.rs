@@ -63,6 +63,7 @@ fn scripted(outcomes: &[SliceOutcome]) -> (Vec<Slice>, Result<(), Failure>) {
 fn full_answer(slice: Slice) -> SliceOutcome {
     match slice {
         Slice::Repack { generations } => repacked(generations, RepackEnd::BudgetExhausted),
+        Slice::RepackCheckpoint => SliceOutcome::RepackCheckpointed,
         Slice::Evacuate { moves } => evacuated(moves, EvacuationEnd::BudgetExhausted),
         Slice::Reclaim(budget) => reclaimed(
             budget.max_artifacts(),
@@ -75,13 +76,17 @@ fn full_answer(slice: Slice) -> SliceOutcome {
 #[test]
 fn full_slices_spend_exactly_the_monolithic_ceiling_one_short_hold_at_a_time() {
     let mut schedule = ReclaimSchedule::new();
-    let (mut holds, mut generations, mut moves, mut artifacts) = (0, 0, 0, 0);
+    let (mut holds, mut generations, mut repack_checkpoints, mut moves, mut artifacts) =
+        (0, 0, 0, 0, 0);
     while let Some(slice) = schedule.next_slice() {
         holds += 1;
         match slice {
             Slice::Repack { generations: g } => {
                 assert!((1..=SLICE_GENERATIONS).contains(&g));
                 generations += g;
+            }
+            Slice::RepackCheckpoint => {
+                repack_checkpoints += 1;
             }
             Slice::Evacuate { moves: m } => {
                 assert!((1..=SLICE_MOVES).contains(&m));
@@ -97,11 +102,12 @@ fn full_slices_spend_exactly_the_monolithic_ceiling_one_short_hold_at_a_time() {
     }
     let rounds = ROUNDS as u64;
     assert_eq!(generations, rounds * REPACK_GENERATIONS);
+    assert_eq!(repack_checkpoints, rounds);
     assert_eq!(moves, rounds * EVACUATION_MOVES);
     assert_eq!(artifacts, rounds * PASSES as u64 * PASS_ARTIFACTS);
     assert_eq!(
-        holds, 224,
-        "2 rounds of 16 repack, 64 move and 32 reclaim holds"
+        holds, 226,
+        "2 rounds of 16 repack, 1 trailing repack checkpoint, 64 move and 32 reclaim holds"
     );
 }
 
@@ -129,6 +135,7 @@ fn schedule_reproduces_the_lean_model_vectors() {
         repacked(1, RepackEnd::BudgetExhausted),
         repacked(1, RepackEnd::BudgetExhausted),
         repacked(0, RepackEnd::BudgetExhausted),
+        SliceOutcome::RepackCheckpointed,
         evacuated(0, EvacuationEnd::AwaitingRetirement),
         reclaimed(8, 1_048_576, ReclaimEnd::BudgetExhausted),
         reclaimed(3, 0, ReclaimEnd::Drained),
@@ -142,6 +149,7 @@ fn schedule_reproduces_the_lean_model_vectors() {
             Slice::Repack { generations: 1 },
             Slice::Repack { generations: 1 },
             Slice::Repack { generations: 1 },
+            Slice::RepackCheckpoint,
             Slice::Evacuate { moves: 1 },
             reclaim(8, full_window),
             reclaim(8, 66_060_288),
@@ -174,6 +182,7 @@ fn schedule_reproduces_the_lean_model_vectors() {
     let (held, result) = scripted(&[
         repacked(1, RepackEnd::BudgetExhausted),
         repacked(0, RepackEnd::Refused),
+        SliceOutcome::RepackCheckpointed,
         evacuated(1, EvacuationEnd::BudgetExhausted),
         SliceOutcome::Stopped,
         reclaimed(0, 0, ReclaimEnd::Drained),
@@ -183,6 +192,7 @@ fn schedule_reproduces_the_lean_model_vectors() {
         [
             Slice::Repack { generations: 1 },
             Slice::Repack { generations: 1 },
+            Slice::RepackCheckpoint,
             Slice::Evacuate { moves: 1 },
             Slice::Evacuate { moves: 1 },
         ]
@@ -192,8 +202,9 @@ fn schedule_reproduces_the_lean_model_vectors() {
 
 #[test]
 fn a_stop_in_any_phase_names_no_further_slice() {
-    let prefixes: [&[SliceOutcome]; 3] = [
+    let prefixes: [&[SliceOutcome]; 4] = [
         &[],
+        &[repacked(1, RepackEnd::Refused)],
         &[repacked(0, RepackEnd::Idle)],
         &[
             repacked(0, RepackEnd::Idle),
@@ -229,6 +240,7 @@ fn only_denials_a_later_checkpoint_clears_are_deferred() {
     for denial in deferred.into_iter().chain(fatal) {
         let (held, result) = scripted(&[
             repacked(1, RepackEnd::Refused),
+            SliceOutcome::RepackCheckpointed,
             evacuated(0, EvacuationEnd::Idle),
             reclaimed(0, 0, ReclaimEnd::Denied(denial)),
             repacked(0, RepackEnd::Idle),
@@ -236,13 +248,13 @@ fn only_denials_a_later_checkpoint_clears_are_deferred() {
         if deferred.contains(&denial) {
             // The round repacked, so the next round's first slice follows.
             assert!(result.is_ok(), "{denial:?}");
-            assert_eq!(held.len(), 4, "{denial:?}");
+            assert_eq!(held.len(), 5, "{denial:?}");
         } else {
             assert!(
                 matches!(result, Err(Failure::Retirement(failed)) if failed == denial),
                 "{denial:?}"
             );
-            assert_eq!(held.len(), 3, "{denial:?}");
+            assert_eq!(held.len(), 4, "{denial:?}");
         }
     }
 }
@@ -279,6 +291,7 @@ fn out_of_contract_counts_saturate_without_overflow_panic() {
     schedule
         .record(repacked(u64::MAX, RepackEnd::BudgetExhausted))
         .unwrap();
+    schedule.record(SliceOutcome::RepackCheckpointed).unwrap();
     schedule
         .record(evacuated(u64::MAX, EvacuationEnd::BudgetExhausted))
         .unwrap();

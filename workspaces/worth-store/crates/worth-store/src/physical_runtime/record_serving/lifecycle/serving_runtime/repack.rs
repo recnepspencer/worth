@@ -60,7 +60,9 @@ impl ServingPhysicalRuntime {
     }
 
     /// Repacks at most `max_generations` sparse sealed generations, each step
-    /// funded through `request`. An interruption reports progress so far.
+    /// funded through `request`, then completes one maintenance checkpoint
+    /// when any generation was vacated so reclaim can retire its file. An
+    /// interruption reports progress so far.
     pub fn repack_sealed_pages_within_request(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
@@ -73,23 +75,72 @@ impl ServingPhysicalRuntime {
             worth_execution::WorkCeilingDenial,
         ),
     > {
-        self.repack_sealed_pages_within_request_below(
+        self.repack_within_request(
             request,
             placement,
             max_generations,
             self.sealed_repack_ceiling(),
+            true,
         )
     }
 
     /// Repacks at most `max_generations` sparse sealed generations older than
     /// or equal to `ceiling`, preserving one round's ceiling across sliced
     /// writer holds so a round never chases fresh sparse outputs it created.
+    ///
+    /// Sliced callers defer the trailing retirement checkpoint across their
+    /// slices and call [`Self::complete_sealed_repack_checkpoint_within_request`]
+    /// once after the round's repack phase vacated any generation.
     pub fn repack_sealed_pages_within_request_below(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         placement: AdmittedRecordPlacementPolicy,
         max_generations: u64,
         ceiling: Option<PhysicalSealedRepackCeiling>,
+    ) -> Result<
+        PhysicalSealedPageRepackPass,
+        (
+            PhysicalSealedPageRepackPass,
+            worth_execution::WorkCeilingDenial,
+        ),
+    > {
+        self.repack_within_request(request, placement, max_generations, ceiling, false)
+    }
+
+    /// Completes one trailing maintenance checkpoint after a sliced repack
+    /// round vacated generations so reclaim can retire their vacated files
+    /// and the next round starts with a covering recovery horizon.
+    pub fn complete_sealed_repack_checkpoint_within_request(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<bool, worth_execution::WorkCeilingDenial> {
+        use worth_execution::WorkCeilingDenial;
+        let stepped = super::request_lease::with_request_lease(request, |lease| {
+            request.run_native_with_checkpoint(|context| {
+                if context.has_accounting() {
+                    context.checkpoint(1)
+                } else {
+                    context.poll()
+                }
+                .map_err(WorkCeilingDenial::Stopped)?;
+                let interruption = context
+                    .retain_interruption_view(lease)
+                    .ok()
+                    .map(std::sync::Arc::new);
+                Ok(self.maintenance_checkpoint(interruption.as_ref()).is_some())
+            })
+        })
+        .and_then(|stepped| stepped)?;
+        stepped.0
+    }
+
+    fn repack_within_request(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        placement: AdmittedRecordPlacementPolicy,
+        max_generations: u64,
+        ceiling: Option<PhysicalSealedRepackCeiling>,
+        trailing_checkpoint: bool,
     ) -> Result<
         PhysicalSealedPageRepackPass,
         (
@@ -121,6 +172,7 @@ impl ServingPhysicalRuntime {
                     placement,
                     max_generations,
                     ceiling,
+                    trailing_checkpoint,
                     &mut pass,
                     &mut admit,
                     interruption.as_ref(),
@@ -133,20 +185,32 @@ impl ServingPhysicalRuntime {
         Ok(pass)
     }
 
-    /// Runs the pass's steps, then completes the checkpoint that lets reclaim
-    /// retire what they vacated. A pass whose generations stay uncovered for
-    /// retirement ends `Refused`.
+    /// Runs the pass's steps and, when `trailing_checkpoint` is set, completes
+    /// the checkpoint that lets reclaim retire what they vacated. A pass whose
+    /// generations stay uncovered for retirement ends `Refused`.
+    #[allow(clippy::too_many_arguments)]
     fn repack_checked<Stop>(
         &self,
         placement: AdmittedRecordPlacementPolicy,
         max_generations: u64,
         ceiling: Option<SealedGeneration>,
+        trailing_checkpoint: bool,
         pass: &mut PhysicalSealedPageRepackPass,
         admit: &mut impl FnMut() -> Result<(), Stop>,
         interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<(), Stop> {
-        let stepped = self.repack_steps(placement, max_generations, pass, admit, interruption);
-        if pass.repacked_generations > 0 && self.maintenance_checkpoint(interruption).is_none() {
+        let stepped = self.repack_steps(
+            placement,
+            max_generations,
+            ceiling,
+            pass,
+            admit,
+            interruption,
+        );
+        if trailing_checkpoint
+            && pass.repacked_generations > 0
+            && self.maintenance_checkpoint(interruption).is_none()
+        {
             pass.end = PhysicalSealedPageRepackPassEnd::Refused;
         }
         stepped
@@ -156,6 +220,7 @@ impl ServingPhysicalRuntime {
         &self,
         placement: AdmittedRecordPlacementPolicy,
         max_generations: u64,
+        ceiling: Option<SealedGeneration>,
         pass: &mut PhysicalSealedPageRepackPass,
         admit: &mut impl FnMut() -> Result<(), Stop>,
         interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,

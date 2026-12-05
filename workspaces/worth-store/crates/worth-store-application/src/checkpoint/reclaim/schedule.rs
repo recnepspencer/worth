@@ -27,9 +27,10 @@ const PASSES: usize = 4;
 /// Artifacts and bytes one reclaim pass may retire.
 const PASS_ARTIFACTS: u64 = 64;
 const PASS_BYTES: u64 = 64 * 1024 * 1024;
-/// Work one writer hold may run. A repack and an extent move each complete
-/// a fuzzy Store checkpoint, so one of either is the smallest step; retiring
-/// an artifact reuses its pass's covering checkpoint.
+/// Work one writer hold may run. Repacking vacates one generation per slice
+/// and completes one trailing maintenance checkpoint once per round when any
+/// generation was vacated; an extent move completes a fuzzy Store checkpoint;
+/// retiring an artifact reuses its pass's covering checkpoint.
 const SLICE_GENERATIONS: u64 = 1;
 const SLICE_MOVES: u64 = 1;
 const SLICE_ARTIFACTS: u64 = 8;
@@ -38,6 +39,7 @@ const SLICE_ARTIFACTS: u64 = 8;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Slice {
     Repack { generations: u64 },
+    RepackCheckpoint,
     Evacuate { moves: u64 },
     Reclaim(PhysicalReclaimBudget),
 }
@@ -47,6 +49,7 @@ pub(super) enum Slice {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SliceOutcome {
     Repacked(PhysicalSealedPageRepackPass),
+    RepackCheckpointed,
     Evacuated(PhysicalArenaEvacuationPass),
     Reclaimed(PhysicalReclaimPass),
     Stopped,
@@ -64,6 +67,7 @@ enum Phase {
     Repack {
         repacked: u64,
     },
+    RepackCheckpoint,
     Evacuate {
         repacked: bool,
         moved: u64,
@@ -105,6 +109,7 @@ impl ReclaimSchedule {
             Phase::Repack { repacked } => Some(Slice::Repack {
                 generations: repack_slice(repacked),
             }),
+            Phase::RepackCheckpoint => Some(Slice::RepackCheckpoint),
             Phase::Evacuate { moved, .. } => Some(Slice::Evacuate {
                 moves: evacuation_slice(moved),
             }),
@@ -121,6 +126,10 @@ impl ReclaimSchedule {
             (Phase::Repack { repacked }, SliceOutcome::Repacked(pass)) => {
                 after_repack(repacked, pass)
             }
+            (Phase::RepackCheckpoint, SliceOutcome::RepackCheckpointed) => Phase::Evacuate {
+                repacked: true,
+                moved: 0,
+            },
             (Phase::Evacuate { repacked, moved }, SliceOutcome::Evacuated(pass)) => {
                 after_evacuation(repacked, moved, pass)
             }
@@ -199,7 +208,9 @@ impl ReclaimPassProgress {
     }
 }
 
-/// A repack slice that spent its whole share continues the phase.
+/// A repack slice that spent its whole share continues the phase; once a round
+/// finishes repacking with any vacated generation, one trailing checkpoint
+/// covers them for retirement before evacuation and reclaim.
 fn after_repack(repacked: u64, pass: PhysicalSealedPageRepackPass) -> Phase {
     let full = pass.end == RepackEnd::BudgetExhausted
         && pass.repacked_generations == repack_slice(repacked);
@@ -207,8 +218,11 @@ fn after_repack(repacked: u64, pass: PhysicalSealedPageRepackPass) -> Phase {
     if full && repacked < REPACK_GENERATIONS {
         return Phase::Repack { repacked };
     }
+    if repacked > 0 {
+        return Phase::RepackCheckpoint;
+    }
     Phase::Evacuate {
-        repacked: repacked > 0 || pass.end == RepackEnd::BudgetExhausted,
+        repacked: pass.end == RepackEnd::BudgetExhausted,
         moved: 0,
     }
 }

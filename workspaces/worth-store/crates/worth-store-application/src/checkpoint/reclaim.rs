@@ -115,6 +115,13 @@ fn run_slice(
                 SliceOutcome::Repacked,
             )
         }
+        Slice::RepackCheckpoint => {
+            match serving.complete_sealed_repack_checkpoint_within_request(execution) {
+                Ok(_) => Ok(SliceOutcome::RepackCheckpointed),
+                Err(WorkCeilingDenial::Stopped(_)) => Ok(SliceOutcome::Stopped),
+                Err(denial) => Err(Failure::Execution(denial)),
+            }
+        }
         Slice::Evacuate { moves } => continued(
             serving.evacuate_arenas_within_request(execution, placement, moves),
             SliceOutcome::Evacuated,
