@@ -35,7 +35,8 @@ pub(in crate::physical_runtime) struct RetirementPassState {
 impl RecordPublicationDirector {
     /// One bounded reclamation pass: steps until the budget, an execution
     /// interruption, a denial or nothing unprotected remains; deferred extents
-    /// stay charged.
+    /// stay charged. The pass starts from the retained covering witness and
+    /// leaves its own latest one for the next pass.
     pub(in crate::physical_runtime) fn reclaim_pass_checked<Stop>(
         &self,
         checkpoints: &PhysicalCheckpointSubmission,
@@ -43,12 +44,30 @@ impl RecordPublicationDirector {
         pass: &mut crate::physical_runtime::PhysicalReclaimPass,
         mut admit: impl FnMut() -> Result<(), Stop>,
     ) -> Result<(), Stop> {
+        let mut state = RetirementPassState {
+            deferred: Vec::new(),
+            covering: self.covering_witness.witness(),
+        };
+        let stepped = self.reclaim_steps(checkpoints, budget, pass, &mut admit, &mut state);
+        if let Some(covering) = &state.covering {
+            self.covering_witness.retain(covering);
+        }
+        stepped
+    }
+
+    fn reclaim_steps<Stop>(
+        &self,
+        checkpoints: &PhysicalCheckpointSubmission,
+        budget: crate::physical_runtime::PhysicalReclaimBudget,
+        pass: &mut crate::physical_runtime::PhysicalReclaimPass,
+        admit: &mut impl FnMut() -> Result<(), Stop>,
+        state: &mut RetirementPassState,
+    ) -> Result<(), Stop> {
         use crate::physical_runtime::PhysicalReclaimPassEnd as End;
-        let mut state = RetirementPassState::default();
         loop {
             admit()?;
             let admits = |next| budget.admits(pass, next);
-            match self.retire_displaced_artifact_step(checkpoints, admits, &mut state) {
+            match self.retire_displaced_artifact_step(checkpoints, admits, state) {
                 BoundedRetirementStep::Retired(displaced) => {
                     pass.retired_artifacts += 1;
                     pass.retired_bytes = pass.retired_bytes.saturating_add(displaced.bytes);

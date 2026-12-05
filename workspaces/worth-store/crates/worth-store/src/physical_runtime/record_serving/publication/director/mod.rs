@@ -61,6 +61,7 @@ mod selected_segment_rewrite;
 pub(in crate::physical_runtime) use selected_manifest_pins::{
     checkpoint_pin_scan_bytes, SelectedBlobManifestPins,
 };
+mod covering_witness;
 mod sealed_page_repack;
 pub(super) mod sealed_page_scan;
 pub(super) mod sealed_repack_source;
@@ -104,6 +105,7 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     selected_pin_carry: Mutex<Option<selected_manifest_pins::CarriedManifestRoster>>,
     superseded_inline: superseded_inline::SupersededInlineGenerations,
     sealed_repack: sealed_repack_source::SealedRepackProgress,
+    covering_witness: covering_witness::RetainedCoveringCheckpoint,
     mutations: Arc<crate::physical_runtime::PhysicalMutationRuntimeOwner>,
     #[cfg(feature = "certification-test-authority")]
     retirement_intent_gate: retirement::RetirementIntentGate,
@@ -254,6 +256,7 @@ impl RecordPublicationDirector {
             selected_pin_carry: Mutex::new(None),
             superseded_inline: Default::default(),
             sealed_repack: Default::default(),
+            covering_witness: Default::default(),
             mutations: crate::physical_runtime::PhysicalMutationRuntimeOwner::new(director.clone()),
             #[cfg(feature = "certification-test-authority")]
             retirement_intent_gate: retirement::RetirementIntentGate::new(),

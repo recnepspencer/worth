@@ -87,7 +87,9 @@ pub(super) fn admit<'plan>(
 }
 
 /// Validates the WAL-order chain in one traversal. Consecutive generations
-/// are possible only for ordinary singleton groups whose roots stayed local.
+/// are possible only for ordinary singleton groups whose roots stayed local:
+/// appends and covered sealed-page repacks, whose page removals fold into the
+/// chain's last-writer materialization like any other update.
 fn terminal_generation<'plan>(
     selected: u64,
     projections: impl Iterator<Item = &'plan worth_store_recovery_physics::PhysicalRedoProjection>,
@@ -105,7 +107,7 @@ fn terminal_generation<'plan>(
         }
         ordinary &= projection.group().member_count() == 1
             && match projection.materialization().operation() {
-                Operation::None => true,
+                Operation::None | Operation::SealedPagesVacated => true,
                 Operation::RecordAnchorsAdvanced(advance) => advance.released().is_empty(),
                 _ => false,
             }

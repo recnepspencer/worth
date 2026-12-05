@@ -1,4 +1,4 @@
--- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/pending.rs:91-118 sha256:d3402b15fda92eb076a83385e3f62cab204fd43a4402535871fc917812dc5ac0
+-- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/pending.rs:93-120 sha256:50737bb9619c28dace3ae84a68dffb02232835aa4f5ce62f5fa72cf4e65ddb02
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/recovery.rs:10-19 sha256:b384c5fa602a924bf7f92ee86148ee56a0ef7195d83b0ba1a95196c9885bc247
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/publication.rs:18-65 sha256:0e996363ad202d17178a671aa256aac1856c9debd5d403eb3ad767465206cb96
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first/successor_frames.rs:8-90 sha256:006a5f67757987b8aa6cd05d7798afb18715f6cf45893bf32ad9b968d805f114

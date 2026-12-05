@@ -3,7 +3,8 @@
 //! Arena evacuation finalizes copies across them, and sealed-page repacking
 //! completes one before vacating a generation the retained recovery horizon
 //! does not cover. Every completed one advances that horizon, so a later
-//! repack of a generation it covers needs none.
+//! repack of a generation it covers needs none, and becomes the covering
+//! witness the next reclaim pass starts from.
 
 use std::sync::Arc;
 
@@ -40,9 +41,9 @@ impl ServingPhysicalRuntime {
         };
         match handle.wait() {
             PhysicalCheckpointOutcome::Completed(completed) => {
-                self.parts
-                    .publication
-                    .note_maintenance_checkpoint(&completed);
+                let publication = &self.parts.publication;
+                publication.note_maintenance_checkpoint(&completed);
+                publication.retain_covering_checkpoint(&completed);
                 Some(completed)
             }
             PhysicalCheckpointOutcome::ProvenNoEffect(_)
