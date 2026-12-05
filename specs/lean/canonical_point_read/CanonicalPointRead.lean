@@ -1,5 +1,6 @@
 /-
-Canonical warm point read: exact-snapshot access reuse and the shared Query name.
+Canonical warm point read: exact-snapshot access reuse, the shared Query name
+and carried seal verification.
 
 Mirrors
   workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/
@@ -15,6 +16,13 @@ Mirrors
                                 `shared_name` built once             -> `install`
   workspaces/worth-query/crates/worth-query-installation/src/application_query/
     installed_contract.rs       `shared_name`                        -> `identifierAfter`
+  workspaces/worth-query/crates/worth-query-installation/src/authority_cryptography/
+    seal_verification.rs        `sealed_under`                       -> `sealedUnder`
+                                `verifies_under`                     -> `verifiesUnder`
+  workspaces/worth-query/crates/worth-query-installation/src/
+    application_query/binding/compiled_contract.rs, compilation.rs,
+    application_principal_binding/installed_contract.rs
+                                `authority_matches` (query, principal) -> `verifiesUnder`
 
 There is one read engine. A warm read either reuses the security decision the
 plan admitted on the exact registered snapshot it reads, or runs the full cold
@@ -57,16 +65,36 @@ Cost. Each `TimeM` counts Query-owned steps and heap allocations:
     name, built once; a read clones it and allocates nothing for it however
     many sources it records.
 
+Carried seal verification. An installed Query or principal binding records
+the package key its immutable seal was derived under (`sealedUnder`, sound by
+`sealed_under_sound`); a read under that key answers without the keyed
+transcript, and any other key runs the full check:
+  * `seal_carriage_equiv`: under a sound record the carried verdict is the
+    full check's, for every key; `seal_carriage_stays_sound` keeps the record
+    sound across calls;
+  * `seal_failure_records_nothing`, `seal_foreign_key_runs_full_check`: a
+    failed check records nothing and a foreign package key never rides on
+    the record;
+  * `seal_carried_read_takes_no_step`: the warm read under the installing key
+    takes no transcript step and allocates nothing.
+
 Mutants `mutant_*` drop one guard each and exhibit a read whose warm outcome
-differs from the cold one, or whose name allocations grow with the sources.
+differs from the cold one, whose name allocations grow with the sources, or
+whose seal record accepts a foreign key or a failed check.
 -/
 
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorized_read/validation.rs:52-102 sha256:3785cdeebb84b279091f59127c637e225ca8aea0083f29792a1c4756ff135c77
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/one_shot/outcome.rs:179-180 sha256:dcb3c8025946c8a27cae2a9ecc81a1d720918862183a4044b0e78b9750246224
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:38-41 sha256:dc43cf2fd8a96d949ed7a82b408770a3eac69ea27ca3ed8d5a36b423f7d50a54
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:91-93 sha256:f0c9ee64d6c3450318100280f4aba4c3be2434bde7304c958792efb4fccc96e3
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compilation.rs:115-116 sha256:e83cdbba019a6b7f1bab2d3029bed41dfd8dfa2e6a681949aa1749595aa7c891
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:40-43 sha256:dc43cf2fd8a96d949ed7a82b408770a3eac69ea27ca3ed8d5a36b423f7d50a54
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:93-95 sha256:f0c9ee64d6c3450318100280f4aba4c3be2434bde7304c958792efb4fccc96e3
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compilation.rs:119-120 sha256:e83cdbba019a6b7f1bab2d3029bed41dfd8dfa2e6a681949aa1749595aa7c891
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/installed_contract.rs:125-128 sha256:855c9735b237101d1ced06958bdef313c836c0c0ca367663d0261a1888e760c9
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/authority_cryptography/seal_verification.rs:20-22 sha256:4a8658603f91e21bfe445b42422a67e8e23869fe9864ca80cee0e235ca566545
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/authority_cryptography/seal_verification.rs:26-41 sha256:19a6e29e5e6e80955a950a59a76bb15d6d95c3d610b5a2a41de31212ad3aa890
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:179-190 sha256:f3ed7565afb922d676735b0ef606cf0862f04c26dddd29c05bcf78d69ca8d6aa
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compilation.rs:116-118 sha256:2858f80ffc0ae2932b4e3ff8b87c063fddcf50bb9f1d45a8c56d7777de7f0ddc
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_principal_binding/installed_contract.rs:128-130 sha256:2858f80ffc0ae2932b4e3ff8b87c063fddcf50bb9f1d45a8c56d7777de7f0ddc
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_principal_binding/installed_contract.rs:249-252 sha256:ee4bd8c272972d6b16374862ef5c6a1d32e0bd76c9ff4deeea48b960ab4264ff
 
 namespace CanonicalPointRead
 
@@ -359,6 +387,86 @@ theorem shared_name_saves_two (name : String) (sources : Nat) :
     (observedNames (identifierBefore (install name).val) sources).allocs
       = (observedNames (identifierAfter (install name).val) sources).allocs + 2 := rfl
 
+/-! ## Carried seal verification -/
+
+/-- `seal_verification.rs`: the package key an installed object's immutable
+seal is known to verify under, or none. `verify` is the full keyed transcript
+check over that same immutable object, so it is a fixed function of the key. -/
+structure SealRecord where
+  verified : Option Nat
+
+/-- A record is sound when its key passes the full check. -/
+def SealSound (verify : Nat → Bool) (r : SealRecord) : Prop :=
+  ∀ k, r.verified = some k → verify k = true
+
+/-- `sealed_under`: compilation derives the seal under `key` and records it. -/
+def sealedUnder (key : Nat) : SealRecord := ⟨some key⟩
+
+/-- `verifies_under`: the recorded key answers without the transcript; any
+other key runs the full check, and only a first success is recorded. The
+result carries the verdict and the record after the call; a full check is one
+step. -/
+def verifiesUnder (verify : Nat → Bool) (r : SealRecord) (key : Nat) :
+    TimeM (Bool × SealRecord) :=
+  if r.verified = some key then ⟨(true, r), 0, 0⟩
+  else
+    let ok := verify key
+    ⟨(ok, if ok && r.verified.isNone then ⟨some key⟩ else r), 1, 0⟩
+
+theorem sealed_under_sound (verify : Nat → Bool) (key : Nat) (h : verify key = true) :
+    SealSound verify (sealedUnder key) := by
+  intro k hk
+  cases hk
+  exact h
+
+theorem seal_carriage_equiv (verify : Nat → Bool) (r : SealRecord) (key : Nat)
+    (hs : SealSound verify r) :
+    (verifiesUnder verify r key).val.1 = verify key := by
+  unfold verifiesUnder
+  by_cases h : r.verified = some key
+  · simp [h, hs key h]
+  · simp [h]
+
+theorem seal_carriage_stays_sound (verify : Nat → Bool) (r : SealRecord) (key : Nat)
+    (hs : SealSound verify r) :
+    SealSound verify (verifiesUnder verify r key).val.2 := by
+  unfold verifiesUnder
+  by_cases h : r.verified = some key
+  · simp [h]; exact hs
+  · simp only [h, ite_false]
+    by_cases hv : verify key = true
+    · by_cases hn : r.verified.isNone = true
+      · simp [hv, hn]
+        intro k hk
+        cases hk
+        exact hv
+      · simp [hv, hn]; exact hs
+    · simp [hv]; exact hs
+
+theorem seal_failure_records_nothing (verify : Nat → Bool) (r : SealRecord) (key : Nat)
+    (h : verify key = false) :
+    (verifiesUnder verify r key).val.2 = r := by
+  unfold verifiesUnder
+  by_cases hk : r.verified = some key
+  · simp [hk]
+  · simp [hk, h]
+
+/-- A different package key never rides on the record: the full check runs. -/
+theorem seal_foreign_key_runs_full_check (verify : Nat → Bool) (r : SealRecord)
+    (key other : Nat) (hr : r.verified = some key) (hne : other ≠ key) :
+    (verifiesUnder verify r other).steps = 1
+      ∧ (verifiesUnder verify r other).val.1 = verify other := by
+  unfold verifiesUnder
+  have : r.verified ≠ some other := by
+    rw [hr]; intro h; exact hne (Option.some.inj h).symm
+  simp [this]
+
+/-- The warm read under the installing key skips the transcript entirely. -/
+theorem seal_carried_read_takes_no_step (verify : Nat → Bool) (key : Nat) :
+    (verifiesUnder verify (sealedUnder key) key).steps = 0
+      ∧ (verifiesUnder verify (sealedUnder key) key).allocs = 0 := by
+  simp [verifiesUnder, sealedUnder]
+
 /-! ## Mutants -/
 
 def warmWith (eligible : Plan → Snapshot → Bool) (w : World) (p : Plan) (current : Snapshot) :
@@ -435,5 +543,26 @@ theorem mutant_per_source_name_grows :
     (perSourceNames (install "AccountRead").val 3).allocs
       ≠ (perSourceNames (install "AccountRead").val 0).allocs := by
   decide
+
+/-- Without the key comparison any record answers for any key: an object
+sealed under one package passes under a package whose full check fails. -/
+def anyRecordVerifies (verify : Nat → Bool) (r : SealRecord) (key : Nat) : Bool :=
+  r.verified.isSome || verify key
+
+theorem mutant_any_record_accepts_a_foreign_key :
+    let verify := fun k => k == 1
+    SealSound verify (sealedUnder 1) ∧
+      anyRecordVerifies verify (sealedUnder 1) 2
+        ≠ (verifiesUnder verify (sealedUnder 1) 2).val.1 := by
+  refine ⟨sealed_under_sound _ 1 rfl, by decide⟩
+
+/-- Recording a failed check would let a later read skip a failing transcript. -/
+def recordFailures (r : SealRecord) (key : Nat) : SealRecord :=
+  if r.verified = some key then r else ⟨some key⟩
+
+theorem mutant_record_failure_breaks_soundness :
+    ¬ SealSound (fun k => k == 1) (recordFailures ⟨none⟩ 2) := by
+  intro h
+  exact absurd (h 2 rfl) (by decide)
 
 end CanonicalPointRead

@@ -130,6 +130,33 @@ fn installed_query_authority_is_exact_to_runtime_and_generation() {
 }
 
 #[test]
+fn installed_query_seal_is_refused_by_an_independent_same_content_issuer() {
+    let runtime = WorthQueryInstallationRuntimeIdentity::fresh();
+    let original = installed_index_with(runtime.retained(), false)
+        .bind_application_schema(QueryTestSchema::declaration().unwrap())
+        .unwrap();
+    let query = original.certification_query(query_reference()).unwrap();
+    original.validate_installed_query(&query).unwrap();
+
+    let independently_rooted = installed_index_with(runtime, false)
+        .bind_application_schema(QueryTestSchema::declaration().unwrap())
+        .unwrap();
+    assert_eq!(
+        independently_rooted
+            .validate_installed_query(&query)
+            .unwrap_err()
+            .kind(),
+        WorthQueryApplicationQueryInstallationDenialKind::AuthorityMismatch
+    );
+    // The refusal ran the full seal check and recorded nothing: the installing
+    // issuer still verifies and the foreign one is refused again.
+    original.validate_installed_query(&query).unwrap();
+    assert!(independently_rooted
+        .validate_installed_query(&query)
+        .is_err());
+}
+
+#[test]
 fn installed_query_rejects_same_runtime_package_identity_drift() {
     let runtime = WorthQueryInstallationRuntimeIdentity::fresh();
     let current = installed_index_with(runtime.retained(), false);

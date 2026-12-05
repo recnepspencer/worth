@@ -7,6 +7,9 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 
 type HmacSha256 = Hmac<Sha256>;
 
+mod seal_verification;
+pub(crate) use seal_verification::AuthoritySealVerification;
+
 const REDACTED_KEY: &str = "[REDACTED installation authority key]";
 
 #[derive(Clone)]

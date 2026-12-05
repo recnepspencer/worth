@@ -18,7 +18,7 @@ use crate::{
         WorthQueryInstalledApplicationQueryIdentity,
         WorthQueryInstalledApplicationReadFamilyBinding, WorthQueryInstalledGraphReadContract,
     },
-    authority_cryptography::AuthoritySeal,
+    authority_cryptography::{AuthoritySeal, AuthoritySealVerification},
     canonical_work::WorthQueryCanonicalWorkEvidence,
     graph_obligation::{
         WorthQueryInstalledGraphObligationInspection, WorthQueryInstalledGraphObligationSet,
@@ -35,6 +35,8 @@ pub(crate) struct WorthQueryCompiledApplicationQuery {
     pub(super) installation_canonical_work: WorthQueryCanonicalWorkEvidence,
     pub(super) identity: WorthQueryInstalledApplicationQueryIdentity,
     pub(super) authority_identity: AuthoritySeal,
+    /// The package key `authority_identity` is known to verify under.
+    pub(super) authority_verification: AuthoritySealVerification,
     pub(super) definition: ErasedApplicationQueryDefinition,
     /// The definition name, built once at installation and shared by every
     /// observed source a completed read records; reads clone the Arc only.
@@ -175,13 +177,16 @@ impl WorthQueryCompiledApplicationQuery {
     }
 
     pub(crate) fn authority_matches(&self, package: &WorthQueryInstalledPackageAuthority) -> bool {
-        super::super::authority_seal::verify_installed_query_authority_seal(
-            &self.authority_identity,
-            &package.authority_key,
-            &self.binding_identity,
-            &self.identity,
-            self.obligations.identity(),
-        )
+        self.authority_verification
+            .verifies_under(&package.authority_key, || {
+                super::super::authority_seal::verify_installed_query_authority_seal(
+                    &self.authority_identity,
+                    &package.authority_key,
+                    &self.binding_identity,
+                    &self.identity,
+                    self.obligations.identity(),
+                )
+            })
     }
 
     pub(crate) fn matches_reference_for_test<Schema, Query, Parameters, QueryResult, Scope>(

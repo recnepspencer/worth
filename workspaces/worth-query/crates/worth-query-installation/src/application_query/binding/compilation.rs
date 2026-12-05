@@ -19,6 +19,7 @@ use crate::{
         WorthQueryInstalledApplicationReadFamilyBinding, WorthQueryInstalledGraphReadContract,
     },
     application_schema::WorthQueryInstalledApplicationSchema,
+    authority_cryptography::AuthoritySealVerification,
     canonical_work::WorthQueryCanonicalWorkEvidence,
     graph_obligation::{bind_query_obligations, install_disclosure_capabilities},
 };
@@ -112,6 +113,9 @@ impl WorthQueryCompiledApplicationQuery {
             installation_canonical_work,
             identity,
             authority_identity,
+            authority_verification: AuthoritySealVerification::sealed_under(
+                &schema.package_authority.authority_key,
+            ),
             definition: definition.clone(),
             shared_name: std::sync::Arc::new(definition.name().to_owned()),
             parameter_type: definition.parameter_identity(),
