@@ -139,24 +139,27 @@ pub fn capture_root_links(
     let root_bases = branch_roots
         .iter()
         .map(|root| {
-            envelope_versions
+            let version = envelope_versions
                 .get(&root.commit_id())
                 .copied()
-                .map(|version| (version, root.schema_authority().schema_version()))
                 .ok_or_else(|| {
                     DurabilityError::new(
                         contracts::durability::data::recovery_errors::RecoveryFailureClass::CorruptCheckpoint,
                         "branch root has no selected canonical envelope",
                     )
-                })
+                })?;
+            Ok((
+                root.commit_id(),
+                (version, root.schema_authority().schema_version()),
+            ))
         })
-        .collect::<Result<Vec<_>, _>>()?;
-    let root_bases = branch_roots
-        .iter()
-        .map(|root| root.commit_id())
-        .zip(root_bases)
-        .collect::<std::collections::BTreeMap<_, _>>();
-    let mut retained = worth_relational_branch::internal_port::history::retention::reclamation::RetainedIndexRoots::default();
+        .collect::<Result<std::collections::BTreeMap<_, _>, DurabilityError>>()?;
+    // The selected root images include externally held components. Their
+    // exact selections can outlive the heads that originally published them.
+    let mut retained = RetainedIndexRoots {
+        historical_versions: root_bases.values().copied().collect(),
+        ..RetainedIndexRoots::default()
+    };
     for cell in branch_cells {
         retained.latest_branches.insert(cell.branch_id.clone());
         let worth_foundational::FoundationalBranchTarget::Basis(target) = cell.observation.target()

@@ -7,9 +7,11 @@ use super::{RefusedRelationalRecordedComponent, RelationalRecordedComponentAdmis
 use crate::branch::recorded_basis::{
     RecordedRelationalComponentReference as Recorded, RecordedRelationalComponentTarget as Target,
 };
+use crate::branch::{basis::RelationalBranchBasisDescriptor, root::RelationalBranchRoot};
 use crate::durability::authority::recovered_runtime::RecoveredRelationalRuntimeAuthority;
 use crate::durability::authority::RecoveredRelationalBranchBasis;
 use crate::runtime::RelationalRuntime;
+use std::sync::Arc;
 
 impl RecoveredRelationalRuntimeAuthority {
     /// Admit a recorded Empty or Canonical component from this recovery's
@@ -100,9 +102,20 @@ impl RecoveredRelationalRuntimeAuthority {
             }
             _ => return Err(refused(Cause::RecordedTargetMismatch)),
         }
-        let branch = descriptor.branch_id();
         crate::execution::check_request(execution)
             .map_err(|cause| refused(Cause::Request(cause)))?;
+        self.bind_recovered_root(runtime, descriptor, root)
+    }
+
+    fn bind_recovered_root(
+        &self,
+        runtime: &RelationalRuntime,
+        descriptor: RelationalBranchBasisDescriptor,
+        root: Arc<RelationalBranchRoot>,
+    ) -> Result<RecoveredRelationalBranchBasis, RefusedRelationalRecordedComponent> {
+        use RelationalRecordedComponentAdmissionCause as Cause;
+        let refused = |cause| RefusedRelationalRecordedComponent::from_refusal(cause, None);
+        let branch = descriptor.branch_id();
         let Some(cell) = runtime.history.branch_cell(branch) else {
             // The exact recovered image can outlive the branch's publication cell.
             if !runtime.history.branch_cells.is_name_retired(branch) {
@@ -120,6 +133,8 @@ impl RecoveredRelationalRuntimeAuthority {
             .head_retention()
             .binding()
             .map_err(|_| refused(Cause::MissingRecoveredImage))?;
+        let historical_root = root.commit_receipt().is_some()
+            && !cell.root().is_some_and(|head| Arc::ptr_eq(&head, &root));
         let basis = crate::branch::issue_admitted_relational_branch_basis_with_retention(
             descriptor,
             cell.identity().clone(),
@@ -128,6 +143,19 @@ impl RecoveredRelationalRuntimeAuthority {
             &binding,
         )
         .map_err(|cause| refused(Cause::Basis(cause)))?;
+        if historical_root {
+            // This allocation never went through head retirement in this runtime.
+            runtime
+                .history
+                .retention_owner
+                .track_recovered_historical_basis(&basis)
+                .map_err(|cause| {
+                    RefusedRelationalRecordedComponent::from_refusal(
+                        Cause::Basis(cause),
+                        Some(basis.clone()),
+                    )
+                })?;
+        }
         match cell.register_basis(basis.clone()) {
             Ok(basis) => Ok(RecoveredRelationalBranchBasis::from_readmission(basis)),
             Err(cause) => Err(RefusedRelationalRecordedComponent::from_refusal(

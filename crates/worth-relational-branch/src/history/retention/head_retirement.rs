@@ -157,6 +157,31 @@ impl RelationalBranchRetentionBinding {
 }
 
 impl super::RelationalBranchRetentionOwner {
+    /// Track the allocation of an already-admitted historical basis of a
+    /// surviving branch. Reuse its lane so later head retirement sees its holds.
+    pub fn track_recovered_historical_basis(
+        &self,
+        basis: &crate::branch::basis::AdmittedRelationalBranchBasis,
+    ) -> Result<(), crate::branch::basis_denial::RelationalBranchBasisDenial> {
+        let binding = &basis.inner.retention_binding;
+        if !std::sync::Weak::ptr_eq(&Arc::downgrade(&self.inner), &binding.owner) {
+            return Err(
+                crate::branch::basis_denial::RelationalBranchBasisDenial::UnavailableRetainedTarget,
+            );
+        }
+        let (mut reservation, _) = binding
+            .reserve_retired_root(
+                self.inner.clone(),
+                basis.identity(),
+                &basis.inner.root,
+                binding.clone(),
+                None,
+            )
+            .map_err(crate::branch::basis_retention::map_retention_acquisition_denial)?;
+        reservation.retire();
+        Ok(())
+    }
+
     /// Retain an already-verified recovered component using the existing retired root inventory.
     pub fn admit_recovered_retired_basis(
         &self,

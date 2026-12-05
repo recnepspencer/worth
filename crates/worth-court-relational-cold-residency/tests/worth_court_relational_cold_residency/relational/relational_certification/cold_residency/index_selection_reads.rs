@@ -14,7 +14,7 @@ use worth_testkit_relational::{
     aspect_storage::{
         aspect_field_locator, aspect_key, field_key, publications::string_aspect_value,
     },
-    cold_recovery::update_entity,
+    cold_recovery::{capture_external_carrying, capture_external_checkpoint, update_entity},
     durable_medium::TestDurableMedium,
     durable_publication::durable_runtime,
 };
@@ -108,6 +108,75 @@ fn cold_checkpoint_preserves_carried_index_selection_and_reads_postings_without_
         )
         .unwrap();
     assert_eq!(outcome.candidate_entity_ids(), &[fixture.entity]);
+}
+
+#[test]
+fn checkpoint_keeps_index_selections_only_for_retained_historical_components() {
+    let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let producer = durable_runtime(&TestDurableMedium::new());
+    let entity = create_entity(execution, &producer, "original-indexed-row");
+    let index = producer
+        .index_authority()
+        .register(DerivedIndexDefinition {
+            index_id: DerivedIndexId(0),
+            name: "retained-component-name".into(),
+            kind: DerivedIndexKind::EntityField {
+                field_locator: aspect_field_locator(aspect_key("name"), field_key("name")),
+            },
+            branch_scoped: true,
+            unique_entity_kind: None,
+        })
+        .unwrap()
+        .index_id;
+    let (_, original) = producer
+        .observe_branch(&producer.main_branch_identity())
+        .unwrap();
+    let commit = original.observation().commit_id().unwrap();
+    let lease = producer.retain_component_basis(&original).unwrap();
+    let built = producer.index_authority().build_for_basis(
+        execution,
+        DerivedIndexBuildRequest {
+            source_commit_id: commit,
+            branch_id: original.identity().branch_id().clone(),
+            index_ids: vec![index],
+        },
+        &original,
+    );
+    assert!(built.failed_indexes.is_empty());
+    let generation = built.generations[0].generation_id;
+    drop(original);
+    update_entity(execution, &producer, entity, "updated-indexed-row");
+
+    let (checkpoint, source) = capture_external_checkpoint(execution, &producer);
+    let inspected = checkpoint
+        .inspect_carried_index_selections(execution, source.clone())
+        .unwrap()
+        .unwrap();
+    assert!(inspected.all_bases_beside_roots);
+    let basis = inspected
+        .bases
+        .iter()
+        .find(|basis| basis.commit == commit)
+        .expect("the retained root carries its exact index selection");
+    assert_eq!(basis.bindings, [(index, generation)]);
+    producer.release_component_basis(lease).unwrap();
+
+    let mut recovered = durable_runtime(&TestDurableMedium::new());
+    recovered
+        .durability_recovery()
+        .restore_native_checkpoint(execution, &checkpoint, source.clone())
+        .unwrap();
+    assert!(recovered.observe_carried_index_checkpoint_image().is_some());
+    // Reclose before reading the index image, with the same head and no historical lease.
+    let (recaptured, source) = capture_external_carrying(execution, &recovered, &source);
+    let inspected = recaptured
+        .inspect_carried_index_selections(execution, source)
+        .unwrap()
+        .unwrap();
+    assert!(inspected.all_bases_beside_roots);
+    assert_eq!(inspected.bases.len(), 1);
+    assert_ne!(inspected.bases[0].commit, commit);
 }
 
 #[test]
