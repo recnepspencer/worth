@@ -30,6 +30,17 @@ When an app ships a new version of its schema or rules, WORTH can upgrade an exi
 Deleted branches, cancelled edits, old history, and orphaned drafts accumulate on disk over time. WORTH includes a mark-and-sweep disk reclaimer that frees unreachable storage inside a caller-chosen time/work budget without disturbing live readers.
 - **Tie in when:** Introducing anything long-lived that points to older data (a branch, merge session, bookmark, or archive) — register it as a live root so cleanup never deletes data it still needs.
 
+### Parallel Reads on a Pinned Snapshot
+Share `Home<P>` across threads and use a session snapshot to read one committed
+revision while the branch advances. Each reader uses its own request budget
+and admits the current principal and grants. An owned session's snapshot keeps
+the Home and its read basis alive until the snapshot drops.
+
+On Memory and Directory Homes, `session.run_and_pin(..)` returns the mutation
+result and a snapshot of the revision it committed. Directory Homes commit
+the frontier pin in the same WAL member as the mutation, so recovery preserves
+the pinned storage until the lease is released.
+
 ### Durable Frontier Pins (Snapshots That Survive Restarts)
 Applications sometimes need to freeze an exact point in time across the whole database — for example, for a long-running report, a branch base, or an offline export — without holding an in-memory lock open. Frontier pins save that point durably so cleanup cannot prune it until the pin expires or is released.
 - **Tie in when:** Building long-running reads, forks, or multi-step merge reviews — hold a frontier pin while the work is active and release it when done.

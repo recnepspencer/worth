@@ -154,6 +154,10 @@ impl worth_runtime_world::facade::RuntimeWorldDurableMedium for ApplicationWorld
     ) -> Option<worth_runtime_world::facade::WorldOccurrenceFollowerScope> {
         staging::scope_follower(self, follower)
     }
+    fn requires_occurrence_follower(&self) -> bool {
+        self.serving()
+            .is_ok_and(|serving| serving.requires_successor_root_pin())
+    }
 }
 
 pub use readmission::{

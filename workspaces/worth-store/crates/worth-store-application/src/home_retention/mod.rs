@@ -9,6 +9,7 @@ mod loan;
 mod payload;
 mod request;
 pub(crate) mod review;
+mod successor;
 pub mod volatile;
 
 pub use loan::HomeFrontierLoan;
@@ -164,7 +165,15 @@ impl DurableHomeRetention {
                 Self::write()?,
             )
             .map_err(denial)?;
-        let manifest = self.manifest_of(&pins, receipt.pin())?;
+        self.lease_from_receipt(&pins, receipt)
+    }
+
+    fn lease_from_receipt(
+        &self,
+        pins: &PhysicalRootPins<'_>,
+        receipt: worth_store::physical_runtime::stability::durable_pins::PhysicalRootPinReceipt,
+    ) -> Result<PinnedFrontierLease, RetentionPortDenial> {
+        let manifest = self.manifest_of(pins, receipt.pin())?;
         let pin_id = PinId::from_retention_owner(receipt.pin().ordinal());
         Ok(PinnedFrontierLease::from_retention_owner(
             pin_id,

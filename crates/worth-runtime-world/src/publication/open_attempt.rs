@@ -112,6 +112,11 @@ impl WorldPendingOpenAttempt {
     }
     pub fn advance(mut self, execution: &ExecutionRequest<'_, '_>) -> WorldOpenAttemptOutcome {
         use crate::durability::Submitted;
+        if !self.original.coalesce && self.original.binding.requires_occurrence_follower() {
+            return WorldOpenAttemptOutcome::Refused(WorldOpenAttemptRefusal::Durable(
+                WorldDurableMediumDenial::Unavailable,
+            ));
+        }
         self.install_durable_custody();
         let submitted = if self.original.coalesce {
             self.original

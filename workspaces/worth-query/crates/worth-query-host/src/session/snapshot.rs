@@ -77,6 +77,7 @@ pub struct WorthQuerySessionSnapshot<'session, 'home, Schema: ApplicationSchema,
     pub(crate) session: &'session WorthQueryHostSession<'home, Schema, Program>,
     pub(crate) observation: WorthQueryApplicationReadObservation,
     pub(super) pinned_serving_head: bool,
+    pub(super) frontier: Option<worth_runtime_world::facade::PinnedFrontierLease>,
 }
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
@@ -100,6 +101,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
             session: self,
             observation,
             pinned_serving_head: true,
+            frontier: None,
         })
     }
 
@@ -191,6 +193,13 @@ impl<'home, Schema: ApplicationSchema, Program>
     /// The commit every query of this snapshot reads.
     pub fn selected_commit(&self) -> &CompositeCommitIdentity {
         self.observation.selected_commit()
+    }
+
+    /// The Directory frontier acquired by the same WAL member as the mutation.
+    pub fn frontier_pin_id(&self) -> Option<worth_runtime_world::facade::PinId> {
+        self.frontier
+            .as_ref()
+            .map(worth_runtime_world::facade::PinnedFrontierLease::pin_id)
     }
 
     /// The product branch the pinned commit belongs to.

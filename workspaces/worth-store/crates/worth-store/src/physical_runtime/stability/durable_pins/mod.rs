@@ -17,6 +17,7 @@ pub(in crate::physical_runtime) mod event;
 mod loan;
 mod request;
 pub(in crate::physical_runtime) mod restore;
+mod successor;
 
 use crate::physical_runtime::{
     AdmittedRecordPlacementPolicy, OrderedJournalName, OrderedJournalPublication,
@@ -26,6 +27,7 @@ use crate::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinExpiry, RootPinI
 use event::{RootPinEvent, MAXIMUM_PIN_PAYLOAD_BYTES};
 pub use loan::PhysicalRootPinLoan;
 pub use request::PhysicalRootPinRequestDenial;
+pub(in crate::physical_runtime) use successor::SuccessorRootPin;
 
 /// The journal holding Store's durable root pin entries.
 pub const PHYSICAL_ROOT_PINS: &str = "store.root-pins";
@@ -80,7 +82,9 @@ impl<'runtime> PhysicalRootPins<'runtime> {
         payload: Vec<u8>,
         write: PhysicalRootPinWrite,
     ) -> Result<PhysicalRootPinReceipt, RootPinDenial> {
-        self.pin_current_with(parent, policy, payload, &mut |event| self.append(event, write))
+        self.pin_current_with(parent, policy, payload, &mut |event| {
+            self.append(event, write)
+        })
     }
 
     fn pin_current_with(

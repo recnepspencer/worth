@@ -71,6 +71,21 @@ impl PreparedPhysicalMutation {
         self.start.wal_commit_requirement()
     }
 
+    pub(in crate::physical_runtime) fn with_successor_pin(
+        mut self,
+        pin: std::sync::Arc<crate::physical_runtime::stability::durable_pins::SuccessorRootPin>,
+    ) -> Self {
+        self.start.successor_pin = Some(pin);
+        self
+    }
+
+    pub(in crate::physical_runtime) fn successor_pin(
+        &self,
+    ) -> Option<&std::sync::Arc<crate::physical_runtime::stability::durable_pins::SuccessorRootPin>>
+    {
+        self.start.successor_pin.as_ref()
+    }
+
     pub(in crate::physical_runtime) fn orders_behind_pending_publication(&self) -> bool {
         self.start.orders_behind_pending_publication()
     }

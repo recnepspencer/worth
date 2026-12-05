@@ -57,6 +57,8 @@ where
     limits: Option<WorthQueryApplicationLimits>,
     pub(super) checkpoint_limits: ApplicationHomeCheckpointLimits,
     pub(super) commit_durability: worth_store_application::StoreCommitDurability,
+    pub(super) opening_control:
+        Option<worth_store_application::ApplicationHomeOpeningControlForTest>,
     pub(super) wal_group_commit_policy: worth_store_application::WalGroupCommitPolicy,
     pub(super) roster: WorthQueryApplicationProgramRoster<'authoring, Schema>,
     pub(super) authorization_time_source: Option<WorthQueryRuntimeClock>,
@@ -110,6 +112,7 @@ where
             limits: None,
             checkpoint_limits: ApplicationHomeCheckpointLimits::default(),
             commit_durability: worth_store_application::StoreCommitDurability::StrictFullSync,
+            opening_control: None,
             wal_group_commit_policy: Default::default(),
             roster: WorthQueryApplicationProgramRoster::new(),
             authorization_time_source: None,
@@ -121,6 +124,16 @@ where
             initial_state: Box::new(|_, _, _| Ok(())),
             initial_state_rows: 0,
         }
+    }
+
+    /// Attach Store's receiver-owned opening control to this Home.
+    #[doc(hidden)]
+    pub fn with_opening_control_for_test(
+        mut self,
+        control: worth_store_application::ApplicationHomeOpeningControlForTest,
+    ) -> Self {
+        self.opening_control = Some(control);
+        self
     }
 
     /// Refuses the program's merge policies before anything of a Home is created,

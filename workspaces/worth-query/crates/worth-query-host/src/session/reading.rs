@@ -78,7 +78,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
-        self.with_funded_advancement(&scope, |phase| {
+        self.with_funded_read(&scope, observation.is_some(), |phase| {
             request.read_installed_reading::<R>(&phase, observation, root, parameters)
         })
         .map_err(WorthQueryReadDenial::ExecutionRequest)?

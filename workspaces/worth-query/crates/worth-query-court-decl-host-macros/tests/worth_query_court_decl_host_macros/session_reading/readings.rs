@@ -27,7 +27,10 @@ type Interlude = Option<Box<dyn FnOnce() + Send>>;
 
 /// Counts computations and may run one interlude inside the next of them.
 #[derive(Clone, Default)]
-pub struct Probe(Arc<ProbeState>);
+pub struct Probe {
+    state: Arc<ProbeState>,
+    observation: Option<Arc<dyn Fn() + Send + Sync>>,
+}
 
 #[derive(Default)]
 struct ProbeState {
@@ -36,17 +39,30 @@ struct ProbeState {
 }
 
 impl Probe {
+    pub(super) fn observing(observation: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            observation: Some(Arc::new(observation)),
+            ..Self::default()
+        }
+    }
+
+    fn observing_fields(&self) {
+        if let Some(observation) = &self.observation {
+            observation();
+        }
+    }
+
     pub fn computes(&self) -> usize {
-        self.0.computes.load(Ordering::Relaxed)
+        self.state.computes.load(Ordering::Relaxed)
     }
 
     pub fn during_next_compute(&self, interlude: impl FnOnce() + Send + 'static) {
-        *self.0.interlude.lock().unwrap() = Some(Box::new(interlude));
+        *self.state.interlude.lock().unwrap() = Some(Box::new(interlude));
     }
 
     fn computing(&self) {
-        self.0.computes.fetch_add(1, Ordering::Relaxed);
-        let interlude = self.0.interlude.lock().unwrap().take();
+        self.state.computes.fetch_add(1, Ordering::Relaxed);
+        let interlude = self.state.interlude.lock().unwrap().take();
         if let Some(interlude) = interlude {
             interlude();
         }
@@ -155,6 +171,7 @@ impl Reading<BodySchema> for Display {
         let size = reader
             .field(body, BodyRow::COL.size)
             .ok_or("a body has a size")?;
+        self.0.observing_fields();
         let faces = reader
             .relations_from(BodyFace::reference(), body)
             .map_err(stopped)?;

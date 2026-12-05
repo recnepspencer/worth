@@ -31,6 +31,8 @@ pub(in crate::physical_runtime) struct PhysicalMutationStartPort {
     interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
     orders_behind_pending_publication: bool,
     wal_commit_requirement: crate::physical_runtime::durability::WalCommitRequirement,
+    pub(in crate::physical_runtime) successor_pin:
+        Option<Arc<crate::physical_runtime::stability::durable_pins::SuccessorRootPin>>,
 }
 
 struct PhysicalMutationLifecycleState {
@@ -92,6 +94,7 @@ impl PhysicalMutationRuntimeOwner {
             interruption: None,
             orders_behind_pending_publication: false,
             wal_commit_requirement: Default::default(),
+            successor_pin: None,
         }
     }
 

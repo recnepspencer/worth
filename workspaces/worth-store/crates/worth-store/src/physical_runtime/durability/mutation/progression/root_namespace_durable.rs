@@ -54,6 +54,12 @@ impl RootNamespaceDurablePhysicalMutationMembers {
         self.core.candidate().successor_root().generation()
     }
 
+    pub(in crate::physical_runtime) const fn successor_root(
+        &self,
+    ) -> &worth_store_physical_format::DurablePhysicalRootManifest {
+        self.core.candidate().successor_root()
+    }
+
     pub(in crate::physical_runtime) fn candidate_tier_epoch_anchor(&self) -> Option<[u8; 32]> {
         self.core.candidate().successor_root().tier_epoch_anchor()
     }

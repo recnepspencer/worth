@@ -14,7 +14,7 @@ use worth_query_declaration::facade::{
 };
 use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationMutationOutcome, WorthQueryApplicationProgramMutationPreparation,
-    WorthQueryApplicationRequestMutationDenial,
+    WorthQueryApplicationRequestMutationDenial, WorthQueryApplicationRetainedMutationOutcome,
 };
 
 use super::auto_key::{durable_branch_seed_in_advancement, MAX_AUTO_KEY_PROBES};
@@ -117,6 +117,8 @@ impl<S: ApplicationSchema, P> WorthQueryHostSession<'_, S, P> {
 }
 
 pub(super) mod automatic;
+pub(super) mod outcome;
+pub(super) mod pin;
 impl<Schema, Program> WorthQueryHostSession<'_, Schema, Program>
 where
     Schema: ApplicationSchema,

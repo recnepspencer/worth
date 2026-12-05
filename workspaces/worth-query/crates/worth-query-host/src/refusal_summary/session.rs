@@ -1,9 +1,9 @@
 //! Session actions, live views, managed-index watches, catch-up and sharing.
 use crate::session::{
     snapshot::WorthQuerySnapshotAtHeadDenial, SessionScheduleDenial, WorthQueryLocalSessionDenial,
-    WorthQueryOwnedSessionDenial, WorthQuerySessionRunDenial, WorthQuerySessionSnapshotDenial,
-    WorthQueryTypedLiveCloseDenial, WorthQueryTypedLiveRefreshDenial,
-    WorthQueryTypedManagedIndexRefreshDenial,
+    WorthQueryOwnedSessionDenial, WorthQuerySessionRunAndPinDenial, WorthQuerySessionRunDenial,
+    WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
+    WorthQueryTypedLiveRefreshDenial, WorthQueryTypedManagedIndexRefreshDenial,
 };
 use crate::shared_access::{
     AuthenticationRefusalReason, AuthorizationRefusalReason, ProtocolRefusalReason,
@@ -65,6 +65,24 @@ impl<DomainDenial: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefusal
 impl WorthQueryUserFacingRefusal for std::convert::Infallible {
     fn user_summary(&self) -> Summary {
         match *self {}
+    }
+}
+
+impl<DomainDenial: WorthQueryUserFacingRefusal, Value> WorthQueryUserFacingRefusal
+    for WorthQuerySessionRunAndPinDenial<DomainDenial, Value>
+{
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::Mutation(cause) => cause.user_summary(),
+            Self::DurablePinUnavailable => Summary::with_message(
+                Category::Unsupported,
+                "This workspace cannot save the change and hold the resulting version together.",
+            ),
+            Self::CommittedWithoutPin(_) => Summary::with_message(
+                Category::Conflict,
+                "The change was saved, but the app could not hold that version.",
+            ),
+        }
     }
 }
 

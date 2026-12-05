@@ -1,4 +1,4 @@
-//! Inline serial admissions share a ledger and never construct a worker pool.
+//! Inline serial funding never constructs a worker pool.
 use super::*;
 use std::sync::OnceLock;
 
@@ -8,7 +8,11 @@ impl ExecutionAuthority {
     /// the process's sole physical worker-pool authority.
     pub fn serial() -> &'static Self {
         static SERIAL: OnceLock<ExecutionAuthority> = OnceLock::new();
-        SERIAL.get_or_init(|| Self {
+        SERIAL.get_or_init(Self::inline_serial)
+    }
+
+    pub(super) fn inline_serial() -> Self {
+        Self {
             inner: Arc::new(AuthorityInner {
                 config: ExecutionAuthorityConfig {
                     max_workers: NonZeroUsize::MIN,
@@ -19,7 +23,7 @@ impl ExecutionAuthority {
                     .expect("an empty registry has no conflicting contracts"),
                 ledger: Mutex::new(Ledger::default()),
             }),
-        })
+        }
     }
 }
 

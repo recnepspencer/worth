@@ -1,4 +1,4 @@
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/publish.rs:183-186 sha256:92aa4608f11d99cc181553db4e63ef5f438763bd7fcebda32043686ae1b0071d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/publish.rs:200-203 sha256:92aa4608f11d99cc181553db4e63ef5f438763bd7fcebda32043686ae1b0071d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/plan.rs:325-344 sha256:3a17e0c8b421a4da7b334be02b047caeb6ecadc5403e379d7318c8bf5b45f43b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/head_memo.rs:27-88 sha256:4d52be856474ab3bb25342657d052f79645fdc32a37f1b83b156137a529691e0
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/successor.rs:62-75 sha256:e5b9eca626a4abf4278d9ca131b0bf5fbd5fca0c9f01b073757ab84533221b32

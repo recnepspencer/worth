@@ -3,9 +3,11 @@ mod courts;
 mod derived_graph;
 mod disclosure_courts;
 mod merge_court;
-mod program;
-mod readings;
-mod schema;
+mod parallel_snapshot;
+mod performed_snapshot;
+pub(super) mod program;
+pub(super) mod readings;
+pub(super) mod schema;
 mod snapshot_court;
 mod touch_report;
 

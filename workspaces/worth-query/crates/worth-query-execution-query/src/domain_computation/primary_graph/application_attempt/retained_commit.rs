@@ -34,6 +34,8 @@ where
         let publication = receipt.committed_product_publication();
         let observation = publication.take_client_observation().filter(|observation| {
             observation.branch_identity() == publication.product_branch()
+                && observation.lifecycle_incarnation() == publication.product_incarnation()
+                && observation.reference_generation() == publication.product_generation()
                 && observation.selected_commit() == publication.composite_commit()
         });
         let Some(observation) = observation else {

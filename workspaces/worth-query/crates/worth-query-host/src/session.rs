@@ -23,10 +23,6 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution::facade::{
     application_contribution::{WorthQueryAdvancementDenial, WorthQueryAdvancementPhase},
-    primary_graph::{
-        WorthQueryApplicationCommitReceipt, WorthQueryApplicationUncommitted,
-        WorthQueryRecoveredApplicationCommitReceipt,
-    },
     product::WorthQueryProductBranch,
 };
 use worth_query_publication::facade::application_entry::{
@@ -56,6 +52,8 @@ mod domain_refusal;
 mod eligibility;
 mod environment;
 mod execution;
+pub use execution::outcome::{WorthQuerySessionCommit, WorthQuerySessionRunDenial};
+pub use execution::pin::WorthQuerySessionRunAndPinDenial;
 pub(crate) mod feature_refresh;
 mod historical_snapshot;
 mod home_access;
@@ -148,48 +146,6 @@ pub(super) type QueryBinding<S, I> = <I as ApplicationQueryIntent<S>>::Binding;
 pub(super) type QueryMarker<S, I> = <QueryBinding<S, I> as ApplicationQueryBinding<S>>::Query;
 pub(super) type QueryRow<S, I> = <<QueryBinding<S, I> as ApplicationQueryBinding<S>>::ResultBinding as ApplicationStructuredValueBinding>::Value;
 pub(super) type QueryScope<S, I> = <<QueryBinding<S, I> as ApplicationQueryBinding<S>>::ScopeBinding as ApplicationQueryScopeBinding<S>>::Scope;
-
-/// A committed mutation result paired with its live commit receipt.
-#[derive(Debug)]
-pub struct WorthQuerySessionCommit<ResultValue> {
-    pub(super) receipt: WorthQueryApplicationCommitReceipt,
-    pub(super) result: ResultValue,
-}
-
-impl<ResultValue> WorthQuerySessionCommit<ResultValue> {
-    pub const fn receipt(&self) -> &WorthQueryApplicationCommitReceipt {
-        &self.receipt
-    }
-
-    pub const fn result(&self) -> &ResultValue {
-        &self.result
-    }
-
-    pub fn into_result(self) -> ResultValue {
-        self.result
-    }
-
-    pub fn into_parts(self) -> (WorthQueryApplicationCommitReceipt, ResultValue) {
-        (self.receipt, self.result)
-    }
-}
-
-/// Every non-fresh-commit outcome from [`WorthQueryHostSession::run`] and
-/// [`WorthQueryHostSession::run_with_key`], preserving typed denials and
-/// uncommitted recovery custody without hiding any case.
-#[derive(Debug)]
-pub enum WorthQuerySessionRunDenial<DomainDenial> {
-    Request(WorthQueryApplicationRequestMutationDenial),
-    DomainDenied(DomainDenial),
-    AlreadyCommitted(WorthQueryApplicationCommitReceipt),
-    RecoveredCommitted(WorthQueryRecoveredApplicationCommitReceipt),
-    IdempotencyIntentDrift,
-    /// All bounded deterministic auto-idempotency probe slots were already occupied.
-    AutoIdempotencyKeysExhausted,
-    Cancelled,
-    DeadlineExceeded,
-    Uncommitted(WorthQueryApplicationUncommitted),
-}
 
 /// Reusable authenticated session over a [`WorthQueryApplicationHome`].
 ///
@@ -364,10 +320,17 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     ) -> Result<ExecutionResourceLease<'home>, WorthQueryAdvancementDenial> {
         let lease =
             lease::open_policy_lease(self.home.graph_runtime(), self.settings.policy, scope)?;
-        Ok(match &self.settings.work_ledger {
+        Ok(self.attach_work_ledger(lease))
+    }
+
+    fn attach_work_ledger(
+        &self,
+        lease: ExecutionResourceLease<'home>,
+    ) -> ExecutionResourceLease<'home> {
+        match &self.settings.work_ledger {
             Some(ledger) => lease.with_work_ledger(Arc::clone(ledger)),
             None => lease,
-        })
+        }
     }
 
     pub(crate) fn with_funded_advancement<R>(
@@ -379,6 +342,30 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         let allocation = ExecutionAllocationPolicy::Execution(&lease);
         let graph = self.home.graph_runtime();
         graph.with_funded_application_advancement(scope, allocation, body)
+    }
+
+    fn with_funded_read<R>(
+        &self,
+        scope: &WorthQueryRequestScope,
+        pinned: bool,
+        body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial> {
+        if !pinned {
+            return self.with_funded_advancement(scope, body);
+        }
+        let graph = self.home.graph_runtime();
+        let lease = lease::open_with_serial_fallback(
+            graph,
+            self.settings.policy,
+            scope,
+            ExecutionResourceLease::independent_serial,
+        )?;
+        let lease = self.attach_work_ledger(lease);
+        graph.with_funded_application_advancement(
+            scope,
+            ExecutionAllocationPolicy::Execution(&lease),
+            body,
+        )
     }
 }
 

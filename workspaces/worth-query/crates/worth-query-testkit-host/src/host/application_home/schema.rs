@@ -11,8 +11,8 @@ use worth_query_host::facade::{
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::{
         WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
-        WorthQueryApplicationPrincipalKey, WorthQueryPrimaryGraphBootstrap,
-        WorthQueryPrimaryGraphInstallationDenial, WorthQueryApplicationRelationSeed,
+        WorthQueryApplicationPrincipalKey, WorthQueryApplicationRelationSeed,
+        WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
     },
 };
 
@@ -91,6 +91,10 @@ impl Registration<HomeIdentitySchema> for IdentityBinding {
         Ok(builder.principal_binding(Self::reference()))
     }
 }
+pub fn subject_identity() -> WorthQueryExternalPrincipalIdentity {
+    WorthQueryExternalPrincipalIdentity::new(IssuerExampleIssuer, "subject").unwrap()
+}
+
 pub fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<HomeIdentitySchema>,
     schema: &WorthQueryInstalledApplicationSchema<HomeIdentitySchema>,
@@ -103,7 +107,7 @@ pub fn seed(
             &binding,
             WorthQueryApplicationPrincipalKey::new("host-principal").unwrap(),
             1_u64,
-            WorthQueryExternalPrincipalIdentity::new(IssuerExampleIssuer, "subject").unwrap(),
+            subject_identity(),
             WorthQueryPrincipalMappingStatus::Enabled,
         )
         .unwrap();

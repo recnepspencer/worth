@@ -67,6 +67,7 @@ where
         match self
             .session
             .advance_auto_intent(intent, AutoMutationMode::DryRun)?
+            .into_mutation_outcome()
         {
             WorthQueryApplicationMutationOutcome::Commit(
                 WorthQueryApplicationUncommitted::NoEffect(evidence),

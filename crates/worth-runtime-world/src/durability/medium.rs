@@ -273,6 +273,12 @@ pub trait RuntimeWorldDurableMedium: Debug + Send + Sync {
     ) -> Option<WorldOccurrenceFollowerScope> {
         None
     }
+
+    /// The current owner call requires its occurrence and its retention
+    /// acquisition to share the canonical Relational commit's WAL member.
+    fn requires_occurrence_follower(&self) -> bool {
+        false
+    }
 }
 
 /// Holds the medium's synchronous occurrence offer until the Relational leg

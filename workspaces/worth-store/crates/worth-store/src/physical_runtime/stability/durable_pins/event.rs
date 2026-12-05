@@ -28,6 +28,13 @@ pub(in crate::physical_runtime) enum RootPinEvent {
         inline_tail: Option<(u64, u64)>,
         payload: Vec<u8>,
     },
+    /// The acquire record belongs to the publication of the root it pins.
+    /// The record's birth generation names the root, even after relocation.
+    AcquireSuccessor {
+        pin: RootPinId,
+        policy: RootPinDropPolicy,
+        payload: Vec<u8>,
+    },
     Expiring {
         pin: RootPinId,
     },
@@ -53,16 +60,25 @@ impl RootPinEvent {
                 bytes.push(1);
                 bytes.extend_from_slice(&pin.0.to_le_bytes());
                 bytes.extend_from_slice(&root.to_le_bytes());
-                bytes.push(match policy {
-                    RootPinDropPolicy::RefuseIfPinnedByChild => 0,
-                    RootPinDropPolicy::RetainUntilChildrenDrain => 1,
-                });
+                bytes.push(policy_tag(*policy));
                 bytes.push(u8::from(parent.is_some()));
                 bytes.extend_from_slice(&parent.map_or(0, |parent| parent.0).to_le_bytes());
                 let (segment, generation) = inline_tail.unwrap_or((0, 0));
                 bytes.push(u8::from(inline_tail.is_some()));
                 bytes.extend_from_slice(&segment.to_le_bytes());
                 bytes.extend_from_slice(&generation.to_le_bytes());
+                let length = u16::try_from(payload.len()).expect("payload length is bounded");
+                bytes.extend_from_slice(&length.to_le_bytes());
+                bytes.extend_from_slice(payload);
+            }
+            Self::AcquireSuccessor {
+                pin,
+                policy,
+                payload,
+            } => {
+                bytes.push(4);
+                bytes.extend_from_slice(&pin.0.to_le_bytes());
+                bytes.push(policy_tag(*policy));
                 let length = u16::try_from(payload.len()).expect("payload length is bounded");
                 bytes.extend_from_slice(&length.to_le_bytes());
                 bytes.extend_from_slice(payload);
@@ -90,11 +106,7 @@ impl RootPinEvent {
         let event = match kind {
             1 => {
                 let root = cursor.u64()?;
-                let policy = match cursor.u8()? {
-                    0 => RootPinDropPolicy::RefuseIfPinnedByChild,
-                    1 => RootPinDropPolicy::RetainUntilChildrenDrain,
-                    _ => return None,
-                };
+                let policy = decode_policy(cursor.u8()?)?;
                 let parent = cursor.flagged(|cursor| cursor.u64().map(RootPinId))?;
                 let inline_tail = cursor.flagged(|cursor| Some((cursor.u64()?, cursor.u64()?)))?;
                 let length = usize::from(u16::from_le_bytes(cursor.take(2)?.try_into().ok()?));
@@ -113,9 +125,36 @@ impl RootPinEvent {
             }
             2 => Self::Expiring { pin },
             3 => Self::Expired { pin },
+            4 => {
+                let policy = decode_policy(cursor.u8()?)?;
+                let length = usize::from(u16::from_le_bytes(cursor.take(2)?.try_into().ok()?));
+                if length > MAXIMUM_PIN_PAYLOAD_BYTES {
+                    return None;
+                }
+                Self::AcquireSuccessor {
+                    pin,
+                    policy,
+                    payload: cursor.take(length)?.to_vec(),
+                }
+            }
             _ => return None,
         };
         (cursor.at == bytes.len()).then_some(event)
+    }
+}
+
+fn policy_tag(policy: RootPinDropPolicy) -> u8 {
+    match policy {
+        RootPinDropPolicy::RefuseIfPinnedByChild => 0,
+        RootPinDropPolicy::RetainUntilChildrenDrain => 1,
+    }
+}
+
+fn decode_policy(tag: u8) -> Option<RootPinDropPolicy> {
+    match tag {
+        0 => Some(RootPinDropPolicy::RefuseIfPinnedByChild),
+        1 => Some(RootPinDropPolicy::RetainUntilChildrenDrain),
+        _ => None,
     }
 }
 
