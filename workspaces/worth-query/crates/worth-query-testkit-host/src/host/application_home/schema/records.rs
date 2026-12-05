@@ -54,7 +54,8 @@ impl Relation for AccountOwner {
     type To = Account;
 }
 impl AccountOwner {
-    pub fn reference() -> ApplicationRelationRef<super::HomeIdentitySchema, Self, Principal, Account> {
+    pub fn reference() -> ApplicationRelationRef<super::HomeIdentitySchema, Self, Principal, Account>
+    {
         relation(HomeRecords, Principal, Self)
     }
 }
@@ -110,6 +111,13 @@ pub struct AccountIdentity;
 impl Aspect for AccountIdentity {
     const NAME: &'static str = "AccountIdentity";
     type Row = AccountIdentityRow;
+}
+/// The account row's typed column selections.
+impl AccountIdentity {
+    pub const NUMBER: FieldSelection<HomeRecords, Account, AccountIdentity, String> =
+        FieldSelection::at("AccountNumber");
+    pub const BALANCE: FieldSelection<HomeRecords, Account, AccountIdentity, u64> =
+        FieldSelection::at("Balance");
 }
 pub struct AccountIdentityRow {
     pub number: String,
