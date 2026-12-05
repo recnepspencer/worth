@@ -136,7 +136,8 @@ impl RecordPublicationDirector {
 
     /// Fences WAL-first installs, then publishes the chain: the checkpoint
     /// that holds the fence certifies a root containing every completed
-    /// WAL-first commit it compacts.
+    /// WAL-first commit it compacts. A checkpoint first pre-drains, so this
+    /// publication writes only what installed after the pre-drain took.
     pub(in crate::physical_runtime) fn fence_and_publish_committed_chain(
         &self,
     ) -> Result<

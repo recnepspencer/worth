@@ -12,6 +12,10 @@ Now each hold runs one slice (one repacked generation, one extent move, or a
 reclaim pass of at most 8 artifacts), and commits take the writer between
 slices. The per-checkpoint ceiling is unchanged: 2 rounds of 16 repacked
 generations, 64 extent moves and 4 reclaim passes of 64 artifacts and 64 MiB.
+The trailing repack checkpoint of each round takes no writer hold at all: it is
+a fuzzy Store checkpoint that orders WAL-first installs behind its own install
+fence, as the Home checkpoint does, so holding the writer only stalled commits
+for its whole writeback.
 
 The Store passes are abstracted to what the schedule reads: the count each
 pass reports, its end, and the bytes a reclaim pass retired. `Budget` holds the
@@ -37,6 +41,7 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 | `nextSlice_within_remaining` | a slice never asks past what is left of its round's or pass's ceiling, and always asks for something |
 | `full_slices_reach_the_monolithic_ceiling` | no debt laundering: with every slice spent in full, the sliced schedule requests exactly 2 × 16 generations, 2 × 64 moves and 2 × 4 × 64 artifacts over 224 holds, then ends |
 | `reclaim_slice_bytes_are_the_pass_window` | a reclaim slice may spend whatever its pass has left of `PASS_BYTES`, so byte admission is the monolithic pass's |
+| `repack_checkpoint_runs_without_writer`, `held_slices_are_all_but_the_repack_checkpoint` | the trailing repack checkpoint runs without a writer hold (a busy writer neither defers it nor is stalled by it); every other slice still holds the writer, and `boundary_stop_takes_no_hold` defers only a held slice. That fuzzy Store checkpoint orders installs behind its own fence (`specs/lean/unfenced_checkpoint_predrain`) |
 | `stopped_names_no_slice`, `stopped_answer_ends_after_one_hold` | a stopped request ends reclamation after the hold that saw it |
 | `boundary_stop_takes_no_hold` | cancellation, or a writer still busy at the remaining wait, ends reclamation at the slice boundary without another hold |
 | `execution_failure_propagates` | `Failure::Execution` leaves the loop from the hold that met it |

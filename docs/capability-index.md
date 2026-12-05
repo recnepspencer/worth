@@ -183,7 +183,16 @@ leaves the branch head unchanged and the settlement can be retried. Recovery
 finishes an interrupted publication once. Subscriber callbacks run after branch
 coordination is released. A family can install a `merge_only` fresh producer
 for each applicability whose ordinary operation reconciles identity using a
-predecessor or prior output relation. See [fresh producer bindings](../workspaces/worth-query/docs/foundations/branches-and-previews.md).
+predecessor or prior output relation. Declare
+`settled_upstream_families = &[UpstreamFamily::IDENTITY]` on the settlement-only
+producer and connect its strict prerequisite using the output graph. Call
+`reader.current_output::<UpstreamFamily, _>(&upstream_scope)` before reading its
+output fields or relations, including keyed owned children. Query checks each
+entity against the publication that settled earlier in this wave or passed
+verification on the staged merge. Every supported case of a declared
+upstream family needs a canonical fresh producer. Cross-family dependency
+cycles refuse installation, and instance cycles refuse atomic settlement.
+See [fresh producer bindings](../workspaces/worth-query/docs/foundations/branches-and-previews.md).
 [Merge court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/atomic_merge_court.rs),
 [pick, revert, and approval court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/patch_court.rs),
 [publication and recovery courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/settlement_publication_court.rs).

@@ -26,6 +26,12 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                     relation.name(),
                 )
             };
+            if self
+                .source_query
+                .is_some_and(|access| access.refuses_output_search(relation.from()))
+            {
+                return Err(denied());
+            }
             let admission = self.admission_identity.ok_or_else(denied)?;
             let contracts = self.admitted_contracts.clone().ok_or_else(denied)?;
             self.admit_decision_target(&relation_target(

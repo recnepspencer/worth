@@ -25,7 +25,10 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         )
         .map_err(|cause| Denial::Control(Box::new(self.record_control_refusal(cause))))
     }
-    pub fn record_observation_failure(&self, cause: &Denial) {
+    pub(in crate::domain_computation::primary_graph) fn record_observation_failure(
+        &self,
+        cause: &Denial,
+    ) {
         // First/cold/restoration unavailability is an explicit data posture.
         // A handler may choose full computation, but cannot swallow admission loss.
         let data_posture = match cause {

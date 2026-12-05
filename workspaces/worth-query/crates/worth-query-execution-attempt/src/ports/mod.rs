@@ -46,6 +46,11 @@ pub trait CandidateReadSupportPort: Send + Sync {
     ) -> bool {
         false
     }
+    fn verified_publication(
+        &self,
+    ) -> Option<&worth_relational::facade::mvcc::RelationalRequiredOutputPublication> {
+        None
+    }
     fn read(&self) -> Option<crate::domain_computation::primary_graph::provider::ParentRead> {
         None
     }

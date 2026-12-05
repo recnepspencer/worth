@@ -1,5 +1,6 @@
 import SemanticGit.Conformance.ImpactPreview
 import SemanticGit.Conformance.AtomicDerivedSettlement
+import SemanticGit.Conformance.SettledUpstream
 import SemanticGit.Conformance.WorkspaceUndo
 import SemanticGit.Conformance.MergeAlgebra
 import SemanticGit.Conformance.Naming
@@ -327,6 +328,10 @@ def main (args : List String) : IO UInt32 := do
     match ← SemanticGit.Conformance.ImpactPreview.check paths with
     | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
     | .ok count => IO.println s!"conformance OK: {count} naming and workflow impact previews"; return 0
+  if let ["settled-upstream", dir] := args then
+    match ← SemanticGit.Conformance.SettledUpstream.check dir with
+    | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+    | .ok () => IO.println "conformance OK: six chained settlements on both media"; return 0
   if let ["settlement-producer-dispatch", dir] := args then
     match ← SemanticGit.Conformance.AtomicDerivedSettlement.checkProducerDispatch dir with
     | .error why => IO.eprintln s!"REFUTED: {why}"; return 1

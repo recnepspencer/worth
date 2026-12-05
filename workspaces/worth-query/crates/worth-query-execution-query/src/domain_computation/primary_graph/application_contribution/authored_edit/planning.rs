@@ -87,7 +87,7 @@ where
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
         unseen: &UnseenAuthoredEnvelope<'_>,
     ) -> Result<PrefixCandidate<S, B>, WorthQueryOutputDemandDenial> {
-        let mut admission = self.execution_admission(context)?;
+        let mut admission = self.execution_admission(context, AuthoredCandidateRound::Initial)?;
         let identities = self
             .key
             .stage_with_encoded_input::<S, B>(&self.input, self.ordinal)

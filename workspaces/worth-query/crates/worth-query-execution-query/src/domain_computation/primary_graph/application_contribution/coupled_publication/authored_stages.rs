@@ -58,13 +58,14 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         }
         Ok(())
     }
-    pub fn prepare_stage(
+    pub(super) fn prepare_stage(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         before_pin: &worth_relational::facade::runtime::RelationalPinnedRead,
         candidate: &mut RelationalAuthoredCoupledCandidate<'_>,
         physical: usize,
         capture: &CapturedAuthoredEditStage<S>,
+        round: AuthoredCandidateRound,
     ) -> Result<DeclaredCoupledOutputDemands, CoupledSourceReadStop> {
         let context = AuthoredEditStageContext {
             phase: self.phase,
@@ -73,6 +74,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let pin = candidate.pin_source(execution)?;
         let (prepared, reads) = self.deciding(|| {
             capture.executor.prepare(
+                round,
                 execution,
                 &context,
                 self.coordination,

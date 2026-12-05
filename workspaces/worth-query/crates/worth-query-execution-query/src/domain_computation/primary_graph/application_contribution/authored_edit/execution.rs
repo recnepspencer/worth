@@ -79,6 +79,7 @@ where
     }
     fn prepare<'run>(
         &self,
+        round: AuthoredCandidateRound,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, 'run, '_, S>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
@@ -105,7 +106,7 @@ where
         let core = ErasedAuthoredStageCore::new(self.ordinal, B::IDENTITY);
         let refuse = |detail| core.refuse(detail);
         let stopped = |cause| core.stopped(cause);
-        let mut admission = self.execution_admission(context)?;
+        let mut admission = self.execution_admission(context, round)?;
         core.require_source(self.source, admission.operation.scope_entity_id())?;
         let identities = self
             .key

@@ -11,10 +11,11 @@ mod pending;
 mod producer;
 use pending::PendingOutputDemand;
 impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run, 'phase, S> {
-    pub fn prepare(
+    pub(super) fn prepare(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         candidate: &mut RelationalAuthoredCoupledCandidate<'_>,
+        round: AuthoredCandidateRound,
     ) -> Result<(), CoupledSourceReadStop> {
         if let Some(cause) = self.demands.take_failure() {
             return Err(CoupledSourceReadStop::capture(cause));
@@ -159,7 +160,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                     .map_err(|cause| cause.0)?;
             }
             let mut demands =
-                self.prepare_stage(execution, &before_pin, candidate, physical, capture)?;
+                self.prepare_stage(execution, &before_pin, candidate, physical, capture, round)?;
             if let Some(cause) = demands.take_failure() {
                 return Err(CoupledSourceReadStop::capture(cause));
             }

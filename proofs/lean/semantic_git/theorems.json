@@ -627,6 +627,10 @@
       "type": "∀ (evaluate : List SemanticGit.CausalMergeSoundness.ReadImage → Nat) (cached : Nat) (observed merged : List SemanticGit.CausalMergeSoundness.ReadImage), cached = evaluate observed → SemanticGit.CausalMergeSoundness.settleOutput evaluate cached observed merged = evaluate merged"
     },
     {
+      "name": "SemanticGit.CausalMergeSoundness.MergedDerivedDagEqualsFreshEval",
+      "type": "∀ {Node Authored Output : Type} {depends : Node → Node → Prop} (wf : WellFounded depends) (evaluate : (v : Node) → Authored → ((u : Node) → depends u v → Output) → Output) (merged : Authored) (settled : Node → Output) (observedAuthored : Node → Authored) (observedParents : (v u : Node) → depends u v → Output) (retained : Node → Output) (current : Node → SemanticGit.CausalMergeSoundness.Currentness), (∀ v, retained v = evaluate v (observedAuthored v) (observedParents v)) → (∀ v, SemanticGit.CausalMergeSoundness.moved (current v) = false → observedAuthored v = merged) → (∀ v, SemanticGit.CausalMergeSoundness.moved (current v) = false → ∀ u h, observedParents v u h = settled u) → (∀ v, settled v = if SemanticGit.CausalMergeSoundness.moved (current v) then evaluate v merged (fun u _ => settled u) else retained v) → ∀ v, settled v = SemanticGit.CausalMergeSoundness.freshDagValue wf evaluate merged v"
+    },
+    {
       "name": "SemanticGit.CausalMergeSoundness.CausalImpactPreviewNonInterference",
       "type": "∀ (sees : Nat → SemanticGit.DiffNonInterference.Report → Bool) (parents : List (List Nat)) {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared : List Nat} {a b : SemanticGit.DiffNonInterference.World}, SemanticGit.DiffNonInterference.Paired declared a b → SemanticGit.CausalMergeSoundness.impactOf sees parents (SemanticGit.DiffNonInterference.reported policy declared a) = SemanticGit.CausalMergeSoundness.impactOf sees parents (SemanticGit.DiffNonInterference.reported policy declared b)"
     },

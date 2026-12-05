@@ -106,6 +106,8 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         let Some(child) = child else {
             return Ok(None);
         };
+        super::settled_reads::admit_entity(self.source_query, relation.child, child)
+            .map_err(HandlerExecutionDenial::new)?;
         self.reader.realized_scope.record(child);
         let execution = self.reader.execution;
         self.reader
@@ -122,6 +124,12 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         relation: OwnedRelationNames<'_>,
         owner: NativeIdentity<'_>,
     ) -> Result<Vec<WorthQueryInvariantEntityIdentity<(), ()>>, Denial> {
+        super::settled_reads::admit_adjacency(
+            self.source_query,
+            relation.owner,
+            owner.entity_id,
+            relation.child,
+        )?;
         let layout = self.owned_layout(relation)?;
         let key = key_locus(relation, &layout);
         self.admit_owned_reads(relation, &key)?;
@@ -171,7 +179,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         key: &ApplicationFieldBindingLocus,
     ) -> Result<(), Denial> {
         for target in [relation.target(), key_target(key)] {
-            self.admit_decision_target(&target)
+            super::native_decision::admit_target(self.admitted_contracts.as_deref(), &target)
                 .map_err(|denial| decision_traversal_denial(&denial))?;
         }
         Ok(())
@@ -184,6 +192,12 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         owner: NativeIdentity<'_>,
         key: AspectValue,
     ) -> Result<OwnedChildPoint, Denial> {
+        super::settled_reads::admit_adjacency(
+            self.source_query,
+            relation.owner,
+            owner.entity_id,
+            relation.child,
+        )?;
         let locus = key_locus(relation, layout);
         self.admit_owned_reads(relation, &locus)?;
         let phase = self
