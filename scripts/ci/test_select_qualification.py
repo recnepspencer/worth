@@ -23,7 +23,9 @@ class QualificationSelectionTests(unittest.TestCase):
                        routing.WORKSPACES['query']: [('workspaces/query/owner', True),
                                                      ('crates/shared', False)],
                        routing.WORKSPACES['bank']: [('workspaces/bank/owner', True)],
-                       routing.FIXTURE: [('fixture/consumer', True), ('crates/shared', False)]}
+                       routing.FIXTURE: [('fixture/consumer', True), ('crates/shared', False)],
+                       routing.DEVTOOLS: [('workspaces/devtools/owner', True),
+                                          ('workspaces/query/owner', False)]}
         self.discover = Mock(side_effect=lambda repo, manifest, **_: self.graphs[manifest])
 
     def selected(self, *paths):
@@ -36,6 +38,16 @@ class QualificationSelectionTests(unittest.TestCase):
         self.assertEqual(self.selected('fixture/consumer/tests/claim.rs'), (False, True))
         self.assertEqual(self.selected('crates/shared/tests/unrelated.rs'), (False, False))
         self.assertEqual(self.selected('workspaces/bank/owner/src/lib.rs'), (True, False))
+
+    def test_devtools_runs_only_when_its_cargo_closure_changes(self):
+        def devtools(*paths):
+            return routing.select(self.root, paths, self.discover)['devtools']
+        self.assertTrue(devtools('workspaces/devtools/owner/src/lib.rs'))
+        self.assertTrue(devtools('workspaces/query/owner/src/lib.rs'))
+        self.assertTrue(devtools('workspaces/worth-devtools/Cargo.lock'))
+        self.assertFalse(devtools('crates/root-owner/src/changed.rs'))
+        self.assertFalse(devtools('docs/consumer.md', 'plans/task.md'))
+        self.assertTrue(devtools('.github/workflows/ci.yml'))
 
     def test_configured_documents_select_docs_but_unrelated_plans_and_slot_data_skip_both(self):
         self.assertEqual(self.selected('docs/consumer.md'), (True, False))
@@ -99,11 +111,13 @@ class QualificationSelectionTests(unittest.TestCase):
                 '--event-path', str(event_path), '--output', str(output)]
         with patch('sys.argv', args), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(routing.main(), 0)
-        self.assertEqual(output.read_text(), 'consumer_docs=false\ncheckpoint_recovery=true\n')
+        self.assertEqual(output.read_text(),
+                         'consumer_docs=false\ncheckpoint_recovery=true\ndevtools=false\n')
         event_path.unlink()
         with patch('sys.argv', args), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(routing.main(), 0)
-        self.assertTrue(output.read_text().endswith('consumer_docs=true\ncheckpoint_recovery=true\n'))
+        self.assertTrue(output.read_text().endswith(
+            'consumer_docs=true\ncheckpoint_recovery=true\ndevtools=true\n'))
 
 
 if __name__ == '__main__':
