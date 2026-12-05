@@ -14,7 +14,7 @@ use worth_foundational::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_program::{
     ApplicationWorkflowDataFlow, ApplicationWorkflowDefinitionContentIdentity,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{
     identity::EntityId, runtime::RelationalRuntime, snapshots::SnapshotHandle,
 };

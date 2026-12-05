@@ -28,7 +28,7 @@ pub mod prepared_inputs;
 pub use borrowed::BorrowedOperationProjection;
 pub use prepared_inputs::PreparedCurrentInputs;
 pub mod component_reads;
-pub mod computation_calls;
+pub(crate) mod computation_calls;
 pub mod current_output;
 pub use current_output::CertifiedOutputCorrespondence;
 pub mod decision_plan;
@@ -60,9 +60,6 @@ pub use output_availability::{
 pub use shared_owner_scope::SharedOwnerRelation;
 pub mod prior_output;
 
-pub use computation_calls::{
-    CallShape, CallShapeTransition, CallVisit, ComputationCallCharge, ComputationCallSequence,
-};
 pub use current_output::{
     WorthQueryCurrentOutputDenial, WorthQueryCurrentOutputDenialKind,
     WorthQueryCurrentOutputSelection,

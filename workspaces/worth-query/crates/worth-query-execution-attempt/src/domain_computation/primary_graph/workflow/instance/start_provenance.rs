@@ -9,7 +9,7 @@ use worth_execution::{ExecutionByteBuffer, ExecutionRequest};
 use worth_foundational::facade::{AspectValue, InternedString};
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
 use worth_relational::facade::{
     identity::EntityId,
     runtime::{RelationalPinnedReadAdmissionDenial, RelationalRuntime},

@@ -7,7 +7,7 @@ use super::WorkflowDefinitionExpectedPredecessor;
 use crate::domain_computation::primary_graph::workflow::definition::WorkflowLineagePublicationTarget;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 const LINEAGE_LOOKUP_LIMIT: usize = 2;
 pub(super) const CURRENT_DEFINITION_WORK_LIMIT: usize = 2;

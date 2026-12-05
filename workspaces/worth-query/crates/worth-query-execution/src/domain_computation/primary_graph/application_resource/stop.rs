@@ -31,7 +31,7 @@ pub(super) enum ResourceCause {
             crate::domain_computation::WorthQueryProviderSessionControlStopKind,
         >,
     ),
-    ParameterCapture(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
+    ParameterCapture(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial),
     Admission(ResourceAdmissionDenial),
     Storage(ResourceStorageDenial),
     Value(CaptureStop<ResourceValueDenial>),
@@ -317,7 +317,7 @@ mod incarnation_projection_tests {
         WorthQueryOperationAuthorizationDenialKind as Kind,
         WorthQueryOperationAuthorizationRefusalKind as Refusal,
     };
-    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
     #[test]
     fn stale_disclosure_is_distinct_from_foreign_runtime_in_public_resource_stop_kind() {
         for (cause, expected) in [

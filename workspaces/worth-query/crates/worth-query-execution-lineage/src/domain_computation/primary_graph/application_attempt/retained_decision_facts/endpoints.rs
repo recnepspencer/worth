@@ -2,7 +2,7 @@
 //! remains separately owned; every NEW capture/sort/union backing is admitted.
 use std::{cell::Cell, ops::Deref, sync::Arc};
 use worth_execution::{ExecutionArray, ExecutionArrayBuilder};
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_relational::facade::identity::EntityId;
 
 #[derive(Debug)]
@@ -48,7 +48,7 @@ impl AdmittedAdjacencyEndpoints {
         request: Option<
             &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         >,
-    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<Self, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
         Self::preserve(
             input,

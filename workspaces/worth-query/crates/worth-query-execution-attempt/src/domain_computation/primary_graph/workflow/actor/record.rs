@@ -94,7 +94,7 @@ pub fn observe_actor_fields(
     facts: &mut Vec<crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact>,
 ) -> Result<
     Option<EntityId>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 > {
     use crate::domain_computation::primary_graph::application_attempt::observe_field_value;
     use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
@@ -149,7 +149,7 @@ pub fn validate_actor_applicability(
     required: bool,
 ) -> Result<
     Option<EntityId>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 > {
     if actor.is_some() == required {
         Ok(actor)
@@ -160,9 +160,9 @@ pub fn validate_actor_applicability(
 
 /// Current native actor corruption is distinct from foreign occurrence affinity.
 pub fn actor_record_corruption(
-) -> worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial {
+) -> worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial {
     use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
     Denial::new(
         Kind::InvalidAuthoritativeValue,
         "current workflow actor record is malformed",

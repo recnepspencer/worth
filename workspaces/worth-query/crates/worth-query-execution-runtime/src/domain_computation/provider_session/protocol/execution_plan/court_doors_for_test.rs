@@ -7,6 +7,6 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
         self,
         product: crate::basis::WorthQueryProductBranchLease,
     ) -> Result<Self, WorthQueryProviderSessionFailure> {
-        Self::bind_application_product(self, product)
+        Self::bind_application_product(self, product.into_provider_product_observation())
     }
 }

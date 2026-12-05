@@ -9,7 +9,7 @@ use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOpera
 use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use worth_query_declaration::lifecycle_effect_derivation_authority::DerivedApplicationCapabilityLifecycleEffect;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub(super) mod sealed {
     pub(in crate::domain_computation::primary_graph::application_attempt) trait Sealed {}

@@ -7,7 +7,7 @@ use crate::equality_type_id::EqualityTypeId;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBindingDescriptor;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::WorthQueryAdmittedOperation;
 

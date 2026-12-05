@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 use std::collections::BTreeMap;
 
 use worth_query_installation::facade::{
@@ -10,7 +10,7 @@ use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::WorthQueryApplicationObservedFact;
 use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 use super::governance_materialization::{GovernanceEffects, GovernanceReadSet};
 use super::provider_execution::elevation_currentness::WorthQueryElevationCommitCurrentness;

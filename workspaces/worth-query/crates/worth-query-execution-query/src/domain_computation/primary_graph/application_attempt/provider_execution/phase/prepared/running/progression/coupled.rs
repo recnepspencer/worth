@@ -17,7 +17,7 @@ use crate::domain_computation::provider_session::{
     ManagedGraphWorkSessionPrimaryExt as _, WorthQueryProviderSessionTerminalBinding,
 };
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_relational::facade::identity::EntityId;
 
 use crate::domain_computation::primary_graph::{

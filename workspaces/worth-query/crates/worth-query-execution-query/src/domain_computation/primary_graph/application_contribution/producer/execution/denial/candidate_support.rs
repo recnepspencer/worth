@@ -3,7 +3,7 @@ use super::*;
 use crate::domain_computation::primary_graph::WorthQueryManagedComputationInterruption as Interrupted;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial as Advance;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Attempt;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 pub fn candidate_support_denied(
     cause: WorthQueryApplicationAttemptDenial,
 ) -> WorthQueryOutputDemandDenial {

@@ -1,68 +1,6 @@
 use super::*;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
-impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    pub fn execute_application_query_one_shot_admitted_with_native_access<
-        Query,
-        Parameters,
-        QueryResult,
-        Principal,
-        PrincipalIdentity,
-        Scope,
-    >(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        plan: WorthQueryAdmittedApplicationQueryPlan<
-            '_,
-            Schema,
-            Query,
-            Parameters,
-            QueryResult,
-            Principal,
-            PrincipalIdentity,
-            Scope,
-        >,
-
-        native: &mut super::super::ApplicationQueryNativeAccess<'_>,
-    ) -> Result<
-        super::outcome::CompletedOneShotRead<Query, QueryResult>,
-        WorthQueryAdmittedOneShotStop,
-    >
-    where
-        QueryResult: WorthQueryApplicationProjection<Schema, Query>,
-    {
-        let spent = OneShotReadWorkObservation::new();
-        super::plan_admission::validate_one_shot_plan_with_native_access(
-            execution, self, &plan, native,
-        )
-        .map_err(WorthQueryAdmittedOneShotStop::Execution)?;
-
-        let (raw, authorization_work, read_proof) =
-            match super::super::authorized_read::execute_selected_authorized_read_with_native_access(
-                execution, self, &plan, &spent, native,
-            ) {
-                Ok(read) => read,
-                Err(SelectedAuthorizedReadStop::Read(denial)) => {
-                    let result = Err(map_authorized_read_denial(
-                        WorthQueryAuthorizedApplicationReadDenial::Read(denial),
-                        plan.query.name(),
-                    ));
-                    return settle_admitted_read(&spent, result);
-                }
-                Err(stop) => return Err(map_selected_read_stop(stop, plan.query.name())),
-            };
-        let result = super::outcome::complete_one_shot(
-            execution,
-            self,
-            plan,
-            raw,
-            authorization_work,
-            read_proof,
-        );
-        settle_admitted_read(&spent, result)
-    }
-}
-
 pub fn settle_admitted_read<Query, QueryResult>(
     spent: &OneShotReadWorkObservation,
     result: Result<
@@ -133,3 +71,5 @@ use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Contr
     };
     WorthQueryAdmittedOneShotStop::Execution(denial(kind, query, query))
 }
+
+mod coordination;

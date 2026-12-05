@@ -17,6 +17,7 @@ pub(super) use preparation::prepare;
 use std::sync::Arc;
 use worth_foundational::facade::CanonicalDigestId;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::WorthQueryInstalledResourceAccessContract;
 
 #[expect(
@@ -30,8 +31,8 @@ pub(super) enum ResourceAdmissionDenial {
     OriginalScopeGenerationChanged,
     MissingGraph,
     MissingPrincipalBinding,
-    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
-    DisclosureAuthorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
+    DisclosureAuthorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
     Scope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     Security(crate::basis::WorthQueryProductBranchAdmissionDenial),
     Contract(crate::domain_computation::authorization::application_disclosure::contract::WorthQueryApplicationDisclosureContractDenial),
@@ -52,7 +53,7 @@ pub(super) struct ResourceActionRead<'a, Schema, Scope> {
     parameters: CanonicalDigestId,
     basis: WorthQueryApplicationBasisIdentity,
     contract: Arc<WorthQueryInstalledResourceAccessContract>,
-    session: WorthQueryManagedGraphWorkSession,
+    session: WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     proof: Option<WorthQuerySessionResourceReadProof>,
     authorization: WorthQueryRetainedAuthorizationDecisionFacts,
     governance: WorthQueryApplicationQueryGovernance,
@@ -60,7 +61,7 @@ pub(super) struct ResourceActionRead<'a, Schema, Scope> {
 }
 
 pub(super) struct ResourceActionTerminal {
-    session: WorthQueryManagedGraphWorkSession,
+    session: WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     proof: WorthQuerySessionResourceReadProof,
     _authorization: WorthQueryRetainedAuthorizationDecisionFacts,
     _governance: WorthQueryApplicationQueryGovernance,

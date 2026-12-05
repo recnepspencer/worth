@@ -1,7 +1,7 @@
 //! Original handler input retained independently of authorization mode.
 use super::WorthQueryAdmittedOperation;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn retain_original_scope<Schema, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

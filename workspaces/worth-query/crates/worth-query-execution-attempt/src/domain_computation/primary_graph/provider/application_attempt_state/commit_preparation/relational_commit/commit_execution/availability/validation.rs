@@ -2,7 +2,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::ObservedSourcePublication;
 use std::sync::Arc;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 pub(super) fn validate(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     provider: &WorthQueryPrimaryGraphProvider,

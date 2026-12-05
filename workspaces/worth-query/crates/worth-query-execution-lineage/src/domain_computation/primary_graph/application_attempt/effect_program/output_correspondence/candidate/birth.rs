@@ -7,7 +7,7 @@ use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, WorthQueryApplicationOutputRole, WorthQueryCreateOutput,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::transactions::CreatedEntityRef;
 

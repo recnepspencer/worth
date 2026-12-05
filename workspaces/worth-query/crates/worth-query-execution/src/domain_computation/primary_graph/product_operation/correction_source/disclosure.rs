@@ -65,7 +65,7 @@ pub enum WorthQueryCorrectionDerivationDenial {
     ),
     Action(worth_query_installation::facade::WorthQueryActionResolutionDenial),
     RequiredOutputReconciliation,
-    Workflow(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
+    Workflow(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial),
     TargetProgram(
         worth_query_execution_contracts::facade::WorthQuerySelectedProgramInspectionDenial,
     ),

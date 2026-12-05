@@ -6,7 +6,7 @@ impl WorthQueryPrimaryGraphCommitEvidence {
     pub fn rebased_source_facts_for_test(
         &self,
     ) -> Result<
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         FailedRebase,
     > {
         Self::rebased_source_facts(self)

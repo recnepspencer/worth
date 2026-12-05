@@ -1,7 +1,7 @@
 //! Original ordinals and persistent per-call dependency sets.
 use super::*;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionOrderedMap};
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ComputationFactIndex {
     pub ordinals: std::sync::Arc<ExecutionOrderedMap<usize, WorthQueryApplicationFactKey>>,

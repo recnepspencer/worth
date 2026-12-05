@@ -28,6 +28,6 @@ where
             Input,
             Scope,
         >,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     >;
 }

@@ -36,7 +36,7 @@ impl ComputationChanges {
     #[doc(hidden)]
     pub fn bind_original_for_test(
         self,
-        original: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        original: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     ) -> Self {
         Self::bind_original(self, original)
     }

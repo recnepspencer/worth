@@ -6,7 +6,7 @@ use worth_query_installation::facade::{
 
 use crate::basis::{WorthQueryProductBranch, WorthQueryProductBranchReadIdentity};
 use crate::domain_computation::primary_graph::WorthQueryOperationProjectionDenial;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Owner-bound definition contract for one exact selected branch occurrence.
 ///

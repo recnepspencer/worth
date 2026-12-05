@@ -73,4 +73,4 @@ pub use crate::domain_computation::primary_graph::causal_inspection::{
 };
 pub use crate::domain_computation::primary_graph::managed_bridge::causal_reporting::WorthQueryBridgeCausalReportingDenial;
 pub use worth_query_execution_contracts::facade::IndexedSelectionReobserveDenial;
-pub use worth_query_execution_runtime::facade::StoreDenial;
+pub use worth_query_execution_contracts::facade::StoreDenial;

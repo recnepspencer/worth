@@ -36,7 +36,7 @@ pub(super) fn validate_active_capability_currentness(
             authorization_registry.bridge(),
         )
         .map_err(|cause| {
-            worth_query_execution_runtime::facade::relational_read_denial(
+            worth_query_execution_contracts::facade::relational_read_denial(
                 cause,
                 "authorization currentness",
             )

@@ -4,7 +4,7 @@ use super::super::application_attempt_state::coupled_publication::{
 };
 use super::super::authored_retirement_selection::{coupling_posture, AuthoredCouplingPosture};
 use super::*;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_relational::facade::mvcc::{
     RelationalAuthoredCoupledOwners, RelationalAuthoredCoupledProducerAssembly,

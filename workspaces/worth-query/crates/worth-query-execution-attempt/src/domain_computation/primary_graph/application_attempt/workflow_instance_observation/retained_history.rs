@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain_computation::primary_graph::PrimaryGraphHandleWorkflowExt;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl ObservedWorkflowInstance {
     /// Every step the lineage has taken up to this instance's next one: its

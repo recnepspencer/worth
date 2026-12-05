@@ -27,6 +27,7 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestSco
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::{
     identity::EntityId, transactions::RelationalExecutionDenialCause as Cause,
@@ -111,7 +112,12 @@ impl SelectionRows {
 }
 
 pub struct ManagedSelectionLease<'parent, 'request, 'authority> {
-    proof: WorthQueryManagedIndexSelectionProof<'parent, 'request, 'authority>,
+    proof: WorthQueryManagedIndexSelectionProof<
+        'parent,
+        'request,
+        'authority,
+        WorthQueryPrimaryGraphLayout,
+    >,
     source: Arc<WorthQueryCompletedSourceRead>,
     rows: SelectionRows,
 }
@@ -137,7 +143,7 @@ pub struct MaintainedWatchSelection {
 impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'authority> {
     pub fn capture_watch(
         &self,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         request: &WorthQueryRequestScope,
     ) -> Result<MaintainedWatchSelection, SelectionDenial> {
         let rows = self.rows(parent, request)?;
@@ -160,8 +166,13 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
     }
     #[allow(clippy::too_many_arguments)]
     pub fn issue<S: ApplicationSchema + 'static, I: ApplicationManagedIndexBinding<S>>(
-        proof: WorthQueryManagedIndexSelectionProof<'parent, 'request, 'authority>,
-        parent: &WorthQueryManagedGraphWorkSession,
+        proof: WorthQueryManagedIndexSelectionProof<
+            'parent,
+            'request,
+            'authority,
+            WorthQueryPrimaryGraphLayout,
+        >,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         request: &WorthQueryRequestScope,
         state: Arc<ManagedIndexState<S, I>>,
         root: Arc<ReadyIndex<S, I>>,
@@ -236,7 +247,7 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
 
     pub fn rows(
         &self,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         request: &WorthQueryRequestScope,
     ) -> Result<&SelectionRows, SelectionDenial> {
         self.proof.consult().map_err(SelectionDenial::Session)?;

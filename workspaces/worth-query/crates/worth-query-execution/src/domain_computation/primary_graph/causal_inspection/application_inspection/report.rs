@@ -18,6 +18,7 @@ use crate::domain_computation::{
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, MapKernelFailure};
 use worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkPlanIdentity;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_runtime_bridge::facade::{
     BridgeCausalExplanationEnvelope, BridgeCausalInspectionAdmissionSummaryKind,
     BridgeQueryObservationReportingInputDenial, BridgeQueryObservationReportingRequest,
@@ -68,7 +69,7 @@ pub struct FundedInspectionReport {
 pub fn materialize(
     execution: &ExecutionRequest<'_, '_>,
     target: &Arc<WorthQueryApplicationInspectionTarget>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     reference: InspectionOriginalReference,
     memory: &mut Option<ExecutionMemoryReservation>,
 ) -> Result<FundedInspectionReport, CaptureStop<InspectionReportDenial>> {

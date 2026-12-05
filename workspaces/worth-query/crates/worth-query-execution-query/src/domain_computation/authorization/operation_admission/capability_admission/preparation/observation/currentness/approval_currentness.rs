@@ -61,7 +61,7 @@ where
                 prepared.runtime().authorization.bridge(),
             )
             .map_err(|cause| {
-                worth_query_execution_runtime::facade::relational_read_denial(
+                worth_query_execution_contracts::facade::relational_read_denial(
                     cause,
                     "elevation support currentness",
                 )

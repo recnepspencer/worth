@@ -3,7 +3,6 @@ use super::*;
 use crate::domain_computation::primary_graph::query_obligations::history::journal_readmission::QueryObligationHistoryJournalReadmissionExt;
 
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 #[inline(never)]

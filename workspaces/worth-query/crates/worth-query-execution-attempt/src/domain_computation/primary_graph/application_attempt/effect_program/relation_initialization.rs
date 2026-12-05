@@ -34,7 +34,7 @@ impl<Schema, Operation, Input, Scope>
             to,
         )?;
         original.consult().map_err(|cause| {
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause.into(),relation.name())
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(cause.into(),relation.name())
         })?;
         use worth_query_execution_lineage::facade::ports::CreatedRelationInternalPort as _;
         Ok(WorthQueryApplicationCreatedRelation::from_parts(

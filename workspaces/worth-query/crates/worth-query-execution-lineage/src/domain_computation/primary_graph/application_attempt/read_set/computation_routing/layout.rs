@@ -18,7 +18,7 @@ pub struct CheckedReadLayout {
     pub decision_count: usize,
     pub calls: worth_execution::ExecutionOrderedMap<ComputationRead, ()>,
     bound_shape:
-        Option<Arc<crate::domain_computation::primary_graph::invariant_projection::CallShape>>,
+        Option<Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShape>>,
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
     pub computation_ordinals: Arc<[usize]>,
 }
@@ -68,13 +68,13 @@ impl SealedReadLayout {
 /// alone has no source/snapshot authority; this also holds its checked layout.
 #[derive(Clone)]
 pub struct CheckedCallShape {
-    pub shape: Arc<crate::domain_computation::primary_graph::invariant_projection::CallShape>,
+    pub shape: Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShape>,
     layout: Arc<CheckedReadLayout>,
 }
 impl CheckedCallShape {
     pub fn same_shape(
         &self,
-        shape: &Arc<crate::domain_computation::primary_graph::invariant_projection::CallShape>,
+        shape: &Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShape>,
     ) -> bool {
         Arc::ptr_eq(&self.shape, shape)
     }
@@ -82,7 +82,7 @@ impl CheckedCallShape {
 impl SealedComputationFacts {
     pub fn bind_call_shape(
         &self,
-        shape: &Arc<crate::domain_computation::primary_graph::invariant_projection::CallShape>,
+        shape: &Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShape>,
         previous: Option<&CheckedCallShape>,
     ) -> Option<CheckedCallShape> {
         let layout = self.layout.checked()?;
@@ -139,9 +139,9 @@ impl CheckedReadLayout {
     // Only after successful native closure and exact total-key reattribution.
     pub fn after_transition(
         &self,
-        transition: &crate::domain_computation::primary_graph::invariant_projection::CallShapeTransition,
+        transition: &crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShapeTransition,
         control: super::super::super::retained_decision_facts::StorageControl<'_, '_>,
-    ) -> Result<Arc<Self>, worth_query_execution_runtime::facade::StoreDenial> {
+    ) -> Result<Arc<Self>, worth_query_execution_contracts::facade::StoreDenial> {
         use super::reattribution::storage_denial;
         control.check_live()?;
         let memory = if control.policy().uses_accounting() {

@@ -8,7 +8,7 @@ pub use inspection_terminal::WorthQueryInspectionReadCompletion;
 mod resource_terminal;
 pub use resource_terminal::WorthQueryResourceReadCompletion;
 pub mod session;
-pub use session::WorthQueryManagedGraphWorkSessionStartDenial;
+pub use worth_query_execution_contracts::facade::WorthQueryManagedGraphWorkSessionStartDenial;
 pub use session::{
     ManagedIndexReadSource, WorthQueryManagedIndexReadSession,
     WorthQueryManagedIndexSelectionProof, WorthQueryManagedIndexSessionDenial,

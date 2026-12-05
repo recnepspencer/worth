@@ -50,7 +50,7 @@ where
             crate::domain_computation::primary_graph::index_currency::SelectedFieldIndexAdmissionStop::Admission(
                 worth_relational::facade::mvcc::CompanionPreflightStop::Execution(cause),
             ) => Denial::Workflow(
-                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::relational_read_stopped(
                     cause,
                     "workflow correction settlement index",
                 ),

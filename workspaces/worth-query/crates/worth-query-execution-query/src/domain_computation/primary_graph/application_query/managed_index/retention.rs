@@ -16,6 +16,7 @@ use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
 use worth_query_execution_contracts::facade::WorthQueryManagedIndexLifecycle;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::{identity::EntityId, transactions::RelationalExecutionDenialCause};
@@ -105,7 +106,7 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedIndexSta
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         association: WorthQueryInstalledManagedIndexParent,
         adapter: Arc<dyn InstalledIndexProvider<S, I>>,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         selected: &WorthQuerySelectedProductOperation<'_, S>,
     ) -> Result<Arc<Self>, WorthQueryManagedIndexLifecycleDenial> {
         use WorthQueryManagedIndexLifecycleDenial as Denial;

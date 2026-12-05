@@ -1,5 +1,6 @@
 //! Capability-access progression into installed operation authority.
 
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
@@ -10,7 +11,7 @@ use crate::domain_computation::authorization::operation_progression::WorthQueryC
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::authorization::{WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation};
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::{
     WorthQueryBoundMutationPreconditions, WorthQueryPrimaryGraphApplicationRuntime,
 };
@@ -37,7 +38,9 @@ use projection_equivalence::same_projection;
 struct RevalidatedOperationAuthority {
     authorization:
         crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts,
-    graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    >,
 }
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -69,7 +72,7 @@ where
     {
         let phase_request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
-            Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody")),
+            Err(_) => return Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody")),
         };
         let execution = &phase_request;
         self.authorize_capability_operation_with_request(
@@ -245,7 +248,9 @@ fn revalidate_operation_authorization<Schema>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     mut authorization: crate::domain_computation::authorization::WorthQueryRetainedCapabilityAuthorization,
-    mut graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    mut graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    >,
     subject: &str,
 ) -> Result<RevalidatedOperationAuthority, WorthQueryOperationAuthorizationDenial>
 where

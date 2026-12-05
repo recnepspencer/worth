@@ -19,6 +19,7 @@ use worth_query_admission::facade::{
     application_query::WorthQueryAdmittedApplicationQueryParameters as Parameters,
     authenticated_principal::WorthQueryRequestScope,
 };
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent as Parent;
 
 pub struct CaptureInput<
@@ -26,7 +27,7 @@ pub struct CaptureInput<
     S: ApplicationSchema,
     I: ApplicationManagedIndexBinding<S>,
 > {
-    pub parent: &'a WorthQueryManagedGraphWorkSession,
+    pub parent: &'a WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     pub request: &'a WorthQueryRequestScope,
     pub association: &'a Parent,
     pub source: &'a Arc<WorthQueryCompletedSourceRead>,
@@ -41,7 +42,7 @@ pub struct CaptureInput<
 
 pub fn capture<S, I>(
     execution: &ExecutionRequest<'_, '_>,
-    proof: &WorthQueryManagedIndexSelectionProof<'_, '_, '_>,
+    proof: &WorthQueryManagedIndexSelectionProof<'_, '_, '_, WorthQueryPrimaryGraphLayout>,
     input: CaptureInput<'_, S, I>,
 ) -> Result<Option<Arc<CapturedManagedInfluence>>, Denial>
 where

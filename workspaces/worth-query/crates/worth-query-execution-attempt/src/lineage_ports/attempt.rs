@@ -42,8 +42,7 @@ impl ApplicationAttemptPort for WorthQueryPrimaryGraphApplicationAttempt {
 
     fn admitted_request(
         &self,
-    ) -> &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness
-    {
+    ) -> &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness {
         self.affinity().admitted_request()
     }
 
@@ -156,7 +155,7 @@ impl<Schema, Operation, Input, Scope> AdmittedOperationPort
     fn refuse_stale_home_authority(
         &self,
         owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         self.refuse_stale_home_authority(owner)
     }

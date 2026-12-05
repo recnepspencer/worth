@@ -98,7 +98,7 @@ where
 }
 
 fn admission_authorization_denial(
-    denial: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
 ) -> WorthQueryRecoveryHandleDenial {
     WorthQueryRecoveryHandleDenial::new(WorthQueryRecoveryHandleDenialKind::AdmissionAuthorization(
         denial.kind(),

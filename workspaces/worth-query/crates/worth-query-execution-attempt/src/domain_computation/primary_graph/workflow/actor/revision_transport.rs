@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_execution::ExecutionRequest;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::{RelationalAdjacencyDirection, RelationalRuntime},

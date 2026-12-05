@@ -29,7 +29,7 @@ use crate::domain_computation::authorization::operation_admission::capability_ad
     resolve_capability_request, resolve_capability_scope, WorthQueryResolvedCapabilityRequest,
 };
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as AuthorizationKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::authorization::WorthQueryRuntimeTimeSample;

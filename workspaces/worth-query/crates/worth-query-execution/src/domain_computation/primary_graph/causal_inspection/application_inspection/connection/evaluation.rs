@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::application_contribution::{
 use worth_execution::MapKernelContext;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_query::facade::ports::ApplicationQueryObservationInternalPort as _;
 
 pub(in crate::domain_computation::primary_graph::causal_inspection::application_inspection) fn require_compared(

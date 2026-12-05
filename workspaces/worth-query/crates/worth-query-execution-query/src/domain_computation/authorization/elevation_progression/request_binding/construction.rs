@@ -14,7 +14,7 @@ use super::super::request::{denial, projection_denial};
 use super::WorthQueryElevationRequestBinding;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn bind_request<Schema, Capability, Operation, Input>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

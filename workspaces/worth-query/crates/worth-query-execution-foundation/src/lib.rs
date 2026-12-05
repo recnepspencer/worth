@@ -11,6 +11,8 @@
 mod domain_computation;
 mod equality_type_id;
 mod execution_digest;
+mod installed_naming;
 mod relational_snapshot_release;
+mod undeclared_record_selection;
 
 pub mod facade;

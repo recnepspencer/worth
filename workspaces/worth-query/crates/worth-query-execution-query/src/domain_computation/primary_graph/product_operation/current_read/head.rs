@@ -15,7 +15,7 @@ pub(super) fn confirm_in_execution<Value>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     product: &WorthQueryProductObservationLease,
     request: Option<
-        &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness,
+        &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness,
     >,
     value: Value,
 ) -> Result<
@@ -43,7 +43,7 @@ fn confirm_in_execution_with_effect<Value>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     product: &WorthQueryProductObservationLease,
     request: Option<
-        &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness,
+        &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness,
     >,
     value: Value,
     effect: impl FnOnce(&mut Value),
@@ -82,7 +82,7 @@ pub fn confirm_in_native<Value>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     product: &WorthQueryProductObservationLease,
     request: Option<
-        &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness,
+        &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness,
     >,
     coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     native: &worth_relational::facade::runtime::RelationalRuntime,
@@ -111,7 +111,7 @@ fn confirm_in_native_with_effect<Value>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     product: &WorthQueryProductObservationLease,
     request: Option<
-        &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness,
+        &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness,
     >,
     coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     native: &worth_relational::facade::runtime::RelationalRuntime,

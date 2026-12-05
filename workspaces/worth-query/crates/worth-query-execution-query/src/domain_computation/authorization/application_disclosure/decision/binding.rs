@@ -1,6 +1,7 @@
 //! Exact session correspondence for each real application read subject.
 use super::*;
 use std::sync::Arc;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::{
     WorthQueryInstalledResourceAccessContract, WorthQueryResourceAccessPurpose,
 };
@@ -29,7 +30,7 @@ impl WorthQueryApplicationGovernanceBinding {
         matches!(&self.subject, DisclosureSubject::Resource(_))
     }
     pub fn from_session(
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         query: WorthQueryInstalledApplicationQueryIdentity,
         parameters: CanonicalDigestId,
         principal: EntityId,
@@ -49,7 +50,7 @@ impl WorthQueryApplicationGovernanceBinding {
     }
 
     pub fn from_resource_session(
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         contract: &Arc<WorthQueryInstalledResourceAccessContract>,
         parameters: CanonicalDigestId,
         principal: EntityId,
@@ -69,7 +70,9 @@ impl WorthQueryApplicationGovernanceBinding {
         ))
     }
 
-    pub fn inspection_backing_bytes(graph_work: &WorthQueryManagedGraphWorkSession) -> Option<u64> {
+    pub fn inspection_backing_bytes(
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+    ) -> Option<u64> {
         let (_, basis) = graph_work.inspection_binding()?;
         let names = graph_work
             .branch()
@@ -83,7 +86,7 @@ impl WorthQueryApplicationGovernanceBinding {
     }
 
     pub fn from_inspection_session(
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         target: &Arc<crate::domain_computation::primary_graph::causal_inspection::WorthQueryApplicationInspectionTarget>,
         parameters: CanonicalDigestId,
         principal: EntityId,
@@ -116,7 +119,7 @@ impl WorthQueryApplicationGovernanceBinding {
 
     pub fn matches_inspection(
         &self,
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         target: &Arc<crate::domain_computation::primary_graph::causal_inspection::WorthQueryApplicationInspectionTarget>,
         parameters: &CanonicalDigestId,
         principal: EntityId,
@@ -142,7 +145,7 @@ impl WorthQueryApplicationGovernanceBinding {
     }
 
     fn bound(
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         subject: DisclosureSubject,
         parameters: CanonicalDigestId,
         principal: EntityId,
@@ -165,7 +168,7 @@ impl WorthQueryApplicationGovernanceBinding {
 
     pub fn matches(
         &self,
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         runtime: WorthQueryRuntimeAuthorityIdentity,
         query: &WorthQueryInstalledApplicationQueryIdentity,
         parameters: &CanonicalDigestId,
@@ -194,7 +197,7 @@ impl WorthQueryApplicationGovernanceBinding {
 
     pub fn matches_resource(
         &self,
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         contract: &Arc<WorthQueryInstalledResourceAccessContract>,
         purpose: WorthQueryResourceAccessPurpose,
         parameters: &CanonicalDigestId,
@@ -214,7 +217,10 @@ impl WorthQueryApplicationGovernanceBinding {
             && self.scope == scope
     }
 
-    fn matches_session(&self, graph_work: &WorthQueryManagedGraphWorkSession) -> bool {
+    fn matches_session(
+        &self,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+    ) -> bool {
         self.runtime == graph_work.runtime_authority()
             && self.session == graph_work.identity()
             && self.managed_run == graph_work.managed_run_identity()
@@ -229,7 +235,7 @@ mod court_doors_for_test {
     impl WorthQueryApplicationGovernanceBinding {
         #[doc(hidden)]
         pub fn from_inspection_session_for_test(
-            graph_work: &WorthQueryManagedGraphWorkSession,
+            graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
             target: &Arc<crate::domain_computation::primary_graph::causal_inspection::WorthQueryApplicationInspectionTarget>,
             parameters: CanonicalDigestId,
             principal: EntityId,

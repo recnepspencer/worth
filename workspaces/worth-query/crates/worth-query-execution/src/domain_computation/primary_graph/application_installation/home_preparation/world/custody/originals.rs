@@ -1,7 +1,6 @@
 //! Rejoin actual World originals with their owning Query operation family.
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Program: 'static>

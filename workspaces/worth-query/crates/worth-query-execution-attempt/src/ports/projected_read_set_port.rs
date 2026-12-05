@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryApplicationReadAttempt, WorthQueryCompleteApplicationReadSet,
     WorthQueryProjectedApplicationMutation,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub trait ProjectedReadSetInternalPort<Schema, Operation, Input, Scope> {
     fn complete_projected_dependencies_with_request(

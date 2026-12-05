@@ -3,7 +3,7 @@ use crate::domain_computation::authorization::delegation_admission::WorthQueryCa
 use crate::domain_computation::authorization::fork_ceiling::GovernedCapabilityObservation;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 mod approval_currentness;
 use approval_currentness::{
     validate_approval_lifecycle, validate_approval_support, validate_approved_use,
@@ -23,7 +23,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryPrimaryPrincipalBindingLayout, WorthQueryPrincipalResolutionMode,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::super::PreparedCapabilityAdmission;
 

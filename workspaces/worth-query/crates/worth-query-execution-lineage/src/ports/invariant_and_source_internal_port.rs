@@ -11,9 +11,7 @@ use worth_query_installation::facade::{
 };
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::EntityId;
-use worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification;
 
-use crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity;
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::application_attempt::{
     ManagedSourceRead, SourceReadAuthorization, WorthQueryApplicationObservedFact,
@@ -34,50 +32,8 @@ use crate::domain_computation::primary_graph::application_query::WorthQueryAppli
 use crate::domain_computation::primary_graph::output_lineage::PublishedStableLineage;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationBasisSelectionIdentity, WorthQueryInvariantMutationTarget,
+    WorthQueryApplicationBasisSelectionIdentity,
 };
-
-pub trait InvariantMutationTargetInternalPort<Schema, Entity> {
-    fn entity_id(&self) -> EntityId;
-    fn entity(&self) -> &Arc<str>;
-    fn runtime_authority(&self) -> WorthQueryRuntimeAuthorityIdentity;
-    fn binding_identity(&self) -> &ApplicationSchemaBindingIdentity;
-    fn admission_identity(&self) -> WorthQueryOperationAdmissionIdentity;
-    fn phase(&self) -> Option<RelationalAppliedCandidateReadQualification>;
-    fn fragment_schema<TargetSchema>(&self) -> WorthQueryInvariantMutationTarget<TargetSchema, ()>;
-}
-
-impl<Schema, Entity> InvariantMutationTargetInternalPort<Schema, Entity>
-    for WorthQueryInvariantMutationTarget<Schema, Entity>
-{
-    fn entity_id(&self) -> EntityId {
-        self.entity_id
-    }
-
-    fn entity(&self) -> &Arc<str> {
-        &self.entity
-    }
-
-    fn runtime_authority(&self) -> WorthQueryRuntimeAuthorityIdentity {
-        self.runtime_authority
-    }
-
-    fn binding_identity(&self) -> &ApplicationSchemaBindingIdentity {
-        &self.binding_identity
-    }
-
-    fn admission_identity(&self) -> WorthQueryOperationAdmissionIdentity {
-        self.admission_identity
-    }
-
-    fn phase(&self) -> Option<RelationalAppliedCandidateReadQualification> {
-        self.phase
-    }
-
-    fn fragment_schema<TargetSchema>(&self) -> WorthQueryInvariantMutationTarget<TargetSchema, ()> {
-        Self::fragment_schema(self)
-    }
-}
 
 pub struct OutputDemandSettlementParts {
     pub original_delivery_memory: Option<worth_execution::ExecutionMemoryReservation>,

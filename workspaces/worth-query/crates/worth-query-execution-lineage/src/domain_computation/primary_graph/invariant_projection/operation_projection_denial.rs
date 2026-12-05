@@ -1,5 +1,5 @@
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 /// Why an invariant projection for an admitted operation was refused.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

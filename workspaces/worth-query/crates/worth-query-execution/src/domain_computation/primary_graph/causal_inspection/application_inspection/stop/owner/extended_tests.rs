@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::causal_inspection::application_ins
     admission::InspectionPlanDenial, connection, report::InspectionReportDenial,
     target::InspectionTargetDenial,
 };
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 fn captured<E>(cause: E) -> CaptureStop<E> {
     CaptureStop::Kernel(ScopeStop::Failure(MapKernelFailure::Domain(cause)))

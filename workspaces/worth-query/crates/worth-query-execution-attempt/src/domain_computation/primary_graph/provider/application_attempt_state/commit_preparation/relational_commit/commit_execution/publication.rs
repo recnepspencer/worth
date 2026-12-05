@@ -1,6 +1,5 @@
 //! Required publication after the authoritative commit has succeeded.
 
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 pub use worth_query_execution_lineage::facade::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::commit_execution::publication::committed_application;
 pub mod provider_result;
 

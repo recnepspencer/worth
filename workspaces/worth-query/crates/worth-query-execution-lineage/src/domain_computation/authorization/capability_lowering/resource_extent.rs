@@ -4,7 +4,7 @@ use crate::domain_computation::authorization::capability_registry::WorthQueryCap
 use crate::domain_computation::authorization::lowering::lower_authorization_traversal;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 use worth_query_declaration::facade::application_capability::ErasedApplicationCapabilityContract;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_relational::facade::authorization::RelationalAuthorizationTraversal;
 
 pub fn lower(

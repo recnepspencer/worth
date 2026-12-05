@@ -14,7 +14,7 @@ impl WorthQueryProductBranchCreationRecovery {
         WorthQueryProductBranchCreationContinuation,
         WorthQueryProductBranchCreationRecoveryFailure,
     > {
-        let execution = match crate::advancement_phase::execution_request_for(phase, &self.runtime)
+        let execution = match crate::domain_computation::execution_runtime::product_world::advancement_custody::execution_request_for(phase, &self.runtime)
         {
             Ok(actual) => actual,
             Err(denial) => {

@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use super::{
 };
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationEmission;
 use crate::domain_computation::WorthQueryProvisionalEffectStep;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub mod commit_projections;
 pub mod expected_steps;

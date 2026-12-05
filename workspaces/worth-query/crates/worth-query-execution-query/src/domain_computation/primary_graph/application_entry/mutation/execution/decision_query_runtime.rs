@@ -1,6 +1,7 @@
 //! Ordinary authenticated decisions borrow Query reads at their exact admitted product.
 
 use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
@@ -209,7 +210,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     fn prepare_decision_query_basis(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     ) -> Result<
         crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, S>>,
         MutationHandlerExecutionDenial,

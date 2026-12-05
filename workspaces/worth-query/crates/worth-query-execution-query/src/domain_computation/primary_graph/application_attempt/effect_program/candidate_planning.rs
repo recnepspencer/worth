@@ -1,6 +1,6 @@
 //! Conservative support of one finished existing-record scalar candidate.
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
@@ -9,7 +9,7 @@ use crate::domain_computation::primary_graph::application_attempt::effect_progra
 use std::sync::Arc;
 use worth_foundational::facade::AspectFieldLocator;
 use super::*;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use worth_query_execution_lineage::facade::primary_graph::application_attempt::fact::payload::{FactIter, FactPayload};
 use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::identity::{EntityId, KindId};
@@ -102,8 +102,8 @@ fn supported(fact: &Fact) -> bool {
             | Fact::SourceReadAuthorization { .. }
     )
 }
-fn kind(facts: &FactPayload, entity: EntityId) -> Option<KindId> {
-    facts.iter().find_map(|fact| match fact {
+fn kind(mut facts: FactIter<'_>, entity: EntityId) -> Option<KindId> {
+    facts.find_map(|fact| match fact {
         Fact::Entity { entity_id, kind }
         | Fact::Field {
             entity_id, kind, ..
@@ -188,7 +188,7 @@ fn copy_scalar_writes(
             | WorthQueryApplicationRealizedEffect::RemoveAspect { entity_id, .. } => *entity_id,
             _ => unreachable!("effect eligibility completed before allocation"),
         };
-        let Some(kind) = kind(facts, entity) else {
+        let Some(kind) = kind(facts.iter(), entity) else {
             return Ok(None);
         };
         match effect {

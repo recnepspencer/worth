@@ -1,6 +1,6 @@
 //! Move the verified native basis with a suspended owner publication.
 use super::*;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 pub enum OwnedInputCutoffDecision {

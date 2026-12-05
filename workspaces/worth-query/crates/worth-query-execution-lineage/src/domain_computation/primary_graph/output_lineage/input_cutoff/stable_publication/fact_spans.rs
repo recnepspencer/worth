@@ -1,7 +1,7 @@
 //! Exact alias-local ordinal layout; descriptive storage, never currentness.
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 #[derive(Clone)]
 pub struct StableFactSpans {

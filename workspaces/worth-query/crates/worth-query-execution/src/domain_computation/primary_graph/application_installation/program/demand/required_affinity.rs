@@ -10,7 +10,6 @@ use worth_query_declaration::facade::application_program::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
-use worth_query_execution_lineage::facade::ports::PreparedRequiredOutputSourceInternalPort as _;
 
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 

@@ -12,7 +12,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
 
 pub(crate) type EmergencyElevationAudit = Box<
     dyn Fn(

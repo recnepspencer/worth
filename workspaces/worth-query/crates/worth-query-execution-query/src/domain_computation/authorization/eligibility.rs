@@ -40,7 +40,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationReadObservation, WorthQueryEntityResolutionDenial,
 };
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 /// Whether one principal may exercise an ability on one scope.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

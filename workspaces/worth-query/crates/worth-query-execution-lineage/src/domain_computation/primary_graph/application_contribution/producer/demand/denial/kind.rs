@@ -64,7 +64,7 @@ pub enum WorthQueryOutputDemandDenialKind {
     /// longer installed.
     ProducerUnavailable,
     /// The producer attempted a field write without its completed decision observation.
-    UnobservedWrite(worth_query_execution_runtime::facade::WorthQueryApplicationUnobservedWrite),
+    UnobservedWrite(worth_query_execution_contracts::facade::WorthQueryApplicationUnobservedWrite),
     /// The installed producer ran and its domain rejected the decision.
     ProducerDomainDenied,
     /// An installed connection rejected discovery input or its computed demands.
@@ -119,7 +119,7 @@ pub enum WorthQueryOutputDemandDenialKind {
     /// feature, or branch position.
     ForeignSettlement,
     /// A retained verification requirement names a fact absent from its retained body.
-    RetainedVerificationFactUnavailable(crate::domain_computation::primary_graph::provider::RebaseVerificationReason),
+    RetainedVerificationFactUnavailable(crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::RebaseVerificationReason),
     /// The exact retained provenance fact that disagrees with its real owner.
     SettlementProvenance(super::WorthQueryOutputSettlementProvenanceDenial),
     /// A retained or restored output lacks the dependency facts needed to reuse

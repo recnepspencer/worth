@@ -1,4 +1,3 @@
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::execution_runtime as rt;
 use worth_query_execution_runtime::facade::ports::{
     install_primary_graph_any, primary_graph_any, primary_graph_any_mut,

@@ -10,7 +10,7 @@ use super::{
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::workflow::definition::CompiledWorkflowDefinition;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryCompleteApplicationReadSet<

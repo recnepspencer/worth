@@ -1,7 +1,7 @@
 //! Contributor installation keeps every advanced original in its refusal owner.
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
     pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_contributions(
         &mut self,
@@ -96,7 +96,9 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
         self.core.clock = Some(authorization_clock);
         Ok(())
     }
-    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_temporal_bindings(&mut self) -> Result<(), D> {
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_temporal_bindings(
+        &mut self,
+    ) -> Result<(), D> {
         let meaning = self
             .meaning
             .as_ref()

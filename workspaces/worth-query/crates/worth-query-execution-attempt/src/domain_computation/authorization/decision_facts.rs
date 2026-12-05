@@ -1,4 +1,6 @@
+use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::authorization::RelationalAuthorizationObservationCounters;
 use worth_runtime_bridge::facade::BridgeAuthorizationRuntime;
 
@@ -15,11 +17,11 @@ pub use source_read_support::{
 pub mod authorization;
 pub mod principal_currentness;
 pub mod provider_binding;
-
-pub use authorization::WorthQueryDelegationActivationDecisionFact;
-pub use authorization::WorthQueryDelegationDecisionFact;
-pub use authorization::WorthQueryDurableAuthorizationDependencies;
-pub use authorization::WorthQueryDurableCapabilityLineage;
+pub use authorization::{
+    WorthQueryAuthorizationDecisionFact, WorthQueryDelegationActivationDecisionFact,
+    WorthQueryDelegationDecisionFact, WorthQueryDurableAuthorizationDependencies,
+    WorthQueryDurableCapabilityLineage,
+};
 pub use principal_currentness::WorthQueryPrincipalCurrentnessDependency;
 pub use provider_binding::{
     WorthQueryProviderAuthorizationDecisionFacts, WorthQueryProviderDecisionFactBinding,
@@ -92,7 +94,7 @@ impl WorthQueryRetainedAuthorizationDecisionFacts {
 
     pub(super) fn admits_graph_principal(
         &self,
-        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     ) -> bool {
         principal(self).admits_graph_principal(graph_work)
     }
@@ -214,7 +216,7 @@ impl WorthQueryRetainedAuthorizationDecisionFacts {
                     if !fact
                         .remains_current_in(execution, runtime, snapshot, bridge)
                         .map_err(|cause| {
-                            worth_query_execution_runtime::facade::relational_read_denial(
+                            worth_query_execution_contracts::facade::relational_read_denial(
                                 cause,
                                 "authorization currentness",
                             )
@@ -378,7 +380,7 @@ impl WorthQueryObservedCommitBasis {
             if !fact
                 .remains_current_in(execution, runtime, snapshot, bridge)
                 .map_err(|cause| {
-                    worth_query_execution_runtime::facade::relational_read_denial(
+                    worth_query_execution_contracts::facade::relational_read_denial(
                         cause,
                         "authorization currentness",
                     )
@@ -392,7 +394,6 @@ impl WorthQueryObservedCommitBasis {
     }
 }
 
-pub use authorization::WorthQueryAuthorizationDecisionFact;
 pub mod provider_commit_authorization;
 pub use provider_commit_authorization::{
     WorthQueryProviderCommitAuthorization, WorthQueryRegisteredCommitAuthorization,

@@ -19,9 +19,8 @@ use crate::domain_computation::primary_graph::{
 use crate::domain_computation::{
     WorthQueryProductUnpublishedRecovery, WorthQueryProductUnpublishedRecoveryReleaseFailure,
 };
-use worth_query_execution_runtime::facade::{
-    WorthQueryApplicationIdempotencyResolutionDenial, WorthQueryOperationAuthorizationDenial,
-};
+use worth_query_execution_runtime::facade::WorthQueryApplicationIdempotencyResolutionDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 mod admission;
 pub mod performed;

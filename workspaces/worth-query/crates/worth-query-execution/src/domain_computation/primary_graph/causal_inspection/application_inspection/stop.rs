@@ -325,7 +325,7 @@ mod incarnation_projection_tests {
         WorthQueryOperationAuthorizationDenialKind as Kind,
         WorthQueryOperationAuthorizationRefusalKind as Refusal,
     };
-    use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+    use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
     #[test]
     fn stale_disclosure_is_distinct_from_foreign_runtime_in_public_inspection_stop_kind() {
         // Error metadata only: no capability, runtime or Home is fabricated.

@@ -8,7 +8,7 @@
 
 use super::work_budget::fact_is_current;
 use super::*;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
 
 /// Whether a reader at `selected` reads at or after the position `observed`

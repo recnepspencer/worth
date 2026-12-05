@@ -1,10 +1,11 @@
 //! A distinct report purpose binds the exact performed comparison and admitted field.
 use super::super::connection::ProducerExplanation;
 use super::*;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 pub(in super::super) fn producer_explanation_identity<Stop>(
     query: &super::super::report::InspectionReportPayload,
     source: &Arc<WorthQueryApplicationInspectionTarget>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     explanation: &ProducerExplanation,
     admit: &mut impl FnMut(usize, usize) -> Result<(), Stop>,
 ) -> Result<BridgeIdentityEvidence, InspectionIdentityStop<Stop>> {

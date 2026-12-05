@@ -4,7 +4,7 @@ use super::{
 };
 use crate::domain_computation::primary_graph::projection_read_origin::ProjectionReadOriginRef;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::runtime::{
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime,
 };

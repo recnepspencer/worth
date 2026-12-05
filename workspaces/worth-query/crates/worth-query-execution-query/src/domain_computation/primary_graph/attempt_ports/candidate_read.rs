@@ -12,7 +12,7 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::applied::VerifiedAppliedParent;
 use crate::domain_computation::primary_graph::application_query::observed_source::applied_support::AppliedQuerySupport;
 use crate::domain_computation::primary_graph::provider::ParentRead;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl CandidateReadSupportPort for AppliedQuerySupport {
     fn subject(&self) -> &str {

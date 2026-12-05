@@ -2,7 +2,7 @@
 use super::super::WorthQueryApplicationEffectProgram;
 use super::subject_binding::CapturedSubject;
 use super::{identity, SealedSigningContext};
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -25,7 +25,7 @@ use worth_query_execution_runtime::facade::request_execution::phase_custody::{
     execution_for, execution_request_for,
 };
 
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 use worth_relational::facade::identity::EntityId;
 use {

@@ -1,12 +1,12 @@
 //! Append the original performed-output footprint using the existing fact wire.
-use super::super::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 
 use super::super::facts;
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
 
 pub fn encode(
-    producer: &(impl facts::FactSequence + ?Sized),
+    producer: &(impl FactSequence + ?Sized),
     witness: &SealedNativeOutputWitness,
 ) -> Option<Vec<u8>> {
     // Producer serialization retains checkpoint capture's existing bounded cold

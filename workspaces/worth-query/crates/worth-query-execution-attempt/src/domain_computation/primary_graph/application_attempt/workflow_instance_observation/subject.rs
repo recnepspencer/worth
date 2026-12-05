@@ -3,7 +3,7 @@ use super::{
     adjacency, denial, exact, observe_field_value, AspectValue, EntityId,
     WorthQueryApplicationObservedFact, WorthQueryWorkflowLayout,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn observe_subject(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

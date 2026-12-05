@@ -15,7 +15,7 @@ pub fn stopped(
     capacity: Option<VerificationCapacityStop>,
     detail: &impl std::fmt::Debug,
     unobserved_write: Option<
-        &worth_query_execution_runtime::facade::WorthQueryApplicationUnobservedWrite,
+        &worth_query_execution_contracts::facade::WorthQueryApplicationUnobservedWrite,
     >,
 ) -> WorthQueryOutputDemandDenial {
     use WorthQueryApplicationCommitDenialKind as Kind;

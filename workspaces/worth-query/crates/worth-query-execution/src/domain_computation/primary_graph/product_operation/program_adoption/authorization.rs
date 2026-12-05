@@ -41,7 +41,7 @@ pub enum WorthQueryProgramAdoptionAuthorizationDenial {
     CapabilityInstallation(
         worth_query_installation::facade::WorthQueryApplicationCapabilityInstallationDenial,
     ),
-    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
 }
 
 pub(in crate::domain_computation::primary_graph) type ProgramAdoptionAdmission<Schema> =

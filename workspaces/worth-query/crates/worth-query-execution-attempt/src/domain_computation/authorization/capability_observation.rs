@@ -7,7 +7,7 @@ use super::WorthQueryAuthorizationDecisionFact;
 use crate::domain_computation::authorization::WorthQueryRuntimeTimeSample;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_relational::facade::authorization::RelationalAuthorizationObservationPlan;
 use worth_runtime_bridge::facade::BridgeAuthorizationRuntime;
 

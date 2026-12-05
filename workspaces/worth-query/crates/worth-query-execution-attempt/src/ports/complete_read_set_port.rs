@@ -7,6 +7,7 @@ use crate::domain_computation::primary_graph::application_attempt::workflow_dead
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_attempt::read_set::{
     CompletedFactProjection, CompletedOriginalRead, CompletedReadScopes,
     MutationHandlerBindingProof, SealedComputationFacts, WorkflowOperationBindingProof,
@@ -20,12 +21,11 @@ use crate::domain_computation::primary_graph::application_attempt::workflow_tran
 use crate::domain_computation::primary_graph::application_attempt::{
     CompletedFactRoutes, FactContent, WorthQueryApplicationSnapshotLease,
 };
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use crate::domain_computation::primary_graph::operation_body::emission::BodyExternalEffectSelection;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::PostconditionCarry;
 use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation;
 use worth_query_execution_lineage::facade::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Unpacked internal fields of `WorthQueryCompleteApplicationReadSet` for upper
 /// execution split crates only.

@@ -3,7 +3,7 @@
 use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
 use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 use super::denial_cause::DenialCause;
 
@@ -84,7 +84,7 @@ impl WorthQueryApplicationCommitDenial {
 
 impl WorthQueryApplicationCommitDenial {
     pub fn source_rebase_denied(
-        denial: crate::domain_computation::primary_graph::provider::PreparedRebaseDenial,
+        denial: crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::PreparedRebaseDenial,
     ) -> Self {
         Self {
             kind: WorthQueryApplicationCommitDenialKind::ProviderRejected,
@@ -100,8 +100,8 @@ impl WorthQueryApplicationCommitDenial {
             Some(DenialCause::InvariantExecution(failure)) => failure.allocation_denial(),
             Some(DenialCause::DecisionReadSet(failure)) => failure.allocation_denial(),
             Some(DenialCause::SourceRebase(
-                crate::domain_computation::primary_graph::provider::PreparedRebaseDenial::Retention(
-                    worth_query_execution_runtime::facade::StoreDenial::Allocation(denial),
+                crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::PreparedRebaseDenial::Retention(
+                    worth_query_execution_contracts::facade::StoreDenial::Allocation(denial),
                 ),
             )) => Some(denial),
             _ => None,
@@ -113,8 +113,8 @@ impl WorthQueryApplicationCommitDenial {
     {
         match self.cause.as_deref() {
             Some(DenialCause::SourceRebase(
-                crate::domain_computation::primary_graph::provider::PreparedRebaseDenial::Retention(
-                    worth_query_execution_runtime::facade::StoreDenial::RequestInterruption(stop),
+                crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::PreparedRebaseDenial::Retention(
+                    worth_query_execution_contracts::facade::StoreDenial::RequestInterruption(stop),
                 ),
             )) => Some(*stop),
             _ => None,
@@ -125,7 +125,7 @@ impl WorthQueryApplicationCommitDenial {
     ) -> Option<&std::collections::TryReserveError> {
         match self.cause.as_deref() {
             Some(DenialCause::SourceRebase(
-                crate::domain_computation::primary_graph::provider::PreparedRebaseDenial::Temporary(
+                crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::PreparedRebaseDenial::Temporary(
                     error,
                 ),
             )) => Some(error),

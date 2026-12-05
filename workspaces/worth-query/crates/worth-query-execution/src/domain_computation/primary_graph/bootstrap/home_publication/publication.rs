@@ -7,8 +7,7 @@ use super::super::{WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphPublic
 use super::{
     denial, record::BootstrapPublicationRecord, WorthQueryPrimaryGraphInstallationDenial as Denial,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     identity::PartitionId,

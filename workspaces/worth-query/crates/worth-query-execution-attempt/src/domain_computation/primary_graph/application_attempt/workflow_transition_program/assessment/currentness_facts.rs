@@ -1,7 +1,7 @@
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::payload::sequence::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::sequence::FactSequence;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn bind_currentness_facts<Schema, Operation, Input, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,

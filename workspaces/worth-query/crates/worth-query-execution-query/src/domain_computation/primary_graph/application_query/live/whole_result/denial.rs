@@ -20,7 +20,7 @@ use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Contr
 use worth_query_execution_contracts::facade::WorthQueryLiveAdmissionDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub(super) fn map_open_live_admission_denial(
     denial: WorthQueryLiveAdmissionDenial,

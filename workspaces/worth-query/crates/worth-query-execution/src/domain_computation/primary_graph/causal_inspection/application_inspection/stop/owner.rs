@@ -16,7 +16,7 @@ pub use crate::domain_computation::provider_session::{
 };
 use worth_execution::{MapKernelFailure, ScopeStop};
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 mod stage;
 use stage::{capture, storage};
 pub use worth_query_installation::facade::{

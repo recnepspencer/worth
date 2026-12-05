@@ -8,7 +8,7 @@ use worth_foundational::facade::{
     AspectFieldLocator, AspectValue, ContractValidatedAspectValueView, StructAspectValue,
 };
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationSchema, WorthQueryProgramSupportRoster,
 };

@@ -1,8 +1,8 @@
 //! Replacing retained facts discards their exact alias-local layout.
 use super::*;
 use crate::domain_computation::primary_graph::{
+    application_attempt::fact::payload::NativeFactPayloadBuilder,
     application_attempt::retained_decision_facts::StorageControl,
-    application_checkpoint::facts::NativeFactPayloadBuilder,
 };
 
 #[test]
@@ -26,7 +26,7 @@ fn replacing_retained_body_invalidates_its_alias_layout_even_for_equal_data() {
 fn native(
     count: usize,
     control: StorageControl<'_, '_>,
-) -> crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload {
+) -> crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload {
     let mut author = NativeFactPayloadBuilder::allocate(count, control).unwrap();
     for ordinal in 0..count {
         author.push(crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact::SourceEntity { entity_id: worth_relational::facade::identity::EntityId::new(worth_relational::facade::identity::PartitionId::main(), ordinal as u64, 1) }).unwrap();

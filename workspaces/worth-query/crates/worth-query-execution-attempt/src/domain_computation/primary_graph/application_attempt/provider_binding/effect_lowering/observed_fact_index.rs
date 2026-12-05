@@ -1,10 +1,10 @@
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 
 use worth_foundational::facade::AspectFieldLocator;
 use worth_relational::facade::identity::{EntityId, RelationId};
 
 use super::super::{progression_denial, WorthQueryApplicationObservedFact};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// First matching sealed fact for each effect target. Indexing preserves the
 /// previous first-match semantics while avoiding a full fact scan per effect.
@@ -103,10 +103,10 @@ mod tests {
 
     #[test]
     fn completed_routes_refuse_equal_unrelated_backing_and_keep_first_ordinal() {
+        use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
         use crate::domain_computation::primary_graph::application_attempt::{
             retained_decision_facts::StorageControl, FactContent,
         };
-        use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
         use worth_execution::ExecutionAllocationPolicy;
         let locator = planned_single_field_locator(
             AspectKey::new("details").unwrap(),

@@ -1,12 +1,13 @@
-//! Primary-graph typed adapters for `WorthQueryManagedGraphWorkSession`.
+//! Primary-graph typed adapters for `WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>`.
 
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::provider_session::WorthQueryManagedGraphWorkSession;
 
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationSnapshotLease;
 use crate::domain_computation::primary_graph::output_lineage::ProducerHandlerPreparation;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 pub trait ManagedGraphWorkSessionPrimaryExt {
     fn arm_coupled_handler(&mut self);
@@ -31,7 +32,9 @@ pub trait ManagedGraphWorkSessionPrimaryExt {
     ) -> Result<Option<WorthQueryApplicationSnapshotLease>, StoreDenial>;
 }
 
-impl ManagedGraphWorkSessionPrimaryExt for WorthQueryManagedGraphWorkSession {
+impl ManagedGraphWorkSessionPrimaryExt
+    for WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>
+{
     fn arm_coupled_handler(&mut self) {
         self.arm_coupled_handler_any(Box::new(ProducerHandlerPreparation::new()));
     }

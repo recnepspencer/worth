@@ -19,7 +19,7 @@ pub enum OriginalSettledProducerSource {
         publication: Option<WorthQueryProductBranchReadIdentity>,
         changes: WorthQueryApplicationCommittedChanges,
         inputs: Option<
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         >,
         conditional: Option<worth_runtime_bridge::facade::BridgeConditionalCausalObservation>,
         evaluation: Option<

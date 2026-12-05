@@ -5,7 +5,7 @@ use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
 use worth_query_execution_kernel::facade::PreparedSpecialization;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_lineage::facade::ports::SourceExpectationDenialInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -21,7 +21,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEffectProgram, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub trait PreparedWorkflowConditionRuntimeExt<Schema, Operation, Input, Scope>: Sized
 where

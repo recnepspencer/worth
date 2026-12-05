@@ -42,7 +42,7 @@ pub(super) fn observe_grant_expiry(
         })
         .transpose()
         .map_err(|cause| {
-            worth_query_execution_runtime::facade::relational_read_denial(
+            worth_query_execution_contracts::facade::relational_read_denial(
                 cause,
                 installed.contract().name(),
             )

@@ -50,7 +50,7 @@ pub fn current_definition(
     lineage: EntityId,
 ) -> Result<
     Option<WorkflowDefinitionCurrentness>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 > {
     let relations = observe_adjacency(
         runtime,
@@ -78,7 +78,7 @@ pub fn current_definition(
         &layout.definition.content_identity,
     )?;
     execution.check_live().map_err(|stop| {
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_read_stopped(
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::request_read_stopped(
             stop,
             "workflow definition discovery",
         )

@@ -17,7 +17,7 @@ fn committed_storage_failure_keeps_its_subject_and_pre_effect_posture() {
         cause: RelationalStorageUnavailableCause::IntegrityMismatch,
     };
     let cause = Cause::StorageUnavailable(failure);
-    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
     for attempt in [
         Attempt::native_storage_unavailable(failure, "transaction read"),
         Attempt::from(cause),

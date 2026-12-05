@@ -82,7 +82,8 @@ impl SourceReadClosurePort for SourceQueryReadClosure {
 
     fn facts(
         &self,
-    ) -> &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload {
+    ) -> &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload
+    {
         self.facts()
     }
 
@@ -119,7 +120,7 @@ impl SourceReadClosurePort for SourceQueryReadClosure {
         candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
         self.applied_current_in(execution, runtime, before, candidate)
     }
@@ -135,7 +136,7 @@ impl SourceReadClosurePort for SourceQueryReadClosure {
         complete: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
         self.applied_support_equal(execution, runtime, before, after_own, complete)
     }

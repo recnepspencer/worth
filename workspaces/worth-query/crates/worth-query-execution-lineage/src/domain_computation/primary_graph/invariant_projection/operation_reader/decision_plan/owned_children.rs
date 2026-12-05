@@ -6,12 +6,10 @@
 //!
 //! The decision reader's typed doors and a fragment view's read port name their
 //! relation and key, and both run the same read.
+use crate::domain_computation::primary_graph::operation_body::entity_identity::NativeIdentity;
 use std::cell::RefCell;
 
-use super::super::super::{
-    native_read::NativeIdentity,
-    traversal::{foreign, work_budget_exceeded},
-};
+use super::super::super::traversal::{foreign, work_budget_exceeded};
 use super::decision_traversal_denial;
 use crate::domain_computation::primary_graph::application_attempt::fact::owned_child::{
     OwnedChildObservation, OwnedChildPoint,

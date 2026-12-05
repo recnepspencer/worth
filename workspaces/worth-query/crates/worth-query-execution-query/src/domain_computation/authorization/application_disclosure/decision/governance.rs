@@ -2,6 +2,7 @@ use worth_foundational::facade::{AspectValue, CanonicalDigestId};
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryObservableInfluence, ApplicationQueryResultSlotKey,
 };
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_lineage::facade::ports::ApplicationDisclosureReceiptInternalPort as _;
 use worth_query_installation::facade::{
     WorthQueryCanonicalWorkEvidence, WorthQueryInstalledApplicationQueryIdentity,
@@ -261,7 +262,7 @@ impl WorthQueryApplicationQueryGovernance {
 
     pub fn computation_matches(
         &self,
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         runtime: WorthQueryRuntimeAuthorityIdentity,
         query: &WorthQueryInstalledApplicationQueryIdentity,
         parameters: &CanonicalDigestId,
@@ -307,7 +308,7 @@ mod court_doors_for_test {
         #[doc(hidden)]
         pub fn computation_matches_for_test(
             &self,
-            graph_work: &WorthQueryManagedGraphWorkSession,
+            graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
             runtime: WorthQueryRuntimeAuthorityIdentity,
             query: &WorthQueryInstalledApplicationQueryIdentity,
             parameters: &CanonicalDigestId,

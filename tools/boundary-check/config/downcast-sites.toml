@@ -500,12 +500,6 @@ owner = "worth-query-execution-query"
 reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
 
 [[sites]]
-path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/denial.rs"
-site = "handler_execution_failed::source.downcast_ref::<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>()#1"
-owner = "worth-query-execution-query"
-reason = "The installed output registry and its request carriers retain demand, producer, and result types for multiple output families."
-
-[[sites]]
 path = "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/input_preparation.rs"
 site = "capture::source.downcast::<AppliedQuerySource<SourceQuery<S,B>,SourceValue<S,B>>>()#1"
 owner = "worth-query-execution-query"

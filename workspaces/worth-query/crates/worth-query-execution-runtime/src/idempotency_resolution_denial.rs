@@ -1,6 +1,6 @@
 //! Why an idempotency key could not be resolved.
 
-use crate::authorization_denial::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Provider;
 

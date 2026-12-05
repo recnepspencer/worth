@@ -2,7 +2,6 @@
 use super::staging::SettlementJudgment;
 use super::{Denial, WorthQueryPrimaryGraphApplicationRuntime};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;

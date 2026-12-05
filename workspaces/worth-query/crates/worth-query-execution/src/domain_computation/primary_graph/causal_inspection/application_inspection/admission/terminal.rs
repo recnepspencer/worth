@@ -6,10 +6,11 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationBasisReleaseReceipt,
 };
 use worth_execution::MapKernelFailure;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::ApplicationSchema;
 
 pub struct InspectionTerminal<'storage> {
-    session: WorthQueryManagedGraphWorkSession,
+    session: WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     proof: WorthQuerySessionInspectionReadProof,
     basis: WorthQueryApplicationBasisIdentity,
     request: WorthQueryRequestScope,

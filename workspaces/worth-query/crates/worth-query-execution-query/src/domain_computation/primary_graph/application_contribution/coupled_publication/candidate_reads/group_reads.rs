@@ -10,7 +10,7 @@
 use super::*;
 use std::collections::BTreeSet;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
 
 /// The group schemes decisions of this assembly read on its candidate.
 #[derive(Default)]

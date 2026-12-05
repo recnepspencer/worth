@@ -20,7 +20,7 @@ pub fn prepare_funded_pending_disclosure<Schema, Scope, Capability, Operation, I
     validate_current_request: impl FnOnce() -> Result<(), E>,
     mismatch: impl Fn() -> E,
     incarnation_refusal: impl FnOnce(
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     ) -> E,
     missing_disclosure: impl FnOnce() -> E,
     execution: &ExecutionRequest<'_, '_>,

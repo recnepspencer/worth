@@ -6,7 +6,7 @@ use worth_query_declaration::facade::application_schema::{
     fragment::{Aspect, AspectSelection, Entity, Fragment},
     OperationRemovesAspects,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::ApplicationSchema;
 impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
     CandidateWriter<'_, Schema, Binding>

@@ -2,7 +2,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::PostconditionCarry;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_relational::facade::mvcc::PreparedRelationalCommitCandidate;
 pub(super) enum Preparation {
     Full(FullSourceFactRebase),

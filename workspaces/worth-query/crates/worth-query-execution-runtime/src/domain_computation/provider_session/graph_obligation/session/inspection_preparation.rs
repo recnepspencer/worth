@@ -4,7 +4,7 @@ use crate::ports::InspectionTargetPort;
 use std::sync::Arc;
 use worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkIntentKind;
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub fn inspection_capacity_identity(
         &self,
     ) -> Option<worth_query_admission::integration::WorthQueryGraphCapacityReservationIdentity>
@@ -42,7 +42,7 @@ impl WorthQueryManagedGraphWorkSession {
         basis: &WorthQueryApplicationBasisIdentity,
         product: crate::basis::WorthQueryProductObservationLease,
         provider: &str,
-        port: WorthQueryGraphReadOwnerPort,
+        port: WorthQueryGraphReadOwnerPort<Layout>,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         let contract = target.contract();
         let obligations = contract.graph_obligations();

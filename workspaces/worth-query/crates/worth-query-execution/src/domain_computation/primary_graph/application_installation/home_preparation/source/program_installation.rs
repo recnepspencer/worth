@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ApplicationOutputLineageInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_runtime_bridge::facade::{
     BridgeConditionalRuntimeBuilder, RuntimeBridge, RuntimeBridgeRelationalSource,
 };

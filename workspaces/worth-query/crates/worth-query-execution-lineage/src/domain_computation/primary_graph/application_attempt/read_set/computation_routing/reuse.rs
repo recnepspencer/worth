@@ -1,11 +1,11 @@
 //! Fixed-shape completion consumes the comparator's original native custody.
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use crate::domain_computation::primary_graph::application_contribution::CompletedComputationRetention;
 use crate::domain_computation::primary_graph::fact_verification_observation as observation;
 use std::sync::Arc;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_query_installation::facade::WorthQueryCompiledApplicationOperationContracts as Contracts;
 use worth_relational::facade::{identity::EntityId, snapshots::SnapshotHandle};
 

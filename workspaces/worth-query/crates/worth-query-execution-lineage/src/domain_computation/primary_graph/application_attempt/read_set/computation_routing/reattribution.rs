@@ -3,7 +3,7 @@ use super::super::super::retained_decision_facts::StorageControl;
 use super::*;
 use std::sync::Arc;
 use worth_execution::{ChargedBytes, ExecutionOrderedMapDenial};
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 pub fn storage_denial(cause: ExecutionOrderedMapDenial) -> StoreDenial {
     match cause {

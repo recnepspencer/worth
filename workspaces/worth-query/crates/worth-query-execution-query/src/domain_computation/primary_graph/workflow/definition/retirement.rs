@@ -134,7 +134,7 @@ impl WorthQueryWorkflowDefinitionRetirementAdapter {
 
         let phase_request = match execution_request_for(phase, &selected.application().product_runtime) {
             Ok(request) => request,
-            Err(_) => return Err(WorkflowDefinitionPreparationDenial::Attempt(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
+            Err(_) => return Err(WorkflowDefinitionPreparationDenial::Attempt(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase, "workflow-phase"))),
         };
         let execution = &phase_request;
 

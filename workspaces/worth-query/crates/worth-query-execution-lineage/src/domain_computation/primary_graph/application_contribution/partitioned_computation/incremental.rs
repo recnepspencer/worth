@@ -42,6 +42,7 @@ pub mod carried_partitions;
 pub mod partition_metadata;
 pub mod recording;
 pub mod retained;
+pub(crate) mod retained_observation;
 pub mod sealing;
 pub mod typed_prior;
 pub use deposit::ComputationDeposit;
@@ -74,7 +75,7 @@ pub use retained::{ComputationPrior, RetainedComputation, SealedComputationRun};
 
 use self::retained::{RetainedBasis, TypedPrior};
 use crate::domain_computation::primary_graph::application_attempt::{
-    ComputationRead, FactMovement, Movement, WorthQueryApplicationFactKey,
+    ComputationRead, Movement, WorthQueryApplicationFactKey,
 };
 use crate::domain_computation::primary_graph::WorthQueryApplicationOperationInvariantProjectionReader;
 
@@ -148,7 +149,7 @@ pub fn begin<Key, Item, Reduced, Schema, Operation>(
     input_digest: [u8; 32],
 ) -> Result<
     Begun<Key, Item, Reduced>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 >
 where
     Key: Send + Sync + 'static,
@@ -243,7 +244,7 @@ where
         super::super::super::fact_verification_observation::retained_computation();
         let _read = observed::RetainedFactComparison::enter();
         let movement = match reader.issue_retained(execution, &COMPARATOR, key, fact) {
-            Ok(observed) => match FactMovement::between(fact, &observed).movement() {
+            Ok(observed) => match observed.movement_against(fact).movement() {
                 Movement::Unmoved => KeyMovement::Unchanged,
                 Movement::Moved => KeyMovement::Changed,
             },

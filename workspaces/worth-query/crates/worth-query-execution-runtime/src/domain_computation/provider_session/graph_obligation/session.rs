@@ -6,7 +6,7 @@ use worth_query_installation::facade::{
 use worth_relational::facade::identity::EntityId;
 
 use super::{
-    WorthQueryGraphReadOwnerPort, WorthQueryGraphWorkBranchAffinity,
+    WorthQueryManagedGraphWorkSessionStartDenial, WorthQueryGraphReadOwnerPort, WorthQueryGraphWorkBranchAffinity,
     WorthQueryGraphWorkManagedRunIdentity, WorthQueryGraphWorkSessionIdentity,
 };
 
@@ -66,24 +66,16 @@ impl WorthQueryGraphWorkAccessContextAffinity {
     }
 }
 
-enum WorthQueryGraphWorkBasis {
+enum WorthQueryGraphWorkBasis<Layout> {
     ProductRead {
         intent: ProductReadIntent,
-        read: ProductReadBasis,
+        read: ProductReadBasis<Layout>,
     },
     Mutation(MutationProductBasis),
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryManagedGraphWorkSessionStartDenial {
-    PlanAffinityMismatch,
-    BasisBranchMismatch,
-    IdentityExhausted,
-    ManagedRunIdentityExhausted,
-}
-
 /// Live authority opened from exactly one sealed, capacity-reserved plan.
-pub struct WorthQueryManagedGraphWorkSession {
+pub struct WorthQueryManagedGraphWorkSession<Layout> {
     identity: WorthQueryGraphWorkSessionIdentity,
     managed_run: WorthQueryGraphWorkManagedRunIdentity,
     runtime: WorthQueryRuntimeAuthorityIdentity,
@@ -94,13 +86,13 @@ pub struct WorthQueryManagedGraphWorkSession {
     access: WorthQueryGraphWorkAccessContextAffinity,
     branch: WorthQueryGraphWorkBranchAffinity,
     authorization_branch: WorthQueryGraphWorkBranchAffinity,
-    basis: WorthQueryGraphWorkBasis,
+    basis: WorthQueryGraphWorkBasis<Layout>,
     provider: String,
     plan: WorthQueryAdmittedGraphWorkPlan,
     retained_decision_facts: usize,
 }
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     #[allow(clippy::too_many_arguments)]
     fn start(
         identity: WorthQueryGraphWorkSessionIdentity,
@@ -114,7 +106,7 @@ impl WorthQueryManagedGraphWorkSession {
         access: WorthQueryGraphWorkAccessContextAffinity,
         branch: WorthQueryGraphWorkBranchAffinity,
         authorization_branch: WorthQueryGraphWorkBranchAffinity,
-        basis: WorthQueryGraphWorkBasis,
+        basis: WorthQueryGraphWorkBasis<Layout>,
         provider: &str,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         if plan.binding_identity() != binding || plan.obligation_identity() != obligation {
@@ -211,7 +203,9 @@ impl WorthQueryManagedGraphWorkSession {
     }
 
     pub fn operation_resource_binding_identity(&self) -> Option<&str> {
-        self.plan.operation_resources().map(|resources| resources.binding_identity())
+        self.plan
+            .operation_resources()
+            .map(|resources| resources.binding_identity())
     }
 
     pub fn take_operation_capacity(

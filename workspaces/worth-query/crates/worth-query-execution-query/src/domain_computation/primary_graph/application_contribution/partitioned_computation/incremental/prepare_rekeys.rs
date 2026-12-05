@@ -8,8 +8,8 @@ use super::next_tree::NextPartitioning;
 use super::retained::{CarriedItems, RetainedCall};
 use super::*;
 use crate::domain_computation::primary_graph::{
+    application_attempt::read_set::computation_routing::call_sequence::CallVisit,
     application_contribution::request_execution::QueryRequestExecution,
-    invariant_projection::CallVisit,
 };
 use worth_execution::ExecutionOrderedMap;
 use worth_query_declaration::facade::application_program::{

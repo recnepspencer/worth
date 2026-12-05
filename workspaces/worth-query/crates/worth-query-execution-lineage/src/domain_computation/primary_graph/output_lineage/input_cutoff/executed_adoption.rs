@@ -6,7 +6,7 @@ use super::super::{
 };
 use super::{stable_publication::prepare_address, RetainedInputCutoffCandidate};
 use crate::domain_computation::primary_graph::{
-    application_checkpoint::facts::FactPayload,
+    application_attempt::fact::payload::FactPayload,
     provider::WorthQueryApplicationBranchCommitCoordination, PreparedPrerequisiteClaims,
     WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind as Kind,
 };

@@ -250,7 +250,6 @@ where
         Ok(WorthQueryObservedOutputAvailability::from_state(state))
     })();
     if result.is_err() {
-        use worth_query_execution_lineage::facade::ports::InvariantEntityIdentityInternalPort as _;
         reader_self.decision_facts_mut().record(
             WorthQueryApplicationFactKey::Entity {
                 entity: Producer::IDENTIFIER.to_owned(),

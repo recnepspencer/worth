@@ -4,7 +4,7 @@ use crate::basis::WorthQueryProductObservationLease;
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::ReboundConsumedOutput;
 use crate::domain_computation::primary_graph::application_output_demand::ReadyCompletion;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_relational::facade::snapshots::SnapshotHandle;
 
 pub fn retain<Schema: worth_query_installation::facade::ApplicationSchema>(

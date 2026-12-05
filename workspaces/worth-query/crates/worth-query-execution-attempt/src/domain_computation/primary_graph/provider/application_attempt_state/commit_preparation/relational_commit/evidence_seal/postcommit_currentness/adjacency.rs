@@ -99,7 +99,7 @@ pub(super) fn prepare_endpoints(
     control: crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl<'_, '_>,
 ) -> Result<
     Option<crate::domain_computation::primary_graph::WorthQueryApplicationSourceAdjacencyEndpoints>,
-    worth_query_execution_runtime::facade::StoreDenial,
+    worth_query_execution_contracts::facade::StoreDenial,
 > {
     use crate::domain_computation::primary_graph::WorthQueryApplicationSourceAdjacencyEndpoints as Endpoints;
     let endpoints = match fact {

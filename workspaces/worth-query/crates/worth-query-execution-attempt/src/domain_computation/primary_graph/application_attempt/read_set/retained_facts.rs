@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::{
     application_attempt::retained_decision_facts::StorageControl,
 };
 use worth_execution::ExecutionAllocationPolicy;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope, Phase>
     WorthQueryCompleteApplicationReadSet<Schema, Operation, Input, Scope, Phase>
@@ -48,7 +48,7 @@ impl<Schema, Operation, Input, Scope, Phase>
     /// Move a completed native body without deep-copying or reissuing its facts.
     pub(super) fn append_completed_fact_payload(
         &mut self,
-        tail: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        tail: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let operation = self.admission.operation();

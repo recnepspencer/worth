@@ -17,7 +17,7 @@ use super::super::capability_registry::{
 use super::denial;
 use super::support::WorthQueryDelegationResolvedRequest;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 mod activation_material;
 pub use worth_query_execution_attempt::facade::domain_computation::authorization::delegation_progression::binding::program;

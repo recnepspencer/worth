@@ -10,7 +10,6 @@ use worth_query_testkit_execution_primary_graph_application_attempt::domain_comp
 use worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::provider_session::tests::admitted_plan;
 use worth_query_execution::facade::domain_computation::WorthQueryManagedDirectRunAdmissionFailureKind;
-use worth_query_execution::facade::domain_computation::WorthQueryManagedTruthReadRequest;
 use worth_query_execution::facade::domain_computation::WorthQueryManagedWorkflowRunAdmissionFailureKind;
 
 #[test]
@@ -51,10 +50,7 @@ fn direct_admission_rejects_a_same_relational_different_signal_product() {
         .admit_direct(
             &operation,
             attempt,
-            WorthQueryManagedTruthReadRequest::for_product(
-                &substitute,
-                SnapshotReadPacket::new(Vec::new()),
-            ),
+            substitute.managed_truth_read(SnapshotReadPacket::new(Vec::new())),
             resource_request,
         ) {
         Ok(_) => panic!("a different Signal occurrence reached lower admission"),
@@ -114,10 +110,7 @@ fn workflow_admission_rejects_a_same_relational_different_signal_product() {
         .admit_workflow(
             &operation,
             attempt,
-            WorthQueryManagedTruthReadRequest::for_product(
-                &substitute,
-                SnapshotReadPacket::new(Vec::new()),
-            ),
+            substitute.managed_truth_read(SnapshotReadPacket::new(Vec::new())),
             resource_request,
         ) {
         Ok(_) => panic!("a different Signal occurrence reached lower admission"),
@@ -216,10 +209,7 @@ fn managed_truth_read_admission_carries_bridge_tier_into_the_materialized_plan()
             )
             .build()
             .expect("install Bridge against the same Native source");
-        let mut read = WorthQueryManagedTruthReadRequest::for_product(
-            &product,
-            SnapshotReadPacket::new(Vec::new()),
-        );
+        let mut read = product.managed_truth_read(SnapshotReadPacket::new(Vec::new()));
         if let Some(tier) = request_override {
             read = read.with_diagnostics_tier(tier);
         }

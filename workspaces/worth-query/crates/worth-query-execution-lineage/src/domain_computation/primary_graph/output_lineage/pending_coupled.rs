@@ -23,26 +23,6 @@ impl PendingCoupledOutputRecord {
 }
 
 impl WorthQueryApplicationOutputLineage {
-    /// Extract coupled member checkpoint identities from a committed World
-    /// publication and enqueue them monotonically in owner custody before the
-    /// commit answer is delivered to any caller.
-    pub fn enqueue_coupled_outputs_from_committed(
-        &mut self,
-        commit: worth_foundational::facade::DurableCompositeCommitIdentity,
-        branch: &str,
-        committed: &WorthQueryPrimaryGraphCommittedApplication,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial> {
-        self.enqueue_coupled_outputs_from_settlements(
-            commit,
-            branch,
-            committed
-                .publication_members()
-                .filter(|member| member.is_coupled_member())
-                .filter_map(|member| member.exact_output_settlement())
-                .map(std::sync::Arc::as_ref),
-        )
-    }
-
     /// Enqueue coupled member checkpoint identities directly from their
     /// recorded settlement identities (used by both authored and settlement
     /// roots without requiring a root application receipt).

@@ -23,7 +23,7 @@ use worth_relational::facade::lineage::{
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::{CommitResult, CreatedEntityRef, CreatedRelationRef};
 
-use crate::denial::ExecutionNamingDenial;
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNamingDenial;
 
 mod birth;
 mod observed;

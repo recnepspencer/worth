@@ -1,7 +1,6 @@
 //! Relational persistence and owner reads for Query aftermath causal facts.
 
 use crate::domain_computation::application_aftermath::CommittedAftermathCausalityExt;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use std::collections::BTreeMap;
 use worth_foundational::facade::{AspectValue, InternedString};

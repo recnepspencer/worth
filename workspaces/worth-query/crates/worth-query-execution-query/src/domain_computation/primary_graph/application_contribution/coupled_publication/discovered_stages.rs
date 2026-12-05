@@ -4,7 +4,7 @@ use super::super::authored_edit::{
 };
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_relational::facade::{
     history::RelationalDescriptiveTouchGraph, runtime::RelationalPinnedRead,
 };

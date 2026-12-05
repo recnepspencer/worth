@@ -5,9 +5,9 @@ use crate::domain_computation::primary_graph::product_operation::current_read::{
     CurrentReadControl, CurrentReadDenial,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 pub
 struct CurrentSourceQueryControl
 <'a> {
@@ -32,16 +32,27 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
         self.applied_participants = Some(participants);
         self
     }
-    pub fn with_producer_reads<B: crate::domain_computation::primary_graph::application_contribution::WorthQueryApplicationProducerBinding<S>>(
+    pub(crate) fn with_producer_reads<B, Principal, Identity, Entity>(
         mut self,
-        authorization: Option<
-            crate::domain_computation::authorization::BorrowedReadOperationAdmission<'a>,
-        >,
+        principal: &'a crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal<S, Principal, Identity>,
+        scope: Option<&'a crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity<S, Entity>>,
+        session: worth_query_execution_runtime::facade::provider_session::WorthQueryGraphWorkSessionIdentity,
         access: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess<S>>,
-    ) -> Self{
+    ) -> Self
+    where
+        B: crate::domain_computation::primary_graph::application_contribution::WorthQueryApplicationProducerBinding<S>,
+{
         self.original = B::ORIGINAL_READS;
         if access.is_some() || self.original.is_some() {
-            self.read_authorization = authorization;
+            self.read_authorization = scope.map(|scope| {
+                crate::domain_computation::authorization::BorrowedReadOperationAdmission::new(
+                    self.application,
+                    principal,
+                    scope,
+                    self.request,
+                    session,
+                )
+            });
         }
         self.predecessor = access;
         if B::MERGE_ONLY {

@@ -8,7 +8,7 @@ use worth_query_execution_attempt::facade::{
     ports::PrimaryGraphProviderInternalPort as _,
     primary_graph::provider::WorthQuerySettlementPublicationDenial,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_query::facade::primary_graph::{
     application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
     application_contribution::CoupledApplicationAssembly,

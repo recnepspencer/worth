@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::{
 use worth_execution::{
     ExecutionAllocationDenialClass as Class, MapKernelStop as Stop, WorkCeilingDenial as Request,
 };
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 pub fn storage_denial(cause: StoreDenial) -> Denial {
     let kind = match &cause {

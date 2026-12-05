@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use std::ops::Deref;
 use std::sync::Arc;
 type Fact = WorthQueryApplicationObservedFact;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::{
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::{
     FactPayload, FactSequence,
 };
 

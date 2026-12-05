@@ -12,15 +12,12 @@ pub struct WorthQuerySessionResourceReadProof {
     contract: std::sync::Arc<WorthQueryInstalledResourceAccessContract>,
 }
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub fn execute_resource_read<T>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         basis: &WorthQueryApplicationBasisIdentity,
-        read_graph: impl FnOnce(
-            &worth_relational::facade::runtime::RelationalRuntime,
-            &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
-        ) -> T,
+        read_graph: impl FnOnce(&worth_relational::facade::runtime::RelationalRuntime, &Layout) -> T,
     ) -> Result<(T, WorthQuerySessionResourceReadProof), WorthQueryManagedGraphReadDenial> {
         let WorthQueryGraphWorkBasis::ProductRead {
             intent: ProductReadIntent::Resource(contract),

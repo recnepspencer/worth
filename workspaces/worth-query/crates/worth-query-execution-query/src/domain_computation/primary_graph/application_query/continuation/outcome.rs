@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 use worth_query_admission::facade::application_query::WorthQueryApplicationParameterCanonicalArtifact;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
@@ -46,7 +47,7 @@ struct WorthQueryContinuationFinalization {
     continuation: WorthQueryContinuationIdentity,
     receipt_identity: WorthQueryApplicationQueryReceiptIdentity,
     receipt_basis: WorthQueryApplicationQueryReceiptBasis,
-    graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    graph_work: crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     canonical_work: worth_query_installation::facade::WorthQueryCanonicalWorkPhases,
     basis_release: super::super::WorthQueryApplicationBasisReleaseReceipt,
 }

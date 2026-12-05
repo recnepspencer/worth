@@ -1,36 +1,9 @@
 use crate::basis::WorthQueryProductBranchAdmissionDenial;
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
-use crate::domain_computation::primary_graph::{
-    application_query::resource_lifecycle::WorthQueryApplicationBasisLease,
-    WorthQueryPrimaryGraphApplicationRuntime,
-};
+
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
-use worth_runtime_world::facade::ProductBranchObservation;
 
-impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    pub fn retain_product_application_basis(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        observation: &ProductBranchObservation,
-    ) -> Result<WorthQueryApplicationBasisLease, WorthQueryProductBranchAdmissionDenial> {
-        if observation.owner_identity() != self.product_runtime.owner_ref().owner_identity() {
-            return Err(WorthQueryProductBranchAdmissionDenial::Refused(
-                AdmissionRefusal::ForeignOwner,
-            ));
-        }
-        let mut lease = self
-            .basis_leases
-            .register(
-                execution,
-                observation.basis().relational_basis().clone(),
-                self.primary_provider.graph_ref().clone(),
-            )
-            .map_err(map_registration_denial)?;
-        lease.bind_product_observation(observation);
-        Ok(lease)
-    }
-}
 fn map_registration_denial(
     denial: crate::domain_computation::primary_graph::application_query::resource_lifecycle::WorthQueryApplicationBasisRegistrationDenial,
 ) -> WorthQueryProductBranchAdmissionDenial {
@@ -75,3 +48,5 @@ fn map_registration_denial(
         }
     }
 }
+
+mod coordination;

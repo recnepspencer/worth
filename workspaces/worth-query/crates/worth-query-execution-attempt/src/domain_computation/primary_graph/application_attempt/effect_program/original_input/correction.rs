@@ -14,7 +14,7 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationSchema,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_query_installation::facade::{
     InstalledCorrectionBinding, WorthQueryInstalledApplicationSchema,
 };

@@ -1,6 +1,7 @@
 //! Public registration status attaches actual Native material without building it.
 use super::super::source::service::ManagedSourceRoot;
 use super::*;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::runtime::ManagedIndexSourceObservation;
 impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedIndexState<S, I> {
     pub fn attach_maintained(
@@ -93,8 +94,9 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedIndexSta
             '_,
             '_,
             '_,
+            WorthQueryPrimaryGraphLayout,
         >,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         terminal: &Arc<crate::domain_computation::provider_session::WorthQueryCompletedSourceRead>,
     ) -> Result<(), WorthQueryManagedIndexLifecycleDenial> {

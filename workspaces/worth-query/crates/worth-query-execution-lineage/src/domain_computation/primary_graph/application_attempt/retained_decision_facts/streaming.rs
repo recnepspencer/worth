@@ -4,7 +4,7 @@ use worth_execution::ExecutionByteBuffer;
 use worth_foundational::facade::{
     write_aspect_value_identity_material, AspectValue, CanonicalMaterialSink,
 };
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 impl AdmittedFactKey {
     /// The caller writes the existing locator grammar directly from borrowed

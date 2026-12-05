@@ -61,8 +61,9 @@ impl PublishedStableLineage {
     }
     pub fn checkpoint_source_facts(
         &self,
-    ) -> Option<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload>
-    {
+    ) -> Option<
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
+    > {
         self.recorded().checkpoint_source_facts()
     }
     /// Borrow the already sealed output expectations from the selected row.

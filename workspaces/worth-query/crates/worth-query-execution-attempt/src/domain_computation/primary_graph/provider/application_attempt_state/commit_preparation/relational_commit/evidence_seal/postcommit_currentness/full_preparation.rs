@@ -33,7 +33,7 @@ impl FullSourceFactRebase {
             ) {
                 count
                     .checked_add(1)
-                    .ok_or(worth_query_execution_runtime::facade::StoreDenial::Representability)
+                    .ok_or(worth_query_execution_contracts::facade::StoreDenial::Representability)
             } else {
                 Ok(count)
             }

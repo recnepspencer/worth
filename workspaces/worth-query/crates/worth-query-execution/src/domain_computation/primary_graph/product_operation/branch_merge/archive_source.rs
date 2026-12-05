@@ -10,7 +10,6 @@ use worth_execution::{
 };
 use worth_foundational::facade::{ContentRefId, HomeIncarnationDomain};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_installation::facade::{
     ApplicationSchema, WORTH_QUERY_PORTABLE_PACKAGE_MAX_LOGICAL_EXPORT_BYTES,

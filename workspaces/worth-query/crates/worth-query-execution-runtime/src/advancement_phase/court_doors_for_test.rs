@@ -7,7 +7,7 @@ impl<'scope> WorthQueryAdvancementPhase<'scope> {
         &self,
         runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
     ) -> Result<&QueryRequestExecution<'scope>, WorthQueryForeignAdvancementPhase> {
-        execution_for(self, runtime)
+        crate::domain_computation::execution_runtime::product_world::advancement_custody::execution_for(self, runtime)
     }
 }
 

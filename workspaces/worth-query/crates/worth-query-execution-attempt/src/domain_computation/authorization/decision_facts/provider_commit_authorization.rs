@@ -100,7 +100,7 @@ impl WorthQueryProviderCommitAuthorization {
             Input,
             Scope,
         >,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
@@ -137,7 +137,7 @@ impl WorthQueryProviderCommitAuthorization {
             Input,
             Scope,
         >,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
@@ -169,7 +169,7 @@ impl WorthQueryRegisteredCommitAuthorization {
             Input,
             Scope,
         >,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: worth_query_installation::facade::ApplicationSchema,

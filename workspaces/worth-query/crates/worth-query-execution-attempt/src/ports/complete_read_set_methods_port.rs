@@ -10,7 +10,7 @@ use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryProjectedApplicationMutation,
 };
 use crate::domain_computation::primary_graph::invariant_projection::BorrowedOperationProjection;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub trait CompleteReadSetFactAppendInternalPort {
     fn append_completed_facts<Facts>(

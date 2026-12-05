@@ -1,5 +1,5 @@
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactSequence;
 use crate::domain_computation::primary_graph::OutputDemandSettlementRuntimeExt;
 use worth_query_execution_attempt::facade::ports::{
     AdmittedOperationExecutionPort as _, CompleteReadSetFactAppendInternalPort as _,
@@ -24,7 +24,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryWorkflowAssessmentPosture,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_transition_program::assessment::{
     evidence_budget, identity,

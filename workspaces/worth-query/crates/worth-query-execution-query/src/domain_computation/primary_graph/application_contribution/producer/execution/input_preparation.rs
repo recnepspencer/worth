@@ -50,7 +50,7 @@ pub trait CapturedProducerInputRead: std::any::Any {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         current: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>;
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>;
 }
 
 /// The original complete read set stays owned, not copied into a later admission.
@@ -94,7 +94,7 @@ impl<S: ApplicationSchema, B: WorthQueryApplicationProducerBinding<S>> CapturedP
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         current: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
         self.reads.captured_inputs_remain_equal(execution, current)
     }
@@ -137,7 +137,7 @@ impl<S: ApplicationSchema, B: WorthQueryApplicationProducerBinding<S>>
             })?
         {
             return Err(execution_failed(B::IDENTITY, MutationHandlerExecutionDenial::Attempt(
-                worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::SourceChanged,
                     B::IDENTITY,
                 ),

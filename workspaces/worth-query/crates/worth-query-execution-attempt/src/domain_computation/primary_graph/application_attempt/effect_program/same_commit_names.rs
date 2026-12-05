@@ -9,8 +9,9 @@
 use worth_query_declaration::facade::application_naming::{
     ApplicationNameSubjectKind as Subject, WorthQuerySameCommitName,
 };
+use worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial;
 use worth_query_execution_lineage::facade::persistent_naming::{
-    same_commit_name_of, OperationOutputKey, WorthQueryOutputNameDenial,
+    same_commit_name_of, OperationOutputKey,
 };
 
 use super::persistent_names::refused;
@@ -18,7 +19,7 @@ use super::{
     WorthQueryApplicationCreatedRelation, WorthQueryApplicationEffectEntity,
     WorthQueryApplicationEffectProgramBuilder,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>

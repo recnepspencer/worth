@@ -215,7 +215,7 @@ pub trait SourceReadClosurePort: Any + Send + Sync {
 
     fn facts(
         &self,
-    ) -> &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+    ) -> &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 
     fn authorization_facts(
         &self,
@@ -242,7 +242,7 @@ pub trait SourceReadClosurePort: Any + Send + Sync {
         candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>;
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>;
 
     fn applied_support_equal(
         &self,
@@ -255,7 +255,7 @@ pub trait SourceReadClosurePort: Any + Send + Sync {
         complete: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>;
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>;
 
     fn validate_for_publication(
         &self,

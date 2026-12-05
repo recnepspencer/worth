@@ -17,7 +17,7 @@ use crate::domain_computation::authorization::{
 use crate::domain_computation::primary_graph::workflow::actor::encoding::FundedActorText;
 use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions;
 use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>
@@ -208,8 +208,7 @@ impl<Schema, Operation, Input, Scope>
     #[inline]
     pub(crate) fn retain_admitted_request(
         &self,
-    ) -> crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness
-    {
+    ) -> worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness {
         self.core.retain_admitted_request()
     }
 

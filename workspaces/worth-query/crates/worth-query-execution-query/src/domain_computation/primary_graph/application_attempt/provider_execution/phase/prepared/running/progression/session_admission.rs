@@ -1,3 +1,4 @@
+use worth_query_execution_runtime::facade::provider_session::WorthQueryProviderProductObservation;
 use worth_query_execution_runtime::facade::ports::RunningDirectRunInternalPort as _;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::outcome::WorthQueryProviderProgressionOutcome;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::registered::RegisteredProviderAttemptRuntimeExt as _;
@@ -52,7 +53,11 @@ pub fn admit_provider_plan<'run>(
     mutation_run: crate::domain_computation::provider_session::WorthQueryMutationRunBinding,
 ) -> Result<WorthQueryAdmittedProviderSession<'run>, WorthQueryProviderSessionAdmissionFailure> {
     let staged = match plan
-        .and_then(|plan| plan.bind_application_product(product))
+        .and_then(|plan| {
+            let observation: WorthQueryProviderProductObservation =
+                product.into_provider_product_observation();
+            plan.bind_application_product(observation)
+        })
         .and_then(|plan| plan.admit_session(phase))
         .and_then(|(grant, receiver)| grant.prepare(receiver, phase))
         .map(|prepared| prepared.bind_reads_and_effects())

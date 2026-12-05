@@ -4,7 +4,8 @@
 //! scope, disclosure and selected-basis admission still runs at its owner.
 
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraph;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_relational::facade::runtime::RelationalRuntime;
 
 pub enum ApplicationQueryNativeAccess<'a> {
@@ -54,7 +55,9 @@ impl<'a> ApplicationQueryNativeAccess<'a> {
     pub fn execute_query_read<T>(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+        work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+            WorthQueryPrimaryGraphLayout,
+        >,
         basis: &crate::domain_computation::primary_graph::WorthQueryApplicationBasisIdentity,
         read: impl FnOnce(
             &RelationalRuntime,

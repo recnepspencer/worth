@@ -11,7 +11,6 @@ use crate::domain_computation::primary_graph::output_lineage::AcceptedCurrentCan
 use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 pub struct PerformedMembers {
     entries: Vec<PerformedMember>,

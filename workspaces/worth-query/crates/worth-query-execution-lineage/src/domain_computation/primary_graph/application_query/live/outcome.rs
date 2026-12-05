@@ -1,6 +1,6 @@
 use super::super::WorthQueryApplicationQueryAdmissionDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 /// The specific reason a live read could not be opened.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

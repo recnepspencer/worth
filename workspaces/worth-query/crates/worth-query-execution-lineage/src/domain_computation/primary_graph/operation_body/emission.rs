@@ -138,7 +138,7 @@ fn invalid_payload(
     kind: DenialKind,
 ) -> crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial {
     use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
-    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
     HandlerExecutionDenial::new(WorthQueryApplicationAttemptDenial::new(
         kind,
         &recipe.meaning().effect,

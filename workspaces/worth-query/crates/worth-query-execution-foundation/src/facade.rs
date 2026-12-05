@@ -8,6 +8,10 @@ pub mod execution_digest {
     pub use crate::execution_digest::*;
 }
 
+pub mod installed_naming {
+    pub use crate::installed_naming::*;
+}
+
 pub mod relational_snapshot_release {
     pub use crate::relational_snapshot_release::*;
 }
@@ -68,3 +72,5 @@ pub mod primary_graph {
         pub use crate::domain_computation::primary_graph::value_decode::*;
     }
 }
+
+pub use crate::undeclared_record_selection::WorthQueryUndeclaredRecordSelection;

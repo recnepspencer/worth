@@ -15,8 +15,10 @@ pub mod locator_identity;
 pub mod managed_source_read;
 pub mod movement;
 pub mod owned_child;
+pub mod payload;
 pub mod persistent_group;
 pub mod persistent_name_history;
+pub mod postcommit_currentness;
 pub mod relation_field;
 pub mod retirement_equality;
 pub mod source_currentness;
@@ -39,7 +41,7 @@ pub use indexed_entity_selection::reobserve as reobserve_indexed_entity_selectio
 pub use indexed_entity_selection::{
     observe_indexed_candidates, observe_indexed_entity_selection, WorthQueryIndexedSelectionRefusal,
 };
-pub use movement::{FactMovement, Movement, ObservedRetained};
+pub use movement::{FactMovement, Movement};
 pub use source_currentness::WorthQuerySourceCurrentnessFailure;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

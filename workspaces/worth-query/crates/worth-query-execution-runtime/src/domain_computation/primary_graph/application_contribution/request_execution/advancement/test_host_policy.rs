@@ -2,8 +2,9 @@
 use super::*;
 use crate::advancement_phase::WorthQueryAdvancementPhase;
 use crate::advancement_phase::{
-    ActiveAdvancement, AdvancementSource, WorthQueryForeignAdvancementPhase,
+    ActiveAdvancement, AdvancementSource,
 };
+use worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase;
 
 #[derive(Clone, Copy)]
 pub struct TestHostRequest<'scope> {
@@ -37,7 +38,7 @@ impl<'scope> TestHostRequest<'scope> {
         &self,
         runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
     ) -> Result<ExecutionRequest<'_, '_>, WorthQueryForeignAdvancementPhase> {
-        crate::advancement_phase::execution_request_for(&self.phase_for_product(runtime), runtime)?;
+        crate::domain_computation::execution_runtime::product_world::advancement_custody::execution_request_for(&self.phase_for_product(runtime), runtime)?;
         Ok(self.borrowed_request_for_test())
     }
 

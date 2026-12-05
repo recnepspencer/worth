@@ -2,7 +2,7 @@
 use super::*;
 use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 impl WorthQueryPrimaryGraphProvider {
     pub fn original_attempt_dispatch_outbox(
         &self,

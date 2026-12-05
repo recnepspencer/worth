@@ -15,9 +15,8 @@ pub use commit_receipt_internal_port::{
     RecoveredCommitReceiptInternalPort,
 };
 pub use invariant_and_source_internal_port::{
-    BoundSourceExpectationInternalPort, InvariantMutationTargetInternalPort,
-    ObservedSourceInternalPort, ObservedSourceParts, OutputDemandSettlementInternalPort,
-    OutputDemandSettlementParts,
+    BoundSourceExpectationInternalPort, ObservedSourceInternalPort, ObservedSourceParts,
+    OutputDemandSettlementInternalPort, OutputDemandSettlementParts,
 };
 pub use read_observation_internal_port::ReadObservationInternalPort;
 pub use reader_and_decision_internal_port::{
@@ -199,33 +198,6 @@ pub trait CreatedRelationInternalPort<Schema, Relation, From, To>: Sized {
     fn program(&self) -> &std::sync::Arc<()>;
 }
 
-/// Crate-boundary port exposing owner-private `WorthQueryInvariantEntityIdentity`
-/// fields strictly to upper execution split crates. Never exported on Host.
-pub trait InvariantEntityIdentityInternalPort<Schema, Entity> {
-    fn entity_id(&self) -> worth_relational::facade::identity::EntityId;
-    fn kind(&self) -> worth_relational::facade::identity::KindId;
-    fn entity(&self) -> &std::sync::Arc<str>;
-    fn authority_identity(&self) -> u64;
-    fn phase(
-        &self,
-    ) -> Option<worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification>;
-    fn fragment_schema<TargetSchema>(
-        &self,
-    ) -> crate::domain_computation::primary_graph::WorthQueryInvariantEntityIdentity<TargetSchema, ()>;
-    fn native_identity(
-        &self,
-    ) -> crate::domain_computation::primary_graph::invariant_projection::native_read::NativeIdentity<'_>;
-}
-
-/// Crate-boundary port exposing owner-private type re-hydration on erased
-/// `WorthQueryInvariantEntityIdentity<(), ()>` strictly to upper execution split
-/// crates. Never exported on `worth-query-execution::facade` or Host.
-pub trait InvariantEntityErasedInternalPort: Sized {
-    fn into_typed<S, E>(
-        self,
-    ) -> crate::domain_computation::primary_graph::WorthQueryInvariantEntityIdentity<S, E>;
-}
-
 /// Crate-boundary port exposing owner-private `WorthQueryInvariantGraphMember`
 /// fields and checks strictly to upper execution split crates. Never exported on Host.
 pub trait InvariantGraphMemberInternalPort {
@@ -299,5 +271,3 @@ pub trait ProductUnpublishedRecoveryInternalPort: Sized {
         worth_runtime_world::facade::RuntimeWorldRecoveryDenial,
     >;
 }
-
-pub use crate::domain_computation::primary_graph::invariant_projection::operation_reader::mutation_target::OperationMutationTargetPort;

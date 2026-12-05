@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityDelegationRequestProjection;
@@ -10,7 +9,7 @@ use super::{
     WorthQueryInstalledCapabilityPlan,
 };
 use crate::domain_computation::authorization::capability_binding_lowering::field_locator;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn collect_activation_material<Schema, Scope, Context>(
     runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
@@ -149,7 +148,7 @@ fn bind_optional(
             Ok(())
         }
         (None, None) => Ok(()),
-        _ => Err(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+        _ => Err(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
             worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::DelegationRejected),
             "delegated capability optional dimension",
         )),

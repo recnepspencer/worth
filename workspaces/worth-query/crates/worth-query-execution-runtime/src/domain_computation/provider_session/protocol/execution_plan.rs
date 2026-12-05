@@ -240,7 +240,7 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
 
     pub fn bind_application_product(
         mut self,
-        product: crate::basis::WorthQueryProductBranchLease,
+        product: super::WorthQueryProviderProductObservation,
     ) -> Result<Self, WorthQueryProviderSessionFailure> {
         self.require_current_home(Some(product.observation().owner_identity()))?;
         let Some(expected_product) = self.contract.application_product_identity() else {

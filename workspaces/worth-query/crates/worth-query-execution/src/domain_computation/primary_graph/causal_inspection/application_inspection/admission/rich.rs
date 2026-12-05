@@ -12,6 +12,7 @@ use crate::domain_computation::{
     provider_session::WorthQueryGraphWorkSessionIdentity,
 };
 use worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkPlanIdentity;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_query::facade::ports::ApplicationQueryObservationInternalPort as _;
 
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationQuery};
@@ -82,7 +83,7 @@ pub(in super::super) fn capture_original_query(
     execution: &ExecutionRequest<'_, '_>,
     memory: &mut Option<ExecutionMemoryReservation>,
     target: &Arc<WorthQueryApplicationInspectionTarget>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     diagnostic: DiagnosticComparisonAdmission<'_>,
 ) -> Result<PreparedRichMaterialization, InspectionAdmissionDenial> {
     let request = target

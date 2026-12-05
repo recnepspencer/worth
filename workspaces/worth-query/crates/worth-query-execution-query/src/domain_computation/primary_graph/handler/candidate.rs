@@ -14,7 +14,7 @@ use super::super::{
 };
 use super::invariant::HandlerInterruption;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 mod aspect_removal;
 mod content;

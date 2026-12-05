@@ -4,6 +4,7 @@ use super::super::batch::PlannedBatchItem;
 use super::super::{
     WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationQueryBatchAdmission,
 };
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 /// Two admitted public reads whose rooted identity is bound by Query before
 /// dispatch. Application projection stays on the caller's thread. The second
@@ -56,9 +57,17 @@ impl<'a, S, FQ, FP, FR, SQ, SP, SR, A, I, C>
 #[derive(Default)]
 pub struct WorthQueryPairReadPins {
     pub(crate) first: Option<
-        std::sync::Arc<crate::domain_computation::provider_session::WorthQueryPreparedQueryPin>,
+        std::sync::Arc<
+            crate::domain_computation::provider_session::WorthQueryPreparedQueryPin<
+                WorthQueryPrimaryGraphLayout,
+            >,
+        >,
     >,
     pub(crate) second: Option<
-        std::sync::Arc<crate::domain_computation::provider_session::WorthQueryPreparedQueryPin>,
+        std::sync::Arc<
+            crate::domain_computation::provider_session::WorthQueryPreparedQueryPin<
+                WorthQueryPrimaryGraphLayout,
+            >,
+        >,
     >,
 }

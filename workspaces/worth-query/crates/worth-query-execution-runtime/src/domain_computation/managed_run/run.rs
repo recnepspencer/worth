@@ -118,7 +118,7 @@ impl<Lane: ManagedRunLane> RunningRun<Lane> {
         &self,
         phase: &'a WorthQueryAdvancementPhase<'_>,
     ) -> Result<worth_execution::ExecutionRequest<'a, 'a>, WorthQueryForeignAdvancementPhase> {
-        phase.request_for_managed(&self.relational_basis)
+        self.relational_basis.execution_request(phase)
     }
 
     pub(crate) fn execution_owner_identity(

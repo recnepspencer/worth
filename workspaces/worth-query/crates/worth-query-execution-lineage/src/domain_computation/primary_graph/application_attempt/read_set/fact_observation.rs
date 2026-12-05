@@ -19,7 +19,7 @@ use super::super::fact::{
 use super::denial::denial;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// The fact `key` names as `snapshot` holds it, or its observation denial.
 pub fn observe_fact(

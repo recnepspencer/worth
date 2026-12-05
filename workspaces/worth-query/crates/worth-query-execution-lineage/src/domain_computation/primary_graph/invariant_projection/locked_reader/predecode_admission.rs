@@ -81,7 +81,7 @@ where
             Err(cause) => {
                 self.native_read_stop.get_or_insert(cause);
                 Err(HandlerExecutionDenial::new(
-                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::from(
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::from(
                         cause,
                     ),
                 ))

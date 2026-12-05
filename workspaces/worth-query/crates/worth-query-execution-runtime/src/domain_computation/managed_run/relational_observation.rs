@@ -30,6 +30,22 @@ pub struct WorthQueryManagedRelationalObservation {
 }
 
 impl WorthQueryManagedRelationalObservation {
+    pub(super) fn execution_request<'scope>(
+        &self,
+        phase: &crate::advancement_phase::WorthQueryAdvancementPhase<'scope>,
+    ) -> Result<
+        worth_execution::ExecutionRequest<'scope, 'scope>,
+        worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase,
+    > {
+        match self.owner_identity() {
+            Some(owner) => crate::advancement_phase::request_for_owner(phase, owner),
+            None => crate::advancement_phase::request_for_source(
+                phase,
+                self.identity().runtime_instance_id(),
+            ),
+        }
+    }
+
     pub(super) fn retain(
         source: &RuntimeBridgeRelationalSource,
         basis: AdmittedRelationalBranchBasis,

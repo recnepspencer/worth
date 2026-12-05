@@ -3,7 +3,7 @@ use super::super::super::routing::ComputationPartitionRouting;
 use super::super::super::WorthQueryComputationPartitionMembers;
 use super::super::retained::RetainedPartitions;
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::{
+use crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::{
     CallShapeTransition, ComputationCallSequence,
 };
 use std::collections::{BTreeMap, BTreeSet};

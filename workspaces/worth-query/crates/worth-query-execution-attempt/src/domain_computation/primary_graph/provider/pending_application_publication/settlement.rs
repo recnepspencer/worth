@@ -2,7 +2,7 @@
 use super::custody::PendingPublicationRoot;
 use super::*;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
 pub(super) fn finish_writer(
@@ -68,13 +68,13 @@ pub(super) fn finish_writer(
     }
     pending.release_before(runtime);
     if let Some(slot) = prepared_lineage_slot {
-        slot.settle_published_output(
+        completed.settle_output(
+            slot,
             execution,
             &provider.graph.source_owner_ref().invalidation_owner,
             provider.graph.output_lineage_ref(),
             runtime,
             after,
-            &mut completed,
             consumed_outputs,
             required_prerequisites,
         );

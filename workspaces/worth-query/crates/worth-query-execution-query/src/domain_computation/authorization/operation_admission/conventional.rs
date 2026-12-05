@@ -7,6 +7,7 @@ use worth_query_execution_attempt::facade::ports::{
     AdmittedOperationExecutionPort as _, OperationAdmission,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
@@ -24,7 +25,7 @@ use crate::domain_computation::provider_session::{
     WorthQueryGraphWorkAccessContextAffinity, WorthQueryManagedGraphWorkSession,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 struct ConventionalAdmissionPreparation<
     'a,
@@ -43,7 +44,7 @@ struct ConventionalAdmissionPreparation<
     preconditions: WorthQueryBoundMutationPreconditions,
     admission_identity: WorthQueryOperationAdmissionIdentity,
     resource_binding_identity: Arc<str>,
-    graph_work: WorthQueryManagedGraphWorkSession,
+    graph_work: WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
 }
 
 struct ObservedConventionalAdmission<

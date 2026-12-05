@@ -38,10 +38,11 @@ impl<'bytes, 'scope, 'authority> FactDecoder<'bytes, 'scope, 'authority> {
         }
         let control = StorageControl::new(policy, request);
         control.check_live().map_err(FactDecodeDenial::Retention)?;
-        let quote =
-            super::payload::parse_quote(bytes.len(), count).ok_or(FactDecodeDenial::Retention(
-                worth_query_execution_runtime::facade::StoreDenial::Representability,
-            ))?;
+        let quote = super::parse_quote::parse_quote(bytes.len(), count).ok_or(
+            FactDecodeDenial::Retention(
+                worth_query_execution_contracts::facade::StoreDenial::Representability,
+            ),
+        )?;
         let funding = CodecPayloadReservation::admit(control, quote)?;
         Ok(Self {
             funding,

@@ -2,9 +2,9 @@
 use super::super::retained_decision_facts::StorageControl;
 use super::super::snapshot_lease::WorthQueryApplicationSnapshotLease;
 use super::CompletedFactProjection;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use std::sync::Arc;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 

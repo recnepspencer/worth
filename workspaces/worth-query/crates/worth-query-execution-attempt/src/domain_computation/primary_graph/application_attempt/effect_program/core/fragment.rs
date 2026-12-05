@@ -9,7 +9,7 @@ use worth_query_declaration::facade::application_schema::fragment::{
     AspectDefinition, RecordFieldDefinition, RelationDefinition,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_query_installation::facade::ApplicationFieldPresence;
 use worth_query_installation::facade::ApplicationOperationProgramTarget as TargetKind;
 use worth_relational::facade::transactions::AspectMutationMode;

@@ -17,7 +17,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryEntityResolutionTruth, WorthQueryResolvedEntity,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub struct WorthQueryResolvedCapabilityRequest<Schema, Scope> {
     resource: WorthQueryApplicationEntityIdentity<Schema, Scope>,

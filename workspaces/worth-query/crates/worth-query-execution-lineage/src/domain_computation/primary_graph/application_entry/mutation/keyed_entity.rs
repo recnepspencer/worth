@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::handler::outcome::HandlerExecution
 use crate::domain_computation::primary_graph::{
     WorthQueryEntityResolutionDenial, WorthQueryKeyedEntityRefusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl HandlerExecutionDenial {
     /// The missing or already-held entity key this stop names, from a

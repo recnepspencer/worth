@@ -1,6 +1,6 @@
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -13,10 +13,10 @@ use facts::require_witnessed_output;
 
 use worth_query_installation::facade::ApplicationSchema;
 
+use crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::FactlessCurrentness;
 use crate::domain_computation::primary_graph::output_lineage::RetainedOutputCurrentnessRead;
 use crate::domain_computation::primary_graph::output_reuse::first_moved_fact_in;
 use crate::domain_computation::primary_graph::output_reuse::RetainedFactStop;
-use crate::domain_computation::primary_graph::provider::FactlessCurrentness;
 use crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind;

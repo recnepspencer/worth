@@ -343,7 +343,7 @@ fn terminal(
 }
 
 fn authorization_cause(
-    denial: &worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    denial: &worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
 ) -> Cause {
     use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
     match denial.kind() {

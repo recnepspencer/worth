@@ -14,16 +14,13 @@ pub struct WorthQuerySessionInspectionReadProof {
     target: Arc<dyn crate::ports::InspectionTargetPort>,
 }
 
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub fn execute_inspection_read<T>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         target: &Arc<dyn crate::ports::InspectionTargetPort>,
         basis: &WorthQueryApplicationBasisIdentity,
-        read_graph: impl FnOnce(
-            &worth_relational::facade::runtime::RelationalRuntime,
-            &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
-        ) -> T,
+        read_graph: impl FnOnce(&worth_relational::facade::runtime::RelationalRuntime, &Layout) -> T,
     ) -> Result<(T, WorthQuerySessionInspectionReadProof), WorthQueryManagedGraphReadDenial> {
         let WorthQueryGraphWorkBasis::ProductRead {
             intent: ProductReadIntent::Inspection(installed),

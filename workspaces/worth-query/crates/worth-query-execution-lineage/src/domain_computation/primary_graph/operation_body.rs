@@ -41,7 +41,10 @@ pub use requirement::{
     WorthQueryOperationBodyRequirementTarget,
 };
 
-use super::WorthQueryInvariantMutationTarget;
+pub mod entity_identity;
+pub mod mutation_target;
+pub use entity_identity::WorthQueryInvariantEntityIdentity;
+pub use mutation_target::WorthQueryInvariantMutationTarget;
 use serde::{Deserialize, Serialize};
 
 /// A native body decision retains its exact scope and observed replacement targets.

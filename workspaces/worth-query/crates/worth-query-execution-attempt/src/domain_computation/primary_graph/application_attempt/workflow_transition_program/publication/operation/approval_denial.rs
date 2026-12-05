@@ -1,9 +1,7 @@
 //! Workflow approval readmission keeps request stops distinct from authority refusal.
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::{
-    WorthQueryApplicationAttemptDenial, WorthQueryOperationAuthorizationDenial,
-};
+use worth_query_execution_contracts::facade::{WorthQueryApplicationAttemptDenial, WorthQueryOperationAuthorizationDenial};
 pub fn denial(
     denial: WorthQueryOperationAuthorizationDenial,
 ) -> WorthQueryApplicationAttemptDenial {

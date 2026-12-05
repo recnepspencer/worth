@@ -144,7 +144,6 @@ use worth_execution::ExecutionRequest;
 use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_execution_runtime::facade::ports::{
     ProductPublicationBindingInternalPort as _, ProductRuntimeInternalPort as _,

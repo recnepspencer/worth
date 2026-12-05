@@ -1,7 +1,7 @@
 //! One immutable publication carried by an original own-publication continuation.
 use super::super::ReadyCompletion;
 use crate::domain_computation::primary_graph::{
-    application_checkpoint::facts::FactPayload, WorthQueryApplicationCommittedChanges,
+    application_attempt::fact::payload::FactPayload, WorthQueryApplicationCommittedChanges,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationOutputCorrespondence, WorthQueryOutputDemandDenial,

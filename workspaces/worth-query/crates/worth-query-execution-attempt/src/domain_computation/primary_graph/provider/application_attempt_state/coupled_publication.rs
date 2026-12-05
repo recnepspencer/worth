@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphPr
 use crate::domain_computation::{
     WorthQueryInvariantExecutionDenialKind as Cause, WorthQueryInvariantExecutionFailure as Failure,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_relational::facade::lineage::CommitNamingPlan;
 use worth_relational::facade::{
     mvcc::{

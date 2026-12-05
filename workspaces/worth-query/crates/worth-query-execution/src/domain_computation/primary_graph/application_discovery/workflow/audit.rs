@@ -1,13 +1,13 @@
 //! Permission withholding is distinct from a technical authorization failure.
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind as Kind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as Refusal;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
 /// Only evaluated permission outcomes may withhold audit. Technical causes remain errors.
 pub(super) fn permission_withheld(cause: &Denial) -> bool {
     !cause.causes().is_empty()

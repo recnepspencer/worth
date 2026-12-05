@@ -4,7 +4,6 @@ use crate::domain_computation::execution_runtime::product_world::{
 };
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_execution_runtime::facade::ports::{
     ProductRuntimeInternalPort as _, WorthQueryProductWorldPorts,

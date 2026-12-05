@@ -58,7 +58,7 @@ impl WorthQueryRestoredAcceptedOutput {
         observation: worth_runtime_world::facade::ProductBranchObservation,
         source_scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
         source_identity: crate::domain_computation::primary_graph::application_query::WorthQueryCheckpointSourceIdentity,
-        observed_source_facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        observed_source_facts: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         native_output_witness: Option<
         std::sync::Arc<std::sync::OnceLock<crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness>>,
     >,

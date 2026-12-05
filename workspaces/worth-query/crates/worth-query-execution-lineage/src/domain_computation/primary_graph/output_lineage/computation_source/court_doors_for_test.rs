@@ -6,7 +6,7 @@ impl ComputationSourceEvidence {
     pub fn retain_facts_for_test(
         self,
         facts: impl Into<
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         >,
     ) -> super::super::RetainedSourceFacts {
         Self::retain_facts(self, facts)

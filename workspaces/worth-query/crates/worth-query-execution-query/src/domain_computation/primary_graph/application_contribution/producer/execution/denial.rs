@@ -96,7 +96,7 @@ pub fn scope_rejected(
 
 pub fn request_authority_denied(
     subject: &str,
-    error: worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    error: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
 ) -> ProducerExecutionStop {
     request_admission_rejected(request_authority_stop(subject, error.kind()))
 }
@@ -280,10 +280,11 @@ pub fn handler_execution_failed(
             denial
         }
         Err(error) => {
-            if let Some(attempt) = std::error::Error::source(&error).and_then(|source| source.downcast_ref::<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>())
-                && let Some(cause) = attempt.unobserved_write()
-            {
-                return denial(WorthQueryOutputDemandDenialKind::UnobservedWrite(cause.clone()), subject.to_owned());
+            if let Some(cause) = error.unobserved_write() {
+                return denial(
+                    WorthQueryOutputDemandDenialKind::UnobservedWrite(cause.clone()),
+                    subject.to_owned(),
+                );
             }
             failed(subject, error)
         }

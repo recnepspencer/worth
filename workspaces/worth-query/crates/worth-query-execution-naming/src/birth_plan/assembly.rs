@@ -13,8 +13,8 @@ use worth_relational::facade::lineage::{
     PersistentNameIdentity, PersistentNameReferenceBasis,
 };
 
-use crate::denial::ExecutionNamingDenial;
-use crate::lowering::LoweredExecutionNameSchemeCatalog;
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNamingDenial;
+use worth_query_execution_foundation::facade::installed_naming::LoweredExecutionNameSchemeCatalog;
 
 /// Assembled, validated execution-time naming plan ready to attach to one
 /// Relational transaction.

@@ -32,9 +32,9 @@ pub enum WorthQueryManagedIndexSessionDenial {
 }
 
 /// No Native read port: the borrowed Parent retains its own Product loan.
-pub struct WorthQueryManagedIndexReadSession<'a, 'request, 'authority> {
+pub struct WorthQueryManagedIndexReadSession<'a, 'request, 'authority, Layout> {
     execution: worth_execution::ExecutionRequest<'request, 'authority>,
-    parent: &'a WorthQueryManagedGraphWorkSession,
+    parent: &'a WorthQueryManagedGraphWorkSession<Layout>,
     product: &'a WorthQueryProductRuntime,
     request: &'a WorthQueryRequestScope,
     association: WorthQueryInstalledManagedIndexParent,
@@ -50,9 +50,9 @@ pub struct WorthQueryManagedIndexCallbackProof {
 }
 
 /// Callback completion only; the root owner must still bind epoch and slots.
-pub struct WorthQueryManagedIndexSelectionProof<'a, 'request, 'authority> {
+pub struct WorthQueryManagedIndexSelectionProof<'a, 'request, 'authority, Layout> {
     execution: worth_execution::ExecutionRequest<'request, 'authority>,
-    parent: &'a WorthQueryManagedGraphWorkSession,
+    parent: &'a WorthQueryManagedGraphWorkSession<Layout>,
     request: &'a WorthQueryRequestScope,
     association: WorthQueryInstalledManagedIndexParent,
     source: ManagedIndexReadSource,
@@ -63,7 +63,9 @@ pub struct WorthQueryManagedIndexSelectionProof<'a, 'request, 'authority> {
     _release: worth_query_admission::integration::WorthQueryExecutionCapacityReleaseReceipt,
 }
 
-impl<'a, 'request, 'authority> WorthQueryManagedIndexReadSession<'a, 'request, 'authority> {
+impl<'a, 'request, 'authority, Layout>
+    WorthQueryManagedIndexReadSession<'a, 'request, 'authority, Layout>
+{
     pub fn identity(&self) -> WorthQueryGraphWorkSessionIdentity {
         self.identity
     }
@@ -71,7 +73,7 @@ impl<'a, 'request, 'authority> WorthQueryManagedIndexReadSession<'a, 'request, '
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         execution: &worth_execution::ExecutionRequest<'request, 'authority>,
-        parent: &'a WorthQueryManagedGraphWorkSession,
+        parent: &'a WorthQueryManagedGraphWorkSession<Layout>,
         product: &'a WorthQueryProductRuntime,
         request: &'a WorthQueryRequestScope,
         association: WorthQueryInstalledManagedIndexParent,
@@ -203,7 +205,7 @@ impl<'a, 'request, 'authority> WorthQueryManagedIndexReadSession<'a, 'request, '
         self,
         proof: WorthQueryManagedIndexCallbackProof,
     ) -> Result<
-        WorthQueryManagedIndexSelectionProof<'a, 'request, 'authority>,
+        WorthQueryManagedIndexSelectionProof<'a, 'request, 'authority, Layout>,
         WorthQueryManagedIndexSessionDenial,
     > {
         use WorthQueryManagedIndexSessionDenial as Denial;
@@ -228,7 +230,9 @@ impl<'a, 'request, 'authority> WorthQueryManagedIndexReadSession<'a, 'request, '
         })
     }
 }
-impl<'request, 'authority> WorthQueryManagedIndexSelectionProof<'_, 'request, 'authority> {
+impl<'request, 'authority, Layout>
+    WorthQueryManagedIndexSelectionProof<'_, 'request, 'authority, Layout>
+{
     pub fn execution(&self) -> worth_execution::ExecutionRequest<'request, 'authority> {
         self.execution
     }
@@ -243,7 +247,7 @@ impl<'request, 'authority> WorthQueryManagedIndexSelectionProof<'_, 'request, 'a
     }
     pub fn admits_applied(
         &self,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<Layout>,
         request: &WorthQueryRequestScope,
         association: &WorthQueryInstalledManagedIndexParent,
         source: &Arc<crate::domain_computation::provider_session::WorthQueryAppliedSourceRead>,
@@ -256,7 +260,7 @@ impl<'request, 'authority> WorthQueryManagedIndexSelectionProof<'_, 'request, 'a
     }
     pub fn admits(
         &self,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<Layout>,
         request: &WorthQueryRequestScope,
         association: &WorthQueryInstalledManagedIndexParent,
         source: &Arc<WorthQueryCompletedSourceRead>,

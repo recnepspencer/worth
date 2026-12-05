@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::operation_body::PreparedBodyPathWr
 use crate::domain_computation::primary_graph::WorthQueryInvariantMutationTarget;
 use worth_query_declaration::facade::application_schema::ApplicationOperationBodyProgram;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> DecisionReader<'_, '_, '_, S, B> {
     pub(crate) fn body_path_writes(
         &mut self,

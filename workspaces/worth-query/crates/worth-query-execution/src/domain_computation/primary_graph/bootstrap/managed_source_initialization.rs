@@ -4,7 +4,7 @@ use super::super::application_query::managed_index::{
 };
 use super::*;
 use worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<S> {
     /// Admit initial construction for this installed index's newly created scopes
     /// in the next seed-batch attempt. An empty attempt consumes selection and

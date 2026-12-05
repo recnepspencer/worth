@@ -1,8 +1,9 @@
 //! Source identity describes the actual canonical commit and original binding.
 use super::*;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 pub(super) fn identities<Stop>(
     target: &Arc<WorthQueryApplicationInspectionTarget>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     current: &crate::domain_computation::primary_graph::WorthQueryApplicationBasisIdentity,
     admit: &mut impl FnMut(usize, usize) -> Result<(), Stop>,
 ) -> Result<InspectionReferenceIdentities, InspectionIdentityStop<Stop>> {

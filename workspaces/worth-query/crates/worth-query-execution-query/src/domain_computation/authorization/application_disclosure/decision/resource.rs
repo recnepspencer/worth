@@ -1,6 +1,7 @@
 //! Resource facets use the same actual capability decision on a Resource session.
 use super::*;
 use std::sync::Arc;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::{
     WorthQueryInstalledResourceAccessContract, WorthQueryResourceAccessPurpose,
 };
@@ -19,7 +20,7 @@ pub fn admit_application_resource_governance(
 impl WorthQueryApplicationQueryGovernance {
     pub fn resource_matches(
         &self,
-        graph_work: &WorthQueryManagedGraphWorkSession,
+        graph_work: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         contract: &Arc<WorthQueryInstalledResourceAccessContract>,
         purpose: WorthQueryResourceAccessPurpose,
         parameters: &CanonicalDigestId,

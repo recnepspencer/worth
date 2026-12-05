@@ -42,7 +42,7 @@ impl<Schema, Principal, PrincipalIdentity>
     pub fn request_lapse(
         &self,
     ) -> Option<worth_query_execution_contracts::facade::WorthQueryAdmissionLapse> {
-        crate::domain_computation::authorization::admitted_request::request_lapse(
+        worth_query_execution_runtime::facade::admitted_request::request_lapse(
             &self.request,
             self.principal.valid_until(),
         )

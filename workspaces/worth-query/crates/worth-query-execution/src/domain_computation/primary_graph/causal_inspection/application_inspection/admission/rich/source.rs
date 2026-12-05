@@ -6,7 +6,6 @@ use super::super::super::{
 use super::*;
 use crate::domain_computation::primary_graph::admitted_capture::run_retained_stage;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 impl<Schema: ApplicationSchema, Scope> InspectionRead<'_, '_, Schema, Scope> {
     pub(in super::super::super) fn materialize_source_rich<Q, P, R, S>(

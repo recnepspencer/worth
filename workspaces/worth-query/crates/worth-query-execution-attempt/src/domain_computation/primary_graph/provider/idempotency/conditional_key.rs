@@ -9,7 +9,7 @@ use super::{
     WorthQueryProductIdempotencyAffinity,
 };
 use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial as Denial;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_runtime_world::facade::ProductUnpublishedRecoveryHandle;
 

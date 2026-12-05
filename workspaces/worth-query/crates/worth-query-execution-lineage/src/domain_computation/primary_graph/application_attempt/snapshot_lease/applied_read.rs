@@ -3,7 +3,7 @@ use super::super::{
     WorthQueryApplicationFactKey as Key, WorthQueryApplicationObservedFact as Fact,
 };
 use super::WorthQueryApplicationSnapshotLease;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 
 impl WorthQueryApplicationSnapshotLease {
     /// Observe `key` at the applied image, when the lease has one, through a

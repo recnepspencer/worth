@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::workflow::definition::{
 };
 use crate::domain_computation::primary_graph::workflow::instance::WorkflowTransitionProgressBasis;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::identity::EntityId;
 
 pub fn select_back_action_transition(

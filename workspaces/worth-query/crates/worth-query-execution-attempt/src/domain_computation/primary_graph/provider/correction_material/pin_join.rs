@@ -1,7 +1,7 @@
 //! Pin DATA joins the protected historical target before live custody is minted.
 use super::*;
 use worth_foundational::facade::{CorrectionMaterialPinOwner, DurableCompositeCommitIdentity};
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 pub(super) fn admit(
     request: &ExecutionRequest<'_, '_>,
     originals: &WorldProgramActivationHistory,

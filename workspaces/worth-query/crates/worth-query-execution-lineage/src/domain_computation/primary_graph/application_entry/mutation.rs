@@ -24,16 +24,6 @@ impl HandlerExecutionDenial {
     }
 }
 
-impl From<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
-    for HandlerExecutionDenial
-{
-    fn from(
-        source: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
-    ) -> Self {
-        Self::new(source)
-    }
-}
-
 impl From<worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial>
     for HandlerExecutionDenial
 {
@@ -50,7 +40,7 @@ mod handler_denial_conversion_tests {
     use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
     use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
     use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenialKind;
-    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
     #[test]
     fn attempt_and_traversal_denials_convert_into_handler_execution_denial() {
@@ -86,11 +76,11 @@ mod handler_denial_conversion_tests {
     }
 }
 
-impl<Domain> From<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+impl<Domain> From<worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     for HandlerFailure<Domain>
 {
     fn from(
-        cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     ) -> Self {
         Self::Execution(cause.into())
     }

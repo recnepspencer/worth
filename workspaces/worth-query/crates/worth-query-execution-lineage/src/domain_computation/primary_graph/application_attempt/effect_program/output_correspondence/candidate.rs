@@ -21,7 +21,7 @@ use super::{
 };
 use crate::domain_computation::primary_graph::application_attempt::effect_program::WorthQueryApplicationEffectEntity;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 /// Borrowed evidence that the target was issued by an effect program.
 #[doc(hidden)]
 pub struct OutputBindingTarget<'a> {

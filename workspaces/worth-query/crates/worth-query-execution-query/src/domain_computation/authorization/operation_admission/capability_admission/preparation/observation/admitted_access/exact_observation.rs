@@ -1,6 +1,5 @@
 //! Runtime-, schema-, plan-, session-, and snapshot-bound capability observation.
 
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use crate::domain_computation::authorization::operation_admission::capability_admission::preparation::observation::admitted_access::AdmittedCapabilityAccessRuntimeExt as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_foundational::facade::AspectValue;
@@ -20,7 +19,7 @@ use crate::domain_computation::primary_graph::{
 };
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 mod delegation;
 mod elevation;

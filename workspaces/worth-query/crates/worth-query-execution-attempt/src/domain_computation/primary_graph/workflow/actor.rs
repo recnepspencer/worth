@@ -9,34 +9,37 @@ pub use dependencies::WorkflowActorDependencies;
 pub fn storage_denial(
     cause: worth_execution::ExecutionAllocationDenial,
     subject: &str,
-) -> worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial {
-    worth_query_execution_runtime::facade::StoreDenial::Allocation(cause)
+) -> worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial {
+    worth_query_execution_contracts::facade::StoreDenial::Allocation(cause)
         .into_attempt_denial(subject)
 }
 
 /// Native JSON transport admission, with no actor, permission or policy choice.
 #[derive(Debug)]
 pub struct ActorCodecFunding {
-    _payload: std::sync::Arc<crate::domain_computation::primary_graph::application_checkpoint::facts::CodecPayloadReservation>,
+    _payload: std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::fact::payload::CodecPayloadReservation>,
 }
 pub fn fund_actor_codec(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     bytes: usize,
 ) -> Result<
     std::sync::Arc<ActorCodecFunding>,
-    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 > {
     use crate::domain_computation::primary_graph::{
-        application_attempt::retained_decision_facts::StorageControl, application_checkpoint::facts,
+        application_attempt::{
+            fact::payload::CodecPayloadReservation, retained_decision_facts::StorageControl,
+        },
+        application_checkpoint::facts,
     };
     encoding::check_live(execution)?;
-    let payload = facts::CodecPayloadReservation::admit(
+    let payload = CodecPayloadReservation::admit(
         StorageControl::new(execution.allocation_policy(), None),
         bytes,
     )
     .map_err(|cause| {
         use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-        use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
         let subject = "workflow actor JSON payload";
         match cause {
             facts::FactDecodeDenial::Execution(cause) => {
@@ -55,12 +58,12 @@ pub fn fund_actor_codec(
 pub fn decoded_denial(
     cause: crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial,
     subject: &str,
-) -> worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial {
+) -> worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial {
     use crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial as Cause;
     match cause {
         Cause::Actor(cause) => *cause,
-        Cause::Json(cause) => worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::approval_encoding_rejected(subject, cause),
-        Cause::InvalidRequest => worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+        Cause::Json(cause) => worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::approval_encoding_rejected(subject, cause),
+        Cause::InvalidRequest => worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
             worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::InvalidAuthoritativeValue, subject),
     }
 }

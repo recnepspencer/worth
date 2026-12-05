@@ -1,15 +1,13 @@
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_installation::facade::{
     ApplicationSchema, ApplicationSchemaMember, WorthQueryInstalledApplicationSchema,
 };
 use worth_runtime_bridge::facade::{
     AspectKeySelector, BridgeAspectRegistration, BridgeAspectRegistrationId,
-    BridgeConditionalRuntimeBuilder,
-    BridgeRuntimePolicy, BridgeSealedRuntimeAssembly, BridgeSourceCapability,
-    BridgeSourceCapabilitySet, BridgeTruthViewSelector, MappingSelector,
-    RuntimeBridge, RuntimeBridgeBuilder, RuntimeBridgeRelationalSource,
-    SliceWideningPolicy, SnapshotReadContract, SourceDeclaration, SourceDeclarationIdentity,
-    SubscriptionSliceKind, TruthDeltaSurfaceKind, TruthPatchScope, TruthPatchTargetSelector,
+    BridgeConditionalRuntimeBuilder, BridgeRuntimePolicy, BridgeSealedRuntimeAssembly,
+    BridgeSourceCapability, BridgeSourceCapabilitySet, BridgeTruthViewSelector, MappingSelector,
+    RuntimeBridge, RuntimeBridgeBuilder, RuntimeBridgeRelationalSource, SliceWideningPolicy,
+    SnapshotReadContract, SourceDeclaration, SourceDeclarationIdentity, SubscriptionSliceKind,
+    TruthDeltaSurfaceKind, TruthPatchScope, TruthPatchTargetSelector,
 };
 
 pub mod causal_reporting;
@@ -190,10 +188,7 @@ where
 fn application_aspect_registrations<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
     layout: &super::schema_layout::WorthQueryPrimaryGraphLayout,
-) -> Result<
-    Vec<BridgeAspectRegistration>,
-    WorthQueryPrimaryGraphInstallationDenial,
->
+) -> Result<Vec<BridgeAspectRegistration>, WorthQueryPrimaryGraphInstallationDenial>
 where
     Schema: ApplicationSchema,
 {

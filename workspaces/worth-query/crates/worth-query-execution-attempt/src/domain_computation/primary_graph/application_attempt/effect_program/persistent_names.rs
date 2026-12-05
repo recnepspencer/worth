@@ -10,10 +10,13 @@ use worth_query_declaration::facade::application_naming::{
     ApplicationGroupKind, ApplicationNameSubjectKind as Subject, WorthQueryGroupPartition,
     WorthQueryName,
 };
+use worth_query_execution_foundation::facade::installed_naming::{
+    LoweredExecutionNameSchemeCatalog, WorthQueryOutputNameDenial,
+};
 use worth_query_execution_lineage::facade::persistent_naming::{
     admit_output_birth, admit_same_commit_names, OperationMergeKeeper, OperationNamedOutput,
     OperationNamingEntry, OperationOutputKey, OutputBirthPosture as Posture, WorthQueryOutputBirth,
-    WorthQueryOutputMergeKeeper, WorthQueryOutputNameDenial,
+    WorthQueryOutputMergeKeeper,
 };
 use worth_query_execution_lineage::facade::ports::CreatedRelationInternalPort as _;
 
@@ -22,7 +25,7 @@ use super::{
     WorthQueryApplicationEffectEntity, WorthQueryApplicationEffectProgramBuilder,
     WorthQueryApplicationRealizedEffect,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::transactions::EntityReference;
 
 type Refused = WorthQueryApplicationAttemptDenial;
@@ -186,9 +189,7 @@ impl<Schema, Operation, Input, Scope>
         self.push_merge(Subject::Relation, parents, keeper)
     }
 
-    fn persistent_name_catalog(
-        &self,
-    ) -> Option<&worth_query_execution_lineage::facade::persistent_naming::LoweredExecutionNameSchemeCatalog>{
+    fn persistent_name_catalog(&self) -> Option<&LoweredExecutionNameSchemeCatalog> {
         self.authoring
             .layout
             .persistent_names()

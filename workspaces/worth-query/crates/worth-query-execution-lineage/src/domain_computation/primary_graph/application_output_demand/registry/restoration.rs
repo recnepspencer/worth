@@ -28,7 +28,7 @@ pub struct WorthQueryRestoredAcceptedOutput {
     pub source_identity:
         crate::domain_computation::primary_graph::application_query::WorthQueryCheckpointSourceIdentity,
     pub observed_source_facts:
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     /// Only a reconstruction verified against the authentic recovered Native
     /// snapshot may populate this original-output witness.
     pub native_output_witness: Option<

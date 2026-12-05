@@ -26,10 +26,10 @@ pub struct ComputationChanges {
     _image: Arc<super::source_alignment::BranchMarkRoot>,
     ordinals: OrdSet<usize>,
     original: Option<
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     >,
     postconditions:
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     snapshot: SnapshotHandle,
     payload_bytes: u64,
     storage: super::settlement::PostingComputationStorage,
@@ -70,7 +70,7 @@ impl ComputationChanges {
     }
     pub fn bind_original(
         mut self,
-        original: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        original: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     ) -> Self {
         self.original = Some(original);
         self

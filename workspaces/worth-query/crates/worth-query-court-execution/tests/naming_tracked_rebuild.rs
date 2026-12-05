@@ -5,9 +5,8 @@
 
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_naming::{NameSelection, ResolvedName};
-use worth_query_execution_naming::facade::{
-    ExecutionNameReadDenial, ExecutionNameResolveDenial, NameReadDependencies,
-};
+use worth_query_execution::facade::application_naming::ExecutionNameReadDenial;
+use worth_query_execution_naming::facade::{ExecutionNameResolveDenial, NameReadDependencies};
 use worth_relational::facade::durability::RecoveryVerificationMode;
 use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::runtime::RelationalRuntime;

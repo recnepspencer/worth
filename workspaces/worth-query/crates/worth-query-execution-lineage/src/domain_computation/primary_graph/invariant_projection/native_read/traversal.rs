@@ -4,6 +4,7 @@ use super::super::traversal::{endpoint_unavailable, foreign, work_budget_exceede
 use super::*;
 use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
+use worth_relational::facade::identity::KindId;
 use worth_relational::facade::{
     identity::RelationId,
     runtime::{ProjectionAspectScope, RelationReadRecord, VisibilityProjectionView},

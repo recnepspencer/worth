@@ -1,7 +1,6 @@
 //! Public bootstrap seed admission stays inside the installation owner.
 use super::super::{WorthQueryApplicationEntitySeed, WorthQueryApplicationRelationSeed};
 use super::*;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
     pub fn bind_entity<Entity>(

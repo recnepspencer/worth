@@ -7,7 +7,7 @@ pub struct CallRangeProgress {
     binding: CheckedCallShape,
     next: usize,
     transition: Option<
-        Arc<crate::domain_computation::primary_graph::invariant_projection::CallShapeTransition>,
+        Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShapeTransition>,
     >,
 }
 pub struct NativeCallCarriage {
@@ -15,7 +15,7 @@ pub struct NativeCallCarriage {
     binding: CheckedCallShape,
     fresh: BTreeSet<ComputationRead>,
     transition: Option<
-        Arc<crate::domain_computation::primary_graph::invariant_projection::CallShapeTransition>,
+        Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShapeTransition>,
     >,
     _memory: Option<
         crate::domain_computation::primary_graph::application_contribution::QueryMemoryReservation,
@@ -24,7 +24,7 @@ pub struct NativeCallCarriage {
 impl CallRangeProgress {
     fn shape(
         &self,
-    ) -> &Arc<crate::domain_computation::primary_graph::invariant_projection::CallShape> {
+    ) -> &Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShape>{
         self.transition
             .as_ref()
             .map_or(&self.binding.shape, |edit| edit.target())
@@ -51,15 +51,15 @@ impl CallRangeProgress {
 impl NativeCallCarriage {
     pub fn target(
         &self,
-    ) -> &Arc<crate::domain_computation::primary_graph::invariant_projection::CallShape> {
+    ) -> &Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShape>{
         self.transition
             .as_ref()
             .map_or(&self.binding.shape, |edit| edit.target())
     }
     pub fn transition(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::invariant_projection::CallShapeTransition>
-    {
+    ) -> Option<&crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShapeTransition>
+{
         self.transition.as_deref()
     }
     pub fn changes_shape(&self) -> bool {
@@ -67,7 +67,7 @@ impl NativeCallCarriage {
     }
     pub fn matches_target(
         &self,
-        shape: &Arc<crate::domain_computation::primary_graph::invariant_projection::CallShape>,
+        shape: &Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShape>,
     ) -> bool {
         Arc::ptr_eq(self.target(), shape)
     }
@@ -116,7 +116,7 @@ impl ComputationFactAttribution {
     pub fn select_shape_transition(
         &mut self,
         transition: Arc<
-            crate::domain_computation::primary_graph::invariant_projection::CallShapeTransition,
+            crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShapeTransition,
         >,
     ) -> bool {
         let Some(progress) = self.range_progress.as_mut() else {

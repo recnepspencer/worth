@@ -106,7 +106,7 @@ where
     fn refuse_stale_incarnation(
         &self,
         receiver: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     where
         Schema: ApplicationSchema;
 
@@ -121,7 +121,7 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     where
         Schema: ApplicationSchema;
 
@@ -134,7 +134,7 @@ where
             Input,
         >,
         progression: crate::domain_computation::authorization::operation_progression::WorthQueryCapabilityOperationProgression,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     where
         Schema: ApplicationSchema,
         Operation: ApplicationOperationMarkerIdentity<Schema>;
@@ -156,7 +156,7 @@ where
         >,
     ) -> Result<
         crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditions,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: ApplicationSchema;
@@ -178,7 +178,7 @@ where
             Input,
             <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
         >,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: ApplicationSchema;
@@ -192,7 +192,7 @@ where
         ) -> Output,
     ) -> Result<
         Option<Output>,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     >
     where
         Schema: ApplicationSchema;

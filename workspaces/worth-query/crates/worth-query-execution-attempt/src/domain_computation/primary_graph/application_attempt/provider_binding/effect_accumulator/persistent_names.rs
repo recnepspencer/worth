@@ -5,8 +5,9 @@
 use std::collections::BTreeMap;
 
 use worth_query_declaration::facade::application_naming::ApplicationNameSubjectKind;
+use worth_query_execution_foundation::facade::installed_naming::WorthQueryOutputNameDenial;
 use worth_query_execution_lineage::facade::persistent_naming::{
-    AuthoredOperationNaming, BoundOperationNaming, OperationOutputKey, WorthQueryOutputNameDenial,
+    AuthoredOperationNaming, BoundOperationNaming, OperationOutputKey,
 };
 use worth_relational::facade::lineage::{CommitNamingPlan, PendingBirthTarget};
 use worth_relational::facade::transactions::{
@@ -14,7 +15,7 @@ use worth_relational::facade::transactions::{
 };
 
 use super::WorthQueryRegisteredProviderEffects;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Naming posture of one registered attempt. Unnamed programs never leave
 /// `Unnamed`, so their transaction carries no naming plan at all.

@@ -168,7 +168,7 @@ pub(crate) fn publication<'state>(
 pub(crate) fn mark_late_observations(
     state: &MarkState,
     registrant: ProductCoordinate,
-    facts: &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+    facts: &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     projection: &super::settlement::PostingProjection,
     verified: Option<(&SelectionPublications, usize)>,
     dirty: &mut OrdSet<usize>,

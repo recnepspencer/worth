@@ -10,10 +10,10 @@ pub(super) fn refine<S: worth_query_installation::facade::ApplicationSchema>(
 ) -> Result<(), DeclaredEditOrderRefusal> {
     let bytes = stages.len().checked_mul(size_of::<Option<super::super::planning::Footprint>>() + size_of::<bool>())
         .and_then(|bytes| u64::try_from(bytes).ok()).ok_or_else(|| DeclaredEditOrderRefusal::Execution(
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::AllocationDenied, "authored prefix plan")
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::AllocationDenied, "authored prefix plan")
         ))?;
     let _memory = execution.allocation_policy().reserve_memory(bytes).map_err(|cause| DeclaredEditOrderRefusal::Execution(
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::allocation_denied("authored prefix plan", cause)
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::allocation_denied("authored prefix plan", cause)
     ))?;
 
     for (ordinal, stage) in stages.iter().enumerate() {

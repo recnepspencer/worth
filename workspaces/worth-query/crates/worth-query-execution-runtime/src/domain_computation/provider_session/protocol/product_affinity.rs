@@ -3,9 +3,34 @@
 /// Standalone managed runs have no application product. Application runs must
 /// replace that posture with the exact selected-product lease before the
 /// provider can mint a session token.
-pub enum WorthQueryProviderProductAffinity {
+use std::sync::Arc;
+use worth_runtime_bridge::facade::RelationalBridgeObservationLease;
+use worth_runtime_world::facade::ProductBranchObservation;
+
+pub struct WorthQueryProviderProductObservation {
+    observation: ProductBranchObservation,
+    _bridge_source: Arc<RelationalBridgeObservationLease>,
+}
+
+impl WorthQueryProviderProductObservation {
+    pub(crate) fn new(
+        observation: ProductBranchObservation,
+        bridge_source: Arc<RelationalBridgeObservationLease>,
+    ) -> Self {
+        Self {
+            observation,
+            _bridge_source: bridge_source,
+        }
+    }
+
+    pub(super) fn observation(&self) -> &ProductBranchObservation {
+        &self.observation
+    }
+}
+
+pub(crate) enum WorthQueryProviderProductAffinity {
     Standalone,
-    Application(crate::basis::WorthQueryProductBranchLease),
+    Application(WorthQueryProviderProductObservation),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -19,7 +44,7 @@ impl WorthQueryProviderProductAffinity {
         Self::Standalone
     }
 
-    pub(super) const fn application(product: crate::basis::WorthQueryProductBranchLease) -> Self {
+    pub(super) const fn application(product: WorthQueryProviderProductObservation) -> Self {
         Self::Application(product)
     }
 

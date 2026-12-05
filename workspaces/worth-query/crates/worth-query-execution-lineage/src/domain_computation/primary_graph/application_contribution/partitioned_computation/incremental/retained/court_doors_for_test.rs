@@ -40,8 +40,8 @@ impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
     #[doc(hidden)]
     pub fn call_sequence_for_test(
         &self,
-    ) -> &Arc<crate::domain_computation::primary_graph::invariant_projection::ComputationCallSequence>
-    {
+    ) -> &Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence>
+{
         &self.call_sequence
     }
 }
@@ -215,13 +215,13 @@ impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
         RetainedCall,
         Arc<worth_execution::ExecutionOrderedMap<PartitionItemId, RetainedCall>>,
         Arc<
-            crate::domain_computation::primary_graph::invariant_projection::ComputationCallSequence,
+            crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence,
         >,
         Arc<ComputationPartitionRouting>,
         super::super::partition_metadata::PartitionMetadata<Key>,
         worth_execution::ExecutionRetainedRun<Reduced>,
         NativeReductionTree<Reduced, fn(&Reduced, &Reduced) -> Reduced>,
-    ) {
+    ){
         (
             self.items,
             self.digests,
@@ -251,7 +251,7 @@ impl<Key, Item, Reduced> RetainedPartitions<Key, Item, Reduced> {
         membership: RetainedCall,
         item_keys: Arc<worth_execution::ExecutionOrderedMap<PartitionItemId, RetainedCall>>,
         call_sequence: Arc<
-            crate::domain_computation::primary_graph::invariant_projection::ComputationCallSequence,
+            crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence,
         >,
         routing: Arc<ComputationPartitionRouting>,
         partitions: super::super::partition_metadata::PartitionMetadata<Key>,

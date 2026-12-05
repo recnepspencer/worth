@@ -1,7 +1,7 @@
 //! Rebuildable descriptive support, never a mutation or source-observation owner.
 use super::{inventory_identity, WorkflowCapturedInputContract, WorkflowCapturedTarget};
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct WorkflowCapturedInputSupport {

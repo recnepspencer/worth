@@ -5,6 +5,7 @@ use worth_query_admission::facade::basis::{
     normalize_raw_basis_intent, BasisOperationLane, MutationPreparationLaneWitness, RawBasisIntent,
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -38,7 +39,6 @@ use crate::domain_computation::primary_graph::application_attempt::{
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::WorthQueryApplicationAttemptBasis;
 use crate::domain_computation::{
     WorthQueryExecutionBoundOperationAuthority, WorthQueryManagedRunTerminalKind,
-    WorthQueryManagedTruthReadRequest,
 };
 
 pub mod completion_storage;
@@ -194,7 +194,7 @@ fn start_commit_run(
     runtime: &WorthQueryExecutionRuntime,
     bridge: &worth_runtime_bridge::facade::RuntimeBridge,
     source: &worth_runtime_bridge::facade::RuntimeBridgeRelationalSource,
-    graph_work: &mut WorthQueryManagedGraphWorkSession,
+    graph_work: &mut WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     operation: &WorthQueryExecutionBoundOperationAuthority,
     lease: &WorthQueryApplicationSnapshotLease,
     mode: ApplicationCommitMode,
@@ -208,10 +208,9 @@ fn start_commit_run(
         .ok_or_else(|| denied(DenialStage::ResourceAdmission))?;
     let attempt = start_reserved_direct_resource_attempt(runtime, operation, reserved)
         .map_err(|_| denied(DenialStage::ResourceAdmission))?;
-    let read_request = WorthQueryManagedTruthReadRequest::for_product(
-        lease.product(),
-        SnapshotReadPacket::new(Vec::new()),
-    );
+    let read_request = lease
+        .product()
+        .managed_truth_read(SnapshotReadPacket::new(Vec::new()));
     let request_bridge = bridge.fork_managed_request_lane();
     let run_admission = runtime.managed_run_admission(&request_bridge, source);
     let running = if mode.is_dry_run() {

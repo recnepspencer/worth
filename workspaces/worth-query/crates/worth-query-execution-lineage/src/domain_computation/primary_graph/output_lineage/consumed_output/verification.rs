@@ -50,8 +50,8 @@ impl<'a> EvidenceView<'a> {
     pub fn source_facts(
         self,
     ) -> Option<
-        &'a crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
-    > {
+        &'a crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
+    >{
         self.source_facts.map(|facts| facts.facts())
     }
     pub fn upstream(self) -> &'a [ConsumedOutputEvidence] {

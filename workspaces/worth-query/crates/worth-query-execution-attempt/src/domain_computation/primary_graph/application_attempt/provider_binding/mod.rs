@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 pub mod effect_accumulator;
 pub use effect_accumulator::WorthQueryExpectedEffectStepPreparationWork;
 pub mod effect_lowering;
@@ -20,7 +20,7 @@ use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::fact::WorthQueryApplicationObservedFact;
 use super::{WorthQueryAdmittedApplicationEmissionBatch, WorthQueryApplicationEmission};
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub struct WorthQueryPreparedApplicationProviderAttempt {
     workflow_origin: Option<crate::domain_computation::primary_graph::workflow::operation_output::WorkflowOperationOrigin>,

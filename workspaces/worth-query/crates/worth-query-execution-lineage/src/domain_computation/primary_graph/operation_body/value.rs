@@ -15,7 +15,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 pub struct InstalledBodyValue {
     pub program: ApplicationOperationBodyValueProgram,
     bindings: Vec<worth_query_installation::facade::WorthQueryInstalledApplicationValueBinding>,

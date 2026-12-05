@@ -15,7 +15,7 @@ use super::{
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 use crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// The total deadline, in milliseconds, the definition declares.
 pub(super) fn definition_deadline(

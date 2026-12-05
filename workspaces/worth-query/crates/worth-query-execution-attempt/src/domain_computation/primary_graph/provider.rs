@@ -1,4 +1,3 @@
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 pub use worth_query_execution_lineage::facade::primary_graph::provider::{
     branch_commit_coordination, invariant_execution_failure, native_publication_roles,
     relational_execution_denial,

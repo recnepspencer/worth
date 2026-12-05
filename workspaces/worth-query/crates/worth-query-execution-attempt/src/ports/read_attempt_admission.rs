@@ -22,7 +22,7 @@ use crate::domain_computation::primary_graph::value_decode::ValueDecodeState;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryInstalledEntityResolutionContext,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Installed application runtime context supplied to `worth-query-execution-attempt`
 /// when admitting a read attempt. Carries no caller-assembled lease, phase,

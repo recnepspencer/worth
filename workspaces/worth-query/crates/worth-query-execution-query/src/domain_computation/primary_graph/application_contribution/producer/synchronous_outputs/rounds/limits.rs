@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::{
 };
 use std::num::NonZeroUsize;
 use worth_execution::{ExecutionOrderedMap, ExecutionOrderedMapDenial, ExecutionRequest};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
 use worth_relational::facade::identity::EntityId;
 type Route = (EntityId, &'static str, [u8; 32]);
 pub struct ProducerRoundBudget {

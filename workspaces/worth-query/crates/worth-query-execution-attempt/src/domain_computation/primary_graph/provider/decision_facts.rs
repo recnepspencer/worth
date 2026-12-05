@@ -88,10 +88,10 @@ pub(super) fn snapshot_read_set_failure(
 }
 
 pub fn storage_read_set_failure(
-    failure: worth_query_execution_runtime::facade::StoreDenial,
+    failure: worth_query_execution_contracts::facade::StoreDenial,
 ) -> WorthQueryDecisionReadSetFailure {
     use crate::domain_computation::WorthQueryDecisionReadSetDenialKind as Kind;
-    use worth_query_execution_runtime::facade::StoreDenial as Store;
+    use worth_query_execution_contracts::facade::StoreDenial as Store;
     match failure {
         Store::ExecutionRequest(stop) => {
             use crate::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
@@ -130,7 +130,7 @@ fn provider_rejected() -> WorthQueryDecisionReadSetFailure {
 }
 
 pub fn fact_read_set_failure(
-    denial: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    denial: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 ) -> WorthQueryDecisionReadSetFailure {
     denial.into_decision_read_set_failure()
 }

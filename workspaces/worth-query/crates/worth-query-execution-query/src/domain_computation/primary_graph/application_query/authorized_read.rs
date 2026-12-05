@@ -10,6 +10,7 @@ use crate::domain_computation::primary_graph::{
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 mod freshness_denial;
 use freshness_denial::freshness_denial;
@@ -26,7 +27,7 @@ pub use selected_read::{
 pub enum WorthQueryAuthorizedApplicationReadDenial {
     StalePrincipal,
     ScopeFreshness(super::WorthQueryScopeFreshnessDiagnostic),
-    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
     Read(WorthQueryApplicationReadExecutionDenial),
     Session,
 }
@@ -45,7 +46,9 @@ fn execute_read_with_security<Schema, Context, Output, Stop>(
     security_product: &crate::basis::WorthQueryProductObservationLease,
     basis: &super::basis::WorthQueryApplicationQueryBasisCustody,
     index_posture: &WorthQueryQueryIndexPosture,
-    graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    >,
     security_denial: impl FnOnce(crate::basis::WorthQueryProductBranchAdmissionDenial) -> Stop,
     session_denial: impl Fn() -> Stop,
     prepare: impl FnOnce() -> Result<Context, Stop>,
@@ -108,7 +111,9 @@ fn admit_read_security<'basis, Schema: ApplicationSchema>(
 
 pub fn execute_graph_read_with_snapshot<Context, Output, Stop>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    >,
     basis: &super::basis::WorthQueryApplicationQueryBasisCustody,
     security_snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
     session_denial: impl Fn() -> Stop,
@@ -140,7 +145,9 @@ pub fn execute_graph_read_with_snapshot<Context, Output, Stop>(
 
 pub fn execute_graph_read_with_snapshot_with_native_access<Context, Output, Stop>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    >,
     basis: &super::basis::WorthQueryApplicationQueryBasisCustody,
     security_snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
     session_denial: impl Fn() -> Stop,
@@ -205,7 +212,7 @@ where
                 WorthQueryAuthorizedApplicationReadDenial::StalePrincipal
             }
             kind => WorthQueryAuthorizedApplicationReadDenial::Authorization(
-                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                     kind,
                     plan.query.name(),
                 ),
@@ -216,7 +223,7 @@ where
             .validate_currentness_in(execution, runtime, current, application.authorization.bridge())
             .map_err(|kind| {
                 WorthQueryAuthorizedApplicationReadDenial::Authorization(
-                    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                         kind,
                         plan.query.name(),
                     ),
@@ -232,7 +239,7 @@ where
         plan.scope.entity_id(),
     ) {
         return Err(WorthQueryAuthorizedApplicationReadDenial::Authorization(
-            worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::inconsistent(
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::inconsistent(
                 plan.query.name(),
             ),
         ));

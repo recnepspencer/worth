@@ -1,7 +1,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionMode;
 
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchema;
 
 impl<Schema: ApplicationSchema, Scope> ResourceActionRead<'_, Schema, Scope> {

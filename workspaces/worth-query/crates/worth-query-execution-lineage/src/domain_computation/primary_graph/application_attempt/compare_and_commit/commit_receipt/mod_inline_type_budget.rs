@@ -35,9 +35,9 @@ pub fn collect(census: &mut crate::inline_type_sizes::Census) {
     >>("performed_product_change");
         owner.field::<WorthQueryApplicationCommittedChanges>("committed_changes");
         owner.field::<Option<
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         >>("performed_input_facts");
-        owner.field::<Option<Result<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload, crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure>>>("performed_output_fields");
+        owner.field::<Option<Result<crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload, crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure>>>("performed_output_fields");
         owner.field::<std::sync::Arc<WorthQueryApplicationOutputCorrespondence>>(
             "output_correspondence",
         );
@@ -45,7 +45,7 @@ pub fn collect(census: &mut crate::inline_type_sizes::Census) {
         crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
     >>>("exact_output_settlement");
         owner
-            .field::<Option<crate::domain_computation::primary_graph::provider::OwnEffectOnReads>>(
+            .field::<Option<crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::OwnEffectOnReads>>(
                 "unrebased_own_effect",
             );
     }

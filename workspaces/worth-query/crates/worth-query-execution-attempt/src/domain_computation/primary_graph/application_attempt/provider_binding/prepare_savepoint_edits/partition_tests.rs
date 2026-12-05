@@ -1,8 +1,8 @@
 //! Draft suffix intents and final lowering share application placement.
 use super::*;
 use crate::domain_computation::primary_graph::{
+    application_attempt::fact::payload::FactPayload,
     application_attempt::{CompletedFactRoutes, WorthQueryApplicationCreationPartition},
-    application_checkpoint::facts::FactPayload,
     StorageControl,
 };
 use worth_foundational::facade::{

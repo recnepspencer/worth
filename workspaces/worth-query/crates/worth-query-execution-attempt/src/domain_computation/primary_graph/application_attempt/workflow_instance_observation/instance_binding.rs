@@ -7,7 +7,7 @@ use super::{
     WorthQueryApplicationObservedFact, WorthQueryWorkflowLayout,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// An ended instance is named before any field it left behind can mismatch.
 pub fn deny_ended(

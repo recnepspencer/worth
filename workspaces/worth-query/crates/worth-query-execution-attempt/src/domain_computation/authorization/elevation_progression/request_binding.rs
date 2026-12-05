@@ -73,7 +73,7 @@ impl WorthQueryCurrentElevationSupport {
         subject: &str,
     ) -> Result<
         crate::domain_computation::authorization::WorthQueryRuntimeTimeSample,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     > {
         let decision = self
             .observed
@@ -93,8 +93,8 @@ impl WorthQueryCurrentElevationSupport {
 
 fn inconsistent_support(
     subject: &str,
-) -> worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial {
-    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+) -> worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial {
+    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
         worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::InconsistentDecision),
         subject,
     )
@@ -243,7 +243,7 @@ impl WorthQueryElevationRequestBinding {
         subject: &str,
     ) -> Result<
         crate::domain_computation::authorization::WorthQueryRuntimeTimeSample,
-        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
     > {
         current.apply(self, access, subject)
     }

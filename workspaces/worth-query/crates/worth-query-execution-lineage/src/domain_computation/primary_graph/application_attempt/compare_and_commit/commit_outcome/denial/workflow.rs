@@ -1,7 +1,7 @@
 use super::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialKind};
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 impl WorthQueryApplicationCommitDenial {
     pub const fn workflow_authority_required() -> Self {

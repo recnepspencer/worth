@@ -21,7 +21,7 @@ use super::capability_registry::{
     field_binding, WorthQueryCapabilityContextAnchor, WorthQueryCapabilityRequestBindings,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn capability_principal(
     contract: &ErasedApplicationCapabilityContract,

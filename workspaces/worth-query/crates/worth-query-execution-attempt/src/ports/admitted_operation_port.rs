@@ -3,6 +3,8 @@
 //! `worth-query-execution`). Never re-exported on `worth-query-execution::facade` or Host.
 
 use std::sync::Arc;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+use worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness;
 
 pub use crate::domain_computation::authorization::operation_admission::OperationAdmission;
 
@@ -26,7 +28,6 @@ use worth_runtime_bridge::facade::BridgeAuthorizationRuntime;
 use worth_runtime_world::facade::RuntimeWorldOwnerIdentity;
 
 use crate::domain_computation::application_aftermath::OriginalCorrectionDisclosure;
-use crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness;
 use crate::domain_computation::authorization::operation_admission::{
     BrandTag, WorthQueryAdmittedOperation,
 };
@@ -48,8 +49,8 @@ use crate::domain_computation::provider_session::{
     WorthQueryManagedGraphWorkSession,
 };
 use worth_query_execution_contracts::facade::WorthQueryAdmissionLapse;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_execution_contracts::facade::WorthQuerySourceExpectationKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 #[path = "admitted_operation_port_impl.rs"]
 mod impls;
@@ -158,8 +159,10 @@ pub trait AdmittedOperationExecutionPort<Schema, Operation, Input, Scope>: Sized
     fn graph_work_scope_entity_id(&self) -> Option<EntityId>;
     fn graph_work_capability_identity(&self) -> Option<[u8; 32]>;
     fn graph_work_provider(&self) -> &str;
-    fn graph_work_mut(&mut self) -> &mut WorthQueryManagedGraphWorkSession;
-    fn graph_work(&self) -> &WorthQueryManagedGraphWorkSession;
+    fn graph_work_mut(
+        &mut self,
+    ) -> &mut WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>;
+    fn graph_work(&self) -> &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>;
     fn operation_authority_identity_bytes(&self) -> &[u8; 32];
     fn operation_definition_identity(&self) -> &[u8; 32];
     fn governed_input_identity(&self) -> Option<&[u8; 32]>;

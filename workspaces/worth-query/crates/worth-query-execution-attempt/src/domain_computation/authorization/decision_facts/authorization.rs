@@ -41,7 +41,7 @@ impl WorthQueryAuthorizationDecisionFact {
         relational: RelationalAuthorizationObservationEvidence,
         bridge: BridgeAuthorizationDecisionEvidence,
         recorded_actor: Option<Arc<crate::domain_computation::primary_graph::application_attempt::workflow_transition_program::WorkflowRecordedActorObservation>>,
-    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<Self, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         let dependencies = durable_dependencies::capture(execution, runtime, &relational)?;
         let mut decision = Self::mint(session_identity, relational, bridge);
@@ -55,13 +55,13 @@ impl WorthQueryAuthorizationDecisionFact {
         requirement: &worth_query_installation::facade::WorthQueryInstalledAbilityRequirement,
         relational: RelationalAuthorizationObservationEvidence,
         bridge: BridgeAuthorizationDecisionEvidence,
-    ) -> Result<Self, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<Self, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     {
         use worth_query_execution_contracts::facade::{
             WorthQueryOperationAuthorizationDenialKind as Kind,
             WorthQueryOperationAuthorizationRefusalKind as Refusal,
         };
-        use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+        use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
         if !bridge.is_allowed() {
             return Err(Denial::new(
                 Kind::Refused(Refusal::PermissionDenied),

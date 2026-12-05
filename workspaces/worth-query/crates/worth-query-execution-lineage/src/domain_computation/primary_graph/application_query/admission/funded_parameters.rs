@@ -3,7 +3,7 @@ use crate::domain_computation::primary_graph::application_contribution::executio
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, WorkCeilingDenial};
 use worth_query_admission::facade::application_query::WorthQueryAdmittedApplicationQueryParameters;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryIdentity;
 
 pub fn overflow() -> Denial {

@@ -37,7 +37,7 @@ pub struct WorthQueryApplicationAttemptCore {
     pub branch: BranchId,
     pub request: worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     pub admitted_request:
-        crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness,
+        worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness,
     pub operation_scope: worth_query_execution_lineage::facade::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
     pub admitted_at: Result<
         worth_foundational::facade::CanonicalTimestamp,
@@ -300,8 +300,7 @@ impl WorthQueryApplicationAttemptAffinity {
     }
     pub fn admitted_request(
         &self,
-    ) -> &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness
-    {
+    ) -> &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness {
         &self.basis.admitted_request
     }
     pub fn publication_request(

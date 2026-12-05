@@ -1,6 +1,6 @@
 use crate::domain_computation::primary_graph::PrimaryGraphHandleWorkflowExt;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 pub mod ended_admission;
 pub mod read_dependencies;
 pub mod read_fields;

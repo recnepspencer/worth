@@ -1,7 +1,7 @@
 //! Shared-selection constructor and origin retention on `WorthQueryApplicationSnapshotLease`.
 
 use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 

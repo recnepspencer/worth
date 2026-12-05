@@ -1482,7 +1482,7 @@ dependencies = [
  "worth-execution",
  "worth-foundational",
  "worth-query-declaration",
- "worth-query-execution-naming",
+ "worth-query-execution-foundation",
  "worth-query-installation",
  "worth-relational",
 ]
@@ -1522,6 +1522,7 @@ version = "0.1.0"
 dependencies = [
  "worth-execution",
  "worth-query-declaration",
+ "worth-query-execution-foundation",
  "worth-query-installation",
  "worth-relational",
 ]
@@ -1592,8 +1593,6 @@ dependencies = [
  "worth-query-declaration",
  "worth-query-execution-contracts",
  "worth-query-execution-foundation",
- "worth-query-execution-layout",
- "worth-query-execution-naming",
  "worth-query-execution-obligations",
  "worth-query-installation",
  "worth-relational",

@@ -4,10 +4,8 @@ use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::{
     fragment::RelationSelection, ApplicationEncodedScalarValue, OperationReads, OperationWrites,
 };
-use worth_query_execution_lineage::facade::{
-    ports::InvariantEntityIdentityInternalPort as _,
-    primary_graph::application_attempt::WorthQueryApplicationObservedRelation,
-};
+use worth_query_execution_lineage::facade::primary_graph::application_attempt::WorthQueryApplicationObservedRelation;
+use worth_query_execution_lineage::facade::primary_graph::operation_body::entity_identity::NativeIdentity;
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog;
 
 impl<Schema, Operation, Input, Scope>
@@ -26,7 +24,7 @@ impl<Schema, Operation, Input, Scope>
         Field: RelationSelection<Entity = Relation, From = From, To = To>,
         Field::WriteMarker: OperationWrites<Operation>,
     {
-        let from = target.from().native_identity();
+        let from: NativeIdentity<'_> = target.from().native_identity();
         let to = target.to().native_identity();
         // The endpoints carry the projection namespace of the reader that issued
         // them; only the one this decision read in admits them. The runtime

@@ -5,7 +5,7 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationFieldPresence, ApplicationOperationBodyRequirementSource,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub struct PreparedRequirementOperand {
     pub value: ExpressionValue,

@@ -42,5 +42,6 @@ const _: fn() = || {
     fn assert_contract<T: Reportable + std::fmt::Display + std::error::Error>() {}
     assert_contract::<WorthQuerySchemaLayoutCause>();
     assert_contract::<WorthQuerySchemaLayoutDenial>();
-    assert_contract::<WorthQueryUndeclaredRecordSelection>();
+    assert_contract::<worth_query_execution_foundation::facade::WorthQueryUndeclaredRecordSelection>(
+    );
 };

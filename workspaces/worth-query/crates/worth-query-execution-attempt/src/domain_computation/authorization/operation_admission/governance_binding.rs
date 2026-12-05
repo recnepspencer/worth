@@ -9,7 +9,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind,
     WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 impl WorthQueryAdmittedOperation {
     fn check_governance_admission(&self) -> Result<(), WorthQueryOperationAuthorizationDenial> {
@@ -131,7 +131,7 @@ impl WorthQueryAdmittedOperation {
         execution
             .reserve_retained_memory(std::mem::size_of::<B>() as u64)
             .map_err(|cause| {
-                worth_query_execution_runtime::facade::relational_read_denial(
+                worth_query_execution_contracts::facade::relational_read_denial(
                     cause.into(),
                     &self.data.operation,
                 )

@@ -1,7 +1,7 @@
 //! The committed basis or live coupled assembly that issued this decision.
 use super::*;
 use crate::domain_computation::primary_graph::application_query::managed_index::AppliedManagedIndexRead;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_lineage::facade::primary_graph::invariant_projection::read_basis::NativeProjectionRead;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::runtime::RelationalRuntime;

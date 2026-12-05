@@ -1,5 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>
@@ -25,7 +26,9 @@ impl<Schema, Operation, Input, Scope>
     #[doc(hidden)]
     pub fn graph_work_for_test(
         &self,
-    ) -> &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession {
+    ) -> &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    > {
         Self::graph_work(self)
     }
 }

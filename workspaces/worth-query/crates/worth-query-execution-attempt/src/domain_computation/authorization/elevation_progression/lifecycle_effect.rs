@@ -7,7 +7,7 @@ use worth_query_declaration::lifecycle_effect_derivation_authority::{
 };
 
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn derive_lifecycle_effect<Input: 'static>(
     transition: &ApplicationCapabilityTransitionBinding,

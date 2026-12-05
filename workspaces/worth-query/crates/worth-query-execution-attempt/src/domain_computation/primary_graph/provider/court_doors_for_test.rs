@@ -96,7 +96,7 @@ impl WorthQueryPrimaryGraphProvider {
         worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial,
     > {
         use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
-        use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
         self.graph.with_runtime(execution, |runtime| {
             let (_, basis) = runtime
                 .observe_branch(&runtime.main_branch_identity())

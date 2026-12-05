@@ -1,6 +1,6 @@
 //! The single private assembly of an admitted Home source and installed Query meaning.
 use super::*;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) struct HomeQueryPreparation<
     Schema: ApplicationSchemaComposition,
     Program,

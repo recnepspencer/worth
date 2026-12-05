@@ -20,7 +20,7 @@ use worth_query_declaration::facade::application_schema::{
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 
 use super::{WorthQueryAbilityEligibility, WorthQueryAbilityKey};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAuthorizationExplanationCause;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAuthorizationExplanationCause;
 
 /// Whose authority on which scope an inventory explains, and the ability the
 /// asker must hold on that scope to see it.

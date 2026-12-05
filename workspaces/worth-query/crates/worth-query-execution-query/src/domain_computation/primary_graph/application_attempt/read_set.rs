@@ -5,7 +5,7 @@ use std::sync::Arc;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use super::{WorthQueryApplicationObservedFact, WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation};
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 use crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::primary_graph::application_attempt::read_set::source_facts::{merge_source_facts, validate_source_facts};

@@ -122,7 +122,7 @@ pub(super) fn capacity_denied(subject: &'static str) -> SynchronousOutputFailure
 }
 
 fn map_denial(subject: &'static str, cause: ExecutionOrderedMapDenial) -> SynchronousOutputFailure {
-    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
     match cause {
         ExecutionOrderedMapDenial::Allocation(cause) => SynchronousOutputFailure(
             CoupledSourceReadStop::capture(Attempt::allocation_denied(subject, cause)),
@@ -179,7 +179,7 @@ pub(super) fn push_funded<T>(
             .reserve_memory(bytes)
             .map_err(|cause| {
                 SynchronousOutputFailure(CoupledSourceReadStop::capture(
-                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::allocation_denied(
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::allocation_denied(
                         subject, cause,
                     ),
                 ))

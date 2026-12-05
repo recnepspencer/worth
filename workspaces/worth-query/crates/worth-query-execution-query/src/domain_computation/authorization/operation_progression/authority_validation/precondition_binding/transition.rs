@@ -28,7 +28,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         Input,
         <Input as worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest<Schema, Capability>>::Scope,
     >,
-    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
 >
 where
     Schema: worth_query_installation::facade::ApplicationSchema,

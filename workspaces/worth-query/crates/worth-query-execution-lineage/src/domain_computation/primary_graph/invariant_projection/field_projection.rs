@@ -124,7 +124,7 @@ impl SnapshotFieldCore<'_> {
         &self,
         bindings:&worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        identity: super::native_read::NativeIdentity<'_>,
+        identity: crate::domain_computation::primary_graph::operation_body::entity_identity::NativeIdentity<'_>,
         field: worth_query_declaration::facade::application_schema::fragment::ColumnIdentity,
         decoded: &mut dyn super::super::value_decode::FieldDecoder,
     ) -> Result<(), WorthQueryInvariantProjectionDenial> {
@@ -153,7 +153,7 @@ impl SnapshotFieldCore<'_> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         decode: &ValueDecodeSession<'_>,
         native_stop: &Cell<Option<RelationalExecutionDenialCause>>,
-        identity: super::native_read::NativeIdentity<'_>,
+        identity: crate::domain_computation::primary_graph::operation_body::entity_identity::NativeIdentity<'_>,
         field: worth_query_declaration::facade::application_schema::fragment::ColumnIdentity,
         decoded: &mut dyn super::super::value_decode::FieldDecoder,
     ) -> Result<(), WorthQueryInvariantProjectionDenial> {

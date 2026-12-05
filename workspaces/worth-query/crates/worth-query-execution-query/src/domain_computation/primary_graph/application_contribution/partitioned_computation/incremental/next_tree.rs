@@ -10,7 +10,8 @@ use partitioning::Recomputed;
 mod preparation;
 
 use crate::domain_computation::primary_graph::{
-    application_attempt::ComputationRead, invariant_projection::ComputationCallSequence,
+    application_attempt::read_set::computation_routing::call_sequence::ComputationCallSequence,
+    application_attempt::ComputationRead,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -37,7 +38,7 @@ use super::retained::{
 use super::tree_update::{next_tree, same_bits};
 use super::{CompletedComputationRetention, PriorAbsence};
 use crate::domain_computation::primary_graph::application_contribution::WorthQueryManagedComputationResourceDenial;
-use crate::domain_computation::primary_graph::invariant_projection::ComputationCallCharge;
+use crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::ComputationCallCharge;
 
 /// An incremental run after `prepare`: every partition carried or gathered
 /// again, the preparation receipt, and the prior run it carries from.
@@ -51,7 +52,7 @@ pub struct PreparedIncremental<Key, Item, Reduced, Gathered> {
     prior: TypedPrior<Key, Item, Reduced>,
     validated_at: Option<worth_relational::facade::snapshots::SnapshotHandle>,
     transition: Option<
-        Arc<crate::domain_computation::primary_graph::invariant_projection::CallShapeTransition>,
+        Arc<crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::CallShapeTransition>,
     >,
     rekeyed: worth_execution::ExecutionOrderedMap<PartitionItemId, ()>,
     ranges: Option<

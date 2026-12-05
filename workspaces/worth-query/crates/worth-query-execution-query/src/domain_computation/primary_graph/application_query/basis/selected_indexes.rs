@@ -2,7 +2,7 @@
 
 use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
 use std::sync::Arc;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::indexes::DerivedIndexId;

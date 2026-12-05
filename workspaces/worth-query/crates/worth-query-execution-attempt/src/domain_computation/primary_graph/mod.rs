@@ -102,7 +102,7 @@ pub use provider::{
 pub use worth_query_execution_foundation::facade::primary_graph::value_decode::WorthQueryValueDecodeDenial;
 pub use worth_query_execution_lineage::facade::primary_graph::entity_key::WorthQueryApplicationEntityKey;
 pub use worth_query_execution_lineage::facade::primary_graph::entity_resolution::WorthQueryApplicationEntityIdentity;
-pub use worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantMutationTarget;
+pub use worth_query_execution_lineage::facade::primary_graph::operation_body::WorthQueryInvariantMutationTarget;
 pub use worth_query_execution_lineage::facade::primary_graph::{
     WorthQuerySourceExpectationDenial, WorthQuerySourceExpectationDenialKind,
 };

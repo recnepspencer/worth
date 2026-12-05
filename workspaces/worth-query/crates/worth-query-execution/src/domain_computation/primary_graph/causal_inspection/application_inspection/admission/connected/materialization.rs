@@ -6,7 +6,6 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_execution::MapKernelFailure;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationQuery};
 pub(in super::super::super) enum ConnectedMaterialization {

@@ -33,6 +33,7 @@ use crate::domain_computation::{
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 pub enum InspectionAdmissionDenial {
     Request(worth_execution::WorkCeilingDenial),
@@ -45,7 +46,7 @@ pub enum InspectionAdmissionDenial {
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]
     CurrentAuthorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind),
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]
-    Capability(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Capability(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]
     Scope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     #[allow(dead_code, reason = "The typed diagnostic or custody payload stays owned through return and Drop; this owner does not inspect it")]
@@ -79,7 +80,7 @@ pub struct InspectionRead<'a, 'storage, Schema, Scope> {
     principal: worth_relational::facade::identity::EntityId,
     basis: WorthQueryApplicationBasisIdentity,
     target: Arc<WorthQueryApplicationInspectionTarget>,
-    session: WorthQueryManagedGraphWorkSession,
+    session: WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     authorization: WorthQueryRetainedAuthorizationDecisionFacts,
     governance: WorthQueryApplicationQueryGovernance,
     diagnostic: Option<WorthQueryApplicationQueryGovernance>,

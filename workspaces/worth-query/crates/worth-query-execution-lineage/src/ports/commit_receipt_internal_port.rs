@@ -2,6 +2,8 @@
 //! commit-authority minting. Never exported on `worth-query-execution::facade`
 //! or Host.
 
+use crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::FactlessCurrentness;
+use crate::domain_computation::primary_graph::output_lineage::rebased_source_facts::RebasedSourceFacts;
 use std::any::Any;
 use std::sync::Arc;
 
@@ -18,12 +20,12 @@ use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryApplicationOutputCorrespondence, WorthQueryExternalDispatchPreparationDenial,
     WorthQueryRetainedGovernedInput,
 };
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::provider::idempotency::snapshot_resolution::original_receipt::sealing::{
     MemoryOriginalReceiptInputs, OriginalReceiptInputs,
 };
-use crate::domain_computation::primary_graph::provider::{FactlessCurrentness, WorthQueryCommittedDispatchOutboxBinding, WorthQueryPrimaryGraphCommitEvidence, WorthQueryRecoveredApplicationCommitReceipt};
+use crate::domain_computation::primary_graph::provider::{WorthQueryCommittedDispatchOutboxBinding, WorthQueryPrimaryGraphCommitEvidence, WorthQueryRecoveredApplicationCommitReceipt};
 use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial;
 use crate::domain_computation::primary_graph::source_disclosure::OriginalSourceInspectionDisclosure;
 
@@ -156,7 +158,7 @@ pub struct PrimaryGraphCommitEvidenceParts {
     pub output_correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
     pub operation_scope: WorthQueryOperationScopeBinding,
     pub observed_source_facts:
-        crate::domain_computation::primary_graph::provider::RebasedSourceFacts,
+        RebasedSourceFacts,
     pub performed_input_facts: Option<FactPayload>,
     pub performed_output_fields: Option<Result<FactPayload, OutputFieldCaptureFailure>>,
 }

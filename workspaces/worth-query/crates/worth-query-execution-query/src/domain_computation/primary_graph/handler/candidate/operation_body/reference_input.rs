@@ -3,7 +3,7 @@ use super::*;
 use crate::domain_computation::primary_graph::operation_body::reference_input::PreparedBodyReferences;
 use worth_query_declaration::facade::application_schema::ApplicationOperationBodyProgram;
 use worth_query_execution_attempt::facade::ports::EffectProgramBuilderAuthoringInternalPort as _;
-use worth_query_execution_lineage::facade::ports::InvariantMutationTargetInternalPort as _;
+
 impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> CandidateWriter<'_, S, B> {
     pub(crate) fn body_references<Entity>(
         &mut self,

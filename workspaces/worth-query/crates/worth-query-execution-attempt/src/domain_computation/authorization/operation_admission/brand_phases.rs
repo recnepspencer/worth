@@ -11,6 +11,7 @@ use crate::domain_computation::primary_graph::{
     application_attempt::CompletedHandlerFactBoundary, ComputationPrior,
     RequiredOutputDemandContext, SealedComputationRetention,
 };
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>
@@ -69,14 +70,18 @@ impl<Schema, Operation, Input, Scope>
     #[inline]
     pub(crate) fn graph_work_mut(
         &mut self,
-    ) -> &mut crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession {
+    ) -> &mut crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    > {
         self.core.graph_work_mut()
     }
 
     #[inline]
     pub(crate) const fn graph_work(
         &self,
-    ) -> &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession {
+    ) -> &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+        WorthQueryPrimaryGraphLayout,
+    > {
         self.core.graph_work()
     }
 

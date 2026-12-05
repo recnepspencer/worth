@@ -35,9 +35,9 @@ use worth_query_declaration::facade::application_naming::{
     WorthQueryNamedKind,
 };
 use worth_query_declaration::facade::application_schema::ApplicationEntityMarkerIdentity;
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNameReadDenial;
 use worth_query_execution_naming::facade::{
-    candidate_entity_name_of, ExecutionNameReadDenial, ExecutionNameResolveDenial,
-    NameReadDependencies,
+    candidate_entity_name_of, ExecutionNameResolveDenial, NameReadDependencies,
 };
 use worth_query_installation::facade::{
     ApplicationOperationDecisionReadTarget, ApplicationSchema, OperationReads,

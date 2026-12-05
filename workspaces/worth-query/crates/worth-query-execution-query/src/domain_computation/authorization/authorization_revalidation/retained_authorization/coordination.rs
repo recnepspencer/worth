@@ -1,0 +1,254 @@
+use super::super::currentness::foreign_runtime;
+use super::super::currentness::inconsistent_authorization;
+use super::super::currentness::stale_authorization;
+use super::super::currentness::stale_principal;
+use super::super::currentness::validate_retained_currentness;
+use super::super::RevalidationObservationAxes;
+use super::super::WorthQueryAuthorizationRevalidationObservation;
+use super::*;
+use crate::domain_computation::authorization::delegation_admission::WorthQueryCapabilityObservationPosture;
+use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
+use crate::domain_computation::authorization::WorthQueryRetainedCapabilityAuthorization;
+use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_installation::facade::ApplicationSchema;
+
+impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
+where
+    Schema: ApplicationSchema,
+{
+    pub fn validate_admitted_authorization<Operation, Input, Scope>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        admission: &crate::domain_computation::authorization::WorthQueryAdmittedApplicationOperation<
+            Schema,
+            Operation,
+            Input,
+            Scope,
+        >,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+        admission.refuse_stale_home_authority(self.product_runtime.owner_ref().owner_identity())?;
+        let authorization = admission
+            .authorization()
+            .ok_or_else(inconsistent_authorization)?;
+        let session = admission.graph_work_session_identity();
+        if !authorization.belongs_to_session(session) {
+            return Err(inconsistent_authorization());
+        }
+        match authorization.capability_authorization() {
+            Some(capability) => self.validate_retained_capability(
+                execution,
+                capability,
+                admission
+                    .graph_work()
+                    .mutation_product()
+                    .ok_or_else(inconsistent_authorization)?,
+            ),
+            None => self.validate_retained_conventional(
+                execution,
+                authorization,
+                admission
+                    .graph_work()
+                    .authorization_product()
+                    .ok_or_else(inconsistent_authorization)?,
+            ),
+        }
+    }
+
+    pub(super) fn validate_retained_conventional(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        authorization: &WorthQueryRetainedAuthorizationDecisionFacts,
+        product: &crate::basis::WorthQueryProductObservationLease,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+        let security = self
+            .admit_product_security_basis(execution, product)
+            .map_err(|denial| {
+                worth_query_execution_contracts::facade::product_security_basis_denial(
+                    denial,
+                    "retained conventional authorization",
+                )
+            })?;
+        let graph = self.primary_graph().ok_or_else(foreign_runtime)?;
+        graph
+            .integration_handle()
+            .with_runtime(execution, |runtime| {
+                let snapshot = security.snapshot_handle();
+
+                validate_retained_currentness(
+                    execution,
+                    authorization,
+                    runtime,
+                    snapshot,
+                    self.authorization.bridge(),
+                )
+            })
+    }
+
+    pub(super) fn validate_retained_capability(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        capability: &WorthQueryRetainedCapabilityAuthorization,
+        product: &crate::basis::WorthQueryProductBranchLease,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+        let (installed, sample) = self.prepare_capability_read_validation(capability)?;
+        let security = self
+            .admit_product_security_basis(execution, product)
+            .map_err(|denial| {
+                worth_query_execution_contracts::facade::product_security_basis_denial(
+                    denial,
+                    "retained capability authorization",
+                )
+            })?;
+        self.validate_capability_at_security(
+            execution,
+            capability,
+            installed,
+            &sample,
+            security.snapshot_handle(),
+        )
+    }
+
+    /// Revalidate actual read access without entering the broad graph-read currency route.
+    pub fn validate_capability_read_access<Capability, Operation, Input>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        access: &crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess<Schema,Capability,Operation,Input>,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial>
+    where
+        Input:
+            worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest<
+                Schema,
+                Capability,
+            >,
+    {
+        access.refuse_stale_incarnation(self)?;
+        let authority = access.runtime_authority_for(self.product_runtime.owner_ref().owner_identity())
+            .map_err(|cause| match cause {
+                worth_proof::HomeIncarnationDenial::ForeignHome => inconsistent_authorization(),
+                worth_proof::HomeIncarnationDenial::StaleIncarnation =>
+                    WorthQueryOperationAuthorizationDenial::new(
+                        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation), "capability read access"),
+            })?;
+        let authorization = access.read_authorization();
+        if authority != self.authority_identity()
+            || access.binding_identity() != &self.installed_schema.binding_identity()
+            || !authorization.belongs_to_session(access.graph_work_session_identity())
+        {
+            return Err(inconsistent_authorization());
+        }
+        let product = access
+            .read_product(self)
+            .ok_or_else(inconsistent_authorization)?;
+        let prepared = crate::domain_computation::primary_graph::selected_read_indexes::PreparedSelectedReadIndexes::for_capability(access);
+        let (installed, sample) = self.prepare_capability_read_validation(authorization)?;
+        let security = self
+            .admit_capability_read_security_basis(execution, &product, &prepared)
+            .map_err(|cause| {
+                worth_query_execution_contracts::facade::product_security_basis_denial(
+                    cause,
+                    "workflow read security",
+                )
+            })?;
+        self.validate_capability_at_security(
+            execution,
+            authorization,
+            installed,
+            &sample,
+            security.snapshot_handle(),
+        )
+    }
+
+    pub(super) fn prepare_capability_read_validation<'a>(
+        &'a self,
+        capability: &WorthQueryRetainedCapabilityAuthorization,
+    ) -> Result<
+        (
+            &'a super::super::super::capability_registry::WorthQueryInstalledCapabilityPlan,
+            super::super::super::WorthQueryRuntimeTimeSample,
+        ),
+        WorthQueryOperationAuthorizationDenial,
+    > {
+        let installed = self.installed_capability_plan(capability.request())?;
+        if capability.capability_authority_identity()
+            != installed.capability_authority_identity().as_ref()
+        {
+            return Err(stale_authorization());
+        }
+        let sample = self.sample_capability_time(installed)?;
+        Ok((installed, sample))
+    }
+
+    pub(super) fn validate_capability_at_security(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        capability: &WorthQueryRetainedCapabilityAuthorization,
+        installed: &super::super::super::capability_registry::WorthQueryInstalledCapabilityPlan,
+        sample: &super::super::super::WorthQueryRuntimeTimeSample,
+        snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+        let graph = self.primary_graph().ok_or_else(foreign_runtime)?;
+        graph
+            .integration_handle()
+            .with_runtime(execution, |runtime| {
+                self.validate_retained_capability_observation(
+                    execution, capability, installed, sample, runtime, snapshot,
+                )?;
+                self.readmit_retained_capability_support(
+                    execution,
+                    capability.supporting(),
+                    runtime,
+                    snapshot,
+                )
+            })
+    }
+
+    pub(super) fn validate_retained_capability_observation(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        capability: &WorthQueryRetainedCapabilityAuthorization,
+        installed: &super::super::super::capability_registry::WorthQueryInstalledCapabilityPlan,
+        sample: &super::super::super::WorthQueryRuntimeTimeSample,
+        runtime: &worth_relational::facade::runtime::RelationalRuntime,
+        snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+        if !capability
+            .principal()
+            .remains_current_in(execution, runtime, snapshot)
+            .map_err(|kind| {
+                WorthQueryOperationAuthorizationDenial::new(kind, "principal currentness")
+            })?
+        {
+            return Err(stale_principal());
+        }
+        if !capability
+            .decision()
+            .remains_current_in(execution, runtime, snapshot, self.authorization.bridge())
+            .map_err(|cause| {
+                worth_query_execution_contracts::facade::relational_read_denial(
+                    cause,
+                    "authorization currentness",
+                )
+            })?
+        {
+            return Err(stale_authorization());
+        }
+        WorthQueryAuthorizationRevalidationObservation::from_axes(RevalidationObservationAxes {
+            session: capability.decision().session_identity(),
+            relational: runtime,
+            snapshot,
+            bridge: self.authorization.bridge(),
+            installed,
+            request: capability.request(),
+            sample,
+        })
+        .observe_governed_capability(
+            execution,
+            self,
+            WorthQueryCapabilityObservationPosture::Active,
+            Some(capability.grant()),
+            Some(capability.decision()),
+        )
+        .map(drop)
+    }
+}

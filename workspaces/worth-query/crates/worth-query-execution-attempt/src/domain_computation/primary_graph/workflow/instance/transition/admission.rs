@@ -88,10 +88,10 @@ impl WorkflowOperationSettlementBasis {
         operation_receipt_identity: [u8; 32],
     ) -> Result<
         PreparedWorkflowProgressUpdate,
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     > {
         self.progress_basis.as_ref().ok_or_else(|| {
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                 worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
                 "workflow transition progress basis is unavailable",
             )
@@ -154,10 +154,10 @@ impl<Schema, Operation, Input, Scope> AdmittedWorkflowTransition<Schema, Operati
         operation_receipt_identity: Option<[u8; 32]>,
     ) -> Result<
         PreparedWorkflowProgressUpdate,
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     > {
         self.progress_basis.as_ref().ok_or_else(|| {
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                 worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
                 "workflow transition progress basis is unavailable",
             )
@@ -182,10 +182,10 @@ impl<Schema, Operation, Input, Scope> AdmittedWorkflowTransition<Schema, Operati
         &self,
     ) -> Result<
         PreparedWorkflowProgressUpdate,
-        worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     > {
         self.progress_basis.as_ref().ok_or_else(|| {
-            worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+            worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                 worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
                 "assessment collection progress basis is unavailable",
             )

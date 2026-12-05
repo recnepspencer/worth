@@ -79,7 +79,7 @@ pub(super) fn native_unique_field_refused(
             crate::domain_computation::WorthQueryInvariantExecutionFailure::relational_validation(
                 TransactionCommitError::from(conflict.clone()),
             )
-            .with_declared_unique_key(layout)
+            .with_declared_unique_key(|kind, locator| layout.unique_field_name(kind, locator))
         }
         Native::UniqueFieldIndexUnavailable { .. } => {
             return Some(Outcome::Denied(Commit::unique_field_index_unavailable(
@@ -129,7 +129,7 @@ pub(super) fn unique_field_preparation_refused(
         crate::domain_computation::WorthQueryInvariantExecutionFailure::relational_validation(
             error.clone(),
         )
-        .with_declared_unique_key(layout);
+        .with_declared_unique_key(|kind, locator| layout.unique_field_name(kind, locator));
     Some(Outcome::Denied(Commit::invariant_execution_denied(
         Stage::ProviderCommit,
         failure,

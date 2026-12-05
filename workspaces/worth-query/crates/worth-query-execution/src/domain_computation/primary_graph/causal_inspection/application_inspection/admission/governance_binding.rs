@@ -6,12 +6,13 @@ use crate::domain_computation::{
 };
 use worth_execution::MapKernelFailure;
 use worth_foundational::facade::CanonicalDigestId;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::identity::EntityId;
 
 pub(super) fn capture(
     execution: &ExecutionRequest<'_, '_>,
     memory: &mut Option<ExecutionMemoryReservation>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     target: &Arc<WorthQueryApplicationInspectionTarget>,
     parameters: CanonicalDigestId,
     principal: EntityId,

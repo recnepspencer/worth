@@ -6,7 +6,7 @@ use worth_query_installation::facade::{ApplicationSchema, InstalledCorrectionAut
 
 pub use super::WorthQueryApplicationEffectProgram;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 mod correction;
 pub mod program;
 

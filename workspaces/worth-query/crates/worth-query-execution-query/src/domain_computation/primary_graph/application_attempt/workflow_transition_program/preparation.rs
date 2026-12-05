@@ -21,7 +21,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationIdempotencyBinding, WorthQueryOperationProjectionDenial,
     WorthQuerySelectedProductOperation,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 #[path = "preparation/actor_denial.rs"]
 mod actor_denial;

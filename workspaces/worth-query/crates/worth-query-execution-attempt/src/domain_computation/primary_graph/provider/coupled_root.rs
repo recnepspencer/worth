@@ -4,7 +4,7 @@
 //! retained discovery reads.
 use crate::domain_computation::primary_graph::application_attempt::provider_binding::registration::provider_registration::candidate_read_support::CandidateReadSupports;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use crate::domain_computation::provider_session::WorthQueryProviderSessionTerminalBinding;
 
 /// Who owns a coupled wave's candidate-read support.

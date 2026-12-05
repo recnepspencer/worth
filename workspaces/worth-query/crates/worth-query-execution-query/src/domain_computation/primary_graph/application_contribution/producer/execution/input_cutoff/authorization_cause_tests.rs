@@ -6,7 +6,7 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
 use worth_query_execution_lineage::facade::ports::SourceExpectationDenialInternalPort as _;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Authorization;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Authorization;
 
 #[test]
 fn entry_custody_producer_source_cancellation_and_expiry_keep_their_causes() {

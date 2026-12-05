@@ -67,7 +67,7 @@ pub enum WorthQueryTemporalReentryOutcome {
 pub enum WorthQueryTemporalControlStop {
     Cancelled,
     TimedOut,
-    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -90,7 +90,7 @@ pub enum WorthQueryTemporalTerminalFailure {
 pub enum WorthQueryTemporalAdmissionTerminalFailure {
     Principal(worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind),
     Entity(crate::domain_computation::primary_graph::WorthQueryEntityResolutionRefusalKind),
-    Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial),
+    Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial),
     Projection(crate::domain_computation::primary_graph::WorthQueryOperationProjectionDenialKind),
     Invariant(worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantProjectionDenialKind),
 }

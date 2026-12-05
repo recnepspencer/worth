@@ -1,4 +1,3 @@
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::dependency_identity::*;
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::dependency_identity::content_tree::CompletedFactRoutes;
@@ -12,7 +11,7 @@ use worth_query_execution_lineage::facade::primary_graph::application_attempt::d
 use super::retained_decision_facts::StorageControl;
 use super::WorthQueryApplicationEffectProgram;
 use canonical_encoding::lineage_identity;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryProducerIdentityDenial {
@@ -101,7 +100,7 @@ impl<Schema, Operation, Input, Scope>
                 .map_err(WorthQueryProducerIdentityDenial::DependencyStorage)?,
         };
         let performed_inputs =
-            crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload::copy_performed_field_reads(
+            crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload::copy_performed_field_reads(
                 &self.read_set.core.facts,
                 control,
             )

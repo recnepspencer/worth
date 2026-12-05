@@ -9,7 +9,7 @@ use super::super::capability_registry::{
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn installed_lifecycle_owner<'runtime, Schema, Operation, Input>(
     runtime: &'runtime WorthQueryPrimaryGraphApplicationRuntime<Schema>,

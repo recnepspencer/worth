@@ -8,6 +8,7 @@ use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::application_query::WorthQueryAdmittedApplicationQueryParameters as Parameters;
 use worth_query_declaration::facade::application_query::ApplicationQueryDisclosurePosture as Posture;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
@@ -38,7 +39,7 @@ impl WorthQueryApplicationQueryGovernance {
     pub fn retain_managed_influence(
         &self,
         execution: &ExecutionRequest<'_, '_>,
-        parent: &WorthQueryManagedGraphWorkSession,
+        parent: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         association: &WorthQueryInstalledManagedIndexParent,
         parameters: &Parameters,
         allocation: &Arc<SourceFactsAllocation>,

@@ -17,8 +17,8 @@ use super::generation_append::PreparedGenerationAppend;
 use super::stable_publication::PreparedStableLineagePublication;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind as Kind;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 pub enum StablePublicationStop {
     Demand(WorthQueryOutputDemandDenial),
@@ -59,7 +59,7 @@ enum StableInstallation<'lane, 'selected> {
         retired_generation: Option<RecordedGeneration>,
         retired_locator: Option<Arc<OnceLock<usize>>>,
         address: super::PreparedStableLineageAddress<'lane, 'selected>,
-        facts: crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        facts: crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
     },
     Stopped {
         prepared: PreparedStableCutover<'lane, 'selected>,
@@ -75,7 +75,7 @@ enum StableInstallationStop {
 impl<'lane, 'selected> PreparedStableLineagePublication<'lane, 'selected> {
     pub fn publish(
         self,
-        request: &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness,
+        request: &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness,
         operation: &str,
         observation: &ProductBranchObservation,
         world: &RuntimeWorldObservationPort,

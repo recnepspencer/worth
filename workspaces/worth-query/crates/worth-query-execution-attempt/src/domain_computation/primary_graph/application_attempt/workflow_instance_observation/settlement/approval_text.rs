@@ -1,7 +1,7 @@
 //! Exact selected symbol meaning, borrowed while the native pin retains custody.
 use super::{denial, WorthQueryApplicationObservedFact};
 use worth_foundational::facade::{AspectFieldLocator, AspectValue, InternedString};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     runtime::{RelationalPinnedRead, RelationalRuntime},

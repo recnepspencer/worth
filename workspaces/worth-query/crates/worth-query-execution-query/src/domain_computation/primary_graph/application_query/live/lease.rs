@@ -1,5 +1,6 @@
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
@@ -81,8 +82,11 @@ pub struct WorthQueryApplicationLiveLease<
     governance: super::super::disclosure::WorthQueryApplicationQueryGovernance,
     scope_identity: AspectValue,
     basis: Option<WorthQueryManagedLowerExecutionBasis>,
-    graph_work:
-        Option<crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession>,
+    graph_work: Option<
+        crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<
+            WorthQueryPrimaryGraphLayout,
+        >,
+    >,
     read_proof:
         Option<crate::domain_computation::provider_session::WorthQuerySessionGraphReadProof>,
     initial_read_work:
@@ -160,7 +164,7 @@ where
     ) -> WorthQueryApplicationLiveOutcome<Query, QueryResult> {
         let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
             Ok(request) => request,
-            Err(_) => return WorthQueryApplicationLiveOutcome::AuthorizationDenied(Box::new(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
+            Err(_) => return WorthQueryApplicationLiveOutcome::AuthorizationDenied(Box::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
         let execution = &phase_request;
 

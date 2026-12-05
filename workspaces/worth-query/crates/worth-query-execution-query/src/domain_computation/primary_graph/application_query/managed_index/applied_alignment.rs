@@ -9,7 +9,7 @@ use crate::domain_computation::primary_graph::{
 use footprint::parent_footprint;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledManagedIndexParent};
 use worth_relational::facade::{
     identity::EntityId,

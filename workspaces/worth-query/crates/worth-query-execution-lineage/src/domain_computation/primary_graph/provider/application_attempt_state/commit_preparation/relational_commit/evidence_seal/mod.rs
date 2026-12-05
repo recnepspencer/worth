@@ -1,11 +1,9 @@
 //! Exact-commit evidence struct and read-only accessors.
 
-pub mod postcommit_currentness;
-
-pub use postcommit_currentness::{
-    FactlessCurrentness, FailedRebase, OwnEffect, OwnEffectOnReads, PreparedRebaseDenial,
-    RebaseVerificationFailure, RebaseVerificationReason, RebasedSourceFacts,
+use crate::domain_computation::primary_graph::application_attempt::fact::postcommit_currentness::{
+    FailedRebase, RebaseVerificationReason,
 };
+use crate::domain_computation::primary_graph::output_lineage::rebased_source_facts::RebasedSourceFacts;
 
 use crate::domain_computation::primary_graph::provider::{
     mutation_work::WorthQueryPrimaryMutationWorkEvidence,
@@ -33,21 +31,22 @@ pub struct WorthQueryPrimaryGraphCommitEvidence {
     >,
     pub(crate) operation_scope: crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
     pub(crate) observed_source_facts: RebasedSourceFacts,
-    pub(crate) performed_input_facts: Option<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload>,
-    pub(crate) performed_output_fields: Option<Result<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload, crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure>>,
+    pub(crate) performed_input_facts: Option<crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload>,
+    pub(crate) performed_output_fields: Option<Result<crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload, crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure>>,
 }
 
 impl WorthQueryPrimaryGraphCommitEvidence {
     pub(crate) fn performed_output_fields(
         &self,
-    ) -> Option<&Result<crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload, crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure>>{
+    ) -> Option<&Result<crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload, crate::domain_computation::primary_graph::application_attempt::OutputFieldCaptureFailure>>{
         self.performed_output_fields.as_ref()
     }
 
     pub(crate) fn performed_input_facts(
         &self,
-    ) -> Option<&crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload>
-    {
+    ) -> Option<
+        &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
+    > {
         self.performed_input_facts.as_ref()
     }
 
@@ -146,7 +145,7 @@ impl WorthQueryPrimaryGraphCommitEvidence {
     pub fn rebased_source_facts(
         &self,
     ) -> Result<
-        crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
+        crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload,
         FailedRebase,
     > {
         self.observed_source_facts.retained()

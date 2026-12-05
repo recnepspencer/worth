@@ -18,7 +18,7 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_execution_contracts::facade::PendingNameRead;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
 use worth_relational::facade::runtime::{CustomInvariantNamePosture, CustomInvariantNameSource};
 
 /// The member whose decision made a set of pending reads.

@@ -3,23 +3,22 @@ use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_relational::facade::runtime::RelationalRuntime;
 
 use crate::domain_computation::execution_runtime::product_world::WorthQueryRelationalSourceOwner;
-use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 use std::sync::Arc;
 
 use super::WorthQueryGraphWorkSessionIdentity;
 
 /// The only application-query path to the primary graph's Relational runtime.
-pub struct WorthQueryGraphReadOwnerPort {
+pub struct WorthQueryGraphReadOwnerPort<Layout> {
     binding: ApplicationSchemaBindingIdentity,
     source: WorthQueryRelationalSourceOwner,
-    layout: Arc<WorthQueryPrimaryGraphLayout>,
+    layout: Arc<Layout>,
 }
 
-impl WorthQueryGraphReadOwnerPort {
+impl<Layout> WorthQueryGraphReadOwnerPort<Layout> {
     pub fn new(
         binding: ApplicationSchemaBindingIdentity,
         source: WorthQueryRelationalSourceOwner,
-        layout: Arc<WorthQueryPrimaryGraphLayout>,
+        layout: Arc<Layout>,
     ) -> Self {
         Self {
             binding,
@@ -33,13 +32,11 @@ impl WorthQueryGraphReadOwnerPort {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         binding: &ApplicationSchemaBindingIdentity,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-        select_indexes: impl FnOnce(
-            &WorthQueryPrimaryGraphLayout,
-        ) -> Vec<worth_relational::facade::indexes::DerivedIndexId>,
+        select_indexes: impl FnOnce(&Layout) -> Vec<worth_relational::facade::indexes::DerivedIndexId>,
     ) -> Result<
         (
             worth_relational::facade::runtime::RelationalPinnedRead,
-            Arc<WorthQueryPrimaryGraphLayout>,
+            Arc<Layout>,
         ),
         super::WorthQueryManagedGraphReadDenial,
     > {
@@ -76,7 +73,7 @@ impl WorthQueryGraphReadOwnerPort {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         binding: &ApplicationSchemaBindingIdentity,
-        read: impl FnOnce(&RelationalRuntime, &WorthQueryPrimaryGraphLayout) -> T,
+        read: impl FnOnce(&RelationalRuntime, &Layout) -> T,
     ) -> Result<T, WorthQueryGraphReadOwnerPortDenial> {
         if &self.binding != binding {
             return Err(WorthQueryGraphReadOwnerPortDenial::ForeignGraph);
@@ -93,7 +90,7 @@ impl WorthQueryGraphReadOwnerPort {
         &self,
         binding: &ApplicationSchemaBindingIdentity,
         runtime: &RelationalRuntime,
-        read: impl FnOnce(&RelationalRuntime, &WorthQueryPrimaryGraphLayout) -> T,
+        read: impl FnOnce(&RelationalRuntime, &Layout) -> T,
     ) -> Result<T, WorthQueryGraphReadOwnerPortDenial> {
         if &self.binding != binding
             || runtime.main_branch_identity().runtime_instance_id()

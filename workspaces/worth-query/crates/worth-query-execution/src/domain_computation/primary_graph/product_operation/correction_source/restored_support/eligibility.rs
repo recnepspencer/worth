@@ -3,8 +3,8 @@ use super::super::{
     WorthQuerySelectedProductOperation,
 };
 use super::{cancellation, history, overlap, WorthQueryCorrectionRestoredSupportDenial as Stop};
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as Fact;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
 use crate::domain_computation::primary_graph::fact_verification_observation::correction_rejection;
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;

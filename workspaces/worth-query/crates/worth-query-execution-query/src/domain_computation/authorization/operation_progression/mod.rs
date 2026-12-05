@@ -62,7 +62,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             Capability,
         >>::Scope,
     >,
-    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
 >
 where
     Schema: worth_query_installation::facade::ApplicationSchema,
@@ -119,7 +119,7 @@ pub fn progress_conventional_operation<
     request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
 ) -> Result<
     WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
-    worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial,
+    worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial,
 >
 where
     Schema: worth_query_installation::facade::ApplicationSchema,

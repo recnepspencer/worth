@@ -1,5 +1,6 @@
 //! Phase-isolated helpers keeping home-retirement frames bounded.
 use super::*;
+use worth_query_execution_contracts::facade::WorthQueryOperationHomeRetirementDenial;
 mod coupled_output;
 use coupled_output::coupled_output_retirement_denial;
 
@@ -168,7 +169,22 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .ok_or(WorthQueryHomeRetirementDenial::Busy(
                     WorthQueryHomeRetirementOwner::HomeMaintenance,
                 ))?
-                .preflight_home_retirement(request)?;
+                .preflight_home_retirement(request)
+                .map_err(|stop| match stop {
+                    WorthQueryOperationHomeRetirementDenial::Busy => {
+                        WorthQueryHomeRetirementDenial::Busy(
+                            WorthQueryHomeRetirementOwner::HomeMaintenance,
+                        )
+                    }
+                    WorthQueryOperationHomeRetirementDenial::Unsupported => {
+                        WorthQueryHomeRetirementDenial::Unsupported(
+                            WorthQueryHomeRetirementOwner::HomeMaintenance,
+                        )
+                    }
+                    WorthQueryOperationHomeRetirementDenial::Execution(cause) => {
+                        WorthQueryHomeRetirementDenial::Execution(cause)
+                    }
+                })?;
         }
         {
             let fields = &mut *self.inner;

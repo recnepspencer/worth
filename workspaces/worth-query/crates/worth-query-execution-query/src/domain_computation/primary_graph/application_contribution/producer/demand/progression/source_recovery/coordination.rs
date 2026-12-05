@@ -1,0 +1,234 @@
+use super::super::admission::validate_prepared_source_carrier;
+use super::*;
+use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation;
+use crate::domain_computation::primary_graph::WorthQueryOutputSourceEvidence;
+use crate::domain_computation::primary_graph::WorthQueryPreparedRequiredOutputSource;
+use crate::equality_type_id::EqualityTypeId as TypeId;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
+impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn resolve_output_source_replay(
+        &self,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+        selector: crate::domain_computation::primary_graph::WorthQueryOutputSourceReplay<'_>,
+        kind: crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind,
+        root_identity: &str,
+    ) -> Result<WorthQueryOutputSourceEvidence, WorthQueryOutputDemandDenial> {
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "registered-source-replay",
+            )
+        })?;
+        let resolved = execution.run_native_with_checkpoint(|context| {
+            self.outputs.output_demands.resolve_replay_source(context, selector, kind)
+        }).map_err(|cause| WorthQueryOutputDemandDenial::new(
+            WorthQueryOutputDemandDenialKind::ExecutionRequest(crate::domain_computation::primary_graph::application_contribution::advancement_denial(cause)), "registered-source-replay"
+        ))?.0;
+        match resolved {
+            Ok(receipt) => Ok(receipt),
+            Err(cause)
+                if matches!(
+                    cause.kind(),
+                    WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable
+                ) =>
+            {
+                let crate::domain_computation::primary_graph::WorthQueryOutputSourceReplay::Recorded(original) = selector else { return Err(cause); };
+                self.readmit_recorded_output_source(&execution, original, kind, root_identity)?;
+                execution.run_native_with_checkpoint(|context| {
+                    self.outputs.output_demands.resolve_replay_source(context, selector, kind)
+                }).map_err(|cause| WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::ExecutionRequest(crate::domain_computation::primary_graph::application_contribution::advancement_denial(cause)), "registered-source-replay"
+                ))?.0
+            }
+            Err(cause) => Err(cause),
+        }
+    }
+
+    pub fn validate_recovered_output_root_kind(
+        &self,
+        receipt: &WorthQueryOutputSourceEvidence,
+        kind: crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind,
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
+        self.outputs
+            .output_demands
+            .validate_recovery_root_kind(receipt, kind)
+    }
+
+    pub fn complete_prepared_output_source(&self, receipt: &WorthQueryOutputSourceEvidence) {
+        self.outputs
+            .output_demands
+            .complete_prepared_source(receipt);
+    }
+
+    pub fn recover_prepared_output_source(
+        &self,
+        receipt: &WorthQueryOutputSourceEvidence,
+        root_type: TypeId,
+    ) -> Option<(
+        std::sync::Arc<WorthQueryApplicationReadObservation>,
+        WorthQueryPreparedRequiredOutputSource,
+    )> {
+        let observation = self
+            .outputs
+            .output_demands
+            .retained_prepared_source_observation(receipt, root_type)?;
+        let retained = WorthQueryApplicationReadObservation::from_product(
+            self,
+            crate::basis::WorthQueryProductObservationLease::from_observation(observation),
+        );
+        Some((
+            retained,
+            WorthQueryPreparedRequiredOutputSource::from_parts(
+                self.authority_identity().as_u64(),
+                receipt.source_commit().clone(),
+                receipt.product_branch().occurrence(),
+                self.outputs.output_demands.clone(),
+            ),
+        ))
+    }
+
+    pub fn ensure_recovered_output_source_bound<Query, Value>(
+        &self,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+        prepared: &WorthQueryPreparedRequiredOutputSource,
+        source: &WorthQueryApplicationOutputDemandSource<Query, Value>,
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
+        let observed = source
+            .observed_sources()
+            .first()
+            .filter(|_| source.rows().len() == 1 && source.observed_sources().len() == 1)
+            .ok_or_else(|| {
+                WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::ForeignSource,
+                    "recovered source did not return one owner-paired occurrence",
+                )
+            })?;
+        validate_prepared_source_carrier(self.authority_identity().as_u64(), prepared, observed)?;
+        self.publish_output_source_bindings(phase, prepared, &[observed])?;
+        self.outputs.output_demands.ensure_prepared_output_source_bound(
+            &prepared.source_commit(),
+            crate::domain_computation::primary_graph::application_output_demand::BoundOutputSource {
+                scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(observed.source_root()),
+                identity: observed.output_source_epoch().ok_or_else(|| {
+                    WorthQueryOutputDemandDenial::new(
+                        WorthQueryOutputDemandDenialKind::ForeignSource,
+                        "recovered source has no product epoch",
+                    )
+                })?,
+            },
+        )
+    }
+
+    pub fn validate_recovered_output_source_currentness<Query, Value>(
+        &self,
+        prepared: &WorthQueryPreparedRequiredOutputSource,
+        retained: &WorthQueryApplicationOutputDemandSource<Query, Value>,
+        current: &WorthQueryApplicationOutputDemandSource<Query, Value>,
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
+        let retained_observed = paired_source(retained).ok_or_else(|| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ForeignSource,
+                "retained recovery query did not return one source occurrence",
+            )
+        })?;
+        let current_observed = paired_source(current).ok_or_else(|| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ForeignSource,
+                "current recovery query did not return one source occurrence",
+            )
+        })?;
+        validate_prepared_source_carrier(
+            self.authority_identity().as_u64(),
+            prepared,
+            retained_observed,
+        )?;
+        if current_observed.selected_product_occurrence() != Some(prepared.product_occurrence()) {
+            return Err(WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ForeignSource,
+                "current recovery query belongs to another product occurrence",
+            ));
+        }
+        self.outputs
+            .output_demands
+            .validate_prepared_recovery_currentness(
+                &prepared.source_commit(),
+                retained_observed.output_source_epoch().ok_or_else(|| {
+                    WorthQueryOutputDemandDenial::new(
+                        WorthQueryOutputDemandDenialKind::ForeignSource,
+                        "retained source has no product epoch",
+                    )
+                })?,
+                current_observed.output_source_epoch().ok_or_else(|| {
+                    WorthQueryOutputDemandDenial::new(
+                        WorthQueryOutputDemandDenialKind::ForeignSource,
+                        "current source has no product epoch",
+                    )
+                })?,
+            )
+    }
+}
+
+impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
+    pub fn publish_output_source_bindings<Q>(
+        &self,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+        prepared: &WorthQueryPreparedRequiredOutputSource,
+        sources: &[&crate::domain_computation::primary_graph::WorthQueryObservedSource<Q>],
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
+        let Some(owner) = prepared.source_commit().owner_identity().durable() else {
+            return Ok(());
+        };
+        let request = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "source binding publication",
+            )
+        })?;
+        let history = self
+            .installed_program_support()
+            .ok_or_else(|| {
+                WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::ForeignSource,
+                    "source support unavailable",
+                )
+            })?
+            .obligation_history();
+        let bindings = sources
+            .iter()
+            .map(|source| {
+                let epoch = source.output_source_epoch().ok_or_else(|| {
+                    WorthQueryOutputDemandDenial::new(
+                        WorthQueryOutputDemandDenialKind::ForeignSource,
+                        "source has no original epoch",
+                    )
+                })?;
+                let root = source.source_root();
+                Ok((
+                    epoch.checkpoint_identity().bytes(),
+                    (
+                        root.partition_value(),
+                        root.local_slot_value(),
+                        root.generation_value(),
+                    ),
+                ))
+            })
+            .collect::<Result<Vec<_>, WorthQueryOutputDemandDenial>>()?;
+        history
+            .bind_output_source(
+                &request,
+                worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
+                    owner,
+                    prepared.source_commit().ordinal(),
+                ),
+                bindings,
+            )
+            .map_err(|cause| {
+                WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::ObligationPublication(cause),
+                    "source binding publication",
+                )
+            })
+    }
+}

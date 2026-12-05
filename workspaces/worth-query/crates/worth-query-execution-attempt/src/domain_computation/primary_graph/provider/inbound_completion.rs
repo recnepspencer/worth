@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use worth_query_execution_contracts::facade::WorthQueryInboundCompletionPreparationDenial;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_foundational::facade::{AspectValue, InternedString};
 use worth_relational::facade::{

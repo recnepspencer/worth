@@ -13,7 +13,7 @@ use worth_query_declaration::facade::application_program::ApplicationWorkflowRea
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_execution_attempt::facade::ports::WorkflowReadBasisInternalPort as _;
 use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
 
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;

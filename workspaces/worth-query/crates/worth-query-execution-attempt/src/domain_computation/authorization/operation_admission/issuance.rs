@@ -1,6 +1,7 @@
 //! Issue one operation brand from the installed contract and its observed admission.
 
 use std::fmt::{self, Write};
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::{
@@ -32,13 +33,13 @@ use worth_query_execution_contracts::facade::{
     WorthQueryOperationAuthorizationDenialKind as DenialKind,
     WorthQueryOperationAuthorizationRefusalKind as Refusal,
 };
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial as Denial;
 
 /// Inputs from the graph-work owner and the installed operation's decision path.
 /// Attempt derives the operation record and checks the exact session and installed posture.
 pub struct OperationAdmission<'a, Schema, Scope, Input> {
     pub scope: &'a WorthQueryApplicationEntityIdentity<Schema, Scope>,
-    pub graph_work: WorthQueryManagedGraphWorkSession,
+    pub graph_work: WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     pub authorization: Facts,
     pub registry: &'a crate::domain_computation::authorization::installed_policy::WorthQueryInstalledAuthorizationRegistry,
     pub preconditions: WorthQueryBoundMutationPreconditions,

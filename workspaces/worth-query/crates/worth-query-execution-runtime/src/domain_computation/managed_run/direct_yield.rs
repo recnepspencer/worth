@@ -42,7 +42,7 @@ impl WorthQueryYieldedDirectRun {
         worth_execution::ExecutionRequest<'a, 'a>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        phase.request_for_managed(&self.relational_basis)
+        self.relational_basis.execution_request(phase)
     }
 
     pub fn preflight_retained_provider_call(

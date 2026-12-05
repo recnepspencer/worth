@@ -15,7 +15,7 @@ pub use rt_req::{
     MemberRequestExecution, QueryDispatch, QueryMemoryReservation, QueryRequestExecution,
     TestHostRequest, WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
     WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
-    WorthQueryBootstrapAdvancementPhase, WorthQueryForeignAdvancementPhase,
+    WorthQueryBootstrapAdvancementPhase,
     WorthQueryReductionCourtSchedule,
 };
 
@@ -35,7 +35,7 @@ pub mod advancement {
         WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
         WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
     };
-    pub use worth_query_execution_runtime::facade::request_execution::WorthQueryForeignAdvancementPhase;
+    pub use worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase;
 
     pub mod test_host_policy {
         pub use super::TestHostRequest;
@@ -57,3 +57,5 @@ pub mod advancement {
 }
 
 pub use advancement::{caller_pass_reports_on_this_thread_for_test, record_caller_pass_for_test};
+
+pub use worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase;

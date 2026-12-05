@@ -13,5 +13,7 @@ worth-relational = { path = "../../../../crates/worth-relational" }
 worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-installation = { path = "../worth-query-installation" }
 
+worth-query-execution-foundation = { path = "../worth-query-execution-foundation" }
+
 [lints]
 workspace = true

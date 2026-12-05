@@ -1,5 +1,6 @@
 //! Capacity and identity are issued by the existing admission/session owners.
 use super::ProviderExecutionDenial as Denial;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 pub mod applied;
 use crate::domain_computation::{
     primary_graph::{
@@ -26,12 +27,15 @@ use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 pub fn start<'a, 'request, 'authority, S: ApplicationSchema>(
     execution: &ExecutionRequest<'request, 'authority>,
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<S>,
-    parent: &'a WorthQueryManagedGraphWorkSession,
+    parent: &'a WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     request: &'a WorthQueryRequestScope,
     association: &WorthQueryInstalledManagedIndexParent,
     source: Arc<WorthQueryCompletedSourceRead>,
     allocation: &Arc<SourceFactsAllocation>,
-) -> Result<WorthQueryManagedIndexReadSession<'a, 'request, 'authority>, Denial> {
+) -> Result<
+    WorthQueryManagedIndexReadSession<'a, 'request, 'authority, WorthQueryPrimaryGraphLayout>,
+    Denial,
+> {
     start_with_source(
         execution,
         application,
@@ -46,12 +50,15 @@ pub fn start<'a, 'request, 'authority, S: ApplicationSchema>(
 fn start_with_source<'a, 'request, 'authority, S: ApplicationSchema>(
     execution: &ExecutionRequest<'request, 'authority>,
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<S>,
-    parent: &'a WorthQueryManagedGraphWorkSession,
+    parent: &'a WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     request: &'a WorthQueryRequestScope,
     association: &WorthQueryInstalledManagedIndexParent,
     source: crate::domain_computation::provider_session::ManagedIndexReadSource,
     allocation: &Arc<SourceFactsAllocation>,
-) -> Result<WorthQueryManagedIndexReadSession<'a, 'request, 'authority>, Denial> {
+) -> Result<
+    WorthQueryManagedIndexReadSession<'a, 'request, 'authority, WorthQueryPrimaryGraphLayout>,
+    Denial,
+> {
     let storage = MaterialCompletion::new(execution, allocation);
     let mut admit = |work, bytes| {
         storage.work(work)?;

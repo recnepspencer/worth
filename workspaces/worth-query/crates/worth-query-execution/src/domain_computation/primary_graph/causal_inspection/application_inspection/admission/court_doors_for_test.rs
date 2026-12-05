@@ -1,5 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 
 impl<'a, 'storage, Schema, Scope> InspectionRead<'a, 'storage, Schema, Scope> {
     #[doc(hidden)]
@@ -24,7 +25,9 @@ impl<'a, 'storage, Schema, Scope> InspectionRead<'a, 'storage, Schema, Scope> {
 
 impl<'a, 'storage, Schema, Scope> InspectionRead<'a, 'storage, Schema, Scope> {
     #[doc(hidden)]
-    pub fn session_for_test(&self) -> &WorthQueryManagedGraphWorkSession {
+    pub fn session_for_test(
+        &self,
+    ) -> &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout> {
         &self.session
     }
 }
@@ -43,7 +46,7 @@ impl<'a, 'storage, Schema, Scope> InspectionRead<'a, 'storage, Schema, Scope> {
         &mut self,
     ) -> (
         &Arc<WorthQueryApplicationInspectionTarget>,
-        &WorthQueryManagedGraphWorkSession,
+        &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         &mut &'storage mut Option<ExecutionMemoryReservation>,
     ) {
         (&self.target, &self.session, &mut self.memory)

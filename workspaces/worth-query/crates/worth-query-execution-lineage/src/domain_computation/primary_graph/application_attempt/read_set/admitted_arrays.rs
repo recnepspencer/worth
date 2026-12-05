@@ -1,5 +1,5 @@
 use worth_execution::{ExecutionAllocationPolicy, ExecutionArray, ExecutionArrayBuilder};
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Moves only the known inline payload into fresh admitted backing. Upstream
 /// maps and nested values remain separate allocation owners.

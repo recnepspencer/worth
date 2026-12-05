@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::workflow::definition::{
 };
 use crate::domain_computation::primary_graph::workflow::instance::WorkflowInstanceProgress;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Back cannot leave an operation while its approval authority is live.
 ///

@@ -19,7 +19,7 @@ use crate::domain_computation::authorization::capability_registry::{
 };
 use crate::domain_computation::authorization::lowering::lower_authorization_traversal;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod active_use;
 pub mod approver_conflict;

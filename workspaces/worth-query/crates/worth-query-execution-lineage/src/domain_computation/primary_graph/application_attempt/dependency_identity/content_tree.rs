@@ -1,13 +1,13 @@
 //! Deterministic content over logical ordinals, paired with its exact body.
 use super::super::retained_decision_facts::StorageControl;
 use super::{content_rule as rule, output_postcondition::is_output_currentness_fact};
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 use std::sync::Arc;
 use worth_execution::{
     CanonicalBits, ChargedBytes, ExecutionMemoryReservation, ReductionPlan, ReductionTree,
 };
 use worth_foundational::facade::PartitionIdentity;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence as Work;
 
 pub mod admission;

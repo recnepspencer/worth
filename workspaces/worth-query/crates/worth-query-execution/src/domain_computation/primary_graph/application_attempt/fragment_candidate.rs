@@ -10,7 +10,7 @@ use worth_query_execution_attempt::facade::ports::{
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
 use worth_query_execution_lineage::facade::ports::FragmentWritingViewInternalPort as _;
 use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::effect_program::WorthQueryApplicationEffectProgramBuilder as Builder;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_query_installation::facade::ApplicationSchema;
 
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {

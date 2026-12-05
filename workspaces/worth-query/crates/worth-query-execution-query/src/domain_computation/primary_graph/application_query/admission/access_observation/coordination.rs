@@ -1,0 +1,132 @@
+use super::super::super::WorthQueryApplicationAuthorizationWorkEvidence;
+use super::super::super::WorthQueryApplicationQueryAccessContext;
+use super::super::denial::denial;
+use super::*;
+use crate::domain_computation::authorization::WorthQueryPrincipalCurrentnessDependency;
+use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
+use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::domain_computation::primary_graph::validate_freshness_at_snapshot;
+use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionMode;
+use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentityBinding;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
+
+impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn observe_application_query_access<
+        Principal,
+        PrincipalIdentity,
+        Scope,
+        Query,
+        Parameters,
+        QueryResult,
+    >(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        graph_work: &mut crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+        query: &WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
+        access: &WorthQueryApplicationQueryAccessContext<
+            '_,
+            Schema,
+            Principal,
+            PrincipalIdentity,
+            Scope,
+        >,
+        security: &crate::domain_computation::primary_graph::product_operation::WorthQueryProductSecurityBasis<'_>,
+    ) -> Result<
+        (
+            WorthQueryRetainedAuthorizationDecisionFacts,
+            WorthQueryApplicationAuthorizationWorkEvidence,
+        ),
+        WorthQueryApplicationQueryAdmissionDenial,
+    > {
+        let session_identity = graph_work.identity();
+        let scope = access.scope();
+        let graph = self.primary_graph().ok_or_else(|| {
+            denial(
+                WorthQueryApplicationQueryAdmissionDenialKind::StaleScope,
+                query.name(),
+            )
+        })?;
+        let principal = access.principal();
+        let principal_layout = graph
+            .layout_ref()
+            .principal_binding(principal.binding())
+            .ok_or_else(|| {
+                denial(
+                    WorthQueryApplicationQueryAdmissionDenialKind::StalePrincipal,
+                    principal.binding(),
+                )
+            })?;
+        let principal_currentness = WorthQueryPrincipalCurrentnessDependency::capture(
+            session_identity,
+            principal,
+            principal_layout,
+        );
+        let entity_resolution = graph.retain_entity_resolution_context();
+        let policy = graph
+            .integration_handle()
+            .with_runtime(execution, |runtime| {
+                let snapshot = security.snapshot_handle();
+                if !graph_work.admits_authorization_snapshot(snapshot) {
+                    return Err(denial(
+                        WorthQueryApplicationQueryAdmissionDenialKind::GraphWorkAdmissionUnavailable,
+                        query.name(),
+                    ));
+                }
+                if !principal.resolved_on_snapshot(snapshot) {
+                    let expected_external_identity =
+                        WorthQueryExternalPrincipalIdentityBinding::encode(principal.external_identity())
+                            .map_err(|_| {
+                                denial(
+                                    WorthQueryApplicationQueryAdmissionDenialKind::StalePrincipal,
+                                    principal.binding(),
+                                )
+                            })?;
+                    validate_freshness_at_snapshot(
+                        execution,
+                        runtime,
+                        snapshot,
+                        principal,
+                        principal_layout,
+                        &expected_external_identity,
+                    )
+                    .map_err(|cause| {
+                        denial(
+                            freshness_denial::principal(cause.kind()),
+                            principal.binding(),
+                        )
+                    })?;
+                }
+                if !scope.resolved_on_snapshot(snapshot) {
+                    entity_resolution
+                        .at_snapshot(
+                            runtime,
+                            snapshot,
+                            WorthQueryPrincipalResolutionMode::Ordinary,
+                        )
+                        .and_then(|truth| truth.validate_entity_freshness(execution, scope))
+                        .map_err(|cause| {
+                            denial(freshness_denial::entity(cause.kind()), query.name())
+                        })?;
+                }
+                self.observe_query_authorization(
+                    execution,
+                    session_identity,
+                    runtime,
+                    snapshot.clone(),
+                    query,
+                    access,
+                )
+                .map_err(map_authorization_denial)
+            })?;
+        let work = WorthQueryApplicationAuthorizationWorkEvidence::from_dependencies(&policy);
+        let work = work.with_admission_security_product_resolution();
+        let authorization = if policy.is_empty() {
+            WorthQueryRetainedAuthorizationDecisionFacts::principal(principal_currentness)
+        } else {
+            WorthQueryRetainedAuthorizationDecisionFacts::abilities(principal_currentness, policy)
+        };
+        Ok((authorization, work))
+    }
+}

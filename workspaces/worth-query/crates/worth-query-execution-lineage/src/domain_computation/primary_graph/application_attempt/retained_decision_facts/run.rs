@@ -1,7 +1,7 @@
 use super::{AdmittedFactKey, RetainedFact, Slot, Slots};
 use std::cell::{Cell, RefCell};
 use worth_execution::ExecutionArrayBuilder;
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 pub struct Run<T> {
     pub slots: Slots<T>,

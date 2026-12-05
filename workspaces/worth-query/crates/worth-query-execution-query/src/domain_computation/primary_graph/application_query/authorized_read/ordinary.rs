@@ -117,7 +117,7 @@ where
         &plan.graph_work,
         |denial| {
             Stop::from(WorthQueryAuthorizedApplicationReadDenial::Authorization(
-                worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::from(denial),
                     plan.query.name(),
                 ),

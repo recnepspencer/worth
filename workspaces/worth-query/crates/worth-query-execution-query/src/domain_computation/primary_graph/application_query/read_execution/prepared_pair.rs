@@ -11,11 +11,12 @@ use crate::domain_computation::provider_session::{
 use std::cell::{Cell, RefCell};
 use worth_execution::{ChargedBytes, MapKernelContext, MapKernelFailure, MapKernelStop};
 use worth_foundational::facade::AspectValue;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::identity::EntityId;
 
 pub struct PreparedRead<'a> {
     pub plan: ReadPlan<'a>,
-    pub session: WorthQueryPreparedSessionRead,
+    pub session: WorthQueryPreparedSessionRead<WorthQueryPrimaryGraphLayout>,
 
     pub batch: Option<super::super::batch::PlannedBatchItem>,
 }

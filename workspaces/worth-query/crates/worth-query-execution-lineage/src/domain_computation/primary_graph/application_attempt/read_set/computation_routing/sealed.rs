@@ -1,8 +1,8 @@
 //! Bind checked routing to the exact completed pre-effect carrier.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    application_attempt::WorthQueryApplicationObservedFact,
-    application_checkpoint::facts::FactPayload, fact_verification_observation,
+    application_attempt::fact::payload::FactPayload,
+    application_attempt::WorthQueryApplicationObservedFact, fact_verification_observation,
 };
 use std::sync::Arc;
 
@@ -35,7 +35,7 @@ impl SealedComputationFacts {
         attribution: ComputationFactAttribution,
         ordered: impl Iterator<Item = &'a WorthQueryApplicationFactKey>,
         policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-    ) -> Result<PreparedComputationFacts, worth_query_execution_runtime::facade::StoreDenial> {
+    ) -> Result<PreparedComputationFacts, worth_query_execution_contracts::facade::StoreDenial> {
         let mut readers = attribution.readers;
         let mut handler = attribution.handler.map(|handler| {
             Arc::try_unwrap(handler)

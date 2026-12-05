@@ -32,7 +32,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryAdmittedApplicationOperation, WorthQueryApplicationIdempotencyBinding,
     WorthQueryOperationProjectionDenial, WorthQuerySelectedProductOperation,
 };
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 /// Why a workflow instance start, migration, fork continuation or cancellation did not
 /// prepare.

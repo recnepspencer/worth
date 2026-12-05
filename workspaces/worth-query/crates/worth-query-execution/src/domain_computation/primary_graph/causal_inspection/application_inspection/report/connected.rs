@@ -1,6 +1,7 @@
 //! One genuine observed report binds the independently admitted performed connection.
 use super::super::connection::ProducerExplanation;
 use super::*;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_runtime_bridge::facade::BridgeIdentityEvidence;
 pub(in crate::domain_computation::primary_graph::causal_inspection::application_inspection) struct FundedConnectedReport
 {
@@ -17,7 +18,7 @@ pub(in crate::domain_computation::primary_graph::causal_inspection::application_
     execution: &ExecutionRequest<'_, '_>,
     query: FundedInspectionReport,
     explanation: ProducerExplanation,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     memory: &mut Option<ExecutionMemoryReservation>,
 ) -> Result<FundedConnectedReport, CaptureStop<InspectionReportDenial>> {
     run_retained_stage(execution, memory, |context, mut memory| {

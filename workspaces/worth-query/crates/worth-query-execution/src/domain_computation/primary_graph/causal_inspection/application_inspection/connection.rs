@@ -2,7 +2,7 @@
 use super::WorthQueryApplicationInspectionTarget;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+
 use worth_query_execution_query::facade::ports::ApplicationQueryObservationInternalPort as _;
 
 mod evaluation;
@@ -30,7 +30,7 @@ use crate::domain_computation::{
     authorization::application_disclosure::DiagnosticComparisonAdmission,
     primary_graph::{
         admitted_capture::{run_retained_stage, CaptureStop},
-        application_checkpoint::facts::FactPayload,
+        application_attempt::fact::payload::FactPayload,
         application_output_demand::OriginalSettledProducerSource,
         source_disclosure::OriginalSourceInspectionDisclosure,
         WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationCommitReceipt,

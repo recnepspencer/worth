@@ -1,7 +1,7 @@
 use super::RetainedFact;
 use std::cell::RefCell;
 use worth_execution::{ExecutionArray, ExecutionArrayBuilder};
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 /// Optional authored-order handoff, never a second authoritative lookup index.
 /// Projected facts use canonical store output directly. Ordinary source arrays

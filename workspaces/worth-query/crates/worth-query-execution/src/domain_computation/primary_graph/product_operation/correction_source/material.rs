@@ -54,7 +54,7 @@ pub(super) fn mechanism<'a, S: ApplicationSchema>(
             match source.application.inner.resolve_correction_external_settlement(source.occurrence().memory().expect("workflow origin belongs to real Memory evidence")) {
                 Ok(true) => {},
                 Ok(false) => return Err(Denial::Workflow(
-                    worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(
                         worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::WorkflowOperationInOwnerCustody,
                         "original external workflow operation has no authenticated completion",
                     ),
@@ -101,7 +101,7 @@ pub(super) fn capture_coupled<S: ApplicationSchema, C: ApplicationCorrectionBind
 ) -> crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemands{
     use crate::domain_computation::primary_graph::application_attempt::coupled_outputs;
     use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-    use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Attempt;
+    use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Attempt;
     if material.memory().is_none() {
         let Some((bytes, identity)) = material.input() else {
             return coupled_outputs::DeclaredCoupledOutputDemands::failed(Attempt::new(

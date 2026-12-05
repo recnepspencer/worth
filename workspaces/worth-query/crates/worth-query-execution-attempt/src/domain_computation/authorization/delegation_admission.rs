@@ -9,7 +9,7 @@ use super::decision_facts::WorthQueryDelegationDecisionFact;
 use super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use super::{WorthQueryAuthorizationDecisionFact, WorthQueryRuntimeTimeSample};
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub mod observation;
 use observation::{denial, observe_lineage, observe_policy};

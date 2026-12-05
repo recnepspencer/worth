@@ -37,7 +37,7 @@ where
         }
         let execution = match worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
-            Err(_) => return Err($refuse(approved, worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
+            Err(_) => return Err($refuse(approved, worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };
         self.$with_request(
             &execution,

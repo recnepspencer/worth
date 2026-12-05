@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 use worth_execution::{ExecutionByteBuffer, ExecutionImmutableBytes};
-use worth_query_execution_runtime::facade::StoreDenial;
+use worth_query_execution_contracts::facade::StoreDenial;
 
 /// Mirrors CURRENT StorageKey ordering: locator, optional predicate, numeric limit.
 /// A flattened decimal/string tuple would change ordering (e.g. limit 2 vs 10).

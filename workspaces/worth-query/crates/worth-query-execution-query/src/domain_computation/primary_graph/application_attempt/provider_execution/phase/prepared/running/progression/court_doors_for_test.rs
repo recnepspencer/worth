@@ -30,7 +30,7 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
     pub fn check_commit_authorization_for_test(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial>
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
     {

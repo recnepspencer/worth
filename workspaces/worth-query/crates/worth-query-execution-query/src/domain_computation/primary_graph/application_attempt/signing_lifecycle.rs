@@ -22,7 +22,7 @@ mod signing;
 pub use guard::validate_incoming;
 pub use signing::capture_signing;
 
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
 
 pub struct PreparedLifecycle {
     pub facts: FactPayload,
@@ -88,7 +88,7 @@ pub fn expand<Schema: ApplicationSchema, Operation, Input, Scope>(
         || {
             admission
                 .validate_current_authority()
-                .map_err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_authority_lost)
+                .map_err(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::request_authority_lost)
         },
     )
     .map_err(attempt)?;
@@ -103,7 +103,7 @@ pub fn expand<Schema: ApplicationSchema, Operation, Input, Scope>(
         .map_err(|cause| attempt(cause.into_attempt_denial(admission.operation())))?;
     admission
         .validate_current_authority()
-        .map_err(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::request_authority_lost)
+        .map_err(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::request_authority_lost)
         .map_err(attempt)?;
     effects
         .try_reserve(batch.effects.len())
@@ -122,7 +122,7 @@ fn capacity() -> Outcome {
     refused(Kind::SigningLifecycleRepresentationCapacity)
 }
 fn attempt(
-    cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+    cause: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
 ) -> Outcome {
     match cause.kind() {
         worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::Cancelled => Outcome::Cancelled,

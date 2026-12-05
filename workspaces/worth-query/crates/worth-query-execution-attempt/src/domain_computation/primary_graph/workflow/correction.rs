@@ -3,7 +3,7 @@ use super::{instance::WorkflowInstanceState, operation_output::WorkflowOperation
 use crate::domain_computation::primary_graph::application_attempt::observe_field_value;
 use worth_foundational::facade::AspectValue;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 pub mod settlement;
 
 /// Descriptive disposition of one exact target, not authority to advance a workflow.

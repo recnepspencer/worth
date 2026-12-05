@@ -9,7 +9,7 @@ use worth_runtime_bridge::facade::{
 
 use super::installed_policy::WorthQueryInstalledAuthorizationPolicy;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn lower_bridge_observation(
     installed: &WorthQueryInstalledAuthorizationPolicy,

@@ -186,7 +186,7 @@ impl<S: ApplicationSchema, O> AdmittedReadPort for Reader<'_, '_, S, O> {
         &self,
         target: &ErasedObserved,
     ) -> Result<super::super::WorthQueryInvariantMutationTarget<(), ()>, FragmentDenial> {
-        super::mutation_target::target(
+        crate::domain_computation::primary_graph::operation_body::mutation_target::admit(
             target.identity.native_identity(),
             self.reader.authority_identity,
             self.reader

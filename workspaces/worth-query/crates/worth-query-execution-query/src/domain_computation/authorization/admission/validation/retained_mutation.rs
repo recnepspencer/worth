@@ -13,7 +13,7 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationR
 use super::denial;
 use super::validate_static_authority_prefix;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub enum WorthQueryRetainedMutationStaticStop {
     Authorization(WorthQueryOperationAuthorizationDenial),

@@ -7,7 +7,7 @@ use worth_query_declaration::facade::application_query::{
     ApplicationQueryBinding, ApplicationQueryParameterSet,
 };
 use worth_query_execution_attempt::facade::primary_graph::application_query::capture_parameters;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::runtime::RelationalPinnedRead;
 mod created;
@@ -19,7 +19,7 @@ pub enum CoupledSourceReadStop {
 }
 impl CoupledSourceReadStop {
     pub fn capture(
-        cause: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        cause: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     ) -> Self {
         execution_failed(
             "declared coupled output",
@@ -173,8 +173,8 @@ where
                 );
             // C admitted this principal. A lapse during the D lookup stays a
             // request refusal, as it does for a source first created at D.
-            if let Some(lapse) = crate::domain_computation::authorization::admitted_request::request_lapse(request, principal.valid_until()) {
-                let cause = worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(lapse.denial_kind(), Binding::IDENTITY);
+            if let Some(lapse) = worth_query_execution_runtime::facade::admitted_request::request_lapse(request, principal.valid_until()) {
+                let cause = worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial::new(lapse.denial_kind(), Binding::IDENTITY);
                 return Err(request_authority_denied(Binding::IDENTITY, cause).into());
             }
             match applied {

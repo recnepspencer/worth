@@ -7,7 +7,6 @@
 //! program's declared rules, with no window in which activation is unreadable.
 
 use std::collections::BTreeMap;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;

@@ -67,7 +67,7 @@ impl WorthQueryYieldedWorkflowRun {
         worth_execution::ExecutionRequest<'a, 'a>,
         crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     > {
-        phase.request_for_managed(&self.relational_basis)
+        self.relational_basis.execution_request(phase)
     }
 
     pub(super) fn owner_from_yield_transition(

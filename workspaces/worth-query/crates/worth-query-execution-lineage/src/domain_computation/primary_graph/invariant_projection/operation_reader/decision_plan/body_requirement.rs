@@ -30,7 +30,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         HandlerExecutionDenial,
     > {
         self.reader.native.untracked();
-        self.query_context.filter(|context| context.query_identifier() == query).cloned().ok_or_else(|| HandlerExecutionDenial::new(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, query)))
+        self.query_context.filter(|context| context.query_identifier() == query).cloned().ok_or_else(|| HandlerExecutionDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, query)))
     }
     pub(crate) fn body_requirement_operand<Entity>(
         &mut self,
@@ -42,7 +42,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         match source {
             Source::QueryContext { query, .. } => {
                 self.reader.native.untracked();
-                let context = self.query_context.filter(|context| context.query_identifier() == query.name()).ok_or_else(|| HandlerExecutionDenial::new(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, query.name())))?;
+                let context = self.query_context.filter(|context| context.query_identifier() == query.name()).ok_or_else(|| HandlerExecutionDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial::new(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, query.name())))?;
                 // Values are already retained by the admission; this is an Arc
                 // clone, not another query, decode or allocation of the tree.
                 Ok(PreparedRequirementOperand {

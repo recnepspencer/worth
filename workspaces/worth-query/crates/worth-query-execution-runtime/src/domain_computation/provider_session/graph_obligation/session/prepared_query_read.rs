@@ -2,36 +2,32 @@
 
 use super::super::{WorthQueryGraphWorkSessionIdentity, WorthQuerySessionGraphReadProof};
 use super::{WorthQueryManagedGraphReadDenial, WorthQueryManagedGraphWorkSession};
-use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationBasisIdentity, WorthQueryPrimaryGraphLayout,
-};
+use crate::domain_computation::primary_graph::WorthQueryApplicationBasisIdentity;
 use worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkPlanIdentity;
 
 /// A move-only operation on an exact admitted session's source. This excludes
 /// its Send-only capacity reservation and exposes no mutation capability.
-pub struct WorthQueryPreparedSessionRead {
-    pin: std::sync::Arc<WorthQueryPreparedQueryPin>,
+pub struct WorthQueryPreparedSessionRead<Layout> {
+    pin: std::sync::Arc<WorthQueryPreparedQueryPin<Layout>>,
     session: WorthQueryGraphWorkSessionIdentity,
     plan: WorthQueryGraphWorkPlanIdentity,
 }
 /// One immutable source pin per query side, shared with owner-held plans.
 /// Private fields prevent re-pairing its root, layout, binding or basis.
-pub struct WorthQueryPreparedQueryPin {
+pub struct WorthQueryPreparedQueryPin<Layout> {
     read: worth_relational::facade::runtime::RelationalPinnedRead,
-    layout: std::sync::Arc<WorthQueryPrimaryGraphLayout>,
+    layout: std::sync::Arc<Layout>,
     basis: WorthQueryApplicationBasisIdentity,
     binding: worth_query_installation::facade::ApplicationSchemaBindingIdentity,
 }
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub fn prepare_query_read(
         &self,
         basis: &WorthQueryApplicationBasisIdentity,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-        select_indexes: impl FnOnce(
-            &WorthQueryPrimaryGraphLayout,
-        ) -> Vec<worth_relational::facade::indexes::DerivedIndexId>,
-    ) -> Result<WorthQueryPreparedSessionRead, WorthQueryManagedGraphReadDenial> {
+        select_indexes: impl FnOnce(&Layout) -> Vec<worth_relational::facade::indexes::DerivedIndexId>,
+    ) -> Result<WorthQueryPreparedSessionRead<Layout>, WorthQueryManagedGraphReadDenial> {
         let super::ProductReadBasis { identity, port, .. } = self.query_read_basis()?;
         if identity != basis || !self.branch.admits_query_basis(basis) {
             return Err(WorthQueryManagedGraphReadDenial::ForeignBasis);
@@ -63,11 +59,9 @@ impl WorthQueryManagedGraphWorkSession {
         basis: &WorthQueryApplicationBasisIdentity,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-        pin: &std::sync::Arc<WorthQueryPreparedQueryPin>,
-        select_indexes: impl FnOnce(
-            &WorthQueryPrimaryGraphLayout,
-        ) -> Vec<worth_relational::facade::indexes::DerivedIndexId>,
-    ) -> Result<WorthQueryPreparedSessionRead, WorthQueryManagedGraphReadDenial> {
+        pin: &std::sync::Arc<WorthQueryPreparedQueryPin<Layout>>,
+        select_indexes: impl FnOnce(&Layout) -> Vec<worth_relational::facade::indexes::DerivedIndexId>,
+    ) -> Result<WorthQueryPreparedSessionRead<Layout>, WorthQueryManagedGraphReadDenial> {
         execution
             .check_live()
             .map_err(|cause| WorthQueryManagedGraphReadDenial::RequestStop(cause.into()))?;
@@ -106,17 +100,14 @@ impl WorthQueryManagedGraphWorkSession {
         })
     }
 }
-impl WorthQueryPreparedSessionRead {
-    pub fn retained_pin(&self) -> std::sync::Arc<WorthQueryPreparedQueryPin> {
+impl<Layout> WorthQueryPreparedSessionRead<Layout> {
+    pub fn retained_pin(&self) -> std::sync::Arc<WorthQueryPreparedQueryPin<Layout>> {
         std::sync::Arc::clone(&self.pin)
     }
     pub fn execute<T>(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        read: impl FnOnce(
-            &worth_relational::facade::runtime::RelationalPinnedRead,
-            &WorthQueryPrimaryGraphLayout,
-        ) -> T,
+        read: impl FnOnce(&worth_relational::facade::runtime::RelationalPinnedRead, &Layout) -> T,
     ) -> Result<(T, WorthQueryPreparedReadCompletion), WorthQueryManagedGraphReadDenial> {
         execution
             .check_live()
@@ -138,7 +129,7 @@ pub struct WorthQueryPreparedReadCompletion {
     session: WorthQueryGraphWorkSessionIdentity,
     plan: WorthQueryGraphWorkPlanIdentity,
 }
-impl WorthQueryManagedGraphWorkSession {
+impl<Layout> WorthQueryManagedGraphWorkSession<Layout> {
     pub fn seal_prepared_read(
         &self,
         completion: WorthQueryPreparedReadCompletion,
@@ -155,7 +146,7 @@ impl WorthQueryManagedGraphWorkSession {
     }
 }
 
-impl worth_execution::ChargedBytes for WorthQueryPreparedSessionRead {
+impl<Layout> worth_execution::ChargedBytes for WorthQueryPreparedSessionRead<Layout> {
     fn additional_charged_bytes(&self) -> u64 {
         // Equal roots share the owner-held side pin; a changed-root pin lives
         // solely in this map input until settlement. Before pinning, owner_hold
@@ -180,7 +171,7 @@ impl worth_execution::ChargedBytes for WorthQueryPreparedReadCompletion {
     }
 }
 
-impl WorthQueryPreparedQueryPin {
+impl<Layout> WorthQueryPreparedQueryPin<Layout> {
     /// Unit-owner substitution isolates correlated cached-root guards.
     /// The uniquely owned pin is the entire lifetime of this hostile test state.
     pub fn replace_basis_for_test(&mut self, basis: WorthQueryApplicationBasisIdentity) {

@@ -1,24 +1,18 @@
 //! Build the key projection once per exact field basis and use ordered seeks
 //! for pages and batch membership. Field bindings define the key order.
 
-use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::AspectValue;
-use worth_query_admission::facade::authenticated_principal::{
-    WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
-};
-use worth_query_declaration::facade::application_schema::{
-    ApplicationBindingContext, ApplicationReadableScalarValueBinding, ApplicationSchema,
-    fragment::RecordSelection,
-};
-use worth_query_execution_attempt::facade::domain_computation::authorization::subject_reach_cache::{
-    ScopeKeyIndex, ScopeKeyIndexKey,
-};
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+use worth_query_declaration::facade::application_schema::ApplicationReadableScalarValueBinding;
+use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution_attempt::facade::domain_computation::authorization::subject_reach_cache::ScopeKeyIndex;
+
 use worth_query_execution_lineage::facade::primary_graph::WorthQueryPrimaryGraph;
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::invariant_projection::read_basis::{
     CapturedReadFootprint, ReadFootprintRecorder,
@@ -28,23 +22,13 @@ use worth_relational::facade::authorization::RelationalAuthorizationObservationD
 use worth_relational::facade::runtime::{ProjectionAspectRequirement, ProjectionAspectScope, RelationalRuntime};
 use worth_relational::facade::storage::RecordLifecycleState;
 
-use super::reach::{GovernedReach, ResolvedAsker};
-use super::{Denial, WorthQueryEligibilityBasis, WorthQueryScopeEligibilityQuestion};
-use crate::domain_computation::authorization::admission::admit_request;
-use crate::domain_computation::authorization::eligibility::prepared::{
-    foreign_runtime, with_relational,
-};
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use super::reach::GovernedReach;
 
-use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
-use {
-    crate::domain_computation::primary_graph::{
-        WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
-        WorthQueryEntityResolutionRefusalKind, WorthQueryPrimaryGraphApplicationRuntime,
-        WorthQuerySelectedProductOperation,
-    },
-    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
-};
+use crate::domain_computation::authorization::admission::admit_request;
+use crate::domain_computation::authorization::eligibility::prepared::foreign_runtime;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
+
+use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 
 #[derive(Default)]
 pub(super) struct ReachableKeys {
@@ -102,109 +86,6 @@ impl ReachableKeys {
 fn decode<Field: RecordSelection>(raw: &AspectValue) -> Field::Value {
     <Field::Binding as ApplicationReadableScalarValueBinding>::decode(raw)
         .expect("index keys passed this exact field binding's decoder at construction")
-}
-
-impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    pub(super) fn reachable_keys<Context, Ability, Field>(
-        &self,
-        phase: &WorthQueryAdvancementPhase<'_>,
-        basis: WorthQueryEligibilityBasis<'_>,
-        asker: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        request: &WorthQueryRequestScope,
-        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
-    ) -> Result<Result<ReachableKeys, WorthQueryCandidatePrincipalRefusal>, Denial>
-    where
-        Context: ApplicationBindingContext<Schema>,
-        Field: RecordSelection,
-        Field::Value: Ord,
-    {
-        let (execution, head, pinned, requirement, asker_state, mut native) =
-            self.prepare_scope_reach(phase, basis, asker, request, question)?;
-        let principal = match asker_state {
-            ResolvedAsker::Admitted(id) => id,
-            ResolvedAsker::Refused(refusal) => return Ok(Err(refusal)),
-        };
-        let subject = pinned.as_ref().unwrap_or(&head);
-        let Some(reach) = self.resolve_governed_subject_reach(
-            &execution,
-            subject,
-            pinned.is_some(),
-            principal,
-            requirement,
-            &mut native,
-        )?
-        else {
-            return Ok(Ok(ReachableKeys::default()));
-        };
-        let mut reachable = ReachableKeys {
-            index: None,
-            reused_cache: reach.reused_cache,
-        };
-        if !reach.base.is_empty() {
-            let field = question.field();
-            let column = subject.record_selection(field).map_err(Denial::Scope)?;
-            let aspect = column.recipe().locus().aspect();
-            let commit = subject
-                .product()
-                .observation()
-                .basis()
-                .relational_basis()
-                .observation()
-                .commit_id();
-            let key = ScopeKeyIndexKey::new(
-                (
-                    field.entity(),
-                    Arc::from(aspect),
-                    field.field(),
-                    TypeId::of::<Field::Binding>(),
-                ),
-                &reach.base,
-            );
-            let cache = self.authorization.subject_reach_cache();
-            reachable.index = with_relational(
-                self,
-                &execution,
-                &mut native,
-                field.entity(),
-                |graph, relational| {
-                    if let Some(index) = cache.scope_key_index(
-                        &key,
-                        &reach.ceilings,
-                        (&execution, relational, commit),
-                    ) {
-                        return Ok(Some(index));
-                    }
-                    let Some((keys, footprint)) = build_scope_key_index(
-                        (graph, relational),
-                        &execution,
-                        subject,
-                        field,
-                        aspect,
-                        request,
-                        &reach,
-                    )?
-                    else {
-                        return Ok(None);
-                    };
-                    Ok(Some(cache.keep_scope_key_index(
-                        key,
-                        &reach.base,
-                        &reach.ceilings,
-                        (commit, keys, footprint),
-                    )))
-                },
-            )?;
-            if reachable.index.is_none() {
-                return Err(Denial::Scope(WorthQueryEntityResolutionDenial::new(
-                    WorthQueryEntityResolutionDenialKind::Refused(
-                        WorthQueryEntityResolutionRefusalKind::FieldNotInstalled,
-                    ),
-                    field.field(),
-                )));
-            }
-        }
-        Ok(Ok(reachable))
-    }
 }
 
 /// Cold fill at the selected snapshot. Read only the governed reach set
@@ -281,3 +162,5 @@ where
     }
     Ok(Some((keys.into_values().collect(), recorder.finish())))
 }
+
+mod coordination;

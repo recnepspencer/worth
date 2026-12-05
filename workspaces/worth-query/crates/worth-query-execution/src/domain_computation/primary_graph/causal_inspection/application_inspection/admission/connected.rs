@@ -3,6 +3,7 @@ mod materialization;
 pub(in super::super) use materialization::ConnectedMaterialization;
 mod preparation;
 pub(in crate::domain_computation::primary_graph::causal_inspection::application_inspection) use preparation::{prepare,prepare_query};
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use super::policy::PreparedInspectionPolicy;
 use crate::domain_computation::authorization::application_disclosure::{WorthQueryPreparedApplicationGovernance, WorthQueryPendingApplicationQueryGovernance};
 use super::*;
@@ -41,7 +42,7 @@ impl SourceRead<'_> {
 pub(super) fn bind_source<'scope>(
     execution: &ExecutionRequest<'_, '_>,
     memory: &mut Option<ExecutionMemoryReservation>,
-    session: &WorthQueryManagedGraphWorkSession,
+    session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
     root: &Arc<WorthQueryApplicationInspectionTarget>,
     principal: EntityId,
     scope: &'scope dyn super::source_scope::InspectionSourceScope,

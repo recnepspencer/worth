@@ -1,5 +1,6 @@
 //! Storage/canonical-prefix proofs; no source or native completion is fabricated here.
 use std::sync::Arc;
+use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::CallShape;
 use std::collections::BTreeSet;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::CallVisit;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::ComputationCallSequence;
@@ -199,7 +200,7 @@ fn refused_shape_edit_leaves_original_and_shape_views_usable() {
         &execution,
     )
     .unwrap();
-    let shape = Arc::clone(prior.shape_for_test());
+    let shape: Arc<CallShape> = Arc::clone(prior.shape_for_test());
     let narrow = QueryRequestExecution::open_for_test(
         worth_runtime_world::facade::RuntimeWorldExecutionPlacement::Serial(test_policy(
             std::num::NonZeroUsize::MIN,

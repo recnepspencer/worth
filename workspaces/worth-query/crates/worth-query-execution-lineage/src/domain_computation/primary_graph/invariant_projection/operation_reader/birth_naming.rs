@@ -15,9 +15,10 @@ use worth_query_declaration::facade::application_naming::{RecordedNameBirth, Wor
 use worth_query_declaration::facade::application_schema::{
     fragment, ApplicationEntityMarkerIdentity,
 };
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNameReadDenial;
 use worth_query_execution_naming::facade::{
-    candidate_entity_birth_of, candidate_relation_birth_of, CandidateBirth,
-    ExecutionNameReadDenial, InvariantNameRead, NameReadDependencies, WorthQueryOutputBirth,
+    candidate_entity_birth_of, candidate_relation_birth_of, CandidateBirth, InvariantNameRead,
+    NameReadDependencies, WorthQueryOutputBirth,
 };
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema, OperationReads};
 use worth_relational::facade::lineage::PersistentNameSubjectKind;

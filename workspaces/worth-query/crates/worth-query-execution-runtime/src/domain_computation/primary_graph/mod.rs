@@ -12,13 +12,12 @@ pub(crate) mod output_lineage {
     pub use worth_query_execution_contracts::facade::HeadCellRegistrationStop;
 }
 
-pub use crate::advancement_phase::WorthQueryForeignAdvancementPhase;
+pub use worth_query_execution_contracts::facade::WorthQueryForeignAdvancementPhase;
 pub use application_contribution::request_execution::TestHostRequest;
 pub use basis_identities::{
     WorthQueryApplicationBasisIdentity, WorthQueryApplicationBasisReleaseReceipt,
     WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationSnapshotRelease,
 };
-pub use schema_layout::WorthQueryPrimaryGraphLayout;
 pub use worth_query_execution_contracts::facade::{
     SourceFactsAllocation, VerificationCapacityStop,
     WorthQueryGeneratedOutputInvariantAdmissionDenial, WorthQueryHomeRetirementOwner,
@@ -27,4 +26,3 @@ pub use worth_query_execution_contracts::facade::{
     WorthQueryMemoryLimitLevel, WorthQueryOperationHomeRetirementProgress,
 };
 pub use worth_query_execution_foundation::facade::primary_graph::publication_request_denial;
-pub use worth_query_execution_layout::facade::schema_layout;

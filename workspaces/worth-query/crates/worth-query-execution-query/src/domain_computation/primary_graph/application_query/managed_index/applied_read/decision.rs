@@ -20,7 +20,7 @@ use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::{
     application_query::ApplicationQueryBinding, application_schema::ApplicationSchema,
 };
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 

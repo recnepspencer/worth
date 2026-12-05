@@ -1,0 +1,59 @@
+use super::*;
+use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
+use worth_foundational::facade::EnvironmentIsolation;
+use worth_foundational::facade::OutboundDecision;
+use worth_relational::facade::history::BranchId;
+
+impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    /// The decision on an effect committed on `owner`, asked for by work
+    /// admitted on `acting`.
+    pub(super) fn outbound_decision(
+        &self,
+        acting: &BranchId,
+        owner: &BranchId,
+    ) -> OutboundDecision {
+        let runtime = &self.product_runtime;
+        let environment = |branch: &BranchId| runtime.environment_of_relational(&branch.0);
+        let (acting, owner) = (environment(acting), environment(owner));
+        EnvironmentIsolation::decide(
+            &acting.map(|environment| environment.domain()),
+            &owner.as_ref().map(|environment| environment.domain()),
+            owner.map(|environment| environment.isolation()),
+        )
+    }
+
+    /// An effect one environment committed may be sent for work in the same
+    /// environment, when its isolation sends effects at all.
+    pub(in crate::domain_computation::primary_graph::application_attempt::provider_execution::external_dispatch) fn require_environment_dispatch(
+        &self,
+        acting: &BranchId,
+        committed: &WorthQueryCommittedDispatchOutboxObservation,
+    ) -> Result<(), WorthQueryExternalDispatchPreparationDenial> {
+        let owner = &committed.commit_reference().branch_id;
+        let decision = self.outbound_decision(acting, owner);
+        if decision == OutboundDecision::Dispatch {
+            return Ok(());
+        }
+        if matches!(
+            decision,
+            OutboundDecision::Capture | OutboundDecision::Block
+        ) {
+            self.primary_provider
+                .release_contained_dispatch(committed.record().correlation());
+        }
+        Err(WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(decision))
+    }
+
+    /// A completion answers only an effect its environment could have sent.
+    pub fn require_dispatched_environment(
+        &self,
+        committed: &WorthQueryCommittedDispatchOutboxObservation,
+    ) -> Result<(), OutboundDecision> {
+        let owner = &committed.commit_reference().branch_id;
+        match self.outbound_decision(owner, owner) {
+            OutboundDecision::Dispatch => Ok(()),
+            contained => Err(contained),
+        }
+    }
+}

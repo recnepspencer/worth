@@ -28,7 +28,7 @@ use crate::domain_computation::primary_graph::workflow::{
     },
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
 pub fn materialize_workflow_proposal<Spec, Schema, Operation, Input, Scope>(
     mut reads: WorthQueryCompleteApplicationReadSet<

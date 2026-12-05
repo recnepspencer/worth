@@ -1,8 +1,8 @@
 //! Descriptive projection of checked application facts, without session authority.
 use super::WorthQueryPrimaryGraphApplicationDecisionFact as Decision;
 use crate::domain_computation::primary_graph::{
+    application_attempt::fact::payload::FactPayload,
     application_attempt::WorthQueryApplicationObservedFact as Fact,
-    application_checkpoint::facts::FactPayload,
 };
 use std::sync::Arc;
 use std::{collections::BTreeMap, ops::Deref};

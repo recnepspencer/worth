@@ -9,6 +9,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationCapability,
     WorthQueryInstalledApplicationOperationGraphAuthority,
@@ -30,7 +31,7 @@ use crate::domain_computation::provider_session::{
     WorthQueryGraphWorkAccessContextAffinity, WorthQueryManagedGraphWorkSession,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 pub fn validate_static_authority<
     Schema,
@@ -274,7 +275,10 @@ pub fn start_graph_work<Schema, Principal, PrincipalIdentity, Capability, Operat
     principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
     capability: &WorthQueryInstalledApplicationCapability<Schema, Capability, Operation, Input>,
     operation: &WorthQueryInstalledApplicationOperationGraphAuthority<Schema, Operation, Input>,
-) -> Result<WorthQueryManagedGraphWorkSession, WorthQueryOperationAuthorizationDenial>
+) -> Result<
+    WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+    WorthQueryOperationAuthorizationDenial,
+>
 where
     Schema: ApplicationSchema,
 {

@@ -7,6 +7,7 @@ use worth_execution::{MapKernelContext, MapKernelFailure, MapKernelStop};
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryDisclosureSelector, ApplicationQueryObservableInfluence,
 };
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_query_installation::facade::{
     WorthQueryInstalledApplicationQuery, WorthQueryInstalledGraphReadContract,
 };
@@ -40,7 +41,7 @@ impl WorthQueryApplicationQueryGovernance {
             QueryResult,
             Scope,
         >,
-        session: &WorthQueryManagedGraphWorkSession,
+        session: &WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
         target: &Arc<WorthQueryApplicationInspectionTarget>,
         parameters: &CanonicalDigestId,
         principal: EntityId,

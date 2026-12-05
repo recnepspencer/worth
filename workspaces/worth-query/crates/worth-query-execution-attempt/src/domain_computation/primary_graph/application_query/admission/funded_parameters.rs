@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::application_contribution::executio
     publication_execution_kind, scope_stop_kind,
 };
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 pub use worth_query_execution_lineage::facade::primary_graph::application_query::admission::funded_parameters::CapturedApplicationQueryParameters;
 use stage::{checkpoint, run_stage};
 use worth_execution::{

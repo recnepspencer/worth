@@ -1,5 +1,5 @@
-use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::NativeFactPayloadBuilder;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload;
+use crate::domain_computation::primary_graph::application_attempt::fact::payload::NativeFactPayloadBuilder;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -11,10 +11,12 @@ use crate::domain_computation::primary_graph::fact_verification_observation;
 
 pub mod applied_support;
 pub mod coupled_deletions;
-pub use worth_query_execution_lineage::facade::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::{
+pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::fact::postcommit_currentness::{
     diagnostic, failure, FactlessCurrentness, FailedRebase, OwnEffect, OwnEffectOnReads,
-    PreparedRebaseDenial, RebaseVerificationFailure, RebaseVerificationReason, RebasedSourceFacts,
+    PreparedRebaseDenial, RebaseVerificationFailure, RebaseVerificationReason,
 };
+
+pub use worth_query_execution_lineage::facade::primary_graph::output_lineage::rebased_source_facts::RebasedSourceFacts;
 
 pub mod adjacency;
 pub mod executed_adoption;

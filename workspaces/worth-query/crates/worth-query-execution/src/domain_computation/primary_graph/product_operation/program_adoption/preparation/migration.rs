@@ -57,7 +57,7 @@ pub enum WorthQueryProgramMigrationPreparationDenial {
     /// emitted output, or output production. The text names which.
     UnsupportedPosture(&'static str),
     /// The candidate's effects were refused while building the migration.
-    Candidate(worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial),
+    Candidate(worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial),
 }
 
 /// Admission to author a program migration for one target program through one
@@ -222,11 +222,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     }
 }
 
-impl From<worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+impl From<worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     for WorthQueryProgramMigrationPreparationDenial
 {
     fn from(
-        denial: worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
+        denial: worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial,
     ) -> Self {
         Self::Candidate(denial)
     }

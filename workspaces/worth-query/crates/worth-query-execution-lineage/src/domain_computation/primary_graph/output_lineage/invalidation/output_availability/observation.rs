@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::application_attempt::fact::{
 use std::fmt;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
-use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as Denial;
+use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial as Denial;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 
 use worth_relational::facade::runtime::{
@@ -104,7 +104,7 @@ impl ObservedSourcePublication {
         candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
         self.read_closure
             .applied_current_in(execution, runtime, before, candidate)
@@ -121,7 +121,7 @@ impl ObservedSourcePublication {
         complete: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-    ) -> Result<bool, worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial>
+    ) -> Result<bool, worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial>
     {
         self.read_closure
             .applied_support_equal(execution, runtime, before, after_own, complete)
@@ -186,7 +186,8 @@ impl ObservedSourcePublication {
 
     pub fn source_facts(
         &self,
-    ) -> &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload {
+    ) -> &crate::domain_computation::primary_graph::application_attempt::fact::payload::FactPayload
+    {
         self.read_closure.facts()
     }
 

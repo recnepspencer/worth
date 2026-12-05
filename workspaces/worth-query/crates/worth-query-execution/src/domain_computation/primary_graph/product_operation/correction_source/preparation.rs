@@ -234,7 +234,7 @@ impl WorthQueryPreparedCorrectionSource {
     pub(in crate::domain_computation::primary_graph) fn validate_workflow_candidate(
         &self,
         batch: &worth_relational::facade::transactions::WorkerIntentBatch,
-    ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial> {
+    ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial> {
         match &self.workflow {
             Some(workflow) => workflow.validate_candidate(batch),
             None => Ok(()),

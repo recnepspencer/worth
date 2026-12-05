@@ -11,7 +11,7 @@ use worth_query_declaration::facade::{
     application_query::{ApplicationQueryBinding, ApplicationQueryScopeBinding},
     application_schema::ApplicationEntityMarkerIdentity,
 };
-use worth_query_execution_lineage::facade::ports::OperationMutationTargetPort as _;
+
 use worth_query_installation::facade::{
     ApplicationEntityRef, ApplicationReadableScalarValueBinding, ApplicationRelationRef,
     ApplicationSchema, OperationReads,

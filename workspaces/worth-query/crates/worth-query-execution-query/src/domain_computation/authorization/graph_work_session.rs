@@ -4,7 +4,8 @@ use worth_query_admission::integration::{
     select_installed_graph_obligations,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationOperation,
     WorthQueryInstalledApplicationOperationGraphAuthority,
@@ -20,7 +21,7 @@ use crate::domain_computation::provider_session::{
 };
 
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
-use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 
 mod selected;
 pub use selected::{start_selected_operation_graph_work_admitted, SelectedOperationGraphWorkStop};
@@ -33,7 +34,10 @@ pub fn start_operation_graph_work<Schema, Operation, Input>(
     resource_binding_identity: &str,
     principal: EntityId,
     access: WorthQueryGraphWorkAccessContextAffinity,
-) -> Result<WorthQueryManagedGraphWorkSession, WorthQueryOperationAuthorizationDenial>
+) -> Result<
+    WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+    WorthQueryOperationAuthorizationDenial,
+>
 where
     Schema: ApplicationSchema,
 {
@@ -93,7 +97,10 @@ pub fn start_capability_graph_work<Schema, Operation, Input>(
     operation: &WorthQueryInstalledApplicationOperationGraphAuthority<Schema, Operation, Input>,
     principal: EntityId,
     access: WorthQueryGraphWorkAccessContextAffinity,
-) -> Result<WorthQueryManagedGraphWorkSession, WorthQueryOperationAuthorizationDenial>
+) -> Result<
+    WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+    WorthQueryOperationAuthorizationDenial,
+>
 where
     Schema: ApplicationSchema,
 {
@@ -152,7 +159,10 @@ pub fn start_capability_operation_graph_work<Schema, Operation, Input>(
     principal: EntityId,
     installed_capability: [u8; 32],
     product: crate::basis::WorthQueryProductBranchLease,
-) -> Result<WorthQueryManagedGraphWorkSession, WorthQueryOperationAuthorizationDenial>
+) -> Result<
+    WorthQueryManagedGraphWorkSession<WorthQueryPrimaryGraphLayout>,
+    WorthQueryOperationAuthorizationDenial,
+>
 where
     Schema: ApplicationSchema,
 {

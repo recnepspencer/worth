@@ -1,6 +1,5 @@
 //! Canonical output correspondence is admitted before Native's World effect.
 use super::*;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 #[derive(Debug)]
 pub(in super::super) enum OutputCorrespondencePreparationDenial {

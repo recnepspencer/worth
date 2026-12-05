@@ -16,7 +16,8 @@ use worth_query_declaration::facade::application_query::{
     ApplicationQueryBinding, ApplicationQueryScopeBinding,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationQueryBinding,
@@ -134,13 +135,13 @@ pub(super) fn start<'a, 'storage, Schema: ApplicationSchema, Scope>(
         let bytes = basis_ref
             .retained_clone_heap_bytes()
             .and_then(|own| {
-                own.checked_add(
-                    WorthQueryManagedGraphWorkSession::inspection_start_backing_bytes(
-                        basis_ref,
-                        &product,
-                        runtime.graph_work_provider_identity(),
-                    )?,
-                )
+                own.checked_add(WorthQueryManagedGraphWorkSession::<
+                    WorthQueryPrimaryGraphLayout,
+                >::inspection_start_backing_bytes(
+                    basis_ref,
+                    &product,
+                    runtime.graph_work_provider_identity(),
+                )?)
             })
             .ok_or(MapKernelFailure::Domain(RetainedStorageDenial::Overflow))?;
         checkpoint(context, bytes).map_err(MapKernelFailure::Stop)?;
