@@ -5,18 +5,25 @@
 use worth_store_physical_backend::SyncStrength;
 
 use super::super::{
-    PhysicalWalGroupBarrierDeclaration, PhysicalWalGroupBarrierFailureCause,
-    PhysicalWalGroupBarrierOutcome, PhysicalWalGroupBarrierSettlement, WalGroupAcknowledgement,
-    acknowledgement::UnflushedWalTail,
+    acknowledgement::UnflushedWalTail, PhysicalWalGroupBarrierDeclaration,
+    PhysicalWalGroupBarrierFailureCause, PhysicalWalGroupBarrierOutcome,
+    PhysicalWalGroupBarrierSettlement, WalGroupAcknowledgement,
 };
-use super::{PhysicalWalGroupBarrierPort, indeterminate};
+use super::{indeterminate, PhysicalWalGroupBarrierPort};
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalWorkSettlementEvidence,
     SealedPhysicalDurabilityGroupMembers, WalDurablePhysicalMutationMembers,
 };
 
 impl PhysicalWalGroupBarrierPort {
-    pub(super) fn acknowledgement(&self) -> WalGroupAcknowledgement {
+    pub(super) fn acknowledgement(
+        &self,
+        requirement: crate::physical_runtime::durability::WalCommitRequirement,
+    ) -> WalGroupAcknowledgement {
+        let ordinal = self.cadence.next_ordinal();
+        if requirement == crate::physical_runtime::durability::WalCommitRequirement::FullSync {
+            return WalGroupAcknowledgement::FULL;
+        }
         let barrier_weaker = self.runtime.upgrade().is_some_and(|runtime| {
             runtime
                 .executor
@@ -26,7 +33,7 @@ impl PhysicalWalGroupBarrierPort {
         WalGroupAcknowledgement::select(
             self.durability.commit_durability(),
             barrier_weaker,
-            self.cadence.next_ordinal(),
+            ordinal,
         )
     }
 

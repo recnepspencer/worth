@@ -24,4 +24,14 @@ impl ServingPhysicalRuntime {
         drop(writer);
         Some(result)
     }
+
+    /// Whether at least one Home journal writer is currently waiting for
+    /// admission behind the active holder.
+    pub fn has_waiting_home_journal_writer(&self) -> bool {
+        self.ordered_journal_owner()
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .writer_waiters
+            > 0
+    }
 }

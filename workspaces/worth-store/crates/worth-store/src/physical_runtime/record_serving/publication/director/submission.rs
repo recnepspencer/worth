@@ -236,7 +236,10 @@ impl PhysicalRecordSubmission {
                     crate::physical_runtime::PhysicalWalGroupBarrierFailureCause::RuntimeReleased,
             };
         };
-        director.wal_barrier.synchronize_appended_group(appended)
+        director.wal_barrier.synchronize_appended_group(
+            appended,
+            crate::physical_runtime::durability::WalCommitRequirement::StoreDefault,
+        )
     }
 
     pub(in crate::physical_runtime) fn dispatch_wal_durable_data(

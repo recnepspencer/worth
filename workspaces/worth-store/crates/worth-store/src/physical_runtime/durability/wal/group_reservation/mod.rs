@@ -65,6 +65,7 @@ impl PhysicalWalRuntimeOwner {
             group_lsn_start,
             state.active_artifact.clone(),
             first_disposition,
+            &mut state.frame_scratch,
         )?;
         // Each WAL segment retains both its raw frames and its settled routing
         // metadata charge until checkpoint reclamation removes that closed
@@ -82,7 +83,7 @@ impl PhysicalWalRuntimeOwner {
         let covered_rotation_due = state.segment_count > 0
             && state.segment_count < inventory_limit
             && state.last_checkpoint_boundary_lsn > 0
-            && state.segments.entries().last().is_some_and(|active| {
+            && state.segments.active().is_some_and(|active| {
                 active.lsn_range().start().get() < state.last_checkpoint_boundary_lsn
             });
         if current.resulting_frontier().valid_prefix_bytes() <= byte_limit
@@ -136,6 +137,7 @@ impl PhysicalWalRuntimeOwner {
             group_lsn_start,
             artifact,
             PhysicalWalFrameWriteDisposition::CreateSegment,
+            &mut state.frame_scratch,
         )?;
         let requested = rotated.resulting_frontier().valid_prefix_bytes();
         if requested > byte_limit {

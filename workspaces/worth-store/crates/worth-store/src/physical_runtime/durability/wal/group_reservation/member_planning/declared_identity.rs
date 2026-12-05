@@ -5,23 +5,36 @@
 const DIGITS: &[u8; 16] = b"0123456789abcdef";
 const RENDERED_BYTES: usize = "group-".len() + "-member-".len() + "-".len() + 3 * 64;
 
-pub(super) fn render(group: [u8; 32], member: [u8; 32], fingerprint: [u8; 32]) -> String {
-    let mut identity = String::with_capacity(RENDERED_BYTES);
-    identity.push_str("group-");
-    push_hex(&mut identity, group);
-    identity.push_str("-member-");
-    push_hex(&mut identity, member);
-    identity.push('-');
-    push_hex(&mut identity, fingerprint);
-    debug_assert_eq!(identity.len(), RENDERED_BYTES);
-    identity
+pub(super) struct DeclaredMemberIdentity([u8; RENDERED_BYTES]);
+
+impl DeclaredMemberIdentity {
+    pub(super) fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).expect("member identity contains only ASCII")
+    }
 }
 
-fn push_hex(target: &mut String, bytes: [u8; 32]) {
-    for byte in bytes {
-        target.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        target.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
+pub(super) fn render(
+    group: [u8; 32],
+    member: [u8; 32],
+    fingerprint: [u8; 32],
+) -> DeclaredMemberIdentity {
+    let mut identity = [0; RENDERED_BYTES];
+    let mut target = identity.as_mut_slice();
+    for (prefix, digest) in [
+        (b"group-".as_slice(), group),
+        (b"-member-".as_slice(), member),
+        (b"-".as_slice(), fingerprint),
+    ] {
+        let (text, rest) = target.split_at_mut(prefix.len());
+        text.copy_from_slice(prefix);
+        let (hex, rest) = rest.split_at_mut(64);
+        for (pair, byte) in hex.chunks_exact_mut(2).zip(digest) {
+            pair[0] = DIGITS[usize::from(byte >> 4)];
+            pair[1] = DIGITS[usize::from(byte & 0x0f)];
+        }
+        target = rest;
     }
+    DeclaredMemberIdentity(identity)
 }
 
 #[cfg(test)]
@@ -41,7 +54,7 @@ mod tests {
             let (group, member, fingerprint) =
                 (spread(offset), spread(offset ^ 0x5a), [offset; 32]);
             assert_eq!(
-                render(group, member, fingerprint),
+                render(group, member, fingerprint).as_str(),
                 format!(
                     "group-{}-member-{}-{}",
                     hex(group),
@@ -51,7 +64,7 @@ mod tests {
             );
         }
         assert_eq!(
-            render([0xab; 32], [0; 32], [0xff; 32]),
+            render([0xab; 32], [0; 32], [0xff; 32]).as_str(),
             format!(
                 "group-{}-member-{}-{}",
                 "ab".repeat(32),

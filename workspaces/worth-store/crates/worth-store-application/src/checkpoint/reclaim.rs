@@ -15,34 +15,29 @@
 //! the vacated generations, source ranges and any emptied arena become
 //! displaced artifacts, and the round's reclaim passes retire them. The second
 //! round admits an arena the first emptied, so its file leaves within one
-//! checkpoint.
+//! checkpoint. [`schedule`] owns that budget and spends it in slices.
+mod schedule;
+
 use super::ApplicationHomeReclamationFailure as Failure;
-use worth_execution::{ExecutionRequest, WorkCeilingDenial};
+use schedule::{ReclaimSchedule, Slice, SliceOutcome};
+use std::time::Duration;
+use worth_execution::{
+    ExecutionInterruptionView, ExecutionRequest, MonotonicClock, WorkCeilingDenial,
+};
 use worth_store::physical_runtime::{
-    PhysicalArenaEvacuationPassEnd, PhysicalMutationDeadline, PhysicalReclaimBudget,
-    PhysicalReclaimPassEnd, PhysicalRetirementDenial, PhysicalSealedPageRepackPassEnd,
-    ServingPhysicalRuntime,
+    PhysicalMutationDeadline, PhysicalSealedRepackCeiling, ServingPhysicalRuntime,
 };
 
-/// Artifacts and bytes one reclaim pass may retire.
-const PASS_ARTIFACTS: u64 = 64;
-const PASS_BYTES: u64 = 64 * 1024 * 1024;
-/// Reclaim passes one round may run.
-const PASSES: usize = 4;
-/// Extents one round may copy out of a sparse arena.
-const EVACUATION_MOVES: u64 = 64;
-/// Sealed generations one round may repack.
-const REPACK_GENERATIONS: u64 = 16;
-/// Repack-evacuate-reclaim rounds one checkpoint may run.
-const ROUNDS: usize = 2;
-/// How long reclamation waits for in-flight commits to leave the writer.
+/// How long reclamation waits, across all its slices, for in-flight commits
+/// to leave the writer.
 const WRITER_EXCLUSION_MILLIS: u64 = 120_000;
 
 /// Reclamation publishes WAL-first commits and changes roots outside a
-/// managed mutation, and upkeep runs it beside commits: it holds the Home
-/// journal writer, so commits wait for it instead of racing or refusing.
-/// A writer that stays busy, or a request that stops while waiting for it,
-/// defers it to the next checkpoint.
+/// managed mutation, and upkeep runs it beside commits: each slice holds the
+/// Home journal writer, so commits wait for that slice instead of racing or
+/// refusing, and take the writer between slices instead of waiting for the
+/// whole reclamation. A writer that stays busy, or a request that stops,
+/// defers what is left to the next checkpoint.
 pub(crate) fn after_checkpoint(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
@@ -50,23 +45,33 @@ pub(crate) fn after_checkpoint(
     if execution.consult().is_err() {
         return Ok(());
     }
-    let Some(deadline) = PhysicalMutationDeadline::after_milliseconds(WRITER_EXCLUSION_MILLIS)
-    else {
-        return Ok(());
-    };
     let Some(interruption) = retain_interruption_view(execution) else {
         return Ok(());
     };
-    serving
-        .excluding_home_journal_writers(deadline, Some(&interruption), || {
-            rounds(serving, execution)
-        })
-        .unwrap_or(Ok(()))
+    let mut writer = WriterWait::new();
+    let mut schedule = ReclaimSchedule::new();
+    let mut round_ceiling = None;
+    while let Some(slice) = schedule.next_slice() {
+        if execution.consult().is_err() {
+            return Ok(());
+        }
+        let round = schedule.round();
+        let Some(outcome) = writer.excluding(serving, &interruption, || {
+            run_slice(serving, execution, round, slice, &mut round_ceiling)
+        }) else {
+            return Ok(());
+        };
+        schedule.record(outcome?)?;
+        if schedule.next_slice().is_some() && serving.has_waiting_home_journal_writer() {
+            yield_writer();
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn retain_interruption_view(
     execution: &ExecutionRequest<'_, '_>,
-) -> Option<worth_execution::ExecutionInterruptionView> {
+) -> Option<ExecutionInterruptionView> {
     // Leased `in_scope` lends the effective lease; serial entry runs directly.
     let retain = |lease: Option<&worth_execution::ExecutionResourceLease<'_>>| {
         execution
@@ -81,72 +86,93 @@ pub(crate) fn retain_interruption_view(
     }
 }
 
-fn rounds(
+/// Runs one slice's Store pass, funded through `execution`.
+fn run_slice(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
-) -> Result<(), Failure> {
-    for _ in 0..ROUNDS {
-        let Some(repack) = continued(serving.repack_sealed_pages_within_request(
-            execution,
-            crate::open::physical_admission::placement(),
-            REPACK_GENERATIONS,
-        ))?
-        else {
-            return Ok(());
-        };
-        let repacked = repack.repacked_generations > 0
-            || repack.end == PhysicalSealedPageRepackPassEnd::BudgetExhausted;
-        // A stopped request (cancelled or past its deadline) ends the round.
-        let Some(evacuation) = continued(serving.evacuate_arenas_within_request(
-            execution,
-            crate::open::physical_admission::placement(),
-            EVACUATION_MOVES,
-        ))?
-        else {
-            return Ok(());
-        };
-        if !reclaim(serving, execution)? {
-            return Ok(());
+    round: usize,
+    slice: Slice,
+    round_ceiling: &mut Option<(usize, Option<PhysicalSealedRepackCeiling>)>,
+) -> Result<SliceOutcome, Failure> {
+    let placement = crate::open::physical_admission::placement();
+    match slice {
+        Slice::Repack { generations } => {
+            let ceiling = match *round_ceiling {
+                Some((captured, ceiling)) if captured == round => ceiling,
+                _ => {
+                    let ceiling = serving.sealed_repack_ceiling();
+                    *round_ceiling = Some((round, ceiling));
+                    ceiling
+                }
+            };
+            continued(
+                serving.repack_sealed_pages_within_request_below(
+                    execution,
+                    placement,
+                    generations,
+                    ceiling,
+                ),
+                SliceOutcome::Repacked,
+            )
         }
-        let evacuated = evacuation.moved_extents > 0
-            || evacuation.end == PhysicalArenaEvacuationPassEnd::AwaitingRetirement;
-        if !repacked && !evacuated {
-            return Ok(());
-        }
+        Slice::Evacuate { moves } => continued(
+            serving.evacuate_arenas_within_request(execution, placement, moves),
+            SliceOutcome::Evacuated,
+        ),
+        Slice::Reclaim(budget) => continued(
+            serving.reclaim_within_request(execution, budget),
+            SliceOutcome::Reclaimed,
+        ),
     }
-    Ok(())
 }
 
-/// Runs bounded reclaim passes; `false` once the request stopped.
-fn reclaim(
-    serving: &ServingPhysicalRuntime,
-    execution: &ExecutionRequest<'_, '_>,
-) -> Result<bool, Failure> {
-    use PhysicalRetirementDenial as Denial;
-    for _ in 0..PASSES {
-        let Some(pass) = continued(serving.reclaim_within_request(
-            execution,
-            PhysicalReclaimBudget::new(PASS_ARTIFACTS, PASS_BYTES),
-        ))?
-        else {
-            return Ok(false);
-        };
-        match pass.end {
-            PhysicalReclaimPassEnd::BudgetExhausted => {}
-            PhysicalReclaimPassEnd::Drained
-            | PhysicalReclaimPassEnd::Denied(
-                Denial::Absent | Denial::Protected | Denial::Waiting | Denial::ArenaIndexCapacity,
-            ) => break,
-            PhysicalReclaimPassEnd::Denied(denial) => return Err(Failure::Retirement(denial)),
-        }
-    }
-    Ok(true)
-}
-
-fn continued<Pass>(pass: Result<Pass, (Pass, WorkCeilingDenial)>) -> Result<Option<Pass>, Failure> {
+fn continued<Pass>(
+    pass: Result<Pass, (Pass, WorkCeilingDenial)>,
+    outcome: fn(Pass) -> SliceOutcome,
+) -> Result<SliceOutcome, Failure> {
     match pass {
-        Ok(pass) => Ok(Some(pass)),
-        Err((_, WorkCeilingDenial::Stopped(_))) => Ok(None),
+        Ok(pass) => Ok(outcome(pass)),
+        Err((_, WorkCeilingDenial::Stopped(_))) => Ok(SliceOutcome::Stopped),
         Err((_, denial)) => Err(Failure::Execution(denial)),
+    }
+}
+
+/// Lets a commit waiting at writer admission take the writer before the next
+/// slice: releasing it wakes the waiters, but this thread would otherwise
+/// readmit itself before any of them runs.
+fn yield_writer() {
+    std::thread::sleep(Duration::from_millis(1));
+}
+
+/// The writer wait reclamation has left, spent by every slice's admission.
+struct WriterWait {
+    clock: MonotonicClock,
+    remaining: Duration,
+}
+
+impl WriterWait {
+    fn new() -> Self {
+        Self {
+            clock: MonotonicClock::system(),
+            remaining: Duration::from_millis(WRITER_EXCLUSION_MILLIS),
+        }
+    }
+
+    /// Runs `work` holding the Home journal writer; `None` when the writer
+    /// stayed busy for the remaining wait or `interruption` stopped it.
+    fn excluding<R>(
+        &mut self,
+        serving: &ServingPhysicalRuntime,
+        interruption: &ExecutionInterruptionView,
+        work: impl FnOnce() -> R,
+    ) -> Option<R> {
+        let millis = u64::try_from(self.remaining.as_millis()).unwrap_or(u64::MAX);
+        let deadline = PhysicalMutationDeadline::after_milliseconds(millis)?;
+        let asked = self.clock.now();
+        serving.excluding_home_journal_writers(deadline, Some(interruption), || {
+            let waited = self.clock.now().saturating_duration_since(asked);
+            self.remaining = self.remaining.saturating_sub(waited);
+            work()
+        })
     }
 }

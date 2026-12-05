@@ -320,7 +320,7 @@ impl PhysicalWalAppendPort {
                 completed_bytes,
                 &self.idempotency,
                 persisted,
-                reserved.redo().encoded(),
+                reserved.encoded_redo(),
             )
             .is_err()
         {

@@ -266,6 +266,8 @@ pub(in crate::physical_runtime) struct OrderedJournalState {
     unresolved: BTreeMap<OrderedJournalName, std::ops::RangeInclusive<u64>>,
     admitting: bool,
     admitting_done: std::sync::Arc<std::sync::Condvar>,
+    /// Writers currently waiting in `admit_home_writer` for the writer lock.
+    writer_waiters: usize,
     active: Option<std::sync::Weak<JournalPublicationShared>>,
     /// Entries staged to ride in the next admitted writer's WAL member.
     staged: Vec<publication::StagedJournalEntry>,
@@ -274,7 +276,7 @@ pub(in crate::physical_runtime) struct OrderedJournalState {
     /// Owners publish each entry as its own WAL member.
     coalescing_disabled: bool,
     /// Concurrent bundle publications' WAL group commit cohorts.
-    group_commit: std::sync::Arc<publication::GroupCommitQueue>,
+    group_commit: std::sync::Arc<publication::GroupCommitCoordinator>,
     pub(in crate::physical_runtime) growth: std::sync::Arc<JournalGrowthTally>,
     heads: head_memo::JournalHeadMemo,
 }

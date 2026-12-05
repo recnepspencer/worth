@@ -52,22 +52,40 @@ mod tests;
 
 impl PersistedPhysicalRecoveryProjection {
     pub fn encode(&self) -> Vec<u8> {
-        self.encode_with(None)
+        let mut target = Vec::new();
+        self.append_encoding(&mut target, None);
+        target
     }
 
     /// Encodes this projection inside the canonical redo member that holds
     /// `records`: an extent chunk frame repeating its record's bytes refers
     /// to them instead of carrying them twice.
     pub fn encode_in_redo_member(&self, records: RedoMemberRecords<'_>) -> Vec<u8> {
-        self.encode_with(Some(records))
+        let mut target = Vec::new();
+        self.append_in_redo_member(&mut target, records);
+        target
     }
 
-    fn encode_with(&self, records: Option<RedoMemberRecords<'_>>) -> Vec<u8> {
-        let mut target = Vec::new();
-        field(&mut target, CURRENT_RECOVERY_PROJECTION_DOMAIN);
+    /// Appends the redo member's length-delimited projection directly into
+    /// the member buffer, using projection-relative offsets for gap limits.
+    pub fn append_delimited_in_redo_member(
+        &self,
+        target: &mut Vec<u8>,
+        records: RedoMemberRecords<'_>,
+    ) {
+        write_delimited(target, |target| self.append_in_redo_member(target, records));
+    }
+
+    fn append_in_redo_member(&self, target: &mut Vec<u8>, records: RedoMemberRecords<'_>) {
+        self.append_encoding(target, Some(records));
+    }
+
+    fn append_encoding(&self, target: &mut Vec<u8>, records: Option<RedoMemberRecords<'_>>) {
+        let projection_start = target.len();
+        field(target, CURRENT_RECOVERY_PROJECTION_DOMAIN);
         target.extend_from_slice(&self.source_root_generation.to_le_bytes());
-        field(&mut target, &self.root_state.encode());
-        write_sequence(&mut target, &self.record_identities, |target, record| {
+        write_delimited(target, |target| self.root_state.write_to(target));
+        write_sequence(target, &self.record_identities, |target, record| {
             write_record(target, *record)
         });
         match &self.payload {
@@ -76,35 +94,34 @@ impl PersistedPhysicalRecoveryProjection {
                 target.extend_from_slice(&(frames.len() as u64).to_le_bytes());
                 let mut used_gap_bytes = 0_usize;
                 for frame in frames.iter() {
-                    let encoded_prefix_bytes = target.len();
-                    let mut encoded = Vec::new();
-                    write_frame(
-                        &mut encoded,
-                        frame,
-                        &self.record_identities,
-                        records,
-                        encoded_prefix_bytes,
-                        &mut used_gap_bytes,
-                    );
-                    field(&mut target, &encoded);
+                    let encoded_prefix_bytes = target.len() - projection_start;
+                    write_delimited(target, |target| {
+                        write_frame(
+                            target,
+                            frame,
+                            &self.record_identities,
+                            records,
+                            encoded_prefix_bytes,
+                            &mut used_gap_bytes,
+                        );
+                    });
                 }
             }
             PersistedPhysicalRecoveryPayload::SourceCopy(recipe) => {
                 target.push(1);
                 field(
-                    &mut target,
+                    target,
                     &crate::PhysicalExtentCopyRecord::Intent(recipe.intent()).encode(),
                 );
                 target.extend_from_slice(&recipe.intent_lsn().to_le_bytes());
                 target.extend_from_slice(&recipe.intent_digest());
             }
         }
-        write_sequence(&mut target, &self.placements, write_placement);
-        write_sequence(&mut target, &self.segment_updates, write_segment_update);
-        write_sequence(&mut target, &self.segment_removals, write_segment_removal);
-        write_sequence(&mut target, &self.manifests, write_manifest);
-        write_operation(&mut target, &self.operation);
-        target
+        write_sequence(target, &self.placements, write_placement);
+        write_sequence(target, &self.segment_updates, write_segment_update);
+        write_sequence(target, &self.segment_removals, write_segment_removal);
+        write_sequence(target, &self.manifests, write_manifest);
+        write_operation(target, &self.operation);
     }
 
     pub fn decode(

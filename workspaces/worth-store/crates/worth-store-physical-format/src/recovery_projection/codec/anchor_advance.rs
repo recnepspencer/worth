@@ -4,30 +4,26 @@
 //! single-advance tag 10 is no longer written and decodes as malformed.
 use super::*;
 
-pub(super) fn write_anchor_advances(
-    target: &mut Vec<u8>,
-    anchored: &PersistedRecordAnchorAdvances,
-) {
+pub(super) fn write_operation(target: &mut Vec<u8>, anchored: &PersistedRecordAnchorAdvances) {
+    write_delimited(target, |target| {
+        target.push(11);
+        write_anchor_advances(target, anchored);
+    });
+    write_sequence(target, anchored.released(), |out, record| {
+        write_record(out, *record)
+    });
+}
+
+fn write_anchor_advances(target: &mut Vec<u8>, anchored: &PersistedRecordAnchorAdvances) {
     target.extend_from_slice(&anchored.candidate_root_generation().to_le_bytes());
     target.push(anchored.advances().len() as u8);
     for advance in anchored.advances() {
-        target.extend_from_slice(advance.name().as_str().as_bytes());
-        target.resize(
-            target.len() + crate::RECORD_ANCHOR_NAME_BYTES - advance.name().as_str().len(),
-            0,
-        );
+        target.extend_from_slice(advance.name().padded_bytes());
         target.extend_from_slice(&advance.expected_generation().to_le_bytes());
         target.extend_from_slice(&advance.next_generation().to_le_bytes());
         write_record(target, advance.record());
         target.extend_from_slice(&advance.record_payload_sha256());
     }
-}
-
-/// Written after the binding field, like a derived-directory retirement.
-pub(super) fn write_released(target: &mut Vec<u8>, anchored: &PersistedRecordAnchorAdvances) {
-    write_sequence(target, anchored.released(), |out, record| {
-        write_record(out, *record)
-    });
 }
 
 pub(super) fn read_anchor_advances<S: PhysicalRecoveryDecodeStorage>(

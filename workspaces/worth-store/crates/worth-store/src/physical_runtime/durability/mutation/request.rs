@@ -56,6 +56,14 @@ pub enum StoreCommitDurability {
     CheckpointSync { interval: std::num::NonZeroU64 },
 }
 
+/// A request can raise the Store's configured WAL barrier for a new write.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::physical_runtime) enum WalCommitRequirement {
+    #[default]
+    StoreDefault,
+    FullSync,
+}
+
 /// The crash class one acknowledged commit survives, reported exactly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AchievedDurability {

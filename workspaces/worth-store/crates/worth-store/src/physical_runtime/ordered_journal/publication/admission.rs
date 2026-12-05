@@ -273,6 +273,17 @@ impl ServingPhysicalRuntime {
     }
 }
 
+struct WriterWaitGuard<'a> {
+    owner: &'a Arc<Mutex<OrderedJournalState>>,
+}
+
+impl Drop for WriterWaitGuard<'_> {
+    fn drop(&mut self) {
+        let mut state = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+        state.writer_waiters = state.writer_waiters.saturating_sub(1);
+    }
+}
+
 /// Takes the Home journal writer, waiting while another original holds it
 /// until `deadline`. Refuses before taking it when any of `journals` holds an
 /// indeterminate entry.
@@ -289,7 +300,7 @@ pub(super) fn admit_home_writer(
         if let Some(stop) = interruption.and_then(|view| view.check_live().err()) {
             return Err(OrderedJournalBundleFailure::OriginalRequestStopped(stop));
         }
-        {
+        let _waiting = {
             let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
             if let Some((journal, position)) = journals
                 .iter()
@@ -311,7 +322,9 @@ pub(super) fn admit_home_writer(
                     owner: owner.clone(),
                 });
             }
-        }
+            state.writer_waiters = state.writer_waiters.saturating_add(1);
+            WriterWaitGuard { owner: &owner }
+        };
         if clock.now() >= until {
             return Err(OrderedJournalBundleFailure::WriterBusy);
         }

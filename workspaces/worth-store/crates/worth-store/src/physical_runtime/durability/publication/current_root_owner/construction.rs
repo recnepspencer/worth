@@ -1,8 +1,9 @@
 //! Install root publication state and its exact bound live-allocation port.
 
 use super::{
-    blob_claim, certificate_capacity, PhysicalCurrentRootOwner, PhysicalCurrentRootState,
-    PhysicalRootPublicationTransitionOwner, RetainedPhysicalRoot, ServingCheckpointCustody,
+    blob_claim, certificate_capacity, CommittedOverlaySnapshot, PhysicalCurrentRootOwner,
+    PhysicalCurrentRootState, PhysicalRootPublicationTransitionOwner, RetainedPhysicalRoot,
+    ServingCheckpointCustody,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -28,8 +29,8 @@ impl PhysicalCurrentRootOwner {
         let blob_claim_capacity = read_protection.acquisition_capacity();
         let checkpoint_custody =
             certificate_capacity::CheckpointCustodyState::from_origin(origin, &current_root);
-        let record_anchor_snapshot = Arc::new(arc_swap::ArcSwap::from_pointee(
-            current_root.record_anchors(),
+        let committed_snapshot = Arc::new(arc_swap::ArcSwap::from_pointee(
+            CommittedOverlaySnapshot::from(current_root.clone()),
         ));
         let owner = Self {
             runtime_identity: runtime.submission.runtime_identity(),
@@ -41,7 +42,7 @@ impl PhysicalCurrentRootOwner {
             reclaim: Arc::new(Mutex::new(None)),
             committed_gates: Default::default(),
             read_protection,
-            record_anchor_snapshot: record_anchor_snapshot.clone(),
+            committed_snapshot: committed_snapshot.clone(),
             state: Arc::new(Mutex::new(PhysicalCurrentRootState {
                 namespace_evidence:
                     crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::ReopenedCurrentRoot {
@@ -49,11 +50,10 @@ impl PhysicalCurrentRootOwner {
                     },
                 durable_root: current_root.clone(),
                 committed: Default::default(),
-                taken_bytes: 0,
                 superseded: Vec::new(),
                 unpublished: Vec::new(),
                 current_root,
-                record_anchor_snapshot,
+                committed_snapshot,
                 previous_root: previous_root.map(RetainedPhysicalRoot::from_manifest),
                 free_space,
                 checkpoint_custody,

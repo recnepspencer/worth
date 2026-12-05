@@ -160,7 +160,8 @@ where
             self.build,
         )
         .with_program_transition_predecessor(before.home_relational_definition(), predecessor)
-        .with_commit_durability(self.commit_durability);
+        .with_commit_durability(self.commit_durability)
+        .with_wal_group_commit_policy(self.wal_group_commit_policy);
         let observation = self
             .opening_control
             .as_ref()

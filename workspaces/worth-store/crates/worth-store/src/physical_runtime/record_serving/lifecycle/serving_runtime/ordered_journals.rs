@@ -59,17 +59,18 @@ impl ServingPhysicalRuntime {
         {
             return None;
         }
-        let anchors = self.parts.publication.record_anchors();
+        let committed = self.parts.publication.committed_snapshot();
         self.journal_growth
             .snapshot()
-            .observe_all(journals, &anchors)
+            .observe_all(journals, committed.record_anchor_table())
     }
 
     /// Invalidates scheduling observations after a Home checkpoint is
     /// acknowledged. This resets derived counters and grants no coverage.
     pub fn reset_checkpoint_journal_growth(&self) {
         let mut journals = self.ordered_journal_state();
-        journals.reset_growth(self.parts.publication.record_anchors());
+        let committed = self.parts.publication.committed_snapshot();
+        journals.reset_growth(std::sync::Arc::new(committed.record_anchors()));
     }
 
     pub(in crate::physical_runtime) fn ordered_journal_state(

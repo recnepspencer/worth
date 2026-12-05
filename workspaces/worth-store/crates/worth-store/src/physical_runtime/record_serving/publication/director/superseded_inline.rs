@@ -87,22 +87,24 @@ impl RecordPublicationDirector {
         &self,
         limit: usize,
         admit: &mut impl FnMut() -> Result<(), Stop>,
-    ) -> Result<(bool, Option<PhysicalRetirementDenial>), Stop> {
+    ) -> Result<(u64, bool, Option<PhysicalRetirementDenial>), Stop> {
         let Some(_owner) = self.try_begin_retirement() else {
-            return Ok((false, Some(PhysicalRetirementDenial::Waiting)));
+            return Ok((0, false, Some(PhysicalRetirementDenial::Waiting)));
         };
+        let mut examined = 0u64;
         let mut failure = None;
         for _ in 0..limit.min(self.superseded_inline.len()) {
             admit()?;
             let Some(step) = self.superseded_inline.pop() else {
                 break;
             };
+            examined = examined.saturating_add(1);
             if let Err(denial) = self.charge_superseded_step(step) {
                 self.superseded_inline.push(step);
                 failure.get_or_insert(denial);
             }
         }
-        Ok((self.superseded_inline.len() != 0, failure))
+        Ok((examined, self.superseded_inline.len() != 0, failure))
     }
 
     fn charge_superseded_step(

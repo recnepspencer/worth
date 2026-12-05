@@ -38,7 +38,7 @@ pub(in crate::physical_runtime::durability) fn plan_reclamation(
         .segments()
         .first()
         .expect("a retained WAL tail is nonempty");
-    let entries = state.segments.entries();
+    let entries = state.segments.entries(super::RecoveryScanToken(()));
     let allow_extension = tail.segments().len() == 1;
     let retained_index = entries
         .iter()

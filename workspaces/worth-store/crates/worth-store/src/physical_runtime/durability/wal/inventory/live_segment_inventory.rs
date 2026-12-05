@@ -7,9 +7,9 @@ pub(in crate::physical_runtime::durability) struct PhysicalWalSegmentInventoryEn
     byte_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(in crate::physical_runtime::durability::wal) struct PhysicalWalSegmentInventory {
-    pub(super) entries: Vec<PhysicalWalSegmentInventoryEntry>,
+    entries: Vec<PhysicalWalSegmentInventoryEntry>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,13 +106,14 @@ impl PhysicalWalSegmentInventory {
             if active.lsn_range.end_exclusive() != lsn_range.start() {
                 return Err(PhysicalWalSegmentInventoryUpdateDenial::LsnDiscontinuity);
             }
-            active.lsn_range =
-                WalLsnRange::new(active.lsn_range.start(), lsn_range.end_exclusive())
-                    .expect("two adjacent nonempty WAL ranges compose into one nonempty range");
-            active.byte_count = active
+            let next_bytes = active
                 .byte_count
                 .checked_add(byte_count)
                 .ok_or(PhysicalWalSegmentInventoryUpdateDenial::ByteCountOverflow)?;
+            active.lsn_range =
+                WalLsnRange::new(active.lsn_range.start(), lsn_range.end_exclusive())
+                    .expect("two adjacent nonempty WAL ranges compose into one nonempty range");
+            active.byte_count = next_bytes;
             return Ok(());
         }
         self.push_after_active(entry)
@@ -133,8 +134,49 @@ impl PhysicalWalSegmentInventory {
         worth_store_wal::WAL_ORIGIN.begins(first.identity, first.lsn_range.start())
     }
 
+    pub(in crate::physical_runtime::durability::wal) fn active(
+        &self,
+    ) -> Option<PhysicalWalSegmentInventoryEntry> {
+        self.entries.last().copied()
+    }
+
+    pub(in crate::physical_runtime::durability::wal) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(in crate::physical_runtime::durability::wal) fn get(
+        &self,
+        segment: u64,
+        generation: u64,
+    ) -> Option<PhysicalWalSegmentInventoryEntry> {
+        let index = self
+            .entries
+            .binary_search_by_key(&(segment, generation), |entry| {
+                (
+                    entry.identity().segment().get(),
+                    entry.identity().generation().get(),
+                )
+            })
+            .ok()?;
+        Some(self.entries[index])
+    }
+
+    pub(in crate::physical_runtime::durability::wal) fn first_closed_before(
+        &self,
+        durable_end: worth_store_wal::LogSequenceNumber,
+    ) -> Option<PhysicalWalSegmentInventoryEntry> {
+        let first_retained =
+            crate::physical_runtime::durability::checkpoint::first_required_segment(
+                &self.entries,
+                durable_end,
+                durable_end,
+            )?;
+        (first_retained != 0).then(|| self.entries[0])
+    }
+
     pub(in crate::physical_runtime::durability::wal) fn entries(
         &self,
+        _: super::super::reclamation::RecoveryScanToken,
     ) -> &[PhysicalWalSegmentInventoryEntry] {
         &self.entries
     }
@@ -192,3 +234,14 @@ fn require_successor(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+const _: () = {
+    trait RequiresUniqueOwner<Marker> {
+        const WITNESS: () = ();
+    }
+    impl<T> RequiresUniqueOwner<()> for T {}
+    struct Cloneable;
+    impl<T: Clone> RequiresUniqueOwner<Cloneable> for T {}
+    <PhysicalWalSegmentInventory as RequiresUniqueOwner<_>>::WITNESS
+};

@@ -13,6 +13,8 @@ mod operation;
 mod outcome;
 mod progression;
 mod recovery;
+mod scratch;
+pub(in crate::physical_runtime) use scratch::{WalFrameScratch, WalGroupScratch};
 mod settlement;
 mod staging;
 mod successor;
@@ -21,7 +23,7 @@ pub use bundle::{
     OrderedJournalBundle, OrderedJournalBundleDenial, OrderedJournalBundleFailure,
     OrderedJournalBundlePublished, MAXIMUM_BUNDLE_ENTRIES,
 };
-pub(in crate::physical_runtime::ordered_journal) use group_commit::GroupCommitQueue;
+pub(in crate::physical_runtime::ordered_journal) use group_commit::GroupCommitCoordinator;
 pub use group_commit::WalGroupCommitPolicy;
 pub(in crate::physical_runtime) use operation::JournalPublicationShared;
 pub use operation::{

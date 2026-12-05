@@ -77,8 +77,7 @@ impl PersistedPhysicalRecoveryRootState {
         self.last_inline_segment
     }
 
-    pub(super) fn encode(&self) -> Vec<u8> {
-        let mut target = Vec::new();
+    pub(super) fn write_to(&self, target: &mut Vec<u8>) {
         target.extend_from_slice(&self.root_publication_allocation_bytes.to_le_bytes());
         target.push(self.manifest_capacity_transition);
         target.extend_from_slice(&self.successor_manifest_capacity.to_le_bytes());
@@ -89,7 +88,7 @@ impl PersistedPhysicalRecoveryRootState {
             target.extend_from_slice(&allocation.page_capacity.to_le_bytes());
             target.extend_from_slice(&allocation.used_pages.to_le_bytes());
         }
-        write_optional_record(&mut target, self.last_inline_record);
+        write_optional_record(target, self.last_inline_record);
         match self.last_inline_segment {
             Some(segment) => {
                 target.push(1);
@@ -98,7 +97,13 @@ impl PersistedPhysicalRecoveryRootState {
             }
             None => target.push(0),
         }
-        target
+    }
+
+    #[cfg(test)]
+    pub(super) fn encode(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        self.write_to(&mut bytes);
+        bytes
     }
 
     pub(super) fn decode_with_storage<S: PhysicalRecoveryDecodeStorage>(

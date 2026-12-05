@@ -93,7 +93,11 @@ impl RecordPublicationDirector {
         let progress = pending
             .as_mut()
             .ok_or(PhysicalRetirementDenial::Unresolved)?;
-        if progress.arena.get() != arena || progress.empty_at != Some(current) {
+        if progress.arena.get() != arena
+            || !progress
+                .empty_at
+                .is_some_and(|empty_at| current >= empty_at)
+        {
             return Err(PhysicalRetirementDenial::Retained);
         }
         progress.exclusion.expose_to_retirement();

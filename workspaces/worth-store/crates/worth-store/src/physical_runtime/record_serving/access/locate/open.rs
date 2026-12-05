@@ -70,7 +70,7 @@ impl PhysicalRecordReader {
             self.residency.clone(),
             self.format,
             self.access,
-            self.current_root.clone(),
+            self.current_root.manifest().clone(),
         );
         let placement = locate(&manifest, &allocation, record.persisted(), &mut discovery);
         observation.observe_manifest(discovery);

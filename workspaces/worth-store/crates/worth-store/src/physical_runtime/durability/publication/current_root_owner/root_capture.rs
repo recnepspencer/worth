@@ -2,7 +2,8 @@ use worth_store_physical_format::DurablePhysicalRootManifest;
 
 #[cfg(feature = "certification-test-authority")]
 use super::CertificationReadRootCaptureStage;
-use super::PhysicalCurrentRootOwner;
+use super::{CommittedOverlaySnapshot, PhysicalCurrentRootOwner};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum ReleasedDropSourceCaptureDenial {
@@ -107,14 +108,14 @@ impl PhysicalCurrentRootOwner {
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         (
-            DurablePhysicalRootManifest,
+            Arc<CommittedOverlaySnapshot>,
             crate::physical_runtime::stability::PhysicalRootReadLease,
         ),
         crate::physical_runtime::PhysicalCheckpointReadProtectionDenial,
     > {
         use crate::physical_runtime::PhysicalCheckpointReadProtectionDenial as Failure;
         request.check_live().map_err(Failure::Request)?;
-        let state = match self.state.try_lock() {
+        let _state = match self.state.try_lock() {
             Ok(state) => state,
             Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return Err(Failure::Busy),
@@ -129,7 +130,7 @@ impl PhysicalCurrentRootOwner {
                 crate::physical_runtime::PhysicalReadProtectionDenial::ReclaimFenced,
             ));
         }
-        let root = state.current_root.clone();
+        let root = self.committed_snapshot();
         let lease = self.read_protection.try_capture(&root, request)?;
         Ok((root, lease))
     }
@@ -138,18 +139,18 @@ impl PhysicalCurrentRootOwner {
         &self,
     ) -> Result<
         (
-            DurablePhysicalRootManifest,
+            Arc<CommittedOverlaySnapshot>,
             crate::physical_runtime::stability::PhysicalRootReadLease,
         ),
         crate::physical_runtime::PhysicalReadProtectionDenial,
     > {
         #[cfg(feature = "certification-test-authority")]
         self.pause_capture_at(CertificationReadRootCaptureStage::BeforeRootLock);
-        let state = self.lock_publication_state();
+        let _state = self.lock_publication_state();
         if self.lock_reclaim().is_some() {
             return Err(crate::physical_runtime::PhysicalReadProtectionDenial::ReclaimFenced);
         }
-        let root = state.current_root.clone();
+        let root = self.committed_snapshot();
         #[cfg(feature = "certification-test-authority")]
         self.pause_capture_at(
             CertificationReadRootCaptureStage::AfterObservationBeforeRegistration,

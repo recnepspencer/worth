@@ -366,8 +366,11 @@ impl<T, O> Drop for LeaderTenure<'_, T, O> {
         // A leader unwinding before it took its own member must not promote
         // that member: nobody would wait to lead it.
         state.waiting.retain(|member| member.ticket != own);
-        // The leader's own answer, if any, was already delivered or is lost
-        // with its unwinding caller; followers each receive theirs.
+        // A normally returning leader still collects its own answer.
+        if std::thread::panicking() {
+            state.settled.remove(&own);
+        }
+        // Every follower whose outcome is still pending receives one.
         for ticket in self.taken.drain(..).filter(|ticket| *ticket != own) {
             state.settled.insert(
                 ticket,
