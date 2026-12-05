@@ -14,6 +14,7 @@ pub(in crate::physical_runtime) use blob_movement::BlobMovementFrameAdmission;
 mod blob_reclaim;
 mod capacity;
 mod checkpoint;
+mod commit_critical;
 mod compaction;
 pub(in crate::physical_runtime) use compaction::CompactionFrameAdmission;
 mod foreground_budget;
@@ -128,14 +129,11 @@ impl PhysicalSchedulerAdmissionOwner {
         ),
         RecordSchedulerReservationDenial,
     > {
-        let lane = worth_store_io_scheduler::foreground_reservation::
-            ForegroundLaneDeclaration::commit_critical_wal_append()
-            .with_latency_envelope(
-                worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope::
-                    bounded_interference("physical-wal-append", 2),
-            )
-            .with_budget(wal_append_budget(bytes));
-        let reservation = self.reserve_selected_foreground(lane, &self.buffered_file, security)?;
+        let reservation = self.reserve_selected_foreground(
+            wal_append_lane(bytes),
+            &self.buffered_file,
+            security,
+        )?;
         Ok((reservation, self.buffered_file))
     }
 
@@ -224,14 +222,10 @@ impl PhysicalSchedulerAdmissionOwner {
         ),
         RecordSchedulerReservationDenial,
     > {
-        let lane = worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration::
-            ordinary_page_write()
-            .with_latency_envelope(
-                worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope::
-                    bounded_interference("physical-record-publication", 8),
-            )
-            .with_budget(write_budget(bytes, synchronization, publication));
-        self.reserve_record_lane(lane, security)
+        self.reserve_record_lane(
+            record_write_lane(bytes, synchronization, publication),
+            security,
+        )
     }
 
     pub(in crate::physical_runtime) fn reserve_record_lane(
@@ -321,6 +315,34 @@ impl PhysicalSchedulerAdmissionOwner {
     {
         self.foreground.snapshot()
     }
+}
+
+/// The WAL-append lane of one WAL frame write.
+fn wal_append_lane(
+    bytes: u64,
+) -> worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration {
+    worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration::
+        commit_critical_wal_append()
+        .with_latency_envelope(
+            worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope::
+                bounded_interference("physical-wal-append", 2),
+        )
+        .with_budget(wal_append_budget(bytes))
+}
+
+/// The page-write lane of one record frame write.
+fn record_write_lane(
+    bytes: u64,
+    synchronization: bool,
+    publication: bool,
+) -> worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration {
+    worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration::
+        ordinary_page_write()
+        .with_latency_envelope(
+            worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope::
+                bounded_interference("physical-record-publication", 8),
+        )
+        .with_budget(write_budget(bytes, synchronization, publication))
 }
 
 fn admit(

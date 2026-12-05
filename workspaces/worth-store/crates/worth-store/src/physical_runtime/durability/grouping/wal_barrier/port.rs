@@ -157,7 +157,7 @@ impl PhysicalWalGroupBarrierPort {
         };
         let (reservation, backend) = self
             .scheduler
-            .wal_durability_barrier(self.record.scheduler_security())
+            .commit_wal_durability_barrier(self.record.scheduler_security())
             .map_err(|denial: RecordSchedulerReservationDenial| match denial {
                 RecordSchedulerReservationDenial::Admission(denial) => {
                     PhysicalWalGroupBarrierFailureCause::SchedulerReservationDenied(denial)

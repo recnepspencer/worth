@@ -31,10 +31,28 @@ struct WritebackSchedulerBasis {
 }
 
 impl FrameWritebackPort {
+    #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime::record_serving) fn admit(
         &self,
         ready: ReadyPhysicalWriteback,
         retry: Option<PhysicalRetryCommand>,
+    ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
+        self.admit_with(ready, retry, false)
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn admit_commit_critical(
+        &self,
+        ready: ReadyPhysicalWriteback,
+        retry: Option<PhysicalRetryCommand>,
+    ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
+        self.admit_with(ready, retry, true)
+    }
+
+    fn admit_with(
+        &self,
+        ready: ReadyPhysicalWriteback,
+        retry: Option<PhysicalRetryCommand>,
+        commit_critical: bool,
     ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
         let ReadyPhysicalWriteback {
             ready,
@@ -44,7 +62,7 @@ impl FrameWritebackPort {
         } = ready;
         let identity = ready.intent().identity();
         let basis = WritebackSchedulerBasis::new(&ready, dirty.coordinate(), durability);
-        let work = match self.admit_ready_work(ready, &claim, basis, retry) {
+        let work = match self.admit_ready_work(ready, &claim, basis, retry, commit_critical) {
             Ok(work) => work,
             Err(cause) => return Err(PhysicalWritebackTransitionFailure::new(cause, dirty)),
         };
@@ -58,6 +76,7 @@ impl FrameWritebackPort {
         claim: &worth_store_buffer_pool::PhysicalWritebackClaim,
         basis: WritebackSchedulerBasis,
         retry: Option<PhysicalRetryCommand>,
+        commit_critical: bool,
     ) -> Result<ResourceAdmittedPhysicalWork, PhysicalWritebackFailureCause> {
         let runtime = self
             .runtime
@@ -65,7 +84,8 @@ impl FrameWritebackPort {
             .ok_or(PhysicalWritebackFailureCause::RuntimeReleased)?;
         PhysicalWorkAdmission::require_ready_current(&runtime.submission, &ready, &runtime.health)
             .map_err(PhysicalWritebackFailureCause::PreEffect)?;
-        let (demand, backend) = self.lower_scheduler_demand(ready, claim, basis)?;
+        let (demand, backend) =
+            self.lower_scheduler_demand(ready, claim, basis, commit_critical)?;
         let work = admit_scheduler_demand(self.scheduler.effects(), demand, &backend)?;
         admit_retry(retry, &work)?;
         Ok(work)
@@ -76,6 +96,7 @@ impl FrameWritebackPort {
         ready: ReadyPhysicalWork,
         claim: &worth_store_buffer_pool::PhysicalWritebackClaim,
         basis: WritebackSchedulerBasis,
+        commit_critical: bool,
     ) -> Result<
         (
             PhysicalSchedulerDemand,
@@ -83,7 +104,8 @@ impl FrameWritebackPort {
         ),
         PhysicalWritebackFailureCause,
     > {
-        let (reservation, backend) = self.reserve_scheduler(basis.coordinate, basis.durability)?;
+        let (reservation, backend) =
+            self.reserve_scheduler(basis.coordinate, basis.durability, commit_critical)?;
         let declaration = self.writeback_declaration(claim, basis, &reservation)?;
         let secure_io = self.admit_secure_io(&backend)?;
         let demand = PhysicalSchedulerDemand::residency_writeback(
@@ -132,6 +154,7 @@ impl FrameWritebackPort {
         &self,
         coordinate: RecordFrameCoordinate,
         durability: ArtifactRangeWriteDurabilityRequirement,
+        commit_critical: bool,
     ) -> Result<
         (
             PhysicalInstanceForegroundReservation,
@@ -143,23 +166,30 @@ impl FrameWritebackPort {
             durability,
             ArtifactRangeWriteDurabilityRequirement::FileDataSynchronization
         );
-        self.scheduler
-            .record_write(
+        let reserved = if commit_critical {
+            self.scheduler.commit_record_writeback(
+                self.record.scheduler_security(),
+                u64::from(coordinate.length()),
+                synchronization,
+            )
+        } else {
+            self.scheduler.record_write(
                 self.record.scheduler_security(),
                 u64::from(coordinate.length()),
                 synchronization,
                 false,
             )
-            .map_err(|denial| match denial {
-                RecordSchedulerReservationDenial::Admission(denial) => {
-                    PhysicalWritebackFailureCause::SchedulerReservation(denial)
-                }
-                RecordSchedulerReservationDenial::OwedBackgroundTurn => {
-                    PhysicalWritebackFailureCause::Scheduler(
-                        crate::physical_runtime::PhysicalSchedulerDenial::OwedBackgroundTurn,
-                    )
-                }
-            })
+        };
+        reserved.map_err(|denial| match denial {
+            RecordSchedulerReservationDenial::Admission(denial) => {
+                PhysicalWritebackFailureCause::SchedulerReservation(denial)
+            }
+            RecordSchedulerReservationDenial::OwedBackgroundTurn => {
+                PhysicalWritebackFailureCause::Scheduler(
+                    crate::physical_runtime::PhysicalSchedulerDenial::OwedBackgroundTurn,
+                )
+            }
+        })
     }
 }
 

@@ -103,13 +103,31 @@ impl PhysicalSchedulerAdmissionOwner {
         Ok((reservation, self.buffered_file))
     }
 
+    /// One record frame write of a root publication: a committed chain's or
+    /// a candidate root's frames, and a retirement candidate's retry.
+    pub(in crate::physical_runtime) fn root_publication_record_write(
+        &self,
+        security: &IoSchedulerSecurityScopeAdmission,
+        bytes: u64,
+    ) -> Result<
+        (
+            PhysicalInstanceForegroundReservation,
+            IoSchedulerBackendCapabilityAdmission,
+        ),
+        RecordSchedulerReservationDenial,
+    > {
+        let lane = super::record_write_lane(bytes, false, true);
+        let reservation = self.reserve_commit_critical(lane, &self.buffered_file, security)?;
+        Ok((reservation, self.buffered_file))
+    }
+
     fn reserve_root_lane(
         &self,
         lane: ForegroundLaneDeclaration,
         backend: &IoSchedulerBackendCapabilityAdmission,
         security: &IoSchedulerSecurityScopeAdmission,
     ) -> Result<PhysicalInstanceForegroundReservation, RecordSchedulerReservationDenial> {
-        self.reserve_selected_foreground(
+        self.reserve_commit_critical(
             lane.with_latency_envelope(ForegroundLatencyEnvelope::bounded_interference(
                 "physical-root-publication",
                 2,
