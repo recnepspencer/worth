@@ -20,7 +20,10 @@ use crate::physical_runtime::{
     WalDurablePhysicalMutation,
 };
 
+mod routing_fanout;
 mod successor_frames;
+
+use successor_frames::{RoutingRootFanout, SuccessorFrames};
 
 impl RecordPublicationDirector {
     /// Whether `prepared` commits WAL-first. Anything else publishes the
@@ -72,11 +75,26 @@ impl RecordPublicationDirector {
             .planned_root()
             .expect("data and root are planned together");
         let (selected, free) = self.root_owner.snapshot();
-        let root_frames = successor_frames::bound(&selected, &free, root);
-        let frames = data_frames.saturating_add(root_frames);
-        let bytes = data_bytes.saturating_add(root_frames.saturating_mul(page));
+        let charge = |successor: SuccessorFrames| {
+            let frames = data_frames.saturating_add(successor.frames);
+            (
+                frames,
+                data_bytes.saturating_add(successor.frames.saturating_mul(page)),
+            )
+        };
+        let unread = successor_frames::bound(&selected, &free, root, RoutingRootFanout::Unread);
+        let (mut frames, mut bytes) = charge(unread);
         if self.residency_holds_exact(frames, bytes) {
             return Ok(true);
+        }
+        // Only a charge that does not fit pays to read the routing root,
+        // which can rule out the canonical repack the bound charged.
+        if unread.routing_repack_charged {
+            let fanout = self.routing_root_fanout(&selected);
+            (frames, bytes) = charge(successor_frames::bound(&selected, &free, root, fanout));
+            if self.residency_holds_exact(frames, bytes) {
+                return Ok(true);
+            }
         }
         self.publish_before_append(
             attempt,

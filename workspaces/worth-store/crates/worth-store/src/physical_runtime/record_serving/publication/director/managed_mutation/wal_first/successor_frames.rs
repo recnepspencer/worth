@@ -1,19 +1,167 @@
 //! Dirty frame upper bound for one ordinary successor at the live tree heights.
+//!
+//! Each tree is rewritten copy-on-write along the paths its keys route
+//! through. A key past the tree's last key descends its rightmost path, so
+//! such keys share one path and split it into blocks of `capacity`; any
+//! other key may touch its own path and add one block per level. Every
+//! reference is derived from the block it names, so a branch's last key is
+//! its last child's last key and the rightmost path receives exactly the
+//! keys past the root's last key.
+//!
+//! The record and free-space trees publish canonical heights: when the
+//! incremental rewrite leaves another height, the planner discards it and
+//! repacks the whole tree. That repack is charged whenever it can occur.
+use std::ops::Bound::{Excluded, Unbounded};
+
 use worth_store_physical_format::{
-    CurrentPhysicalRecordPlacement, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
+    required_tree_level, CurrentPhysicalRecordPlacement, DurableFreeSpaceManifestHeader,
+    DurablePhysicalRootManifest,
 };
 
 use crate::physical_runtime::PreparedPhysicalRootProjection;
+
+#[cfg(test)]
+mod tests;
+
+/// What admission knows about the entries of the record routing root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RoutingRootFanout {
+    /// Not read: the root may hold a full block.
+    Unread,
+    /// The routing root block holds this many entries.
+    Read(u64),
+}
+
+/// The frames one successor stages at most, and whether a repack of the
+/// record routing tree was charged with the fan-out admission knew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SuccessorFrames {
+    pub(super) frames: u64,
+    pub(super) routing_repack_charged: bool,
+}
+
+/// Keys one update routes into a live tree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RoutedKeys {
+    /// Keys that may descend any path.
+    anywhere: u64,
+    /// Distinct keys past the tree's last key, all on its rightmost path.
+    past_last: u64,
+}
+
+/// A live tree at a canonical height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LiveTree {
+    level: u16,
+    entries: u64,
+    /// Entries of the root block, or `capacity` when unknown.
+    root_entries: u64,
+}
+
+/// Blocks a path rewrite writes below the root, and the entries its root
+/// level holds before it is chunked into blocks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PathRewrite {
+    below_root: u64,
+    root_entries: u64,
+}
 
 pub(super) fn bound(
     root: &DurablePhysicalRootManifest,
     free: &DurableFreeSpaceManifestHeader,
     planned: &PreparedPhysicalRootProjection,
-) -> u64 {
-    let capacity = u64::from(root.node_capacity());
+    fanout: RoutingRootFanout,
+) -> SuccessorFrames {
+    let capacity = planned.placement.manifest_capacity().get();
+    // A capacity change rewrites every block; it never commits WAL-first.
+    if capacity != root.node_capacity() || capacity != free.node_capacity() {
+        return SuccessorFrames {
+            frames: u64::MAX,
+            routing_repack_charged: true,
+        };
+    }
+    let (routing, routing_repack_charged) =
+        routing_frames(root, planned, u64::from(capacity), fanout);
+    let membership = membership_frames(root, planned, u64::from(capacity));
+    let space = space_frames(free, planned, u64::from(capacity));
+    // The root and free-space header are always staged; the root-selection
+    // tail never is (checkpoint writes only the published root's).
+    let frames = 2_u64
+        .saturating_add(planned.payload_manifests.len() as u64)
+        .saturating_add(routing)
+        .saturating_add(membership)
+        .saturating_add(space);
+    SuccessorFrames {
+        frames,
+        routing_repack_charged,
+    }
+}
+
+/// The record routing tree, keyed by record identity.
+fn routing_frames(
+    root: &DurablePhysicalRootManifest,
+    planned: &PreparedPhysicalRootProjection,
+    capacity: u64,
+    fanout: RoutingRootFanout,
+) -> (u64, bool) {
     let routes = planned.placements.len() as u64;
-    let pages = (planned.segment_updates.len() as u64)
-        .saturating_add(planned.segment_removals.len() as u64);
+    let Some(reference) = root.routing_root() else {
+        // An empty tree is written packed from its routes.
+        return (packed_frames(routes, capacity), false);
+    };
+    let past_last = planned
+        .placements
+        .range((Excluded(reference.last()), Unbounded))
+        .count() as u64;
+    let drops = planned.drop_records.len() as u64;
+    let keys = RoutedKeys {
+        anywhere: (routes - past_last).saturating_add(drops),
+        past_last,
+    };
+    let tree = LiveTree {
+        level: reference.level(),
+        entries: root.record_count(),
+        root_entries: match fanout {
+            RoutingRootFanout::Unread => capacity,
+            RoutingRootFanout::Read(entries) => entries.min(capacity),
+        },
+    };
+    canonical_tree_frames(tree, capacity, keys, routes, drops > 0)
+}
+
+/// Segment membership keeps any height its incremental rewrite produces.
+/// With no key it keeps its root untouched.
+fn membership_frames(
+    root: &DurablePhysicalRootManifest,
+    planned: &PreparedPhysicalRootProjection,
+    capacity: u64,
+) -> u64 {
+    let pages = planned.segment_updates.len() as u64;
+    let removals = planned.segment_removals.len() as u64;
+    if pages == 0 && removals == 0 {
+        return 0;
+    }
+    let Some(reference) = root.segment_root() else {
+        return packed_frames(pages, capacity);
+    };
+    let past_last = planned
+        .segment_updates
+        .range((Excluded(reference.last()), Unbounded))
+        .count() as u64;
+    let keys = RoutedKeys {
+        anywhere: (pages - past_last).saturating_add(removals),
+        past_last,
+    };
+    path_rewrite(reference.level(), capacity, keys, capacity).frames(capacity)
+}
+
+/// Free space: its keys are counted, not known, so each may descend any
+/// path.
+fn space_frames(
+    free: &DurableFreeSpaceManifestHeader,
+    planned: &PreparedPhysicalRootProjection,
+    capacity: u64,
+) -> u64 {
     let mut arena_frontier = free.next_arena();
     let mut extents = 0_u64;
     for placement in planned.placements.values() {
@@ -26,54 +174,114 @@ pub(super) fn bound(
     let free_keys = (planned.inline_allocations.len() as u64)
         .saturating_add(arena_frontier - free.next_arena())
         .saturating_add(2 * extents);
-    let routing = tree_frames(
-        root.routing_root().map(|node| node.level()),
-        routes,
-        capacity,
-    );
-    let membership = tree_frames(
-        root.segment_root().map(|node| node.level()),
-        pages,
-        capacity,
-    );
-    let space = tree_frames(free.root().map(|node| node.level()), free_keys, capacity);
-    // Routing and free space can canonically repack when incremental
-    // updates produce a nonminimal tree height.
-    let routing = routing.max(packed_frames(
-        root.record_count().saturating_add(routes),
-        capacity,
-    ));
-    let space = space.max(packed_frames(
-        free.entry_count().saturating_add(free_keys),
-        capacity,
-    ));
-
-    // The root and free-space header are always staged; the root-selection
-    // tail never is (checkpoint writes only the published root's).
-    2_u64
-        .saturating_add(planned.payload_manifests.len() as u64)
-        .saturating_add(routing)
-        .saturating_add(membership)
-        .saturating_add(space)
+    let Some(reference) = free.root() else {
+        return packed_frames(free_keys, capacity);
+    };
+    let keys = RoutedKeys {
+        anywhere: free_keys,
+        past_last: 0,
+    };
+    let tree = LiveTree {
+        level: reference.level(),
+        entries: free.entry_count(),
+        root_entries: capacity,
+    };
+    // A free range may be exhausted: the tree may shrink.
+    canonical_tree_frames(tree, capacity, keys, free_keys, true).0
 }
 
-fn tree_frames(level: Option<u16>, updates: u64, capacity: u64) -> u64 {
-    if updates == 0 {
-        return 0;
+/// A tree that publishes its canonical height: the incremental rewrite, or
+/// the repack of at most `entries + inserts` entries when the rewrite can
+/// leave another height. Returns whether the repack was charged.
+fn canonical_tree_frames(
+    tree: LiveTree,
+    capacity: u64,
+    keys: RoutedKeys,
+    inserts: u64,
+    may_shrink: bool,
+) -> (u64, bool) {
+    let path = path_rewrite(tree.level, capacity, keys, tree.root_entries);
+    let incremental = path.frames(capacity);
+    // A leaf root is rewritten as packed leaves under packed branches.
+    let canonical = tree.level == 0
+        || !may_shrink
+            && rewrite_keeps_canonical_height(
+                path,
+                tree.level,
+                capacity,
+                tree.entries.saturating_add(keys.past_last),
+            );
+    if canonical {
+        return (incremental, false);
     }
-    if let Some(level) = level {
-        // At each level below the root, an update touches at most one old
-        // block and creates at most one extra block. At the root there is
-        // one old block and at most one additional child per update.
-        let below_root = (2 * u64::from(level)).saturating_mul(updates);
-        let new_root_level = 1 + updates.div_ceil(capacity);
-        below_root.saturating_add(packed_frames(
-            new_root_level.saturating_mul(capacity),
+    let repack = packed_frames(tree.entries.saturating_add(inserts), capacity);
+    (incremental.max(repack), true)
+}
+
+/// Below the root, a level is touched on at most one path per key that may
+/// land anywhere plus the shared rightmost path. Each touched block of at
+/// most `capacity` entries gains at most one block per such key, and the
+/// rightmost path's keys past the last split into `capacity`-sized blocks
+/// level by level. The root holds `root_entries` before the update.
+fn path_rewrite(level: u16, capacity: u64, keys: RoutedKeys, root_entries: u64) -> PathRewrite {
+    let touched = keys.anywhere.saturating_add(u64::from(keys.past_last > 0));
+    let mut tail = keys.past_last;
+    let mut below_root = 0_u64;
+    for _ in 0..level {
+        tail = tail.div_ceil(capacity);
+        below_root = below_root
+            .saturating_add(touched)
+            .saturating_add(keys.anywhere)
+            .saturating_add(tail);
+    }
+    PathRewrite {
+        below_root,
+        root_entries: root_entries
+            .saturating_add(keys.anywhere)
+            .saturating_add(tail),
+    }
+}
+
+impl PathRewrite {
+    /// The root level is chunked into blocks and packed levels go above it.
+    fn frames(self, capacity: u64) -> u64 {
+        self.below_root.saturating_add(packed_levels(
+            self.root_entries.div_ceil(capacity),
             capacity,
         ))
-    } else {
-        packed_frames(updates, capacity)
     }
+}
+
+/// Whether the incremental rewrite of a tree of root `level` must leave the
+/// canonical height for `least_entries` or more entries. Without drops the
+/// rewrite never lowers its height, and its height is never below the
+/// canonical one. A root that does not overflow keeps `level`; otherwise the
+/// rewrite's highest possible height must equal the least canonical height.
+fn rewrite_keeps_canonical_height(
+    path: PathRewrite,
+    level: u16,
+    capacity: u64,
+    least_entries: u64,
+) -> bool {
+    if path.root_entries <= capacity {
+        return true;
+    }
+    let Ok(narrow) = u16::try_from(capacity) else {
+        return false;
+    };
+    let highest = u64::from(level)
+        .saturating_add(levels_above(path.root_entries.div_ceil(capacity), capacity));
+    required_tree_level(least_entries, narrow).map(u64::from) == Some(highest)
+}
+
+/// Branch levels a packed tree adds above `blocks` blocks.
+fn levels_above(mut blocks: u64, capacity: u64) -> u64 {
+    let mut levels = 0;
+    while blocks > 1 {
+        blocks = blocks.div_ceil(capacity);
+        levels += 1;
+    }
+    levels
 }
 
 fn packed_frames(entries: u64, capacity: u64) -> u64 {
@@ -87,75 +295,4 @@ fn packed_levels(mut level: u64, capacity: u64) -> u64 {
         total = total.saturating_add(level);
     }
     total
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_split_at_every_level_of_a_deep_tree_is_admitted_in_the_bound() {
-        // Leaf and eleven internal levels can split before writing the new
-        // root's two children and their parent.
-        assert_eq!(tree_frames(Some(12), 1, 64), 2 * 12 + 3);
-        assert_eq!(tree_frames(Some(12), 0, 64), 0);
-        assert_eq!(tree_frames(None, 65, 64), 3);
-    }
-
-    #[test]
-    fn a_segment_removal_only_projection_admits_its_membership_frames_in_the_bound() {
-        use crate::physical_runtime::{
-            AdmittedPhysicalRecordFormat, PhysicalRecordFormatDeclaration,
-            PhysicalRecordPlacementPolicy,
-        };
-        use std::num::NonZeroU64;
-        use worth_store_physical_format::{
-            ManifestBlockReference, PersistedRecordIdentity, PhysicalPageId, PhysicalSegmentId,
-            SegmentManifestBlockReference, SegmentPageKey,
-        };
-
-        let key = SegmentPageKey::new(
-            PhysicalSegmentId::from_raw(1).unwrap(),
-            PhysicalPageId::from_raw(1).unwrap(),
-        );
-        let routing_root = ManifestBlockReference::new(
-            1,
-            1,
-            1,
-            1,
-            PersistedRecordIdentity::new([1; 16], 1).unwrap(),
-            PersistedRecordIdentity::new([1; 16], 65).unwrap(),
-        )
-        .unwrap();
-        let segment_root = SegmentManifestBlockReference::new(1, 1, 1, 1, key, key).unwrap();
-        let root = DurablePhysicalRootManifest::builder(1, 1, 64, 1)
-            .record_count(65)
-            .next_block(2)
-            .next_segment_block(2)
-            .routing_root(Some(routing_root))
-            .segment_root(Some(segment_root))
-            .admit()
-            .unwrap();
-        let free =
-            DurableFreeSpaceManifestHeader::new(1, 1, 64, 4, 0, 1, 1, 1, 1, 65_536, 4_096, 1, None)
-                .unwrap();
-        let format = AdmittedPhysicalRecordFormat::admit(
-            PhysicalRecordFormatDeclaration::builder().admit().unwrap(),
-        );
-        let placement = PhysicalRecordPlacementPolicy::builder()
-            .admit(format)
-            .unwrap();
-        let mut planned = PreparedPhysicalRootProjection::record_less(
-            root.clone(),
-            placement,
-            NonZeroU64::new(4_096).unwrap(),
-        );
-        let baseline = bound(&root, &free, &planned);
-        planned.segment_removals.insert(key);
-        assert_eq!(
-            bound(&root, &free, &planned),
-            baseline + tree_frames(Some(1), 1, 64),
-            "empty-generation segment removals must charge segment-membership frames"
-        );
-    }
 }
