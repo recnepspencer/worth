@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use worth_foundational::facade::RelationDirection;
 use worth_relational::facade::{
     identity::{EntityId, KindId, RelationId},
     runtime::StructuralRelationView,
@@ -23,7 +24,7 @@ impl<Schema> WorthQueryApplicationInvariantReadView<'_, Schema> {
         Vec<WorthQueryApplicationInvariantRelation<Schema, Relation, From, To>>,
         WorthQueryInvariantAccessDenial,
     > {
-        self.relations(binding, from, true)
+        self.relations(binding, from, RelationDirection::Outgoing)
     }
 
     pub fn relations_to<Relation, From, To>(
@@ -34,14 +35,14 @@ impl<Schema> WorthQueryApplicationInvariantReadView<'_, Schema> {
         Vec<WorthQueryApplicationInvariantRelation<Schema, Relation, From, To>>,
         WorthQueryInvariantAccessDenial,
     > {
-        self.relations(binding, to, false)
+        self.relations(binding, to, RelationDirection::Incoming)
     }
 
     fn relations<Relation, From, To, Endpoint>(
         &self,
         binding: &WorthQueryApplicationInvariantRelationBinding<Schema, Relation, From, To>,
         endpoint: &WorthQueryApplicationInvariantEntity<Schema, Endpoint>,
-        outgoing: bool,
+        direction: RelationDirection,
     ) -> Result<
         Vec<WorthQueryApplicationInvariantRelation<Schema, Relation, From, To>>,
         WorthQueryInvariantAccessDenial,
@@ -52,7 +53,7 @@ impl<Schema> WorthQueryApplicationInvariantReadView<'_, Schema> {
             .map_err(|error| map_structural_error(error, "relation kind"))?;
         self.check_entity(
             endpoint,
-            if outgoing {
+            if direction == RelationDirection::Outgoing {
                 binding.from_kind
             } else {
                 binding.to_kind
@@ -70,7 +71,7 @@ impl<Schema> WorthQueryApplicationInvariantReadView<'_, Schema> {
             self.reads,
             kinds,
             endpoint.entity_id,
-            outgoing,
+            direction,
             &mut |relation_id, from, to| {
                 typed.push(WorthQueryApplicationInvariantRelation {
                     relation_id,
@@ -97,29 +98,18 @@ fn read_relations(
     reads: &InvariantReadObservation,
     kinds: RelationKinds,
     endpoint: EntityId,
-    outgoing: bool,
+    direction: RelationDirection,
     receive: &mut dyn FnMut(RelationId, EntityId, EntityId),
 ) -> Result<(), WorthQueryInvariantAccessDenial> {
-    let ids = if outgoing {
-        relations.outgoing_relations_for_entity(endpoint)
-    } else {
-        relations.incoming_relations_for_entity(endpoint)
-    }
-    .map_err(|error| {
-        denial(
-            WorthQueryInvariantAccessDenialKind::WorkBudgetExceeded,
-            format!("{error:?}"),
-        )
-    })?;
+    let ids = relations
+        .adjacency(kinds.relation, endpoint, direction)
+        .map_err(|error| map_structural_error(error, "relation adjacency"))?;
     reads.adjacency();
     for id in ids {
         let record = relations
             .relation(id)
             .map_err(|error| map_structural_error(error, "relation record"))?;
         reads.edge();
-        if record.kind_id != kinds.relation {
-            continue;
-        }
         let from_kind = relations
             .entity_kind(record.source)
             .map_err(|error| map_structural_error(error, "relation source"))?;

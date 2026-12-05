@@ -39,11 +39,13 @@ pub fn definition() -> ApplicationInvariantDefinition<WalkSchema, WalkProbe> {
                 ApplicationInvariantScopeTarget::Entity("Node".into()),
                 ApplicationInvariantScopeTarget::Relation("GroupRoot".into()),
                 ApplicationInvariantScopeTarget::Relation("Next".into()),
+                ApplicationInvariantScopeTarget::Relation("InnerLink".into()),
             ],
             [
                 ApplicationInvariantScopeTarget::Entity("Node".into()),
                 ApplicationInvariantScopeTarget::Relation("GroupRoot".into()),
                 ApplicationInvariantScopeTarget::Relation("Next".into()),
+                ApplicationInvariantScopeTarget::Relation("InnerLink".into()),
             ],
             "primary-relational-provider",
             ApplicationInvariantCostPosture::Touched,

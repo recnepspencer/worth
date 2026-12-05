@@ -62,7 +62,7 @@ pub struct Node;
 impl fragment::Entity for Node {
     const NAME: &'static str = "Node";
     type Aspects = (NodeData,);
-    type Relations = (GroupRoot, Next);
+    type Relations = (GroupRoot, Next, InnerLink);
 }
 impl Node {
     pub fn reference() -> ApplicationEntityRef<WalkSchema, Self> {
@@ -208,6 +208,17 @@ impl fragment::Relation for Next {
     type To = Node;
 }
 impl Next {
+    pub fn reference() -> ApplicationRelationRef<WalkSchema, Self, Node, Node> {
+        relation(WalkSchemaRecords, Node, Self)
+    }
+}
+
+pub struct InnerLink;
+impl fragment::Relation for InnerLink {
+    const NAME: &'static str = "InnerLink";
+    type To = Node;
+}
+impl InnerLink {
     pub fn reference() -> ApplicationRelationRef<WalkSchema, Self, Node, Node> {
         relation(WalkSchemaRecords, Node, Self)
     }

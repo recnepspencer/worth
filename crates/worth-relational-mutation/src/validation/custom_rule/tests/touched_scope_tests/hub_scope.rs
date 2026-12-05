@@ -8,22 +8,6 @@ pub(super) fn edges(degree: usize) -> Vec<(usize, usize, KindId)> {
         .collect()
 }
 
-pub(super) fn append(shared: EntityId, new_neighbor: EntityId) -> MergedCommitPlan {
-    MergedCommitPlan {
-        transaction_id: TransactionId(9_002),
-        merged_intents: vec![MutationIntent::Create(CreateIntent::Relation(
-            RelationSpec {
-                partition_id: shared.partition_id,
-                kind_id: KindId(2),
-                client_key: ClientKey::raw("planned"),
-                source: EntityReference::Existing(shared),
-                target: EntityReference::Existing(new_neighbor),
-                fields: Default::default(),
-            },
-        ))],
-    }
-}
-
 pub(super) fn assert_explicit_hub_reads(
     planner: &CustomInvariantScopePlanner<'_>,
     reachable: &[EntityId],

@@ -186,17 +186,11 @@ impl SourceRead for StateSource<'_, '_, '_, '_, '_, '_, '_> {
                 .and_then(|n| n.checked_add(1))
                 .ok_or(DefinitionDenial::WorkBudgetExceeded)?,
         )?;
-        let ids = if probe.outgoing {
-            self.view
-                .outgoing_relations_for_entity_observed(probe.anchor, || {
-                    self.acquired(Acquisition::Relation)
-                })?
-        } else {
-            self.view
-                .incoming_relations_for_entity_observed(probe.anchor, || {
-                    self.acquired(Acquisition::Relation)
-                })?
-        };
+        let ids = self
+            .view
+            .relations_for_entity_observed(probe.anchor, probe.outgoing, || {
+                self.acquired(Acquisition::Relation)
+            })?;
         self.acquired(Acquisition::Adjacency)?;
         self.reads.adjacency_lists = self
             .reads

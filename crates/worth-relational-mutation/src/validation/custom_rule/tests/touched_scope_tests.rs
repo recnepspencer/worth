@@ -6,6 +6,7 @@ use worth_relational_storage::internal_port::storage::overlay::current_access::C
 use worth_relational_storage::internal_port::storage::overlay::access::OverlayStateView;
 use worth_relational_storage::internal_port::storage::overlay::partition::PartitionState;
 use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
+use crate::contracts::validation::data::custom_rule::touched_scope::{TouchedStructuralSet, planned_records::StructuralCountView};
 use crate::contracts::validation::data::descriptor::CustomInvariantAccessContract;
 use std::collections::BTreeMap;
 
@@ -22,7 +23,7 @@ fn direct_scope_preparation_is_independent_of_untouched_hub_degree() {
             relation_partition_for_test(id, degree + 2, &hub_scope::edges(degree));
         let partitions = BTreeMap::from([(id, partition)]);
         let (shared, new_neighbor) = (entities[0], entities[degree + 1]);
-        let plan = hub_scope::append(shared, new_neighbor);
+        let plan = append_to_hub(shared, new_neighbor);
         let observation = InvariantObservation::committed_branch(&partitions);
         let work = CustomInvariantWorkMeter::new(None);
         let prepared = PreparedCustomInvariantScope::capture(
@@ -110,9 +111,6 @@ fn proposed_delete_direct_scope_keeps_both_old_endpoints() {
 
 #[test]
 fn touched_scope_tracks_planned_relation_endpoint_updates() {
-    let host_request = worth_harness::facade::execution_fixture::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
     let (partitions, entities, relation_id) = scope_partitions(3);
     let (source, new_target) = (entities[0], entities[2]);
     let intent = MutationIntent::Relation(RelationMutationIntent::UpdateEndpoints(
@@ -127,32 +125,17 @@ fn touched_scope_tracks_planned_relation_endpoint_updates() {
         transaction_id: TransactionId(9_004),
         merged_intents: vec![intent],
     };
-    let observation = InvariantObservation::committed_branch(&partitions);
-    let prepared_scope = scope_with_access(
-        VersionId(1),
-        &observation,
-        Some(&merged_plan),
-        &test_access_contract(),
-    );
-    let instrumentation = RuntimeInstrumentation::default();
-    let planner = test_scope_planner(
-        &instrumentation,
-        *execution,
-        &observation,
-        VersionId(1),
-        &prepared_scope,
-    );
+    let (touched, counts) = committed_touches(&partitions, &merged_plan);
 
-    let updates = planner.touched().planned_relation_endpoint_updates();
+    let updates = touched.planned_relation_endpoint_updates();
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0].relation_id(), relation_id);
     assert_eq!(updates[0].kind_id(), KindId(2));
     assert_eq!(updates[0].source(), &EntityReference::Existing(source));
     assert_eq!(updates[0].target(), &EntityReference::Existing(new_target));
-    assert_eq!(planner.counts().planned_relation_endpoint_update_count(), 1);
+    assert_eq!(counts.planned_relation_endpoint_update_count(), 1);
     assert_eq!(
-        planner
-            .touched()
+        touched
             .provenance_summary()
             .planned_relation_endpoint_update_count,
         1
@@ -161,9 +144,6 @@ fn touched_scope_tracks_planned_relation_endpoint_updates() {
 
 #[test]
 fn touched_scope_tracks_planned_relation_endpoint_updates_to_created_entities() {
-    let host_request = worth_harness::facade::execution_fixture::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
     let (partitions, entities, relation_id) = scope_partitions(2);
     let source = entities[0];
     let created_target = CreatedEntityRef {
@@ -190,23 +170,9 @@ fn touched_scope_tracks_planned_relation_endpoint_updates_to_created_entities() 
         transaction_id: TransactionId(9_004),
         merged_intents: vec![create_target, update_relation],
     };
-    let observation = InvariantObservation::committed_branch(&partitions);
-    let prepared_scope = scope_with_access(
-        VersionId(1),
-        &observation,
-        Some(&merged_plan),
-        &test_access_contract(),
-    );
-    let instrumentation = RuntimeInstrumentation::default();
-    let planner = test_scope_planner(
-        &instrumentation,
-        *execution,
-        &observation,
-        VersionId(1),
-        &prepared_scope,
-    );
+    let (touched, counts) = committed_touches(&partitions, &merged_plan);
 
-    let updates = planner.touched().planned_relation_endpoint_updates();
+    let updates = touched.planned_relation_endpoint_updates();
     assert_eq!(updates.len(), 1);
     assert_eq!(updates[0].relation_id(), relation_id);
     assert_eq!(updates[0].kind_id(), KindId(2));
@@ -219,9 +185,6 @@ fn touched_scope_tracks_planned_relation_endpoint_updates_to_created_entities() 
 
 #[test]
 fn touched_scope_tracks_planned_relation_deletes() {
-    let host_request = worth_harness::facade::execution_fixture::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
     let (partitions, _, relation_id) = scope_partitions(2);
     let intent = MutationIntent::Relation(RelationMutationIntent::Delete(DeleteRelationIntent {
         relation_id,
@@ -230,31 +193,37 @@ fn touched_scope_tracks_planned_relation_deletes() {
         transaction_id: TransactionId(9_004),
         merged_intents: vec![intent],
     };
-    let observation = InvariantObservation::committed_branch(&partitions);
-    let prepared_scope = scope_with_access(
+    let (touched, counts) = committed_touches(&partitions, &merged_plan);
+
+    assert_eq!(touched.planned_relation_deletes(), &[relation_id]);
+    assert_eq!(counts.planned_relation_delete_count(), 1);
+    assert_eq!(
+        touched.provenance_summary().planned_relation_delete_count,
+        1
+    );
+}
+
+fn committed_touches(
+    partitions: &BTreeMap<PartitionId, PartitionState>,
+    plan: &MergedCommitPlan,
+) -> (TouchedStructuralSet, StructuralCountView) {
+    let host = worth_harness::facade::execution_fixture::serial_request();
+    let observation = InvariantObservation::committed_branch(partitions);
+    let prepared = scope_with_access(
         VersionId(1),
         &observation,
-        Some(&merged_plan),
+        Some(plan),
         &test_access_contract(),
     );
     let instrumentation = RuntimeInstrumentation::default();
     let planner = test_scope_planner(
         &instrumentation,
-        *execution,
+        worth_execution::ExecutionRequest::serial(&host),
         &observation,
         VersionId(1),
-        &prepared_scope,
+        &prepared,
     );
-
-    assert_eq!(planner.touched().planned_relation_deletes(), &[relation_id]);
-    assert_eq!(planner.counts().planned_relation_delete_count(), 1);
-    assert_eq!(
-        planner
-            .touched()
-            .provenance_summary()
-            .planned_relation_delete_count,
-        1
-    );
+    (planner.touched().clone(), planner.counts().clone())
 }
 
 fn test_scope_planner<'a>(
@@ -273,13 +242,7 @@ fn test_scope_planner<'a>(
         VersionId(1),
         prepared,
         super::CustomInvariantWorkMeter::new(Some(std::num::NonZeroU64::new(4096).unwrap())),
-        Arc::new(CustomInvariantAccessContract {
-            read_entity_kinds: vec![KindId(1)],
-            read_relation_kinds: vec![KindId(2)],
-            affected_entity_kinds: vec![KindId(1)],
-            affected_relation_kinds: vec![KindId(2)],
-            include_relation_endpoint_entity_touches: true,
-        }),
+        Arc::new(test_access_contract()),
     )
 }
 

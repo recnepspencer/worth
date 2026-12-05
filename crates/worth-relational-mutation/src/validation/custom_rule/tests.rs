@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use crate::contracts::identity::data::primitives::{KindId, PartitionId, VersionId};
+use crate::contracts::identity::data::record_ids::EntityId;
 use crate::contracts::symbols::data::client_key::ClientKey;
 use crate::contracts::transactions::data::intents::mutation_intent::{
     CreateIntent, DeleteEntityIntent, DeleteRelationIntent, MutationIntent, RelationMutationIntent,
@@ -57,6 +58,22 @@ fn scope_with_access(
     )
 }
 
+fn append_to_hub(shared: EntityId, new_neighbor: EntityId) -> MergedCommitPlan {
+    MergedCommitPlan {
+        transaction_id: TransactionId(9_002),
+        merged_intents: vec![MutationIntent::Create(CreateIntent::Relation(
+            RelationSpec {
+                partition_id: shared.partition_id,
+                kind_id: KindId(2),
+                client_key: ClientKey::raw("planned"),
+                source: EntityReference::Existing(shared),
+                target: EntityReference::Existing(new_neighbor),
+                fields: Default::default(),
+            },
+        ))],
+    }
+}
+
 #[test]
 fn unrelated_shared_endpoint_does_not_expand_its_existing_adjacency() {
     let host_request = worth_harness::facade::execution_fixture::serial_request();
@@ -71,19 +88,7 @@ fn unrelated_shared_endpoint_does_not_expand_its_existing_adjacency() {
     let shared = entities[0];
     let target = entities[65];
     let version = VersionId(1);
-    let relation = MutationIntent::Create(CreateIntent::Relation(RelationSpec {
-        partition_id: crate::contracts::identity::data::primitives::PartitionId::main(),
-        kind_id: KindId(2),
-        client_key: ClientKey::raw("planned"),
-        source: EntityReference::Existing(shared),
-        target: EntityReference::Existing(target),
-        fields: crate::contracts::transactions::data::aspect_field_patch::AspectFieldPatch::default(
-        ),
-    }));
-    let merged_plan = MergedCommitPlan {
-        transaction_id: TransactionId(9_001),
-        merged_intents: vec![relation],
-    };
+    let merged_plan = append_to_hub(shared, target);
     let access = crate::contracts::validation::data::descriptor::CustomInvariantAccessContract {
         read_entity_kinds: vec![KindId(1)],
         read_relation_kinds: vec![KindId(2)],

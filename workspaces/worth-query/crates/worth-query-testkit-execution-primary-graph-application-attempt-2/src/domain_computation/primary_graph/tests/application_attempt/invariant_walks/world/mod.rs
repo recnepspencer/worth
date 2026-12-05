@@ -59,11 +59,12 @@ pub fn install(graph: Graph) -> World {
 }
 
 pub fn install_with_probe(graph: Graph, probe: Probe) -> World {
-    install_with_probe_factory(graph, move |resolver| probe::resolve(resolver, probe))
+    install_with_probe_factory(graph, &[], move |resolver| probe::resolve(resolver, probe))
 }
 
 pub fn install_with_probe_factory<Rule>(
     graph: Graph,
+    inner_links: &[(u64, u64)],
     factory: impl FnOnce(
             &WorthQueryApplicationInvariantSchemaResolver<'_, WalkSchema>,
         ) -> Result<Rule, String>
@@ -75,6 +76,7 @@ where
 {
     install_world(
         graph,
+        inner_links,
         Box::new(move |factories, diagnostic| factories.bind(diagnostic, factory).unwrap()),
     )
 }
@@ -86,13 +88,14 @@ type BindProbe = Box<
     ),
 >;
 
-fn install_world(graph: Graph, bind_probe: BindProbe) -> World {
+fn install_world(graph: Graph, inner_links: &[(u64, u64)], bind_probe: BindProbe) -> World {
     let observation = Observation::default();
     // Each node authors its own entity plus NodeOwner and GroupRoot relations.
     let setup_items = graph
         .nodes
         .checked_mul(3)
         .and_then(|rows| rows.checked_add(graph.edges.len()))
+        .and_then(|rows| rows.checked_add(inner_links.len()))
         .unwrap();
     const NATIVE_AUTHORING_ALLOWANCE_PER_ROW: u64 = 1_000_000;
     let setup_work = u64::try_from(setup_items)
@@ -159,6 +162,16 @@ fn install_world(graph: Graph, bind_probe: BindProbe) -> World {
             )
             .unwrap();
         crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::world::seed::graph(&mut bootstrap, graph);
+        for &(from, to) in inner_links {
+            bootstrap
+                .bind_relation(WorthQueryApplicationRelationSeed::new(
+                    InnerLink::reference(),
+                    format!("inner-{from}-{to}"),
+                    node_key(from),
+                    node_key(to),
+                ))
+                .unwrap();
+        }
         worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::invariant_walks::decision_walks::handler::install(&schema, &mut bootstrap);
         let invariant = bootstrap.retain_invariant_projection_authority();
         let application = bootstrap
