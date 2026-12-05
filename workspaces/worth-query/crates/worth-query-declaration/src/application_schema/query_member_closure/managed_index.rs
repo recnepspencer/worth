@@ -1,9 +1,8 @@
 //! Resolve descriptive index sources without issuing provider or source authority.
 use super::super::{ApplicationSchemaDeclarationDenial as Denial, ApplicationSchemaMember};
 use crate::application_query::{
-    ApplicationManagedIndexDefinitionDenial as Cause, ApplicationQueryAuthorizationRequirement,
-    ApplicationQueryDisclosurePosture, ErasedApplicationManagedIndexDefinition,
-    ErasedApplicationQueryDefinition,
+    ApplicationManagedIndexDefinitionDenial as Cause, ApplicationQueryDisclosurePosture,
+    ErasedApplicationManagedIndexDefinition, ErasedApplicationQueryDefinition,
 };
 use std::collections::BTreeMap;
 
@@ -51,18 +50,7 @@ pub(super) fn validate(members: &[ApplicationSchemaMember]) -> Result<(), Denial
         let definition = indexes
             .get(selection.parts().index.as_str())
             .ok_or_else(|| denied(&selection.parts().index, Cause::MissingSource))?;
-        let source = queries
-            .get(
-                definition
-                    .parts()
-                    .source
-                    .binding
-                    .parts()
-                    .query_name
-                    .as_str(),
-            )
-            .expect("the complete Source roster was validated above");
-        validate_parent(definition, parent, source)
+        validate_parent(definition, parent)
             .map_err(|cause| denied(&definition.parts().name, cause))?;
     }
     Ok(())
@@ -139,13 +127,7 @@ fn validate_source(
 fn validate_parent(
     index: &ErasedApplicationManagedIndexDefinition,
     parent: &ErasedApplicationQueryDefinition,
-    source_query: &ErasedApplicationQueryDefinition,
 ) -> Result<(), Cause> {
-    if source_query.authorization() != &ApplicationQueryAuthorizationRequirement::Public
-        && parent.basis_support().pinned()
-    {
-        return Err(Cause::UnsupportedParentBasis);
-    }
     let parts = index.parts();
     let selection = parent.managed_index().expect("selected parent");
     let source = parts.source.binding.parts();

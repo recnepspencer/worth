@@ -6,10 +6,18 @@ use crate::domain_computation::primary_graph::{
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryParameterSet, ApplicationQueryScopeBinding,
 };
+use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind as AuthorizationDenial,
+    WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal,
+};
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
-use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_query_installation::facade::{
+    WorthQueryInstalledApplicationQueryAuthorization, WorthQueryInstalledApplicationQueryBinding,
+};
 
 impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
     #[allow(clippy::too_many_arguments)]
@@ -82,6 +90,13 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
                         cause,
                     })
                 })?;
+            self.confirm_retained_source_principal(
+                execution,
+                installed,
+                principal.principal().principal_entity_id(),
+                native,
+            )
+            .map_err(|stop| self.record_control_refusal(stop))?;
             return consume(plan, native);
         }
         let controls = WorthQueryApplicationQueryControls::selected_read_one_shot(
@@ -146,5 +161,40 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
                 })
             })?;
         consume(plan, native)
+    }
+
+    fn confirm_retained_source_principal<B: ApplicationQueryBinding<Schema>>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        installed: &WorthQueryInstalledApplicationQueryBinding<Schema, B>,
+        current_principal: worth_relational::facade::identity::EntityId,
+        native: &mut ApplicationQueryNativeAccess<'_>,
+    ) -> Result<(), SourceQueryObservationStop> {
+        let requirement = match installed.query().authorization() {
+            WorthQueryInstalledApplicationQueryAuthorization::Public => return Ok(()),
+            WorthQueryInstalledApplicationQueryAuthorization::Ability(requirement) => requirement,
+        };
+        let retained_principal = self
+            .shared
+            .selected()
+            .resolve_candidate_principal_with_native_access(
+                execution,
+                installed.principal_binding(),
+                self.principal.identity(),
+                native,
+            )
+            .map_err(SourceQueryObservationStop::Principal)?;
+        if retained_principal != Ok(current_principal) {
+            return Err(SourceQueryObservationStop::Preparation {
+                phase: SourceQueryPreparationPhase::Permission,
+                cause: WorthQueryApplicationQueryAdmissionDenial::from_authorization(
+                    WorthQueryOperationAuthorizationDenial::new(
+                        AuthorizationDenial::Refused(AuthorizationRefusal::PermissionDenied),
+                        requirement.policy(),
+                    ),
+                ),
+            });
+        }
+        Ok(())
     }
 }

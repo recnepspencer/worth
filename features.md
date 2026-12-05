@@ -36,6 +36,10 @@ revision while the branch advances. Each reader uses its own request budget
 and admits the current principal and grants. An owned session's snapshot keeps
 the Home and its read basis alive until the snapshot drops.
 
+A natively maintained managed index can use a Source that requires a READ
+ability. A Parent reading through a pin uses the Source at the pinned commit
+and requires Source READ at both the pinned commit and the current branch head.
+
 On Memory and Directory Homes, `session.run_and_pin(..)` returns the mutation
 result and a snapshot of the revision it committed. Directory Homes commit
 the frontier pin in the same WAL member as the mutation, so recovery preserves
