@@ -1,4 +1,10 @@
-//! Installed domain rules and bounded proposed-state access for application hosts.
+//! Installed domain rules and bounded committed and proposed-state access.
+//!
+//! An ordinary rule can declare `managed_index_read` and retain a managed index
+//! for an observed scope entity with
+//! [`WorthQueryApplicationInvariantScopePlanner::retain_managed_index_at`].
+//! Rules declared with `managed_index_source` receive one invocation per
+//! affected Source scope and use `retain_managed_index` within each invocation.
 
 /// Refuse with an application's structured code and message: declare
 /// `type Refusal = WorthQueryDomainRefusal; type RefusalBinding = WorthQueryDomainRefusalBinding;`.

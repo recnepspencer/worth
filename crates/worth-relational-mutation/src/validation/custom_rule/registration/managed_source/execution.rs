@@ -18,22 +18,25 @@ use crate::validation::custom_rule::{
 use crate::validation::engine::InvariantRuntimeView;
 use std::sync::Arc;
 
-pub(super) struct SourceScopedRule {
+pub(super) struct ManagedSourceRule {
     inner: Arc<dyn ErasedCustomInvariantRule>,
     sources: Arc<[ManagedIndexSourceProgram]>,
     identity: CustomInvariantSemanticIdentity,
+    dispatch_by_source: bool,
 }
 
-impl SourceScopedRule {
+impl ManagedSourceRule {
     pub(super) fn new(
         inner: Arc<dyn ErasedCustomInvariantRule>,
         sources: Arc<[ManagedIndexSourceProgram]>,
         identity: CustomInvariantSemanticIdentity,
+        dispatch_by_source: bool,
     ) -> Self {
         Self {
             inner,
             sources,
             identity,
+            dispatch_by_source,
         }
     }
 
@@ -67,6 +70,12 @@ impl SourceScopedRule {
             work: planner.work_meter(),
         })
     }
+}
+
+impl ErasedCustomInvariantRule for ManagedSourceRule {
+    fn supports_checked_preparation(&self) -> bool {
+        self.inner.supports_checked_preparation()
+    }
 
     fn prepare(
         &self,
@@ -74,13 +83,16 @@ impl SourceScopedRule {
         planner: &mut CustomInvariantScopePlanner<'_>,
         checked: Option<&dyn CustomInvariantLeaseBudget>,
     ) -> Option<Arc<dyn PreparedCustomInvariantExecution>> {
-        let scopes = match self.scopes(planner) {
-            Ok(scopes) => scopes,
-            Err(failed) => return Some(failed),
+        let scopes = self.dispatch_by_source.then(|| self.scopes(planner));
+        let scopes = match scopes {
+            Some(Err(failed)) => return Some(failed),
+            Some(Ok(scopes)) => scopes,
+            None => Vec::new(),
         };
+        let ordinary = (!self.dispatch_by_source).then_some(None);
+        let count = scopes.len() + usize::from(ordinary.is_some());
         let work = planner.work_meter();
-        let Some(bytes) = scopes
-            .len()
+        let Some(bytes) = count
             .checked_mul(size_of::<(
                 ManagedSourceInvocation,
                 Arc<dyn PreparedCustomInvariantExecution>,
@@ -95,11 +107,11 @@ impl SourceScopedRule {
             return Some(self.failed(planner, "managed Source invocation allocation refused"));
         }
         let mut children = Vec::new();
-        if children.try_reserve_exact(scopes.len()).is_err() {
+        if children.try_reserve_exact(count).is_err() {
             work.mark_exceeded();
             return Some(self.failed(planner, "managed Source invocation allocation failed"));
         }
-        for scope in scopes {
+        for scope in ordinary.into_iter().chain(scopes.into_iter().map(Some)) {
             if planner.check_live().is_err() || !work.checkpoint(1) {
                 return Some(self.failed(planner, "managed Source invocation stopped"));
             }
@@ -108,15 +120,9 @@ impl SourceScopedRule {
             let invocation = ManagedSourceInvocation {
                 scope,
                 sources: self.sources.clone(),
-                audience: self.identity.clone(),
             };
             let previous = planner.managed_scope.replace(invocation.clone());
-            let child = match checked {
-                Some(budget) => self
-                    .inner
-                    .prepare_for_execution_checked(runtime, planner, budget),
-                None => Some(self.inner.prepare_for_execution(runtime, planner)),
-            };
+            let child = self.inner.prepare(runtime, planner, checked);
             planner.managed_scope = previous;
             children.push((invocation, child?));
         }
@@ -126,30 +132,6 @@ impl SourceScopedRule {
             identity: self.identity.clone(),
             checked_support: self.inner.supports_checked_preparation(),
         }))
-    }
-}
-
-impl ErasedCustomInvariantRule for SourceScopedRule {
-    fn supports_checked_preparation(&self) -> bool {
-        self.inner.supports_checked_preparation()
-    }
-
-    fn prepare_for_execution(
-        &self,
-        runtime: &InvariantRuntimeView,
-        planner: &mut CustomInvariantScopePlanner<'_>,
-    ) -> Arc<dyn PreparedCustomInvariantExecution> {
-        self.prepare(runtime, planner, None)
-            .expect("ordinary preparation always returns its result")
-    }
-
-    fn prepare_for_execution_checked(
-        &self,
-        runtime: &InvariantRuntimeView,
-        planner: &mut CustomInvariantScopePlanner<'_>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Arc<dyn PreparedCustomInvariantExecution>> {
-        self.prepare(runtime, planner, Some(budget))
     }
 }
 
@@ -173,45 +155,27 @@ impl ScopedExecutions {
 }
 
 impl PreparedCustomInvariantExecution for ScopedExecutions {
-    fn evaluate(&self, context: &CustomInvariantExecutionContext<'_>) -> Outcome {
-        for (invocation, child) in &self.children {
-            if context.check_live().is_err() {
-                return self.failure("original managed Source request stopped");
-            }
-            match context
-                .in_managed_source_invocation(invocation.clone(), |context| child.evaluate(context))
-            {
-                Outcome::Verdict(CustomInvariantVerdict::Pass) => {}
-                refused => return refused,
-            }
-        }
-        Outcome::Verdict(CustomInvariantVerdict::Pass)
-    }
-
-    fn evaluate_checked(
+    fn evaluate(
         &self,
         context: &CustomInvariantExecutionContext<'_>,
-        budget: &dyn CustomInvariantLeaseBudget,
+        checked: Option<&dyn CustomInvariantLeaseBudget>,
     ) -> Option<Outcome> {
-        // A serial legacy rule may use the existing ordinary entrance. Refuse
-        // before executing any child, so fallback cannot replay a partial group.
-        if !self.checked_support {
+        // Refuse the checked entrance before executing any child. Serial fallback
+        // can then take the ordinary entrance without replaying a partial group.
+        if checked.is_some() && !self.checked_support {
             return None;
         }
         for (invocation, child) in &self.children {
             if context.check_live().is_err() {
                 return Some(self.failure("original managed Source request stopped"));
             }
-            match context.in_managed_source_invocation(invocation.clone(), |context| {
-                child.evaluate_checked(context, budget)
-            }) {
-                Some(Outcome::Verdict(CustomInvariantVerdict::Pass)) => {}
-                Some(refused) => return Some(refused),
-                None => {
-                    return Some(self.failure(
-                        "declared checked managed Source rule returned no checked result",
-                    ))
-                }
+            let outcome = context
+                .in_managed_source_invocation(invocation.clone(), |context| {
+                    child.evaluate(context, checked)
+                })
+                .unwrap_or_else(|| self.failure("managed Source rule returned no verdict"));
+            if !matches!(outcome, Outcome::Verdict(CustomInvariantVerdict::Pass)) {
+                return Some(outcome);
             }
         }
         Some(Outcome::Verdict(CustomInvariantVerdict::Pass))

@@ -108,6 +108,7 @@ fn invariant_source_policy_revision_is_explicit_and_refuses_unversioned_or_futur
             ARCHIVE_DECODE,
             definition(),
             ApplicationManagedIndexColdSource::AdmitRebuild,
+            true,
         ),
     };
     let bytes = encode_member(&member);
@@ -130,6 +131,23 @@ fn invariant_source_policy_revision_is_explicit_and_refuses_unversioned_or_futur
         try_decode_member(&unversioned).unwrap_err().kind(),
         Kind::UnsupportedRecordVariant
     );
+}
+
+#[test]
+fn ordinary_index_reads_round_trip_with_their_own_dispatch_meaning() {
+    let member = ApplicationSchemaMember::InvariantManagedIndexSource {
+        invariant: "UniqueNames".into(),
+        execution_point: ApplicationInvariantExecutionPoint::CommitBoundary,
+        requirement: ApplicationInvariantManagedIndexSource::from_untrusted_parts(
+            ARCHIVE_DECODE,
+            definition(),
+            ApplicationManagedIndexColdSource::AdmitRebuild,
+            false,
+        ),
+    };
+    let bytes = encode_member(&member);
+    assert_eq!(&bytes[..4], &[0, 67, 0, 1]);
+    assert_eq!(decode_member(&bytes), member);
 }
 
 #[test]

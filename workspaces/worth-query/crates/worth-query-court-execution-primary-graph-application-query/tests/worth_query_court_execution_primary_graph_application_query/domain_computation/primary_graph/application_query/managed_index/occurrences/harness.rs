@@ -25,7 +25,10 @@ use worth_query_installation::facade::{
 use worth_relational::facade::{
     identity::{EntityId, KindId, PartitionId, RelationId},
     mvcc::{PublicationCompanionRegistration, RelationalTransactionIntent},
-    runtime::{CustomInvariantRegistration, RelationalRuntime, RelationalRuntimeApi},
+    runtime::{
+        CustomInvariantRegistration, ManagedIndexSourceProgram, RelationalRuntime,
+        RelationalRuntimeApi,
+    },
     schema::RelationalSchemaRegistry,
     symbols::ClientKey,
     transactions::{
@@ -153,23 +156,12 @@ impl Harness {
                 .unwrap()
                 .clone()
         });
-        let mut entity_kinds = vec![scope_kind, node_kind, tag_kind];
-        let mut relation_kinds = vec![contains_kind, self_link_kind, tag_link_kind];
-        for route in program.projection_routes() {
-            entity_kinds.push(route.endpoint_kind());
-            relation_kinds.push(route.physical_relation().0);
-        }
-        entity_kinds.sort_unstable();
-        entity_kinds.dedup();
-        relation_kinds.sort_unstable();
-        relation_kinds.dedup();
-        let rule = CustomInvariantRegistration::new(SourceTriggerRule {
-            program: program.clone(),
-            entity_kinds,
-            relation_kinds,
-        })
-        .unwrap()
-        .with_managed_index_sources(vec![program])
+        let rule = source_trigger(
+            &program,
+            vec![scope_kind, node_kind, tag_kind],
+            vec![contains_kind, self_link_kind, tag_link_kind],
+        )
+        .with_managed_index_sources(vec![program], true)
         .unwrap();
         let runtime = RelationalRuntimeApi::builder()
             .schema_registry(registry)
@@ -339,4 +331,43 @@ impl Harness {
             entity_id,
         }))
     }
+}
+
+fn source_trigger(
+    program: &ManagedIndexSourceProgram,
+    mut entity_kinds: Vec<KindId>,
+    mut relation_kinds: Vec<KindId>,
+) -> CustomInvariantRegistration {
+    for route in program.projection_routes() {
+        entity_kinds.push(route.endpoint_kind());
+        relation_kinds.push(route.physical_relation().0);
+    }
+    entity_kinds.sort_unstable();
+    entity_kinds.dedup();
+    relation_kinds.sort_unstable();
+    relation_kinds.dedup();
+    CustomInvariantRegistration::new(SourceTriggerRule {
+        program: program.clone(),
+        entity_kinds,
+        relation_kinds,
+    })
+    .unwrap()
+}
+
+pub(super) fn zero_field_catalog() -> (
+    RelationalSchemaRegistry,
+    ManagedIndexSourceProgram,
+    CustomInvariantRegistration,
+) {
+    let (layout, registry, _) = lower_schema::<ZeroFieldIndex>();
+    let program = layout
+        .managed_source_for_test(ZeroFieldIndex::NAME)
+        .unwrap()
+        .clone();
+    let entities =
+        ["Scope", "ZeroNode", "Tag"].map(|name| layout.entity_kind_for_test(name).unwrap());
+    let relations = ["ContainsZero", "ZeroSelf", "ZeroTag"]
+        .map(|name| *layout.relation(name).unwrap().kind_for_test());
+    let trigger = source_trigger(&program, entities.to_vec(), relations.to_vec());
+    (registry, program, trigger)
 }

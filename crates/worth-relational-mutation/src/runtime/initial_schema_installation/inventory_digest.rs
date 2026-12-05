@@ -2,18 +2,17 @@
 use crate::contracts::execution::denial_cause::RelationalExecutionDenialCause as Denial;
 use crate::contracts::schema::compilation_control::SchemaCompilationControl;
 use crate::contracts::validation::data::descriptor::CustomInvariantAccessContract;
-use crate::contracts::validation::data::execution::{
-    InvariantExecutionPoint, InvariantFailureEffect,
-};
+use crate::contracts::validation::data::execution::InvariantFailureEffect;
 use crate::contracts::validation::data::groups::InvariantCostClass;
 use crate::contracts::validation::data::rule_id::CustomInvariantSemanticVersion;
+use crate::validation::custom_rule::registration::CustomInvariantSourceCatalogOwnerPort as _;
 use crate::validation::custom_rule::CustomInvariantRegistration;
 use sha2::{Digest, Sha256};
 
 type BorrowedIdentity<'a> = (
     &'a str,
     CustomInvariantSemanticVersion,
-    InvariantExecutionPoint,
+    [u8; 2],
     &'a str,
     u32,
     InvariantCostClass,
@@ -47,7 +46,10 @@ pub fn custom_invariant_inventory_digest_for_compilation(
         identities.push((
             descriptor.identity.rule_id.as_str(),
             descriptor.identity.semantic_version,
-            registration.execution_point(),
+            [
+                registration.execution_point() as u8,
+                u8::from(registration.dispatches_by_source()),
+            ],
             &descriptor.display_name,
             registration.groups().mask(),
             registration.cost_class(),
@@ -60,13 +62,13 @@ pub fn custom_invariant_inventory_digest_for_compilation(
     identities.sort_unstable();
     control.checkpoint()?;
     let mut digest = Sha256::new();
-    for (rule, version, point, display_name, groups, cost, failure, work, access) in identities {
+    for (rule, version, dispatch, display_name, groups, cost, failure, work, access) in identities {
         control.checkpoint()?;
         digest.update((rule.len() as u64).to_le_bytes());
         mix_text(&mut digest, rule, control)?;
         digest.update(version.major.to_le_bytes());
         digest.update(version.minor.to_le_bytes());
-        digest.update([point as u8]);
+        digest.update(dispatch);
         digest.update((display_name.len() as u64).to_le_bytes());
         mix_text(&mut digest, display_name, control)?;
         digest.update(groups.to_le_bytes());

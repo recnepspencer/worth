@@ -40,17 +40,11 @@ fn digest_programs<'source>(
     sources: impl Iterator<Item = &'source ManagedIndexSourceProgram> + Clone,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<HomeProgramTransitionCatalogDigest, Denial> {
-    let mut source_count = 0usize;
+    let mut count = invariants.len();
     for _ in sources.clone() {
         request.consult().map_err(Denial::Request)?;
-        source_count = source_count
-            .checked_add(1)
-            .ok_or(Denial::CapacityOverflow)?;
+        count = count.checked_add(1).ok_or(Denial::CapacityOverflow)?;
     }
-    let count = invariants
-        .len()
-        .checked_add(source_count)
-        .ok_or(Denial::CapacityOverflow)?;
     let bytes = count
         .checked_mul(size_of::<[u8; 32]>())
         .ok_or(Denial::CapacityOverflow)?;
@@ -67,12 +61,15 @@ fn digest_programs<'source>(
         hash.update(identity.rule_id.as_str().as_bytes());
         hash.update(identity.semantic_version.major.to_le_bytes());
         hash.update(identity.semantic_version.minor.to_le_bytes());
-        hash.update([invariant.execution_point() as u8]);
-        hash.update([u8::from(
-            invariant
-                .access_contract()
-                .include_relation_endpoint_entity_touches,
-        )]);
+        hash.update([
+            invariant.execution_point() as u8,
+            u8::from(
+                invariant
+                    .access_contract()
+                    .include_relation_endpoint_entity_touches,
+            ),
+            u8::from(invariant.dispatches_by_source()),
+        ]);
         hash.update((invariant.managed_sources().len() as u64).to_le_bytes());
         for source in invariant.managed_sources().iter() {
             hash.update(program_digest(source, request)?);

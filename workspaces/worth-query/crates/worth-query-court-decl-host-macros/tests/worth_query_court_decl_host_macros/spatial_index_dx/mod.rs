@@ -7,6 +7,7 @@ mod fold_court;
 pub(crate) mod indexed_scope;
 mod maintenance_court;
 mod merge_court;
+mod ordinary_scope;
 mod pinned_snapshot_court;
 mod program;
 mod provider_court;

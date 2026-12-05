@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn validate(members: &[Member]) -> Result<(), Denial> {
     let mut associations = BTreeSet::new();
     let mut scopes = BTreeMap::new();
+    let mut dispatches = BTreeMap::new();
     for member in members {
         let Member::InvariantManagedIndexSource {
             invariant,
@@ -31,6 +32,15 @@ pub(super) fn validate(members: &[Member]) -> Result<(), Denial> {
         let (read, affected) =
             rule_audience(members, invariant, *execution_point).ok_or_else(denied)?;
         let source = source_query(members, requirement).ok_or_else(denied)?;
+        if dispatches
+            .insert((invariant, execution_point), requirement.dispatches())
+            .is_some_and(|previous| previous != requirement.dispatches())
+        {
+            return Err(denied());
+        }
+        if !requirement.dispatches() {
+            continue;
+        }
         let binding = requirement.definition().parts().source.binding.parts();
         let scope = (
             [

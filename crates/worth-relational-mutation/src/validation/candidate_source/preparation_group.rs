@@ -35,11 +35,8 @@ impl SourcePreparationGroup {
         control: SchemaCompilationControl<'_, '_>,
     ) -> Result<Option<Self>, CompilationDenial> {
         control.checkpoint().map_err(CompilationDenial::Execution)?;
-        if registration.managed_sources.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(Self {
-            programs: registration.managed_sources.clone(),
+        Ok(registration.dispatched_sources().map(|programs| Self {
+            programs: programs.clone(),
             access: registration.access_contract().clone(),
             maximum_work_units: registration.maximum_work_units(),
             owner: PreparationOwner::Invariant,

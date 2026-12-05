@@ -15,7 +15,12 @@ pub(super) fn append(
     else {
         unreachable!("invariant Source canonical dispatch")
     };
-    basis.text(format!("{prefix}.kind"), "invariant-managed-index-source");
+    let kind = if requirement.dispatches() {
+        "invariant-managed-index-source"
+    } else {
+        "invariant-managed-index-read"
+    };
+    basis.text(format!("{prefix}.kind"), kind);
     basis.text(format!("{prefix}.invariant"), invariant);
     basis.text(
         format!("{prefix}.execution-point"),

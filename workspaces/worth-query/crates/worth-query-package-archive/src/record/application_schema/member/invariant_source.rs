@@ -12,6 +12,9 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationInvariantExecutionPoint as Point, ApplicationSchemaMember as Member,
 };
 
+pub(super) const DISPATCH_TAG: u16 = 49;
+pub(super) const READ_TAG: u16 = 67;
+
 pub(super) fn write(output: &mut dyn BinaryEncodingSink, member: &Member) -> Result<(), Denial> {
     let Member::InvariantManagedIndexSource {
         invariant,
@@ -38,6 +41,7 @@ pub(super) fn write(output: &mut dyn BinaryEncodingSink, member: &Member) -> Res
 pub(super) fn decode(
     input: &mut BinaryInput<'_>,
     budget: &mut super::RecordDecodeAttempt,
+    dispatches: bool,
 ) -> Result<Member, Denial> {
     Interpretation::from_revision(input.u16()?)
         .ok_or_else(|| Denial::new(Kind::UnsupportedRecordVariant))?;
@@ -59,6 +63,11 @@ pub(super) fn decode(
     Ok(Member::InvariantManagedIndexSource {
         invariant,
         execution_point,
-        requirement: Requirement::from_untrusted_parts(ARCHIVE_DECODE, definition, cold),
+        requirement: Requirement::from_untrusted_parts(
+            ARCHIVE_DECODE,
+            definition,
+            cold,
+            dispatches,
+        ),
     })
 }

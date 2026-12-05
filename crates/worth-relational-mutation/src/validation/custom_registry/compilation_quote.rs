@@ -77,17 +77,17 @@ impl CustomInvariantCompilationQuote {
                 &mut retained,
                 access_capacity(registration.access_contract())?,
             )?;
-            if !registration.managed_sources.is_empty() {
+            if let Some(sources) = registration.dispatched_sources() {
                 add(&mut retained, access_copy(registration.access_contract())?)?;
-            }
-            programs = checked(programs.checked_add(registration.managed_sources.len()))?;
-            for program in registration.managed_sources.iter() {
-                count_postings(
-                    program,
-                    &mut entity_occurrences,
-                    &mut relation_occurrences,
-                    control,
-                )?;
+                programs = checked(programs.checked_add(sources.len()))?;
+                for program in sources.iter() {
+                    count_postings(
+                        program,
+                        &mut entity_occurrences,
+                        &mut relation_occurrences,
+                        control,
+                    )?;
+                }
             }
         }
         for program in public {

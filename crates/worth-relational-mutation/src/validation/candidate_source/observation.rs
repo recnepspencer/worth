@@ -3,6 +3,8 @@ use crate::contracts::validation::candidate_source::program::{
     ManagedIndexSourceProgramFieldsPort as _, ManagedIndexSourceProgramOwnerPort as _,
 };
 use std::sync::Arc;
+use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisFieldsPort as _;
+use worth_relational_branch::internal_port::validation::candidate_source::image::ManagedIndexBranchImageOwnerPort as _;
 
 use crate::contracts::derived_relation::definition::DerivedRelationDenial as Definition;
 use crate::contracts::derived_relation::read_denial::DerivedRelationReadDenial;
@@ -26,11 +28,15 @@ pub struct PreparedManagedIndexSourceRead {
     proposed: Option<RootPayload>,
     availability: ManagedIndexSourceAvailability,
     committed_available: bool,
-    audience: crate::contracts::validation::data::rule_id::CustomInvariantSemanticIdentity,
     /// The retained declaration set proves program membership.
     sources: Arc<[ManagedIndexSourceProgram]>,
     /// Positions of the program and root in the observation's prepared Sources.
-    coordinate: [usize; 2],
+    root: RootOrigin,
+}
+
+enum RootOrigin {
+    Staged([usize; 2]),
+    Unchanged(u64),
 }
 
 /// The payload and Source views are borrowed together under the current audience.
@@ -46,12 +52,10 @@ impl PreparedManagedIndexSourceRead {
     }
     pub(crate) fn require_invocation(
         &self,
-        scope: EntityId,
+        scope: Option<EntityId>,
         sources: &Arc<[ManagedIndexSourceProgram]>,
-        audience: &crate::contracts::validation::data::rule_id::CustomInvariantSemanticIdentity,
     ) -> Result<(), Denial> {
-        if self.scope == scope && self.audience == *audience && Arc::ptr_eq(&self.sources, sources)
-        {
+        if Arc::ptr_eq(&self.sources, sources) && scope.is_none_or(|scope| self.scope == scope) {
             Ok(())
         } else if !sources.contains(&self.program) {
             Err(Definition::OutsideDeclaredAccess.into())
@@ -108,7 +112,9 @@ impl ManagedIndexSourceRead<'_> {
         if before && !self.prepared.committed_available {
             return Err(Denial::RootUnavailable);
         }
-        let [program, root] = self.prepared.coordinate;
+        let RootOrigin::Staged([program, root]) = self.prepared.root else {
+            return Ok(&[]);
+        };
         let root = self
             .interpretation
             .prepared
@@ -150,29 +156,58 @@ impl ManagedIndexSourceRead<'_> {
 pub fn prepare(
     program: &ManagedIndexSourceProgram,
     scope: EntityId,
-    audience: &crate::contracts::validation::data::rule_id::CustomInvariantSemanticIdentity,
+    dispatched: bool,
     sources: &Arc<[ManagedIndexSourceProgram]>,
     committed: &StructuralRelationView<'_>,
     proposed: &StructuralRelationView<'_>,
 ) -> Result<PreparedManagedIndexSourceRead, Denial> {
-    let (owner, before, after) = association(program, committed, proposed)?;
+    let (owner, before, after) = association(program, committed, proposed, dispatched)?;
     let prepared = owner.prepared.get().ok_or(Denial::IncompletePreparation)?;
-    let program_at = prepared
+    let budget = proposed.read_budget();
+    if !dispatched {
+        budget
+            .checkpoint(prepared.programs.len() as u64)
+            .map_err(DerivedRelationReadDenial::Structural)?;
+    }
+    let mut staged = None;
+    if let Some((program_at, source)) = prepared
         .programs
         .iter()
-        .position(|source| source.program == *program)
-        .ok_or(Denial::ForeignSource)?;
-    let source = &prepared.programs[program_at];
-    let levels = u64::from(usize::BITS - source.roots.len().max(1).leading_zeros());
-    proposed
-        .read_budget()
-        .checkpoint(levels)
-        .map_err(DerivedRelationReadDenial::Structural)?;
-    let root_at = source
-        .roots
-        .binary_search_by_key(&scope, |root| root.scope)
-        .map_err(|_| Denial::ForeignSource)?;
-    let root = &source.roots[root_at];
+        .enumerate()
+        .find(|(_, source)| source.program == *program)
+    {
+        let levels = u64::from(usize::BITS - source.roots.len().max(1).leading_zeros());
+        budget
+            .checkpoint(levels)
+            .map_err(DerivedRelationReadDenial::Structural)?;
+        if let Ok(root_at) = source.roots.binary_search_by_key(&scope, |root| root.scope) {
+            staged = Some((
+                &source.roots[root_at],
+                RootOrigin::Staged([program_at, root_at]),
+            ));
+        }
+    }
+    let committed_available =
+        owner.home_target_step.is_none() && owner.physical_basis().materialization_is_complete();
+    let (committed, proposed_root, availability, root) = match staged {
+        Some((root, origin)) => (
+            root.committed.clone(),
+            root.proposed.clone(),
+            root.availability,
+            origin,
+        ),
+        None if !dispatched && committed_available && owner.materialization_mode().is_none() => {
+            let (payload, generation) = unchanged_root(&owner, program, scope, budget)?;
+            (
+                Some(payload.clone()),
+                Some(payload),
+                ManagedIndexSourceAvailability::Available,
+                RootOrigin::Unchanged(generation),
+            )
+        }
+        None if dispatched => return Err(Denial::ForeignSource),
+        None => return Err(Denial::RootUnavailable),
+    };
     proposed
         .read_budget()
         .claim_retained(size_of::<PreparedManagedIndexSourceRead>() as u64)
@@ -182,14 +217,12 @@ pub fn prepare(
         scope,
         before,
         after,
-        committed: root.committed.clone(),
-        proposed: root.proposed.clone(),
-        availability: root.availability,
-        committed_available: owner.home_target_step.is_none()
-            && owner.physical_basis().materialization_is_complete(),
-        audience: audience.clone(),
+        committed,
+        proposed: proposed_root,
+        availability,
+        committed_available,
         sources: Arc::clone(sources),
-        coordinate: [program_at, root_at],
+        root,
     })
 }
 
@@ -202,7 +235,7 @@ pub fn scopes(
 ) -> Result<Vec<EntityId>, Denial> {
     let mut scopes = std::collections::BTreeSet::new();
     for program in programs {
-        let (owner, _, _) = association(program, committed, proposed)?;
+        let (owner, _, _) = association(program, committed, proposed, true)?;
         let prepared = owner.prepared.get().ok_or(Denial::IncompletePreparation)?;
         let Some(source) = prepared
             .programs
@@ -241,9 +274,15 @@ pub fn scopes(
 pub fn read<'a>(
     prepared: &'a PreparedManagedIndexSourceRead,
     views: SourceViews<'a>,
+    dispatched: bool,
 ) -> Result<ManagedIndexSourceRead<'a>, Denial> {
     let (interpretation, before, after) =
-        association(&prepared.program, &views.before, &views.after)?;
+        association(&prepared.program, &views.before, &views.after, dispatched)?;
+    if let RootOrigin::Unchanged(generation) = prepared.root
+        && generation != interpretation.current_registration_generation()?
+    {
+        return Err(Denial::ForeignSource);
+    }
     if before != prepared.before || after != prepared.after {
         return Err(DerivedRelationReadDenial::from(Definition::ForeignObservation).into());
     }
@@ -260,6 +299,7 @@ fn association(
     program: &ManagedIndexSourceProgram,
     committed: &StructuralRelationView<'_>,
     proposed: &StructuralRelationView<'_>,
+    dispatched: bool,
 ) -> Result<
     (
         Arc<super::NativeManagedSourceInterpretation>,
@@ -303,15 +343,57 @@ fn association(
         .into_iter()
         .skip(usize::from(owner.home_target_step.is_some()))
     {
+        if !dispatched {
+            for kind in [program.scope_kind(), program.row_kind()] {
+                view.require_entity_kind(kind)
+                    .map_err(|_| Definition::OutsideDeclaredAccess)?;
+            }
+        }
         for path in program.paths() {
             view.require_derived_relation(path)?;
-            view.require_derived_change_access(path).map_err(|cause| {
-                DerivedRelationReadDenial::Structural(view.read_budget().refusal(cause))
-            })?;
+            if dispatched {
+                view.require_derived_change_access(path).map_err(|cause| {
+                    DerivedRelationReadDenial::Structural(view.read_budget().refusal(cause))
+                })?;
+            }
         }
         view.read_budget()
             .check_live()
             .map_err(DerivedRelationReadDenial::Structural)?;
     }
     Ok((owner, before.clone(), after.clone()))
+}
+
+// The complete staged roster proved irrelevance. Reuse only ready material
+// from the exact selected physical basis and active provider registration.
+fn unchanged_root(
+    owner: &super::NativeManagedSourceInterpretation,
+    program: &ManagedIndexSourceProgram,
+    scope: EntityId,
+    budget: crate::validation::custom_rule::CustomInvariantReadBudget<'_>,
+) -> Result<(RootPayload, u64), Denial> {
+    let basis = owner.physical_basis();
+    let generation = owner.current_registration_generation()?;
+    let image = basis
+        .owner_inner()
+        .root
+        .managed_source_image
+        .for_branch(basis.identity().branch_id())
+        .ok_or(Denial::RootUnavailable)?;
+    let roots = image.selected_source_image()?.history_directory();
+    budget
+        .checkpoint(super::history_material::source_lookup_work(program, roots.len())? as u64)
+        .map_err(DerivedRelationReadDenial::Structural)?;
+    if image
+        .history_owner()
+        .is_none_or(|owner| owner.generation != generation)
+    {
+        return Err(Denial::ForeignSource);
+    }
+    roots
+        .selected(program, scope)?
+        .filter(|root| root.physical_availability() == ManagedIndexSourceAvailability::Available)
+        .and_then(|root| root.payload().cloned())
+        .map(|payload| (payload, generation))
+        .ok_or(Denial::RootUnavailable)
 }

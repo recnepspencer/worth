@@ -150,6 +150,7 @@ pub fn resolve(
     resolver: &WorthQueryApplicationInvariantSchemaResolver<'_, SpatialSchema>,
 ) -> Result<Rule, String> {
     Ok(Rule {
+        model: resolver.typed_entity(Model::reference()).ok_or("model")?,
         edges: resolver
             .typed_managed_index(EdgeBoxes::reference())
             .ok_or("edge boxes")?,
@@ -157,6 +158,7 @@ pub fn resolve(
 }
 
 pub struct Rule {
+    model: WorthQueryApplicationInvariantEntityBinding<SpatialSchema, Model>,
     edges: WorthQueryApplicationInvariantManagedIndexBinding<SpatialSchema, EdgeBoxes>,
 }
 
@@ -172,7 +174,18 @@ impl WorthQueryApplicationInvariantRule<SpatialSchema> for Rule {
         super::indexed_scope::record_other_index(
             || Ok(planner.retain_managed_index(&self.edges)?),
         )?;
-        Ok(planner.retain_managed_index(&self.edges)?)
+        super::ordinary_scope::record_foreign_index(|| {
+            let index = planner.retain_managed_index(&self.edges)?;
+            super::ordinary_scope::record_foreign_scope(|| {
+                planner.observed_scope(&index, &self.model)
+            })?;
+            Ok(index)
+        })?;
+        let index = planner.retain_managed_index(&self.edges)?;
+        super::ordinary_scope::record_foreign_scope(|| {
+            planner.observed_scope(&index, &self.model)
+        })?;
+        Ok(index)
     }
 
     fn evaluate(

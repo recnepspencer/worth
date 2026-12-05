@@ -2,7 +2,6 @@
 use super::{CustomInvariantExecutionContext, CustomInvariantScopePlanner};
 use crate::contracts::{
     derived_relation::definition::DerivedRelationDenial, identity::data::record_ids::EntityId,
-    validation::data::rule_id::CustomInvariantSemanticIdentity,
 };
 use crate::validation::candidate_source::{
     ManagedIndexSourcePreparationDenial as Denial, ManagedIndexSourceProgram,
@@ -12,9 +11,8 @@ use crate::validation::candidate_source::{
 /// Set only by the installed Native scheduler; entity identity alone is not an audience.
 #[derive(Clone)]
 pub(super) struct ManagedSourceInvocation {
-    pub(super) scope: EntityId,
+    pub(super) scope: Option<EntityId>,
     pub(super) sources: std::sync::Arc<[ManagedIndexSourceProgram]>,
-    pub(super) audience: CustomInvariantSemanticIdentity,
 }
 
 fn read_source<'a>(
@@ -23,8 +21,12 @@ fn read_source<'a>(
     views: SourceViews<'a>,
 ) -> Result<ManagedIndexSourceRead<'a>, Denial> {
     let invocation = invocation.ok_or(DerivedRelationDenial::OutsideDeclaredAccess)?;
-    prepared.require_invocation(invocation.scope, &invocation.sources, &invocation.audience)?;
-    crate::validation::candidate_source::read_observed_root(prepared, views)
+    prepared.require_invocation(invocation.scope, &invocation.sources)?;
+    crate::validation::candidate_source::read_observed_root(
+        prepared,
+        views,
+        invocation.scope.is_some(),
+    )
 }
 
 impl CustomInvariantScopePlanner<'_> {
@@ -32,16 +34,21 @@ impl CustomInvariantScopePlanner<'_> {
     pub fn prepare_managed_index_source(
         &self,
         program: &ManagedIndexSourceProgram,
+        scope: Option<EntityId>,
     ) -> Result<PreparedManagedIndexSourceRead, Denial> {
         let invocation = self
             .managed_scope
             .as_ref()
             .filter(|scope| scope.sources.contains(program))
             .ok_or(DerivedRelationDenial::OutsideDeclaredAccess)?;
+        let selected = match (invocation.scope, scope) {
+            (Some(scope), None) | (None, Some(scope)) => scope,
+            _ => return Err(DerivedRelationDenial::OutsideDeclaredAccess.into()),
+        };
         crate::validation::candidate_source::prepare_observed_root(
             program,
-            invocation.scope,
-            &invocation.audience,
+            selected,
+            invocation.scope.is_some(),
             &invocation.sources,
             &self.committed_relations(),
             &self.relations(),
@@ -86,7 +93,9 @@ impl CustomInvariantScopePlanner<'_> {
         &self,
         prepared: &PreparedManagedIndexSourceRead,
     ) -> Result<EntityId, Denial> {
-        self.consume_managed_index_source(prepared, |_, _| prepared.scope())
+        let invoked = self.managed_scope.as_ref().and_then(|scope| scope.scope);
+        let invoked = invoked.ok_or(DerivedRelationDenial::OutsideDeclaredAccess)?;
+        self.consume_managed_index_source(prepared, |_, _| invoked)
     }
 }
 

@@ -27,6 +27,7 @@ pub struct ManagedSource {
     pub definition: ErasedApplicationManagedIndexDefinition,
     pub cold: Cold,
     pub public_parent: bool,
+    pub ordinary_invariant_read: bool,
 }
 
 pub(super) fn requirements(schema: &ErasedApplicationSchemaDeclaration) -> BTreeMap<&str, Cold> {
@@ -118,6 +119,10 @@ pub(super) fn lower(
                 program,
                 definition: definition.clone(),
                 cold,
+                ordinary_invariant_read: schema.members().iter().any(|member| {
+                    matches!(member, Member::InvariantManagedIndexSource { requirement, .. }
+                        if requirement.index() == definition.parts().name && !requirement.dispatches())
+                }),
                 // This is the declared public Parent audience, independent of
                 // the additional public-maintenance posture. The Source is
                 // already required and compiled above; do not invent one here.

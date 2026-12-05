@@ -200,6 +200,7 @@ Coupled occurrence discovery supports typed root paths through named derived rel
 
 ### Commit-Boundary Business Invariants
 Apps declare two-phase commit invariants (`prepare_scope` then `evaluate`) that inspect both committed and proposed state — including fragments, persistent names, observed row deltas, incoming-sum aggregates (`typed_incoming_sum` / `summarize_exclusive_incoming`), index summary folds, trusted admission time (`admitted_at()`), and commit origin (`Authored` vs. `BranchSettlement`) — and reject invalid commits and merges with typed domain refusals. A sticky decode veto ensures corrupt data can never be accidentally swallowed.
+An ordinary invariant can declare a managed index read and query its committed and proposed roots for each observed scope entity. Its declared touched footprint still determines when it runs.
 - **Tie in when:** Adding new record/variant shapes or merge settlement paths — invariants must run on the final merged state with trusted time and origin, and respect the sticky decode veto.
 
 ### Pre-Commit Dry-Run, Yielding Compute & Deterministic Parallelism

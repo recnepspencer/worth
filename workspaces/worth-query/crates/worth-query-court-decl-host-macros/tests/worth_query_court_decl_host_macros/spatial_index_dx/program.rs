@@ -15,6 +15,7 @@ use worth_query_host::{Home, InstallableProgram};
 
 use super::edge_boxes::{provider, EdgeBoxProvider, ProviderState};
 use super::indexed_scope::{self, IndexedScope};
+use super::ordinary_scope::{self, *};
 use super::schema::*;
 use super::survey::{self, FoldsAtCommit, Surveyor};
 
@@ -23,7 +24,7 @@ worth_query_decl::facade::worth_query_authentication_audience!(SpatialAudience);
 worth_query_decl::facade::worth_query_principal_issuer!(SpatialIssuer);
 
 fixture_owner_authorization!(FixtureOwnerAuthorization for SpatialSchema in Records, Owner;
-    AddEdgeOp, CurveEdgeOp,
+    AddEdgeOp, CurveEdgeOp, SetRealizationOp,
 );
 
 worth_query_application_program! {
@@ -39,14 +40,20 @@ worth_query_application_program! {
                     ApplicationLocalRuleRef<SpatialSchema, SpatialFeature, IndexedScope>,
                     ApplicationCommitBoundary,
                 >,
-                ApplicationRuleLeaf,
+                ApplicationRuleList<
+                    ApplicationRuleAt<
+                        ApplicationLocalRuleRef<SpatialSchema, SpatialFeature, RealizationIntegrity>,
+                        ApplicationCommitBoundary,
+                    >,
+                    ApplicationRuleLeaf,
+                >,
             >,
         >,
         contribution: SpatialContribution {
             identity: "spatial.dx.contribution.v1",
             members: [Records, OwnerBinding, FixtureOwnerAuthorization],
         },
-        managed_indexes: [EdgeBounds],
+        managed_indexes: [EdgeBounds, RealizationBounds],
         feature: SpatialFeature => SpatialDefinition / SpatialRuntime {
             identity: "spatial.dx.feature.v1",
             schema: |schema| {
@@ -63,6 +70,7 @@ worth_query_application_program! {
             query(FindStraightBinding) { definition: FindStraightQuery::definition(); };
             body_action(AddEdgeBinding, EdgeAdded) { operation: add_edge_operation(); };
             body_action(CurveEdgeBinding, EdgeCurved) { operation: curve_edge_operation(); };
+            body_action(SetRealizationBinding, RealizationSet) { operation: set_realization_operation(); };
             action survey(SurveyModelBinding, ModelSurveyed, Surveyor) {};
             invariant(FoldsAtCommit) {
                 definition: survey::definition();
@@ -71,6 +79,10 @@ worth_query_application_program! {
             invariant(IndexedScope) {
                 definition: indexed_scope::definition();
                 rule: indexed_scope::resolve;
+            };
+            invariant(RealizationIntegrity) {
+                definition: ordinary_scope::definition();
+                rule: ordinary_scope::resolve;
             };
         }
     }
@@ -133,6 +145,9 @@ fn seed(
         WorthQueryApplicationEntitySeed::new(Model::reference(), model())
             .field(ModelRow::COL.model_id, MODEL.to_owned()),
     )?;
+    if edges.iter().any(|(id, _, _)| *id == OTHER_EDGE) {
+        ordinary_scope::seed_realization(graph)?;
+    }
     for (id, min, max) in edges {
         let key = || WorthQueryApplicationEntityKey::new(format!("edge-{id}")).unwrap();
         let [min_x, min_y, min_z] = min.map(CanonicalF64::from_f64);
@@ -154,7 +169,11 @@ fn seed(
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             ModelEdges::reference(),
             format!("model-edge-{id}"),
-            model(),
+            if *id == OTHER_EDGE {
+                WorthQueryApplicationEntityKey::new(OTHER_MODEL.to_owned()).unwrap()
+            } else {
+                model()
+            },
             key(),
         ))?;
     }
@@ -194,7 +213,7 @@ pub(super) fn configured(
         .build()
         .expect("every handler and provider is supplied");
     let build = ApplicationBuildIdentity::parse("5b0c5d0c-5d0c-4d0c-8d0c-5d0c5d0c5d2b").unwrap();
-    let rows = 2 + edges.len() as u64 * 2;
+    let rows = 6 + edges.len() as u64 * 2;
     WorthQueryHomeConfig::new(build, (runtime,))
         .with_initial_state_rows(rows)
         .with_clock(clock.clone())

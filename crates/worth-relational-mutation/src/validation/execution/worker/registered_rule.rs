@@ -172,23 +172,26 @@ fn evaluate_custom_registration<'state>(
             .is_some_and(|budget| budget.stop().is_some())
     {
         Outcome::Verdict(CustomInvariantVerdict::Pass)
-    } else if let Some(budget) = budget {
-        execution.record_work(WorkLedgerEvent::InvariantEvaluated, rule);
-        match prepared_execution.evaluate_checked(&context, budget.custom_meter()) {
-            Some(outcome) => outcome,
-            None if runtime.custom_kernel_posture
-                == worth_foundational::ExecutionPosture::Serial =>
-            {
-                prepared_execution.evaluate(&context)
-            }
-            None => {
-                budget.deny_unchecked_custom();
-                Outcome::Verdict(CustomInvariantVerdict::Pass)
-            }
-        }
     } else {
         execution.record_work(WorkLedgerEvent::InvariantEvaluated, rule);
-        prepared_execution.evaluate(&context)
+        let checked = budget.map(|budget| budget.custom_meter());
+        let outcome = prepared_execution.evaluate(&context, checked);
+        let permits_serial_fallback = checked.is_some()
+            && runtime.custom_kernel_posture == worth_foundational::ExecutionPosture::Serial;
+        outcome
+            .or_else(|| {
+                if permits_serial_fallback {
+                    prepared_execution.evaluate(&context, None)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| {
+                if let Some(budget) = budget {
+                    budget.deny_unchecked_custom();
+                }
+                Outcome::Verdict(CustomInvariantVerdict::Pass)
+            })
     };
     let mut verdicts = match outcome {
         Outcome::Verdict(
