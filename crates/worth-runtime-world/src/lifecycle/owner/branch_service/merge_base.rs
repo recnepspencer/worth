@@ -166,6 +166,17 @@ where
         )
     }
 
+    fn merge_bases_of_retained(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &CompositeRuntimeWorldCommit,
+        source: &CompositeRuntimeWorldCommit,
+    ) -> Result<RetainedMergeBases, CompositeMergeBaseDenial> {
+        self.state
+            .history
+            .maximal_common_ancestors(request, target.identity(), source.identity())
+    }
+
     fn exclusive_range(
         &self,
         request: &ExecutionRequest<'_, '_>,

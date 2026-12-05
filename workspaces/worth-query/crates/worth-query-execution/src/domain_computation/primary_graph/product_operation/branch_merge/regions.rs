@@ -1,6 +1,8 @@
 //! What each side added since each merge base, and what each commit touched.
+mod recursive;
 mod shared_derivation;
 
+use recursive::VirtualHistory;
 use shared_derivation::{SharedOrigins, TouchOrigin, TouchesByOrigin};
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,6 +38,7 @@ pub(super) struct MergeRegions {
     bases: RetainedMergeBases,
     target: Vec<RetainedCommitRange>,
     source: Vec<RetainedCommitRange>,
+    virtual_history: Option<VirtualHistory>,
 }
 
 impl MergeRegions {
@@ -57,6 +60,7 @@ impl MergeRegions {
             bases,
             target,
             source,
+            virtual_history: None,
         })
     }
 
@@ -76,6 +80,10 @@ impl MergeRegions {
     /// Commits every ancestry walk read.
     pub(super) fn walked(&self) -> usize {
         self.bases.visited()
+            + self
+                .virtual_history
+                .as_ref()
+                .map_or(0, VirtualHistory::walked)
             + self
                 .target
                 .iter()

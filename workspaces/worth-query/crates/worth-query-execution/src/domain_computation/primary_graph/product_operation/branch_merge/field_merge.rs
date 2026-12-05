@@ -74,6 +74,9 @@ impl FieldMerge<'_> {
         ledger(self.history, range, self.touches, records, field)
     }
 
+    /// The events each side contributes to the displayed arithmetic.
+    /// A patch describes its edge; a merge describes the two ledgers
+    /// after the comparison base.
     pub(super) fn counter_terms(
         &self,
         records: CounterRecords,
@@ -84,10 +87,7 @@ impl FieldMerge<'_> {
                 CounterLedger::new(),
                 self.events(records, edge.range(), field)?,
             ),
-            None => (
-                self.events(records, &self.regions.target_ranges()[0], field)?,
-                self.events(records, &self.regions.source_ranges()[0], field)?,
-            ),
+            None => self.comparison_ledgers(records, field)?,
         };
         Ok(WorthQueryCounterTerms::of(&target, &source))
     }
@@ -121,7 +121,7 @@ impl FieldMerge<'_> {
     }
 }
 
-fn images(compared: WorthQueryComparedValues<'_>, policy: ColumnPolicy) -> FieldSides {
+pub(super) fn images(compared: WorthQueryComparedValues<'_>, policy: ColumnPolicy) -> FieldSides {
     let image = |value: Option<&AspectValue>| value.map(canonical_aspect_value_bytes);
     let (base, target, source) = (
         image(compared.base),
@@ -204,3 +204,12 @@ pub(super) fn take_field(before: Option<&AspectValue>, after: Option<&AspectValu
         FootprintDelta::Inserted | FootprintDelta::Replaced => MergedField::Set(after.cloned()),
     }
 }
+
+pub(super) fn disputed<'a>(mut values: impl Iterator<Item = Option<&'a AspectValue>>) -> bool {
+    let Some(first) = values.next() else {
+        return false;
+    };
+    values.any(|value| value != first)
+}
+
+mod virtual_counter;

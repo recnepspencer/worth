@@ -204,7 +204,11 @@ impl EntityDraft<'_, '_, '_> {
         let conflict = WorthQueryMergeConflict::new(subject, kind)
             .parting_bases(bases_disagree)
             .between(WorthQueryConflictValues::Record {
-                bases: base_values(self.basis.layout, self.basis.shown, &sides.bases),
+                bases: base_values(
+                    self.basis.layout,
+                    self.basis.shown,
+                    sides.comparison_bases(),
+                ),
                 target: sides
                     .target
                     .as_ref()
@@ -228,6 +232,7 @@ impl EntityDraft<'_, '_, '_> {
             let state = state.as_ref()?;
             state.fields.get(field).cloned()
         };
+        let bases = sides.comparison_bases();
         let policy = WorthQueryAppliedPolicy::of_column(policy);
         let counter = match policy {
             WorthQueryAppliedPolicy::MonotonicCounter if self.basis.shown.is_whole() => {
@@ -237,7 +242,7 @@ impl EntityDraft<'_, '_, '_> {
         };
         let decision = WorthQueryMergeDecision {
             policy,
-            bases: sides.bases.iter().map(held).collect(),
+            bases: bases.iter().map(held).collect(),
             target: held(&sides.target),
             source: held(&sides.source),
             counter,
@@ -256,12 +261,15 @@ impl EntityDraft<'_, '_, '_> {
             unreachable!("a field outcome has both sides");
         };
         // Two records no base holds were each created.
-        let created_apart = sides.bases.iter().all(Option::is_none);
+        let created_apart = sides.comparison_bases().iter().all(Option::is_none);
         let mut changed = BTreeMap::new();
         for (field, outcome) in fields {
             let column = describe::column(self.basis.layout, &field);
             let merged = match outcome {
                 _ if parted.contains(&field) => Err((Kind::BothModified, true)),
+                FieldOutcome::BothModified if sides.base_disputes(&field) => {
+                    Err((Kind::BothModified, true))
+                }
                 FieldOutcome::BothModified if created_apart => {
                     Err((Kind::CreateCreateIdentity, false))
                 }

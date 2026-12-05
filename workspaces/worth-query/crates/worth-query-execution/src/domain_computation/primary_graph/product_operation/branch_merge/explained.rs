@@ -95,8 +95,8 @@ impl WorthQueryMergeDecision {
         self.policy
     }
 
-    /// What each merge base holds. Where only part of the product is shown, each
-    /// value once: how many bases there are is of the whole.
+    /// The value at the comparison base, or the possible values when that
+    /// base is disputed. A scoped preview shows each value once.
     pub fn bases(&self) -> &[Option<AspectValue>] {
         &self.bases
     }
@@ -117,8 +117,8 @@ impl WorthQueryMergeDecision {
         first.as_ref().filter(|_| agreed)
     }
 
-    /// What each side added to a counter since the first base. Absent where only
-    /// part of the product is shown: which base is first is of the whole.
+    /// What each side added to a counter since the comparison base. Absent
+    /// where only part of the product is shown.
     pub const fn counter(&self) -> Option<&WorthQueryCounterTerms> {
         self.counter.as_ref()
     }

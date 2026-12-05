@@ -21,6 +21,7 @@ pub(super) struct RelationSides {
     pub(super) target: Option<RelationState>,
     pub(super) source: Option<RelationState>,
     pub(super) bases: Vec<Option<RelationState>>,
+    pub(super) virtual_bases: Option<Vec<Option<RelationState>>>,
     /// How the target would create it.
     pub(super) birth: Birth,
     /// The target holds it, or once did.
@@ -30,6 +31,10 @@ pub(super) struct RelationSides {
 }
 
 impl RelationSides {
+    pub(super) fn comparison_bases(&self) -> &[Option<RelationState>] {
+        self.virtual_bases.as_deref().unwrap_or(&self.bases)
+    }
+
     /// Any state the relation has anywhere.
     pub(super) fn known(&self) -> Option<&RelationState> {
         self.target
@@ -79,7 +84,10 @@ pub(super) enum RelationOutcome {
 
 /// What the merge does with a relation that is not a set's member.
 pub(super) fn reconcile_relation(sides: &RelationSides) -> RelationOutcome {
-    let mut answers = sides.bases.iter().map(|base| against(sides, base.as_ref()));
+    let mut answers = sides
+        .comparison_bases()
+        .iter()
+        .map(|base| against(sides, base.as_ref()));
     let first = answers.next().unwrap_or(RelationOutcome::Keep);
     if answers.all(|answer| answer == first) {
         first

@@ -69,6 +69,12 @@ pub(crate) trait RuntimeWorldAncestryService {
         target: &ProductBranchObservation,
         source: &ProductBranchObservation,
     ) -> Result<RetainedMergeBases, CompositeMergeBaseDenial>;
+    fn merge_bases_of_retained(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &CompositeRuntimeWorldCommit,
+        source: &CompositeRuntimeWorldCommit,
+    ) -> Result<RetainedMergeBases, CompositeMergeBaseDenial>;
     fn exclusive_range(
         &self,
         request: &ExecutionRequest<'_, '_>,

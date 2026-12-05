@@ -127,6 +127,7 @@ impl RelationDraft<'_, '_> {
             target: Some(target.clone()),
             source: Some(source.clone()),
             bases: incoming.bases.clone(),
+            virtual_bases: None,
             birth: incoming.birth,
             seen: true,
             patched: incoming.patched,

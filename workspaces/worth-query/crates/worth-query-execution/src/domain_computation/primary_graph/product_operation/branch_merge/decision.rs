@@ -67,10 +67,16 @@ pub(super) fn classify<Schema: ApplicationSchema>(
         return Ok(StagedDecision::AlreadyCurrent);
     }
     let port = application.inner.product_runtime.owner_ref().branch_port();
-    let regions = MergeRegions::find(&port, execution, target, source)?;
-    let mut bases = regions.bases().map(CompositeRuntimeWorldCommit::identity);
-    if merges && bases.any(|base| base == source.selected_commit()) {
+    let mut regions = MergeRegions::find(&port, execution, target, source)?;
+    if merges
+        && regions
+            .bases()
+            .any(|base| base.identity() == source.selected_commit())
+    {
         return Ok(StagedDecision::AlreadyCurrent);
+    }
+    if merges && regions.bases().len() > 1 {
+        regions.synthesize(&port, execution, [target, source])?;
     }
     let review = match merges && shown.is_whole() {
         true => Some(WorthQueryMergeReview::of(
@@ -96,6 +102,7 @@ pub(super) fn classify<Schema: ApplicationSchema>(
             resolutions,
             elevation: &ElevationKinds::installed(application),
             fresh: &FreshFamilies::installed(application),
+            target_changes: purpose == DraftPurpose::PreviewWithTargetChanges,
         }
         .classify()
     })?;
@@ -249,7 +256,7 @@ impl DraftBasis<'_> {
             conflicts: draft.conflicts,
             read,
             authorization: None,
-            target_changes: None,
+            target_changes: draft.target_changes,
         };
         if !self.shown.is_whole() {
             return Ok(Classification::Decided(Decided::Shown(preview)));

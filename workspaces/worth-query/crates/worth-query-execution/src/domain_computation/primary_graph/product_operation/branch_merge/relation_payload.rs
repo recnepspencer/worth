@@ -45,7 +45,12 @@ pub(super) fn draft(
     let keys = field_keys(
         &target.fields,
         &source.fields,
-        sides.bases.iter().flatten().map(|base| &base.fields),
+        sides
+            .bases
+            .iter()
+            .chain(sides.virtual_bases.iter().flatten())
+            .flatten()
+            .map(|base| &base.fields),
     );
     let mut merged = target.fields.clone();
     let mut changed = BTreeSet::new();
@@ -54,12 +59,20 @@ pub(super) fn draft(
         let column = describe::column(basis.layout, field);
         let held = target.fields.get(field);
         let incoming = source.fields.get(field);
+        let bases = if policy.counter.is_some() {
+            &sides.bases
+        } else {
+            sides.comparison_bases()
+        };
         let at_base = |index: usize| {
-            sides.bases[index]
+            bases[index]
                 .as_ref()
                 .and_then(|state| state.fields.get(field))
         };
-        let mut verdicts = (0..sides.bases.len()).map(|base| -> Result<_, Denial> {
+        let base_disputes = policy.counter.is_none()
+            && sides.virtual_bases.is_some()
+            && super::field_merge::disputed((0..bases.len()).map(at_base));
+        let mut verdicts = (0..bases.len()).map(|base| -> Result<_, Denial> {
             match posture {
                 PayloadMerge::TakeSource => return Ok((FieldOutcome::Source, false)),
                 PayloadMerge::ConcurrentBirth => {
@@ -77,6 +90,14 @@ pub(super) fn draft(
                 target: held,
                 source: incoming,
             };
+            if base_disputes {
+                let outcome = if held == incoming {
+                    FieldOutcome::Target
+                } else {
+                    FieldOutcome::BothModified
+                };
+                return Ok((outcome, false));
+            }
             let outcome = merge.reconcile(policy, base, field, values, records)?;
             let clear =
                 outcome == FieldOutcome::Count(SignedDelta::ZERO) && !counter_present(values);
@@ -86,7 +107,7 @@ pub(super) fn draft(
             .next()
             .transpose()?
             .unwrap_or((FieldOutcome::Target, false));
-        let mut parted = false;
+        let mut parted = base_disputes && held != incoming && posture == PayloadMerge::Reconcile;
         for other in verdicts {
             parted |= other? != first;
         }
@@ -106,8 +127,14 @@ pub(super) fn draft(
             Ok::<_, Denial>(
                 WorthQueryMergeDecision {
                     policy: WorthQueryAppliedPolicy::of_column(policy),
-                    bases: (0..sides.bases.len())
-                        .map(|base| at_base(base).cloned())
+                    bases: sides
+                        .comparison_bases()
+                        .iter()
+                        .map(|base| {
+                            base.as_ref()
+                                .and_then(|record| record.fields.get(field))
+                                .cloned()
+                        })
                         .collect(),
                     target: held.cloned(),
                     source: incoming.cloned(),

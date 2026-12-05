@@ -270,3 +270,24 @@ fn digest(key: &[u8]) -> Vec<u8> {
     digest.update(key);
     digest.finish().to_vec()
 }
+/// Every record the touched ones are or name, on either head.
+pub(super) fn named_records(
+    target: &CommitRecords<'_>,
+    source: &CommitRecords<'_>,
+    touched: &super::regions::TouchedRecords,
+) -> Result<BTreeSet<EntityId>, Denial> {
+    let mut named = touched.entities.clone();
+    for records in [target, source] {
+        for id in &touched.entities {
+            if let Some(held) = records.entity(*id)? {
+                named.extend(held.references().map(|(_, id)| id));
+            }
+        }
+        for id in &touched.relations {
+            if let Some(held) = records.relation(*id)? {
+                named.extend([held.from, held.to]);
+            }
+        }
+    }
+    Ok(named)
+}

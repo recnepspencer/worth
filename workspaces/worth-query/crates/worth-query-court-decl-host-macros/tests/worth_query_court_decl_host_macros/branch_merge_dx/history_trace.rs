@@ -145,8 +145,7 @@ fn traced(name: &str, seeds: [u64; 2], scenario: fn(Stockroom, &mut DstRunner)) 
     }
 }
 
-/// Two merges cross, so a later merge of the branches has two bases. Where the
-/// bases part on the shelf the merge conflicts; where every base agrees it merges.
+/// Two merges cross. Later edits of the same field still conflict.
 fn criss_cross(room: Stockroom, runner: &mut DstRunner) {
     let shelf = 1 + runner.rng().below(2) as i64;
     let title = 1 + runner.rng().below(2) as i64;
@@ -172,16 +171,17 @@ fn criss_cross(room: Stockroom, runner: &mut DstRunner) {
     );
     let room = reopen(room, runner);
 
+    reshelve(&room, runner, "main", 0);
     reshelve(&room, runner, "eco", 3 - shelf);
     let conflicts = room.conflicts(room.main(), room.branch("eco"));
     let [conflict] = conflicts.as_slice() else {
         panic!("the shelf conflicts: {conflicts:?}");
     };
     assert_eq!(conflict.kind(), ConflictKind::BothModified);
-    assert!(conflict.bases_disagree(), "the two bases part");
     traced_merge(runner, &room, "main", "BothModified");
 
     reshelve(&room, runner, "eco", shelf);
+    reshelve(&room, runner, "main", shelf);
     room.edit_with_key(room.main(), "bolt", Edit::Receive(-1), SHIPMENT);
     answered(
         runner,
@@ -326,7 +326,7 @@ fn second_parent_only(room: Stockroom, runner: &mut DstRunner) {
 }
 
 #[test]
-fn seeded_criss_crosses_merge_only_what_every_base_agrees_on() {
+fn seeded_criss_crosses_merge_against_the_synthesized_base() {
     traced("criss_cross", [3, 8], criss_cross);
 }
 

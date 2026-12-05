@@ -44,9 +44,11 @@ mod owned_restorations;
 mod patch_edge;
 mod patched_members;
 mod policies;
+mod preview;
 mod readable;
 mod recompute;
 mod records;
+mod recursive_base;
 mod regions;
 mod relation_draft;
 mod relation_payload;
@@ -116,6 +118,7 @@ pub use policies::{
     WorthQueryComparedValues, WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator,
     WorthQueryMergePolicies, WorthQuerySetDiscipline,
 };
+pub use preview::{preview_branch_merge, preview_resolved_merge, WorthQueryMergePreviewDetail};
 pub use recompute::{affected_outputs, WorthQueryAffectedOutput, WorthQueryRecomputedFamily};
 pub use resolution::{
     WorthQueryMergeResolutions, WorthQueryNamingResolutionPosture, WorthQueryResolvedSide,
@@ -199,6 +202,7 @@ enum DraftPurpose {
     Settle,
     /// Shown: judged, and nothing is published.
     Preview,
+    PreviewWithTargetChanges,
     /// Read for the outputs a settled draft set aside, after its target moved
     /// on: never judged, since the head it was judged on is gone.
     Owed,
@@ -225,55 +229,6 @@ pub fn diff_commits<Schema: ApplicationSchema>(
             elevation: &ElevationKinds::installed(application),
         }
         .between(&regions, from, to)
-    })
-}
-
-/// What merging `source` into `target` would do.
-pub fn preview_branch_merge<Schema: ApplicationSchema>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    phase: &WorthQueryAdvancementPhase<'_>,
-    policies: &WorthQueryMergePolicies<Schema>,
-    disclosed: &WorthQueryAdmittedDisclosure,
-    (target, source): (&ProductBranchObservation, &ProductBranchObservation),
-) -> Result<WorthQueryPreviewOutcome, Denial> {
-    let drafting = Drafting {
-        target,
-        source,
-        patch: None,
-        shown: &disclosed.0,
-        resolutions: &WorthQueryMergeResolutions::NONE,
-        purpose: DraftPurpose::Preview,
-    };
-    Ok(match decide(application, phase, policies, drafting)? {
-        Decided::AlreadyCurrent => WorthQueryPreviewOutcome::AlreadyCurrent,
-        Decided::Conflicted(preview) | Decided::Shown(preview) | Decided::Clean(preview, _) => {
-            WorthQueryPreviewOutcome::Preview(preview)
-        }
-    })
-}
-
-/// What merging `source` into `target` makes of the whole product once the
-/// conflicts `resolutions` names are settled by the sides it chose. Nothing moves.
-pub fn preview_resolved_merge<Schema: ApplicationSchema>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    phase: &WorthQueryAdvancementPhase<'_>,
-    policies: &WorthQueryMergePolicies<Schema>,
-    (target, source): (&ProductBranchObservation, &ProductBranchObservation),
-    resolutions: &WorthQueryMergeResolutions,
-) -> Result<WorthQueryPreviewOutcome, Denial> {
-    let drafting = Drafting {
-        target,
-        source,
-        patch: None,
-        shown: &Projection::Whole,
-        resolutions,
-        purpose: DraftPurpose::Preview,
-    };
-    Ok(match decide(application, phase, policies, drafting)? {
-        Decided::AlreadyCurrent => WorthQueryPreviewOutcome::AlreadyCurrent,
-        Decided::Conflicted(preview) | Decided::Shown(preview) | Decided::Clean(preview, _) => {
-            WorthQueryPreviewOutcome::Preview(preview)
-        }
     })
 }
 

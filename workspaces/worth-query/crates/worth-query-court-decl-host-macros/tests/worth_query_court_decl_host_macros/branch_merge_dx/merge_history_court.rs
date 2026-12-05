@@ -1,5 +1,5 @@
 //! Which heads merge, and how their history decides.
-use worth_query_host::facade::branches::{BranchProtection, ConflictKind};
+use worth_query_host::facade::branches::{AspectValue, BranchProtection, SemanticChange};
 
 use super::*;
 
@@ -65,10 +65,9 @@ fn a_branch_that_requires_the_merge_ability_is_advanced_by_a_merge() {
     });
 }
 
-/// Two merges each way leave two bases. Where both bases lead to one value it
-/// is taken; where each leads to its own, none is.
+/// Counter origins shared by two bases are counted once after a crossing.
 #[test]
-fn a_criss_cross_takes_only_what_every_base_agrees_on() {
+fn a_criss_cross_counts_each_authored_counter_event_once() {
     on_each_medium("criss-cross", |room| {
         let main = room.main();
         let side = room.cut(main, "side");
@@ -89,6 +88,20 @@ fn a_criss_cross_takes_only_what_every_base_agrees_on() {
 
         let room = room.reopened();
         let (main, side) = (room.main(), room.branch("side"));
+        let session = room.session();
+        let branches = session.branches();
+        let PreviewOutcome::Preview(preview) = branches
+            .preview_merge_with_target_changes(main, side)
+            .unwrap()
+        else {
+            panic!("a counter merge is previewed");
+        };
+        let [SemanticChange::Field { before, after, .. }] = preview.target_changes().unwrap()
+        else {
+            panic!("the target changed only the counter");
+        };
+        assert_eq!(before.as_ref(), Some(&AspectValue::Int64(60)));
+        assert_eq!(after.as_ref(), Some(&AspectValue::Int64(55)));
         let preview = room.merged(main, side);
         assert_eq!(preview.bases().len(), 2, "two bases, neither an ancestor");
         assert_eq!(room.on_hand(main, "bolt"), 50, "every event once");
@@ -96,11 +109,11 @@ fn a_criss_cross_takes_only_what_every_base_agrees_on() {
     });
 }
 
-/// M2. One branch put back what the other's merge had changed, so each base
-/// says another side changed the title alone.
+/// The side's edit restores the original title after both crossings held
+/// the title from main.
 #[test]
-fn a_criss_cross_whose_bases_part_is_a_conflict() {
-    on_each_medium("a-criss-cross-whose-bases-part-is-a-conflict", |room| {
+fn a_criss_cross_can_restore_a_value_that_precedes_the_crossing() {
+    on_each_medium("criss-cross-restored-value", |room| {
         let main = room.main();
         let side = room.cut(main, "side");
         room.edit(main, "bolt", title("main bolt"));
@@ -108,13 +121,8 @@ fn a_criss_cross_whose_bases_part_is_a_conflict() {
         let (old_main, old_side) = (room.cut(main, "old-main"), room.cut(side, "old-side"));
         room.merged(main, old_side);
         room.merged(side, old_main);
-        // At main's old head the title is "main bolt"; at side's, "bolt".
         room.edit(side, "bolt", title("bolt"));
-        let conflicts = room.conflicts(main, side);
-        let [conflict] = conflicts.as_slice() else {
-            panic!("the title conflicts: {conflicts:?}");
-        };
-        assert_eq!(conflict.kind(), ConflictKind::BothModified);
-        assert!(conflict.bases_disagree());
+        room.merged(main, side);
+        assert_eq!(room.item(main, "bolt").unwrap().title, "bolt");
     });
 }

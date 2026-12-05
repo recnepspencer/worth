@@ -296,7 +296,7 @@ Rewind fails closed at committed external effects, unsettled or committed afterm
 - **Tie in when:** Adding editor commands or gesture flows, use a fresh cursor token and surface any barrier through the platform's typed refusal.
 
 ### Policy-First 3-Way Semantic Merge, Cherry-Pick & Compensating Revert
-Merging two branches compares only touched records against their common ancestor(s) and applies explicit per-field merge policies (`FailOnConflict`, origin-tracked `MonotonicCounter`, `AdditiveSet` union/tombstoned sets, or custom policies) — never silent last-writer-wins. Directed `cherry_pick` applies a single commit's delta, while `revert_commit` writes a fresh compensating commit (rather than rewriting history) and tracks undone/reapplied merges accurately.
+Merging two branches compares only touched records against their common ancestry and applies explicit per-field merge policies (`FailOnConflict`, origin-tracked `MonotonicCounter`, `AdditiveSet` union/tombstoned sets, or custom policies). For criss-cross histories, `merge_bases` lists the real ancestors and merge previews and proposals synthesize a deterministic virtual comparison base. Directed `cherry_pick` applies a single commit's delta, while `revert_commit` writes a fresh compensating commit and tracks undone and reapplied merges.
 - **Tie in when:** Adding any new mergeable field type or primary-graph record kind — register an explicit kind owner and merge policy (unclassified kinds fail closed by design).
 
 ### Durable Merge Sessions, Review Packets & Fork Promotion

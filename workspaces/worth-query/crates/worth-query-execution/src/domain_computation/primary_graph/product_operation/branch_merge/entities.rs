@@ -22,8 +22,25 @@ pub(super) struct EntitySides {
     pub(super) target: Option<EntityState>,
     pub(super) source: Option<EntityState>,
     pub(super) bases: Vec<Option<EntityState>>,
+    pub(super) virtual_bases: Option<Vec<Option<EntityState>>>,
     /// How the target would create it.
     pub(super) birth: Birth,
+}
+
+impl EntitySides {
+    pub(super) fn comparison_bases(&self) -> &[Option<EntityState>] {
+        self.virtual_bases.as_deref().unwrap_or(&self.bases)
+    }
+
+    pub(super) fn base_disputes(&self, field: &FieldRef) -> bool {
+        self.virtual_bases.as_deref().is_some_and(|bases| {
+            super::field_merge::disputed(
+                bases
+                    .iter()
+                    .map(|base| base.as_ref().and_then(|record| record.fields.get(field))),
+            )
+        })
+    }
 }
 
 /// What one base says the merge does with an entity.
@@ -50,14 +67,14 @@ pub(super) struct EntityMerge<'a> {
 
 impl EntityMerge<'_> {
     pub(super) fn reconcile(&self, sides: &EntitySides) -> Result<AgreedOutcome, Denial> {
-        let outcomes = (0..sides.bases.len())
+        let outcomes = (0..sides.comparison_bases().len())
             .map(|base| self.against(sides, base))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(agree(outcomes))
     }
 
     fn against(&self, sides: &EntitySides, base: usize) -> Result<EntityOutcome, Denial> {
-        let at_base = sides.bases[base].as_ref();
+        let at_base = sides.comparison_bases()[base].as_ref();
         Ok(match (at_base, &sides.target, &sides.source) {
             (_, Some(target), Some(source)) => {
                 EntityOutcome::Fields(self.fields(sides, base, at_base, target, source)?)
@@ -85,18 +102,39 @@ impl EntityMerge<'_> {
         let held = super::field_merge::field_keys(
             &target.fields,
             &source.fields,
-            sides.bases.iter().flatten().map(|state| &state.fields),
+            sides
+                .bases
+                .iter()
+                .chain(sides.virtual_bases.iter().flatten())
+                .flatten()
+                .map(|state| &state.fields),
         );
         held.into_iter()
             .map(|field| {
                 let policy = self.policies.column(target.kind, field);
-                let values = WorthQueryComparedValues {
-                    base: at_base.and_then(|state| state.fields.get(field)),
+                let compared = |base| WorthQueryComparedValues {
+                    base,
                     target: target.fields.get(field),
                     source: source.fields.get(field),
                 };
                 let named = CounterRecords::Entities([sides.target_id, sides.source_id]);
-                let outcome = self.fields.reconcile(policy, base, field, values, named)?;
+                let outcome = if policy.counter.is_some() && sides.virtual_bases.is_some() {
+                    let recorded = sides.bases.iter().map(|base| {
+                        compared(base.as_ref().and_then(|record| record.fields.get(field)))
+                    });
+                    self.fields
+                        .reconcile_counter(policy, field, named, recorded)?
+                } else if sides.base_disputes(field) {
+                    if target.fields.get(field) == source.fields.get(field) {
+                        FieldOutcome::Target
+                    } else {
+                        FieldOutcome::BothModified
+                    }
+                } else {
+                    let value = at_base.and_then(|record| record.fields.get(field));
+                    self.fields
+                        .reconcile(policy, base, field, compared(value), named)?
+                };
                 Ok((field.clone(), outcome))
             })
             .collect()

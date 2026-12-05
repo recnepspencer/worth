@@ -223,6 +223,18 @@ impl RuntimeWorldBranchPort {
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
+    /// The retained common ancestors of two inputs to recursive base synthesis.
+    pub fn merge_bases_of_retained(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &CompositeRuntimeWorldCommit,
+        source: &CompositeRuntimeWorldCommit,
+    ) -> Result<RetainedMergeBases, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .merge_bases_of_retained(request, target, source)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
     /// Every commit `head` has that `below` does not, with what each changed
     /// from. Reads only history newer than their merge bases.
     pub fn exclusive_range(

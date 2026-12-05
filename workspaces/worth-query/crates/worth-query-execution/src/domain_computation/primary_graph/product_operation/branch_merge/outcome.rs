@@ -15,7 +15,7 @@ pub struct WorthQueryMergePreview {
     pub(super) read: Option<MergeWork>,
     /// What of it moves who may do what, as its host attached it.
     pub(super) authorization: Option<super::WorthQueryAuthorizationImpact>,
-    /// What the target itself changed since the first merge base, when its
+    /// What the target itself changed since the comparison base, when its
     /// host was asked for it in the same admitted preview.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) target_changes: Option<Vec<WorthQuerySemanticChange>>,
@@ -44,8 +44,8 @@ impl WorthQueryMergePreview {
         &self.conflicts
     }
 
-    /// Every maximal common ancestor. More than one is a criss-cross, where
-    /// each of them has to give the same result. None are named where only part
+    /// Every maximal common ancestor. More than one is a criss-cross, where a
+    /// virtual comparison base is synthesized. None are named where only part
     /// of the product is shown.
     pub fn bases(&self) -> &[CompositeCommitIdentity] {
         self.read.as_ref().map_or(&[], |read| &read.bases)

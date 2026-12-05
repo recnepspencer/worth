@@ -82,11 +82,11 @@ pub use crate::domain_computation::primary_graph::product_operation::branch_merg
     WorthQueryCoupledSettlementFailure, WorthQueryDisclosureGrant, WorthQueryImportedRecords,
     WorthQueryInspectedEdge, WorthQueryInspectedField, WorthQueryInspectedKey,
     WorthQueryInspectedKind, WorthQueryInspectedRecord, WorthQueryInspectedTarget,
-    WorthQueryInspectedValue, WorthQueryInspection, WorthQueryReachKey, WorthQueryRecomputedFamily,
-    WorthQueryReviewArchiveFrontier, WorthQueryReviewArchiveSource, WorthQuerySettledOutput,
-    WorthQuerySettlementCoupledFamily, WorthQuerySettlementCouplingContext,
-    WorthQueryTouchedSubject, WorthQueryTouchedSubjects, WorthQueryTouchingSides,
-    WorthQueryTransportedCommit, WorthQueryUnpublishedSettlement,
+    WorthQueryInspectedValue, WorthQueryInspection, WorthQueryMergePreviewDetail,
+    WorthQueryReachKey, WorthQueryRecomputedFamily, WorthQueryReviewArchiveFrontier,
+    WorthQueryReviewArchiveSource, WorthQuerySettledOutput, WorthQuerySettlementCoupledFamily,
+    WorthQuerySettlementCouplingContext, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
+    WorthQueryTouchingSides, WorthQueryTransportedCommit, WorthQueryUnpublishedSettlement,
 };
 pub use crate::domain_computation::primary_graph::product_operation::{
     admit_workspace_step, fast_forward_product_root, observe_workspace_step, step_workspace,
