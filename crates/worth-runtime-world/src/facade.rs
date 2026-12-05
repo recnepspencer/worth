@@ -74,21 +74,11 @@ pub use crate::budget::{
     RuntimeWorldRecoveryBudgetInstallation, RuntimeWorldRetentionBudgetInstallation,
 };
 
-pub use crate::history::dag::MergeParentsDenial;
-/// The verified walks over commit history, for any owner that can read it.
-pub mod commit_dag {
-    pub use crate::history::dag::{
-        admit_merge, exclusive_commits, maximal_common_ancestors, select_parent,
-        successor_generation, ExclusiveCommits, FirstParentFastForward, FirstParentRelation,
-        MergeBases, MergeClaim, ParentSelectionDenial, RetainedCommit, RetainedHistory, WalkDenial,
-    };
-}
-
 pub use crate::history::{
-    CommitParentEdge, CompositeMergeBaseDenial, DirectedPatchDenial, DirectedPatchId, EventId,
-    FastForwardRelation, MergeParents, PatchDirection, PatchStanding, PatchStandingReport,
-    RetainedCommitProvenance, RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward,
-    RetainedMergeBases, RetainedProvenanceKind, RetainedRangeCommit,
+    CompositeMergeBaseDenial, DirectedPatchDenial, DirectedPatchId, EventId, FastForwardRelation,
+    MergeParents, PatchDirection, PatchStanding, PatchStandingReport, RetainedCommitProvenance,
+    RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward, RetainedMergeBases,
+    RetainedProvenanceKind, RetainedRangeCommit,
 };
 
 pub use crate::history::{

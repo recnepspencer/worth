@@ -1,9 +1,9 @@
 //! A commit's parents with the topological generation they give it.
 use crate::durability::{DurableWorldHead, WorldMovementRole, WorldMovementSource};
-use crate::history::dag::successor_generation;
 use crate::history::CompositeCommitParent;
 use crate::identity::readmission::readmit_commit;
 use crate::identity::{CompositeCommitIdentity, RuntimeWorldOwnerIdentity};
+use worth_runtime_world_history_dag::facade::successor_generation;
 
 use super::{DirectedPatch, MergeParents, OrdinaryParent};
 

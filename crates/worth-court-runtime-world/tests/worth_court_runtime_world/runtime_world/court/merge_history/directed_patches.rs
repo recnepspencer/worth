@@ -1,6 +1,7 @@
 //! The edge of history a pick or a revert names: whose events it carries, what
 //! keeps it, and how a head stands to it.
 use super::*;
+use worth_runtime_world_history_dag::facade::CommitParentEdge;
 
 fn patched(
     court: &Court,

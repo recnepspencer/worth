@@ -3,9 +3,8 @@
 //!
 //! With `WORTH_SEMANTIC_GIT_TRACE_DIR=<dir>` the lines are written to
 //! `<dir>/parent_edges.ndjson`, which `lake exe conformance` checks.
+use crate::facade::{select_parent, CommitParentEdge, ParentSelectionDenial};
 use std::fmt::Write as _;
-use worth_runtime_world::facade::commit_dag::{select_parent, ParentSelectionDenial};
-use worth_runtime_world::facade::CommitParentEdge;
 
 #[test]
 fn the_parent_a_change_is_taken_against_is_one_the_commit_has() {

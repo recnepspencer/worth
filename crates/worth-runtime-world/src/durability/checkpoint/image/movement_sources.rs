@@ -2,8 +2,8 @@
 //! keeps.
 use super::*;
 use crate::durability::WorldMovementRole;
-use crate::history::CommitParentEdge;
 use worth_execution::ExecutionRequest;
+use worth_runtime_world_history_dag::facade::CommitParentEdge;
 
 impl WorldCheckpointImage {
     pub(in crate::durability) fn resolve_movement_sources(

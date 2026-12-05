@@ -140,3 +140,16 @@ pub(crate) fn home_transition_admission(
         }
     }
 }
+
+pub(crate) fn merge_parents_posture(
+    cause: &worth_runtime_world_history_dag::facade::MergeParentsDenial,
+) -> Posture {
+    use worth_execution::report::RetryHint::AfterBasisAdvance;
+    use worth_runtime_world_history_dag::facade::MergeParentsDenial as Denial;
+    match cause {
+        Denial::ForeignOwner => (DenialClass::Authorization, Disposition::Reauthorize),
+        Denial::MainlineMoved => (DenialClass::Conflict, Disposition::Retry(AfterBasisAdvance)),
+        Denial::SourceUnavailable => (DenialClass::NotFound, Disposition::Final),
+        Denial::SameCommit => (DenialClass::InvalidInput, Disposition::CorrectInput),
+    }
+}

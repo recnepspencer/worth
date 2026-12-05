@@ -31,7 +31,7 @@ RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+er
 KERNELS: dict[str, tuple[str, int]] = {
     "merge_algebra": ("crates/worth-merge-algebra/src/lib.rs", 165),
     "receipt_parents": ("crates/worth-relational-contracts/src/history/data/receipt_parents/kernel/mod.rs", 18),
-    "history_dag": ("crates/worth-runtime-world/src/history/dag/mod.rs", 60),
+    "history_dag": ("crates/worth-runtime-world-history-dag/src/dag/mod.rs", 61),
     "frontier_index": ("crates/worth-runtime-world/src/retention/frontier_index/kernel/mod.rs", 21),
     "protection_gate": ("crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs", 5),
     "pin_table": ("workspaces/worth-store/crates/worth-store/src/pin_table_kernel/mod.rs", 16),

@@ -97,6 +97,12 @@ separate from component creation.
 
 ## Exact retained product history
 
+World owns catalog reads, metering and retention. The immutable parent and
+reachability algorithms live in
+[`worth-runtime-world-history-dag`](../worth-runtime-world-history-dag/README.md).
+Import `CommitParentEdge` and `MergeParentsDenial` from that crate's facade
+when using them with World results.
+
 `observation_port().open_exact_product_history(execution, &observation)` retains
 that genuine product occurrence. `prepare_exact_product_history_page` follows
 one authoritative parent step and retains its exact component bases, including

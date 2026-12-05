@@ -4,6 +4,7 @@ use worth_relational::facade::durability::{
     RelationalDurableMediumFailure, RelationalDurablePublicationRefusal,
 };
 use worth_relational::facade::mvcc::RelationalPublicationDenial;
+use worth_runtime_world_history_dag::facade::MergeParentsDenial;
 
 /// Typed causes for a no-effect terminal. All of these mean no owner and no
 /// product reference moved.
@@ -30,7 +31,7 @@ pub enum NoEffectCause {
     PreEffectFailure,
     /// The branch's protection refused before any owner effect.
     BranchProtection(crate::branch::BranchProtectionDenial),
-    MergeParents(crate::history::dag::MergeParentsDenial),
+    MergeParents(MergeParentsDenial),
 }
 
 impl NoEffectCause {
@@ -176,7 +177,7 @@ crate::denial_report::world_denial_report!(NoEffectCause, "no_effect", {
     Self::MergeParents(cause) => (
         "merge_parents",
         "The publication's merge parents were refused before effect.",
-        (from cause)
+        (with crate::denial_report::merge_parents_posture(cause)); cause
     ),
     Self::PreEffectFailure => (
         "pre_effect_failure",

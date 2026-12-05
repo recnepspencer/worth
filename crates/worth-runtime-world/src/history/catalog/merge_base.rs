@@ -15,8 +15,10 @@ use super::{
     CompositeHistoryCatalog, CompositeHistoryCatalogDenial, CompositeHistoryCatalogState,
     CompositeHistoryProtectionObligation, CompositeRuntimeWorldCommit, HistoryTraversalControl,
 };
-use crate::history::dag::{self, FirstParentRelation, RetainedCommit, RetainedHistory, WalkDenial};
 use crate::identity::CompositeCommitIdentity;
+use worth_runtime_world_history_dag::facade::{
+    self as dag, FirstParentRelation, RetainedCommit, RetainedHistory, WalkDenial,
+};
 
 /// Every maximal common ancestor of two commits, retained while this lives.
 #[derive(Debug)]

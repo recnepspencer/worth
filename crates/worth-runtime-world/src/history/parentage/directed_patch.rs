@@ -1,8 +1,8 @@
 //! The one directed edge of history a commit applies or compensates.
 use worth_foundational::facade::HomeIncarnationDomain;
 
-use crate::history::dag::CommitParentEdge;
 use crate::identity::CompositeCommitIdentity;
+use worth_runtime_world_history_dag::facade::CommitParentEdge;
 
 /// What a commit does with the patch it names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

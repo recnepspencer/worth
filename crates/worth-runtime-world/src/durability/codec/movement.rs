@@ -7,7 +7,7 @@ use crate::durability::artifact::{
 use crate::durability::{
     WorldDurableFrameDenial as Frame, WorldNavigationRecord, WorldOpenAttemptRecord,
 };
-use crate::history::{CommitParentEdge, PatchDirection};
+use crate::history::PatchDirection;
 use crate::retention::frontier_pin::PinId;
 use worth_foundational::facade::{
     DurableCompositeCommitIdentity, DurableWorldOwnerIdentity, HomeIncarnation,
@@ -15,6 +15,7 @@ use worth_foundational::facade::{
 use worth_proof::{
     ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind, ReferenceMoveScope,
 };
+use worth_runtime_world_history_dag::facade::CommitParentEdge;
 
 pub(super) fn write_open(out: &mut Emit<'_>, open: &WorldOpenAttemptRecord) -> Result<(), Frame> {
     open.validate_description()?;

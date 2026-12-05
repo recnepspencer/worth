@@ -3,18 +3,18 @@ import SemanticGit.CommitDag
 /-!
 # Parent order is canonical (`ParentOrderCanonical`)
 
-proof-mirror: crates/worth-runtime-world/src/history/dag/merge_parents.rs:9-12 sha256:b0f0a97d6f3f836ab6950c1d2240888ad9b36c22c6cc8431e787df37bfe93a38
-proof-mirror: crates/worth-runtime-world/src/history/dag/merge_parents.rs:16-25 sha256:c8335b23858387ede1326184bc79f9b08373026a31fb8c32d9ed6b1a998e1c67
-proof-mirror: crates/worth-runtime-world/src/history/dag/merge_parents.rs:29-37 sha256:2efaa2166cbe4c634279827f56cb70947e4a0c3886baf1757d62632e73b60271
-proof-mirror: crates/worth-runtime-world/src/history/dag/merge_parents.rs:56-87 sha256:aecd18149b4c829456b8402f491628384828f5fd69dbf110e3abe777636cb5f5
-proof-mirror: crates/worth-runtime-world/src/history/dag/merge_parents.rs:100-127 sha256:7d66faf255fe3d3a47b2481256ab225db5a9b50224f2f6fbbaae063aabee6a29
-proof-mirror: crates/worth-runtime-world/src/history/dag/first_parent.rs:12-20 sha256:e58364838540fa27c15afbeb36a855a277d558b569573bcafab606c373824a4e
-proof-mirror: crates/worth-runtime-world/src/history/dag/first_parent.rs:62-145 sha256:3bb6ca93141514181fb07d9d8eebe68726b8fbf3967ca026fbd70ac357983905
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/merge_parents.rs:9-12 sha256:b0f0a97d6f3f836ab6950c1d2240888ad9b36c22c6cc8431e787df37bfe93a38
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/merge_parents.rs:16-25 sha256:c8335b23858387ede1326184bc79f9b08373026a31fb8c32d9ed6b1a998e1c67
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/merge_parents.rs:29-37 sha256:2efaa2166cbe4c634279827f56cb70947e4a0c3886baf1757d62632e73b60271
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/merge_parents.rs:56-87 sha256:aecd18149b4c829456b8402f491628384828f5fd69dbf110e3abe777636cb5f5
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/merge_parents.rs:100-127 sha256:7d66faf255fe3d3a47b2481256ab225db5a9b50224f2f6fbbaae063aabee6a29
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/first_parent.rs:12-20 sha256:e58364838540fa27c15afbeb36a855a277d558b569573bcafab606c373824a4e
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/first_parent.rs:62-145 sha256:3bb6ca93141514181fb07d9d8eebe68726b8fbf3967ca026fbd70ac357983905
 
 Models `admit_merge` and `successor_generation`
-(`crates/worth-runtime-world/src/history/dag/merge_parents.rs`) and
+(`crates/worth-runtime-world-history-dag/src/dag/merge_parents.rs`) and
 `FirstParentFastForward::check`
-(`crates/worth-runtime-world/src/history/dag/first_parent.rs`).
+(`crates/worth-runtime-world-history-dag/src/dag/first_parent.rs`).
 
 * `admitted_iff`: a merge names exactly two distinct owned commits, the selected
   one first and a retained one second.

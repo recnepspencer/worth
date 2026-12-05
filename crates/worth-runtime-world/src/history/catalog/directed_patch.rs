@@ -15,9 +15,11 @@ use super::{
     CompositeHistoryCatalog, CompositeHistoryCatalogState, CompositeHistoryProtectionObligation,
     CompositeMergeBaseDenial, CompositeRuntimeWorldCommit,
 };
-use crate::history::dag::{select_parent, CommitParentEdge, ParentSelectionDenial};
 use crate::history::{DirectedPatch, PatchDirection};
 use crate::identity::CompositeCommitIdentity;
+use worth_runtime_world_history_dag::facade::{
+    select_parent, CommitParentEdge, ParentSelectionDenial,
+};
 
 /// The change between a commit and one of its parents, retained while this
 /// lives.

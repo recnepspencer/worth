@@ -1,6 +1,5 @@
 mod catalog;
 mod commit;
-pub(crate) mod dag;
 mod event_identity;
 mod parentage;
 mod publication;
@@ -35,7 +34,6 @@ pub use commit::{
     CompositeComponentChangePosture, CompositeRuntimeWorldCommit,
     CompositeSignalPublicationIdentity,
 };
-pub use dag::CommitParentEdge;
 pub use event_identity::EventId;
 pub(crate) use parentage::{CompositeCommitAncestry, DirectedPatch};
 pub use parentage::{DirectedPatchId, MergeParents, OrdinaryParent, PatchDirection};

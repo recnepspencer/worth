@@ -19,6 +19,7 @@ worth-proof = { path = "../worth-proof" }
 worth-execution = { path = "../worth-execution" }
 worth-relational = { path = "../worth-relational" }
 worth-runtime-bridge = { path = "../worth-runtime-bridge" }
+worth-runtime-world-history-dag = { path = "../worth-runtime-world-history-dag" }
 worth-signal = { path = "../worth-signal" }
 
 [lints]
