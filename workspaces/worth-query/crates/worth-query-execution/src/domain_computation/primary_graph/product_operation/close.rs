@@ -81,14 +81,16 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         self.close_releasing(phase, None, || {})
     }
 
-    /// Close under the decision its authorization owner made for it.
+    /// Close under the admitted decision. Release managed Host handles once
+    /// World retires the branch, before the owners attempt to reclaim it.
     pub fn close_admitted(
         self,
         phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
         admitted: &worth_proof::AdmittedReferenceMove,
+        release_retired_holds: impl FnOnce(),
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
-        self.close_releasing(phase, Some(admitted), || {})
+        self.close_releasing(phase, Some(admitted), release_retired_holds)
     }
 
     pub(super) fn close_releasing(
