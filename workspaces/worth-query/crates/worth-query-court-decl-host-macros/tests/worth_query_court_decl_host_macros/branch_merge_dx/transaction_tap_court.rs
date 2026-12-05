@@ -93,6 +93,12 @@ fn every_host_funnel_reports_one_ordered_event_without_a_work_ledger_wrapper() {
         }
         assert_committed(&events[2], Kind::Batch, "edit_envelope");
         assert!(events.iter().all(|event| event.resulting_head.is_some()));
+        // A write is timed from its call to its commit; a branch operation is not.
+        assert!(
+            events[..4].iter().all(|event| event.duration.is_some()),
+            "{events:#?}"
+        );
+        assert_eq!(events[4].duration, None);
         let branched = &events[4];
         assert_committed(branched, Kind::BranchOperation, "create_branch");
         assert_eq!(branched.branch_name, "tapped");

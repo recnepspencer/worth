@@ -1,8 +1,9 @@
 //! Meter writes only when the Home has a transaction observer, and classify
 //! a refused write only when an observer keeps refusals.
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use worth_execution::{WorkLedgerSink, WorkLedgerSnapshot};
+use worth_execution::{MonotonicClock, WorkLedgerSink, WorkLedgerSnapshot};
 use worth_query_declaration::facade::{
     application_operation::ApplicationMutationBinding,
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationSchema},
@@ -24,6 +25,7 @@ pub(super) struct ObservedWrite {
     kind: TransactionKind,
     operation: &'static str,
     mark: WorkLedgerSnapshot,
+    started: Instant,
 }
 
 impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
@@ -51,15 +53,17 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         }
         let refusals = taps.reports_refusals();
         let before = refusals.then(|| self.observed_head()).flatten();
+        let started = MonotonicClock::system().now();
         let (mut session, mark) = self.counting();
         session.settings.observed_write = Some(ObservedWrite {
             kind,
             operation,
             mark: mark.clone(),
+            started,
         });
         let result = call(&session);
         if let Some(facts) = refusals.then(|| refusal(&result)).flatten() {
-            session.report_refusal(kind, operation, mark, before, facts);
+            session.report_refusal(kind, operation, (mark, started), before, facts);
         }
         result
     }
@@ -72,7 +76,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         &self,
         kind: TransactionKind,
         operation: &'static str,
-        mut mark: WorkLedgerSnapshot,
+        (mut mark, started): (WorkLedgerSnapshot, Instant),
         before: Option<ProductBranchObservation>,
         facts: RefusalFacts,
     ) {
@@ -89,6 +93,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
             head_before: before.as_ref().map(UndoHeadToken::of),
             head_after: after.as_ref().map(UndoHeadToken::of),
             work_ledger: self.take_work_since(&mut mark),
+            duration: since(started),
         };
         self.home.transaction_taps().record_refusal(write, facts);
     }
@@ -101,7 +106,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
                 self.home.graph_runtime(),
                 observed.kind,
                 observed.operation,
-                SettledHead::Commit(receipt),
+                SettledHead::Commit(receipt, since(observed.started)),
                 work,
             );
         }
@@ -130,4 +135,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         *mark = now;
         work
     }
+}
+
+/// Monotonic time since `started`, on the clock that sampled it.
+fn since(started: Instant) -> Duration {
+    MonotonicClock::system()
+        .now()
+        .saturating_duration_since(started)
 }
