@@ -265,11 +265,14 @@ Program definitions and schemas can be exported into canonical binary archives a
 
 ### Multi-Parent Commit DAG, Named Branches & Immutable Tags
 WORTH treats the database itself like Git: you can create named branches, pin immutable tags to exact database frontiers, walk 2-parent merge histories using generation-pruned lowest common ancestors (LCA), and fast-forward along the first parent. Every head move linearizes atomically against an expected revision on durable branch references.
+Pin an earlier retained commit on a Memory or Directory Home with `session.snapshot_at_recorded_commit(commit, work)`. A Directory Home also accepts its durable commit coordinate across reopen.
 - **Tie in when:** Writing any history walker, retention rule, or historical read — always expect 2-parent merge commits and retain both parents.
 
 ### Linearization-Point Branch Protection & Dual-Control Merge Governance
 Branches (like `main`) can enforce protection rules — forbidding direct writes, forbidding deletion, requiring merge authority, requiring a bound review packet, or requiring a **distinct approver** (`require_distinct_approver()`, rejecting both the merge proposer and any conflicted-review author/resolver/submitter durably across reopen) — checked atomically inside the verified protection gate at the exact moment a branch head moves or retires. Branch authorization installs cleanly via `with_branch_authorization`, and branch previews, target-side diffs (`preview_merge_with_target_changes`), conflict codes (`ConflictSubject::code()`), and entries serialize directly (never deserialize) for HTTP/UI boundaries.
 - **Tie in when:** Adding any operation that moves or deletes a branch — it must go through the branch protection gate bound to the current protection epoch and preserve dual-control author attribution across reopen.
+
+Branch isolation can independently forbid using a branch as a merge or cherry-pick source, merging into it, and using it as the origin of a named branch or environment fork.
 
 ### Instant O(1) Copy-on-Write Database Forks & Fail-Closed Sandboxes
 You can fork an entire multi-product database instantaneously from a live head, tag, frontier, revision, history token, or point in time. Sandboxed forks boot with hard isolation: inherited external outboxes, inbound webhooks, and recurring jobs are quarantined so experimenting in a fork can never trigger real-world side effects. Non-promotable `DryRunOnly` forks let you test schema upgrades safely before touching production.

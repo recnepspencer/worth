@@ -113,7 +113,7 @@ fn commit(
     );
 }
 
-mod connectivity;
+pub(crate) mod connectivity;
 
 #[test]
 fn memory_preview_reports_structural_sharing_and_governed_entity_divergence() {

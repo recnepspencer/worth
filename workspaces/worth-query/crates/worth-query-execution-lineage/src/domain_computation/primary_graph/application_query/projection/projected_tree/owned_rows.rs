@@ -22,6 +22,14 @@ struct DropFrame {
     rows: std::vec::IntoIter<WorthQueryApplicationProjectionNode>,
 }
 impl OwnedProjectionRows {
+    pub(super) fn take_ordinary_rows(
+        &mut self,
+    ) -> Option<Vec<WorthQueryApplicationProjectionNode>> {
+        self.managed
+            .is_none()
+            .then(|| std::mem::take(&mut self.rows))
+    }
+
     pub fn ordinary(rows: Vec<WorthQueryApplicationProjectionNode>) -> Self {
         Self {
             rows,

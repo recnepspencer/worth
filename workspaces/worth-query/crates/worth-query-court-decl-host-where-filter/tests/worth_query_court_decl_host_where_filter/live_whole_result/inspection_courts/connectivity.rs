@@ -1,4 +1,7 @@
 use super::*;
+use crate::live_whole_result::schema::{Board, Task, TaskFacts};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_host::facade::primary_graph::WorthQueryPrincipalResolutionMode;
 
 #[test]
 fn connectivity_retains_exact_edge_facts_and_refuses_undisclosed_influence() {
@@ -15,7 +18,7 @@ fn connectivity_retains_exact_edge_facts_and_refuses_undisclosed_influence() {
         &(1..=6)
             .map(|key| seed(key, if key == 6 { "p2" } else { "p1" }, "open", None))
             .collect::<Vec<_>>(),
-        &[(1, 2), (2, 3), (3, 1), (4, 5)],
+        &[(1, 2), (2, 3), (3, 1), (4, 5), (2, 6), (6, 4)],
     );
     let scope = request_scope();
     let reader = authenticate_operator(home.runtime().installed_schema(), &scope);
@@ -168,6 +171,13 @@ fn connectivity_retains_exact_edge_facts_and_refuses_undisclosed_influence() {
         Err(worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::Execution(cause))
             if matches!(cause.kind(), worth_query_host::facade::primary_graph::WorthQueryApplicationOneShotDenialKind::ProjectionUnavailable)
     ));
+    let mut outside_walk = walk(subject(), 2, 3);
+    outside_walk.root = other;
+    assert!(matches!(
+        session.graph().closure(outside_walk),
+        Err(worth_query_host::facade::application_entry::WorthQueryApplicationRequestQueryDenial::Execution(cause))
+            if matches!(cause.kind(), worth_query_host::facade::primary_graph::WorthQueryApplicationOneShotDenialKind::ProjectionUnavailable)
+    ));
     assert!(topology(Select::Components)
         .inspect(&home.session(&admin))
         .is_err());
@@ -200,4 +210,70 @@ fn connectivity_retains_exact_edge_facts_and_refuses_undisclosed_influence() {
     drop(pin);
     close_directory_home(home);
     std::fs::remove_dir_all(directory).unwrap();
+}
+
+pub(crate) fn rooted_connectivity_allocations(unrelated: u64) -> [usize; 3] {
+    let tasks = (1..=unrelated + 3)
+        .map(|key| seed(key, "p1", "open", None))
+        .collect::<Vec<_>>();
+    let home = open_inspection_home(Location::MemoryOnly, &tasks, &[(1, 2), (2, 3)]);
+    let scope = request_scope();
+    let principal = authenticate_operator(home.runtime().installed_schema(), &scope);
+    let session = home.session(&principal);
+    let runtime = home.runtime().runtime();
+    let [root, intermediate, target] = runtime
+        .with_application_advancement(&scope, |phase| {
+            let selected = runtime
+                .on_branch(runtime.current_world())
+                .select(&phase)
+                .unwrap();
+            [1_u64, 2, 3].map(|key| {
+                selected
+                    .resolve_entity(
+                        &phase,
+                        select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+                        key,
+                        &scope,
+                        WorthQueryPrincipalResolutionMode::Ordinary,
+                    )
+                    .unwrap()
+                    .entity_id()
+            })
+        })
+        .unwrap();
+    let request = || {
+        let read = topology(Select::Components);
+        WorthQueryRelationWalkRequest {
+            subject: read.subject,
+            read: read.read,
+            relation_slot: read.relation_slot,
+            root,
+            limits: WorthQueryRelationWalkLimits {
+                maximum_depth: 2,
+                maximum_nodes: 3,
+            },
+            budget: read.budget,
+        }
+    };
+    let graph = session.graph();
+    let (walk, walk_count) = measure(|| graph.walk(request()).unwrap());
+    assert_eq!(
+        walk.connectivity,
+        Graph::BreadthFirst(vec![root, intermediate, target])
+    );
+    let (closure, closure_count) = measure(|| graph.closure(request()).unwrap());
+    assert_eq!(
+        closure.connectivity,
+        Graph::DirectedClosure([root, intermediate, target].into())
+    );
+    let (reaches, reaches_count) = measure(|| graph.reaches(request(), target).unwrap());
+    assert!(reaches.reached);
+    [walk_count, closure_count, reaches_count]
+}
+
+fn measure<T>(operation: impl FnOnce() -> T) -> (T, usize) {
+    let region = stats_alloc::Region::new(crate::ALLOCATOR);
+    let output = operation();
+    let delta = region.change();
+    (output, delta.allocations + delta.reallocations)
 }

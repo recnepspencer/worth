@@ -178,6 +178,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             return Err(BranchDenial::ReviewedTargetMoved { current });
         }
         let heads = self.pinned_heads(entry)?;
+        self.admit_merge_protection(&heads.target, &heads.source)?;
         let draft = self.review_draft(entry, &heads).map_err(|denial| match denial {
             BranchDenial::ReviewUnreadable | BranchDenial::ConflictNotResolvable
             | BranchDenial::Merge(worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial::OwnedParentMissing) => BranchDenial::StaleReview,

@@ -199,9 +199,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         if let Some(entry) = custody.requested_review(&request_key)? {
             return self.replayed_proposal(&entry, into, from);
         }
-        let (target, source) = (self.observe(into)?, self.observe(from)?);
         self.refuse_fork_branch(into)?;
         self.refuse_fork_branch(from)?;
+        let (target, source) = (self.observe(into)?, self.observe(from)?);
+        self.admit_merge_protection(&target, &source)?;
         if target.reference_generation().get() != expected.get() {
             return Err(BranchDenial::Moved);
         }

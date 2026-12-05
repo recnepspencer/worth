@@ -2,6 +2,7 @@ use crate::domain_computation::primary_graph::read_observation::WorthQueryInvari
 use worth_query_declaration::facade::application_query::ApplicationQueryCardinality;
 pub mod applied_source;
 mod cardinality;
+pub(super) mod connectivity;
 pub mod denial;
 pub mod dispatch_witness;
 use cardinality::{validate_cardinality_and_limit, validate_read_cardinality};
@@ -158,9 +159,32 @@ pub fn read_prepared_root_rows(
     interruption: ReadInterruption<'_>,
 ) -> Result<RawNonLiveKernelOutcome, WorthQueryApplicationReadExecutionDenial> {
     entry_observation::record_kernel_entry(plan.root);
-    let contract = plan.contract;
     let (selection, window) =
         select_bounded_roots(runtime, execution, graph, plan, true, spent, interruption)?;
+    read_selected_root_rows(
+        runtime,
+        execution,
+        graph,
+        plan,
+        (selection, window),
+        spent,
+        interruption,
+    )
+}
+
+fn read_selected_root_rows(
+    runtime: &worth_relational::facade::runtime::RelationalPinnedRead,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
+    plan: &read_plan::ReadPlan<'_>,
+    (selection, window): (
+        root_selection::BoundedRootSelection,
+        Option<root_selection::RootWindowSelection>,
+    ),
+    spent: Option<&OneShotReadWorkObservation<'_>>,
+    interruption: ReadInterruption<'_>,
+) -> Result<RawNonLiveKernelOutcome, WorthQueryApplicationReadExecutionDenial> {
+    let contract = plan.contract;
     if window.is_none() {
         validate_read_cardinality(contract.cardinality(), selection.candidates.len(), plan)?;
     }
@@ -220,6 +244,26 @@ pub fn read_prepared_root_rows(
         };
         (tree, row_bytes, false)
     };
+    finish_selected_root_rows(
+        plan,
+        (selection, window),
+        (tree, row_projected_bytes, truncated_by_bytes),
+    )
+}
+
+fn finish_selected_root_rows(
+    plan: &read_plan::ReadPlan<'_>,
+    (selection, window): (
+        root_selection::BoundedRootSelection,
+        Option<root_selection::RootWindowSelection>,
+    ),
+    (tree, row_projected_bytes, truncated_by_bytes): (
+        tree_materialization::MaterializedApplicationResultTree,
+        Vec<usize>,
+        bool,
+    ),
+) -> Result<RawNonLiveKernelOutcome, WorthQueryApplicationReadExecutionDenial> {
+    let contract = plan.contract;
     if let Some(components) = selection
         .result_set_source
         .as_ref()

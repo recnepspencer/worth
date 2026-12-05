@@ -5,7 +5,10 @@ use super::super::{
 };
 use super::*;
 use crate::domain_computation::primary_graph::application_query::read_execution::{
-    read_execution_denial, relational_read_denial,
+    connectivity::{read_rooted_walk, RootedWalk},
+    read_execution_denial,
+    read_plan::ReadPlan,
+    relational_read_denial, ReadInterruption,
     WorthQueryApplicationReadExecutionDenial as ReadDenial,
     WorthQueryApplicationReadExecutionDenialKind as ReadKind,
 };
@@ -26,7 +29,7 @@ use worth_relational::facade::runtime::RelationalRuntime;
 /// Connectivity and the original pinned Query observation of its vertices and edges.
 pub struct WorthQueryConnectivityRead<Query> {
     pub connectivity: SelectedConnectivity,
-    /// SourceFacts for complete vertex selection, including empty selections.
+    /// SourceFacts for the complete selection of the inspected graph.
     pub observation: super::super::WorthQueryObservedResultSet<Query>,
     /// Per-vertex SourceFacts carry adjacency revisions, including empty lists.
     pub vertex_observations: Vec<super::super::WorthQueryObservedSource<Query>>,
@@ -71,7 +74,29 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 }
                 let relation =
                     admit_relation(plan.query.read_graph(), &plan.governance, relation_slot)?;
-                let mut raw = read_bounded_root_rows(runtime, &execution, layout, plan, None)?;
+                let rooted = match selection {
+                    SelectedConnectivityRequest::BoundedRelationWalk { root, limits }
+                    | SelectedConnectivityRequest::DirectedClosure { root, limits } => {
+                        read_rooted_walk(
+                            runtime,
+                            &execution,
+                            layout,
+                            &ReadPlan::of(plan),
+                            relation,
+                            RootedWalk {
+                                root,
+                                limits,
+                                budget: &budget,
+                            },
+                            ReadInterruption::Query(plan.controls.request_scope()),
+                        )?
+                    }
+                    _ => None,
+                };
+                let mut raw = match rooted {
+                    Some(raw) => raw,
+                    None => read_bounded_root_rows(runtime, &execution, layout, plan, None)?,
+                };
                 if raw.raw.has_more {
                     return Err(read_execution_denial(ReadKind::ResultLimitExceeded, name));
                 }

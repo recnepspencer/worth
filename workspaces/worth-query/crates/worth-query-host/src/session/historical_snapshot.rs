@@ -9,12 +9,12 @@
 //! it admits the principal's current disclosure and reads the pinned commit.
 use std::num::NonZeroUsize;
 
+use worth_foundational::facade::RecordedCommitIdentity;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementDenial,
     primary_graph::{
-        DurableCompositeCommitIdentity, WorthQueryApplicationCommitReceipt,
-        WorthQueryRecoveredApplicationCommitReceipt,
+        WorthQueryApplicationCommitReceipt, WorthQueryRecoveredApplicationCommitReceipt,
     },
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationHistorySelectionDenial;
@@ -34,7 +34,7 @@ pub enum WorthQuerySessionHistoricalSnapshotDenial {
 /// The historical coordinate an as-of snapshot selects.
 enum HistoricalCommit<'coordinate> {
     Live(&'coordinate WorthQueryApplicationCommitReceipt),
-    Recorded(DurableCompositeCommitIdentity),
+    Recorded(RecordedCommitIdentity),
     Original(&'coordinate WorthQueryRecoveredApplicationCommitReceipt),
 }
 
@@ -52,17 +52,20 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         self.snapshot_at(HistoricalCommit::Live(receipt), maximum_history_work)
     }
 
-    /// Pins a durable commit coordinate recorded earlier (for example in an
-    /// audit log), including one recorded before this Home was reopened.
+    /// Pins an owner-issued commit identity from this live Home or a durable
+    /// coordinate recorded earlier, including before a Directory Home reopened.
     pub fn snapshot_at_recorded_commit(
         &self,
-        commit: DurableCompositeCommitIdentity,
+        commit: impl Into<RecordedCommitIdentity>,
         maximum_history_work: NonZeroUsize,
     ) -> Result<
         WorthQuerySessionSnapshot<'_, 'home, Schema, Program>,
         WorthQuerySessionHistoricalSnapshotDenial,
     > {
-        self.snapshot_at(HistoricalCommit::Recorded(commit), maximum_history_work)
+        self.snapshot_at(
+            HistoricalCommit::Recorded(commit.into()),
+            maximum_history_work,
+        )
     }
 
     /// Pins the commit an original recovered receipt names.

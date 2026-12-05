@@ -1,6 +1,9 @@
 //! An inspection reads the session's branch, and a snapshot's exactly the
 //! commit it pins, however the branch moves after.
 use worth_foundational::facade::DurableCompositeCommitIdentity;
+use worth_query_host::facade::audit::{
+    RecordedCommitIdentity, WorthQuerySessionHistoricalSnapshotDenial,
+};
 use worth_query_host::facade::branches::BranchName;
 
 use super::*;
@@ -28,7 +31,15 @@ fn held(
 #[test]
 fn a_snapshot_inspects_its_pinned_commit_while_its_branch_moves_and_the_serving_branch_never_sees_it(
 ) {
-    let board = Board::open_directory("pinned");
+    assert_historical_snapshot(Board::open_directory("pinned"), true);
+}
+
+#[test]
+fn a_memory_snapshot_pins_an_ancestor_by_its_commit_identity() {
+    assert_historical_snapshot(Board::open(0), false);
+}
+
+fn assert_historical_snapshot(board: Board, directory: bool) {
     let label = facts_label(&board);
     let owner = board.owner();
     let branches = owner.branches();
@@ -72,16 +83,50 @@ fn a_snapshot_inspects_its_pinned_commit_while_its_branch_moves_and_the_serving_
     assert_eq!(held(&fresh, "T1", &label), Some(text("moved")));
     assert!(held(&fresh, "T2", &label).is_some());
 
-    let durable = commit
-        .owner_identity()
-        .durable()
-        .expect("a Directory commit is durable");
-    let recorded = DurableCompositeCommitIdentity::from_recorded(durable, commit.ordinal());
     let then = on_b1
-        .snapshot_at_recorded_commit(recorded, limit(64))
+        .snapshot_at_recorded_commit(commit, limit(64))
         .unwrap();
+    assert_eq!(then.selected_commit(), &commit);
     let travelled = then.inspect().entities("Task", None, limit(256)).unwrap();
     assert_eq!(travelled, pinned, "time travel reads the recorded commit");
+    assert!(matches!(
+        on_b1.snapshot_at_recorded_commit(commit, limit(1)),
+        Err(WorthQuerySessionHistoricalSnapshotDenial::History(_)),
+    ));
+
+    let durable = commit.owner_identity().durable();
+    assert_eq!(durable.is_some(), directory);
+    if let Some(owner) = durable {
+        let recorded = DurableCompositeCommitIdentity::from_recorded(owner, commit.ordinal());
+        let then = on_b1
+            .snapshot_at_recorded_commit(recorded, limit(64))
+            .unwrap();
+        assert_eq!(then.selected_commit(), &commit);
+        assert_eq!(
+            then.inspect().entities("Task", None, limit(256)).unwrap(),
+            pinned,
+        );
+        let transient = RecordedCommitIdentity::Memory {
+            owner: commit.owner_identity().get(),
+            ordinal: commit.ordinal(),
+        };
+        assert!(matches!(
+            on_b1.snapshot_at_recorded_commit(transient, limit(64)),
+            Err(WorthQuerySessionHistoricalSnapshotDenial::History(_)),
+        ));
+    } else {
+        let foreign = Board::open(0);
+        let foreign_session = foreign.owner();
+        let foreign_snapshot = foreign_session.pin_snapshot().unwrap();
+        let other_owner = RecordedCommitIdentity::Memory {
+            owner: foreign_snapshot.selected_commit().owner_identity().get(),
+            ordinal: commit.ordinal(),
+        };
+        assert!(matches!(
+            on_b1.snapshot_at_recorded_commit(other_owner, limit(64)),
+            Err(WorthQuerySessionHistoricalSnapshotDenial::History(_)),
+        ));
+    }
 
     let primary = owner.inspect().entities("Task", None, limit(256)).unwrap();
     assert_ne!(primary.branch_name, "b1");

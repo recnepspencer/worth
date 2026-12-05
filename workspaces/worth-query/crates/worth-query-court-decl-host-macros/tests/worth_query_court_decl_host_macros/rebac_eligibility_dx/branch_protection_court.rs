@@ -5,6 +5,8 @@ use super::branch_catalog_court::{approved, cut, named};
 use super::forked_home::on_each_medium;
 use super::*;
 
+mod isolation;
+
 /// M7a and M7b: no write and no deletion gets around the rules.
 #[test]
 fn a_protected_branch_refuses_direct_writes_and_every_deletion() {

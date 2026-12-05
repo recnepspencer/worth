@@ -14,13 +14,13 @@ mod components;
 pub(super) mod discovery;
 mod evidence;
 mod managed_index;
-mod narrowing;
+pub(super) mod narrowing;
 mod window;
 pub(in crate::domain_computation::primary_graph::application_query) use narrowing::relation_field_indexes;
 pub(super) use window::RootWindowSelection;
 mod native_evidence;
 mod orbit;
-mod path_union;
+pub(super) mod path_union;
 mod step_reads;
 
 use evidence::{direct_root_source, RootPathSourceBuilder};

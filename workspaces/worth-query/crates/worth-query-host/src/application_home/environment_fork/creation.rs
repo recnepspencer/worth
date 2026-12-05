@@ -122,9 +122,11 @@ fn declare<P: InstallableProgram, Posture>(
 ) -> Result<HomeForkId, ForkDenial> {
     let environments = session.home.environments();
     let catalog = environments.catalog();
-    let parent = home_branch_observation(session.home.graph_runtime(), source)
-        .map_err(ForkDenial::BranchObservation)
-        .map(|source| environments.fork_of(source.branch_identity().name().as_str()))?;
+    let graph = session.home.graph_runtime();
+    let origin = home_branch_observation(graph, source).map_err(ForkDenial::BranchObservation)?;
+    crate::application_home::branch_catalog::admit_branch_from(graph, execution, &origin)
+        .map_err(ForkDenial::Origin)?;
+    let parent = environments.fork_of(origin.branch_identity().name().as_str());
     if let Some(parent) = parent {
         super::maintenance::require_active_lease(
             session.home.graph_runtime(),

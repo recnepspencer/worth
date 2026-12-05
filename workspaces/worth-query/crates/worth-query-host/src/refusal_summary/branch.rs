@@ -43,6 +43,18 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
             Self::SourceMoved => {
                 say(Conflict, "The branch being merged has changed since it was reviewed. Review it again.")
             }
+            Self::MergeSourceForbidden => say(
+                PermissionDenied,
+                "This branch's protection forbids merging or cherry-picking from it.",
+            ),
+            Self::MergeTargetForbidden => say(
+                PermissionDenied,
+                "This branch's protection forbids merging into it.",
+            ),
+            Self::BranchFromForbidden => say(
+                PermissionDenied,
+                "This branch's protection forbids creating a branch or fork from it.",
+            ),
             Self::ReviewExchanged => say(Validation, "The branches are the other way around from the review."),
             Self::ReviewedOtherBranch(_) => {
                 say(Conflict, "A branch was replaced since the review. Review the merge again.")

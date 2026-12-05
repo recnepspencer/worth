@@ -1703,6 +1703,7 @@ name = "worth-query-court-decl-host-where-filter"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "stats_alloc",
  "worth-execution",
  "worth-foundational",
  "worth-query-decl",

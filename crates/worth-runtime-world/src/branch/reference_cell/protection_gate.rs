@@ -18,6 +18,9 @@ pub struct BranchProtection {
     require_bound_review_packet: bool,
     require_distinct_approver: bool,
     share_workspace: bool,
+    forbid_merge_as_source: bool,
+    forbid_merge_into: bool,
+    forbid_branch_from: bool,
 }
 
 /// Whose workspace a branch is. A personal workspace undoes and redoes by
@@ -39,6 +42,9 @@ impl BranchProtection {
             require_bound_review_packet: false,
             require_distinct_approver: false,
             share_workspace: false,
+            forbid_merge_as_source: false,
+            forbid_merge_into: false,
+            forbid_branch_from: false,
         }
     }
 
@@ -81,6 +87,24 @@ impl BranchProtection {
         self
     }
 
+    /// Refuse using this branch as the source of a merge or cherry-pick.
+    pub const fn forbid_merge_as_source(mut self) -> Self {
+        self.forbid_merge_as_source = true;
+        self
+    }
+
+    /// Refuse merging into this branch.
+    pub const fn forbid_merge_into(mut self) -> Self {
+        self.forbid_merge_into = true;
+        self
+    }
+
+    /// Refuse creating a branch or environment fork from this branch.
+    pub const fn forbid_branch_from(mut self) -> Self {
+        self.forbid_branch_from = true;
+        self
+    }
+
     /// Any rule at all makes the branch shared: a protected branch is never
     /// a personal workspace.
     pub const fn custody_mode(self) -> WorkspaceCustodyMode {
@@ -115,18 +139,33 @@ impl BranchProtection {
         self.require_distinct_approver
     }
 
-    /// The canonical one-byte form. Unknown bits name no protection.
-    pub const fn bits(self) -> u8 {
-        self.forbid_direct_writes as u8
-            | (self.forbid_delete as u8) << 1
-            | (self.require_merge_ability as u8) << 2
-            | (self.require_bound_review_packet as u8) << 3
-            | (self.require_distinct_approver as u8) << 4
-            | (self.share_workspace as u8) << 5
+    pub const fn forbids_merge_as_source(self) -> bool {
+        self.forbid_merge_as_source
     }
 
-    pub const fn from_bits(bits: u8) -> Option<Self> {
-        if bits > 0b11_1111 {
+    pub const fn forbids_merge_into(self) -> bool {
+        self.forbid_merge_into
+    }
+
+    pub const fn forbids_branch_from(self) -> bool {
+        self.forbid_branch_from
+    }
+
+    /// The protection mask. The original six rules keep their bit positions.
+    pub const fn bits(self) -> u16 {
+        self.forbid_direct_writes as u16
+            | (self.forbid_delete as u16) << 1
+            | (self.require_merge_ability as u16) << 2
+            | (self.require_bound_review_packet as u16) << 3
+            | (self.require_distinct_approver as u16) << 4
+            | (self.share_workspace as u16) << 5
+            | (self.forbid_merge_as_source as u16) << 6
+            | (self.forbid_merge_into as u16) << 7
+            | (self.forbid_branch_from as u16) << 8
+    }
+
+    pub const fn from_bits(bits: u16) -> Option<Self> {
+        if bits > 0b1_1111_1111 {
             return None;
         }
         Some(Self {
@@ -136,6 +175,9 @@ impl BranchProtection {
             require_bound_review_packet: bits & 8 != 0,
             require_distinct_approver: bits & 16 != 0,
             share_workspace: bits & 32 != 0,
+            forbid_merge_as_source: bits & 64 != 0,
+            forbid_merge_into: bits & 128 != 0,
+            forbid_branch_from: bits & 256 != 0,
         })
     }
 }
@@ -210,7 +252,10 @@ pub(crate) fn verify_move_permit(
         require_merge_ability: rules.require_merge_ability,
         require_bound_review_packet: rules.require_bound_review_packet,
         require_distinct_approver: rules.require_distinct_approver,
-        share_workspace: rules.share_workspace,
+        share_workspace: rules.share_workspace
+            || rules.forbid_merge_as_source
+            || rules.forbid_merge_into
+            || rules.forbid_branch_from,
     };
     let kind = match kind {
         ReferenceMoveKind::Write => GuardedMove::DirectWrite,
@@ -284,3 +329,55 @@ crate::denial_report::world_denial_report!(BranchProtectionDenial, "branch_prote
         (Authorization, Reauthorize)
     ),
 });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn isolation_rules_are_independent_and_keep_the_branch_shared() {
+        let clear = BranchProtection::protected();
+        let cases = [
+            (clear.forbid_merge_as_source(), [true, false, false]),
+            (clear.forbid_merge_into(), [false, true, false]),
+            (clear.forbid_branch_from(), [false, false, true]),
+        ];
+        for (rules, expected) in cases {
+            assert_eq!(
+                [
+                    rules.forbids_merge_as_source(),
+                    rules.forbids_merge_into(),
+                    rules.forbids_branch_from(),
+                ],
+                expected,
+            );
+            assert_eq!(BranchProtection::from_bits(rules.bits()), Some(rules));
+            let reference = MovedReference {
+                ref_incarnation: 1,
+                revision: 1,
+                protection: BranchProtectionState { rules, epoch: 1 },
+                tagged: false,
+            };
+            assert_eq!(
+                verify_move_permit(reference, ReferenceMoveKind::Navigate, None, |_| None),
+                Err(BranchProtectionDenial::NavigationForbidden),
+            );
+            assert_eq!(
+                verify_move_permit(reference, ReferenceMoveKind::Write, None, |_| None),
+                Ok(()),
+            );
+        }
+    }
+
+    #[test]
+    fn original_protection_masks_default_to_no_isolation() {
+        for mask in 0..64 {
+            let rules = BranchProtection::from_bits(mask).unwrap();
+            assert_eq!(rules.bits(), mask);
+            assert!(!rules.forbids_merge_as_source());
+            assert!(!rules.forbids_merge_into());
+            assert!(!rules.forbids_branch_from());
+        }
+        assert_eq!(BranchProtection::from_bits(1 << 9), None);
+    }
+}

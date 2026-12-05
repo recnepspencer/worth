@@ -1,5 +1,6 @@
-//! Fresh owner admission for live and durable recorded history coordinates.
+//! Fresh owner admission for live and recorded history coordinates.
 use super::*;
+use worth_foundational::facade::RecordedCommitIdentity;
 
 impl<'application, 'principal, 'scope, Schema: ApplicationSchema>
     WorthQueryApplicationRequest<'application, 'principal, 'scope, Schema>
@@ -23,22 +24,22 @@ impl<'application, 'principal, 'scope, Schema: ApplicationSchema>
         )
     }
 
-    /// Select original durable receipt data through this live owner's history.
-    /// The Home-scoped coordinate grants no branch admission or publication authority.
+    /// Resolve a recorded coordinate in the branch's history. The coordinate
+    /// grants no branch admission or publication authority.
     pub fn at_recorded_commit(
         &self,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,
         >,
-        commit: worth_query_execution::facade::primary_graph::DurableCompositeCommitIdentity,
+        commit: impl Into<RecordedCommitIdentity>,
         maximum_history_work: Option<std::num::NonZeroUsize>,
     ) -> Result<
         WorthQueryApplicationRetainedRequest<'application, 'principal, 'scope, Schema>,
         WorthQueryApplicationHistorySelectionDenial,
     > {
+        let commit = commit.into();
         self.select_commit_matching(phase, maximum_history_work, |selected| {
-            selected.owner_identity().durable() == Some(commit.owner())
-                && selected.ordinal() == commit.ordinal()
+            RecordedCommitIdentity::from(*selected) == commit
         })
     }
 
@@ -55,20 +56,11 @@ impl<'application, 'principal, 'scope, Schema: ApplicationSchema>
         WorthQueryApplicationRetainedRequest<'application, 'principal, 'scope, Schema>,
         WorthQueryApplicationHistorySelectionDenial,
     > {
-        use worth_query_execution::facade::primary_graph::RecordedProductBranchReference;
-        self.select_commit_matching(phase, maximum_history_work, |selected| {
-            match receipt.new_product_head() {
-                RecordedProductBranchReference::Home(head) => {
-                    selected.owner_identity().durable() == Some(head.branch().owner())
-                        && selected.ordinal() == head.selected_commit().ordinal()
-                }
-                RecordedProductBranchReference::Memory(head) => {
-                    selected.owner_identity().durable().is_none()
-                        && selected.owner_identity().get() == head.owner()
-                        && selected.ordinal() == head.selected_commit()
-                }
-            }
-        })
+        self.at_recorded_commit(
+            phase,
+            receipt.new_product_head().selected_commit(),
+            maximum_history_work,
+        )
     }
 
     /// Selects the exact product occurrence that issued an approved elevation.

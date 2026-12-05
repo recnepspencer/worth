@@ -77,7 +77,7 @@ pub use crate::durability::{
     MemoryProductBranchReference, NativeCheckpointBranchObservation,
     NativeCheckpointBranchReference, NativeCheckpointBranchTarget, OutboundDecision,
     OutboundPosture, OwnedAsyncObligationIdentity, ProgramSupportObligationIdentity,
-    ProgramSupportObligationKind, ProgramSupportStatus,
+    ProgramSupportObligationKind, ProgramSupportStatus, RecordedCommitIdentity,
     RecordedCompositePublicationAttemptIdentity, RecordedProductBranchReference, RetentionClass,
     SignalBranchAdvanceIdentity, SignalBranchAdvanceReference, SignalBranchEffectKind,
     SignalConditionalDefinitionOwnerMismatch, SignalDefinitionProjectionOutcome,

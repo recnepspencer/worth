@@ -189,7 +189,7 @@ fn collect_candidates(
     result.extend(values);
     Ok(result)
 }
-fn finish_source(
+pub(in super::super) fn finish_source(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     facts: SourceFacts,
 ) -> Result<Arc<WorthQueryObservedRootSelection>, WorthQueryApplicationReadExecutionDenial> {

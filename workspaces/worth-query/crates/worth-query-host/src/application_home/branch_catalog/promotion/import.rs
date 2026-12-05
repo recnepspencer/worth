@@ -45,6 +45,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             }
         }
         let (target, source) = self.promoted_heads(&entry, fork_branch, into, expected)?;
+        self.admit_merge_protection(&target, &source)?;
         // A promotion reverted on the target leaves the fork's head in its
         // history: promoting it again would look current and keep it out.
         self.refuse_undone_merge(&target, &source)?;
