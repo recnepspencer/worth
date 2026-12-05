@@ -2,8 +2,22 @@
 use super::super::{refusal::WorthQueryApplicationHomeOpenRefused, runtime::DirectoryHome};
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
 use worth_query_execution::facade::{
-    application_home_integration::*, primary_graph::WorthQueryPrimaryGraphInstallationDenial,
+    application_home_integration::{
+        PreparedExistingHomeSignalProgram, PreparedHomeApplication,
+        PreparedHomeProgramTransitionTarget, PreparedHomeTransitionSignalProgram,
+        QueryHomeProgramTransitionSourceDenial, QueryHomeTransitionPreparationRefused,
+        QueryHomeTransitionPromotionRefused, QueryHomeTransitionSignalPreparationRefused,
+        QueryHomeWorkflowDispositionDenial, WorthQueryHomeProgramTransitionBodyDenial,
+    },
+    primary_graph::WorthQueryPrimaryGraphInstallationDenial,
 };
+
+/// The original Home transition's effect posture when preservation is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorthQueryAuthoredSignalPreservationOutcome {
+    ProvenNoEffect,
+    OriginalTransitionRecorded,
+}
 
 #[derive(Debug)]
 pub enum WorthQueryHomeProgramTransitionDenial {
@@ -55,6 +69,10 @@ pub enum WorthQueryHomeProgramTransitionDenial {
         >,
     ),
     Composition(worth_store_application::ApplicationHomeQueryCompositionDenial),
+    AuthoredSignalPreservation {
+        outcome: WorthQueryAuthoredSignalPreservationOutcome,
+        cause: Box<worth_runtime_bridge::facade::BridgeAuthoredPreservationDenial>,
+    },
     BridgeProgramme(Box<worth_runtime_bridge::facade::BridgeAuthoredProgrammeHandoffDenial>),
     Request(worth_execution::WorkCeilingDenial),
 }
@@ -84,15 +102,25 @@ pub enum WorthQueryHomeProgramTransitionOpenPhase<
     },
     Transition {
         predecessor: PreparedExistingHomeSignalProgram<A, AP>,
-        successor: PreparedHomeProgramTransitionTarget<B, BP>,
+        successor: WorthQueryHomeProgramTransitionTargetCustody<B, BP>,
         home: DirectoryHome,
         cause: WorthQueryHomeProgramTransitionDenial,
+    },
+    SignalPreparation {
+        predecessor: PreparedExistingHomeSignalProgram<A, AP>,
+        successor: QueryHomeTransitionSignalPreparationRefused<B, BP>,
+        home: DirectoryHome,
     },
     Promotion {
         predecessor: PreparedExistingHomeSignalProgram<A, AP>,
         successor: QueryHomeTransitionPromotionRefused<B, BP>,
         home: DirectoryHome,
     },
+}
+/// The successor retained at the phase where the transition stopped.
+pub enum WorthQueryHomeProgramTransitionTargetCustody<S: ApplicationSchemaComposition, P> {
+    Compiled(PreparedHomeProgramTransitionTarget<S, P>),
+    SignalPrepared(PreparedHomeTransitionSignalProgram<S, P>),
 }
 impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP> std::fmt::Debug
     for WorthQueryHomeProgramTransitionOpenPhase<A, AP, B, BP>
@@ -111,6 +139,9 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP> s
                 .debug_tuple("Compilation")
                 .field(successor.reason())
                 .finish(),
+            Self::SignalPreparation { successor, .. } => {
+                f.debug_tuple("SignalPreparation").field(successor).finish()
+            }
             Self::Promotion { successor, .. } => f
                 .debug_tuple("Promotion")
                 .field(successor.reason())
@@ -223,7 +254,37 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
         Self {
             phase: Box::new(WorthQueryHomeProgramTransitionOpenPhase::Transition {
                 predecessor,
-                successor,
+                successor: WorthQueryHomeProgramTransitionTargetCustody::Compiled(successor),
+                home,
+                cause,
+            }),
+        }
+    }
+    pub(super) fn signal_preparation(
+        predecessor: PreparedExistingHomeSignalProgram<A, AP>,
+        successor: QueryHomeTransitionSignalPreparationRefused<B, BP>,
+        home: DirectoryHome,
+    ) -> Self {
+        Self {
+            phase: Box::new(
+                WorthQueryHomeProgramTransitionOpenPhase::SignalPreparation {
+                    predecessor,
+                    successor,
+                    home,
+                },
+            ),
+        }
+    }
+    pub(super) fn staged_transition(
+        predecessor: PreparedExistingHomeSignalProgram<A, AP>,
+        successor: PreparedHomeTransitionSignalProgram<B, BP>,
+        home: DirectoryHome,
+        cause: WorthQueryHomeProgramTransitionDenial,
+    ) -> Self {
+        Self {
+            phase: Box::new(WorthQueryHomeProgramTransitionOpenPhase::Transition {
+                predecessor,
+                successor: WorthQueryHomeProgramTransitionTargetCustody::SignalPrepared(successor),
                 home,
                 cause,
             }),
@@ -264,7 +325,7 @@ worth_query_admission::query_denial_report!(
         Self::UnopenedStep(cause) => (from cause),
         Self::DirectoryRequired | Self::FiniteResourcesRequired | Self::InvalidPlan
         | Self::Author(_) | Self::AuthoredBody(_) | Self::PlanningRequest(_) => (InvalidInput),
-        Self::BindingAdmission(_) | Self::Source(_) | Self::Workflow(_) | Self::Binding(_) => (Conflict),
+        Self::BindingAdmission(_) | Self::Source(_) | Self::Workflow(_) | Self::Binding(_) | Self::AuthoredSignalPreservation { .. } => (Conflict),
         Self::IntentOutcome(_) | Self::Open(_) | Self::Publication(_) |
         Self::Completion(_) | Self::Resumption(_) | Self::ResumedOpen(_) | Self::Continuation(_) => (Indeterminate),
         Self::Native(_) | Self::Body(_) | Self::Staging(_) | Self::Indexes(_)
@@ -280,7 +341,7 @@ worth_query_admission::query_denial_report!(
         Self::Predecessor { refused, .. } => (from refused),
         Self::Successor(cause) => (from cause),
         Self::Configuration(cause) | Self::BeforeCompilation { cause, .. } | Self::Transition { cause, .. } => (from cause),
-        Self::Compilation { .. } => (InvalidInput),
+        Self::Compilation { .. } | Self::SignalPreparation { .. } => (InvalidInput),
         Self::Promotion { .. } => (Unavailable),
     }
 );

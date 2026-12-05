@@ -28,7 +28,28 @@ pub struct WorthQueryRelationalSourceOwner {
     pub(super) source: RuntimeBridgeRelationalSource,
     pub(super) bridge_head: Arc<Mutex<Option<RelationalBridgeBranchHeadLease>>>,
     pub(crate) invalidation_owner: Arc<dyn crate::ports::RelationalSourceInvalidationPort>,
-    canonical_subscription: RelationalBridgeCanonicalSubscription,
+    canonical_subscription: CanonicalSubscription,
+}
+
+#[derive(Clone)]
+enum CanonicalSubscription {
+    Installed(RelationalBridgeCanonicalSubscription),
+    Transition(Arc<StagedCanonicalSubscription>),
+}
+
+struct StagedCanonicalSubscription {
+    schema: worth_foundational::facade::HomeProgramTransitionSchemaDigest,
+    catalog: worth_foundational::facade::HomeProgramTransitionCatalogDigest,
+    installed: std::sync::OnceLock<RelationalBridgeCanonicalSubscription>,
+}
+
+impl CanonicalSubscription {
+    fn get(&self) -> Option<&RelationalBridgeCanonicalSubscription> {
+        match self {
+            Self::Installed(subscription) => Some(subscription),
+            Self::Transition(slot) => slot.installed.get(),
+        }
+    }
 }
 
 impl WorthQueryRelationalSourceOwner {
@@ -53,20 +74,47 @@ impl WorthQueryRelationalSourceOwner {
         runtime_instance_id: u64,
         invalidation_owner: Arc<dyn crate::ports::RelationalSourceInvalidationPort>,
     ) -> Result<Self, WorthQueryRelationalSourceInstallationDenial> {
-        let pending = source
+        let canonical_subscription = CanonicalSubscription::Installed(Self::register_companion(
+            &source,
+            &invalidation_owner,
+        )?);
+        Ok(Self::from_source_parts(
+            runtime,
+            source,
+            runtime_instance_id,
+            invalidation_owner,
+            canonical_subscription,
+        ))
+    }
+
+    fn register_companion(
+        source: &RuntimeBridgeRelationalSource,
+        invalidation: &Arc<dyn crate::ports::RelationalSourceInvalidationPort>,
+    ) -> Result<RelationalBridgeCanonicalSubscription, WorthQueryRelationalSourceInstallationDenial>
+    {
+        source
             .begin_canonical_envelope_subscription()
-            .map_err(WorthQueryRelationalSourceInstallationDenial::CompanionRegistration)?;
-        let subscription = pending
-            .activate(Arc::clone(&invalidation_owner).as_publication_companion())
-            .map_err(WorthQueryRelationalSourceInstallationDenial::CompanionRegistration)?;
-        Ok(Self {
+            .and_then(|pending| {
+                pending.activate(Arc::clone(invalidation).as_publication_companion())
+            })
+            .map_err(WorthQueryRelationalSourceInstallationDenial::CompanionRegistration)
+    }
+
+    fn from_source_parts(
+        runtime: worth_relational::facade::change_source::RelationalRuntimeHandle,
+        source: RuntimeBridgeRelationalSource,
+        runtime_instance_id: u64,
+        invalidation_owner: Arc<dyn crate::ports::RelationalSourceInvalidationPort>,
+        canonical_subscription: CanonicalSubscription,
+    ) -> Self {
+        Self {
             runtime,
             runtime_instance_id,
             source,
             bridge_head: Arc::new(Mutex::new(None)),
             invalidation_owner,
-            canonical_subscription: subscription,
-        })
+            canonical_subscription,
+        }
     }
 
     pub(super) fn lock_is_held_for_test(&self) -> bool {
@@ -90,7 +138,9 @@ impl WorthQueryRelationalSourceOwner {
                 .branch_identity(branch)
                 .map_err(HeadCellRegistrationStop::branch_identity_refused)?;
             self.invalidation_owner.mint_cell_at_head(
-                &self.canonical_subscription,
+                self.canonical_subscription.get().ok_or(HeadCellRegistrationStop::Native(
+                    worth_relational::facade::mvcc::PublicationCompanionRegistrationStop::RebindRequired,
+                ))?,
                 runtime,
                 &identity,
             )

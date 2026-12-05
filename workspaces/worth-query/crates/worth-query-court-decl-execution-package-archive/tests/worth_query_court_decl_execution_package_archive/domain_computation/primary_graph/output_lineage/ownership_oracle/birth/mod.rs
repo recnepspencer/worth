@@ -28,7 +28,7 @@ pub fn admit_genuine_all_create(runtime: &Application) {
                 .unwrap()
                 .into_parts_for_test();
             let graph = runtime.primary_provider_for_test().graph_for_test();
-            let publisher = graph.application_publication.as_ref().unwrap();
+            let publisher = graph.application_publication().unwrap();
             let target = CreatedEntityRef {
                 partition_id: PartitionId::main(),
                 kind_id: (*graph.layout_for_test()).entity_kind_for_test("EntrySet").unwrap(),

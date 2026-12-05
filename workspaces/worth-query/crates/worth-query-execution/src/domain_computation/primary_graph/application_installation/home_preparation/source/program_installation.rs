@@ -35,6 +35,8 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
     pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) definition_routes: crate::domain_computation::primary_graph::conditional_operation::definition_declarations::ConditionalDefinitionDeclarations,
     pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) readiness_routes:
         WorthQueryInstalledOutputReadinessRoutes,
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) source_scope_ownership:
+        Option<super::super::super::source_scope_ownership::PreparedSourceScopeOwnership>,
     pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) metadata_readmission_authority:
         Option<worth_relational::facade::durability::HomeReadmissionMetadataAuthority>,
 }
@@ -68,8 +70,7 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
     super::program_preparation_custody::QueryHomeSignalProgramPreparationRefused<Schema, Program>,
 > {
     use super::program_preparation_custody::{
-        HomeProgramInstallationCustody, NativeProgramInput,
-        QueryHomeSignalProgramPreparationRefused,
+        NativeProgramInput, QueryHomeSignalProgramPreparationRefused,
     };
     let input = Box::new(NativeProgramInput {
         state,
@@ -102,7 +103,46 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
         seed,
         metadata_readmission_authority,
     } = *input;
-    let (state, mut bootstrap) = assembly::prepare(*state, *schema, restore, owner);
+    let schema = assembly::SignalBootstrapSchema {
+        layout: schema.layout,
+        source_initializer: schema.source_initializer,
+        expected_invariant_inventory_digest: schema.expected_invariant_inventory_digest,
+        receipt: Some(schema.receipt),
+    };
+    prepare_with_source(
+        phase,
+        *state,
+        schema,
+        restore,
+        source,
+        ordinary,
+        seed,
+        metadata_readmission_authority,
+        owner,
+    )
+}
+
+pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) fn prepare_with_source<
+    Schema: ApplicationSchemaComposition,
+    Program,
+>(
+    phase: &super::super::super::super::WorthQueryBootstrapAdvancementPhase<'_>,
+    state: HomeApplicationState<Schema, Program>,
+    schema: assembly::SignalBootstrapSchema,
+    restore: Option<worth_relational::facade::durability::CheckpointRestoreWork>,
+    source: RuntimeBridgeRelationalSource,
+    ordinary: RuntimeBridge,
+    seed: Option<super::super::super::super::bootstrap::WorthQueryProgramActivationSeed>,
+    metadata_readmission_authority: Option<
+        worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
+    >,
+    owner: worth_query_execution_lineage::facade::primary_graph::root::home_retirement::PrimaryGraphSourceCustody,
+) -> Result<
+    HomeSignalProgramParts<Schema, Program>,
+    super::program_preparation_custody::QueryHomeSignalProgramPreparationRefused<Schema, Program>,
+> {
+    use super::program_preparation_custody::HomeProgramInstallationCustody;
+    let (state, mut bootstrap) = assembly::prepare(state, schema, restore, owner);
     bootstrap.program_activation_seed = seed;
     let mut custody = HomeProgramInstallationCustody::from_meaning(
         state,

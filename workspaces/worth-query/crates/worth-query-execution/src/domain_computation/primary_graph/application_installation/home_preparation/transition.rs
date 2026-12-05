@@ -10,6 +10,10 @@ mod workflow_dispositions;
 pub use workflow_dispositions::QueryHomeWorkflowDispositionDenial;
 mod authored_body;
 mod bridge;
+mod signal_program;
+pub use signal_program::{
+    PreparedHomeTransitionSignalProgram, QueryHomeTransitionSignalPreparationRefused,
+};
 mod program_source;
 mod promotion;
 mod target_sources;

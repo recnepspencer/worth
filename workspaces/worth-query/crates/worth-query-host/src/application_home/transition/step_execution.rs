@@ -10,10 +10,9 @@ use worth_foundational::facade::{
     HomeProgramTransitionStepAssociation, HomeProgramTransitionStepRole,
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
-use worth_query_execution::facade::application_home_integration::PreparedHomeProgramTransitionTarget;
+use worth_query_execution::facade::application_home_integration::PreparedHomeTransitionSignalProgram;
 use worth_relational::facade::{
-    mvcc::{RelationalCallerAssociation, RelationalTransactionIntent},
-    runtime::RelationalHomeProgramStepContracts,
+    mvcc::RelationalCallerAssociation, runtime::RelationalHomeProgramStepContracts,
     transactions::WorkerIntentBatch,
 };
 use worth_runtime_world::facade::*;
@@ -23,18 +22,42 @@ use worth_store_application::AdmittedApplicationHomeProgramStep;
 pub(super) struct HomeProgramTransitionSteps {
     plan: WorthQueryHomeProgramTransitionPlan,
     taken: Vec<bool>,
+    signal_leg: Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
 }
 impl HomeProgramTransitionSteps {
-    pub(super) fn new(plan: WorthQueryHomeProgramTransitionPlan) -> Self {
+    pub(super) fn new(
+        plan: WorthQueryHomeProgramTransitionPlan,
+        signal_leg: Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
+    ) -> Self {
         let taken = vec![false; plan.steps.len()];
-        Self { plan, taken }
+        Self {
+            plan,
+            taken,
+            signal_leg,
+        }
     }
     pub(super) fn count(&self) -> Result<u32, Denial> {
         u32::try_from(self.plan.steps.len()).map_err(|_| Denial::InvalidPlan)
     }
     /// The positioned World change: only the target step carries the schema.
-    pub(super) fn change(&self, position: u32) -> RelationalTransactionIntent {
-        self.plan.intent(position)
+    pub(super) fn component_intent(&self, position: u32) -> CompositeComponentIntent {
+        let change = self.plan.intent(position);
+        if position == self.plan.target && self.signal_leg.is_some() {
+            CompositeComponentIntent::relational_and_signal(change)
+        } else {
+            CompositeComponentIntent::relational_only(change)
+        }
+    }
+
+    pub(super) fn take_signal_leg(
+        &mut self,
+        position: u32,
+    ) -> Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg> {
+        if position == self.plan.target {
+            self.signal_leg.take()
+        } else {
+            None
+        }
     }
     fn take_body(&mut self, position: u32) -> Result<Vec<WorkerIntentBatch>, Denial> {
         let taken = self
@@ -53,7 +76,7 @@ impl HomeProgramTransitionSteps {
 /// through its opened original World attempt.
 pub(super) fn execute<Schema: ApplicationSchemaComposition, Program>(
     home: &DirectoryHome,
-    target: &PreparedHomeProgramTransitionTarget<Schema, Program>,
+    target: &PreparedHomeTransitionSignalProgram<Schema, Program>,
     steps: &mut HomeProgramTransitionSteps,
     position: u32,
     source: &ProductBranchObservation,
@@ -99,30 +122,35 @@ pub(super) fn execute<Schema: ApplicationSchemaComposition, Program>(
     let proposal = transaction
         .validate(request, native)
         .map_err(Denial::Commit)?;
-    let (opened, proposal) = opened
-        .bind_query_native_proposal(proposal)
-        .map_err(Denial::NativePreparation)?;
-    let candidate = native
-        .prepare_validated_proposal(request, proposal)
-        .map_err(|cause| {
-            if let worth_relational::facade::transactions::TransactionCommitError::Publication {
-                error,
-                ..
-            } = &cause
-                && let Some(indexes) = error.index_maintenance_denial()
-            {
-                Denial::Indexes(indexes.clone())
-            } else {
-                Denial::Commit(cause)
-            }
-        })?;
-    let prepared = opened
-        .complete_query_native_preparation(candidate, request)
-        .map_err(Denial::NativePreparation)?;
-    let mut outcome = home
-        .world()
-        .publication_port()
-        .execute_durable_without_signal(*request, prepared, &cancellation.token());
+    let port = home.world().publication_port();
+    let mut outcome = if let Some(leg) = steps.take_signal_leg(position) {
+        let prepared = opened
+            .prepare_signal(native, request, Some(proposal))
+            .map_err(Denial::NativePreparation)?;
+        port.execute_durable_authored_signal_leg(*request, prepared, leg, &cancellation.token())
+    } else {
+        let (opened, proposal) = opened
+            .bind_query_native_proposal(proposal)
+            .map_err(Denial::NativePreparation)?;
+        let candidate = native
+            .prepare_validated_proposal(request, proposal)
+            .map_err(|cause| {
+                if let worth_relational::facade::transactions::TransactionCommitError::Publication {
+                    error,
+                    ..
+                } = &cause
+                    && let Some(indexes) = error.index_maintenance_denial()
+                {
+                    Denial::Indexes(indexes.clone())
+                } else {
+                    Denial::Commit(cause)
+                }
+            })?;
+        let prepared = opened
+            .complete_query_native_preparation(candidate, request)
+            .map_err(Denial::NativePreparation)?;
+        port.execute_durable_without_signal(*request, prepared, &cancellation.token())
+    };
     loop {
         match outcome {
             WorldDurablePublicationOutcome::Performed(performed) => return Ok(performed),

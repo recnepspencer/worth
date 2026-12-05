@@ -18,6 +18,57 @@ impl WorthQueryRelationalSourceOwner {
         Self::from_registered_handle(runtime, source, runtime_instance_id, invalidation_owner)
             .map_err(HomeSourceAttachmentDenial::Installation)
     }
+    /// Stage against the actual Native receiver without replacing its live companion.
+    pub fn stage_home_transition_source(
+        source: RuntimeBridgeRelationalSource,
+        target: &worth_relational::facade::runtime::PreparedRelationalHomeProgramContracts,
+        invalidation_owner: Arc<dyn crate::ports::RelationalSourceInvalidationPort>,
+    ) -> Result<Self, HomeSourceAttachmentDenial> {
+        let runtime = source.query_runtime_handle();
+        let runtime_instance_id = runtime.runtime_instance_id();
+        if runtime_instance_id != target.runtime_instance_id() {
+            return Err(HomeSourceAttachmentDenial::ForeignInstalledNative);
+        }
+        Ok(Self::from_source_parts(
+            runtime,
+            source,
+            runtime_instance_id,
+            invalidation_owner,
+            CanonicalSubscription::Transition(Arc::new(StagedCanonicalSubscription {
+                schema: target.schema_digest(),
+                catalog: target.catalog_digest(),
+                installed: Default::default(),
+            })),
+        ))
+    }
+
+    pub fn activate_home_transition_source(
+        &self,
+        receipt: &RelationalInitialSchemaInstallationReceipt,
+        activation: &worth_proof::AdmittedHomeProgramTransitionSuccessor<
+            worth_foundational::facade::HomeProgramTransitionInstallationBinding,
+        >,
+    ) -> Result<(), HomeSourceAttachmentDenial> {
+        let CanonicalSubscription::Transition(slot) = &self.canonical_subscription else {
+            unreachable!("only a staged source activates a transition companion");
+        };
+        let target = activation.binding().target();
+        if receipt.runtime_instance_id() != self.runtime_instance_id
+            || receipt.schema_authority_digest() != slot.schema.bytes()
+            || target.schema() != slot.schema
+            || target.catalog() != slot.catalog
+        {
+            return Err(HomeSourceAttachmentDenial::ForeignInstalledNative);
+        }
+        self.runtime
+            .with_runtime(|native| native.admit_home_program_transition_installation(activation))
+            .map_err(|_| HomeSourceAttachmentDenial::ForeignInstalledNative)?;
+        assert!(slot.installed.get().is_none());
+        let subscription = Self::register_companion(&self.source, &self.invalidation_owner)
+            .map_err(HomeSourceAttachmentDenial::Installation)?;
+        assert!(slot.installed.set(subscription).is_ok());
+        Ok(())
+    }
 }
 
 #[derive(Debug)]

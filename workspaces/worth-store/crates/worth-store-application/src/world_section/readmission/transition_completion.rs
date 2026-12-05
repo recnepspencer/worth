@@ -83,6 +83,7 @@ where
             .map_err(Denial::Intent)?
             .ok_or(Denial::ReceiverConfigurationRequired)?;
         let installation = context.transition.successor_installation(intent);
+        let predecessor_overlay = intent.predecessor_signal_overlay();
         let required = context
             .transition
             .required()
@@ -149,6 +150,7 @@ where
                 .expect("a successful original promotion consumed the actual acknowledgement"),
             target.catalog_receipt(),
             installation,
+            predecessor_overlay,
         );
         Ok(receipt)
     }

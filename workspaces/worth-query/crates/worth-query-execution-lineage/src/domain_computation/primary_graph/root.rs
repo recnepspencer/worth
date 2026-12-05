@@ -26,8 +26,7 @@ use index_installation::primary_index_inventory;
 /// Query integration code receives a separate hidden handle so product
 /// consumers cannot bypass installed Query authority.
 pub struct WorthQueryPrimaryGraph {
-    pub(crate) application_publication:
-        Option<Arc<application_publication::ApplicationPublication>>,
+    pub(crate) application_publication: application_publication::ApplicationPublicationSlot,
     runtime_authority:
         crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
     relational_runtime_instance_id: u64,
@@ -83,7 +82,7 @@ impl WorthQueryPrimaryGraph {
         let relational_runtime_instance_id = source_owner.runtime_instance_id();
         let managed_derived_views = Arc::clone(&source_owner.invalidation_owner.managed_views);
         Self {
-            application_publication: None,
+            application_publication: Default::default(),
             runtime_authority,
             relational_runtime_instance_id,
             installation_contract_digest:
@@ -191,7 +190,7 @@ impl std::fmt::Debug for WorthQueryPrimaryGraph {
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct WorthQueryPrimaryGraphIntegrationHandle {
-    pub application_publication: Option<Arc<application_publication::ApplicationPublication>>,
+    pub(crate) application_publication: application_publication::ApplicationPublicationSlot,
     pub(crate) source_owner: home_retirement::PrimaryGraphSourceCustody,
     pub(crate) layout: Arc<WorthQueryPrimaryGraphLayout>,
     pub(crate) primary_index_ids: Arc<[worth_relational::facade::indexes::DerivedIndexId]>,

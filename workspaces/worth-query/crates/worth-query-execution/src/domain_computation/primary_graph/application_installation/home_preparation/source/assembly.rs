@@ -21,12 +21,19 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
     pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) metadata_readmission_authority:
         Option<worth_relational::facade::durability::HomeReadmissionMetadataAuthority>,
 }
+pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) struct SignalBootstrapSchema {
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) layout: super::super::super::super::WorthQueryPrimaryGraphLayout,
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) source_initializer: Option<super::super::super::super::application_query::managed_index::SourceInitializationIssuer>,
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) expected_invariant_inventory_digest: [u8; 32],
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) receipt: Option<RelationalInitialSchemaInstallationReceipt>,
+}
+
 pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) fn prepare<
     Schema: ApplicationSchemaComposition,
     Program,
 >(
     mut state: HomeApplicationState<Schema, Program>,
-    schema: InstalledNativeSchemaMeaning,
+    schema: SignalBootstrapSchema,
     restore_work: Option<worth_relational::facade::durability::CheckpointRestoreWork>,
     owner: worth_query_execution_lineage::facade::primary_graph::root::home_retirement::PrimaryGraphSourceCustody,
 ) -> (
@@ -43,11 +50,9 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
         crate::domain_computation::primary_graph::WorkflowRetentionStore::new(),
     ));
     graph.install_readings(state.pending.readings.take());
-    graph.set_application_publication(Some(Arc::new(
-        super::super::super::super::root::application_publication::ApplicationPublication::installed(
-            &schema.receipt,
-        ),
-    )));
+    if schema.receipt.is_none() {
+        graph.stage_home_transition_publication();
+    }
     let meaning =
         super::super::super::super::bootstrap::prepared_native::PreparedPrimaryGraphMeaning {
             resource_support:

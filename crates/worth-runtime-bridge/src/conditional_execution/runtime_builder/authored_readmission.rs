@@ -161,7 +161,7 @@ impl BridgeConditionalRuntimeBuilder {
         }
         Ok(Box::new(BridgeReadmittedAuthoredAssembly {
             home_retirement: std::sync::Mutex::new(None),
-            program: Arc::clone(&installation.program),
+            program: std::sync::RwLock::new(Arc::clone(&installation.program)),
             signal,
             branches:
                 crate::conditional_execution::authored_section::branch_registry::BranchRegistry::new(
@@ -308,7 +308,6 @@ pub(in crate::conditional_execution) fn finish(
             async_declarations: Default::default(),
             async_definitions: Arc::new(prepared.async_definitions),
             async_observation_authority: Arc::new(()),
-            programme_memory: None,
             graph_lifecycle: prepared.graph_lifecycle,
             posture: BranchPosture::Serving,
             _dependencies: prepared.dependencies,

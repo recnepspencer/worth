@@ -68,8 +68,9 @@ pub(crate) struct Scenario {
         worth_query_host::facade::WorthQueryApplicationHomeCheckpointLimits,
 }
 
-pub(crate) const WORKLOADS: [&str; 6] = [
+pub(crate) const WORKLOADS: [&str; 7] = [
     "single_row_update",
+    "session_run_update",
     "sustained_commits_tail",
     "batch_insert",
     "point_read_warm",
@@ -181,6 +182,21 @@ pub(crate) fn run(scenario: &Scenario) -> serde_json::Value {
             let samples: Vec<Sample> = (0..scenario.measured)
                 .map(|_| measure(Some(&observer), || committer.commit()))
                 .collect();
+            let checksum = parity_home::state_checksum(&home, scenario.rows);
+            close(home, &execution);
+            report(&identity, &samples, checksum, serde_json::json!({}))
+        }
+        "session_run_update" => {
+            let session = parity_home::session(&home, &scope);
+            let mut commit = || {
+                committer.next += 1;
+                parity_home::session_update(&session, 1_000_000 + committer.next);
+            };
+            (0..scenario.warmup).for_each(|_| commit());
+            let samples: Vec<Sample> = (0..scenario.measured)
+                .map(|_| measure(Some(&observer), &mut commit))
+                .collect();
+            drop(session);
             let checksum = parity_home::state_checksum(&home, scenario.rows);
             close(home, &execution);
             report(&identity, &samples, checksum, serde_json::json!({}))

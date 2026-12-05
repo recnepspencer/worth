@@ -11,7 +11,7 @@ mod durable_creation;
 mod durable_creation_install;
 mod durable_publication;
 pub(crate) use conditional_definition::{
-    AuthoredConditionalDefinitionAttemptCustody, ConditionalDefinitionAttemptCustody,
+    AuthoredSignalAttemptCustody, ConditionalDefinitionAttemptCustody,
 };
 pub(crate) use creation_reactivation::ReactivatedCreationFacts;
 #[cfg(test)]

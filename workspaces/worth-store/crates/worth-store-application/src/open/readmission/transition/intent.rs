@@ -58,6 +58,22 @@ impl HomeProgramTransitionIntent {
     pub fn native_predecessor(&self) -> &RecordedRelationalComponentReference {
         &self.native
     }
+    pub(crate) fn predecessor_signal_overlay(
+        &self,
+    ) -> Option<worth_signal::facade::durability::SignalOverlayBasis> {
+        use worth_foundational_identities::facade::CanonicalDigestId;
+        use worth_signal::facade::durability::{SchemaVersionDigest, SignalOverlayBasis};
+        let reference = self.plan().predecessor();
+        let schema =
+            CanonicalDigestId::new(self.native_predecessor().descriptor().schema_commitment());
+        let revision = self.predecessor().selected().revision();
+        SignalOverlayBasis::new(
+            reference.incarnation(),
+            reference.selected_commit(),
+            SchemaVersionDigest::from_program(schema, revision),
+        )
+    }
+
     pub fn bodies(&self) -> &[HomeProgramTransitionBodyDigest] {
         self.bodies.values()
     }

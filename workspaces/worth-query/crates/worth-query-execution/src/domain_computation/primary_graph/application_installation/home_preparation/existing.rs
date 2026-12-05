@@ -103,18 +103,6 @@ impl<Schema: ApplicationSchemaComposition, Program> PreparedHomeNativeMeaning<Sc
 impl<Schema: ApplicationSchemaComposition, Program>
     ReadmittedExistingHomeNativeMeaning<Schema, Program>
 {
-    pub(super) fn from_transition(
-        state: Box<HomeApplicationState<Schema, Program>>,
-        schema: Box<InstalledNativeSchemaMeaning>,
-    ) -> Self {
-        Self {
-            state,
-            schema,
-            restore_work: None,
-            metadata_readmission_authority: None,
-        }
-    }
-
     pub fn home_bridge_definition(
         &self,
     ) -> Result<

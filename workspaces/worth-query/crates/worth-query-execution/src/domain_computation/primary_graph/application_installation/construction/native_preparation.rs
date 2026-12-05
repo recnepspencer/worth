@@ -104,11 +104,11 @@ where
             runtime.installed_packages(),
         )
         .map_err(|refused| Denial::Contributions(refused.into_cause()))?;
-    super::super::source_scope_ownership::seal(
+    super::super::source_scope_ownership::PreparedSourceScopeOwnership::compile(
         &graph.graph.layout,
-        &mut graph.graph.application_publication,
         &producers,
     )
+    .and_then(|ownership| ownership.bind(&mut graph.graph.application_publication))
     .map_err(Denial::Graph)?;
     let signal_policy = limits.signal_policy();
     let mut graph = graph
@@ -123,13 +123,6 @@ where
     graph.program_activation = admitted_program_support
         .as_ref()
         .map(|_| activation.clone());
-    let layout = graph.graph.retain_layout();
-    super::super::source_scope_ownership::seal(
-        &layout,
-        graph.graph.application_publication_mut(),
-        &producers,
-    )
-    .map_err(Denial::Graph)?;
     let storage = BootstrapPublicationReservation::prepare(&execution).map_err(Denial::Graph)?;
     if let Some(support) = &admitted_program_support {
         graph.program_activation_seed = Some(

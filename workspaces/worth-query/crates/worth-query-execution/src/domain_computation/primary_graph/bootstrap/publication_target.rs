@@ -25,17 +25,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
                 "execution runtime already owns a primary graph",
             ));
         }
-        if self.invariant_installation_receipt.runtime_instance_id()
-            != self.graph.relational_runtime_instance_id()
-            || self
-                .invariant_installation_receipt
-                .custom_invariant_generation()
-                != 1
-            || self
-                .invariant_installation_receipt
-                .custom_invariant_inventory_digest()
-                != &self.expected_invariant_inventory_digest
-        {
+        if !self.native_installation_receipt().is_some_and(|receipt| {
+            receipt.runtime_instance_id() == self.graph.relational_runtime_instance_id()
+                && receipt.custom_invariant_generation() == 1
+                && receipt.custom_invariant_inventory_digest()
+                    == &self.expected_invariant_inventory_digest
+        }) {
             return Err(primary_graph_denial(
                 WorthQueryPrimaryGraphInstallationDenialKind::InvariantInstallationReceiptMismatch,
                 "initial invariant installation receipt no longer matches the primary graph",
@@ -85,9 +80,18 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
 impl<S: worth_query_installation::facade::ApplicationSchema>
     super::WorthQueryPrimaryGraphBootstrap<S>
 {
-    pub(in crate::domain_computation::primary_graph) fn installed_native_receipt(
+    pub(in crate::domain_computation::primary_graph) fn native_installation_receipt(
         &self,
-    ) -> &worth_relational::facade::runtime::RelationalInitialSchemaInstallationReceipt {
-        &self.invariant_installation_receipt
+    ) -> Option<&worth_relational::facade::runtime::RelationalInitialSchemaInstallationReceipt>
+    {
+        self.invariant_installation_receipt.as_ref()
+    }
+
+    pub(in crate::domain_computation::primary_graph) fn attach_transition_native_receipt(
+        &mut self,
+        receipt: worth_relational::facade::runtime::RelationalInitialSchemaInstallationReceipt,
+    ) {
+        assert!(self.invariant_installation_receipt.is_none());
+        self.invariant_installation_receipt = Some(receipt);
     }
 }

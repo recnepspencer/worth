@@ -1,7 +1,5 @@
 //! Recorded and requested meaning remain distinct on a refused opening.
-use super::super::refusal::{
-    WorthQueryApplicationHomeOpenRefused, OpenFailure,
-};
+use super::super::refusal::{OpenFailure, WorthQueryApplicationHomeOpenRefused};
 use super::refusal::{
     WorthQueryHomeProgramTransitionDenial as Denial,
     WorthQueryHomeProgramTransitionOpenPhase as Phase, WorthQueryHomeProgramTransitionOpenRefused,
@@ -184,6 +182,25 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                 ) => true,
                 _ => false,
             },
+            Phase::SignalPreparation { successor, .. } => {
+                use worth_query_execution::facade::application_home_integration::{
+                    QueryHomeSignalProgramPreparationDenial as Signal,
+                    QueryHomeTransitionSignalPreparationRefused as Refused,
+                };
+                match successor {
+                    Refused::Source { cause, .. } => {
+                        primary_graph_denial_is_budget_stop(cause.kind())
+                    }
+                    Refused::Program { cause, .. } => match cause.reason() {
+                        Signal::PrimaryGraph(cause)
+                        | Signal::Source(cause)
+                        | Signal::Producer(cause) => {
+                            primary_graph_denial_is_budget_stop(cause.kind())
+                        }
+                        _ => false,
+                    },
+                }
+            }
             Phase::Promotion { .. } => false,
         }
     }

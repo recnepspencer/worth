@@ -102,7 +102,7 @@ pub struct WorthQueryPrimaryGraphBootstrap<Schema> {
     pub(super) program_activation_seed: Option<WorthQueryProgramActivationSeed>,
     pub(super) program_activation: Option<super::program_occurrence::WorthQueryProgramActivationCell>,
     invariant_installation_receipt:
-        worth_relational::facade::runtime::RelationalInitialSchemaInstallationReceipt,
+        Option<worth_relational::facade::runtime::RelationalInitialSchemaInstallationReceipt>,
     expected_invariant_inventory_digest: [u8; 32],
     /// The Home's trusted admission instant for its initial-state seed.
     pub(super) seed_admission_time: Option<worth_foundational::facade::CanonicalTimestamp>,

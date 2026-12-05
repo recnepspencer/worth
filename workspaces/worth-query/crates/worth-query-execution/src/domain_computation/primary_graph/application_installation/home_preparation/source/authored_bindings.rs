@@ -7,6 +7,13 @@ pub struct QueryHomeAuthoredBindings {
     fresh: BridgeFreshAuthoredBindings,
 }
 impl QueryHomeAuthoredBindings {
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation) fn validate_runtime_authored_preservation(
+        &self,
+        incumbent: &BridgeReadmittedAuthoredAssembly,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), BridgeAuthoredPreservationDenial> {
+        incumbent.validate_runtime_authored_preservation(&self.fresh, execution)
+    }
     pub(super) fn installation_binding(&self) -> worth_proof::BridgeProgramInstallationBinding {
         self.fresh.installation_binding()
     }

@@ -11,7 +11,7 @@ use worth_foundational::facade::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchemaComposition;
 use worth_query_execution::facade::application_home_integration::{
-    PreparedExistingHomeSignalProgram, PreparedHomeProgramTransitionTarget,
+    PreparedExistingHomeSignalProgram, PreparedHomeTransitionSignalProgram,
 };
 use worth_runtime_world::facade::*;
 use worth_store_application::{
@@ -36,7 +36,7 @@ pub(super) fn resume<
     Program,
 >(
     home: &mut DirectoryHome,
-    target: &PreparedHomeProgramTransitionTarget<Schema, Program>,
+    target: &PreparedHomeTransitionSignalProgram<Schema, Program>,
     predecessor: &PreparedExistingHomeSignalProgram<A, AP>,
     mut steps: HomeProgramTransitionSteps,
     recomputed: &RecomputedHomeProgramTransitionPlan,
@@ -81,7 +81,7 @@ pub(super) fn resume<
                         request,
                         source.clone(),
                         program_source,
-                        CompositeComponentIntent::relational_only(steps.change(step)),
+                        steps.component_intent(step),
                         grant.plan(),
                         step,
                         grant.original(),
@@ -108,7 +108,15 @@ pub(super) fn resume<
             Resumption::Recovered { step, grant, claim } => match claim.native_receipt() {
                 // World holds the durable Native effect: continue that original.
                 Some(_) => {
-                    continue_original(home, &grant, step, claim, request, &cancellation)?;
+                    continue_original(
+                        home,
+                        &grant,
+                        step,
+                        claim,
+                        steps.take_signal_leg(step),
+                        request,
+                        &cancellation,
+                    )?;
                     continue;
                 }
                 // Only the World open is durable: resume it, then run the body once.
@@ -126,7 +134,7 @@ pub(super) fn resume<
                             grant.original(),
                             grant.admission(),
                             claim,
-                            CompositeComponentIntent::relational_only(steps.change(step)),
+                            steps.component_intent(step),
                             &cancellation.token(),
                             None,
                         )
@@ -157,6 +165,7 @@ fn continue_original(
     grant: &AdmittedApplicationHomeProgramStep,
     step: u32,
     mut claim: WorldRecoveredUnpublishedEffects,
+    mut signal_leg: Option<worth_runtime_bridge::facade::BridgePreparedAuthoredSignalLeg>,
     request: &ExecutionRequest<'_, '_>,
     cancellation: &RuntimeWorldCancellationSource,
 ) -> Result<(), Denial> {
@@ -169,6 +178,7 @@ fn continue_original(
             grant.original(),
             grant.admission(),
             claim,
+            &mut signal_leg,
             &cancellation.token(),
             None,
         ) {

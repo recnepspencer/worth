@@ -81,6 +81,7 @@ fn a_durable_native_transition_effect_continues_its_original_world_occurrence_wi
                 admitted.original(),
                 admitted.admission(),
                 claim,
+                &mut None,
                 &cancellation.token(),
                 None,
             ) {

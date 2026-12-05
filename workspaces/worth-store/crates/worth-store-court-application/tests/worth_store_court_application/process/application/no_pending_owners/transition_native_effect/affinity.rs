@@ -35,6 +35,7 @@ fn original_native_continuation_refuses_stale_and_foreign_grants_before_use() {
                 grant.original(),
                 grant.admission(),
                 current.claim.take().unwrap(),
+                &mut None,
                 &cancellation.token(),
                 None,
             );

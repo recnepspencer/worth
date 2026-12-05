@@ -37,7 +37,7 @@ pub fn readmit_with_ordinary<Schema: BirthSchema>(
                 .unwrap()
                 .into_parts_for_test();
             let graph = runtime.primary_provider_for_test().graph_for_test();
-            let publisher = graph.application_publication.as_ref().unwrap();
+            let publisher = graph.application_publication().unwrap();
             let roles: Vec<_> = settled
                 .output_correspondence
                 .native_witness_roles_for_test()

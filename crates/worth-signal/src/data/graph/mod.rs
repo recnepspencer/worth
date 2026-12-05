@@ -1,6 +1,7 @@
 mod authored_image;
 mod authored_readmission;
 mod authored_successor;
+mod programme_successor;
 pub use authored_readmission::SignalAuthoredGraphReadmission;
 mod installation_bindings;
 mod node_issuance;

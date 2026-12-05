@@ -28,6 +28,31 @@ where
             installed_definition: self.installed_definition.clone(),
         })
     }
+    pub(crate) fn stage_programme_successor(
+        &self,
+        topology: crate::durability::SignalProgrammeInstallation<T>,
+    ) -> Box<Self> {
+        let mut checkpoint = crate::logic::checkpoint::CheckpointRuntime::new(
+            self.derived.checkpoint.policy().clone(),
+        );
+        checkpoint.bind_telemetry_clock(&topology.graph.telemetry_clock);
+        Box::new(Self {
+            authority: AuthorityState {
+                graph: topology.graph,
+                config: topology.config,
+            },
+            derived: Box::new(super::DerivedState {
+                checkpoint,
+                resource: Default::default(),
+                temporal: Default::default(),
+                telemetry: Default::default(),
+            }),
+            ancestry: self.ancestry.clone(),
+            mutation_ledger: self.mutation_ledger.clone(),
+            installed_definition: self.installed_definition.clone(),
+        })
+    }
+
     pub(crate) fn shares_authored_storage_with(&self, other: &Self) -> bool {
         self.graph().shares_authored_storage_with(other.graph())
             && self.config().shares_authored_storage_with(other.config())

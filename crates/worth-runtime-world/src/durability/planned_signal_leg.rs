@@ -6,7 +6,7 @@ use super::{
     WorldOpenComponentIntent,
 };
 use worth_execution::ExecutionRequest;
-use worth_runtime_bridge::facade::BridgePlannedDefinitionLeg;
+use worth_runtime_bridge::facade::BridgePlannedSignalLeg;
 
 impl WorldDurableOpenCustody {
     /// Whether this open's owner effects include Native before Signal, so a
@@ -20,7 +20,7 @@ impl WorldDurableOpenCustody {
     /// is committed. Any other answer leaves Native unbegun and the open retained.
     pub(crate) fn publish_planned_signal_leg(
         &self,
-        leg: &BridgePlannedDefinitionLeg,
+        leg: &BridgePlannedSignalLeg,
         execution: &ExecutionRequest<'_, '_>,
         stopped: &dyn Fn() -> bool,
     ) -> Result<(), Denial> {
