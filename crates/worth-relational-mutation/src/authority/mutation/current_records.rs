@@ -104,7 +104,7 @@ impl<'a, 'request, 'scope, 'kernel, 'authority> Writer<'a, 'request, 'scope, 'ke
             self.basis,
             self.candidate.commit.version_id,
         );
-        view.outgoing_relations_for_entity_observed(entity, || self.checkpoint(1))
+        view.relations_for_entity_observed(entity, true, || self.checkpoint(1))
             .map(|links| {
                 links
                     .into_iter()

@@ -1,7 +1,7 @@
 use crate::contracts::derived_relation::definition::DerivedRelationHandleFieldsPort as _;
 use crate::contracts::validation::data::custom_rule::errors::CustomInvariantTraversalError;
 use crate::contracts::validation::data::descriptor::CustomInvariantAccessContractOwnerPort as _;
-use worth_foundational::facade::AuthoritativeRecordAspectState;
+use worth_foundational::facade::{AuthoritativeRecordAspectState, RelationDirection};
 
 use crate::contracts::identity::data::primitives::KindId;
 use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
@@ -206,9 +206,7 @@ impl<'runtime> StructuralRelationView<'runtime> {
             .entity_metadata(entity_id)
             .ok_or(StructuralReadError::RecordUnavailable)?;
         acquired();
-        if !self.access.reads_entity(metadata.kind_id) {
-            return Err(StructuralReadError::OutsideDeclaredAccess);
-        }
+        self.require_entity_kind(metadata.kind_id)?;
         Ok(metadata.kind_id)
     }
 
@@ -216,25 +214,18 @@ impl<'runtime> StructuralRelationView<'runtime> {
         &self,
         entity_id: EntityId,
     ) -> Result<Option<KindId>, StructuralReadError> {
-        if !self.work.try_charge_work(1) {
-            return Err(StructuralReadError::WorkBudgetExceeded);
+        match self.entity_kind(entity_id) {
+            Ok(kind) => Ok(Some(kind)),
+            Err(StructuralReadError::OutsideDeclaredAccess) => Ok(None),
+            Err(error) => Err(error),
         }
-        let metadata = self
-            .state_view
-            .entity_metadata(entity_id)
-            .ok_or(StructuralReadError::RecordUnavailable)?;
-        Ok(self
-            .access
-            .reads_entity(metadata.kind_id)
-            .then_some(metadata.kind_id))
     }
 
     pub fn require_entity_kind(&self, kind_id: KindId) -> Result<(), StructuralReadError> {
-        if self.access.reads_entity(kind_id) {
-            Ok(())
-        } else {
-            Err(StructuralReadError::OutsideDeclaredAccess)
-        }
+        self.access
+            .reads_entity(kind_id)
+            .then_some(())
+            .ok_or(StructuralReadError::OutsideDeclaredAccess)
     }
 
     pub fn relation(
@@ -248,9 +239,7 @@ impl<'runtime> StructuralRelationView<'runtime> {
             .state_view
             .relation_metadata(relation_id)
             .ok_or(StructuralReadError::RecordUnavailable)?;
-        if !self.access.reads_relation(metadata.kind_id) {
-            return Err(StructuralReadError::OutsideDeclaredAccess);
-        }
+        self.require_relation_kind(metadata.kind_id)?;
         Ok(StructuralRelationRecord {
             relation_id: metadata.relation_id,
             kind_id: metadata.kind_id,
@@ -260,11 +249,10 @@ impl<'runtime> StructuralRelationView<'runtime> {
     }
 
     pub fn require_relation_kind(&self, kind_id: KindId) -> Result<(), StructuralReadError> {
-        if self.access.reads_relation(kind_id) {
-            Ok(())
-        } else {
-            Err(StructuralReadError::OutsideDeclaredAccess)
-        }
+        self.access
+            .reads_relation(kind_id)
+            .then_some(())
+            .ok_or(StructuralReadError::OutsideDeclaredAccess)
     }
 
     pub(crate) fn derived_source_relation(
@@ -319,15 +307,15 @@ impl<'runtime> StructuralRelationView<'runtime> {
         &self,
         entity_id: EntityId,
     ) -> Result<Vec<RelationId>, CustomInvariantTraversalError> {
-        self.adjacency(entity_id, true)
+        self.visible_adjacency(entity_id, true)
     }
     pub fn incoming_relations_for_entity(
         &self,
         entity_id: EntityId,
     ) -> Result<Vec<RelationId>, CustomInvariantTraversalError> {
-        self.adjacency(entity_id, false)
+        self.visible_adjacency(entity_id, false)
     }
-    fn adjacency(
+    fn visible_adjacency(
         &self,
         entity_id: EntityId,
         outgoing: bool,
@@ -343,20 +331,26 @@ impl<'runtime> StructuralRelationView<'runtime> {
         if !self.work.try_charge(raw_count.saturating_mul(3)) {
             return Err(work_exhausted());
         }
-        let relations = if outgoing {
-            self.state_view.outgoing_relations_for_entity(entity_id)
-        } else {
-            self.state_view.incoming_relations_for_entity(entity_id)
-        };
-        Ok(relations
-            .into_iter()
-            .filter(|id| {
-                self.state_view
-                    .relation_metadata(*id)
-                    .is_some_and(|metadata| self.access.reads_relation(metadata.kind_id))
-            })
-            .collect())
+        Ok(self
+            .state_view
+            .visible_relation_ids(entity_id, outgoing, |kind| self.access.reads_relation(kind)))
     }
+
+    /// Read one declared kind's incident relation IDs in canonical order.
+    /// One indexed lookup per layer, then linear work in its matching candidates.
+    pub fn adjacency(
+        &self,
+        kind: KindId,
+        entity: EntityId,
+        direction: RelationDirection,
+    ) -> Result<Vec<RelationId>, StructuralReadError> {
+        self.require_relation_kind(kind)?;
+        self.entity_kind(entity)?;
+        self.state_view
+            .kind_relation_ids(kind, entity, direction, |units| self.work.try_charge(units))
+            .ok_or(StructuralReadError::WorkBudgetExceeded)
+    }
+
     pub fn all_relations_for_entity(
         &self,
         entity_id: EntityId,

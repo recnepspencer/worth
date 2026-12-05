@@ -51,12 +51,9 @@ pub(super) fn visit(
                 .and_then(|n| n.checked_add(1))
                 .ok_or(MapKernelFailure::ResultCapacityExceeded)?,
         )?;
-        let mut acquired = || work.acquired(Acquisition::Relation);
-        let selected = if outgoing {
-            view.outgoing_relations_for_entity_observed(aggregate.entity, &mut acquired)?
-        } else {
-            view.incoming_relations_for_entity_observed(aggregate.entity, &mut acquired)?
-        };
+        let selected = view.relations_for_entity_observed(aggregate.entity, outgoing, || {
+            work.acquired(Acquisition::Relation)
+        })?;
         work.acquired(Acquisition::Adjacency)?;
         ids.extend(selected);
     }

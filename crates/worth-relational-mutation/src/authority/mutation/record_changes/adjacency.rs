@@ -8,9 +8,9 @@ pub fn apply_adjacency_deltas_for_request(
 ) -> Result<(), worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::TransactionCommitError>
 {
     for delta in deltas {
-        let (source, target) = match delta.kind {
-            AdjacencyDeltaKind::Created { source, target }
-            | AdjacencyDeltaKind::Deleted { source, target } => (source, target),
+        let (source, target, inserted) = match delta.kind {
+            AdjacencyDeltaKind::Created { source, target } => (source, target, true),
+            AdjacencyDeltaKind::Deleted { source, target } => (source, target, false),
         };
         state
             .mark_adjacency_slot_touched_for_request(
@@ -26,72 +26,33 @@ pub fn apply_adjacency_deltas_for_request(
                 execution,
             )
             .map_err(super::execution_denial)?;
-
-        let source_partition =
-            super::ensure_partition_state(execution, state, source.partition_id)?;
-
-        match delta.kind {
-            AdjacencyDeltaKind::Created { .. } => {
-                source_partition
-                    .adjacency
-                    .ensure_for_request(
-                        source.slot_index(),
-                        &source_partition.adjacency_policy,
-                        execution,
-                    )
-                    .map_err(super::execution_denial)?
-                    .insert_at_for_request(delta.kind_id, delta.relation_id, version_id, execution)
-                    .map_err(super::execution_denial)?;
-            }
-            AdjacencyDeltaKind::Deleted { .. } => {
-                if let Some(relations) = source_partition
-                    .adjacency
-                    .get_mut_for_request(source.slot_index(), execution)
-                    .map_err(super::execution_denial)?
-                {
-                    relations
-                        .remove_at_for_request(
+        for (anchor, outgoing) in [(source, true), (target, false)] {
+            let partition = super::ensure_partition_state(execution, state, anchor.partition_id)?;
+            let table = if outgoing {
+                &mut partition.adjacency
+            } else {
+                &mut partition.reverse_adjacency
+            };
+            let slot = anchor.slot_index();
+            if inserted {
+                table
+                    .ensure_for_request(slot, &partition.adjacency_policy, execution)
+                    .and_then(|relations| {
+                        relations.insert_at_for_request(
                             delta.kind_id,
-                            &delta.relation_id,
+                            delta.relation_id,
                             version_id,
                             execution,
                         )
-                        .map_err(super::execution_denial)?;
-                }
-            }
-        }
-
-        let target_partition =
-            super::ensure_partition_state(execution, state, target.partition_id)?;
-
-        match delta.kind {
-            AdjacencyDeltaKind::Created { .. } => {
-                target_partition
-                    .reverse_adjacency
-                    .ensure_for_request(
-                        target.slot_index(),
-                        &target_partition.adjacency_policy,
-                        execution,
-                    )
-                    .map_err(super::execution_denial)?
-                    .insert_at_for_request(delta.kind_id, delta.relation_id, version_id, execution)
+                    })
                     .map_err(super::execution_denial)?;
-            }
-            AdjacencyDeltaKind::Deleted { .. } => {
-                if let Some(relations) = target_partition
-                    .reverse_adjacency
-                    .get_mut_for_request(target.slot_index(), execution)
-                    .map_err(super::execution_denial)?
-                {
-                    relations
-                        .remove_at_for_request(
-                            delta.kind_id,
-                            &delta.relation_id,
-                            version_id,
-                            execution,
-                        )
-                        .map_err(super::execution_denial)?;
-                }
+            } else if let Some(relations) = table
+                .get_mut_for_request(slot, execution)
+                .map_err(super::execution_denial)?
+            {
+                relations
+                    .remove_at_for_request(delta.kind_id, &delta.relation_id, version_id, execution)
+                    .map_err(super::execution_denial)?;
             }
         }
     }

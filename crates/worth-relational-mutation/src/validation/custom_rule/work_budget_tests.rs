@@ -12,51 +12,34 @@ use worth_relational_contracts::internal_port::validation::data::descriptor::Cus
 use worth_relational_storage::internal_port::storage::overlay::partition::PartitionState;
 
 #[test]
-fn adjacency_budget_charges_candidates_even_when_access_filters_every_relation() {
-    let host_request = worth_harness::facade::execution_fixture::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
+fn all_kind_adjacency_admits_candidate_scan_before_access_filtering() {
+    let host = worth_harness::facade::execution_fixture::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
     let (partitions, source) = relation_budget_state();
     let state = InvariantStateView::new(&partitions, VersionId(1));
-    let work = CustomInvariantWorkMeter::new(Some(NonZeroU64::new(4).unwrap()));
-    let relations = StructuralRelationView::new(
-        state,
-        *execution,
-        work.clone(),
-        Arc::new(CustomInvariantAccessContract::default()),
-    );
-    assert!(relations
-        .outgoing_relations_for_entity(source)
-        .unwrap()
-        .is_empty());
-    assert_eq!(work.consumed().get(), 4);
-    assert!(!work.exceeded());
-    assert!(relations.outgoing_relations_for_entity(source).is_err());
-    assert!(work.exceeded());
-}
-
-#[test]
-fn rejected_adjacency_budget_never_consumes_the_denied_scan() {
-    let host_request = worth_harness::facade::execution_fixture::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (partitions, source) = relation_budget_state();
-    let state = InvariantStateView::new(&partitions, VersionId(1));
-    let work = CustomInvariantWorkMeter::new(Some(NonZeroU64::new(3).unwrap()));
-    let relations = StructuralRelationView::new(
-        state,
-        *execution,
-        work.clone(),
-        Arc::new(CustomInvariantAccessContract::default()),
-    );
-    assert!(relations.outgoing_relations_for_entity(source).is_err());
-    assert_eq!(work.consumed().get(), 1);
-    assert!(work.exceeded());
-    assert_eq!(
-        relations.entity_kind(source),
-        Err(super::structural_views::StructuralReadError::WorkBudgetExceeded)
-    );
-    assert_eq!(work.consumed().get(), 1);
+    for (limit, charged, admitted) in [(3, 1, false), (4, 4, true)] {
+        let work = CustomInvariantWorkMeter::new(NonZeroU64::new(limit));
+        let relations = StructuralRelationView::new(
+            state.clone(),
+            execution,
+            work.clone(),
+            Arc::new(CustomInvariantAccessContract::default()),
+        );
+        if admitted {
+            assert!(relations
+                .outgoing_relations_for_entity(source)
+                .unwrap()
+                .is_empty());
+            assert!(!work.exceeded());
+        }
+        assert!(relations.outgoing_relations_for_entity(source).is_err());
+        assert!(work.exceeded());
+        assert_eq!(
+            relations.entity_kind(source),
+            Err(super::StructuralReadError::WorkBudgetExceeded)
+        );
+        assert_eq!(work.consumed().get(), charged);
+    }
 }
 
 #[test]
@@ -179,6 +162,88 @@ fn pure_invariant_observers_preserve_original_serial_and_leased_interruption() {
             );
             assert_eq!(lease.charged_memory_bytes(), 0);
         }
+    }
+}
+
+#[test]
+fn kind_adjacency_work_is_independent_of_other_kinds() {
+    use super::StructuralReadError;
+    use crate::contracts::identity::data::primitives::KindId;
+    use worth_foundational::facade::RelationDirection;
+    use worth_relational_storage::internal_port::storage::overlay::{
+        access::OverlayStateView, small_relation_partition::relation_partition_for_test,
+        working_state::mutation_tracking::WorkingStateFixturePort as _,
+        working_state::WorkingState,
+    };
+
+    let host = worth_harness::facade::execution_fixture::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
+    let id = PartitionId::main();
+    let kind = KindId(3);
+    let access = Arc::new(CustomInvariantAccessContract {
+        read_relation_kinds: vec![KindId(2), kind],
+        read_entity_kinds: vec![KindId(1)],
+        ..Default::default()
+    });
+    for (before, after) in [
+        (None, None),
+        (Some(0), Some(0)),
+        (None, Some(0)),
+        (Some(0), None),
+        (Some(0), Some(1)),
+    ] {
+        let units = [10, 50, 500].map(|degree| {
+            let fixture = |anchor: Option<usize>| {
+                let edges = (1..=degree)
+                    .flat_map(|leaf| [(0, leaf, KindId(2)), (leaf, 0, KindId(2))])
+                    .chain(anchor.map(|slot| (slot, slot, kind)))
+                    .collect::<Vec<_>>();
+                let (partition, entities, ids) =
+                    relation_partition_for_test(id, degree + 1, &edges);
+                (
+                    BTreeMap::from([(id, partition)]),
+                    entities,
+                    ids.get(2 * degree).copied(),
+                )
+            };
+            let (committed, entities, old) = fixture(before);
+            let (candidate, _, new) = fixture(after);
+            let policy = candidate[&id].adjacency_policy.clone();
+            let mut staged = WorkingState::working_state_for_test(candidate, policy);
+            if let Some(relation) = old.or(new) {
+                staged.mark_relation_slot_touched_for_test(id, relation.slot_index());
+            }
+            let proposed = OverlayStateView::new(&committed, &staged);
+            let work = CustomInvariantWorkMeter::new(None);
+            for (state, expected) in [
+                (
+                    InvariantStateView::new(&committed, VersionId(1)),
+                    old.filter(|_| before == Some(0)),
+                ),
+                (
+                    InvariantStateView::new(&proposed, VersionId(2)),
+                    new.filter(|_| after == Some(0)),
+                ),
+            ] {
+                let view =
+                    StructuralRelationView::new(state, execution, work.clone(), access.clone());
+                for direction in [RelationDirection::Incoming, RelationDirection::Outgoing] {
+                    assert_eq!(
+                        view.adjacency(kind, entities[0], direction)
+                            .unwrap()
+                            .as_slice(),
+                        expected.as_slice()
+                    );
+                    assert_eq!(
+                        view.adjacency(KindId(4), entities[0], direction),
+                        Err(StructuralReadError::OutsideDeclaredAccess)
+                    );
+                }
+            }
+            work.charged_work()
+        });
+        eprintln!("Native adjacency work at 10, 50, and 500 Next links ({before:?} to {after:?}): {units:?}");
+        assert_eq!(units, [units[0]; 3]);
     }
 }
 

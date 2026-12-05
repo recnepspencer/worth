@@ -243,7 +243,7 @@ fn sparse_speculative_overlay_reads_untouched_relation_truth_from_base_partition
         [relation_id]
     );
     assert_eq!(
-        state_view.incoming_relations_for_entity(right),
+        state_view.visible_relation_ids(right, false, |_| true),
         [relation_id]
     );
 

@@ -362,15 +362,8 @@ pub(super) fn adjacency(
             .saturating_add(extent::empty_candidate()),
     )?;
     work.checkpoint(count.saturating_mul(8).saturating_add(1))?;
-    let ids = if outgoing {
-        view.outgoing_relations_for_entity_observed(entity, || {
-            work.acquired(Acquisition::Relation)
-        })?
-    } else {
-        view.incoming_relations_for_entity_observed(entity, || {
-            work.acquired(Acquisition::Relation)
-        })?
-    };
+    let ids = view
+        .relations_for_entity_observed(entity, outgoing, || work.acquired(Acquisition::Relation))?;
     work.acquired(Acquisition::Adjacency)?;
     Ok(ids)
 }
