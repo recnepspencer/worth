@@ -5,9 +5,8 @@ use worth_foundational::facade::*;
 use worth_runtime_world::facade::{
     ProductBranchObservation, ReservedWorldHomeTransitionAssignments, RuntimeWorldPublicationPort,
 };
-use worth_store::physical_runtime::{
-    OrderedJournalDenial, OrderedJournalName, OrderedJournalReadFailure,
-};
+use worth_store::physical_runtime::{OrderedJournalDenial, OrderedJournalReadFailure};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[derive(Debug)]
 pub enum ApplicationHomeTransitionPlanningDenial {

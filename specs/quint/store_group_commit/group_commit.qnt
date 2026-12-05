@@ -1,6 +1,6 @@
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:362-389 sha256:2f24479345217cb60a14c51cad96d6668c450e4171b33f957de0e98e121ac314
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:123-187 sha256:8d5b93640b5e22f5413975eeb848b2764c53bfce13dc4e5cdc87019e385d7411
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:241-255 sha256:d0b2dfbb4080735932a42d4387eb8e3cbb4e1e8033ab972c15dd5cc77b4371a6
+// proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/cohort_queue/mod.rs:362-389 sha256:2f24479345217cb60a14c51cad96d6668c450e4171b33f957de0e98e121ac314
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:125-189 sha256:4886d515ce57af1294e7fc3ca119c8edcd9c207c87734e6c1d92ea50a69ceca4
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:243-257 sha256:d0b2dfbb4080735932a42d4387eb8e3cbb4e1e8033ab972c15dd5cc77b4371a6
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/grouping/wal_barrier/port/cadence.rs:19-34 sha256:139344904153dd51e7185c4df82d957708980a9b0e1cdb2a0e12abe857cca99c
 module Protocol {
   const PROMOTE: bool

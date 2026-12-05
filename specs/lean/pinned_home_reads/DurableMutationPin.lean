@@ -1,5 +1,5 @@
 -- proof-mirror: crates/worth-runtime-world/src/publication/open_attempt.rs:113-126 sha256:f03aa1548aeca10e81a7b59e73924fc25113a82abec857686bb375edd4e6af18
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/staging.rs:106-143 sha256:99d27eff07a9e0f27472d93057cf4c0640f18f8a958222bd07ba47e521181c0d
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/staging.rs:103-154 sha256:45e48b643a8b70ad1f4500c39abd9e606a518fd571185782af083e436f06de06
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/identity.rs:61-88 sha256:7a17050c4c295467fb940c1c8d6657f59e1079067de307e6e2e29134713acd4b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush/required_pin.rs:17-47 sha256:365892fe8ee80208790661e5f5801505255b44e5de03a450a289c82c64f54a32
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/advance.rs:43-88 sha256:4f5144bcf3bb909fb63c7fb25ee8ede8dd6a73f9a646181d323cfbddee1a6431

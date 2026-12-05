@@ -127,7 +127,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
     }
     /// Descriptive remaining acquisition scope for the outer Store diagnostic
     /// adapter. No lifecycle, media, allocation, or validation authority escapes.
-    pub(crate) fn remaining_scope(
+    pub fn remaining_scope(
         &self,
     ) -> (
         worth_store_physical_format::store_namespace::StableStoreIdentity,

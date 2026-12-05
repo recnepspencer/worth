@@ -6,9 +6,8 @@ use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIdentity;
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchemaContractCatalog;
 use worth_relational::facade::durability::RelationalRecoveryStop;
-use worth_store::physical_runtime::{
-    OrderedJournalName, ServingPhysicalRuntime, RELATIONAL_CANONICAL_COMMITS,
-};
+use worth_store::physical_runtime::ServingPhysicalRuntime;
+use worth_store_ordered_journal::facade::{OrderedJournalName, RELATIONAL_CANONICAL_COMMITS};
 
 pub(in crate::open) fn describe_checkpoint_refusal(
     refusal: &mut Denial,

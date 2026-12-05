@@ -5,9 +5,8 @@ use std::sync::MutexGuard;
 
 use super::ServingPhysicalRuntime;
 use crate::physical_runtime::ordered_journal::OrderedJournalState;
-use crate::physical_runtime::{
-    OrderedJournal, OrderedJournalDenial, OrderedJournalGrowth, OrderedJournalName,
-};
+use crate::physical_runtime::{OrderedJournal, OrderedJournalDenial, OrderedJournalGrowth};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime) fn ordered_journal_owner(
@@ -17,7 +16,7 @@ impl ServingPhysicalRuntime {
     }
     pub(in crate::physical_runtime) fn journal_registry(
         &self,
-    ) -> &crate::physical_runtime::OrderedJournalRegistry {
+    ) -> &worth_store_ordered_journal::facade::OrderedJournalRegistry {
         &self.journal_registry
     }
 

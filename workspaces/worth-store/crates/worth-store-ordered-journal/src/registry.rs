@@ -1,5 +1,5 @@
 //! A home-declared closed, versioned journal namespace.
-use super::OrderedJournalName;
+use crate::name::OrderedJournalName;
 use std::collections::BTreeSet;
 use worth_store_physical_format::RecordAnchorName;
 
@@ -63,7 +63,7 @@ impl OrderedJournalRegistry {
     pub fn contains(&self, name: OrderedJournalName) -> bool {
         self.reserves(name.anchor())
     }
-    pub(in crate::physical_runtime) fn reserves(&self, name: RecordAnchorName) -> bool {
+    pub fn reserves(&self, name: RecordAnchorName) -> bool {
         self.names.contains(&name)
     }
 }

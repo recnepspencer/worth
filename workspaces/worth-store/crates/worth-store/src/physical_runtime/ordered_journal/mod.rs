@@ -25,29 +25,21 @@ use crate::physical_runtime::{
 
 mod bounded_prefix;
 mod chunks;
-mod frame;
 mod growth;
-mod head_memo;
 pub(in crate::physical_runtime) use growth::JournalGrowthTally;
 pub use growth::OrderedJournalGrowth;
 mod lookup;
 mod payload_stream;
 mod selected_read;
 pub use payload_stream::OrderedJournalPayloadStream;
-mod name;
 mod publication;
 mod publication_cause;
 mod publication_input;
-pub use publication_input::OrderedJournalPublication;
-mod registry;
 pub(in crate::physical_runtime) use publication::JournalPublicationShared;
 pub use publication::*;
-pub use registry::{OrderedJournalRegistry, OrderedJournalRegistryDenial};
+pub use publication_input::OrderedJournalPublication;
 
-pub use name::{
-    OrderedJournalName, OrderedJournalNameDenial, RELATIONAL_BRANCH_TRANSITIONS,
-    RELATIONAL_CANONICAL_COMMITS,
-};
+use worth_store_ordered_journal::facade::{JournalHeadMemo, OrderedJournalName};
 
 /// One durable journal entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +242,18 @@ pub enum OrderedJournalReadFailure {
     },
 }
 
+impl From<worth_store_ordered_journal::facade::FundedJournalFrameDenial>
+    for OrderedJournalReadFailure
+{
+    fn from(denial: worth_store_ordered_journal::facade::FundedJournalFrameDenial) -> Self {
+        use worth_store_ordered_journal::facade::FundedJournalFrameDenial;
+        match denial {
+            FundedJournalFrameDenial::Damaged => Self::Damaged,
+            FundedJournalFrameDenial::Execution(cause) => Self::Execution(cause),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OrderedJournalDenial {
@@ -278,7 +282,7 @@ pub(in crate::physical_runtime) struct OrderedJournalState {
     /// Concurrent bundle publications' WAL group commit cohorts.
     group_commit: std::sync::Arc<publication::GroupCommitCoordinator>,
     pub(in crate::physical_runtime) growth: std::sync::Arc<JournalGrowthTally>,
-    heads: head_memo::JournalHeadMemo,
+    heads: JournalHeadMemo,
 }
 
 impl std::fmt::Debug for OrderedJournalState {

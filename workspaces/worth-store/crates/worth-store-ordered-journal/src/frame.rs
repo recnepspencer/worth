@@ -18,26 +18,26 @@ use sha2::{Digest, Sha256};
 use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_physical_format::{PersistedRecordIdentity, RecordAnchorName};
 
-use super::OrderedJournalName;
+use crate::{chunk_locator::LOCATOR_BYTES, name::OrderedJournalName};
 
 const MAGIC: [u8; 8] = *b"WSCJREC1";
 const FIXED_HEADER_BYTES: usize = 8 + 32 + 8 + 32 + 8 + 8;
 const SPINE_ENTRY_BYTES: usize = 8 + 16 + 8;
 /// A position is a `u64`, so a spine names at most 64 distinct records.
 const MAXIMUM_SPINE_ENTRIES: usize = 64;
-pub(super) const MAXIMUM_HEADER_BYTES: usize =
+pub const MAXIMUM_HEADER_BYTES: usize =
     FIXED_HEADER_BYTES + MAXIMUM_SPINE_ENTRIES * SPINE_ENTRY_BYTES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct SpineEntry {
-    pub(super) position: u64,
-    pub(super) record: SpineRecord,
+pub struct SpineEntry {
+    pub position: u64,
+    pub record: SpineRecord,
 }
 
 /// The record a spine entry names. Decoded headers name only `Persisted`
 /// records; `InBatch` exists only while framing a bundle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SpineRecord {
+pub enum SpineRecord {
     Persisted(PersistedRecordIdentity),
     /// The record with this ordinal in the framing record's own batch.
     InBatch(u64),
@@ -45,7 +45,7 @@ pub(super) enum SpineRecord {
 
 impl SpineEntry {
     /// The named record of a decoded header.
-    pub(super) fn persisted(self) -> Option<PersistedRecordIdentity> {
+    pub fn persisted(self) -> Option<PersistedRecordIdentity> {
         match self.record {
             SpineRecord::Persisted(record) => Some(record),
             SpineRecord::InBatch(_) => None,
@@ -55,14 +55,14 @@ impl SpineEntry {
 
 /// The decoded header of one journal record.
 #[derive(Debug)]
-pub(super) struct JournalRecordHeader {
-    pub(super) journal: OrderedJournalName,
-    pub(super) position: u64,
-    pub(super) payload_sha256: CanonicalDigestId,
-    pub(super) payload_bytes: u64,
-    pub(super) chunk_count: u32,
+pub struct JournalRecordHeader {
+    pub journal: OrderedJournalName,
+    pub position: u64,
+    pub payload_sha256: CanonicalDigestId,
+    pub payload_bytes: u64,
+    pub chunk_count: u32,
     /// Strictly descending positions, each below `position`.
-    pub(super) spine: Vec<SpineEntry>,
+    pub spine: Vec<SpineEntry>,
     // Last: the actual spine storage retires before its original reservation.
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
@@ -80,7 +80,7 @@ impl PartialEq for JournalRecordHeader {
 impl Eq for JournalRecordHeader {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum JournalFrameDenial {
+pub enum JournalFrameDenial {
     Truncated,
     WrongMagic,
     WrongJournal,
@@ -89,13 +89,19 @@ pub(super) enum JournalFrameDenial {
     PayloadDigestMismatch,
 }
 
+#[derive(Debug)]
+pub enum FundedJournalFrameDenial {
+    Damaged,
+    Execution(worth_execution::WorkCeilingDenial),
+}
+
 impl JournalRecordHeader {
-    pub(super) fn encoded_bytes(&self) -> usize {
+    pub fn encoded_bytes(&self) -> usize {
         FIXED_HEADER_BYTES + self.spine.len() * SPINE_ENTRY_BYTES
     }
 
     /// Encodes the full record: header followed by `payload`.
-    pub(super) fn encode_record(&self, payload: &[u8]) -> Vec<u8> {
+    pub fn encode_record(&self, payload: &[u8]) -> Vec<u8> {
         let mut bytes = self.encode_header(payload.len());
         bytes.extend_from_slice(payload);
         bytes
@@ -103,7 +109,7 @@ impl JournalRecordHeader {
 
     /// This framed header exactly as `decode` reads it back from record
     /// `own`: in-batch spine entries resolve against `own`.
-    pub(super) fn decoded_as(&self, own: PersistedRecordIdentity) -> Option<Self> {
+    pub fn decoded_as(&self, own: PersistedRecordIdentity) -> Option<Self> {
         Self::decode(&self.encode_header(0), self.journal, own, None).ok()
     }
 
@@ -134,7 +140,7 @@ impl JournalRecordHeader {
     /// Decodes a header from the leading bytes of record `own`. With
     /// `record_bytes` the header must also account for the record's exact
     /// length.
-    pub(super) fn decode(
+    pub fn decode(
         bytes: &[u8],
         journal: OrderedJournalName,
         own: PersistedRecordIdentity,
@@ -143,28 +149,28 @@ impl JournalRecordHeader {
         Self::decode_reserved(bytes, journal, own, record_bytes, None)
     }
 
-    pub(super) fn decode_funded(
+    pub fn decode_funded(
         bytes: &[u8],
         journal: OrderedJournalName,
         own: PersistedRecordIdentity,
         record_bytes: u64,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Self, super::OrderedJournalReadFailure> {
+    ) -> Result<Self, FundedJournalFrameDenial> {
         let count = bytes
             .get(88)
             .copied()
             .map(usize::from)
             .filter(|count| *count <= MAXIMUM_SPINE_ENTRIES)
-            .ok_or(super::OrderedJournalReadFailure::Damaged)?;
+            .ok_or(FundedJournalFrameDenial::Damaged)?;
         if bytes.len() < FIXED_HEADER_BYTES + count * SPINE_ENTRY_BYTES {
-            return Err(super::OrderedJournalReadFailure::Damaged);
+            return Err(FundedJournalFrameDenial::Damaged);
         }
         let bytes_needed = (count * std::mem::size_of::<SpineEntry>()) as u64;
         let memory = execution
             .reserve_retained_memory(bytes_needed)
-            .map_err(super::OrderedJournalReadFailure::Execution)?;
+            .map_err(FundedJournalFrameDenial::Execution)?;
         Self::decode_reserved(bytes, journal, own, Some(record_bytes), memory)
-            .map_err(|_| super::OrderedJournalReadFailure::Damaged)
+            .map_err(|_| FundedJournalFrameDenial::Damaged)
     }
 
     fn decode_reserved(
@@ -203,7 +209,7 @@ impl JournalRecordHeader {
             if u64::from(chunk_count) > payload_bytes {
                 return Err(JournalFrameDenial::Malformed);
             }
-            u64::from(chunk_count) * super::chunks::LOCATOR_BYTES as u64
+            u64::from(chunk_count) * LOCATOR_BYTES as u64
         };
         let total = (header_bytes as u64).checked_add(stored_bytes);
         if total.is_none() || record_bytes.is_some_and(|bytes| total != Some(bytes)) {
@@ -259,7 +265,7 @@ impl JournalRecordHeader {
     /// The header of the record that follows this head at `position + 1`.
     /// `head` names its record durably, or by ordinal when it is framed in
     /// the same batch.
-    pub(super) fn successor(
+    pub fn successor(
         journal: OrderedJournalName,
         head: Option<(&Self, SpineRecord)>,
         payload: &[u8],
@@ -289,7 +295,7 @@ impl JournalRecordHeader {
 
     /// The spine entry to visit next on the way down to `target`: the
     /// smallest-positioned entry at or above it.
-    pub(super) fn descend_toward(&self, target: u64) -> Option<SpineEntry> {
+    pub fn descend_toward(&self, target: u64) -> Option<SpineEntry> {
         self.spine
             .iter()
             .rev()
@@ -298,7 +304,7 @@ impl JournalRecordHeader {
     }
 
     #[cfg(test)]
-    pub(super) fn verify_payload(&self, payload: &[u8]) -> Result<(), JournalFrameDenial> {
+    pub fn verify_payload(&self, payload: &[u8]) -> Result<(), JournalFrameDenial> {
         if payload.len() as u64 != self.payload_bytes
             || <[u8; 32]>::from(Sha256::digest(payload)) != *self.payload_sha256.bytes()
         {

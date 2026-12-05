@@ -2,7 +2,7 @@
 use super::*;
 use worth_foundational::facade::WorldDurableJournal;
 use worth_runtime_world::facade::{WorldCheckpointJournalRecord, WorldCheckpointReadView};
-use worth_store::physical_runtime::OrderedJournalName;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 pub(super) fn view(
     source: &ApplicationWorldCheckpointSource,

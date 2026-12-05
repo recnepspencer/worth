@@ -1,8 +1,8 @@
 //! Canonical descriptive artifact addresses in the version-one protocol.
-use crate::physical_runtime::{
+use serde_json::{json, Value};
+use worth_store::physical_runtime::{
     PhysicalIntegrityScrubTarget, PhysicalIntegrityScrubWindowObservation,
 };
-use serde_json::{json, Value};
 use worth_store_physical_format::{
     PhysicalArtifactReadTarget as Target, RecordArtifactFile as Record,
 };

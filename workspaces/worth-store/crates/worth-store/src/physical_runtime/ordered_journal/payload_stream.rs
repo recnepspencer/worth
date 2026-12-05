@@ -1,8 +1,8 @@
 //! Protected exact-length journal streaming without a payload allocation.
-use super::frame::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
 use super::{OrderedJournal, OrderedJournalEntry, OrderedJournalReadFailure as Failure};
 use crate::physical_runtime::{RecordByteLimit, RecordReadLimits, RecordReadSession};
 use sha2::{Digest, Sha256};
+use worth_store_ordered_journal::facade::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
 
 /// A controlled stream borrows the SAME original request. Entry coordinates
 /// are descriptive until verified EOF. Historical linkage relies on the

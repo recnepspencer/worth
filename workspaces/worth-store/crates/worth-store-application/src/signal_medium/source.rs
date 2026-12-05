@@ -2,7 +2,8 @@
 use super::*;
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequestArrayBuilder};
 use worth_foundational::facade::{DurableSignalOwnerIdentity, SignalDurableJournal};
-use worth_store::physical_runtime::{OrderedJournalName, PhysicalRecordReader};
+use worth_store::physical_runtime::PhysicalRecordReader;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 struct StoreSignalReadSource {
     owner: DurableSignalOwnerIdentity,
     serving: Arc<ServingPhysicalRuntime>,

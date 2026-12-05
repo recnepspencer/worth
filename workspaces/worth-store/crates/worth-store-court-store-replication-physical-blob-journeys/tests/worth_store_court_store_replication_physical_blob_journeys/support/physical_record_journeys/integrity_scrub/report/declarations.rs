@@ -1,4 +1,5 @@
-pub(crate) use {
+use worth_store_physical_observations::facade::write_observation_report;
+use {
     crate::physical_record_journeys::integrity_scrub::report,
     worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress as Progress,
     worth_store_testkit_store::integrity_scrub::assert_released,
@@ -6,8 +7,8 @@ pub(crate) use {
     worth_store_testkit_store::integrity_scrub::target,
 };
 pub(crate) use {
-    worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext as Context,
-    worth_store::integrity_observation::PhysicalIntegrityRuntimeReportDenial as ReportDenial,
+    worth_store_physical_observations::facade::PhysicalIntegrityRuntimeReportContext as Context,
+    worth_store_physical_observations::facade::PhysicalIntegrityRuntimeReportDenial as ReportDenial,
 };
 
 pub(crate) fn capture(
@@ -16,17 +17,13 @@ pub(crate) fn capture(
 ) -> String {
     // Output storage belongs to this caller, not to the Store's source budget.
     let mut bytes = Vec::new();
-    let count = handle
-        .write_observation_report(
-            worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext::new(
-                run,
-                "runtime-report",
-            )
-            .unwrap(),
-            16_384,
-            &mut bytes,
-        )
-        .unwrap();
+    let count = write_observation_report(
+        handle,
+        Context::new(run, "runtime-report").unwrap(),
+        16_384,
+        &mut bytes,
+    )
+    .unwrap();
     assert_eq!(count, bytes.len() as u64);
     String::from_utf8(bytes).unwrap()
 }

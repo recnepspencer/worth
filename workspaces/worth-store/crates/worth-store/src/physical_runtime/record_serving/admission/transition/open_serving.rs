@@ -11,7 +11,7 @@ use crate::physical_runtime::{
 };
 
 pub(super) struct ServingAdmission {
-    pub(super) journal_registry: crate::physical_runtime::OrderedJournalRegistry,
+    pub(super) journal_registry: worth_store_ordered_journal::facade::OrderedJournalRegistry,
     pub(super) runtime: MediaOwnedPhysicalRuntime,
     pub(super) state: super::super::super::RecordServingState,
     pub(super) residency: crate::physical_runtime::instance::PhysicalResidencyOwner,

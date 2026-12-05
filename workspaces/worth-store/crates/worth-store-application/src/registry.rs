@@ -1,7 +1,7 @@
 //! The closed application journal namespace and its current owner admission.
 
-use worth_store::physical_runtime::stability::durable_pins::PHYSICAL_ROOT_PINS;
-use worth_store::physical_runtime::{
+use worth_store_ordered_journal::facade::PHYSICAL_ROOT_PINS;
+use worth_store_ordered_journal::facade::{
     OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
 };
 

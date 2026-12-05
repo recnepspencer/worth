@@ -20,17 +20,15 @@ pub(in crate::physical_runtime) mod restore;
 mod successor;
 
 use crate::physical_runtime::{
-    AdmittedRecordPlacementPolicy, OrderedJournalName, OrderedJournalPublication,
-    OrderedJournalPublicationFailure, PhysicalMutationDeadline, ServingPhysicalRuntime,
+    AdmittedRecordPlacementPolicy, OrderedJournalPublication, OrderedJournalPublicationFailure,
+    PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
 use crate::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinExpiry, RootPinId, RootPinState};
 use event::{RootPinEvent, MAXIMUM_PIN_PAYLOAD_BYTES};
 pub use loan::PhysicalRootPinLoan;
 pub use request::PhysicalRootPinRequestDenial;
 pub(in crate::physical_runtime) use successor::SuccessorRootPin;
-
-/// The journal holding Store's durable root pin entries.
-pub const PHYSICAL_ROOT_PINS: &str = "store.root-pins";
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 /// A durable pin and the root generation it protects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

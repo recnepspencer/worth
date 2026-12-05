@@ -1,0 +1,20 @@
+[package]
+name = "worth-store-physical-observations"
+workspace = "../.."
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Bounded Store physical integrity observation reports."
+publish = false
+autotests = false
+
+[dependencies]
+serde_json = "1"
+worth-store.workspace = true
+worth-store-physical-format.workspace = true
+worth-store-physical-integrity.workspace = true
+worth-store-wal.workspace = true
+
+[lints]
+workspace = true

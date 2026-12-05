@@ -4481,7 +4481,6 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "getrandom 0.4.3",
- "serde_json",
  "sha2",
  "tracking-allocator",
  "worth-execution",
@@ -4497,6 +4496,7 @@ dependencies = [
  "worth-store-io-scheduler",
  "worth-store-layout-indexes",
  "worth-store-lsm-authority",
+ "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -4524,6 +4524,7 @@ dependencies = [
  "worth-runtime-world",
  "worth-signal",
  "worth-store",
+ "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-recovery-runtime",
@@ -4655,6 +4656,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-store-ordered-journal"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+ "worth-execution",
+ "worth-foundational-identities",
+ "worth-store-physical-format",
+]
+
+[[package]]
 name = "worth-store-physical-backend"
 version = "0.1.0"
 dependencies = [
@@ -4769,6 +4780,7 @@ dependencies = [
  "worth-proof",
  "worth-relational",
  "worth-store",
+ "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
 ]

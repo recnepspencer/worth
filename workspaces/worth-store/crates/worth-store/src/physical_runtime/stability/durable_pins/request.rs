@@ -4,12 +4,13 @@ use super::{
     RootPinEvent,
 };
 use crate::physical_runtime::{
-    OrderedJournalName, OrderedJournalOperationFailure, OrderedJournalPublication,
-    OrderedJournalPublicationFailure, PhysicalMutationDeadline,
+    OrderedJournalOperationFailure, OrderedJournalPublication, OrderedJournalPublicationFailure,
+    PhysicalMutationDeadline,
 };
 use crate::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinId, RootPinState};
 use std::{error::Error, fmt};
 use worth_execution::{ExecutionInterruptionViewDenial, ExecutionRequest, WorkCeilingDenial};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[derive(Debug)]
 pub enum PhysicalRootPinRequestDenial {

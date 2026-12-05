@@ -4,10 +4,10 @@
 //! that batch once and settle every member from its one outcome.
 use super::super::admission::AdmissionReservation;
 use super::super::bundle::plan::{BatchPlanner, BundleAddition, BundleAdditionRefusal};
-use super::queue::{CohortMember, LeaderTenure};
 use super::*;
 use std::collections::BTreeSet;
 use std::ops::Range;
+use worth_store_ordered_journal::facade::{CohortMember, LeaderTenure};
 
 type Tenure<'queue> = LeaderTenure<'queue, QueuedBundle, GroupCommitMemberOutcome>;
 type Member = CohortMember<QueuedBundle>;
@@ -45,7 +45,7 @@ impl ServingPhysicalRuntime {
         if !self.flush_staged_held(writer, single.flatten()) {
             for member in cohort {
                 let outcome = GroupCommitMemberOutcome::classify(Err(Failure::StagedPredecessor));
-                tenure.settle(member.ticket, outcome);
+                tenure.settle(member.ticket(), outcome);
             }
             return;
         }
@@ -65,7 +65,7 @@ impl ServingPhysicalRuntime {
             let refusal = self.member_refusal(&member);
             match refusal {
                 Some(failure) => tenure.settle(
-                    member.ticket,
+                    member.ticket(),
                     GroupCommitMemberOutcome::classify(Err(failure)),
                 ),
                 None => live.push(member),
@@ -82,7 +82,9 @@ impl ServingPhysicalRuntime {
             .and_then(|view| view.check_live().err());
         match stopped {
             Some(stop) => Some(Failure::OriginalRequestStopped(stop)),
-            None => (self.monotonic_clock().now() >= member.expiry).then_some(Failure::WriterBusy),
+            None => {
+                (self.monotonic_clock().now() >= member.expiry()).then_some(Failure::WriterBusy)
+            }
         }
     }
 
@@ -107,7 +109,7 @@ impl ServingPhysicalRuntime {
             // time after the queue hands the cohort to its leader.
             if let Some(failure) = self.member_refusal(&member) {
                 tenure.settle(
-                    member.ticket,
+                    member.ticket(),
                     GroupCommitMemberOutcome::classify(Err(failure)),
                 );
                 continue;
@@ -152,14 +154,14 @@ impl ServingPhysicalRuntime {
                     let start = batch.entries.len();
                     batch.entries.extend(bundle.into_entries());
                     batch.admitted.push(AdmittedMember {
-                        ticket: member.ticket,
+                        ticket: member.ticket(),
                         range: start..batch.entries.len(),
                         interruption: member.item.interruption.clone(),
                     });
                 }
                 Ok(BundleAddition::Durable(published)) => {
                     let outcome = GroupCommitMemberOutcome::classify(Ok(published));
-                    tenure.settle(member.ticket, outcome);
+                    tenure.settle(member.ticket(), outcome);
                 }
                 // An empty batch has nothing to interact with: the refusal is
                 // the member's own, so the head of a cohort always settles.
@@ -167,7 +169,7 @@ impl ServingPhysicalRuntime {
                     if batch.planner.is_empty() =>
                 {
                     tenure.settle(
-                        member.ticket,
+                        member.ticket(),
                         GroupCommitMemberOutcome::classify(Err(failure)),
                     );
                 }
@@ -180,7 +182,7 @@ impl ServingPhysicalRuntime {
                 }
                 Err(BundleAdditionRefusal::Refused(failure)) => {
                     tenure.settle(
-                        member.ticket,
+                        member.ticket(),
                         GroupCommitMemberOutcome::classify(Err(failure)),
                     );
                 }

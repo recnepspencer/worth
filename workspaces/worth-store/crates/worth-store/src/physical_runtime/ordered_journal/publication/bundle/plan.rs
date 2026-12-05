@@ -7,10 +7,10 @@
 //! leaves the batch exactly as it was.
 use super::super::successor::JournalSuccessor;
 use super::*;
-use crate::physical_runtime::ordered_journal::frame::JournalRecordHeader;
-use crate::physical_runtime::ordered_journal::head_memo::FramedHead;
 use crate::physical_runtime::record_serving::{AnchoredRecordAdvance, AnchoredRecordAppend};
 use std::sync::Arc;
+use worth_store_ordered_journal::facade::FramedHead;
+use worth_store_ordered_journal::facade::JournalRecordHeader;
 use worth_store_physical_format::{MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES, MAXIMUM_RECORD_ANCHORS};
 
 type Failure = OrderedJournalBundleFailure;

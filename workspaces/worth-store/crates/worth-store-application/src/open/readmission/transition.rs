@@ -46,9 +46,9 @@ pub use planning::{
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::durability::RecoveredRelationalRuntimeAuthority;
 use worth_store::physical_runtime::{
-    OrderedJournalDenial, OrderedJournalEntry, OrderedJournalName, OrderedJournalReadFailure,
-    OrderedJournalResolution,
+    OrderedJournalDenial, OrderedJournalEntry, OrderedJournalReadFailure, OrderedJournalResolution,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[derive(Debug)]
 pub enum ApplicationHomeOwnerAdmissionDenial {

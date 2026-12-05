@@ -2,9 +2,9 @@
 pub(crate) fn initialize(
     root: &std::path::Path,
 ) -> worth_store::physical_runtime::ServingPhysicalRuntime {
-    use worth_store::physical_runtime::{
-        OrderedJournalRegistry, PhysicalRecordInitialization, RELATIONAL_BRANCH_TRANSITIONS,
-        RELATIONAL_CANONICAL_COMMITS,
+    use worth_store::physical_runtime::PhysicalRecordInitialization;
+    use worth_store_ordered_journal::facade::{
+        OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
     };
     use worth_store_testkit_store::physical_record_journeys as fixture;
     let (format, placement, access) = fixture::configuration();

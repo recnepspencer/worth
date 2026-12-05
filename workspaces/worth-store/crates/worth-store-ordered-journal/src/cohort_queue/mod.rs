@@ -9,22 +9,37 @@
 //! cohort's settlement, which the leader's [`LeaderTenure`] delivers even
 //! when the leader unwinds. Releasing the tenure promotes the queue's head
 //! to lead the next cohort, so no follower is stranded without a leader.
-use super::WalGroupCommitPolicy;
+mod policy;
+pub use policy::WalGroupCommitPolicy;
+#[cfg(test)]
+mod queue_linger_tests;
+#[cfg(test)]
+mod queue_tests;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// One queued submission: its ticket, its payload bytes for the cohort byte
 /// cap, the instant its deadline elapses and the caller's item.
-pub(in crate::physical_runtime::ordered_journal) struct CohortMember<T> {
-    pub(super) ticket: u64,
-    pub(super) bytes: u64,
-    pub(super) expiry: Instant,
-    pub(super) item: T,
+pub struct CohortMember<T> {
+    ticket: u64,
+    bytes: u64,
+    expiry: Instant,
+    pub item: T,
+}
+
+impl<T> CohortMember<T> {
+    pub const fn ticket(&self) -> u64 {
+        self.ticket
+    }
+
+    pub const fn expiry(&self) -> Instant {
+        self.expiry
+    }
 }
 
 /// How a submission left `submit`.
-pub(in crate::physical_runtime::ordered_journal) enum CohortAdmission<'queue, T, O> {
+pub enum CohortAdmission<'queue, T, O> {
     /// The caller leads a cohort; its own member heads the queue.
     Lead(LeaderTenure<'queue, T, O>),
     /// The caller's member left the queue with an answer.
@@ -32,7 +47,7 @@ pub(in crate::physical_runtime::ordered_journal) enum CohortAdmission<'queue, T,
 }
 
 /// How a member left the queue.
-pub(in crate::physical_runtime::ordered_journal) enum MemberExit<O> {
+pub enum MemberExit<O> {
     /// A leader settled the member.
     Settled(O),
     /// The member left before any leader took it. No effect.
@@ -43,7 +58,7 @@ pub(in crate::physical_runtime::ordered_journal) enum MemberExit<O> {
 
 /// Why a member left the queue before admission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::physical_runtime::ordered_journal) enum QueueRefusal {
+pub enum QueueRefusal {
     /// The deadline elapsed while the member waited for room or a leader.
     DeadlineElapsed,
     /// The caller's original request stopped while it waited.
@@ -66,7 +81,7 @@ struct QueueState<T, O> {
 }
 
 /// The queue one Store runtime's bundle publications share.
-pub(in crate::physical_runtime::ordered_journal) struct CohortQueue<T, O> {
+pub struct CohortQueue<T, O> {
     state: Mutex<QueueState<T, O>>,
     changed: Condvar,
 }
@@ -89,10 +104,10 @@ impl<T, O> Default for CohortQueue<T, O> {
 
 /// The caller's clock, its live-request check and how often a waiter that
 /// carries a cancellation view re-checks it.
-pub(in crate::physical_runtime::ordered_journal) struct WaitControls<'a> {
-    pub(super) now: &'a dyn Fn() -> Instant,
-    pub(super) stopped: &'a dyn Fn() -> Option<worth_execution::MapKernelStop>,
-    pub(super) poll: Option<Duration>,
+pub struct WaitControls<'a> {
+    pub now: &'a dyn Fn() -> Instant,
+    pub stopped: &'a dyn Fn() -> Option<worth_execution::MapKernelStop>,
+    pub poll: Option<Duration>,
 }
 
 impl<T, O> CohortQueue<T, O> {
@@ -124,25 +139,22 @@ impl<T, O> CohortQueue<T, O> {
         }
     }
 
-    pub(in crate::physical_runtime::ordered_journal) fn policy(&self) -> WalGroupCommitPolicy {
+    pub fn policy(&self) -> WalGroupCommitPolicy {
         self.lock().policy
     }
 
-    pub(in crate::physical_runtime::ordered_journal) fn set_policy(
-        &self,
-        policy: WalGroupCommitPolicy,
-    ) {
+    pub fn set_policy(&self, policy: WalGroupCommitPolicy) {
         self.lock().policy = policy;
         self.changed.notify_all();
     }
 
     /// Members queued and not yet taken by a leader.
-    pub(in crate::physical_runtime::ordered_journal) fn queued(&self) -> usize {
+    pub fn queued(&self) -> usize {
         self.lock().waiting.len()
     }
 
     /// Submits `item`. A caller that finds no leader leads immediately.
-    pub(in crate::physical_runtime::ordered_journal) fn submit(
+    pub fn submit(
         &self,
         item: T,
         bytes: u64,
@@ -205,10 +217,7 @@ impl<T, O> CohortQueue<T, O> {
     /// Removes the settlement a leader recorded for its own `ticket`. A
     /// leader whose own member left before it was taken has none: it never
     /// reached any effect.
-    pub(in crate::physical_runtime::ordered_journal) fn collect(
-        &self,
-        ticket: u64,
-    ) -> MemberExit<O> {
+    pub fn collect(&self, ticket: u64) -> MemberExit<O> {
         match self.lock().settled.remove(&ticket) {
             Some(settlement) => settlement.into_exit(),
             None => MemberExit::Refused(QueueRefusal::DeadlineElapsed),
@@ -235,7 +244,7 @@ impl<O> Settlement<O> {
 /// The leader's custody of the members it took. Dropping it, on return or
 /// while unwinding, settles every taken member it did not settle and hands
 /// leadership to the queue's head.
-pub(in crate::physical_runtime::ordered_journal) struct LeaderTenure<'queue, T, O> {
+pub struct LeaderTenure<'queue, T, O> {
     queue: &'queue CohortQueue<T, O>,
     ticket: u64,
     taken: Vec<u64>,
@@ -252,21 +261,17 @@ impl<'queue, T, O> LeaderTenure<'queue, T, O> {
         }
     }
 
-    pub(in crate::physical_runtime::ordered_journal) const fn ticket(&self) -> u64 {
+    pub const fn ticket(&self) -> u64 {
         self.ticket
     }
 
-    pub(in crate::physical_runtime::ordered_journal) fn queue(&self) -> &'queue CohortQueue<T, O> {
+    pub fn queue(&self) -> &'queue CohortQueue<T, O> {
         self.queue
     }
 
     /// Waits up to the policy's linger for the queue to fill one cohort.
     /// Respects cancellation and caps linger below the leader's own expiry.
-    pub(in crate::physical_runtime::ordered_journal) fn linger(
-        &self,
-        expiry: Instant,
-        controls: &WaitControls<'_>,
-    ) {
+    pub fn linger(&self, expiry: Instant, controls: &WaitControls<'_>) {
         let mut state = self.queue.lock();
         let linger = Duration::from_micros(u64::from(state.policy.max_leader_linger_us));
         if linger.is_zero() || (controls.stopped)().is_some() {
@@ -289,9 +294,7 @@ impl<'queue, T, O> LeaderTenure<'queue, T, O> {
 
     /// Takes the queue's head members, in FIFO order, up to the policy's
     /// bundle and byte caps. The first member is always taken.
-    pub(in crate::physical_runtime::ordered_journal) fn take_cohort(
-        &mut self,
-    ) -> Vec<CohortMember<T>> {
+    pub fn take_cohort(&mut self) -> Vec<CohortMember<T>> {
         let mut state = self.queue.lock();
         let (max_bundles, max_bytes) = (
             state.policy.max_batch_bundles.get(),
@@ -316,7 +319,7 @@ impl<'queue, T, O> LeaderTenure<'queue, T, O> {
 
     /// Removes the leader's own member before it is taken: it leaves with
     /// no effect, and the tenure's release promotes the next member.
-    pub(in crate::physical_runtime::ordered_journal) fn withdraw_own(&mut self) {
+    pub fn withdraw_own(&mut self) {
         let ticket = self.ticket;
         self.queue
             .lock()
@@ -326,12 +329,12 @@ impl<'queue, T, O> LeaderTenure<'queue, T, O> {
 
     /// From here until every taken member settles, a lost member may share
     /// the cohort's WAL effect.
-    pub(in crate::physical_runtime::ordered_journal) fn begin_shared_write(&mut self) {
+    pub fn begin_shared_write(&mut self) {
         self.shared_write = true;
     }
 
     /// Delivers `outcome` to the member holding `ticket`.
-    pub(in crate::physical_runtime::ordered_journal) fn settle(&mut self, ticket: u64, outcome: O) {
+    pub fn settle(&mut self, ticket: u64, outcome: O) {
         self.taken.retain(|taken| *taken != ticket);
         self.queue
             .lock()
@@ -342,10 +345,7 @@ impl<'queue, T, O> LeaderTenure<'queue, T, O> {
 
     /// Returns untouched members to the queue's head in their FIFO order;
     /// they lead or join the next cohort and may again leave before it.
-    pub(in crate::physical_runtime::ordered_journal) fn defer_to_next_cohort(
-        &mut self,
-        members: Vec<CohortMember<T>>,
-    ) {
+    pub fn defer_to_next_cohort(&mut self, members: Vec<CohortMember<T>>) {
         if members.is_empty() {
             return;
         }

@@ -1,6 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use worth_execution::ExecutionRequestArrayBuilder;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[test]
 fn protected_members_survive_replacement_while_ordinary_reads_follow_current_anchor() {

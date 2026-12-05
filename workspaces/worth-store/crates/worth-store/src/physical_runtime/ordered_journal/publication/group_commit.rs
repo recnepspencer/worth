@@ -22,59 +22,20 @@
 //! ordered-journal owner or any WAL barrier.
 use super::*;
 use crate::physical_runtime::durability::WalCommitRequirement;
-use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod cohort;
-mod queue;
-#[cfg(test)]
-mod queue_linger_tests;
-#[cfg(test)]
-mod queue_tests;
-
-use queue::{CohortAdmission, CohortQueue, MemberExit, QueueRefusal, WaitControls};
+use worth_store_ordered_journal::facade::{
+    CohortAdmission, CohortQueue, LeaderTenure, MemberExit, QueueRefusal, WaitControls,
+    WalGroupCommitPolicy,
+};
 
 type Failure = OrderedJournalBundleFailure;
 type Interruption = Option<Arc<worth_execution::ExecutionInterruptionView>>;
 
 /// How often a queued bundle that carries a cancellation view re-checks it.
 const INTERRUPTION_POLL: Duration = Duration::from_millis(20);
-
-/// The bounds of one WAL group commit cohort.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WalGroupCommitPolicy {
-    /// Most bundles one cohort carries, and most bundles queued behind a
-    /// leader. A bundle arriving at a full queue waits for room within its
-    /// own deadline and then refuses before any effect.
-    pub max_batch_bundles: NonZeroUsize,
-    /// Most owner payload bytes one cohort carries. One cohort is also one
-    /// record batch, bounded by its entries, journals and framed bytes; a
-    /// member past those bounds leads or joins the next cohort instead.
-    pub max_batch_bytes: NonZeroU64,
-    /// How long a leader that took the writer waits for followers before
-    /// planning. Zero: an uncontended bundle never waits for company.
-    pub max_leader_linger_us: u32,
-}
-
-impl WalGroupCommitPolicy {
-    /// One bundle per cohort: every bundle pays its own WAL member and barrier.
-    pub const UNGROUPED: Self = Self {
-        max_batch_bundles: NonZeroUsize::MIN,
-        max_batch_bytes: NonZeroU64::MAX,
-        max_leader_linger_us: 0,
-    };
-}
-
-impl Default for WalGroupCommitPolicy {
-    fn default() -> Self {
-        Self {
-            max_batch_bundles: NonZeroUsize::new(32).expect("nonzero"),
-            max_batch_bytes: NonZeroU64::new(4 << 20).expect("nonzero"),
-            max_leader_linger_us: 0,
-        }
-    }
-}
 
 /// The answer one cohort member receives from its leader.
 pub(in crate::physical_runtime::ordered_journal) enum GroupCommitMemberOutcome {
@@ -176,7 +137,7 @@ impl ServingPhysicalRuntime {
     /// with no effect, and the next member leads instead.
     fn lead_group_commit(
         &self,
-        mut tenure: queue::LeaderTenure<'_, QueuedBundle, GroupCommitMemberOutcome>,
+        mut tenure: LeaderTenure<'_, QueuedBundle, GroupCommitMemberOutcome>,
         expiry: Instant,
         controls: &WaitControls<'_>,
         interruption: Option<&worth_execution::ExecutionInterruptionView>,

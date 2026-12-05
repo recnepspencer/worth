@@ -3,6 +3,9 @@
 
 use worth_store_physical_format::RecordAnchorName;
 
+/// The Store-owned journal of durable root pins.
+pub const PHYSICAL_ROOT_PINS: &str = "store.root-pins";
+
 /// The journal holding Relational's canonical commit artifacts.
 pub const RELATIONAL_CANONICAL_COMMITS: &str = "relational.canonical-commits";
 
@@ -39,14 +42,14 @@ impl OrderedJournalName {
 
     /// The Store-owned journal of durable root pins.
     pub fn physical_root_pins() -> Self {
-        Self::well_formed(crate::physical_runtime::stability::durable_pins::PHYSICAL_ROOT_PINS)
+        Self::well_formed(PHYSICAL_ROOT_PINS)
     }
 
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
 
-    pub(in crate::physical_runtime) const fn anchor(self) -> RecordAnchorName {
+    pub const fn anchor(self) -> RecordAnchorName {
         self.0
     }
 

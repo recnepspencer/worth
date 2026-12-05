@@ -8,9 +8,10 @@ use worth_store::physical_runtime::certification::{
     BarrierTraceScope, MediaFaultDirective, MediaOperationRole, PhysicalBarrierEvent,
 };
 use worth_store::physical_runtime::{
-    OrderedJournalBundleFailure, OrderedJournalName, OrderedJournalPublication,
-    OrderedJournalResolution, ServingPhysicalRuntime,
+    OrderedJournalBundleFailure, OrderedJournalPublication, OrderedJournalResolution,
+    ServingPhysicalRuntime,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 use worth_store_testkit_recovery_runtime::production_entry::{
     certified_release_serving::recovery_request,
     ordered_journals::canonical_journal_oracle::{

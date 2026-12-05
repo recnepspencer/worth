@@ -7,12 +7,12 @@
 //! is still checked against the committed root before any WAL effect.
 use super::plan::{BundleReceipt, PlannedBundle};
 use super::*;
-use crate::physical_runtime::ordered_journal::head_memo::FramedHead;
 use crate::physical_runtime::record_serving::{
     AnchoredRecordAppend, DurableRecordAppendFailure, PreparedDurableRecordAppend,
 };
 use crate::physical_runtime::{PhysicalMutationAdmissionDisposition, PhysicalMutationOutcome};
 use std::sync::Arc;
+use worth_store_ordered_journal::facade::FramedHead;
 
 type Failure = OrderedJournalBundleFailure;
 
@@ -199,7 +199,7 @@ impl OrderedJournalBundle<'_> {
                 let entries: Vec<_> = ordered.into_iter().map(|(_, item)| item).collect();
                 let mut state = self.runtime.ordered_journal_state();
                 state.record_committed(&entries);
-                state.remember_heads(heads, records);
+                state.heads.remember_heads(heads, records);
                 drop(state);
                 Ok(OrderedJournalBundlePublished {
                     entries,

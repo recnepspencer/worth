@@ -15,6 +15,7 @@ use worth_signal::facade::durability::{
     SignalDurableMediumDenial as Denial, SignalPublicationCompletion, SignalPublicationObservation,
     SignalPublicationTaskPosture,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 fn subject(execution: &ExecutionRequest<'_, '_>, ordinal: u64) -> SignalPublicationSubject {
     let owner = DurableSignalOwnerIdentity::from_recorded(

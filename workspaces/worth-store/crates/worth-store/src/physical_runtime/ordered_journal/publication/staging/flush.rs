@@ -2,8 +2,8 @@
 //! prefix of a led publication's single WAL member.
 use super::super::admission::{admit_home_writer, AdmissionReservation};
 use super::*;
-use crate::physical_runtime::ordered_journal::frame::MAXIMUM_HEADER_BYTES;
 use std::sync::Arc;
+use worth_store_ordered_journal::facade::MAXIMUM_HEADER_BYTES;
 use worth_store_physical_format::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES;
 
 type Failure = OrderedJournalBundleFailure;

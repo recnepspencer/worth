@@ -1,5 +1,5 @@
 //! Journal namespace declared by physical Store test homes.
-use worth_store::physical_runtime::{
+use worth_store_ordered_journal::facade::{
     OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
 };
 /// A third, owner-free journal so courts can bundle entries of three journals.

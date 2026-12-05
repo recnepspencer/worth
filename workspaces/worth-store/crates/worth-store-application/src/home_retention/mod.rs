@@ -24,10 +24,9 @@ use worth_runtime_world::facade::{
 use worth_store::physical_runtime::stability::durable_pins::{
     PhysicalRootPinWrite, PhysicalRootPins,
 };
-use worth_store::physical_runtime::{
-    OrderedJournalName, PhysicalMutationDeadline, ServingPhysicalRuntime,
-};
+use worth_store::physical_runtime::{PhysicalMutationDeadline, ServingPhysicalRuntime};
 use worth_store::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinId, RootPinState};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 /// Upper bound for one pin entry's durable write.
 const PIN_WRITE_MILLISECONDS: u64 = 30_000;
@@ -124,7 +123,9 @@ impl DurableHomeRetention {
             recorded.incarnation,
             generation,
             HomeFrontierComponents {
-                native_root: head(worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS)?,
+                native_root: head(
+                    worth_store_ordered_journal::facade::RELATIONAL_CANONICAL_COMMITS,
+                )?,
                 world_root: head("world.occurrences")?,
                 signal_root: head("signal.advances")?,
                 product_map_root,

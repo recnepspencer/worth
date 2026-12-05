@@ -1,8 +1,9 @@
 //! Unsupported Native journal versions refuse before descriptor or owner effects.
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_store::physical_runtime::{
-    AnchoredRecordName, OrderedJournalName, OrderedJournalPublication, PhysicalMutationDeadline,
+    AnchoredRecordName, OrderedJournalPublication, PhysicalMutationDeadline,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[derive(Clone, Copy)]
 enum Predecessor {
@@ -49,12 +50,12 @@ fn native_format_predecessors_refuse_filesystem_home_before_incarnation_or_owner
         }
         let (name, magic, version) = match predecessor {
             Predecessor::Canonical => (
-                worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS,
+                worth_store_ordered_journal::facade::RELATIONAL_CANONICAL_COMMITS,
                 b"WRTHRCCA",
                 4u16,
             ),
             Predecessor::Transition => (
-                worth_store::physical_runtime::RELATIONAL_BRANCH_TRANSITIONS,
+                worth_store_ordered_journal::facade::RELATIONAL_BRANCH_TRANSITIONS,
                 b"WRTHRBTA",
                 1u16,
             ),

@@ -19,12 +19,12 @@ use worth_relational::facade::{
 };
 use worth_store::physical_runtime::{
     AnchoredRecordMember, AnchoredRecordName, AnchoredRecordPublication, AnchoredRecordPublished,
-    OrderedJournalRegistry, PhysicalMutationDeadline, PhysicalRecordOpen, ServingPhysicalRuntime,
-    RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+    PhysicalMutationDeadline, PhysicalRecordOpen, ServingPhysicalRuntime,
 };
-
+use worth_store_ordered_journal::facade::{
+    OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+};
 use worth_store_testkit_store::physical_record_journeys as physical;
-
 mod selection;
 use selection::Selected;
 

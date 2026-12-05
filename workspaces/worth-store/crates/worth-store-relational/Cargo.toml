@@ -10,6 +10,7 @@
 
 
 [dependencies]
+worth-store-ordered-journal.workspace = true
 
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }

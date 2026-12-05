@@ -8,6 +8,7 @@ use worth_signal::facade::durability::{
     SignalDurableMediumDenial as Denial, SignalPublicationObservation,
 };
 use worth_store::physical_runtime::*;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 pub(super) fn publish(
     medium: &StoreSignalMedium,

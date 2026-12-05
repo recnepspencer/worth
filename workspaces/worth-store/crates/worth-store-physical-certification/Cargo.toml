@@ -10,6 +10,7 @@
 
 
 [dependencies]
+worth-store-physical-observations.workspace = true
 getrandom = "0.4"
 worth-execution = { path = "../../../../crates/worth-execution" }
 bincode = "1.3"

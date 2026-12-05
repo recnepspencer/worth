@@ -3,6 +3,9 @@
 //! requests before any effect, coexist with the canonical commit journal and
 //! survive an abandoned runtime through production recovery.
 
+pub use worth_store_ordered_journal::facade::{
+    RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+};
 pub use {sha2::Digest, sha2::Sha256};
 pub use {
     worth_store::physical_runtime::AdmittedRecordPlacementPolicy,
@@ -14,8 +17,6 @@ pub use {
     worth_store::physical_runtime::AnchoredRecordReadFailure,
     worth_store::physical_runtime::OrderedJournalPublication,
     worth_store::physical_runtime::ServingPhysicalRuntime,
-    worth_store::physical_runtime::RELATIONAL_BRANCH_TRANSITIONS,
-    worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS,
 };
 
 pub use {

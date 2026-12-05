@@ -3,10 +3,9 @@ use worth_store_physical_format::DurablePhysicalRootManifest;
 
 use super::ServingPhysicalRuntime;
 use crate::physical_runtime::stability::durable_pins::PhysicalRootPins;
-use crate::physical_runtime::{
-    OrderedJournalName, PhysicalReadProtectionDenial, PhysicalRecordReader,
-};
+use crate::physical_runtime::{PhysicalReadProtectionDenial, PhysicalRecordReader};
 use crate::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinId};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 impl ServingPhysicalRuntime {
     /// Borrows the home's durable root pins.

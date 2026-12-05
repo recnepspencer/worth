@@ -36,7 +36,7 @@ struct PlannedMaintenanceFrame {
 }
 
 pub(super) struct PhysicalWalRuntimeState {
-    pub(super) frame_scratch: crate::physical_runtime::ordered_journal::WalFrameScratch,
+    pub(super) frame_scratch: worth_store_wal::WalFrameScratch,
     pub(super) record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
     pub(super) copy_obligations: Vec<super::RetainedExtentCopyObligation>,
     pub(super) reopened_checkpoint_cutoff: u64,

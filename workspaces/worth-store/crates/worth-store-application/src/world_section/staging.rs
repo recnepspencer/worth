@@ -16,6 +16,7 @@ use worth_runtime_world::facade::{
     WorldPublicationObservation, WorldRelationalCommitEvidence,
 };
 use worth_store::physical_runtime::*;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 /// Retained subjects; terminal ones beyond this are pruned oldest first.
 const RETAINED_SUBJECTS: usize = 64;

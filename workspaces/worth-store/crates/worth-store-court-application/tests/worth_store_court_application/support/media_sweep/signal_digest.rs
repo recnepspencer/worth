@@ -3,7 +3,8 @@
 //! `WAPHCKP1` v5 `home.checkpoint` payloads.
 
 use sha2::{Digest, Sha256};
-use worth_store::physical_runtime::{OrderedJournalName, ServingPhysicalRuntime};
+use worth_store::physical_runtime::ServingPhysicalRuntime;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 use super::manifest_digest::{u64_le, verify_frame, CheckpointDigestSummary};
 use super::section_digests::verify_world_journal_entry;
