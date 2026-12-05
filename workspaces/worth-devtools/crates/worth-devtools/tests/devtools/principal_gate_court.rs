@@ -10,13 +10,14 @@ use super::{captured, keys, serving, shows_column};
 /// The owner picks a non-default merge pair, follows a review and reads
 /// Data as of a recorded commit.
 fn owner_picks_everything(board: &Board, state: &mut DevToolsState) {
+    let owner = board.owner();
+    // The tap opens here; it reports the head transitions that follow.
+    state.refresh(&board.home, &owner);
     let main = board.main();
     let side = board.cut(main, "side-a");
     board.cut(main, "side-b");
     board.relabel(main, "UX-1", "main-label");
     board.relabel(side, "UX-1", "side-label");
-    let owner = board.owner();
-    state.refresh(&board.home, &owner);
     state.follow_review(board.propose_conflicting_merge(main, side));
     state.select_branches("side-b", "side-a");
     state.select_entity("Task");
