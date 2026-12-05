@@ -4,7 +4,6 @@ use crate::application_schema::{
     schema_member::decision_read_comparisons::{self, Owner, Workload},
     ApplicationOperationDecisionReadTarget,
 };
-use std::time::Instant;
 use worth_foundational::facade::canonical_basis_sequence_material;
 
 #[test]
@@ -34,15 +33,13 @@ fn check_closure(width: usize) -> u64 {
         .flat_map(|&index| [canonical[index].clone(), canonical[index].clone()])
         .collect::<Vec<_>>();
     let workload = Workload::start();
-    let start = Instant::now();
     {
         let _owner = decision_read_comparisons::enter(Owner::Contribution);
         contribution.extend_closure(&identity, &batch);
         contribution.extend_closure(&identity, &canonical);
     }
-    let elapsed = start.elapsed();
     let comparisons = workload.snapshot().contribution;
-    eprintln!("{width} fields: {comparisons} member comparisons in {elapsed:?}");
+    eprintln!("{width} fields: {comparisons} member comparisons");
     assert_eq!(contribution.members.len(), width);
     for (&index, actual) in order.iter().zip(&contribution.members) {
         assert_eq!(actual.as_ref(), &canonical[index]);
