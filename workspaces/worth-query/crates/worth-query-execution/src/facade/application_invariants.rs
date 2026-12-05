@@ -29,10 +29,12 @@ pub use crate::domain_computation::primary_graph::application_invariant::{
     WorthQueryInvariantRefusalDecodeDenial, WorthQueryPreparedInvariantDerivedChanges,
     WorthQueryPreparedInvariantManagedIndex,
 };
-pub use crate::domain_computation::primary_graph::WorthQueryInvariantProjectionWork;
 pub use crate::domain_computation::primary_graph::{
     WorthQueryApplicationInvariantFactories, WorthQueryApplicationInvariantSchemaResolver,
     WorthQueryInvariantComponentSetBindingDenial,
+};
+pub use crate::domain_computation::primary_graph::{
+    WorthQueryInvariantProjectionWork, WorthQueryManagedIndexInvariantDenial,
 };
 pub use crate::domain_computation::provider_session::decode_invariant_fields;
 /// What `summarize_exclusive_incoming` answers, in an operation or an invariant.

@@ -1,33 +1,43 @@
 //! Installed Source-scoped rules use Native's complete invocation closure.
 use super::{CustomInvariantExecutionContext, CustomInvariantScopePlanner};
+use crate::contracts::{
+    derived_relation::definition::DerivedRelationDenial, identity::data::record_ids::EntityId,
+    validation::data::rule_id::CustomInvariantSemanticIdentity,
+};
 use crate::validation::candidate_source::{
-    ManagedIndexSourcePreparationDenial, ManagedIndexSourceProgram, ManagedIndexSourceRead,
-    PreparedManagedIndexSourceRead,
+    ManagedIndexSourcePreparationDenial as Denial, ManagedIndexSourceProgram,
+    ManagedIndexSourceRead, PreparedManagedIndexSourceRead, SourceViews,
 };
 
 /// Set only by the installed Native scheduler; entity identity alone is not an audience.
 #[derive(Clone)]
 pub(super) struct ManagedSourceInvocation {
-    pub(super) scope: crate::contracts::identity::data::record_ids::EntityId,
+    pub(super) scope: EntityId,
     pub(super) sources: std::sync::Arc<[ManagedIndexSourceProgram]>,
-    pub(super) audience:
-        crate::contracts::validation::data::rule_id::CustomInvariantSemanticIdentity,
+    pub(super) audience: CustomInvariantSemanticIdentity,
+}
+
+fn read_source<'a>(
+    invocation: Option<&ManagedSourceInvocation>,
+    prepared: &'a PreparedManagedIndexSourceRead,
+    views: SourceViews<'a>,
+) -> Result<ManagedIndexSourceRead<'a>, Denial> {
+    let invocation = invocation.ok_or(DerivedRelationDenial::OutsideDeclaredAccess)?;
+    prepared.require_invocation(invocation.scope, &invocation.sources, &invocation.audience)?;
+    crate::validation::candidate_source::read_observed_root(prepared, views)
 }
 
 impl CustomInvariantScopePlanner<'_> {
-    /// Only the Native scheduler sets an invocation scope. The installed Source
-    /// program and the exact actual observation must both admit its root.
+    /// Retain only a declared program for this Native invocation.
     pub fn prepare_managed_index_source(
         &self,
         program: &ManagedIndexSourceProgram,
-    ) -> Result<PreparedManagedIndexSourceRead, ManagedIndexSourcePreparationDenial> {
+    ) -> Result<PreparedManagedIndexSourceRead, Denial> {
         let invocation = self
             .managed_scope
             .as_ref()
-            .ok_or(ManagedIndexSourcePreparationDenial::ForeignSource)?;
-        if !invocation.sources.contains(program) {
-            return Err(ManagedIndexSourcePreparationDenial::ForeignSource);
-        }
+            .filter(|scope| scope.sources.contains(program))
+            .ok_or(DerivedRelationDenial::OutsideDeclaredAccess)?;
         crate::validation::candidate_source::prepare_observed_root(
             program,
             invocation.scope,
@@ -37,59 +47,46 @@ impl CustomInvariantScopePlanner<'_> {
             &self.relations(),
         )
     }
-}
 
-impl<'runtime> CustomInvariantScopePlanner<'runtime> {
     #[cfg_attr(not(doctest), doc = include_str!("../../../docs/facade_examples/custom_invariant_managed_source.md"))]
-    fn read_managed_index_source<'a>(
-        &'a self,
-        prepared: &'a PreparedManagedIndexSourceRead,
-    ) -> Result<ManagedIndexSourceRead<'a>, ManagedIndexSourcePreparationDenial> {
-        let invocation = self
-            .managed_scope
-            .as_ref()
-            .ok_or(ManagedIndexSourcePreparationDenial::ForeignSource)?;
-        if !prepared.matches_invocation(invocation.scope, &invocation.sources, &invocation.audience)
-        {
-            return Err(ManagedIndexSourcePreparationDenial::ForeignSource);
-        }
-        crate::validation::candidate_source::read_observed_root(
+    pub fn consume_managed_index_source<R>(
+        &self,
+        prepared: &PreparedManagedIndexSourceRead,
+        consume: impl for<'loan> FnOnce(
+            ManagedIndexSourceRead<'loan>,
+            worth_execution::ExecutionRequest<'loan, 'loan>,
+        ) -> R,
+    ) -> Result<R, Denial> {
+        let source = read_source(
+            self.managed_scope.as_ref(),
             prepared,
-            crate::validation::candidate_source::SourceViews {
+            SourceViews {
                 before: self.committed_relations(),
                 after: self.relations(),
                 before_fields: self.committed_aspect_states(),
                 after_fields: self.aspect_states(),
             },
-        )
+        )?;
+        Ok(consume(source, self.read_budget().execution()))
     }
-}
 
-impl CustomInvariantScopePlanner<'_> {
-    /// Lend the Source's exact delta for this invocation's scope, on one side
-    /// (committed when `before`), to `lend`, after the same invocation and
-    /// observation checks as every managed read. Preparation only: the
-    /// evaluation context has no such loan.
+    /// Lend this invocation's exact Source delta (committed when `before`).
     pub fn lend_managed_index_source_changes<R>(
         &self,
         prepared: &PreparedManagedIndexSourceRead,
         before: bool,
-        lend: impl FnOnce(&[crate::contracts::identity::data::record_ids::EntityId]) -> R,
-    ) -> Result<R, ManagedIndexSourcePreparationDenial> {
-        let read = self.read_managed_index_source(prepared)?;
-        Ok(lend(read.changed_members(before)?))
+        lend: impl FnOnce(&[EntityId]) -> R,
+    ) -> Result<R, Denial> {
+        self.consume_managed_index_source(prepared, |source, _| {
+            source.changed_members(before).map(lend)
+        })?
     }
-    /// The receiving invocation's own scope, after the same invocation and
-    /// observation checks as every managed read. Preparation only.
+    /// Observe the receiving invocation's own scope.
     pub fn observed_managed_index_scope(
         &self,
         prepared: &PreparedManagedIndexSourceRead,
-    ) -> Result<
-        crate::contracts::identity::data::record_ids::EntityId,
-        ManagedIndexSourcePreparationDenial,
-    > {
-        self.read_managed_index_source(prepared)?;
-        Ok(prepared.scope())
+    ) -> Result<EntityId, Denial> {
+        self.consume_managed_index_source(prepared, |_, _| prepared.scope())
     }
 }
 
@@ -99,20 +96,16 @@ impl<'runtime> CustomInvariantExecutionContext<'runtime> {
     pub fn read_managed_index_source<'a>(
         &'a self,
         prepared: &'a PreparedManagedIndexSourceRead,
-    ) -> Result<ManagedIndexSourceRead<'a>, ManagedIndexSourcePreparationDenial> {
+    ) -> Result<ManagedIndexSourceRead<'a>, Denial> {
         let invocation = self
             .managed_scope
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
-            .ok_or(ManagedIndexSourcePreparationDenial::ForeignSource)?;
-        if !prepared.matches_invocation(invocation.scope, &invocation.sources, &invocation.audience)
-        {
-            return Err(ManagedIndexSourcePreparationDenial::ForeignSource);
-        }
-        crate::validation::candidate_source::read_observed_root(
+            .clone();
+        read_source(
+            invocation.as_ref(),
             prepared,
-            crate::validation::candidate_source::SourceViews {
+            SourceViews {
                 before: self.committed_relations(),
                 after: self.relations(),
                 before_fields: self.committed_aspect_states(),

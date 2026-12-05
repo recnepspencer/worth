@@ -14,6 +14,7 @@ use worth_query_host::facade::{
 use worth_query_host::{Home, InstallableProgram};
 
 use super::edge_boxes::{provider, EdgeBoxProvider, ProviderState};
+use super::indexed_scope::{self, IndexedScope};
 use super::schema::*;
 use super::survey::{self, FoldsAtCommit, Surveyor};
 
@@ -33,7 +34,13 @@ worth_query_application_program! {
                 ApplicationLocalRuleRef<SpatialSchema, SpatialFeature, FoldsAtCommit>,
                 ApplicationCommitBoundary,
             >,
-            ApplicationRuleLeaf,
+            ApplicationRuleList<
+                ApplicationRuleAt<
+                    ApplicationLocalRuleRef<SpatialSchema, SpatialFeature, IndexedScope>,
+                    ApplicationCommitBoundary,
+                >,
+                ApplicationRuleLeaf,
+            >,
         >,
         contribution: SpatialContribution {
             identity: "spatial.dx.contribution.v1",
@@ -60,6 +67,10 @@ worth_query_application_program! {
             invariant(FoldsAtCommit) {
                 definition: survey::definition();
                 rule: survey::resolve;
+            };
+            invariant(IndexedScope) {
+                definition: indexed_scope::definition();
+                rule: indexed_scope::resolve;
             };
         }
     }
@@ -183,7 +194,9 @@ pub(super) fn configured(
         .build()
         .expect("every handler and provider is supplied");
     let build = ApplicationBuildIdentity::parse("5b0c5d0c-5d0c-4d0c-8d0c-5d0c5d0c5d2b").unwrap();
+    let rows = 2 + edges.len() as u64 * 2;
     WorthQueryHomeConfig::new(build, (runtime,))
+        .with_initial_state_rows(rows)
         .with_clock(clock.clone())
         .with_initial_state(move |_, graph, installed| seed(graph, installed, &edges))
 }

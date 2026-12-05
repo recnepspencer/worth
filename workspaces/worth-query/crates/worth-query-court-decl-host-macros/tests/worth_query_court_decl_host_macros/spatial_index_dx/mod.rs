@@ -4,6 +4,7 @@ mod broadphase_court;
 mod edge_boxes;
 mod exact;
 mod fold_court;
+pub(crate) mod indexed_scope;
 mod maintenance_court;
 mod merge_court;
 mod pinned_snapshot_court;
