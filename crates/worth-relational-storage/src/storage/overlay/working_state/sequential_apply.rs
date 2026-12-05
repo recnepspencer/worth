@@ -1,5 +1,6 @@
 //! Preserve already-applied writers while admitting the later writer's real paths.
 use super::WorkingState;
+use crate::storage::overlay::partition::RelationRowPlacement::Staged;
 use crate::storage::overlay::PartitionCloneMode;
 impl WorkingState {
     pub fn adopt_sequential_apply(
@@ -21,45 +22,24 @@ impl WorkingState {
                 request.consult()?;
             }
             let journal = next.mutation_journal.get(&id).cloned().unwrap_or_default();
-            let adjacency_omitted = if self.partitions.contains_key(&id) {
+            let adjacency_omitted = if let Some(prior) = self.partitions.get_mut(&id) {
+                prior.merge_overlay_from_owned(&mut overlay, &journal, Staged);
                 self.mutation_journal
                     .get(&id)
                     .is_some_and(|j| j.adjacency_omitted)
             } else {
+                overlay.relation_overlay_is_sparse = true;
+                if let Some(request) = request {
+                    self.partitions.insert_for_request(id, overlay, request)?;
+                } else {
+                    self.partitions.insert(id, overlay);
+                }
                 journal.adjacency_omitted
             };
-            if let Some(prior) = self.partitions.get_mut(&id) {
-                prior.adopt_sequential_overlay(&mut overlay, &journal);
-            } else {
-                overlay.relation_overlay_is_sparse = true;
-                match request {
-                    Some(request) => {
-                        self.partitions.insert_for_request(id, overlay, request)?;
-                    }
-                    None => {
-                        self.partitions.insert(id, overlay);
-                    }
-                }
-            }
-            if !self.mutation_journal.contains_key(&id) {
-                match request {
-                    Some(request) => {
-                        self.mutation_journal.insert_for_request(
-                            id,
-                            Default::default(),
-                            request,
-                        )?;
-                    }
-                    None => {
-                        self.mutation_journal.insert(id, Default::default());
-                    }
-                }
-            }
             let combined = match request {
-                Some(request) => self.mutation_journal.get_mut_for_request(&id, request)?,
-                None => self.mutation_journal.get_mut(&id),
-            }
-            .expect("the same exclusively borrowed working state installed this journal");
+                Some(request) => self.prepare_journal(id, request)?,
+                None => self.mutation_journal.entry(id).or_default(),
+            };
             combined.adjacency_omitted = adjacency_omitted;
             for (target, source) in [
                 (&mut combined.entity_slots, &journal.entity_slots),
@@ -71,13 +51,10 @@ impl WorkingState {
                 ),
             ] {
                 for &slot in source {
-                    match request {
-                        Some(request) => {
-                            target.insert_for_request(slot, request)?;
-                        }
-                        None => {
-                            target.insert(slot);
-                        }
+                    if let Some(request) = request {
+                        target.insert_for_request(slot, request)?;
+                    } else {
+                        target.insert(slot);
                     }
                 }
             }

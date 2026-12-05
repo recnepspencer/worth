@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::partition::RelationRowPlacement::Canonical;
 use super::{PartitionAccess, PartitionMutationJournal, PartitionState};
 
 /// Exact partition set published by the storage owner for one operation.
@@ -83,7 +84,7 @@ impl RelationalPublishedPartitionDelta {
             let partition = if let Some(current) = current.get_partition(*partition_id) {
                 let mut partition = current.clone();
                 let mut overlay = overlay.clone();
-                partition.merge_overlay_from_owned(&mut overlay, journal);
+                partition.merge_overlay_from_owned(&mut overlay, journal, Canonical);
                 partition
             } else {
                 overlay.clone().project_new_region()
