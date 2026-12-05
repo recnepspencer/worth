@@ -199,6 +199,14 @@
     {
       "name": "ManagedMultikeyIndex.PersistedPages.rejects_changed_posting_directory",
       "type": "∀ (commit : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput → ManagedMultikeyIndex.PersistedPages.Digest), (∀ (first second : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput), commit first = commit second → first = second) → ∀ (original : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput) (changed : List ManagedMultikeyIndex.PersistedPages.PostingHeader), changed ≠ original.postings → commit { original with postings := changed } ≠ commit original"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PersistedPages.rejects_changed_posting_page_directory",
+      "type": "∀ (commit : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput → ManagedMultikeyIndex.PersistedPages.Digest), (∀ (first second : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput), commit first = commit second → first = second) → ∀ (original : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput) (changed : List ManagedMultikeyIndex.PersistedPages.PostingPage), changed ≠ original.postingPages → commit { original with postingPages := changed } ≠ commit original"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PersistedPages.packed_page_rejects_unclaimed_bytes",
+      "type": "∀ (page : ManagedMultikeyIndex.PersistedPages.PostingPage) (availableHeaders bytes remaining : Nat), remaining ≠ 0 → ManagedMultikeyIndex.PersistedPages.admitsPostingPage page availableHeaders bytes remaining page.bodyDigest = false"
     }
   ]
 }

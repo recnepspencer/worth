@@ -79,8 +79,8 @@ impl Image {
             },
         )
         .unwrap();
-        if corrupt && let Some(page) = sealed.manifest.posting_headers.first_mut() {
-            page.sha256[0] ^= 1;
+        if corrupt && let Some(page) = sealed.posting_pages.first_mut() {
+            page[0] ^= 1;
         }
         match reopen_persisted_pages(&context, Some(&sealed), &[]) {
             PersistedIndexReopenOutcome::Ready(reopened) => {
@@ -174,7 +174,7 @@ impl SplitMix {
 
     fn document(&mut self) -> Document {
         Document {
-            disclosed: self.next() % 5 != 0,
+            disclosed: !self.next().is_multiple_of(5),
             length: self.next() % 240,
             postings: vec![
                 (1, self.next() % 60),
