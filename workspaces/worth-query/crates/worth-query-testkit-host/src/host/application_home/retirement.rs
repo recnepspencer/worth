@@ -37,6 +37,9 @@ impl WorthQueryApplicationContribution<HomeIdentitySchema> for RefusingNativeSur
                 refusal: configuration.refusal,
             },
         )?;
+        setup.handler::<native_mutation::OpenAccountBinding, _>(
+            native_mutation::OpenAccountHandler,
+        )?;
         Ok(())
     }
 }

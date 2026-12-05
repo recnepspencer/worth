@@ -8,6 +8,7 @@ mod emergency_elevation;
 pub(crate) mod managed_cleanup;
 pub(crate) mod managed_runs;
 mod original_fixed;
+mod partition_registration_scaling;
 mod program_support;
 mod single_wal_member;
 mod sustained_commits;

@@ -1,5 +1,8 @@
 //! A Home-only authored contribution; existing identity fixtures stay unchanged.
-use super::schema::{Account, AccountIdentity, AccountOwner, HomeIdentitySchema, HomeRecords, IdentityBinding, Principal};
+use super::schema::{
+    Account, AccountIdentity, AccountOwner, HomeIdentitySchema, HomeRecords, IdentityBinding,
+    Principal,
+};
 use super::{balance_query, native_mutation::*};
 use worth_query_decl::facade::application_schema::{
     fragment::{self, FieldSelection, Registration},
@@ -20,6 +23,8 @@ impl ApplicationSchemaContribution<HomeIdentitySchema> for HomeNativeSurface {
         IdentityBinding,
         SetBalance,
         SetBalanceBinding,
+        OpenAccount,
+        OpenAccountBinding,
         balance_query::AccountQuery,
         balance_query::AccountReadBinding,
     );
@@ -45,11 +50,15 @@ impl Registration<HomeIdentitySchema> for SetBalance {
         Ok(builder
             .ability(ability)
             .policy(policy)
-            .ability_policy(ability, policy, [
-                ApplicationAuthorizationPathBuilder::from_principal(principal)
-                    .forward(AccountOwner::reference())
-                    .allow(account)
-            ])
+            .ability_policy(
+                ability,
+                policy,
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(principal)
+                        .forward(AccountOwner::reference())
+                        .allow(account),
+                ],
+            )
             .operation(
                 SetBalance::reference()
                     .definition()
@@ -112,6 +121,7 @@ impl WorthQueryApplicationContribution<HomeIdentitySchema> for HomeNativeSurface
         setup: &mut WorthQueryApplicationContributionSetup<'_, HomeIdentitySchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<SetBalanceBinding, _>(BalanceHandler(configuration))?;
+        setup.handler::<OpenAccountBinding, _>(OpenAccountHandler)?;
         Ok(())
     }
 }

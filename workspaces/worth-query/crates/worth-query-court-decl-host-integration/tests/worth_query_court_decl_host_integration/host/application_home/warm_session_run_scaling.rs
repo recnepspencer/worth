@@ -12,10 +12,13 @@ use worth_query_host::facade::{
 };
 use worth_query_testkit_host::facade::host::commit_cost::measure_allocations;
 
-type Home =
+pub(super) type Home =
     worth_query_host::facade::WorthQueryApplicationHome<HomeIdentitySchema, fixture::HomeProgram>;
 
-fn open_with_rows(rows: u64, execution: worth_execution::ExecutionRequest<'_, '_>) -> Home {
+pub(super) fn open_with_rows(
+    rows: u64,
+    execution: worth_execution::ExecutionRequest<'_, '_>,
+) -> Home {
     let interval = std::num::NonZeroU64::new(1_000).expect("nonzero interval");
     let request = fixture::request_with_initializer(
         fixture::location(),

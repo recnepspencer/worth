@@ -91,7 +91,8 @@ impl OperationHandler<HomeIdentitySchema, SetBalanceBinding> for BalanceHandler 
         &self,
         _: &u64,
         reader: &mut DecisionReader<'_, '_, '_, HomeIdentitySchema, SetBalanceBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<HomeIdentitySchema, Account>, HandlerFailure<()>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<HomeIdentitySchema, Account>, HandlerFailure<()>>
+    {
         self.0.fetch_add(1, Ordering::SeqCst);
         let entity = match reader.resolve_entity(
             FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at("AccountNumber"),
@@ -120,7 +121,9 @@ impl OperationHandler<HomeIdentitySchema, SetBalanceBinding> for BalanceHandler 
         let entity = match writer.projected_entity(&target) {
             Ok(entity) => entity,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
         match writer.write_field(
@@ -129,10 +132,14 @@ impl OperationHandler<HomeIdentitySchema, SetBalanceBinding> for BalanceHandler 
             *value,
         ) {
             Ok(()) => Ok(*value),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
 
+mod open_account;
 mod retirement;
+pub use open_account::{OpenAccount, OpenAccountBinding, OpenAccountHandler, OpenAccountNumber};
 pub(super) use retirement::RefusingBalanceHandler;
