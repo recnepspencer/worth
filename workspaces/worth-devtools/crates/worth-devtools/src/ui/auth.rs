@@ -21,7 +21,10 @@ pub(crate) fn draw(ui: &mut Ui, auth: &AuthView, probes: &[EntityProbe]) {
         "auth_split",
         0.62,
         &mut (),
-        |ui, _| catalog_pane(ui, auth),
+        |ui, _| {
+            catalog_pane(ui, auth);
+            observed_pane(ui, auth);
+        },
         |ui, _| probes_pane(ui, probes),
     );
 }
@@ -100,6 +103,33 @@ fn catalog_pane(ui: &mut Ui, auth: &AuthView) {
             table(ui, "auth_bindings", &["principal binding", "path"], &bindings);
         });
     }
+}
+
+/// Authorization work the kept transactions did, by evaluating owner.
+fn observed_pane(ui: &mut Ui, auth: &AuthView) {
+    let Some(observed) = &auth.observed else { return };
+    ui.add_space(4.);
+    ui.label(RichText::new("Observed Authorization Work").size(12.).strong().color(TEXT));
+    if observed.is_empty() {
+        return muted(ui, "No kept transaction evaluated an authorization path.");
+    }
+    let rows: Vec<Vec<String>> = observed
+        .iter()
+        .map(|work| {
+            let counts = [
+                work.paths_evaluated,
+                work.edges_inspected,
+                work.index_entries_read,
+                work.index_fallbacks,
+                work.verdicts_reused,
+            ];
+            std::iter::once(work.owner.clone()).chain(counts.map(|n| n.to_string())).collect()
+        })
+        .collect();
+    card(ui, observed.iter().any(|work| work.index_fallbacks > 0), |ui| {
+        let header = ["owner", "paths", "edges", "closure entries", "live fallbacks", "reused"];
+        table(ui, "auth_observed", &header, &rows);
+    });
 }
 
 fn probes_pane(ui: &mut Ui, probes: &[EntityProbe]) {

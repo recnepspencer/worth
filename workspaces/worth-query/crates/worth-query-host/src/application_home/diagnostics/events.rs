@@ -2,6 +2,7 @@
 //! counts. No event carries a row, a key, an input or a refusal message.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use worth_execution::{WorkLedgerEvent as Work, WorkLedgerSnapshot};
 
@@ -93,6 +94,9 @@ pub struct TransactionEvent {
     /// The declared correlation family of a committed external effect.
     pub aftermath_correlation_family: Option<String>,
     pub work_ledger: WorkLedgerSummary,
+    /// Monotonic time from the write's call to its settled commit; none for
+    /// a branch operation or an adopted preview.
+    pub duration: Option<Duration>,
 }
 
 /// The host call a [`TransactionEvent`] reports.

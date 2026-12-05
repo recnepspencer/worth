@@ -1,4 +1,6 @@
 //! Project exact settled Home head changes into the transaction tap.
+use std::time::Duration;
+
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaMember,
 };
@@ -14,7 +16,8 @@ use super::{
 use crate::{application_home::WorthQueryApplicationHome, session::UndoHeadToken};
 
 pub(crate) enum SettledHead<'a> {
-    Commit(&'a WorthQueryApplicationCommitReceipt),
+    /// A write's commit and the monotonic time since its call.
+    Commit(&'a WorthQueryApplicationCommitReceipt, Duration),
     Reference(&'a ProductBranchObservation),
 }
 
@@ -30,7 +33,7 @@ impl<S: ApplicationSchema, P> WorthQueryApplicationHome<S, P> {
         work_ledger: WorkLedgerSummary,
     ) {
         let (branch, head, revision) = match settled {
-            SettledHead::Commit(receipt) => {
+            SettledHead::Commit(receipt, _) => {
                 let publication = receipt.committed_product_publication();
                 (
                     publication.product_branch(),
@@ -61,8 +64,10 @@ impl<S: ApplicationSchema, P> WorthQueryApplicationHome<S, P> {
             emitted_effect_count: 0,
             aftermath_correlation_family: None,
             work_ledger,
+            duration: None,
         };
-        if let SettledHead::Commit(receipt) = settled {
+        if let SettledHead::Commit(receipt, duration) = settled {
+            event.duration = Some(duration);
             event.changed_record_count =
                 u64::try_from(receipt.changed_record_count()).unwrap_or(u64::MAX);
             event.emitted_effect_count =

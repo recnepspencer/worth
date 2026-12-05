@@ -4,6 +4,7 @@ pub mod auth;
 pub mod branches;
 pub mod data;
 pub mod indexes;
+pub mod ledger;
 pub mod storage;
 pub mod transactions;
 
@@ -14,7 +15,8 @@ use worth_query_host::{Home, InstallableProgram, Session};
 pub use auth::AuthView;
 pub use branches::BranchesView;
 pub use data::{field_value_text, row_matches_filter, DataView, EntityProbe};
-pub use indexes::{IndexRow, IndexesView, SignalDiagnosticsView};
+pub use indexes::{ClosureRow, IndexRow, IndexesView, SignalDiagnosticsView};
+pub use ledger::{AuthorizationWork, LedgerRow};
 pub use storage::{JournalRow, JournalView, StorageView};
 pub use transactions::{TransactionFilter, TransactionRow, Waterfall, WaterfallEntry};
 
@@ -54,9 +56,10 @@ pub(crate) fn capture<P: InstallableProgram>(
         true => branches::capture(home, session, selection),
         false => BranchesView::withheld(),
     };
+    let observed = whole_product.then(|| waterfall.authorization_work());
     Captured {
         indexes: indexes::capture(home, &schema, waterfall, whole_product),
-        auth: auth::capture(session, &schema, capabilities),
+        auth: auth::capture(session, &schema, capabilities, observed),
         storage: storage::capture(home, session, selection, whole_product),
         schema,
         data,

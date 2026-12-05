@@ -100,6 +100,7 @@ fn the_dock_reattaches_a_reopened_home_in_its_next_frame() {
     let owner = board.owner();
     frame(&ctx, |ui| worth_devtools::dock(ui, &board.home, &owner, &mut state));
     board.relabel(board.main(), "UX-1", "before-reopen");
+    assert!(eventually(|| state.is_dirty()), "the first Home's commit wakes the dock");
     frame(&ctx, |ui| worth_devtools::dock(ui, &board.home, &owner, &mut state));
     assert_eq!(state.waterfall().len(), 1, "the first Home's relabel is captured");
     drop(owner);

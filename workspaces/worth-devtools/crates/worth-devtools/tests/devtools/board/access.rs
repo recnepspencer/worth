@@ -1,5 +1,6 @@
 //! Who governs the board, who browses it, and what each member reaches: a
-//! sprint it staffs, and every task such a sprint plans.
+//! sprint it staffs, every task such a sprint plans, and every task those
+//! wait on through the maintained `Blocks` closure.
 use worth_query_decl::facade::application_schema::fragment::{
     column_member, RecordColumnMember, Registration,
 };
@@ -14,10 +15,16 @@ worth_query_ability!(pub GovernBoard scoped_to Member, in BoardSchema);
 worth_query_ability!(pub BrowseBoard scoped_to Member, in BoardSchema);
 worth_query_ability!(pub WorkOnTask scoped_to Task, in BoardSchema);
 worth_query_ability!(pub StaffSprint scoped_to Sprint, in BoardSchema);
+worth_query_ability!(pub AwaitTask scoped_to Task, in BoardSchema);
 worth_query_policy!(pub GovernancePolicy in BoardSchema);
 worth_query_policy!(pub BrowsingPolicy in BoardSchema);
 worth_query_policy!(pub TaskPolicy in BoardSchema);
 worth_query_policy!(pub SprintPolicy in BoardSchema);
+worth_query_policy!(pub AwaitPolicy in BoardSchema);
+
+/// The `Blocks` closure's declared depth.
+pub const BLOCKS_DEPTH: u32 = 4;
+pub const BLOCKS_CLOSURE: &str = "blocks_closure";
 
 pub const OWNER: u64 = 1;
 pub const CONTRACTOR: u64 = 2;
@@ -47,10 +54,12 @@ impl Registration<BoardSchema> for BoardAccess {
             .ability(BrowseBoard::reference())
             .ability(WorkOnTask::reference())
             .ability(StaffSprint::reference())
+            .ability(AwaitTask::reference())
             .policy(GovernancePolicy::reference())
             .policy(BrowsingPolicy::reference())
             .policy(TaskPolicy::reference())
             .policy(SprintPolicy::reference())
+            .policy(AwaitPolicy::reference())
             .ability_policy(
                 GovernBoard::reference(),
                 GovernancePolicy::reference(),
@@ -72,8 +81,20 @@ impl Registration<BoardSchema> for BoardAccess {
                 StaffSprint::reference(),
                 SprintPolicy::reference(),
                 [staffed().allow(Sprint::reference())],
+            )
+            .ability_policy(
+                AwaitTask::reference(),
+                AwaitPolicy::reference(),
+                [staffed()
+                    .forward(Plans::reference())
+                    .transitive_forward(Blocks::reference(), blocks_depth())
+                    .allow(Task::reference())],
             ))
     }
+}
+
+fn blocks_depth() -> ApplicationAuthorizationTransitiveDepth {
+    ApplicationAuthorizationTransitiveDepth::new(BLOCKS_DEPTH).expect("a closure depth")
 }
 
 pub fn governs() -> WorthQueryEligibilityQuestion<

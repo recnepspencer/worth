@@ -3,6 +3,8 @@
 //! [`TransactionEvent`](super::TransactionEvent): it carries the codes that
 //! name its cause, the head before and after the attempt, and the work the
 //! attempt did. Never a message, row or input.
+use std::time::Duration;
+
 use super::{TransactionKind, TransactionTapRegistry, WorkLedgerSummary};
 use crate::refusal_summary::WorthQueryRefusalCategory;
 use crate::session::UndoHeadToken;
@@ -32,6 +34,8 @@ pub struct RefusedTransaction {
     pub head_after: Option<UndoHeadToken>,
     /// The work the refused attempt did before it stopped.
     pub work_ledger: WorkLedgerSummary,
+    /// Monotonic time from the write's call to its refusal.
+    pub duration: Duration,
 }
 
 impl RefusedTransaction {
@@ -69,6 +73,7 @@ pub(crate) struct RefusedWrite {
     pub head_before: Option<UndoHeadToken>,
     pub head_after: Option<UndoHeadToken>,
     pub work_ledger: WorkLedgerSummary,
+    pub duration: Duration,
 }
 
 impl TransactionTapRegistry {
@@ -87,6 +92,7 @@ impl TransactionTapRegistry {
             head_before: write.head_before,
             head_after: write.head_after,
             work_ledger: write.work_ledger,
+            duration: write.duration,
         });
     }
 }

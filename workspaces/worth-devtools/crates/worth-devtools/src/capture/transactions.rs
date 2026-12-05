@@ -2,11 +2,14 @@
 //! the session could read the whole product, head transitions and refused
 //! writes in the order they settled. Withholding clears it.
 use std::collections::{BTreeMap, VecDeque};
+use std::time::Duration;
 
 use worth_query_host::facade::diagnostics::{
     RefusedTransaction, TransactionEvent, TransactionKind, TransactionOutcome, TransactionTapGuard,
     WorkLedgerSummary,
 };
+
+use super::ledger::{authorization_work, AuthorizationWork};
 
 /// The newest transactions, and separately the newest refusals, the waterfall keeps.
 pub const WATERFALL_CAPACITY: usize = 512;
@@ -62,6 +65,15 @@ impl<'a> WaterfallEntry<'a> {
         match self {
             Self::Committed(event) => &event.work_ledger,
             Self::Refused(refused) => &refused.work_ledger,
+        }
+    }
+
+    /// Monotonic time from the call to its commit or refusal; none for a
+    /// branch operation or an adopted preview.
+    pub fn duration(self) -> Option<Duration> {
+        match self {
+            Self::Committed(event) => event.duration,
+            Self::Refused(refused) => Some(refused.duration),
         }
     }
 
@@ -176,6 +188,12 @@ impl Waterfall {
         totals
     }
 
+    /// Authorization work across every kept row, by evaluating owner.
+    pub fn authorization_work(&self) -> Vec<AuthorizationWork> {
+        let committed = self.events.iter().map(|event| &event.work_ledger);
+        authorization_work(committed.chain(self.refusals.iter().map(|refused| &refused.work_ledger)))
+    }
+
     pub(crate) fn drain(&mut self, tap: &TransactionTapGuard) {
         let batch = tap.drain_since(self.latest_seq);
         self.withheld = false;
@@ -268,6 +286,15 @@ pub fn kind_text(kind: TransactionKind) -> &'static str {
         TransactionKind::Writeback => "Writeback",
         TransactionKind::BranchOperation => "Branch",
         _ => "Other",
+    }
+}
+
+/// The timing column: microseconds below a millisecond, else milliseconds.
+pub fn duration_text(duration: Option<Duration>) -> String {
+    match duration {
+        None => "—".into(),
+        Some(d) if d < Duration::from_millis(1) => format!("{} µs", d.as_micros()),
+        Some(d) => format!("{:.1} ms", d.as_secs_f64() * 1000.),
     }
 }
 

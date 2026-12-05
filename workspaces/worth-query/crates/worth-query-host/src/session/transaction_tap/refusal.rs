@@ -80,7 +80,9 @@ pub(crate) fn summarized<T, E: WorthQueryUserFacingRefusal>(
 ) -> Option<Facts> {
     let summary = result.as_ref().err()?.user_summary();
     let mut facts = Facts::new(summary.code().unwrap_or(owner), Some(summary.category()));
-    facts.domain_refusal_code = summary.domain_refusal().map(|refusal| refusal.code().to_owned());
+    facts.domain_refusal_code = summary
+        .domain_refusal()
+        .map(|refusal| refusal.code().to_owned());
     Some(facts)
 }
 
@@ -145,14 +147,19 @@ fn envelope(outcome: &Envelope) -> Facts {
 }
 
 pub(crate) fn reported(denial: &dyn Reportable) -> Facts {
-    Facts::new(denial.report_code().as_str(), Some(refusal_category(denial)))
+    Facts::new(
+        denial.report_code().as_str(),
+        Some(refusal_category(denial)),
+    )
 }
 
 /// An uncommitted attempt, naming the refusing invariant and its code.
 pub(crate) fn uncommitted(cause: &Uncommitted) -> Facts {
     let mut facts = reported(cause);
     if let Uncommitted::Denied(denial) = cause {
-        facts.domain_refusal_code = denial.domain_refusal().map(|refusal| refusal.code().to_owned());
+        facts.domain_refusal_code = denial
+            .domain_refusal()
+            .map(|refusal| refusal.code().to_owned());
         facts.rule = denial
             .custom_invariant_violation_identity()
             .map(|identity| identity.rule_id.as_str().to_owned());

@@ -1,6 +1,8 @@
 //! The Auth tab: who the session is, the six branch abilities it holds and
-//! the program's declared authorization topology. Per-entity disclosure
-//! comes from the Data capture's probe of the same snapshot.
+//! the program's declared authorization topology with each ability's
+//! compiled plan, and the authorization work the kept transactions did.
+//! Per-entity disclosure comes from the Data capture's probe of the same
+//! snapshot.
 use std::time::SystemTime;
 
 use worth_query_host::facade::branches::{BranchCapabilitySummary, BranchDenial};
@@ -8,6 +10,7 @@ use worth_query_host::facade::diagnostics::{AuthorizationCatalog, SchemaCatalog}
 use worth_query_host::{InstallableProgram, Session};
 
 use super::branches::format_denial;
+use super::ledger::AuthorizationWork;
 
 #[derive(Clone, Debug)]
 pub struct AuthView {
@@ -19,6 +22,9 @@ pub struct AuthView {
     pub expired: bool,
     pub capabilities: Result<BranchCapabilitySummary, String>,
     pub catalog: AuthorizationCatalog,
+    /// Authorization work across the kept transactions, by evaluating
+    /// owner; none when the session cannot read the whole product.
+    pub observed: Option<Vec<AuthorizationWork>>,
 }
 
 impl AuthView {
@@ -40,6 +46,7 @@ pub(crate) fn capture<P: InstallableProgram>(
     session: &Session<'_, P>,
     schema: &SchemaCatalog,
     capabilities: Result<BranchCapabilitySummary, BranchDenial>,
+    observed: Option<Vec<AuthorizationWork>>,
 ) -> AuthView {
     let principal = session.principal();
     let identity = principal.identity();
@@ -52,5 +59,6 @@ pub(crate) fn capture<P: InstallableProgram>(
         expired: principal.is_expired(),
         capabilities: capabilities.map_err(format_denial),
         catalog: schema.authorization.clone(),
+        observed,
     }
 }
