@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 mod budget;
 pub mod claim_nested;
-pub mod relation_endpoints;
+pub(super) mod relation_endpoints;
 
 #[derive(Clone)]
 pub(crate) struct PreparedCustomInvariantScope {
@@ -27,7 +27,6 @@ impl PreparedCustomInvariantScope {
     pub(crate) fn empty() -> Self {
         Self {
             touched: Arc::new(TouchedStructuralSet::new(
-                Arc::from([]),
                 Arc::from([]),
                 Arc::from([]),
                 Arc::from([]),
@@ -103,7 +102,6 @@ impl PreparedCustomInvariantScope {
     ) -> Arc<TouchedStructuralSet> {
         let count = [
             self.touched.direct_visible_entity_ids().len(),
-            self.touched.visible_entity_ids().len(),
             self.touched.visible_relation_ids().len(),
             self.touched.touched_partitions().len(),
             self.touched.planned_entity_deletes().len(),
@@ -137,18 +135,6 @@ impl PreparedCustomInvariantScope {
                         )
                     }),
             ),
-            claim_nested::retain_rows(self.touched.visible_entity_ids().iter().copied().filter(
-                |id| {
-                    relation_endpoints::retains_entity(
-                        *id,
-                        &self.touched,
-                        state,
-                        committed,
-                        access,
-                        work,
-                    )
-                },
-            )),
             claim_nested::retain_rows(self.touched.visible_relation_ids().iter().copied().filter(
                 |id| {
                     state
@@ -292,8 +278,14 @@ impl<'runtime> CustomInvariantScopePlanner<'runtime> {
         let traversal = BoundedStructuralTraversal::new(
             runtime.performance_access(),
             relations.clone(),
-            &touched,
+            Arc::clone(&touched),
             work.clone(),
+            super::traversal::neighborhood::TraversalNeighborhood::new(
+                observation,
+                version_id,
+                current_version_id,
+                prepared_scope.retained_touched(),
+            ),
         );
         Self {
             execution,

@@ -77,7 +77,6 @@ fn composed_meaning() -> RelationalInvariantExecutionMeaning {
         Vec::new().into(),
         Vec::new().into(),
         Vec::new().into(),
-        Vec::new().into(),
     );
     for point in [
         InvariantExecutionPoint::CommitBoundary,

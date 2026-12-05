@@ -10,10 +10,12 @@ use crate::contracts::validation::data::custom_rule::touched_scope::TouchedStruc
 use crate::contracts::structural_traversal as breadth_first;
 pub mod complete;
 pub mod complete_result;
+pub(super) mod neighborhood;
 pub use complete_result::{
     CompleteStructuralWalk, StructuralWalkDenial, StructuralWalkDenialKind, StructuralWalkReads,
     StructuralWalkStep,
 };
+use neighborhood::TraversalNeighborhood;
 #[cfg(test)]
 pub mod tests;
 
@@ -22,24 +24,38 @@ struct TraversalBudgetSession {
     remaining_frontier: usize,
     remaining_steps: usize,
     max_depth: usize,
+    extent_resolved: bool,
     consumed_frontier: usize,
     consumed_steps: usize,
 }
 
 impl TraversalBudgetSession {
+    fn extent(touched: &TouchedStructuralSet) -> usize {
+        touched
+            .direct_visible_entity_ids()
+            .len()
+            .saturating_add(touched.planned_entity_creates().len())
+            .saturating_add(touched.visible_relation_ids().len())
+            .saturating_add(touched.planned_relation_creates().len())
+    }
+
     fn from_touched_scope(touched: &TouchedStructuralSet) -> Self {
-        let base_entities =
-            touched.visible_entity_ids().len() + touched.planned_entity_creates().len();
-        let base_relations =
-            touched.visible_relation_ids().len() + touched.planned_relation_creates().len();
-        let base = (base_entities + base_relations).max(32);
+        let base = Self::extent(touched).max(32);
         Self {
             remaining_frontier: base.saturating_mul(8),
             remaining_steps: base.saturating_mul(32),
             max_depth: 32,
+            extent_resolved: false,
             consumed_frontier: 0,
             consumed_steps: 0,
         }
+    }
+
+    fn set_extent(&mut self, expanded: usize) {
+        let base = expanded.max(32);
+        self.remaining_frontier = base.saturating_mul(8) - self.consumed_frontier;
+        self.remaining_steps = base.saturating_mul(32) - self.consumed_steps;
+        self.extent_resolved = true;
     }
 
     fn charge_frontier(&mut self, units: usize) -> Result<(), CustomInvariantTraversalError> {
@@ -126,6 +142,8 @@ pub struct BoundedStructuralTraversal<'runtime> {
     relations: StructuralRelationView<'runtime>,
     performance: crate::validation::engine::metrics::InvariantMetrics<'runtime>,
     budget: Mutex<TraversalBudgetSession>,
+    touched: Arc<TouchedStructuralSet>,
+    neighborhood: TraversalNeighborhood<'runtime>,
     work: super::CustomInvariantWorkMeter,
 }
 
@@ -133,16 +151,19 @@ pub struct BoundedStructuralTraversal<'runtime> {
 // leave spent work, but cannot restore capacity or invalidate the remaining
 // numeric bounds; retaining that prefix is the conservative accounting result.
 impl<'runtime> BoundedStructuralTraversal<'runtime> {
-    pub(crate) fn new(
+    pub(super) fn new(
         performance: crate::validation::engine::metrics::InvariantMetrics<'runtime>,
         relations: StructuralRelationView<'runtime>,
-        touched: &TouchedStructuralSet,
+        touched: Arc<TouchedStructuralSet>,
         work: super::CustomInvariantWorkMeter,
+        neighborhood: TraversalNeighborhood<'runtime>,
     ) -> Self {
         Self {
             relations,
             performance,
-            budget: Mutex::new(TraversalBudgetSession::from_touched_scope(touched)),
+            budget: Mutex::new(TraversalBudgetSession::from_touched_scope(&touched)),
+            touched,
+            neighborhood,
             work,
         }
     }
@@ -170,6 +191,24 @@ impl<'runtime> BoundedStructuralTraversal<'runtime> {
             .summary()
     }
 
+    fn reserve_quota(
+        &self,
+        budget: &mut TraversalBudgetSession,
+        exceeds_quota: bool,
+    ) -> Result<(), CustomInvariantTraversalError> {
+        if exceeds_quota && !budget.extent_resolved {
+            let additional = self.neighborhood.additional_extent(
+                &self.touched,
+                &self.relations.access,
+                &self.work,
+            )?;
+            budget.set_extent(
+                TraversalBudgetSession::extent(&self.touched).saturating_add(additional),
+            );
+        }
+        Ok(())
+    }
+
     fn walk(
         &self,
         seeds: &[EntityId],
@@ -181,6 +220,8 @@ impl<'runtime> BoundedStructuralTraversal<'runtime> {
             .lock()
             .unwrap_or_else(|error| error.into_inner());
         let allowed_depth = budget.checked_depth(max_depth)?;
+        let exceeds_quota = seeds.len() > budget.remaining_frontier;
+        self.reserve_quota(&mut budget, exceeds_quota)?;
         budget.charge_frontier(seeds.len())?;
         if !self.work.try_charge(seeds.len().max(1)) {
             return Err(CustomInvariantTraversalError::new(
@@ -233,6 +274,8 @@ impl breadth_first::BreadthFirstRead for ScopeRead<'_, '_> {
     fn retain(&mut self, _entity: EntityId, distance: usize) -> Result<(), Self::Error> {
         // Legacy scope policy charges the raw seed list once, including duplicates.
         if distance != 0 {
+            self.owner
+                .reserve_quota(self.budget, self.budget.remaining_frontier == 0)?;
             self.budget.charge_frontier(1)?;
             self.owner
                 .performance
@@ -258,6 +301,8 @@ impl breadth_first::BreadthFirstRead for ScopeRead<'_, '_> {
                 self.owner.relations.incoming_relations_for_entity(entity)?
             }
         };
+        self.owner
+            .reserve_quota(self.budget, ids.len() > self.budget.remaining_steps)?;
         self.budget.charge_step(ids.len())?;
         if !self.owner.work.try_charge(ids.len().max(1)) {
             return Err(CustomInvariantTraversalError::new(

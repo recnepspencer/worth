@@ -169,8 +169,9 @@ fn engine_executes_custom_packets_against_real_structural_surfaces() {
     ));
     assert_eq!(counters.custom_invariant_preparation_count, 2);
     assert_eq!(counters.custom_invariant_execution_count, 2);
-    assert_eq!(counters.custom_invariant_candidate_adjacency_gathers, 4);
-    assert_eq!(counters.custom_invariant_candidate_adjacency_count_reads, 4);
+    // Only the structural rule requests outgoing adjacency for its two seeds.
+    assert_eq!(counters.custom_invariant_candidate_adjacency_gathers, 2);
+    assert_eq!(counters.custom_invariant_candidate_adjacency_count_reads, 2);
     assert_eq!(
         counters.custom_invariant_candidate_adjacency_relation_ids,
         0
@@ -197,7 +198,7 @@ fn engine_executes_custom_packets_against_real_structural_surfaces() {
     );
     assert_eq!(
         changed_counters.custom_invariant_candidate_adjacency_relation_ids,
-        2
+        1
     );
     let (lookups, reuse) = lookups_and_reuse_alone(&alone);
     assert_eq!(candidate_lookups(&changed_counters), lookups);

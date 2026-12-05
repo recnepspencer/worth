@@ -61,9 +61,9 @@ impl CustomInvariantRule for MaterializationWaveRule {
         let touched = planner.touched();
         let traversal = planner
             .traversal()
-            .walk_outgoing_from(touched.visible_entity_ids(), 2)?;
+            .walk_outgoing_from(touched.direct_visible_entity_ids(), 2)?;
         Ok(MaterializationWaveScope {
-            visible_entities: touched.visible_entity_ids().len(),
+            visible_entities: touched.direct_visible_entity_ids().len(),
             visible_relations: touched.visible_relation_ids().len(),
             traversed_entities: traversal.visited_entities().len(),
             traversed_relations: traversal.traversed_relations().len(),
@@ -79,7 +79,7 @@ impl CustomInvariantRule for MaterializationWaveRule {
         let counts = context.counts();
         let traversal = context
             .traversal()
-            .walk_outgoing_from(context.touched().visible_entity_ids(), 2)?;
+            .walk_outgoing_from(context.touched().direct_visible_entity_ids(), 2)?;
         if counts.visible_entity_count() == scope.visible_entities
             && counts.visible_relation_count() == scope.visible_relations
             && counts.touched_partition_count() == scope.touched_partitions

@@ -1,78 +1,69 @@
-use crate::contracts::validation::data::descriptor::{
-    CustomInvariantAccessContract, CustomInvariantAccessContractOwnerPort as _,
-};
 use std::collections::BTreeSet;
 
 use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
 use crate::contracts::transactions::data::primitives::EntityReference;
+use crate::contracts::validation::data::descriptor::{
+    CustomInvariantAccessContract, CustomInvariantAccessContractOwnerPort as _,
+};
 use crate::validation::engine::state_view::InvariantStateView;
 
-pub(super) fn include_affected_reference(
-    visible_entities: &mut BTreeSet<EntityId>,
-    entity_reference: &EntityReference,
-    state_view: &InvariantStateView<'_>,
-    before_image_view: Option<&InvariantStateView<'_>>,
-    access: &CustomInvariantAccessContract,
-) {
-    if let EntityReference::Existing(entity_id) = entity_reference {
-        include_affected_entity(
-            visible_entities,
-            *entity_id,
-            state_view,
-            before_image_view,
+pub(super) struct AffectedRecords<'view, 'state> {
+    pub(super) entities: BTreeSet<EntityId>,
+    pub(super) relations: BTreeSet<RelationId>,
+    state: &'view InvariantStateView<'state>,
+    before: Option<&'view InvariantStateView<'state>>,
+    access: &'view CustomInvariantAccessContract,
+}
+
+impl<'view, 'state> AffectedRecords<'view, 'state> {
+    pub(super) fn new(
+        state: &'view InvariantStateView<'state>,
+        before: Option<&'view InvariantStateView<'state>>,
+        access: &'view CustomInvariantAccessContract,
+    ) -> Self {
+        Self {
+            entities: BTreeSet::new(),
+            relations: BTreeSet::new(),
+            state,
+            before,
             access,
-        );
+        }
     }
-}
 
-pub(super) fn include_affected_entity(
-    visible_entities: &mut BTreeSet<EntityId>,
-    entity_id: EntityId,
-    state_view: &InvariantStateView<'_>,
-    before_image_view: Option<&InvariantStateView<'_>>,
-    access: &CustomInvariantAccessContract,
-) -> bool {
-    let affected = state_view
-        .entity_metadata(entity_id)
-        .or_else(|| before_image_view.and_then(|view| view.entity_metadata(entity_id)))
-        .is_some_and(|metadata| access.affects_entity(metadata.kind_id));
-    if affected {
-        visible_entities.insert(entity_id);
+    pub(super) fn endpoints(&mut self, source: &EntityReference, target: &EntityReference) {
+        for reference in [source, target] {
+            if let EntityReference::Existing(id) = reference {
+                self.entity(*id);
+            }
+        }
     }
-    affected
-}
 
-pub(super) fn include_affected_relation(
-    visible_entities: &mut BTreeSet<EntityId>,
-    visible_relations: &mut BTreeSet<RelationId>,
-    relation_id: RelationId,
-    state_view: &InvariantStateView<'_>,
-    before_image_view: Option<&InvariantStateView<'_>>,
-    access: &CustomInvariantAccessContract,
-) -> bool {
-    let metadata = state_view
-        .relation_metadata(relation_id)
-        .or_else(|| before_image_view.and_then(|view| view.relation_metadata(relation_id)));
-    let Some(metadata) = metadata else {
-        return false;
-    };
-    include_affected_entity(
-        visible_entities,
-        metadata.source,
-        state_view,
-        before_image_view,
-        access,
-    );
-    include_affected_entity(
-        visible_entities,
-        metadata.target,
-        state_view,
-        before_image_view,
-        access,
-    );
-    if access.affects_relation(metadata.kind_id) {
-        visible_relations.insert(relation_id);
-        return true;
+    pub(super) fn entity(&mut self, id: EntityId) -> bool {
+        let affected = self
+            .state
+            .entity_metadata(id)
+            .or_else(|| self.before.and_then(|view| view.entity_metadata(id)))
+            .is_some_and(|metadata| self.access.affects_entity(metadata.kind_id));
+        if affected {
+            self.entities.insert(id);
+        }
+        affected
     }
-    false
+
+    pub(super) fn relation(&mut self, id: RelationId) -> bool {
+        let Some(metadata) = self
+            .state
+            .relation_metadata(id)
+            .or_else(|| self.before.and_then(|view| view.relation_metadata(id)))
+        else {
+            return false;
+        };
+        self.entity(metadata.source);
+        self.entity(metadata.target);
+        let affected = self.access.affects_relation(metadata.kind_id);
+        if affected {
+            self.relations.insert(id);
+        }
+        affected
+    }
 }

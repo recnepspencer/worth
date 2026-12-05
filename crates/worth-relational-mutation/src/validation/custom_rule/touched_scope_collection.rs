@@ -9,16 +9,14 @@ use std::collections::BTreeSet;
 use crate::contracts::transactions::data::intents::mutation_intent::{
     CreateIntent, EntityMutationIntent, MutationIntent, RelationMutationIntent,
 };
+use crate::contracts::transactions::data::primitives::RecordRef;
 use crate::contracts::validation::data::custom_rule::touched_scope::TouchedStructuralSet;
 use crate::validation::engine::state_view::InvariantStateView;
 
-use super::affected_record_filter::{
-    include_affected_entity, include_affected_reference, include_affected_relation,
-};
+use super::affected_record_filter::AffectedRecords;
 
 pub mod claim_nested;
-pub mod incidence;
-pub mod metadata;
+mod relation_endpoints;
 use claim_nested::claim_intent_nested_allocations;
 
 pub(crate) fn collect_touched_structural_set(
@@ -28,8 +26,7 @@ pub(crate) fn collect_touched_structural_set(
     access: &crate::contracts::validation::data::descriptor::CustomInvariantAccessContract,
     work: &super::CustomInvariantWorkMeter,
 ) -> TouchedStructuralSet {
-    let mut visible_entities = BTreeSet::new();
-    let mut visible_relations = BTreeSet::new();
+    let mut affected = AffectedRecords::new(state_view, before_image_view, access);
     let mut touched_partitions = BTreeSet::new();
     let mut planned_entity_deletes = Vec::new();
     let mut planned_entity_creates = Vec::new();
@@ -41,27 +38,14 @@ pub(crate) fn collect_touched_structural_set(
         state_view.touched_visible_entity_ids_with_budget(|units| work.try_charge(units))
     {
         for entity_id in ids.iter().copied() {
-            include_affected_entity(
-                &mut visible_entities,
-                entity_id,
-                state_view,
-                before_image_view,
-                access,
-            );
+            affected.entity(entity_id);
         }
     }
     if let Some(ids) =
         state_view.touched_visible_relation_ids_with_budget(|units| work.try_charge(units))
     {
         for relation_id in ids.iter().copied() {
-            include_affected_relation(
-                &mut visible_entities,
-                &mut visible_relations,
-                relation_id,
-                state_view,
-                before_image_view,
-                access,
-            );
+            affected.relation(relation_id);
         }
     }
 
@@ -70,19 +54,10 @@ pub(crate) fn collect_touched_structural_set(
             && work.try_charge(1)
         {
             touched_partitions.insert(selection.entity().partition_id);
-            include_affected_entity(
-                &mut visible_entities,
-                selection.entity(),
-                state_view,
-                before_image_view,
-                access,
-            );
+            affected.entity(selection.entity());
         }
         for intent in &plan.commands().merged_intents {
-            if !work.try_charge(1) {
-                break;
-            }
-            if !claim_intent_nested_allocations(intent, access, work) {
+            if !work.try_charge(1) || !claim_intent_nested_allocations(intent, access, work) {
                 break;
             }
             intent.seed_touched_partitions(&mut touched_partitions);
@@ -123,20 +98,7 @@ pub(crate) fn collect_touched_structural_set(
                     }
                 }
                 MutationIntent::Create(CreateIntent::Relation(spec)) => {
-                    include_affected_reference(
-                        &mut visible_entities,
-                        &spec.source,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
-                    include_affected_reference(
-                        &mut visible_entities,
-                        &spec.target,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
+                    affected.endpoints(&spec.source, &spec.target);
                     if access.affects_relation(spec.kind_id) {
                         planned_relation_creates.push(PlannedRelationCreate::new(
                             spec.partition_id,
@@ -148,20 +110,7 @@ pub(crate) fn collect_touched_structural_set(
                     }
                 }
                 MutationIntent::Create(CreateIntent::RelationAspects(spec)) => {
-                    include_affected_reference(
-                        &mut visible_entities,
-                        &spec.source,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
-                    include_affected_reference(
-                        &mut visible_entities,
-                        &spec.target,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
+                    affected.endpoints(&spec.source, &spec.target);
                     if access.affects_relation(spec.kind_id) {
                         planned_relation_creates.push(PlannedRelationCreate::new(
                             spec.partition_id,
@@ -180,20 +129,7 @@ pub(crate) fn collect_touched_structural_set(
                         if !work.try_charge(0) {
                             break;
                         }
-                        include_affected_reference(
-                            &mut visible_entities,
-                            source,
-                            state_view,
-                            before_image_view,
-                            access,
-                        );
-                        include_affected_reference(
-                            &mut visible_entities,
-                            target,
-                            state_view,
-                            before_image_view,
-                            access,
-                        );
+                        affected.endpoints(source, target);
                     }
                     if access.affects_relation(spec.kind_id) {
                         if !work.try_charge(spec.client_keys.len()) {
@@ -215,76 +151,21 @@ pub(crate) fn collect_touched_structural_set(
                         }
                     }
                 }
-                MutationIntent::Entity(EntityMutationIntent::UpdateFields(spec)) => {
-                    include_affected_entity(
-                        &mut visible_entities,
-                        spec.entity_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
-                }
-                MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(spec)) => {
-                    include_affected_entity(
-                        &mut visible_entities,
-                        spec.entity_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
-                }
-                MutationIntent::Entity(EntityMutationIntent::Revalidate(spec)) => {
-                    include_affected_entity(
-                        &mut visible_entities,
-                        spec.entity_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
-                }
-                MutationIntent::Entity(EntityMutationIntent::Replace(spec)) => {
-                    include_affected_entity(
-                        &mut visible_entities,
-                        spec.entity_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
-                }
-                MutationIntent::Entity(EntityMutationIntent::Delete(spec)) => {
-                    if include_affected_entity(
-                        &mut visible_entities,
-                        spec.entity_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    ) {
-                        planned_entity_deletes.push(spec.entity_id);
+                MutationIntent::Entity(intent) => {
+                    let id = match intent {
+                        EntityMutationIntent::UpdateFields(spec) => spec.entity_id,
+                        EntityMutationIntent::ApplyAspectPatch(spec) => spec.entity_id,
+                        EntityMutationIntent::Revalidate(spec) => spec.entity_id,
+                        EntityMutationIntent::Replace(spec) => spec.entity_id,
+                        EntityMutationIntent::Delete(spec) => spec.entity_id,
+                    };
+                    if affected.entity(id) && matches!(intent, EntityMutationIntent::Delete(_)) {
+                        planned_entity_deletes.push(id);
                     }
                 }
                 MutationIntent::Relation(RelationMutationIntent::UpdateEndpoints(spec)) => {
-                    include_affected_relation(
-                        &mut visible_entities,
-                        &mut visible_relations,
-                        spec.relation_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
-                    include_affected_reference(
-                        &mut visible_entities,
-                        &spec.source,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
-                    include_affected_reference(
-                        &mut visible_entities,
-                        &spec.target,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
+                    affected.relation(spec.relation_id);
+                    affected.endpoints(&spec.source, &spec.target);
                     if access.affects_relation(spec.kind_id) {
                         planned_relation_endpoint_updates.push(PlannedRelationEndpointUpdate::new(
                             spec.relation_id,
@@ -295,83 +176,40 @@ pub(crate) fn collect_touched_structural_set(
                     }
                 }
                 MutationIntent::Relation(RelationMutationIntent::ApplyAspectPatch(spec)) => {
-                    include_affected_relation(
-                        &mut visible_entities,
-                        &mut visible_relations,
-                        spec.relation_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
+                    affected.relation(spec.relation_id);
                 }
                 MutationIntent::Relation(RelationMutationIntent::Revalidate(spec)) => {
-                    include_affected_relation(
-                        &mut visible_entities,
-                        &mut visible_relations,
-                        spec.relation_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    );
+                    affected.relation(spec.relation_id);
                 }
                 MutationIntent::Relation(RelationMutationIntent::Delete(spec)) => {
-                    if include_affected_relation(
-                        &mut visible_entities,
-                        &mut visible_relations,
-                        spec.relation_id,
-                        state_view,
-                        before_image_view,
-                        access,
-                    ) {
+                    if affected.relation(spec.relation_id) {
                         planned_relation_deletes.push(spec.relation_id);
                     }
                 }
                 MutationIntent::Materialization(intent) => match intent.record() {
-                    crate::contracts::transactions::data::primitives::RecordRef::Entity(
-                        entity_id,
-                    ) => {
-                        include_affected_entity(
-                            &mut visible_entities,
-                            entity_id,
-                            state_view,
-                            before_image_view,
-                            access,
-                        );
+                    RecordRef::Entity(entity_id) => {
+                        affected.entity(entity_id);
                     }
-                    crate::contracts::transactions::data::primitives::RecordRef::Relation(
-                        relation_id,
-                    ) => {
-                        include_affected_relation(
-                            &mut visible_entities,
-                            &mut visible_relations,
-                            relation_id,
-                            state_view,
-                            before_image_view,
-                            access,
-                        );
+                    RecordRef::Relation(relation_id) => {
+                        affected.relation(relation_id);
                     }
                 },
             }
         }
     }
 
-    let direct_visible_entities = incidence::expand(
-        &mut visible_entities,
-        &mut visible_relations,
+    relation_endpoints::include_touched_endpoints(
+        &mut affected.entities,
+        &affected.relations,
         &mut touched_partitions,
         state_view,
         before_image_view,
-        access,
         work,
     );
 
     TouchedStructuralSet::new(
-        direct_visible_entities
-            .into_iter()
-            .collect::<Vec<_>>()
-            .into(),
-        visible_entities.into_iter().collect::<Vec<_>>().into(),
-        visible_relations.into_iter().collect::<Vec<_>>().into(),
+        affected.entities.into_iter().collect::<Vec<_>>().into(),
+        affected.relations.into_iter().collect::<Vec<_>>().into(),
         touched_partitions.into_iter().collect::<Vec<_>>().into(),
         planned_entity_deletes.into(),
         planned_entity_creates.into(),

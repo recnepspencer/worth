@@ -7,7 +7,9 @@ use crate::contracts::validation::data::descriptor::CustomInvariantAccessContrac
 
 use super::super::CustomInvariantWorkMeter;
 
-fn reference_bytes(reference: &EntityReference) -> u64 {
+pub(in crate::internal_port::validation::custom_rule) fn reference_bytes(
+    reference: &EntityReference,
+) -> u64 {
     match reference {
         EntityReference::Existing(_) => 0,
         EntityReference::Created(created) => created.client_key.owned_retained_bytes(),

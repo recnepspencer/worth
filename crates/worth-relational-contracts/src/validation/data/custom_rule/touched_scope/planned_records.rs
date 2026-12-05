@@ -133,7 +133,7 @@ pub struct StructuralCountView {
 impl StructuralCountView {
     pub fn from_touched_scope(touched: &TouchedStructuralSet) -> Self {
         Self {
-            visible_entity_count: touched.visible_entity_ids().len(),
+            visible_entity_count: touched.direct_visible_entity_ids().len(),
             visible_relation_count: touched.visible_relation_ids().len(),
             planned_entity_delete_count: touched.planned_entity_deletes().len(),
             planned_entity_create_count: touched.planned_entity_creates().len(),

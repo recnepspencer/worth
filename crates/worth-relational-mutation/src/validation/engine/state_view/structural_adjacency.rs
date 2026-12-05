@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use worth_relational_contracts::internal_port::identity::data::record_ids::{EntityId, RelationId};
 
 use super::InvariantStateView;
@@ -60,24 +58,6 @@ impl<'state> InvariantStateView<'state> {
             }
         }
         Ok(ids)
-    }
-
-    pub(crate) fn all_relations_for_entity(&self, entity_id: EntityId) -> Vec<RelationId> {
-        let mut relation_ids = BTreeSet::new();
-        for relation_id in self
-            .relation_candidates(entity_id, true)
-            .iter()
-            .copied()
-            .chain(self.relation_candidates(entity_id, false).iter().copied())
-        {
-            let Some(metadata) = self.relation_metadata(relation_id) else {
-                continue;
-            };
-            if metadata.source == entity_id || metadata.target == entity_id {
-                relation_ids.insert(relation_id);
-            }
-        }
-        relation_ids.into_iter().collect()
     }
 
     pub fn relation_candidates(

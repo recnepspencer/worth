@@ -241,7 +241,7 @@ impl CustomInvariantRule for StructuralSurfaceRule {
         &self,
         planner: &mut CustomInvariantScopePlanner<'_>,
     ) -> Result<Self::Scope, CustomInvariantPreparationError> {
-        let source_entities = planner.touched().visible_entity_ids();
+        let source_entities = planner.touched().direct_visible_entity_ids();
         let traversal = planner.traversal().walk_outgoing_from(source_entities, 1)?;
         assert!(traversal.frontier_exhausted());
         Ok(StructuralScope {

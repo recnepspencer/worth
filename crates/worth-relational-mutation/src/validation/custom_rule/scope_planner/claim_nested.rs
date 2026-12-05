@@ -1,15 +1,9 @@
 use crate::contracts::symbols::data::client_key::ClientKeyOwnerPort as _;
-use crate::contracts::transactions::data::primitives::EntityReference;
 use crate::contracts::validation::data::custom_rule::touched_scope::TouchedStructuralSet;
 
-use super::super::CustomInvariantWorkMeter;
-
-fn reference_bytes(reference: &EntityReference) -> u64 {
-    match reference {
-        EntityReference::Existing(_) => 0,
-        EntityReference::Created(created) => created.client_key.owned_retained_bytes(),
-    }
-}
+use super::super::{
+    touched_scope_collection::claim_nested::reference_bytes, CustomInvariantWorkMeter,
+};
 
 pub(super) fn claim_restricted_clones(
     touched: &TouchedStructuralSet,
@@ -20,7 +14,6 @@ pub(super) fn claim_restricted_clones(
     // rather than assigning one BTree-node allocation to every copied row.
     let arrays = [
         array_bytes(touched.direct_visible_entity_ids()),
-        array_bytes(touched.visible_entity_ids()),
         array_bytes(touched.visible_relation_ids()),
         array_bytes(touched.touched_partitions()),
         array_bytes(touched.planned_entity_deletes()),

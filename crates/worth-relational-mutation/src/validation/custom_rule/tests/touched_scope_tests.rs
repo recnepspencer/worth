@@ -10,51 +10,49 @@ use crate::contracts::validation::data::descriptor::CustomInvariantAccessContrac
 use std::collections::BTreeMap;
 
 #[test]
-fn direct_entities_exclude_neighbors_admitted_for_structural_traversal() {
+fn direct_scope_preparation_is_independent_of_untouched_hub_degree() {
     let host_request = worth_harness::facade::execution_fixture::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-    let (partitions, entities, _) = scope_partitions(3);
-    let (shared, existing_neighbor, new_neighbor) = (entities[0], entities[1], entities[2]);
-    let intent = MutationIntent::Create(CreateIntent::Relation(RelationSpec {
-        partition_id: crate::contracts::identity::data::primitives::PartitionId::main(),
-        kind_id: KindId(2),
-        client_key: ClientKey::raw("planned"),
-        source: EntityReference::Existing(shared),
-        target: EntityReference::Existing(new_neighbor),
-        fields: crate::contracts::transactions::data::aspect_field_patch::AspectFieldPatch::default(
-        ),
-    }));
-    let merged_plan = MergedCommitPlan {
-        transaction_id: TransactionId(9_002),
-        merged_intents: vec![intent],
-    };
-    let observation = InvariantObservation::committed_branch(&partitions);
-    let access = CustomInvariantAccessContract {
-        read_entity_kinds: vec![KindId(1)],
-        read_relation_kinds: vec![KindId(2)],
-        affected_entity_kinds: vec![KindId(1)],
-        affected_relation_kinds: vec![KindId(2)],
-        include_relation_endpoint_entity_touches: true,
-    };
-    let version = VersionId(1);
-    let prepared_scope = scope_with_access(version, &observation, Some(&merged_plan), &access);
+    let execution = worth_execution::ExecutionRequest::serial(&host_request);
     let instrumentation = RuntimeInstrumentation::default();
-    let planner = test_scope_planner(
-        &instrumentation,
-        *execution,
-        &observation,
-        version,
-        &prepared_scope,
-    );
-
-    assert_eq!(
-        planner.touched().direct_visible_entity_ids(),
-        &[shared, new_neighbor]
-    );
-    assert!(planner
-        .touched()
-        .visible_entity_ids()
-        .contains(&existing_neighbor));
+    let access = Arc::new(test_access_contract());
+    let version = VersionId(1);
+    let units = [10, 50, 500].map(|degree| {
+        let id = PartitionId::main();
+        let (partition, entities, relations) =
+            relation_partition_for_test(id, degree + 2, &hub_scope::edges(degree));
+        let partitions = BTreeMap::from([(id, partition)]);
+        let (shared, new_neighbor) = (entities[0], entities[degree + 1]);
+        let plan = hub_scope::append(shared, new_neighbor);
+        let observation = InvariantObservation::committed_branch(&partitions);
+        let work = CustomInvariantWorkMeter::new(None);
+        let prepared = PreparedCustomInvariantScope::capture(
+            &observation,
+            version,
+            Some(&plan),
+            &access,
+            &work,
+        );
+        let planner = CustomInvariantScopePlanner::new_at_current_version(
+            &empty_invariant_view(&instrumentation),
+            execution,
+            &observation,
+            version,
+            version,
+            &prepared,
+            work.clone(),
+            Arc::clone(&access),
+        );
+        let preparation_units = work.charged_work();
+        assert_eq!(
+            planner.touched().direct_visible_entity_ids(),
+            &[shared, new_neighbor]
+        );
+        assert_eq!(planner.touched().planned_relation_creates().len(), 1);
+        hub_scope::assert_explicit_hub_reads(&planner, &entities[..degree], &relations);
+        preparation_units
+    });
+    eprintln!("Native preparation work at 10, 50, and 500 links: {units:?}");
+    assert_eq!(units, [units[0]; 3], "native rule preparation work");
 }
 
 #[test]
@@ -389,3 +387,4 @@ fn scope_partitions(
 }
 
 pub mod entity_deletes;
+mod hub_scope;
