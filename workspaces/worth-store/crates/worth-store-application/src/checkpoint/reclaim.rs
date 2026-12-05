@@ -33,11 +33,11 @@ use worth_store::physical_runtime::{
 const WRITER_EXCLUSION_MILLIS: u64 = 120_000;
 
 /// Reclamation publishes WAL-first commits and changes roots outside a
-/// managed mutation, and upkeep runs it beside commits: each slice holds the
-/// Home journal writer, so commits wait for that slice instead of racing or
-/// refusing, and take the writer between slices instead of waiting for the
-/// whole reclamation. A writer that stays busy, or a request that stops,
-/// defers what is left to the next checkpoint.
+/// managed mutation, and upkeep runs it beside commits: each slice that does
+/// holds the Home journal writer, so commits wait for that slice instead of
+/// racing or refusing, and take the writer between slices instead of waiting
+/// for the whole reclamation. A writer that stays busy, or a request that
+/// stops, defers what is left to the next checkpoint.
 pub(crate) fn after_checkpoint(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
@@ -56,10 +56,14 @@ pub(crate) fn after_checkpoint(
             return Ok(());
         }
         let round = schedule.round();
-        let Some(outcome) = writer.excluding(serving, &interruption, || {
-            run_slice(serving, execution, round, slice, &mut round_ceiling)
-        }) else {
-            return Ok(());
+        let mut run = || run_slice(serving, execution, round, slice, &mut round_ceiling);
+        let outcome = if excludes_writers(slice) {
+            let Some(outcome) = writer.excluding(serving, &interruption, run) else {
+                return Ok(());
+            };
+            outcome
+        } else {
+            run()
         };
         schedule.record(outcome?)?;
         if schedule.next_slice().is_some() && serving.has_waiting_home_journal_writer() {
@@ -84,6 +88,15 @@ pub(crate) fn retain_interruption_view(
     } else {
         retain(None)
     }
+}
+
+/// Whether `slice` holds the Home journal writer. The trailing repack
+/// checkpoint is a fuzzy Store checkpoint: like the Home checkpoint, it
+/// orders WAL-first installs behind its own install fence and changes no
+/// committed root, so a writer hold would only stall commits for its whole
+/// writeback.
+fn excludes_writers(slice: Slice) -> bool {
+    !matches!(slice, Slice::RepackCheckpoint)
 }
 
 /// Runs one slice's Store pass, funded through `execution`.

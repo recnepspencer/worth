@@ -36,9 +36,10 @@ while bounding both retired artifacts and discovery steps.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:94-168 sha256:a54fa66ca9a08e9a107140d7e80a774a9d3ac427792143815a8c2a9fcfd79334
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:170-209 sha256:1d246c9c6ce31eae4acf36cf14416a83a4ec8cd65b88101041c6b7eebd86168e
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:211-254 sha256:c642228383a9402c3d0845568b3d0462cb520ac972f1f9196348ae3af88b8d34
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:41-70 sha256:473059d9f018b8bf53ee0c5904c907efc1c6e23d16c3458816c8053ad45b6f85
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:90-146 sha256:880fbba0962100addb6b983689020833f9dfbbbef8a1c48e76056b7aa91e3386
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:169-186 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:41-74 sha256:d6677d438d56f17cca62e3a900edb320c2e6d8107d64646bf74f49c37219e083
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:93-100 sha256:fd752d82f098e699c0a052ec0e3ecbb73517da2164414da32cca0464359c0d4e
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:103-159 sha256:880fbba0962100addb6b983689020833f9dfbbbef8a1c48e76056b7aa91e3386
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:182-199 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_retirement.rs:84-105 sha256:99a07062310ca9af8c316d960f439417320a521b7f7a7f1debc0267bca306389
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:52-136 sha256:dfc03acade97c351ae1637e9532330099d91eedaedf663bb477f4ea62ab721d7
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/retirement.rs:79-111 sha256:5e2e8959b6ddccda20dca384fceb069a14116204d5ee760bf0f42d0b35063424
@@ -94,6 +95,14 @@ inductive Slice
   | evacuate (moves : Nat)
   | reclaim (artifacts bytes : Nat)
   deriving DecidableEq, Repr
+
+/-- `excludes_writers`: every slice but the trailing repack checkpoint holds the
+Home journal writer. That fuzzy Store checkpoint orders itself beside commits
+with its own install fence, as the Home checkpoint does
+(`UnfencedCheckpointPredrain`), so it runs without a writer hold. -/
+def Slice.holdsWriter : Slice → Bool
+  | .repackCheckpoint => false
+  | _ => true
 
 inductive Outcome
   | repacked (count : Nat) (ending : RepackEnd)
@@ -230,7 +239,7 @@ def runWith (rec : Budget → Schedule → Outcome → Recorded) (b : Budget) :
     match nextSlice b s with
     | none => ([], .ended)
     | some slice =>
-      if !step.live || !step.admitted then ([], .ended)
+      if !step.live || (slice.holdsWriter && !step.admitted) then ([], .ended)
       else
         match step.answer slice with
         | .error f => ([slice], .failed f)
@@ -745,12 +754,31 @@ theorem stopped_names_no_slice (b : Budget) (s : Schedule) :
   ⟨rfl, rfl⟩
 
 theorem boundary_stop_takes_no_hold (b : Budget) (s : Schedule) (step : Step) (rest : List Step)
-    (h : step.live = false ∨ step.admitted = false) :
+    (h : step.live = false ∨
+      (step.admitted = false ∧ ∀ slice, nextSlice b s = some slice → slice.holdsWriter = true)) :
     run b s (step :: rest) = ([], .ended) := by
   simp only [run, runWith]
-  cases nextSlice b s with
+  cases hn : nextSlice b s with
   | none => rfl
-  | some _ => rcases h with h | h <;> simp [h]
+  | some slice =>
+    rcases h with h | ⟨h, hw⟩
+    · simp [h]
+    · simp [h, hw slice hn]
+
+/-- The trailing repack checkpoint runs whether or not the writer is free: a
+commit holding the writer neither defers it nor is stalled by it. -/
+theorem repack_checkpoint_runs_without_writer (b : Budget) (s : Schedule) (step : Step)
+    (rest : List Step) (hn : nextSlice b s = some .repackCheckpoint) (hl : step.live = true)
+    (hs : step.answer .repackCheckpoint = .ok .repackCheckpointed) :
+    (run b s (step :: rest)).1.head? = some .repackCheckpoint := by
+  cases hrec : record b s .repackCheckpointed with
+  | failed f => simp [run, runWith, hn, hl, hs, Slice.holdsWriter, hrec]
+  | next s' => simp [run, runWith, hn, hl, hs, Slice.holdsWriter, hrec]
+
+/-- Every other slice still holds the writer: a busy writer defers it. -/
+theorem held_slices_are_all_but_the_repack_checkpoint (slice : Slice) :
+    slice.holdsWriter = false ↔ slice = .repackCheckpoint := by
+  cases slice <;> simp [Slice.holdsWriter]
 
 theorem stopped_answer_ends_after_one_hold (b : Budget) (s : Schedule) (slice : Slice)
     (step : Step) (rest : List Step) (hn : nextSlice b s = some slice)
