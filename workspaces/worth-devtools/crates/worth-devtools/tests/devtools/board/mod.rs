@@ -17,6 +17,7 @@ use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
 use worth_query_host::facade::DEFAULT_HOST_EXECUTION_POLICY;
 use worth_query_host::{Home, Session};
 
+pub use access::{BLOCKS_CLOSURE, BLOCKS_DEPTH};
 pub use handler::HOURS_NOT_POSITIVE;
 pub use program::{BoardProgram, PUBLIC_SPRINT, SECRET_TASK};
 use schema::{LogHours, OpenTask, Relabel};

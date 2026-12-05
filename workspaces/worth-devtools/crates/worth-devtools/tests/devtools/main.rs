@@ -6,6 +6,7 @@ mod board;
 mod branch_graph_court;
 mod branch_switch_court;
 mod home_replacement_court;
+mod observability_court;
 mod principal_gate_court;
 mod refusal_court;
 mod retire_court;

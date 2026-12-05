@@ -110,7 +110,8 @@ pub struct Plans;
 )]
 pub struct Cites;
 
-/// From a task to one it waits on; never a cycle.
+/// From a task to one it waits on; never a cycle. Its closure is
+/// maintained up to four hops.
 #[derive(WorthQueryRelation)]
 #[worth_query(
     to = Task,
@@ -119,6 +120,7 @@ pub struct Cites;
     acyclic,
     self_edges = false,
     unique = ApplicationRelationUniquenessScope::DirectedSemanticEdge,
+    recursive(index = "blocks_closure", max_depth = 4, max_pairs = 4_096),
 )]
 pub struct Blocks;
 

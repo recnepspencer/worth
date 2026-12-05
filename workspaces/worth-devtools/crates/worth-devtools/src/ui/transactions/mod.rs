@@ -14,7 +14,7 @@ use super::chrome::{ACCENT, GREEN, MUTED, RED};
 use super::intent::Intent;
 use super::layout::{scroll_body, split_panes};
 use super::widgets::{badge, bar, clip, muted, notice};
-use crate::capture::transactions::{kind_text, work_total};
+use crate::capture::transactions::{duration_text, kind_text, work_total};
 use crate::capture::{TransactionFilter, TransactionRow, Waterfall, WaterfallEntry};
 use crate::state::{Selection, WATERFALL_NOTICE};
 
@@ -104,8 +104,8 @@ fn rows(
 
 fn table_header(ui: &mut Ui, compact: bool) {
     let cols: &[&str] = match compact {
-        true => &["#seq", "Kind", "Operation", "Branch", "Status", "Work"],
-        false => &["#seq", "Kind", "Operation", "Branch", "Status", "Δ Records", "Effects", "Work"],
+        true => &["#seq", "Kind", "Operation", "Branch", "Status", "Time", "Work"],
+        false => &["#seq", "Kind", "Operation", "Branch", "Status", "Time", "Δ Records", "Effects", "Work"],
     };
     for title in cols {
         ui.label(RichText::new(*title).size(11.).strong().color(MUTED));
@@ -125,6 +125,7 @@ fn cells(ui: &mut Ui, event: WaterfallEntry<'_>, compact: bool) {
     if compact && full_status.chars().count() > 28 {
         label.on_hover_text(full_status);
     }
+    ui.label(RichText::new(duration_text(event.duration())).monospace().size(11.).color(MUTED));
     if !compact {
         let (records, effects) = match event {
             WaterfallEntry::Committed(event) => (event.changed_record_count, event.emitted_effect_count),
