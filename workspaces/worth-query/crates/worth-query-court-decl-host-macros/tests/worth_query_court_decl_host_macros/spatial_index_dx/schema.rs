@@ -170,7 +170,7 @@ pub struct EdgeView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    result = EdgeView, root = Edge, scope = ModelRow::COL.model_id, root_path(ModelEdges),
+    result = EdgeView, public = true, root = Edge, scope = ModelRow::COL.model_id, root_path(ModelEdges),
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct ReadEdges {
@@ -204,7 +204,7 @@ impl WorthQueryManagedIndexRangeFold<SpatialSchema> for EdgeBoxes {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    scope = ModelRow::COL.model_id, managed_index = EdgeBoxes, lanes = OneShot,
+    scope = ModelRow::COL.model_id, public = true, managed_index = EdgeBoxes, lanes = OneShot,
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct FindEdges {
@@ -232,7 +232,7 @@ pub struct EdgeBounds;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    scope = ModelRow::COL.model_id, managed_index = EdgeBounds, lanes = OneShotAndLive,
+    scope = ModelRow::COL.model_id, public = true, managed_index = EdgeBounds, lanes = OneShotAndLive,
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct FindBounds {
@@ -245,7 +245,7 @@ pub struct FindBounds {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SpatialSchema, context = Studio, namespace = SPATIAL, member,
-    scope = ModelRow::COL.model_id, managed_index = EdgeBounds, managed_index_refined, lanes = OneShot,
+    scope = ModelRow::COL.model_id, public = true, managed_index = EdgeBounds, managed_index_refined, lanes = OneShot,
     order_by(EdgeView::id(), Ascending), limits = 4096,
 )]
 pub struct FindStraight {

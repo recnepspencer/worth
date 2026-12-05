@@ -162,7 +162,7 @@ pub struct SheetView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PanelSchema, context = Desktop, namespace = PANELS, member,
-    result = PanelView, root = Panel, scope = PanelRow::COL.id,
+    result = PanelView, public = true, root = Panel, scope = PanelRow::COL.id,
     cardinality = ExactlyOne, limits = 8,
 )]
 pub struct ReadPanel {
@@ -173,7 +173,7 @@ pub struct ReadPanel {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PanelSchema, context = Desktop, namespace = PANELS, member,
-    result = SheetView, root = Sheet, scope = PanelRow::COL.id,
+    result = SheetView, public = true, root = Sheet, scope = PanelRow::COL.id,
     root_path(forward(PanelSheet)),
     cardinality = OptionalOne, limits = 8,
 )]

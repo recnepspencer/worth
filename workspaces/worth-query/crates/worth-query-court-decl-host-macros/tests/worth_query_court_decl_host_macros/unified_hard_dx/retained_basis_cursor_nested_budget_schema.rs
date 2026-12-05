@@ -143,7 +143,7 @@ pub struct ProjectWithTasksRow {
     context = DaymarkContext,
     namespace = NESTED_NS,
     result = ProjectWithTasksRow,
-    root = Project,
+    public = true, root = Project,
     scope = ProjectFactsValue::COL.project_key,
     order_by(ProjectWithTasksRow::project_key(), Ascending),
     limits = 8,

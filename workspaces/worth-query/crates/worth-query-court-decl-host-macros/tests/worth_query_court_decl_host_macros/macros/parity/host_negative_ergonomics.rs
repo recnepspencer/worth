@@ -117,7 +117,7 @@ fn reject_forbidden_input(input: &GuardedSearch) -> Result<(), &'static str> {
     query = GuardedSearchQuery,
     binding = GuardedSearchBinding,
     result = NegativeRowBinding,
-    root = Task,
+    public = true, root = Task,
     validate = reject_forbidden_input,
     limits = 16,
     name = "guarded_search",

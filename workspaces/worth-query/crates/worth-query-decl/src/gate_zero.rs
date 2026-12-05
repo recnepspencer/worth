@@ -16,8 +16,22 @@ mod task_board {}
 /// struct Item;
 /// #[derive(WorthQueryInvariant)]
 /// #[worth_query(schema = Schema, id = "limit", point = CommitBoundary, enforce = BlockCommit,
-///     cost = ApplicationInvariantCostPosture::Touched, provider = "LimitProvider", groups(SchemaCompliance),
+///     cost = ApplicationInvariantCostPosture::Touched, groups(SchemaCompliance),
 ///     reads(worth_query_decl::facade::application_schema::ApplicationInvariantScopeTarget::Entity("Item".into())))]
 /// struct Limit;
 /// ```
 mod invariant_applicability {}
+
+/// An explicit provider is checked against the relational provider at compile time.
+///
+/// ```compile_fail,E0080
+/// use worth_query_decl::facade::{WorthQueryInvariant, application_schema::*};
+/// struct Schema;
+/// #[derive(WorthQueryInvariant)]
+/// #[worth_query(schema = Schema, id = "limit", point = CommitBoundary, enforce = BlockCommit,
+///     provider = "other-provider", cost = ApplicationInvariantCostPosture::Touched,
+///     groups(SchemaCompliance), reads(ApplicationInvariantScopeTarget::Entity("Item".into())),
+///     applies = reads)]
+/// struct Limit;
+/// ```
+mod invariant_provider {}

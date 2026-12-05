@@ -158,14 +158,52 @@ fn namespace_qualified_owner_is_valid_but_empty_segments_and_dotted_members_are_
     NamespacedSchema::declaration().unwrap();
     assert_eq!(
         InvalidOwnerSchema::declaration().unwrap_err(),
-        ApplicationSchemaDeclarationDenial::InvalidIdentifier
+        ApplicationSchemaDeclarationDenial::InvalidIdentifier {
+            identifier: "bank..world".into()
+        }
     );
     assert_eq!(
         DottedMemberSchema::declaration().unwrap_err(),
-        ApplicationSchemaDeclarationDenial::InvalidIdentifier
+        ApplicationSchemaDeclarationDenial::InvalidIdentifier {
+            identifier: "Identifier.Entity".into()
+        }
     );
 }
 
+#[test]
+fn a_runtime_invariant_declaration_reports_its_exact_invalid_id() {
+    let definition = |identifier: &str| {
+        let scopes = || vec![ApplicationInvariantScopeTarget::Entity("Item".into())];
+        ApplicationSchemaDeclarationBuilder::<Schema>::from_test_members(vec![
+            ApplicationSchemaMember::Entity {
+                entity: "Item".into(),
+            },
+            ApplicationSchemaMember::ApplicationInvariant {
+                invariant: identifier.into(),
+                major: 1,
+                minor: 0,
+                execution_point: ApplicationInvariantExecutionPoint::CommitBoundary,
+                maximum_work_units: None,
+                enforcement: ApplicationInvariantEnforcement::BlockCommit,
+                required_groups: vec![ApplicationInvariantGroup::SchemaCompliance],
+                read_closure: scopes(),
+                applicability: scopes(),
+                provider: PRIMARY_RELATIONAL_PROVIDER.into(),
+                cost_posture: ApplicationInvariantCostPosture::Touched,
+            },
+        ])
+        .build()
+    };
+    definition("body-limit").unwrap();
+    let denial = definition("body.limit").unwrap_err();
+    assert_eq!(
+        denial,
+        ApplicationSchemaDeclarationDenial::InvalidIdentifier {
+            identifier: "body.limit".into()
+        },
+    );
+    assert!(denial.to_string().contains("body.limit"), "{denial}");
+}
 #[test]
 fn application_schema_identity_converges_across_member_order() {
     let first = declaration(false).unwrap();

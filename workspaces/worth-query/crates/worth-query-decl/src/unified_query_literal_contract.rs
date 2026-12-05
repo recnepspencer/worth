@@ -50,7 +50,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     result = TaskViewBinding, public = true, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     where_equal(TaskRowRec::COL.state = &Box::new(String::from("OPEN"))),
 //! )]
 //! pub struct BoxedLiteralQuery { #[worth_query(scope)] pub k: u64 }
@@ -122,7 +122,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     result = TaskViewBinding, public = true, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     where_equal(TaskRowRec::COL.code = OPEN_CODE),
 //! )]
 //! pub struct ExactStrRefLiteralQuery { #[worth_query(scope)] pub k: u64 }
@@ -195,7 +195,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     result = TaskViewBinding, public = true, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     where_equal(TaskRowRec::COL.code = &Box::new("OPEN")),
 //! )]
 //! pub struct DerefStrRefLiteralQuery { #[worth_query(scope)] pub k: u64 }

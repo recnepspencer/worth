@@ -1,11 +1,17 @@
 //! Definition-defaults validation and assembly for `#[derive(WorthQuery)]`.
 use super::{DefinitionDefaults, ManagedIndexQuery, QueryParam};
-use crate::grammar::Once;
+use crate::grammar::{value, Once};
 use crate::query::predicates::{
     bare_expr_ident, resolve_predicates, resolve_related_predicates, LiveMode, OrderBySpec,
     RawPredicate, RawRelatedPredicate, RootPathSpec,
 };
-use syn::{Expr, Path, Type};
+use proc_macro2::Span;
+use syn::{meta::ParseNestedMeta, Expr, LitBool, Path, Type};
+
+pub(in crate::query) enum QueryAuthorization {
+    Public,
+    Ability(Expr),
+}
 
 pub(super) struct RawDefinitionKeys {
     pub(super) root: Once<Type>,
@@ -15,7 +21,7 @@ pub(super) struct RawDefinitionKeys {
     pub(super) disclose_by: Once<Expr>,
     pub(super) basis_support: Once<Expr>,
     pub(super) lanes: Once<Expr>,
-    pub(super) ability: Once<Expr>,
+    authorization: Once<QueryAuthorization>,
     pub(super) explicit_shape: Once<bool>,
     pub(super) live: Once<LiveMode>,
     pub(super) root_paths: Vec<RootPathSpec>,
@@ -34,7 +40,7 @@ impl RawDefinitionKeys {
             disclose_by: Once::new("disclose_by"),
             basis_support: Once::new("basis_support"),
             lanes: Once::new("lanes"),
-            ability: Once::new("ability"),
+            authorization: Once::new("authorization"),
             explicit_shape: Once::new("explicit_shape"),
             live: Once::new("live"),
             root_paths: Vec::new(),
@@ -44,11 +50,32 @@ impl RawDefinitionKeys {
         }
     }
 
+    pub(super) fn read_authorization(
+        &mut self,
+        key: &str,
+        meta: &ParseNestedMeta<'_>,
+    ) -> syn::Result<()> {
+        let authorization = if key == "public" {
+            let public: LitBool = value(meta)?;
+            if !public.value {
+                return Err(syn::Error::new(
+                    public.span(),
+                    "use `public = true` to opt in, or declare `ability = ..`",
+                ));
+            }
+            QueryAuthorization::Public
+        } else {
+            QueryAuthorization::Ability(value(meta)?)
+        };
+        self.authorization.set(meta, authorization)
+    }
+
     pub(super) fn finish(
         self,
         schema: &Type,
         managed_index: Option<&ManagedIndexQuery>,
         params: &[QueryParam],
+        missing: Span,
     ) -> syn::Result<Option<DefinitionDefaults>> {
         let has_root = self.root.is_set() || managed_index.is_some();
         let label = "a query without `root = Entity`";
@@ -60,7 +87,6 @@ impl RawDefinitionKeys {
         )?;
         self.basis_support.refuse_unless(has_root, label)?;
         self.lanes.refuse_unless(has_root, label)?;
-        self.ability.refuse_unless(has_root, label)?;
         self.explicit_shape.refuse_unless(has_root, label)?;
         self.fields.refuse_unless(has_root, label)?;
         self.live.refuse_unless(has_root, label)?;
@@ -115,6 +141,18 @@ impl RawDefinitionKeys {
         let predicates = resolve_predicates(self.predicates, fields_path.as_ref(), params)?;
         let related_predicates =
             resolve_related_predicates(self.related_predicates, fields_path.as_ref(), params)?;
+        let authorization = self.authorization.optional().ok_or_else(|| {
+            syn::Error::new(
+                missing,
+                "WorthQuery requires `ability = ..` (or `authorization = ..`), or an explicit `public = true`",
+            )
+        })?;
+        if resolved_root.is_none() && matches!(authorization, QueryAuthorization::Ability(_)) {
+            return Err(syn::Error::new(
+                missing,
+                "an ability-governed WorthQuery requires `root = Entity` or `managed_index = Index` to apply its authorization",
+            ));
+        }
         Ok(resolved_root.map(|root| DefinitionDefaults {
             root,
             cardinality: self.cardinality.optional(),
@@ -122,7 +160,7 @@ impl RawDefinitionKeys {
             disclose_by: self.disclose_by.optional(),
             basis_support: self.basis_support.optional(),
             lanes,
-            ability: self.ability.optional(),
+            authorization,
             explicit_shape: self.explicit_shape.is_set(),
             live,
             root_paths: self.root_paths,

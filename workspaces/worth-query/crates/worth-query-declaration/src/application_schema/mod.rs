@@ -192,11 +192,11 @@ pub use authorization_policy::{
     ApplicationAuthorizationStepPlan, ApplicationAuthorizationTransitiveDepth,
     ApplicationAuthorizationTraversal, ApplicationAuthorizationTraversalDirection,
     ApplicationAuthorizationTraversalMode, ApplicationOrderFaithfulBinding, AuthoredPath,
-    ExactPath, NoActor, PrincipalActor, DECLARED_DEGREE_PLAN_BOUND,
+    ExactPath, NoActor, PrincipalActor,
     WorthQueryPortableApplicationAuthorizationFieldConstraintParts,
     WorthQueryPortableApplicationAuthorizationPathParts,
     WorthQueryPortableApplicationAuthorizationPredicateParts,
-    WorthQueryPortableApplicationAuthorizationTraversalParts,
+    WorthQueryPortableApplicationAuthorizationTraversalParts, DECLARED_DEGREE_PLAN_BOUND,
 };
 pub use authorization_roles::{
     ApplicationAbilityVocabulary, ApplicationRoleMatrix, ApplicationValueVocabulary,
@@ -244,6 +244,7 @@ pub use invariant::{
     ApplicationInvariantEnforcement, ApplicationInvariantExecutionPoint, ApplicationInvariantGroup,
     ApplicationInvariantMarkerIdentity, ApplicationInvariantOperationalContract,
     ApplicationInvariantRef, ApplicationInvariantScopeTarget, RelationalInvariantWorkBudget,
+    PRIMARY_RELATIONAL_PROVIDER,
 };
 pub use member_provenance::ApplicationSchemaMemberProvenance;
 pub use mutation_authoring::{

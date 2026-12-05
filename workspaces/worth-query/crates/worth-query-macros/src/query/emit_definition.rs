@@ -3,7 +3,7 @@
 //! whole-result live mode, and managed-index query intent association.
 use super::defaults::{basis_expr, cardinality_expr, disclosure_expr, lanes_expr};
 use super::emit_predicates::{emit_filter_block, emit_related_predicate, partition_predicates};
-use super::grammar::QueryDeclaration;
+use super::grammar::{QueryAuthorization, QueryDeclaration};
 use super::hygiene::HygienicNames;
 use super::predicates::{LiveMode, OrderDirection, PredicateRhs, RootPathStep, TraversalDirection};
 use crate::facade_paths::{declaration, fragment};
@@ -72,10 +72,10 @@ pub(super) fn definition_builder(
         LiveMode::Effect(effect) => super::live_effect::live_step(input, effect),
     });
     let governed_steps = governed_disclosure_steps(decl_spec, def.disclose_by.as_ref());
-    let auth = def.ability.as_ref().map_or_else(
-        || quote!(.public()),
-        |ability| quote!(.requires_ability(#ability)),
-    );
+    let auth = match &def.authorization {
+        QueryAuthorization::Public => quote!(.public()),
+        QueryAuthorization::Ability(ability) => quote!(.requires_ability(#ability)),
+    };
     let params = decl_spec
         .params
         .iter()

@@ -64,7 +64,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     result = TaskViewBinding, public = true, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     where_optional(TaskRowRec::COL.state = boxed_state),
 //! )]
 //! pub struct DerefOptionalQuery {
@@ -80,7 +80,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = RowB, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     result = RowB, public = true, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     lanes = OneShot, live = whole_result,
 //! )]
 //! pub struct BadLive {
@@ -95,7 +95,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = RowB, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     result = RowB, public = true, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     where_no_related(),
 //! )]
 //! pub struct EmptyRelated {
@@ -172,7 +172,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     result = TaskViewBinding, public = true, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     where_equal(TaskRowRec::COL.state = "OPEN"),
 //!     where_lte_optional(TaskRowRec::COL.due_date = r#type),
 //!     live = whole_result, audit_history,
@@ -257,7 +257,7 @@
 //! #[derive(Clone, Debug, WorthQuery)]
 //! #[worth_query(
 //!     schema = S, context = Ctx, namespace = Q_NS,
-//!     result = TaskViewBinding, root = Task, scope = TaskRowRec::COL.k, limits = 8,
+//!     result = TaskViewBinding, public = true, root = Task, scope = TaskRowRec::COL.k, limits = 8,
 //!     where_no_related(BlockedBy, where_gt(PRow::COL.pid = 1)),
 //! )]
 //! pub struct WrongEntityRelatedFilter { #[worth_query(scope)] pub k: u64 }

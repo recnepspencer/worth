@@ -60,9 +60,16 @@ pub enum WorthQueryReadingRegistrationDenial {
     EffectfulOperation,
     DuplicateReading,
     /// A reading governed by per-principal authority keeps answers without
-    /// saying whose they are.
+    /// saying whose they are. Add `disclosure_scope_key = principal` inside
+    /// `memoize(...)` on `#[derive(WorthQueryReading)]`.
     UndisclosedGovernedMemo,
 }
+
+pub(crate) const GOVERNED_MEMO_HINT: &str = concat!(
+    "A governed reading cannot share memoized answers. Declare ",
+    "`memoize(capacity = N, bytes = B, disclosure_scope_key = principal)` ",
+    "on `#[derive(WorthQueryReading)]` or omit memoization."
+);
 
 impl std::fmt::Display for WorthQueryReadingRegistrationDenial {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -72,9 +79,7 @@ impl std::fmt::Display for WorthQueryReadingRegistrationDenial {
             Self::InvalidIdentity => "invalid reading identity",
             Self::EffectfulOperation => "reading operation declares effects",
             Self::DuplicateReading => "reading type or declared identity is already installed",
-            Self::UndisclosedGovernedMemo => {
-                "a governed reading must declare a disclosure_scope_key to memoize"
-            }
+            Self::UndisclosedGovernedMemo => GOVERNED_MEMO_HINT,
         })
     }
 }

@@ -65,7 +65,7 @@ fn an_encoded_physical_key_cannot_hide_an_invalid_logical_name() {
     let columns = <Bindings as Record<u64>>::record().columns("").unwrap();
     assert!(matches!(
         catalog.aspect::<Bindings, Invalid>("suite.item", "item", &columns, false),
-        Err(Denial::InvalidIdentifier)
+        Err(Denial::InvalidIdentifier { identifier }) if identifier == "invalid.name"
     ));
 }
 

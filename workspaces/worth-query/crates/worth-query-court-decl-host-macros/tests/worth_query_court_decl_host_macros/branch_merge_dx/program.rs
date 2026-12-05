@@ -118,9 +118,6 @@ impl ApplicationFeatureDefinition<StockSchema> for StockDefinition {
             .operation_write_relation_field(EditStockOp::reference(), dependency_weight())
             .operation_initialize_relation_field(EditStockOp::reference(), pin_weight())
             .operation_initialize_relation_field(EditStockOp::reference(), pin_caption())
-            .operation_write_relation_field(EditStockOp::reference(), pin_weight())
-            .operation_write_relation_field(EditStockOp::reference(), pin_tally())
-            .operation_write_relation_field(EditStockOp::reference(), pin_caption())
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         <Actions as ApplicationFeatureDefinition<StockSchema>>::feature_specs()

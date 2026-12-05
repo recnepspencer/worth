@@ -183,7 +183,7 @@
 //!     fn principal_binding() -> ApplicationPrincipalBindingRef<S, PB, M, P, u64, U64ApplicationValueBinding> { unimplemented!() }
 //! }
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = ERow::COL.k, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, public = true, root = E, scope = ERow::COL.k, limits = 8)]
 //! pub struct Src { #[worth_query(scope)] pub k: u64 }
 //! #[derive(WorthManagedIndex)]
 //! #[worth_index(

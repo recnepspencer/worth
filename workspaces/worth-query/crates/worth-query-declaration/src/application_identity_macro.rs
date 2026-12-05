@@ -53,13 +53,20 @@ macro_rules! worth_query_identity_namespace {
 /// Evaluates one namespace identity to a `&'static str` at compile time.
 ///
 /// Input: `NAMESPACE, role` (`input`, `binding`, `request`, `result`, ...) or
-/// `NAMESPACE, slot "field"`. The result fits every `identity` position of
-/// the binding, value and query declaration macros. An invalid slot fails
-/// compilation with the denial's message.
+/// `NAMESPACE, slot "field"`. Use `NAMESPACE, custom Role::Export.segment()`
+/// with a const expression returning the application role's segment.
+/// The result fits the binding, value and query identity positions.
+/// Invalid segments fail compilation with the denial's message.
 #[macro_export]
 macro_rules! worth_query_identity {
     ($namespace:expr, slot $field:expr) => {
         $crate::worth_query_identity!(@text match $namespace.slot($field) {
+            ::core::result::Result::Ok(identity) => identity,
+            ::core::result::Result::Err(denial) => ::core::panic!("{}", denial.message()),
+        })
+    };
+    ($namespace:expr, custom $segment:expr) => {
+        $crate::worth_query_identity!(@text match $namespace.custom_role($segment) {
             ::core::result::Result::Ok(identity) => identity,
             ::core::result::Result::Err(denial) => ::core::panic!("{}", denial.message()),
         })

@@ -119,7 +119,7 @@ pub struct CounterView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
-    result = CounterView, root = Counter, scope = CounterRow::COL.counter_id,
+    result = CounterView, public = true, root = Counter, scope = CounterRow::COL.counter_id,
     cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadCounter {
@@ -131,7 +131,7 @@ pub struct ReadCounter {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
-    result = CounterView, root = Counter, scope = CounterRow::COL.label, limits = 8,
+    result = CounterView, public = true, root = Counter, scope = CounterRow::COL.label, limits = 8,
 )]
 pub struct CountersByLabel {
     #[worth_query(scope)]

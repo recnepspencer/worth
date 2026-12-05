@@ -91,7 +91,7 @@ pub struct PartValue {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = PartValue, root = Part, scope = PartRow::COL.part_number, limits = 1,
+    result = PartValue, public = true, root = Part, scope = PartRow::COL.part_number, limits = 1,
 )]
 pub struct ReadPlainPart {
     #[worth_query(scope)]
@@ -101,7 +101,7 @@ pub struct ReadPlainPart {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = PartValue, root = Part, scope = PartRow::COL.part_number, limits = 1,
+    result = PartValue, public = true, root = Part, scope = PartRow::COL.part_number, limits = 1,
 )]
 pub struct ReadFilteredPart {
     #[worth_query(scope)]

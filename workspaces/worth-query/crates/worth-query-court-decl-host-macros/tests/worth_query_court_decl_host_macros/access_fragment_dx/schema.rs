@@ -151,7 +151,7 @@ pub struct BinView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desk, namespace = STOCK, member,
-    result = BinView, root = Bin, scope = BinRow::COL.bin_id, cardinality = ExactlyOne, limits = 1,
+    result = BinView, public = true, root = Bin, scope = BinRow::COL.bin_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadBin {
     #[worth_query(scope)]
@@ -170,7 +170,7 @@ pub struct MovementView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desk, namespace = STOCK, member,
-    result = MovementView, root = Movement, scope = MovementRow::COL.movement_id, limits = 1,
+    result = MovementView, public = true, root = Movement, scope = MovementRow::COL.movement_id, limits = 1,
 )]
 pub struct ReadMovement {
     #[worth_query(scope)]

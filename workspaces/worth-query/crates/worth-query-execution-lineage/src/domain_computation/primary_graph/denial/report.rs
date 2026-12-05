@@ -10,6 +10,13 @@ worth_query_admission::query_denial_report!(Denial, denial => {
             "query.graph.installation", from &**cause, "The primary graph could not be installed."
         );
     }
+    if denial.kind == Kind::ReadingMemoUndisclosed {
+        return worth_query_admission::integration::denial_report::DenialDescription::new(
+            worth_query_admission::query_denial_description!(@code "query.graph.installation"),
+            worth_execution::report::DenialClass::InvalidInput,
+            super::super::ordinary_read::reading_table::GOVERNED_MEMO_HINT,
+        );
+    }
     denial.kind.report_description()
 }; denial => match &denial.cause {
     Some(cause) => Some(&**cause),

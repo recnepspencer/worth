@@ -139,7 +139,7 @@ pub struct TaskRow {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DaymarkSchema, context = DaymarkContext, namespace = READY_NS,
-    result = TaskRow, root = Task, scope = ProjectKey, fields = TaskFacts,
+    result = TaskRow, public = true, root = Task, scope = ProjectKey, fields = TaskFacts,
     root_path(Contains),
     where_equal(state = "OPEN"),
     where_optional(priority = priority),

@@ -1,4 +1,8 @@
 /// Declares an entry-local binding for a structured application value.
+///
+/// For a variable-length binary record column, use the
+/// [`worth_query_value_binding!`](crate::worth_query_value_binding) binary
+/// delegate pattern to bind the field's value as `InlineBytes`.
 #[macro_export]
 macro_rules! worth_query_structured_value_binding {
     (

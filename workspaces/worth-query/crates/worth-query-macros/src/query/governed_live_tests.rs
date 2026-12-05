@@ -3,7 +3,7 @@
 use super::expand;
 
 const HEADER: &str = "#[worth_query(schema = S, context = C, namespace = NS, \
-     result = Row, root = Project, scope = ProjectId, limits = 1)]";
+     result = Row, root = Project, ability = View::reference(), scope = ProjectId, limits = 1)]";
 const FIELD: &str = "{ #[worth_query(scope)] project: String }";
 const LIVE: &str =
     "live = effect(Renamed, row_key = Row::id(), payload_key = |r| r.project.clone())";

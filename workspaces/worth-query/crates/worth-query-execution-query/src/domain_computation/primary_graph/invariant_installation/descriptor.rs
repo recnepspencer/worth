@@ -3,7 +3,10 @@ use super::{
     denial, CustomInvariantRegistration, WorthQueryPrimaryGraphInstallationDenial,
     WorthQueryPrimaryGraphInstallationDenialKind,
 };
-use worth_query_declaration::facade::application_schema::ApplicationInvariantExecutionPoint;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationInvariantExecutionPoint, ApplicationInvariantOperationalContract,
+    PRIMARY_RELATIONAL_PROVIDER,
+};
 fn lower_access_contract(
     installed: &worth_query_installation::facade::WorthQueryInstalledApplicationInvariantDescriptor,
     layout: &super::super::schema_layout::WorthQueryPrimaryGraphLayout,
@@ -57,12 +60,7 @@ pub fn lower_descriptor(
     WorthQueryPrimaryGraphInstallationDenial,
 > {
     use worth_relational::facade::runtime::*;
-    if installed.provider() != "primary-relational-provider" {
-        return Err(denial(
-            WorthQueryPrimaryGraphInstallationDenialKind::InvariantFactoryMeaningMismatch,
-            installed.identifier(),
-        ));
-    }
+    validate_provider(installed.identifier(), installed.provider())?;
     let execution_point = match installed.execution_point() {
         ApplicationInvariantExecutionPoint::CommitBoundary => {
             InvariantExecutionPoint::CommitBoundary
@@ -96,6 +94,21 @@ pub fn lower_descriptor(
             access: lower_access_contract(installed, layout, reads_program_activation)?,
         },
     })
+}
+
+fn validate_provider(
+    invariant: &str,
+    provider: &str,
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+    if ApplicationInvariantOperationalContract::is_primary_relational_provider(provider) {
+        return Ok(());
+    }
+    Err(denial(
+        WorthQueryPrimaryGraphInstallationDenialKind::InvariantFactoryMeaningMismatch,
+        format!(
+            "invariant {invariant:?} declares provider {provider:?}; use PRIMARY_RELATIONAL_PROVIDER ({PRIMARY_RELATIONAL_PROVIDER:?})"
+        ),
+    ))
 }
 
 pub fn is_mandatory_candidate_registration(registration: &CustomInvariantRegistration) -> bool {
@@ -163,5 +176,28 @@ fn installed_enforcement(
     match effect {
         App::BlockCommit => Rel::BlockCommit,
         App::BlockPublication => Rel::BlockPublication,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invariant_provider_mismatch_names_the_expected_provider() {
+        validate_provider("StockLimit", PRIMARY_RELATIONAL_PROVIDER).unwrap();
+        let denial = validate_provider("StockLimit", "unsupported-provider").unwrap_err();
+        assert_eq!(
+            denial.kind(),
+            WorthQueryPrimaryGraphInstallationDenialKind::InvariantFactoryMeaningMismatch,
+        );
+        for expected in [
+            "StockLimit",
+            "unsupported-provider",
+            "PRIMARY_RELATIONAL_PROVIDER",
+            PRIMARY_RELATIONAL_PROVIDER,
+        ] {
+            assert!(denial.subject().contains(expected), "{denial:?}");
+        }
     }
 }

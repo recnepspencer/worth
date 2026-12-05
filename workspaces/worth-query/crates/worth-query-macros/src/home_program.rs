@@ -4,7 +4,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
-use syn::{braced, bracketed, Ident, LitStr, Token, Type, Visibility};
+use syn::{braced, bracketed, Ident, ImplItemFn, LitStr, Token, Type, Visibility};
 
 use crate::facade_paths::{declaration, host};
 
@@ -15,6 +15,7 @@ mod keyword {
     syn::custom_keyword!(members);
     syn::custom_keyword!(rules);
     syn::custom_keyword!(feature);
+    syn::custom_keyword!(installable);
 }
 
 pub(crate) struct HomeProgram {
@@ -27,6 +28,7 @@ pub(crate) struct HomeProgram {
     rules: Type,
     feature: Ident,
     declarations: TokenStream,
+    hooks: Vec<ImplItemFn>,
 }
 
 impl Parse for HomeProgram {
@@ -66,6 +68,19 @@ impl Parse for HomeProgram {
         if body.peek(Token![,]) {
             body.parse::<Token![,]>()?;
         }
+        let mut hooks = Vec::new();
+        if body.peek(keyword::installable) {
+            body.parse::<keyword::installable>()?;
+            body.parse::<Token![:]>()?;
+            let implementation;
+            braced!(implementation in body);
+            while !implementation.is_empty() {
+                hooks.push(implementation.parse()?);
+            }
+            if body.peek(Token![,]) {
+                body.parse::<Token![,]>()?;
+            }
+        }
         if !body.is_empty() {
             return Err(body.error("expected the end of the Home program"));
         }
@@ -79,6 +94,7 @@ impl Parse for HomeProgram {
             rules,
             feature,
             declarations,
+            hooks,
         })
     }
 }
@@ -94,6 +110,7 @@ pub(crate) fn expand(home: HomeProgram) -> TokenStream {
         rules,
         feature,
         declarations,
+        hooks,
     } = home;
     let contribution = format_ident!("{program}Contribution");
     let definition = format_ident!("{program}Definition");
@@ -122,6 +139,7 @@ pub(crate) fn expand(home: HomeProgram) -> TokenStream {
 
         impl ::worth_query_host::InstallableProgram for #program {
             type Schema = #schema;
+            #(#hooks)*
         }
     }
 }

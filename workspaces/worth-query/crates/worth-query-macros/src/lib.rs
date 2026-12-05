@@ -86,6 +86,8 @@ mod vocabulary_tests;
 /// Declares a versioned, fixed-width, metered `BinaryValueDelegate`,
 /// `ApplicationScalarValueBinding`, `ApplicationReadableScalarValueBinding`,
 /// `WorthQueryDefaultValueBinding`, and `WorthBinaryWireField` from a struct.
+/// For variable-length binary record columns, see the `binary: Delegate`
+/// pattern in the `worth_query_decl::worth_query_value_binding!` rustdoc.
 #[proc_macro_derive(WorthBinaryValue, attributes(worth_binary, worth_query))]
 pub fn derive_worth_binary_value(input: TokenStream) -> TokenStream {
     expand(input, binary_value::expand)
@@ -143,12 +145,18 @@ pub fn derive_worth_query_row(input: TokenStream) -> TokenStream {
 
 /// Declares a typed application query, its parameter references, its request
 /// binding and optional definition defaults from one request struct.
+/// Choose `ability = Ability::reference()` (or `authorization = ..`) for a
+/// governed query or `public = true` for public access. Use
+/// `live = whole_result` to subscribe to the complete result.
 #[proc_macro_derive(WorthQuery, attributes(worth_query))]
 pub fn derive_worth_query(input: TokenStream) -> TokenStream {
     expand(input, query::expand)
 }
 
 /// Declares a mutation action from its input struct.
+/// Use a relation field as `access(writes: [SelectionType => selection()];)`
+/// and include the relation in `read_relations`. The derive supplies the
+/// write marker and registers the selected field.
 #[proc_macro_derive(WorthQueryAction, attributes(worth_query))]
 pub fn derive_worth_query_action(input: TokenStream) -> TokenStream {
     expand(input, action::expand)
@@ -197,6 +205,8 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
 /// Declares an executable reading and, unless `operation` names one, its
 /// `{Name}Read` operation observing exactly `reads(..)`. With `root` and
 /// `context` a session reads it; `memoize(capacity = N, bytes = B)` keeps its answers.
+/// If the operation is ability-governed, add `disclosure_scope_key = principal`
+/// to the `memoize(...)` attribute.
 #[proc_macro_derive(WorthQueryReading, attributes(worth_query))]
 pub fn derive_reading(input: TokenStream) -> TokenStream {
     expand(input, reading::expand)
@@ -258,6 +268,8 @@ pub fn derive_feature(input: TokenStream) -> TokenStream {
 /// contribution and feature identities are the program identity suffixed
 /// with `.contribution` and `.feature`. The feature runtime defaults when
 /// its declared components do. See `HomeConfig::desktop_default`.
+/// Add an optional `installable: { fn branch_authorization() -> ... { ... } }`
+/// after the feature to implement any `InstallableProgram` hooks.
 #[proc_macro]
 pub fn worth_query_home_program(input: TokenStream) -> TokenStream {
     home_program::expand(syn::parse_macro_input!(input as home_program::HomeProgram)).into()
@@ -297,6 +309,8 @@ pub fn derive_recurring_rule(input: TokenStream) -> TokenStream {
 }
 
 /// Declares invariant meaning with an explicit applicability contract.
+/// `id` is a single identifier without dots. The provider defaults to
+/// `PRIMARY_RELATIONAL_PROVIDER`, which an explicit `provider` must match.
 #[proc_macro_derive(WorthQueryInvariant, attributes(worth_query))]
 pub fn derive_invariant(input: TokenStream) -> TokenStream {
     expand(input, invariant::expand)

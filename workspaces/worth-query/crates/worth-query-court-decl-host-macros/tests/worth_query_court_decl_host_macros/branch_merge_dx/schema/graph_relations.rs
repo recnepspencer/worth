@@ -39,7 +39,7 @@ pub struct ComponentView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = ComponentView, root = Component, scope = ComponentRow::COL.component_key, limits = 1,
+    result = ComponentView, public = true, root = Component, scope = ComponentRow::COL.component_key, limits = 1,
 )]
 pub struct ReadComponent {
     #[worth_query(scope)]
@@ -66,7 +66,7 @@ pub struct GovernsFor;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = ItemView, root = Item, scope = ItemRow::COL.sku, root_path(DependsOn), limits = 16,
+    result = ItemView, public = true, root = Item, scope = ItemRow::COL.sku, root_path(DependsOn), limits = 16,
 )]
 pub struct ReadDependencies {
     #[worth_query(scope)]
@@ -76,7 +76,7 @@ pub struct ReadDependencies {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = ItemView, root = Item, scope = ComponentRow::COL.component_key,
+    result = ItemView, public = true, root = Item, scope = ComponentRow::COL.component_key,
     root_path(OwnedBy), limits = 1,
 )]
 pub struct ReadComponentOwner {

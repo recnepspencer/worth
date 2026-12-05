@@ -68,7 +68,7 @@ pub struct AssignedGrantRow {
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = QmsSchema, context = Desktop, namespace = QMS, member,
-    result = AssignedGrantRow, root = RoleGrant, limits = 1)]
+    result = AssignedGrantRow, public = true, root = RoleGrant, limits = 1)]
 pub struct AssignedGrant {
     #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,

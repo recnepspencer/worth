@@ -43,7 +43,7 @@ pub struct TaskSlotRow {
     context = DaymarkContext,
     namespace = SLOTS_NS,
     result = TaskSlotRow,
-    root = Task,
+    public = true, root = Task,
     scope = ProjectFactsValue::COL.project_key,
     root_path(Contains),
     order_by(TaskSlotRow::task_key(), Ascending),

@@ -35,7 +35,7 @@ worth_query_portable_type!(CarrierTitleSlot => "macros.parity.domain-carrier.slo
     query = DomainCarrierQuery,
     binding = DomainCarrierBinding,
     result = DomainTaskCarrierBinding,
-    root = Task,
+    public = true, root = Task,
     explicit_shape,
     limits = 4,
     name = "domain_carrier_read",

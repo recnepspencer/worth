@@ -48,7 +48,7 @@ pub(super) fn content_identity(
     );
     let ready = admit_canonical_sequence_digest_derivation(basis.clone(), slot)
         .into_result()
-        .map_err(|_| Denial::InvalidIdentifier)?;
+        .map_err(|_| Denial::InvalidDecisionReadIdentity)?;
     Ok(
         worth_foundational_identities::facade::CanonicalDigestId::new(
             *derive_canonical_digest(ready).value().bytes(),

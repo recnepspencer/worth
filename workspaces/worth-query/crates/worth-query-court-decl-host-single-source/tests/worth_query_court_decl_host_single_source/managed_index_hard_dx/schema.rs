@@ -215,7 +215,7 @@ impl ApplicationBindingContext<ShopFloorSchema> for ShopContext {
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = SRC_NS,
-    result = AssetRowBinding, root = Asset, scope = FloorFactsRow::COL.floor_id, limits = 64)]
+    result = AssetRowBinding, public = true, root = Asset, scope = FloorFactsRow::COL.floor_id, limits = 64)]
 pub struct AssetSource {
     #[worth_query(scope)]
     pub floor: String,
@@ -236,7 +236,7 @@ pub struct TitlePrefixIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = PREFIX_NS,
-    scope = FloorFactsRow::COL.floor_id, managed_index = TitlePrefixIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, public = true, managed_index = TitlePrefixIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindByTitlePrefix {
     #[worth_query(scope)]
     pub floor: String,
@@ -261,7 +261,7 @@ pub struct FocusIntervalIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = INTERVAL_NS,
-    scope = FloorFactsRow::COL.floor_id, managed_index = FocusIntervalIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, public = true, managed_index = FocusIntervalIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindByFocusWindow {
     #[worth_query(scope)]
     pub floor: String,
@@ -284,7 +284,7 @@ pub struct EquipmentBox2DIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = BOX2D_NS,
-    scope = FloorFactsRow::COL.floor_id, managed_index = EquipmentBox2DIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, public = true, managed_index = EquipmentBox2DIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindEquipmentInBox2D {
     #[worth_query(scope)]
     pub floor: String,
@@ -310,7 +310,7 @@ pub struct RouteBox3DIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = BOX3D_NS,
-    scope = FloorFactsRow::COL.floor_id, managed_index = RouteBox3DIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, public = true, managed_index = RouteBox3DIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindRoutesInBox3D {
     #[worth_query(scope)]
     pub floor: String,
@@ -333,7 +333,7 @@ pub struct FloatBox2DIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = FBOX2D_NS,
-    scope = FloorFactsRow::COL.floor_id, managed_index = FloatBox2DIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, public = true, managed_index = FloatBox2DIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindInFloatBox2D {
     #[worth_query(scope)]
     pub floor: String,

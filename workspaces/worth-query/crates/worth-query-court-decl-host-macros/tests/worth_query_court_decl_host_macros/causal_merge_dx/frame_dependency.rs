@@ -100,7 +100,7 @@ pub struct FrameOwner {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = FramedPart, root = Part, scope = PartRow::COL.id,
+    result = FramedPart, public = true, root = Part, scope = PartRow::COL.id,
     root_path(derived(FrameSource)),
     cardinality = Many, limits = 8,
 )]
@@ -112,7 +112,7 @@ pub struct ReadFrameSources {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = FramedPart, root = Part, scope = PartRow::COL.id,
+    result = FramedPart, public = true, root = Part, scope = PartRow::COL.id,
     root_path(derived(FrameConsumer)),
     cardinality = Many, limits = 8,
 )]

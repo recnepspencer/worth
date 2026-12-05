@@ -193,7 +193,7 @@ pub struct TaskView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
-    result = TaskView, root = Task, scope = SprintRow::COL.sprint_id, root_path(Plans),
+    result = TaskView, public = true, root = Task, scope = SprintRow::COL.sprint_id, root_path(Plans),
     order_by(TaskView::id(), Ascending), live = whole_result, limits = 64,
 )]
 pub struct ReadSprint {

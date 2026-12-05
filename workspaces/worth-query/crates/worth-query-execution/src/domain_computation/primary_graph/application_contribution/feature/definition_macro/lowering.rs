@@ -12,6 +12,7 @@ macro_rules! __worth_query_complete_feature_lowering {
         [$(($BodyBinding:ty))*]
         [$(($role:ident, $Roles:ty, $IH:ty, $PH:ty, $initial:expr, $preserve:expr))*]
         [$(($QueryBinding:ty, $query_definition:expr))*]
+        [$(($Reading:ty, $reading:expr, $reading_declaration:ident))*]
         [$(($IndexBinding:ty, $index_install:tt))*]
         [$(($Invariant:ty, $invariant_definition:expr, $invariant_rule:expr))*]
         [$(($Alias:ident, $alias_generics:tt, $AliasBinding:ty, $AliasDelivery:ty))*]
@@ -39,6 +40,9 @@ macro_rules! __worth_query_complete_feature_lowering {
             ) -> $crate::facade::declaration::application_schema::ApplicationSchemaDeclarationBuilder<$Schema> {
                 let $schema = $body;
                 $(let $schema = $schema.bound_application_query::<$QueryBinding>($query_definition);)*
+                $(let $schema = $crate::__worth_query_complete_feature_lowering!(
+                    @declare_reading $schema, $Schema, $Reading, $reading_declaration
+                );)*
                 $(let $schema = $schema.managed_index(
                     $crate::facade::declaration::application_query::ApplicationManagedIndexDefinition::<$Schema, $IndexBinding>::new(),
                 );)*
@@ -92,6 +96,10 @@ macro_rules! __worth_query_complete_feature_lowering {
                 $(setup.handler::<$HandlerBinding, _>($field)?;)*
                 $(setup.operation_body::<$BodyBinding>()?;)*
                 $(setup.feature::<$Roles>(configuration.$role)?;)*
+                $(setup.reading::<$Reading, _>(
+                    $crate::facade::declaration::application_schema::ApplicationOperationRef::from_declaration(),
+                    $reading,
+                )?;)*
                 $($crate::__worth_query_complete_feature_lowering!(@configure_index configuration, setup, $Schema, $IndexBinding, $index_install)?;)*
                 $({
                     let definition: $crate::facade::declaration::application_schema::ApplicationInvariantDefinition<$Schema, $Invariant> =
@@ -102,6 +110,17 @@ macro_rules! __worth_query_complete_feature_lowering {
                 Ok(())
             }
         }
+    };
+    (@declare_reading $schema:ident, $Schema:ty, $Reading:ty, declare) => {
+        $schema.declared_operation::<
+            <$Reading as $crate::facade::primary_graph::WorthQueryReadingMeta<$Schema>>::Operation,
+        >(
+            $crate::facade::declaration::application_schema::ApplicationOperationRef::from_declaration()
+                .definition().no_external_effect().no_aftermath().finish(),
+        )
+    };
+    (@declare_reading $schema:ident, $Schema:ty, $Reading:ty, owned) => {
+        $schema
     };
     (@configure_index $configuration:ident, $setup:ident, $Schema:ty, $IndexBinding:ty, [auto]) => {
         <$IndexBinding as $crate::facade::application_contribution::WorthQueryApplicationManagedIndexRegistration<$Schema>>::install_managed_index($setup)

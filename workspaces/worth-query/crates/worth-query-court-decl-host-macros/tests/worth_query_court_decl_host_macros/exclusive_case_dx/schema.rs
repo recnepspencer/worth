@@ -189,7 +189,7 @@ pub struct NumericDimensionView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = SKETCH, member,
-    result = DimensionView, root = Dimension, scope = DimensionRow::COL.id,
+    result = DimensionView, public = true, root = Dimension, scope = DimensionRow::COL.id,
     cardinality = ExactlyOne, limits = 8,
 )]
 pub struct ReadDimension {
@@ -200,7 +200,7 @@ pub struct ReadDimension {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = SKETCH, member,
-    result = NumericDimensionView, root = Dimension, scope = DimensionRow::COL.id,
+    result = NumericDimensionView, public = true, root = Dimension, scope = DimensionRow::COL.id,
     cardinality = ExactlyOne, limits = 8,
 )]
 pub struct ReadNumericDimension {
@@ -211,7 +211,7 @@ pub struct ReadNumericDimension {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = SKETCH, member,
-    result = NoteView, root = Note, scope = NoteRow::COL.id,
+    result = NoteView, public = true, root = Note, scope = NoteRow::COL.id,
     cardinality = OptionalOne, limits = 8,
 )]
 pub struct ReadNote {

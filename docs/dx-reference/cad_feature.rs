@@ -70,7 +70,7 @@ pub struct Groups<T: 'static>(PhantomData<T>);
 #[derive(WorthQueryInvariant)]
 #[worth_query(
     schema = Scene<T>, id = "body_limits", point = CommitBoundary, enforce = BlockCommit,
-    provider = "BodyLimitsProvider", groups(SchemaCompliance), cost = ApplicationInvariantCostPosture::Touched,
+    groups(SchemaCompliance), cost = ApplicationInvariantCostPosture::Touched,
     reads(ApplicationInvariantScopeTarget::Entity("Body".into())), applies = reads,
 )]
 pub struct BodyLimits<T: 'static>(PhantomData<T>);

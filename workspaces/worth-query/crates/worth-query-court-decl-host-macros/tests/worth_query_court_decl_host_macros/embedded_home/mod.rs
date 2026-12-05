@@ -1,7 +1,9 @@
 //! A single embedded notebook using the program-typed Home on both media.
 mod authoring_refusal;
 mod priority_rule;
+mod readings;
 mod schema;
+mod wrapped_configuration;
 
 use std::{convert::Infallible, path::Path, time::Duration};
 
@@ -58,6 +60,8 @@ worth_query_home_program! {
                 )
             };
             query(ReadNoteBinding) { definition: ReadNoteQuery::definition(); };
+            reading(readings::Priority) { value: readings::Priority; };
+            reading_ref(readings::PriorityTwice) { value: readings::PriorityTwice; };
             body_action(AddBinding, Added) {
                 operation: AddOp::reference().typed_body().in_scope(Editor::reference())
                     .create_in_scope(Note::reference(), "note")
@@ -79,7 +83,18 @@ worth_query_home_program! {
                 definition: priority_rule::definition();
                 rule: priority_rule::resolve;
             };
-        }
+        },
+        installable: {
+            fn branch_authorization() -> Option<worth_query_host::facade::branches::BranchAuthorization<Self::Schema>> {
+                let ability = worth_query_decl::facade::application_schema::ApplicationAbilityRef::<NotebookSchema, EditorAccess, Editor>::from_schema_identifiers(
+                    "RunFixtureOperations", "Editor",
+                );
+                let question = worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion::new(
+                    Desktop, ability, EditorRow::COL.id, 1,
+                );
+                Some(worth_query_host::facade::branches::BranchAuthorization::reading(question))
+            }
+        },
     }
 }
 

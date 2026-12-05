@@ -6,7 +6,9 @@ use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenia
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationLiveOpenDenialKind {
     Content(worth_relational::facade::content::RelationalContentDenial),
-    /// The installed query declares no live contract.
+    /// The installed query lacks the requested live contract. For a derived query,
+    /// add `live = whole_result` to `#[worth_query(...)]` to subscribe to the
+    /// complete result.
     LiveContractMissing,
     /// The live cause binding does not match the installed live contract.
     BindingMismatch,
@@ -119,7 +121,11 @@ worth_query_admission::query_denial_report!(WorthQueryApplicationLiveOpenDenialK
         Self::Content(cause) => return describe!("query.live_open", from cause, "Application live read could not open."),
         Self::Admission(cause) => return describe!("query.live_open", from cause, "Application live read could not open."),
         Self::AuthorizationDenied(cause) => return describe!("query.live_open", from cause, "Application live read could not open."),
-        Self::LiveContractMissing | Self::BindingMismatch => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
+        Self::LiveContractMissing => return worth_query_admission::integration::denial_report::DenialDescription::new(
+            describe!(@code "query.live_open"), worth_execution::report::DenialClass::Defect,
+            "The query lacks the requested live contract. To subscribe to the full result of a derived query, set `live = whole_result` in `#[worth_query(...)]`.",
+        ).with_disposition(Disposition::Escalate),
+        Self::BindingMismatch => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
         Self::ForeignAdvancementPhase | Self::BridgeBasisRejected => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
         Self::ScopeIdentityUnavailable | Self::BasisReleaseFailed | Self::ProviderVersionUnavailable => (worth_execution::report::DenialClass::Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
     };

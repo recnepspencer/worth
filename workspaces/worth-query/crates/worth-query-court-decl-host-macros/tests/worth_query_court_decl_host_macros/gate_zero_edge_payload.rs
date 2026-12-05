@@ -107,7 +107,7 @@ where
 }
 
 #[derive(Clone, Debug, WorthQuery)]
-#[worth_query(schema = Graph, context = EdgeContext, namespace = EDGE, member, root = Item,
+#[worth_query(schema = Graph, context = EdgeContext, namespace = EDGE, member, public = true, root = Item,
     scope = ItemRow::COL.item_key, result = ItemView, cardinality = ExactlyOne, limits = 1, audit_history)]
 struct ReadItem {
     #[worth_query(scope)]
@@ -121,7 +121,8 @@ struct ByWeight;
 #[derive(WorthQueryInvariant)]
 #[worth_query(
     schema = Graph, id = "check_weights", point = CommitBoundary, enforce = BlockCommit,
-    provider = "CheckWeightsProvider", groups(RelationIntegrity), cost = ApplicationInvariantCostPosture::Touched,
+    provider = PRIMARY_RELATIONAL_PROVIDER,
+    groups(RelationIntegrity), cost = ApplicationInvariantCostPosture::Touched,
     reads_typed(entity(Item), column(worth_query_decl::facade::application_schema::fragment::select_relation_field::<_, _, _, _, u64, _, _, _>(Graph, Item, LinksTo, EdgeFacts, "Weight"))), applies = reads,
     observed_rows(index = ByWeight, entity = Item),
 )]
@@ -130,7 +131,7 @@ struct CheckWeights;
 #[derive(WorthQueryInvariant)]
 #[worth_query(
     schema = Graph, id = "incomplete_weights", point = CommitBoundary, enforce = BlockCommit,
-    provider = "CheckWeightsProvider", groups(RelationIntegrity), cost = ApplicationInvariantCostPosture::Touched,
+    groups(RelationIntegrity), cost = ApplicationInvariantCostPosture::Touched,
     reads(ApplicationInvariantScopeTarget::entity::<Item>()), applies = reads,
     observed_rows(index = ByWeight, entity = Item),
 )]

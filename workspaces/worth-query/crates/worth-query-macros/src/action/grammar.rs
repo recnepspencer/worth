@@ -153,10 +153,15 @@ impl ActionDeclaration {
             !keys.program,
             "an action marked `program`, which workflow requirements already imply",
         )?;
-        let access = keys.access.optional();
+        let (access, relation_markers) =
+            access_writes::lower_relation_writes(keys.access.optional())?;
         let generic = !input.generics.params.is_empty();
-        let capabilities =
-            access_writes::with_declared_writes(keys.capabilities, access.as_ref(), generic);
+        let capabilities = access_writes::with_declared_writes(
+            keys.capabilities,
+            access.as_ref(),
+            generic,
+            relation_markers,
+        );
         let principal_only = keys.principal_only.is_set();
         keys.principal_only.refuse_unless(
             !keys.abilities.is_set() && !access.as_ref().is_some_and(has_ability_clause),

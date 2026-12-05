@@ -93,7 +93,7 @@ pub struct IndexedTaskRow {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DaymarkV3IndexedSchema, context = IndexedContext, namespace = SOURCE_NS,
-    result = IndexedTaskRow, root = Task, scope = ProjectKey, limits = 64
+    result = IndexedTaskRow, public = true, root = Task, scope = ProjectKey, limits = 64
 )]
 pub struct IndexedTaskSource {
     #[worth_query(scope)]
@@ -116,7 +116,7 @@ pub struct ValuePrefixIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DaymarkV3IndexedSchema, context = IndexedContext, namespace = PREFIX_NS,
-    scope = ProjectKey, managed_index = ValuePrefixIndex, limits = 64
+    scope = ProjectKey, public = true, managed_index = ValuePrefixIndex, limits = 64
 )]
 pub struct FindTasksByValuePrefix {
     #[worth_query(scope)]

@@ -19,6 +19,8 @@
 /// [`WorthQueryConditionalFeature`](crate::facade::application_contribution::WorthQueryConditionalFeature)
 /// root, and is configured from the generated `Configuration { feature, field, .. }`
 /// struct, whose `feature` field holds the feature runtime.
+/// The configuration defaults when the feature runtime and all conditional
+/// configurations implement `Default`.
 ///
 /// Declares one complete static feature definition.
 ///
@@ -48,6 +50,9 @@
 /// definition and its binding in one entry. The generated definition also
 /// implements `Registration<Schema>`, so it can be placed directly in a
 /// contribution's `Members` tuple without a separate wrapper struct.
+/// A `reading(Reading) { value: expr; };` member declares the reading's
+/// pure operation and installs the reading. Use `reading_ref` in the same
+/// form when another member already declares that operation.
 /// An `invariant(Marker) { definition: expr; rule: factory; };` member declares
 /// an application invariant and installs its rule in one entry: `definition`
 /// is the marker's `ApplicationInvariantDefinition`, and `rule` the factory
@@ -299,6 +304,22 @@ macro_rules! worth_query_application_program {
                 <$Definition as $crate::facade::application_contribution::WorthQueryFeatureDefinition<$Schema>>::Configuration,
             $(pub $field:
                 <$Conditional as $crate::facade::application_contribution::WorthQueryApplicationConditionalBinding<$Schema>>::Configuration,)*
+        }
+        impl ::core::default::Default for $Config
+        where
+            for<'__worth_configuration>
+                <$Definition as $crate::facade::application_contribution::WorthQueryFeatureDefinition<$Schema>>::Configuration:
+                ::core::default::Default,
+            $(for<'__worth_configuration>
+                <$Conditional as $crate::facade::application_contribution::WorthQueryApplicationConditionalBinding<$Schema>>::Configuration:
+                ::core::default::Default,)*
+        {
+            fn default() -> Self {
+                Self {
+                    feature: ::core::default::Default::default(),
+                    $($field: ::core::default::Default::default(),)*
+                }
+            }
         }
         $vis struct $Contribution;
         impl $crate::facade::declaration::application_schema::ApplicationSchemaContribution<$Schema>

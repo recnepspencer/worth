@@ -5,18 +5,20 @@ use super::{validate_simple_identifier, ApplicationSchemaDeclarationDenial as De
 pub(in crate::application_schema) fn validate_field_identifier(path: &str) -> Result<(), Denial> {
     for segment in path.split('.') {
         let mut pieces = segment.split('[');
-        let name = pieces.next().ok_or(Denial::InvalidIdentifier)?;
-        validate_simple_identifier(name)?;
-        if name.contains(']') {
-            return Err(Denial::InvalidIdentifier);
+        let invalid = || Denial::invalid_identifier(path);
+        let name = pieces.next().ok_or_else(invalid)?;
+        if !worth_foundational_identities::facade::is_valid_simple_identifier(name)
+            || name.contains(']')
+        {
+            return Err(invalid());
         }
         for index in pieces {
-            let digits = index.strip_suffix(']').ok_or(Denial::InvalidIdentifier)?;
+            let digits = index.strip_suffix(']').ok_or_else(invalid)?;
             if digits.is_empty()
                 || !digits.bytes().all(|digit| digit.is_ascii_digit())
                 || (digits.len() > 1 && digits.starts_with('0'))
             {
-                return Err(Denial::InvalidIdentifier);
+                return Err(invalid());
             }
         }
     }

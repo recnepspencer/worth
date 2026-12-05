@@ -17,7 +17,7 @@ use crate::domain_operation::{
     WorthQueryOperationDecisionFactContract, WorthQueryOperationReadTouchOverlapIndex,
 };
 
-pub const APPLICATION_EXECUTION_PROVIDER_FAMILY: &str = "primary-relational-provider";
+pub use worth_query_declaration::facade::application_schema::PRIMARY_RELATIONAL_PROVIDER as APPLICATION_EXECUTION_PROVIDER_FAMILY;
 pub const APPLICATION_EXECUTION_ACCESS_PRODUCT_FAMILY: &str = "typed-primary-graph";
 pub const APPLICATION_EXECUTION_ALLOCATOR_FAMILY: &str = "primary-attempt-arena";
 pub const APPLICATION_EXECUTION_SAFE_POINT_FAMILY: &str = "application-attempt-boundary";

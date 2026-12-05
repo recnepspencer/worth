@@ -47,7 +47,7 @@ pub struct UsesGauge;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = super::frame_dependency::FramedPart, root = Part, scope = PartRow::COL.id,
+    result = super::frame_dependency::FramedPart, public = true, root = Part, scope = PartRow::COL.id,
     root_path(forward(UsesGauge)), cardinality = Many, limits = 8,
 )]
 pub struct ReadGaugeSources {
@@ -58,7 +58,7 @@ pub struct ReadGaugeSources {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = super::frame_dependency::FramedPart, root = Part, scope = PartRow::COL.id,
+    result = super::frame_dependency::FramedPart, public = true, root = Part, scope = PartRow::COL.id,
     root_path(reverse(UsesGauge)), cardinality = Many, limits = 8,
 )]
 pub struct ReadGaugeConsumers {

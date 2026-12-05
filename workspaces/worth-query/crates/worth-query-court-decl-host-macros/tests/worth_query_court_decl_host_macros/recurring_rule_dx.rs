@@ -144,7 +144,7 @@ struct RuleView {
 }
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = Schema, context = Desktop, namespace = NAMESPACE, member,
-    result = RuleView, root = Rule, scope = RuleRecord::COL.rule_id, root_path(HubRules),
+    result = RuleView, public = true, root = Rule, scope = RuleRecord::COL.rule_id, root_path(HubRules),
     order_by(RuleView::rule_id(), Ascending), limits = 64)]
 struct ReadRules {
     #[worth_query(scope)]

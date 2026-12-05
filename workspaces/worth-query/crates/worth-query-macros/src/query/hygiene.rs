@@ -119,12 +119,14 @@ fn collect_used_idents(input: &DeriveInput, spec: &QueryDeclaration) -> BTreeSet
             def.disclosure.as_ref(),
             def.basis_support.as_ref(),
             def.lanes.as_ref(),
-            def.ability.as_ref(),
         ]
         .into_iter()
         .flatten()
         {
             collect_stream_idents(expr.to_token_stream(), &mut used);
+        }
+        if let super::grammar::QueryAuthorization::Ability(ability) = &def.authorization {
+            collect_stream_idents(ability.to_token_stream(), &mut used);
         }
         for path in &def.root_paths {
             for hop in &path.hops {

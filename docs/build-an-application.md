@@ -50,7 +50,7 @@ pub struct TaskRow {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DaymarkSchema, context = DaymarkContext, namespace = READY_NS,
-    result = TaskRow, root = Task, scope = ProjectFactsValue::COL.project_key,
+    result = TaskRow, public = true, root = Task, scope = ProjectFactsValue::COL.project_key,
     root_path(Contains),
     where_equal(TaskFactsValue::COL.state = "OPEN"),
     where_optional(TaskFactsValue::COL.priority = priority),
@@ -5208,8 +5208,8 @@ answer from what it observed:
 )]
 pub struct Display;
 
-// In the contribution that owns it:
-setup.reading(DisplayRead::reference(), Display)?;
+// In the owning program feature:
+reading(Display) { value: Display; };
 
 // In a session:
 let display = session.read::<Display>(&body_id, &tolerance)?;
@@ -5220,6 +5220,9 @@ let display = session.read::<Display>(&body_id, &tolerance)?;
 `DisplayRead`, which is the access `observe` has. Generated `{Name}Read`
 operations default to principal-only authorization. For custom abilities,
 declare the operation yourself and use `operation = ..` in place of `reads(..)`.
+Use `reading_ref` if the owning contribution already registers that operation.
+A hand-written contribution registers the operation and calls
+`setup.reading(DisplayRead::reference(), Display)?`.
 
 Every call admits the session's principal against that operation before a kept
 answer is looked up. `observe` runs under a read loan, which ends before
@@ -9330,7 +9333,7 @@ pub struct EquipmentBoxIndex;
 
 #[derive(Clone, WorthQuery)]
 #[worth_query(schema = Schema, context = ShopContext, namespace = FIND_EQ,
-    scope = FloorId, managed_index = EquipmentBoxIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorId, public = true, managed_index = EquipmentBoxIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindEquipmentInBox {
     #[worth_query(scope)] pub floor: String,
     #[worth_query(probe)] pub region: QueryBox2D,

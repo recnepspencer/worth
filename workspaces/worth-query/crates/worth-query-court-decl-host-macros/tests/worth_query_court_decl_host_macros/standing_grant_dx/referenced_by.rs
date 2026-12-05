@@ -25,7 +25,7 @@ pub struct SiteGrantRow {
 /// Every grant standing over the scoped site.
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = QmsSchema, context = Desktop, namespace = QMS, member,
-    result = SiteGrantRow, root = RoleGrant, limits = 16)]
+    result = SiteGrantRow, public = true, root = RoleGrant, limits = 16)]
 pub struct SiteGrants {
     #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,
