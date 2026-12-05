@@ -3,18 +3,15 @@
 use super::{admit_branch, BranchDenial};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
-use crate::session::{WorthQueryHostSession, WorthQueryReadDenial};
+use crate::session::WorthQueryReadDenial;
 use std::marker::PhantomData;
 use std::ops::Deref;
 use std::sync::Arc;
-use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::{
     fragment::RecordSelection, ApplicationSchema,
 };
 use worth_query_execution::facade::primary_graph::{
-    OverlayEntryKey, SignalOverlayPage, WorthQuerySessionReading, WorthQuerySignalReadingAnswer,
-    WorthQuerySignalReadingCache, WorthQuerySignalReadingPage, WorthQuerySignalReadingRequest,
-    WorthQuerySignalReadingReuse,
+    WorthQuerySessionReading, WorthQuerySignalReadingReuse,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 
@@ -104,86 +101,24 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         use BranchSignalComparisonDenial as Denial;
         admit_branch(self.session, *branch).map_err(Denial::Branch)?;
         admit_branch(self.session, *target).map_err(Denial::Branch)?;
-        let target = read_signal::<P, R>(
-            &self.session.for_branch(*target),
-            root,
-            WorthQuerySignalReadingReuse::Standalone,
-        )
-        .map_err(Denial::Reading)?;
-        let branch = read_signal::<P, R>(
-            &self.session.for_branch(*branch),
-            root,
-            WorthQuerySignalReadingReuse::Target(&target.artifacts),
-        )
-        .map_err(Denial::Reading)?;
+        let target = self
+            .session
+            .for_branch(*target)
+            .read_signal::<R>(root, WorthQuerySignalReadingReuse::Standalone)
+            .map_err(Denial::Reading)?;
+        let branch = self
+            .session
+            .for_branch(*branch)
+            .read_signal::<R>(
+                root,
+                WorthQuerySignalReadingReuse::Target(&target.artifacts),
+            )
+            .map_err(Denial::Reading)?;
         Ok(BranchSignalComparison {
             branch: branch.value,
             target: target.value,
             recomputed: branch.artifacts.overlay.recomputed(),
             shared: branch.artifacts.overlay.shared(),
         })
-    }
-}
-
-pub(super) fn read_signal<P, R>(
-    session: &WorthQueryHostSession<'_, P::Schema, P>,
-    root: &Key<P::Schema, R>,
-    reuse: WorthQuerySignalReadingReuse<'_>,
-) -> Result<WorthQuerySignalReadingAnswer<R::Value>, WorthQueryReadDenial<R::Stopped>>
-where
-    P: InstallableProgram,
-    R: WorthQuerySessionReading<P::Schema, Parameters = ()>,
-    R::Value: Send + Sync + 'static,
-    Key<P::Schema, R>: Clone,
-{
-    let cache = DirectoryPageCache(
-        session
-            .home
-            .home()
-            .and_then(|home| home.directory.as_deref()),
-    );
-    session.read_signal::<R>(
-        root,
-        WorthQuerySignalReadingRequest {
-            cache: &cache,
-            reuse,
-        },
-    )
-}
-
-struct DirectoryPageCache<'a>(Option<&'a super::super::super::runtime::DirectoryHome>);
-
-impl WorthQuerySignalReadingCache for DirectoryPageCache<'_> {
-    fn inspect(
-        &self,
-        page: &WorthQuerySignalReadingPage,
-        execution: &ExecutionRequest<'_, '_>,
-        inspect: &mut dyn FnMut(SignalOverlayPage<'_>),
-    ) {
-        if let Some(overlay) = self
-            .0
-            .and_then(|home| home.signal_overlay(page.branch(), page.program()?))
-            && overlay.schema_version() == page.schema()
-        {
-            overlay.inspect(page.slot(), page.scope(), execution, |stored| {
-                inspect(stored);
-                Some(())
-            });
-        }
-    }
-
-    fn persist(
-        &self,
-        page: &WorthQuerySignalReadingPage,
-        execution: &ExecutionRequest<'_, '_>,
-        entries: &[(OverlayEntryKey, &[u8])],
-    ) {
-        if let Some(overlay) = self
-            .0
-            .and_then(|home| home.signal_overlay(page.branch(), page.program()?))
-            && overlay.schema_version() == page.schema()
-        {
-            overlay.persist(page.slot(), page.scope(), execution, entries);
-        }
     }
 }

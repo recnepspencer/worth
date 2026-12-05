@@ -56,7 +56,7 @@ pub(super) fn draft(
     let mut changed = BTreeSet::new();
     for field in keys {
         let policy = basis.policies.relation_column(target.kind, field);
-        let column = describe::column(field);
+        let column = describe::column(basis.layout, field);
         let held = target.fields.get(field);
         let incoming = source.fields.get(field);
         let bases = if policy.counter.is_some() {
@@ -231,6 +231,7 @@ fn counter_present(values: WorthQueryComparedValues<'_>) -> bool {
 /// Record the payload of an added, removed or changed edge in a whole-product
 /// history window or review. Membership-only disclosure never calls this.
 pub(super) fn describe_changes(
+    layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
     changes: &mut Vec<WorthQuerySemanticChange>,
     named: &NamedRelation,
     before: Option<&Fields>,
@@ -250,7 +251,7 @@ pub(super) fn describe_changes(
                 kind: named.relation.clone(),
                 from: named.from.clone(),
                 to: named.to.clone(),
-                column: describe::column(field),
+                column: describe::column(layout, field),
                 before: before.cloned(),
                 after: after.cloned(),
                 decision: None,

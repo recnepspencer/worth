@@ -73,11 +73,11 @@ fn assert_refused(
     };
     let before = revision();
     let result = session.run(add(2, [-10.0; 3], [-9.0; 3], None));
-    let Err(WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(
-        denial,
-    ))) = result
-    else {
+    let Err(WorthQuerySessionRunDenial::Uncommitted(uncommitted)) = result else {
         panic!("expected a commit denial: {result:?}");
+    };
+    let WorthQueryApplicationUncommitted::Denied(denial) = *uncommitted else {
+        panic!("expected a commit denial: {uncommitted:?}");
     };
     assert!(
         matches!(

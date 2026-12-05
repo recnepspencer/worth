@@ -28,6 +28,7 @@ fn column() -> WorthQueryMergedColumn {
             CanonicalFieldPath::single(FieldKey::new("field").expect("field key")),
         ),
         aspect: String::new(),
+        aspect_path: None,
         field: String::new(),
     }
 }

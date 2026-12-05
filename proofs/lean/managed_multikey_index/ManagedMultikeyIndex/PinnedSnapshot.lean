@@ -1,4 +1,6 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/receiver/context.rs:69-169 sha256:5c597f9da92ab2e1319b1df854478f5e1931f18c37852a53f10cd8272fea16c6
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorization_observation.rs:60-107 sha256:969832aa46f6aba743a3a2a83a804a008efdc92494d9f2cf337151b1386202bc
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read.rs:219-239 sha256:644f1971d2b5e0bf9ac2290e5c7956d4423f7f7f8138ef091b53cbc1ce0afdab
 import StoreM4.PinSafety
 
 /-!
@@ -11,8 +13,9 @@ Models Issue #610 capability 3 aligned directly with WORTH's real custody model:
   in-memory page GC; `SnapshotCustody` captures `Option (MemRoot Page)` at
   pin time. Non-ready snapshots explicitly cold-build at the pinned basis or
   return a typed refusal (`refusedNotReady`) — never assuming always-Ready.
-* Branch-head authorization runs BEFORE root lookup
-  (`unauthorized_branch_denied_before_lookup`).
+* Both branch-head and retained Source authorization precede root lookup
+  (`unauthorized_branch_denied_before_lookup` and
+  `unauthorized_source_denied_before_pinned_lookup`).
 * Durable sealed roots coordinate directly with `StoreM4.PinSafety`:
   an in-flight top-k traversal holding `activeReaderLoans > 0` keeps its
   durable root protected across arbitrary lease-expiry attempts and
@@ -87,17 +90,17 @@ def pinSnapshot {Page : Type} (s : ManagedIndexState Page) (pinId : Nat) :
   (s', custody)
 
 /-- Pinned-snapshot managed-index read:
-    1. Branch-head authorization runs BEFORE any root lookup.
+    1. Branch-head authorization and Source authorization at the pin precede lookup.
     2. If `capturedMemRoot` was captured while `ready`, serve directly from the
        immutable shared `Arc` root.
     3. If no retained root was captured (`evicted`/`rebuilding`/`created`/`failed`/
        `disposed`), either cold-build at the pinned basis or return typed refusal. -/
 def readPinnedSnapshot {Page : Type}
-    (authorized : Bool) (allowColdBuild : Bool)
+    (headAuthorized sourceAuthorizedAtPin : Bool) (allowColdBuild : Bool)
     (coldBuilder : Basis → MemRoot Page)
     (state : ManagedIndexState Page)
     (custody : SnapshotCustody Page) : PinnedReadOutcome Page :=
-  if !authorized then
+  if !headAuthorized || !sourceAuthorizedAtPin then
     PinnedReadOutcome.deniedUnauthorized
   else
     match custody.capturedMemRoot with
@@ -113,9 +116,16 @@ def readPinnedSnapshot {Page : Type}
 /-- Branch-head authorization runs BEFORE root lookup: an unauthorized read is
     always denied regardless of index lifecycle or captured root. -/
 theorem unauthorized_branch_denied_before_lookup {Page : Type}
+    (sourceAuthorizedAtPin allowColdBuild : Bool) (coldBuilder : Basis → MemRoot Page)
+    (state : ManagedIndexState Page) (custody : SnapshotCustody Page) :
+    readPinnedSnapshot false sourceAuthorizedAtPin allowColdBuild coldBuilder state custody =
+      PinnedReadOutcome.deniedUnauthorized := rfl
+
+/-- A current grant cannot disclose a Source whose policy refused at the pin. -/
+theorem unauthorized_source_denied_before_pinned_lookup {Page : Type}
     (allowColdBuild : Bool) (coldBuilder : Basis → MemRoot Page)
     (state : ManagedIndexState Page) (custody : SnapshotCustody Page) :
-    readPinnedSnapshot false allowColdBuild coldBuilder state custody =
+    readPinnedSnapshot true false allowColdBuild coldBuilder state custody =
       PinnedReadOutcome.deniedUnauthorized := rfl
 
 /-- When a snapshot is pinned while `ready`, its captured shared `Arc` root
@@ -126,7 +136,7 @@ theorem ready_pin_survives_lifecycle_and_commits {Page : Type}
     (allowColdBuild : Bool) (coldBuilder : Basis → MemRoot Page)
     (hReady : s.lifecycle = ManagedIndexLifecycle.ready)
     (hRoot : s.retainedMemRoot = some root) :
-    readPinnedSnapshot true allowColdBuild coldBuilder sLater (pinSnapshot s pinId).2 =
+    readPinnedSnapshot true true allowColdBuild coldBuilder sLater (pinSnapshot s pinId).2 =
       PinnedReadOutcome.hitMemRoot root := by
   simp [pinSnapshot, readPinnedSnapshot, hReady, hRoot]
 
@@ -137,7 +147,7 @@ theorem nonready_pin_builds_or_refuses {Page : Type}
     (s sLater : ManagedIndexState Page) (pinId : Nat)
     (allowColdBuild : Bool) (coldBuilder : Basis → MemRoot Page)
     (hNotReady : s.lifecycle ≠ ManagedIndexLifecycle.ready) :
-    readPinnedSnapshot true allowColdBuild coldBuilder sLater (pinSnapshot s pinId).2 =
+    readPinnedSnapshot true true allowColdBuild coldBuilder sLater (pinSnapshot s pinId).2 =
       if allowColdBuild then
         PinnedReadOutcome.coldBuiltAtBasis s.liveBasis (coldBuilder s.liveBasis)
       else

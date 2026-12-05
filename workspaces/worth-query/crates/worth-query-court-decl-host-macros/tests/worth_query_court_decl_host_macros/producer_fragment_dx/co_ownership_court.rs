@@ -149,10 +149,11 @@ fn assert_direct_delete_refused(session: &super::Session<'_, super::SketchProgra
             extra: None,
         })
         .expect_err("the child remains owned by the source's publication");
-    let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(denial)) =
-        refusal
-    else {
+    let WorthQuerySessionRunDenial::Uncommitted(uncommitted) = refusal else {
         panic!("expected an authored retirement refusal: {refusal:?}");
+    };
+    let WorthQueryApplicationUncommitted::Denied(denial) = *uncommitted else {
+        panic!("expected an authored retirement refusal: {uncommitted:?}");
     };
     assert!(matches!(
         denial

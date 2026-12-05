@@ -137,7 +137,7 @@ where
                     .for_workflow_birth::<Spec, Role>(vocabulary()?, &required)
                     .map_err(Denial::Binding)?;
                 let lease = session.open_lease(&scope).map_err(|cause| {
-                    Denial::Run(WorthQuerySessionRunDenial::Request(
+                    Denial::Run(WorthQuerySessionRunDenial::from(
                         WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
                     ))
                 })?;
@@ -147,7 +147,7 @@ where
                         worth_execution::ExecutionAllocationPolicy::Execution(&lease),
                         |phase, receipt| session.settle_commit(phase, receipt),
                     )
-                    .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
+                    .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::from(cause)))?;
                 let commit = map_mutation_outcome(outcome).map_err(Denial::Run)?;
                 let instance = required
                     .instance_in(commit.receipt())

@@ -28,29 +28,34 @@ impl Setup {
             ),
         )
         .unwrap();
-        let result = world
+        let setup = Self {
+            world,
+            calls,
+            scope,
+            principal,
+        };
+        setup.insert_item("authorized-item", "shared", 0x919c_0000);
+        setup
+    }
+    fn insert_item(&self, identity: &str, name: &str, key: u64) {
+        let result = self
+            .world
             .runtime()
-            .request(&principal, &scope)
-            .on_branch(world.current_world())
+            .request(&self.principal, &self.scope)
+            .on_branch(self.world.current_world())
             .advanced()
             .mutate(Edit::Item {
                 directory: "catalog".into(),
-                identity: "authorized-item".into(),
-                name: "shared".into(),
+                identity: identity.into(),
+                name: name.into(),
             })
-            .idempotency(&0x919c_0000u64)
-            .execute_in_program(&world, ExecutionAllocationPolicy::SystemAllocation)
+            .idempotency(&key)
+            .execute_in_program(&self.world, ExecutionAllocationPolicy::SystemAllocation)
             .unwrap();
         assert!(matches!(
             result,
             WorthQueryApplicationMutationOutcome::Committed { .. }
         ));
-        Self {
-            world,
-            calls,
-            scope,
-            principal,
-        }
     }
     fn set_readable(&self, readable: bool, key: u64) {
         let before = self.calls.native.updates.load(Ordering::SeqCst);

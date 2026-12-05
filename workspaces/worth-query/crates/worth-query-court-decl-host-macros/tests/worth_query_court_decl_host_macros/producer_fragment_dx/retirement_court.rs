@@ -50,10 +50,11 @@ fn retire(mut sketches: Sketches) -> Sketches {
             extra: None,
         })
         .unwrap_err();
-    let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(denial)) =
-        refusal
-    else {
+    let WorthQuerySessionRunDenial::Uncommitted(uncommitted) = refusal else {
         panic!("direct output deletion must refuse: {refusal:?}");
+    };
+    let WorthQueryApplicationUncommitted::Denied(denial) = *uncommitted else {
+        panic!("direct output deletion must refuse: {uncommitted:?}");
     };
     let error = denial
         .authored_retirement_error()
@@ -182,10 +183,13 @@ fn refuse_extra(
             extra: Some(extra),
         })
         .unwrap_err();
-    match refusal {
-        WorthQuerySessionRunDenial::Uncommitted(
-            WorthQueryApplicationUncommitted::ProductPreparationPending(pending),
-        ) if sketches.path.is_some() => {
+    let WorthQuerySessionRunDenial::Uncommitted(uncommitted) = refusal else {
+        panic!("expected Native authored retirement refusal: {refusal:?}");
+    };
+    match *uncommitted {
+        WorthQueryApplicationUncommitted::ProductPreparationPending(pending)
+            if sketches.path.is_some() =>
+        {
             assert_eq!(
                 pending.stage(),
                 WorthQueryProductPreparationStage::PreparingNative
@@ -211,10 +215,9 @@ fn refuse_extra(
             drop(sketches);
             open_directory(path)
         }
-        WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(
-            denial,
-        )) if sketches.path.is_none()
-            || expected == AuthoredRetirementRefusal::DifferentSourcePublication =>
+        WorthQueryApplicationUncommitted::Denied(denial)
+            if sketches.path.is_none()
+                || expected == AuthoredRetirementRefusal::DifferentSourcePublication =>
         {
             assert_eq!(
                 denial

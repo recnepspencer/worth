@@ -52,6 +52,7 @@ python3 tools/lean/run_lean.py build proofs/lean/managed_multikey_index \
 | `TopKBM25` | `toRankedBlock_sound`, `prunedBm25TopK_eq_exactBm25TopK` | End-to-end BM25 top-k equivalence over `PostingBlock`s with soundness proved directly from block summaries |
 | `TopKBM25` | `prunedTopKCosted_val`, `prunedTopKCosted_visits_fewer_blocks` | Concrete BM25 pruning-occurs witness: pruned search strictly pays fewer steps than unpruned scan |
 | `PinnedSnapshot` | `unauthorized_branch_denied_before_lookup` | Branch-head admission check runs before any root lookup |
+| `PinnedSnapshot` | `unauthorized_source_denied_before_pinned_lookup` | A current grant cannot open a Source refused at the pinned commit |
 | `PinnedSnapshot` | `ready_pin_survives_lifecycle_and_commits` | Shared-`Arc` in-memory root captured while `Ready` survives later commits and lifecycle transitions |
 | `PinnedSnapshot` | `nonready_pin_builds_or_refuses` | Snapshots pinned outside `Ready` (`Evicted`/`Rebuilding`/etc.) explicitly cold-build at the pinned basis or return typed `refusedNotReady` |
 | `PinnedSnapshot` | `inflight_reader_loan_protects_durable_root_across_trace` | Inductive trace safety using `StoreM4.PinSafety.expireStep_retains_protection_while_held` and `reclaim_disjoint_preserves_active_pins` (derived from `activeReaderLoans > 0`) |

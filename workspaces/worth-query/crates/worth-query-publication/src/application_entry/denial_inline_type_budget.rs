@@ -17,3 +17,12 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
         );
     }
 }
+
+#[test]
+fn request_query_denial_fits_in_a_small_result() {
+    let size = std::mem::size_of::<WorthQueryApplicationRequestQueryDenial>();
+    assert!(
+        size <= 128,
+        "query denial exceeds the default Clippy threshold: {size} bytes"
+    );
+}

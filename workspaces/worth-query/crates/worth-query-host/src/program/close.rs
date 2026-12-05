@@ -20,6 +20,26 @@ pub type HomeCloseWithRefused<P> = WorthQueryHomeClosePolicyRefused<Home<P>, Hom
 
 impl<P: InstallableProgram + 'static> Home<P> {
     /// Close using an admitted request or the installed execution policy.
+    ///
+    /// ```
+    /// #![deny(clippy::wildcard_imports)]
+    /// use worth_query_host::{Home, InstallableProgram};
+    /// use worth_query_host::facade::{
+    ///     primary_graph::{ContentRef, ContentRefId}, WorthQueryHomeCloseOptions,
+    /// };
+    ///
+    /// fn close<P: InstallableProgram + 'static>(
+    ///     home: Home<P>,
+    /// ) -> Result<(), worth_query_host::HomeCloseWithRefused<P>> {
+    ///     let _clock = home.clock();
+    ///     home.close_with(WorthQueryHomeCloseOptions::DEFAULT)?.reclaim();
+    ///     Ok(())
+    /// }
+    ///
+    /// fn reference_id(reference: ContentRef) -> ContentRefId {
+    ///     reference
+    /// }
+    /// ```
     pub fn close_with<'request, 'authority: 'request>(
         self,
         options: impl Into<WorthQueryHomeCloseOptions<'request, 'authority>>,

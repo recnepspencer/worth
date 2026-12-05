@@ -21,6 +21,12 @@ impl WorthQueryUndeclaredRecordSelection {
 }
 
 impl WorthQueryPrimaryGraphLayout {
+    pub fn declared_aspect_path(&self, native_aspect: &str) -> Option<&str> {
+        self.value_bindings
+            .fragments()
+            .declared_aspect_path(native_aspect)
+    }
+
     pub fn aspect_selection(
         &self,
         name: &str,

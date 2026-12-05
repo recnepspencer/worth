@@ -191,7 +191,9 @@ impl WorkflowDraft<'_, '_, '_, '_> {
             workflow,
             subject,
             read: self.record(stale.read)?,
-            column: column.as_ref().map(describe::column),
+            column: column
+                .as_ref()
+                .map(|field| describe::column(self.basis.layout, field)),
         };
         let kind = match stale.cause {
             WorkflowEvidenceCause::GrantChanged => Kind::RebacGrantStale,

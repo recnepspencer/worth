@@ -1,6 +1,9 @@
 //! Existing-field writes retain exact observation and parent-conflict requirements.
 use super::*;
 use worth_foundational::facade::PortableAspectContractBasis;
+use worth_query_declaration::facade::application_schema::fragment::{
+    ColumnPosture, RecordFieldDefinition,
+};
 use worth_relational::facade::transactions::AspectMutationMode;
 impl EffectCore<'_> {
     pub fn write_field(
@@ -10,7 +13,10 @@ impl EffectCore<'_> {
         encoder: &dyn FieldEncoder,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let column = self.layout.record_column(field)?;
-        if !column.writable() || column.within_optional_record() {
+        if !column.writable() {
+            return Err(self.non_writable_column_denial(field, column));
+        }
+        if column.within_optional_record() {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
                 column.path(),
@@ -31,7 +37,10 @@ impl EffectCore<'_> {
         let EntityReference::Existing(entity_id) = target.reference else {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
-                field.field(),
+                format!(
+                    "{}: use initialize_field for a newly created entity",
+                    column.path()
+                ),
             ));
         };
         let locator = self.field_locator(field.entity(), field.aspect(), field.field())?;
@@ -62,8 +71,10 @@ impl EffectCore<'_> {
         encoder: Option<&dyn FieldEncoder>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let column = self.layout.record_column(field)?;
-        if !column.writable()
-            || column.within_optional_record()
+        if !column.writable() {
+            return Err(self.non_writable_column_denial(field, column));
+        }
+        if column.within_optional_record()
             || column.presence()
                 != worth_query_installation::facade::ApplicationFieldPresence::Optional
         {
@@ -90,7 +101,10 @@ impl EffectCore<'_> {
         let EntityReference::Existing(entity_id) = target.reference else {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
-                field.field(),
+                format!(
+                    "{}: use initialize_field for a newly created entity",
+                    column.path()
+                ),
             ));
         };
         let locator = self.field_locator(field.entity(), field.aspect(), field.field())?;
@@ -104,6 +118,24 @@ impl EffectCore<'_> {
             value,
         )
     }
+    fn non_writable_column_denial(
+        &self,
+        field: ColumnIdentity,
+        column: &RecordFieldDefinition,
+    ) -> WorthQueryApplicationAttemptDenial {
+        let resolve_key = column.posture() == ColumnPosture::Key
+            || self
+                .layout
+                .field(field.entity(), field.aspect(), field.field())
+                .is_some_and(|installed| installed.unique && installed.equality_queryable);
+        let kind = if resolve_key {
+            WorthQueryApplicationAttemptDenialKind::ImmutableKeyColumn
+        } else {
+            WorthQueryApplicationAttemptDenialKind::UndeclaredEffect
+        };
+        denial(kind, column.path())
+    }
+
     pub fn write_required_value(
         &mut self,
         field: &ApplicationFieldBindingLocus,

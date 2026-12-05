@@ -84,15 +84,28 @@ impl<'de> Deserialize<'de> for WorthQueryDomainRefusal {
     }
 }
 
-worth_query_admission::query_denial_report!(
-    WorthQueryDomainRefusal,
-    "query.operation.domain_refusal",
-    Invariant,
-    "An application rule refused the operation.",
-);
+impl std::fmt::Display for WorthQueryDomainRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.message())
+    }
+}
 
-impl std::error::Error for WorthQueryDomainRefusal {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        None
+impl std::error::Error for WorthQueryDomainRefusal {}
+
+impl worth_execution::report::Reportable for WorthQueryDomainRefusal {
+    fn denial_class(&self) -> worth_execution::report::DenialClass {
+        worth_execution::report::DenialClass::Invariant
+    }
+
+    fn disposition(&self) -> worth_execution::report::Disposition {
+        worth_execution::report::Disposition::Final
+    }
+
+    fn report_code(&self) -> worth_execution::report::ReportCode {
+        worth_query_admission::query_denial_description!(@code "query.operation.domain_refusal")
+    }
+
+    fn diagnostic_summary(&self) -> &'static str {
+        "An application rule refused the operation."
     }
 }

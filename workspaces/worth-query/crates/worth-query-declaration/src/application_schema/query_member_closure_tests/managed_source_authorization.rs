@@ -139,7 +139,7 @@ fn members_with_source(
     members
 }
 #[test]
-fn ability_source_keeps_its_ordinary_pinned_contract_but_requires_current_only_parent() {
+fn ability_source_closes_with_a_pinned_parent() {
     let current = members_with_source(true, ApplicationQueryBasisSupport::current_only());
     assert_eq!(validate_application_query_members(&current), Ok(()));
     let ApplicationSchemaMember::ApplicationQuery { definition: source } =
@@ -152,13 +152,7 @@ fn ability_source_keeps_its_ordinary_pinned_contract_but_requires_current_only_p
         "the existing ordinary Source contract was preserved"
     );
     let pinned = members_with_source(true, ApplicationQueryBasisSupport::current_and_pinned());
-    assert!(matches!(
-        validate_application_query_members(&pinned),
-        Err(ApplicationSchemaDeclarationDenial::InvalidManagedIndex {
-            cause: ApplicationManagedIndexDefinitionDenial::UnsupportedParentBasis,
-            ..
-        })
-    ));
+    assert_eq!(validate_application_query_members(&pinned), Ok(()));
     let public = members_with_source(false, ApplicationQueryBasisSupport::current_and_pinned());
     assert_eq!(
         validate_application_query_members(&public),

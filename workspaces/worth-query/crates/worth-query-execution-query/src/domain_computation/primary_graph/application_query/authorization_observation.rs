@@ -3,9 +3,15 @@ use worth_query_installation::facade::{
     WorthQueryInstalledApplicationQuery, WorthQueryInstalledApplicationQueryAuthorization,
 };
 
-use super::WorthQueryApplicationQueryAccessContext;
+use super::{WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationQueryAccessContext};
+use crate::domain_computation::authorization::admission::policy_decision::WorthQueryInstalledPolicySubject;
 use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_contracts::facade::{
+    WorthQueryOperationAuthorizationDenialKind as AuthorizationDenial,
+    WorthQueryOperationAuthorizationRefusalKind as Refusal,
+};
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -49,5 +55,54 @@ where
             access,
             requirement,
         )
+    }
+
+    /// Recheck the installed READ on selected truth after admitting current
+    /// security. Historical truth can withhold a read but grants no authority
+    /// beyond the current admission.
+    pub(super) fn require_read_at_selected_truth<
+        Query,
+        Parameters,
+        QueryResult,
+        Principal,
+        PrincipalIdentity,
+        Scope,
+    >(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        relational: &worth_relational::facade::runtime::RelationalRuntime,
+        plan: &WorthQueryAdmittedApplicationQueryPlan<
+            '_,
+            Schema,
+            Query,
+            Parameters,
+            QueryResult,
+            Principal,
+            PrincipalIdentity,
+            Scope,
+        >,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+        let requirement = match plan.query.authorization() {
+            WorthQueryInstalledApplicationQueryAuthorization::Public => return Ok(()),
+            WorthQueryInstalledApplicationQueryAuthorization::Ability(requirement) => requirement,
+        };
+        let subject = WorthQueryInstalledPolicySubject {
+            relational,
+            snapshot: plan.basis.snapshot_handle().clone(),
+            principal_entity_id: plan.principal.principal_entity_id(),
+            scope_identity: plan.scope,
+            binding_identity: plan.query.binding_identity(),
+        };
+        let policy = requirement.policy();
+        let decision = subject
+            .decide(execution, self, requirement)?
+            .require_within_ceiling(policy)?;
+        if !decision.is_allowed() {
+            return Err(WorthQueryOperationAuthorizationDenial::new(
+                AuthorizationDenial::Refused(Refusal::PermissionDenied),
+                policy,
+            ));
+        }
+        Ok(())
     }
 }

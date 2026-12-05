@@ -369,6 +369,7 @@ impl RelationDraft<'_, '_> {
                 WorthQueryRecordChange::Moved => (None, None),
             };
             super::relation_payload::describe_changes(
+                self.basis.layout,
                 &mut self.draft.changes,
                 &named,
                 before,

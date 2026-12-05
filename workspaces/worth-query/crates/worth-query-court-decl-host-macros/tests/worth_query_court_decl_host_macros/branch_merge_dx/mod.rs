@@ -12,6 +12,7 @@ mod diff_court;
 pub(crate) mod disclosure_court;
 mod disclosure_scope_court;
 mod disclosure_trace;
+mod effect_denial_court;
 mod explained_court;
 mod field_policy_court;
 mod governance_court;

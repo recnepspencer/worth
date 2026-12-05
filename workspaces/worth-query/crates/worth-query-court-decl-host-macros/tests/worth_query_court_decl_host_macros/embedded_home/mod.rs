@@ -200,11 +200,10 @@ fn edit_notebook(home: &Home<Notebook>) {
     let refused = reader.run(Remove { id: 13 }).unwrap_err();
     assert!(
         matches!(
-            refused,
-            WorthQuerySessionRunDenial::Request(MutationDenial::Authorization(ref denial))
-            if denial.kind() == WorthQueryOperationAuthorizationDenialKind::Refused(
+            &refused,
+            WorthQuerySessionRunDenial::Request(request_denial) if matches!(request_denial.as_ref(), MutationDenial::Authorization(denial) if denial.kind() == WorthQueryOperationAuthorizationDenialKind::Refused(
                 WorthQueryOperationAuthorizationRefusalKind::PermissionDenied
-            )
+            ))
         ),
         "{refused:?}"
     );

@@ -185,7 +185,7 @@ where
                     bound,
                     &|phase, receipt| session.settle_commit(phase, receipt),
                 )
-                .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
+                .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::from(cause)))?;
                 map_mutation_outcome(outcome).map_err(Denial::Run)
             },
         )

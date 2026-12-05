@@ -4,12 +4,12 @@ use std::num::NonZeroUsize;
 use worth_foundational::facade::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
+use worth_query_host::facade::application_contribution::WorthQueryManagedComputationResourceDenial as Resource;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationCommitDenialKind as CommitKind,
     WorthQueryApplicationUncommitted as Uncommitted,
     WorthQueryOwnedRelationRefusal as Refusal,
 };
-use worth_query_host::facade::application_contribution::WorthQueryManagedComputationResourceDenial as Resource;
 use worth_query_host::facade::WorthQuerySessionRunDenial as Run;
 
 use super::handler::{observed, Observed};
@@ -117,7 +117,8 @@ fn a_ceiling_anywhere_below_the_cascade_refuses_without_a_partial_delete() {
     for step in 1..=PROBES {
         let denial = delete_under(&desk, refused * step / (PROBES + 1)).unwrap_err();
         assert!(denial.owned_relation().is_none(), "{denial:?}");
-        if let Run::Uncommitted(Uncommitted::Denied(denial)) = &denial
+        if let Run::Uncommitted(uncommitted) = &denial
+            && let Uncommitted::Denied(denial) = uncommitted.as_ref()
             && let CommitKind::ExecutionResource {
                 denial: Resource::WorkExhausted,
                 ..

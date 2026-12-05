@@ -375,9 +375,9 @@ worth_query_admission::query_denial_report!(
     WorthQuerySessionRunDenial<DomainDenial>,
     "query.host.session.run", "The session could not complete the operation.",
     match {
-        Self::Request(cause) => (from cause),
-        Self::DomainDenied(cause) => (from cause),
-        Self::Uncommitted(cause) => (from cause),
+        Self::Request(cause) => (from cause.as_ref()),
+        Self::DomainDenied(cause) => (from cause.as_ref()),
+        Self::Uncommitted(cause) => (from cause.as_ref()),
         Self::AlreadyCommitted(_) | Self::RecoveredCommitted(_) | Self::IdempotencyIntentDrift => (Conflict),
         Self::AutoIdempotencyKeysExhausted => (Exhausted),
         Self::Cancelled => (Cancelled),

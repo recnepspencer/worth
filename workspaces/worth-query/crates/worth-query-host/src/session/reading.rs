@@ -18,11 +18,13 @@ use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementDenial,
     primary_graph::{
         WorthQuerySessionReading, WorthQuerySessionReadingDenial, WorthQuerySignalReadingAnswer,
-        WorthQuerySignalReadingRequest,
+        WorthQuerySignalReadingRequest, WorthQuerySignalReadingReuse,
     },
 };
 
 use worth_query_publication::facade::application_entry::WorthQueryApplicationReadObservation;
+
+use crate::application_home::reading_cache::DirectoryReadingCache;
 
 use super::{
     WorthQueryHostSession, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
@@ -51,7 +53,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     pub(crate) fn read_signal<R>(
         &self,
         root: &<R::Root as RecordSelection>::Value,
-        overlay: WorthQuerySignalReadingRequest<'_>,
+        reuse: WorthQuerySignalReadingReuse<'_>,
     ) -> Result<WorthQuerySignalReadingAnswer<R::Value>, WorthQueryReadDenial<R::Stopped>>
     where
         R: WorthQuerySessionReading<Schema, Parameters = ()>,
@@ -61,8 +63,16 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
+        let cache = DirectoryReadingCache::for_home(self.home.home());
         self.with_funded_read(&scope, false, |phase| {
-            request.read_installed_signal::<R>(&phase, root, overlay)
+            request.read_installed_signal::<R>(
+                &phase,
+                root,
+                WorthQuerySignalReadingRequest {
+                    cache: &cache,
+                    reuse,
+                },
+            )
         })
         .map_err(WorthQueryReadDenial::ExecutionRequest)?
         .map_err(WorthQueryReadDenial::Reading)
@@ -71,7 +81,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     /// The answer of installed reading `R` rooted at `root`.
     ///
     /// The session's principal is admitted first, whether or not the answer
-    /// is kept.
+    /// is kept. Signal readings can reuse the Home's Directory pages.
     pub fn read<R>(
         &self,
         root: &<R::Root as RecordSelection>::Value,
@@ -101,8 +111,15 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
+        let cache = DirectoryReadingCache::for_home(self.home.home());
+        let overlay = (observation.is_none() && R::SIGNAL_TOPOLOGY.is_some()).then_some(
+            WorthQuerySignalReadingRequest {
+                cache: &cache,
+                reuse: WorthQuerySignalReadingReuse::Standalone,
+            },
+        );
         self.with_funded_read(&scope, observation.is_some(), |phase| {
-            request.read_installed_reading::<R>(&phase, observation, root, parameters)
+            request.read_installed_reading::<R>(&phase, observation, root, parameters, overlay)
         })
         .map_err(WorthQueryReadDenial::ExecutionRequest)?
         .map_err(WorthQueryReadDenial::Reading)

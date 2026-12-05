@@ -25,10 +25,16 @@ pub(super) fn entity(
     }
 }
 
-pub(super) fn column(field: &FieldRef) -> WorthQueryMergedColumn {
+pub(super) fn column(
+    layout: &WorthQueryPrimaryGraphLayout,
+    field: &FieldRef,
+) -> WorthQueryMergedColumn {
     WorthQueryMergedColumn {
         locator: planned_single_field_locator(field.aspect.clone(), field.field.clone()),
         aspect: field.aspect.as_str().to_owned(),
+        aspect_path: layout
+            .declared_aspect_path(field.aspect.as_str())
+            .map(str::to_owned),
         field: field.field.as_str().to_owned(),
     }
 }

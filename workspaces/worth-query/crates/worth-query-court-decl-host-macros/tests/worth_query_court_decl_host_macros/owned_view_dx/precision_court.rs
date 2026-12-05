@@ -39,7 +39,7 @@ fn key(key: &str) -> Sought {
 
 fn assert_stale(ended: Result<(), RunDenial>) {
     assert!(
-        matches!(&ended, Err(Run::Uncommitted(Uncommitted::Stale(_)))),
+        matches!(&ended, Err(Run::Uncommitted(uncommitted)) if matches!(uncommitted.as_ref(), Uncommitted::Stale(_))),
         "{ended:?}"
     );
 }

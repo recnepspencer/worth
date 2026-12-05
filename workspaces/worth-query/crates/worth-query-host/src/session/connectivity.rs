@@ -113,7 +113,7 @@ pub struct SessionGraph<'call, 'home, Schema: ApplicationSchema, Program> {
     session: &'call WorthQueryHostSession<'home, Schema, Program>,
 }
 
-pub use worth_foundational::facade::ContentRefId as ContentRef;
+pub use worth_foundational::facade::{ContentRefId, ContentRefId as ContentRef};
 
 /// Reachability and the exact evidence used to answer it.
 pub struct Reachability<Query> {

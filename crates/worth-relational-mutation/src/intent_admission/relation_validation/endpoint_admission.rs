@@ -50,8 +50,9 @@ fn validate_cross_context_endpoint_policy(
 
     Err(CommitConflict::new(
         ConflictClass::InvalidRelationEndpoint {
-            detail: "cross-context relation endpoints are not allowed for this relation kind"
-                .to_string(),
+            detail: "cross-context relation endpoints are not allowed for this relation kind. \
+                     Set the relation kind's cross_context policy to AllowExplicit if it should permit cross-context endpoints."
+                .to_owned(),
         },
     ))
 }

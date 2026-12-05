@@ -77,12 +77,10 @@ fn a_refused_mutation_leaves_the_head_and_its_close_custody_unchanged() {
                 WorthQuerySessionRunAndPinDenial, WorthQuerySessionRunDenial,
             };
             assert!(matches!(
-                denied,
+                &denied,
                 Err(WorthQuerySessionRunAndPinDenial::Mutation(
-                    WorthQuerySessionRunDenial::Request(
-                        WorthQueryApplicationRequestMutationDenial::PrincipalResolution(_)
-                    )
-                ))
+                    WorthQuerySessionRunDenial::Request(request_denial)
+                )) if matches!(request_denial.as_ref(), WorthQueryApplicationRequestMutationDenial::PrincipalResolution(_))
             ));
             assert_eq!(
                 admin.pin_snapshot().unwrap().selected_commit(),
@@ -118,14 +116,19 @@ fn an_unavailable_publication_leaves_no_change_or_frontier() {
             verb: Verb::Resize(71),
         });
         let Err(WorthQuerySessionRunAndPinDenial::Mutation(
-            WorthQuerySessionRunDenial::Uncommitted(
-                WorthQueryApplicationUncommitted::ProductPreparationRefused(refused),
-            ),
+            WorthQuerySessionRunDenial::Uncommitted(uncommitted),
         )) = denied
         else {
             panic!(
                 "expected pre-effect publication refusal, got {:?}",
                 denied.err()
+            );
+        };
+        let WorthQueryApplicationUncommitted::ProductPreparationRefused(refused) = *uncommitted
+        else {
+            panic!(
+                "expected pre-effect publication refusal, got {:?}",
+                uncommitted
             );
         };
         assert!(matches!(
