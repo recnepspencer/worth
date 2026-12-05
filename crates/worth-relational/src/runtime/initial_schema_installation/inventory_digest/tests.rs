@@ -48,9 +48,9 @@ impl CustomInvariantRule for RecordedRule {
     }
 }
 #[test]
-fn borrowed_invariant_digest_preserves_recorded_owned_tuple_encoding_and_order() {
+fn invariant_digest_uses_canonical_registration_encoding_and_order() {
     // Recorded fields: alpha (2,7), UTF-8 display, work13; beta (1,4),
-    // display B, no work ceiling. Both: commit, schema group, touched/block,
+    // display B, no work ceiling. Both: commit, ordinary dispatch, schema group, touched/block,
     // access [1,3]/[2]/[3]/[2]. The reference used explicit LE wire fields,
     // independent of either Rust tuple collector or this production encoder.
     let mut registrations = vec![
@@ -75,7 +75,7 @@ fn borrowed_invariant_digest_preserves_recorded_owned_tuple_encoding_and_order()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>()
     };
-    let expected = "73db667b8e83c4b812de0a8a222366b22101a30161d433a8b64dbc5bd102629d";
+    let expected = "6a8cd0a2be285ac5af415f1bd733c71b4e918ee1a580dad56d1821588facb1a3";
     assert_eq!(
         render(custom_invariant_inventory_digest(&registrations)),
         expected

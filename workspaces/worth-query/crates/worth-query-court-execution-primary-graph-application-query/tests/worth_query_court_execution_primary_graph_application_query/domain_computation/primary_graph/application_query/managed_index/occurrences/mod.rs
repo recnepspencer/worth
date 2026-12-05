@@ -1,4 +1,5 @@
 //! Direct occurrence-update courts for self-referential managed-index Sources.
+mod catalog;
 mod companion;
 mod harness;
 mod schema;
