@@ -5,7 +5,7 @@ use super::measure::MeasureEvent;
 use super::program::{FootprintGraph, MeasureConfig};
 use super::sizing::{Deepen, Widen, WidenAndMeasure};
 use super::*;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use worth_query_host::facade::{
     application_entry::{WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt},
     branches::{
@@ -301,10 +301,10 @@ fn a_clean_upstream_footprint_is_reused_without_running_its_producer() {
 #[test]
 fn a_swallowed_output_or_history_read_refusal_vetoes_settlement() {
     let _gauges = GaugeSettlement::enable();
-    let historical_output = Arc::new(OnceLock::new());
     for forbidden in [
         ForbiddenRead::OpaqueOutputField,
-        ForbiddenRead::HistoricalOutput(historical_output.clone()),
+        ForbiddenRead::HistoricalOutput(Arc::default()),
+        ForbiddenRead::AbsentHistoricalOutput(Arc::default()),
         ForbiddenRead::OwnScope,
         ForbiddenRead::UnadmittedParent,
         ForbiddenRead::Predecessor,

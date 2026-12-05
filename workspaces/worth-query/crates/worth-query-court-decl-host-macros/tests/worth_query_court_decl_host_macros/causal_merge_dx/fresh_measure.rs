@@ -77,6 +77,7 @@ pub enum ForbiddenRead {
     OutputField,
     OpaqueOutputField,
     HistoricalOutput(Arc<OnceLock<EntityId>>),
+    AbsentHistoricalOutput(Arc<OnceLock<EntityId>>),
     OwnScope,
     UnadmittedParent,
 }
@@ -87,7 +88,7 @@ impl ForbiddenRead {
         seed: &WorthQueryApplicationCommitReceipt,
         part: u64,
     ) {
-        let Self::HistoricalOutput(entity) = self else {
+        let (Self::HistoricalOutput(entity) | Self::AbsentHistoricalOutput(entity)) = self else {
             return;
         };
         let part_column = FootprintRow::COL.part;
@@ -102,11 +103,16 @@ impl ForbiddenRead {
         let [id] = outputs.as_slice() else {
             panic!("the seed published one footprint for part {part}: {outputs:?}");
         };
+        // The seeded footprint stays live at this slot throughout settlement.
+        let generation = match self {
+            Self::AbsentHistoricalOutput(_) => id.generation_value().checked_add(1).unwrap(),
+            _ => id.generation_value(),
+        };
         entity
             .set(EntityId::new(
                 PartitionId(id.partition_value()),
                 id.local_slot_value(),
-                id.generation_value(),
+                generation,
             ))
             .unwrap();
     }
@@ -160,7 +166,10 @@ impl OperationHandler<PartSchema, FreshRemeasureBinding> for FreshMeasurer {
             Some(ForbiddenRead::OpaqueOutputField) => {
                 let _ = reader.reader().field(&footprint, FootprintRow::COL.area);
             }
-            Some(ForbiddenRead::HistoricalOutput(entity)) => {
+            Some(
+                ForbiddenRead::HistoricalOutput(entity)
+                | ForbiddenRead::AbsentHistoricalOutput(entity),
+            ) => {
                 let _ = reader
                     .resolve_historical_entity(Footprint::reference(), *entity.get().unwrap());
             }

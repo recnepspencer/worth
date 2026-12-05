@@ -1,5 +1,6 @@
 //! Verify the live entity kind and authorize the selected output identity.
 
+use super::super::super::decision_plan::settled_reads;
 use super::*;
 use std::marker::PhantomData;
 use worth_relational::facade::runtime::ProjectionAspectScope;
@@ -44,8 +45,11 @@ where
     where
         Entity: ApplicationEntityMarkerIdentity<Schema>,
     {
+        settled_reads::admit_entity(self.source_query, Entity::IDENTIFIER, entity_id)
+            .map_err(|denial| decision_plan_denial(denial.kind(), role))?;
         let identity = self.project_live_identity::<Entity>(execution, role, entity_id)?;
-        self.require_named_decision_entity(&identity, Entity::IDENTIFIER)
+        self.native_decision()
+            .observe_entity_identity(identity.native_identity(), Entity::IDENTIFIER)
             .map_err(|denial| decision_plan_denial(denial.kind(), role))?;
         Ok(identity)
     }
