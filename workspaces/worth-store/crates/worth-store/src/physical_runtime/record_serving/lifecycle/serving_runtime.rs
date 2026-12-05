@@ -37,7 +37,7 @@ mod signal_overlay_reclaim;
 mod terminal_head_retirement;
 
 pub struct ServingPhysicalRuntime {
-    journal_registry: crate::physical_runtime::OrderedJournalRegistry,
+    journal_registry: worth_store_ordered_journal::facade::OrderedJournalRegistry,
     journal_growth: std::sync::Arc<crate::physical_runtime::ordered_journal::JournalGrowthTally>,
     scrub: crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner,
     signal_overlay_publication: std::sync::Mutex<()>,
@@ -55,7 +55,7 @@ pub struct ServingPhysicalRuntime {
 impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime::record_serving) fn from_admission(
         foundation: PhysicalStoreInstanceFoundation,
-        journal_registry: crate::physical_runtime::OrderedJournalRegistry,
+        journal_registry: worth_store_ordered_journal::facade::OrderedJournalRegistry,
     ) -> Result<Self, super::super::RecordServingAdmissionInspectionRequired> {
         match PhysicalStoreInstanceParts::from_record_admission(foundation) {
             Ok(parts) => {

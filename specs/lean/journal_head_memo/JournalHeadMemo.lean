@@ -1,8 +1,8 @@
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/publish.rs:200-203 sha256:92aa4608f11d99cc181553db4e63ef5f438763bd7fcebda32043686ae1b0071d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/publish.rs:200-203 sha256:357f5de0506a2521b2d845f5f128c686bab15b260bd66a4555a3d022fe83c9d8
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/plan.rs:325-344 sha256:3a17e0c8b421a4da7b334be02b047caeb6ecadc5403e379d7318c8bf5b45f43b
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/head_memo.rs:27-88 sha256:4d52be856474ab3bb25342657d052f79645fdc32a37f1b83b156137a529691e0
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/successor.rs:62-75 sha256:e5b9eca626a4abf4278d9ca131b0bf5fbd5fca0c9f01b073757ab84533221b32
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/frame.rs:106-133 sha256:9d2a0d2c917c2205ae1ae18c68dbcd95d197d44418d4508759ae6130497f8a98
+-- proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/head_memo.rs:26-81 sha256:fa21fd0751ca2f58c1f2e9bcf3b8762e744dc126477a5755f036fee32c50296b
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/successor.rs:62-76 sha256:b7cb29d35ea80c8e3091ed93d9d072594b27e516f7b882c99814ec2efe60cab6
+-- proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/frame.rs:112-139 sha256:d00be82ef8a7810bad37bf4a919a583241c752fdbb6dcd147c1efb9050a62cfb
 /-
 Remembered journal head headers in ordered-journal bundle planning.
 

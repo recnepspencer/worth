@@ -1,7 +1,6 @@
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{PersistedRecordIdentity, RecordAnchor};
 
-use super::frame::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
 use super::{
     OrderedJournal, OrderedJournalEntry, OrderedJournalPayload, OrderedJournalReadFailure,
     OrderedJournalResolution,
@@ -9,6 +8,7 @@ use super::{
 use crate::physical_runtime::{
     PhysicalRecordId, PhysicalRecordReader, RecordByteLimit, RecordReadLimits,
 };
+use worth_store_ordered_journal::facade::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
 
 impl OrderedJournal<'_> {
     /// Describe one exact position from this original protected reader.
@@ -295,7 +295,8 @@ pub(super) fn read_header_controlled(
             record,
             session.observation().bytes_requested(),
             execution,
-        ),
+        )
+        .map_err(OrderedJournalReadFailure::from),
         None => JournalRecordHeader::decode(&buffer[..filled], journal.name, record, None)
             .map_err(|_| OrderedJournalReadFailure::Damaged),
     }

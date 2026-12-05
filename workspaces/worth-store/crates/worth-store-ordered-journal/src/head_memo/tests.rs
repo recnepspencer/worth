@@ -2,9 +2,7 @@
 //! (`vectorTrace_reads`, `vectorTrace_out`) on the real memo.
 use worth_store_physical_format::PersistedRecordIdentity;
 
-use super::super::frame::JournalRecordHeader;
-use super::FramedHead;
-use crate::physical_runtime::ordered_journal::{OrderedJournalName, OrderedJournalState};
+use super::{FramedHead, JournalHeadMemo, JournalRecordHeader, OrderedJournalName};
 
 enum Step {
     Commit(u64),
@@ -30,7 +28,7 @@ fn head_memo_reproduces_the_lean_model_vectors() {
         Reopen,
         Plan(2),
     ];
-    let mut state = OrderedJournalState::default();
+    let mut state = JournalHeadMemo::default();
     let mut remembered = Vec::new();
     let mut answers = Vec::new();
     for step in trace {
@@ -49,7 +47,7 @@ fn head_memo_reproduces_the_lean_model_vectors() {
             Plan(ordinal) => {
                 answers.push((ordinal, state.take_head_header(journal, record(ordinal))))
             }
-            Reopen => state = OrderedJournalState::default(),
+            Reopen => state = JournalHeadMemo::default(),
         }
     }
     let reads = answers

@@ -5,6 +5,7 @@ use worth_store::physical_runtime::{
     production::PhysicalCheckpointStep, PhysicalCheckpointDeadline,
     PhysicalCheckpointIdempotencyKey, PhysicalCheckpointOutcome, PhysicalCheckpointRequest,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[test]
 fn chunked_publication_waits_for_the_active_physical_checkpoint() {

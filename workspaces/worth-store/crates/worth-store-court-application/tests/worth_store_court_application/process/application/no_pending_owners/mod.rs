@@ -33,11 +33,12 @@ mod workflow_transition_seams;
 use worth_execution::ExecutionRequest;
 use worth_store::physical_runtime::{
     AdmittedPhysicalRecordFormat, AdmittedRecordPlacementPolicy, ManifestEntryCapacity,
-    OrderedJournalName, OrderedJournalPublication, OrderedJournalPublicationFailure,
-    OrderedJournalPublished, PhysicalMutationDeadline, PhysicalRecordFormatDeclaration,
-    PhysicalRecordPlacementPolicy, ServingPhysicalRuntime,
+    OrderedJournalPublication, OrderedJournalPublicationFailure, OrderedJournalPublished,
+    PhysicalMutationDeadline, PhysicalRecordFormatDeclaration, PhysicalRecordPlacementPolicy,
+    ServingPhysicalRuntime,
 };
 use worth_store_application::{ApplicationHomeCloseOutcome, WorldReadmittedApplicationHome};
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 fn open(
     location: &std::path::Path,

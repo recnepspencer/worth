@@ -22,7 +22,7 @@ use crate::physical_runtime::{
 
 use super::{nonempty, restore_admitted_vec, ReservedPhysicalWalGroupMembers};
 use crate::physical_runtime::durability::wal::PhysicalWalReservationDenial;
-use crate::physical_runtime::ordered_journal::{WalFrameScratch, WalGroupScratch};
+use worth_store_wal::{WalFrameScratch, WalGroupScratch};
 
 mod blob_semantic;
 mod declared_identity;

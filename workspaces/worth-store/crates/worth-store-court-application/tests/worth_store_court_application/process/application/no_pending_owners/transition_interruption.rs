@@ -4,6 +4,7 @@ use worth_execution::{CancellationSource, MapKernelStop, SerialMemoryBudget, Ser
 use worth_foundational::facade::HomeProgramTransitionPlanDigest;
 use worth_query_testkit_installation::facade::installation::application_home_binding as bindings;
 use worth_store_application::ApplicationHomeTransitionIntentOutcome as Outcome;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[test]
 fn a_live_advancer_cannot_publish_an_intent_after_its_staging_request_is_cancelled() {

@@ -7,7 +7,7 @@ use crate::physical_runtime::PhysicalWorkProfileDeclaration;
 
 pub struct PhysicalRecordInitialization {
     pub(in crate::physical_runtime::record_serving) journal_registry:
-        crate::physical_runtime::OrderedJournalRegistry,
+        worth_store_ordered_journal::facade::OrderedJournalRegistry,
     pub(in crate::physical_runtime::record_serving) read_protection:
         crate::physical_runtime::PhysicalReadProtectionPolicy,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
@@ -41,7 +41,7 @@ impl PhysicalRecordInitialization {
 
     pub fn with_journal_registry(
         mut self,
-        registry: crate::physical_runtime::OrderedJournalRegistry,
+        registry: worth_store_ordered_journal::facade::OrderedJournalRegistry,
     ) -> Self {
         self.journal_registry = registry;
         self
@@ -71,7 +71,7 @@ impl PhysicalRecordInitialization {
 
 pub struct PhysicalRecordOpen {
     pub(in crate::physical_runtime::record_serving) journal_registry:
-        crate::physical_runtime::OrderedJournalRegistry,
+        worth_store_ordered_journal::facade::OrderedJournalRegistry,
     pub(in crate::physical_runtime::record_serving) recovered_checkpoint_custody:
         Option<crate::physical_runtime::RecoveredPhysicalCheckpointCustody>,
     pub(in crate::physical_runtime::record_serving) read_protection:
@@ -105,7 +105,7 @@ impl PhysicalRecordOpen {
 
     pub fn with_journal_registry(
         mut self,
-        registry: crate::physical_runtime::OrderedJournalRegistry,
+        registry: worth_store_ordered_journal::facade::OrderedJournalRegistry,
     ) -> Self {
         self.journal_registry = registry;
         self

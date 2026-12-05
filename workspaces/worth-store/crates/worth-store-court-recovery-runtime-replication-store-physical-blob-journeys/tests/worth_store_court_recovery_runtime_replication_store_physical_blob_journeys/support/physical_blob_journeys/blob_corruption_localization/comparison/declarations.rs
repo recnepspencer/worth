@@ -1,9 +1,9 @@
-pub(crate) use {std::path::Path, std::process::Command, std::time::Duration};
-
-pub(crate) use {
-    worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext,
-    worth_store::integrity_observation::PhysicalIntegrityRuntimeReportDenial,
+pub(crate) use worth_store_physical_observations::facade::{
+    write_observation_report, write_selected_record_observation_report,
+    PhysicalIntegrityRuntimeReportContext, PhysicalIntegrityRuntimeReportDenial,
 };
+use {std::path::Path, std::process::Command, std::time::Duration};
+
 pub(crate) use {
     worth_store::physical_runtime::ManagedPhysicalIntegrityScrubRequest,
     worth_store::physical_runtime::PhysicalIntegrityScrubTarget,
@@ -85,28 +85,25 @@ pub(crate) fn assert_selected_join(
     let before_media = serving.media_counters();
     let mut v1_output = Vec::new();
     assert!(matches!(
-        scrub.write_observation_report(
-            worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext::new("v1-denial", "damaged").unwrap(),
+        write_observation_report(
+            &mut scrub,
+            PhysicalIntegrityRuntimeReportContext::new("v1-denial", "damaged").unwrap(),
             16_384,
             &mut v1_output,
         ),
-        Err(worth_store::integrity_observation::PhysicalIntegrityRuntimeReportDenial::SelectedTargetRequiresVersionTwo)
+        Err(PhysicalIntegrityRuntimeReportDenial::SelectedTargetRequiresVersionTwo)
     ));
     assert!(v1_output.is_empty());
     assert_eq!(serving.media_counters(), before_media);
     assert_eq!(scrub.counters().completed_windows, 0);
     let mut wire = Vec::new();
-    let written = scrub
-        .write_selected_record_observation_report(
-            worth_store::integrity_observation::PhysicalIntegrityRuntimeReportContext::new(
-                "c11-middle-chunk",
-                "damaged",
-            )
-            .unwrap(),
-            16_384,
-            &mut wire,
-        )
-        .unwrap();
+    let written = write_selected_record_observation_report(
+        &mut scrub,
+        PhysicalIntegrityRuntimeReportContext::new("c11-middle-chunk", "damaged").unwrap(),
+        16_384,
+        &mut wire,
+    )
+    .unwrap();
     assert_eq!(written, wire.len() as u64);
     let selected: serde_json::Value = serde_json::from_slice(&wire).unwrap();
     assert_eq!(

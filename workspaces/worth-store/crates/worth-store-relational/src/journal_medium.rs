@@ -16,9 +16,10 @@ use worth_relational::facade::durability::{
     RelationalDurableMedium, RelationalDurableMediumFailure, RelationalDurableMediumStop,
 };
 use worth_store::physical_runtime::{
-    AdmittedRecordPlacementPolicy, OrderedJournalName, OrderedJournalPublication,
-    PhysicalMutationDeadline, ServingPhysicalRuntime,
+    AdmittedRecordPlacementPolicy, OrderedJournalPublication, PhysicalMutationDeadline,
+    ServingPhysicalRuntime,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 /// How long one journal publication may take before Store refuses it.
 const PUBLICATION_DEADLINE_MILLIS: u64 = 30_000;

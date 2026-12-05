@@ -11,6 +11,7 @@ use std::sync::{
 };
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, ExecutionResourceLease};
 use worth_store::physical_runtime::*;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 mod progression;
 

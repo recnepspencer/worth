@@ -4,12 +4,12 @@ use std::ops::RangeInclusive;
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{PersistedRecordIdentity, RootRoutingCoordinateKey};
 
-use super::frame::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
 use super::lookup::{entry, persisted};
 use super::{OrderedJournal, OrderedJournalReadFailure as Failure};
 use crate::physical_runtime::{
     PhysicalRecordId, PhysicalRecordReader, RecordByteLimit, RecordReadLimits, RecordReadSession,
 };
+use worth_store_ordered_journal::facade::{JournalRecordHeader, MAXIMUM_HEADER_BYTES};
 
 impl OrderedJournal<'_> {
     /// Read one consecutive window newest first. Each predecessor comes from

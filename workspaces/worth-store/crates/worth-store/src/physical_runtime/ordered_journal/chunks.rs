@@ -4,6 +4,7 @@
 //! manifest and never advances the commit position.
 
 use std::sync::Arc;
+use worth_store_ordered_journal::facade::{ChunkLocator, LOCATOR_BYTES, MAXIMUM_HEADER_BYTES};
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::PersistedRecordIdentity;
@@ -25,36 +26,11 @@ mod checkpoint;
 mod read;
 pub(super) use read::ChunkRead;
 
-pub(super) const LOCATOR_BYTES: usize = 16 + 8 + 8;
-
 #[derive(Clone, Copy)]
 pub(super) struct ChunkedPayload {
     pub(super) count: u32,
     pub(super) payload_bytes: u64,
     pub(super) digest: [u8; 32],
-}
-
-pub(super) struct ChunkLocator {
-    pub(super) record: PersistedRecordIdentity,
-    pub(super) bytes: u64,
-}
-
-impl ChunkLocator {
-    fn encode(self, manifest: &mut Vec<u8>) {
-        manifest.extend_from_slice(&self.record.allocation_epoch());
-        manifest.extend_from_slice(&self.record.ordinal().to_le_bytes());
-        manifest.extend_from_slice(&self.bytes.to_le_bytes());
-    }
-
-    pub(super) fn decode(bytes: [u8; LOCATOR_BYTES]) -> Option<Self> {
-        let epoch = bytes[..16].try_into().ok()?;
-        let ordinal = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
-        let bytes = u64::from_le_bytes(bytes[24..].try_into().ok()?);
-        Some(Self {
-            record: PersistedRecordIdentity::new(epoch, ordinal)?,
-            bytes,
-        })
-    }
 }
 
 pub(super) fn stage(
@@ -94,8 +70,7 @@ pub(super) fn stage(
     // Keep a chunk within the existing WAL and prepared-mutation envelopes.
     let chunk_bytes = (limit / 4) as usize;
     let payload_bytes = publication.payload.len() as u64;
-    let maximum_chunks = (limit.saturating_sub(super::frame::MAXIMUM_HEADER_BYTES as u64)
-        / LOCATOR_BYTES as u64)
+    let maximum_chunks = (limit.saturating_sub(MAXIMUM_HEADER_BYTES as u64) / LOCATOR_BYTES as u64)
         .min(u64::from(u32::MAX));
     let maximum_bytes = maximum_chunks.saturating_mul(chunk_bytes as u64);
     let too_large = || {

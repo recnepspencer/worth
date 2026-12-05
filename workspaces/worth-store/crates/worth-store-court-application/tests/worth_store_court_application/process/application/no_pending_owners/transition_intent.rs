@@ -63,8 +63,8 @@ fn intent_boundary(committed_native_predecessor: bool) {
         }
     }
     let effect_journals = [
-        worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS,
-        worth_store::physical_runtime::RELATIONAL_BRANCH_TRANSITIONS,
+        worth_store_ordered_journal::facade::RELATIONAL_CANONICAL_COMMITS,
+        worth_store_ordered_journal::facade::RELATIONAL_BRANCH_TRANSITIONS,
         "world.custody",
         "world.occurrences",
     ];

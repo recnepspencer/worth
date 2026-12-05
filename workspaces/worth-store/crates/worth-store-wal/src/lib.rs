@@ -12,6 +12,8 @@ mod durability;
 mod operation_denial;
 mod publication_declaration;
 mod security_metadata;
+mod writer_scratch;
+pub use writer_scratch::{WalFrameScratch, WalGroupScratch};
 #[cfg(test)]
 mod security_metadata_tests;
 

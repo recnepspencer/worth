@@ -47,7 +47,7 @@ parameter here.
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/operation.rs:243-285 sha256:7dc9d4e665161e7cd3d9de51e43c8ad9d59b44129d2abbcaa413ec1ea6140738
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/cadence.rs:21-104 sha256:0cd21a2f5526b7a8d8cf1b15198018edd609ca7ec5afa12dd8736d8a3a4a9ab4
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/cadence.rs:24-107 sha256:0cd21a2f5526b7a8d8cf1b15198018edd609ca7ec5afa12dd8736d8a3a4a9ab4
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/cadence/memo.rs:21-82 sha256:350050e455e788acb9a49032dfd2fe5d06d59ff58261290f19f8daff3003e0b4
 
 namespace CadenceMemoUpkeep

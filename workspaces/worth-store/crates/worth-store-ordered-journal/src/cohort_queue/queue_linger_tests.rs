@@ -1,7 +1,7 @@
 //! Leader linger bounds: early wake on cohort fill, non-self-expiry under
 //! short deadlines, and immediate exit on cancellation.
-use super::queue::{CohortAdmission, CohortQueue, WaitControls};
 use super::WalGroupCommitPolicy;
+use super::{CohortAdmission, CohortQueue, WaitControls};
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};

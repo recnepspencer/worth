@@ -6,6 +6,7 @@ use worth_store_application::{
     ApplicationHomeCloseDenial, ApplicationHomeClosePosture,
     ApplicationHomeOwnerAdmissionDenial as Denial,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[test]
 fn an_unresolved_first_journal_publication_refuses_even_with_an_empty_durable_head() {

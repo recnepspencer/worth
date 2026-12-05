@@ -3,8 +3,10 @@ use super::*;
 use worth_foundational::facade::HomeProgramTransitionPlanDigest;
 use worth_proof::{HomeProgramTransitionAdmissionDenial, HomeProgramTransitionOwner};
 use worth_runtime_world::facade::WorldHomeTransitionReservationRefusal;
-use worth_store::physical_runtime::{RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS};
 use worth_store_application::ApplicationHomeTransitionPlanningDenial;
+use worth_store_ordered_journal::facade::{
+    RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+};
 
 #[test]
 fn transition_plan_reserves_original_attempts_without_publishing_future_heads_or_steps() {

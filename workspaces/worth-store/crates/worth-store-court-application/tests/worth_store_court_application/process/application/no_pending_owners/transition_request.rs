@@ -6,6 +6,7 @@ use worth_store_application::{
     ApplicationHomeTransitionIntentDenial as Intent,
     ApplicationHomeTransitionPlanningDenial as Plan,
 };
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 #[test]
 fn a_current_home_cannot_reserve_a_transition_without_an_open_request() {

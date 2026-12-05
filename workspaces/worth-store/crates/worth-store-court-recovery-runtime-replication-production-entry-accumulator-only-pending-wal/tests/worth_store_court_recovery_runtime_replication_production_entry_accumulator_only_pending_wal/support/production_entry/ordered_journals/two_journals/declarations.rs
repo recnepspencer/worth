@@ -3,19 +3,19 @@
 //! position is each journal's own head plus one, neither journal ever answers
 //! with the other's entry, and both survive abandoned runtimes.
 
+pub(crate) use worth_store_ordered_journal::facade::{
+    OrderedJournalName, OrderedJournalNameDenial, RELATIONAL_BRANCH_TRANSITIONS,
+    RELATIONAL_CANONICAL_COMMITS,
+};
 pub(crate) use {sha2::Digest, sha2::Sha256};
 pub(crate) use {
     worth_store::physical_runtime::AdmittedRecordPlacementPolicy,
     worth_store::physical_runtime::OrderedJournal,
-    worth_store::physical_runtime::OrderedJournalName,
-    worth_store::physical_runtime::OrderedJournalNameDenial,
     worth_store::physical_runtime::OrderedJournalPublication,
     worth_store::physical_runtime::OrderedJournalPublicationFailure,
     worth_store::physical_runtime::OrderedJournalPublished,
     worth_store::physical_runtime::OrderedJournalResolution,
     worth_store::physical_runtime::ServingPhysicalRuntime,
-    worth_store::physical_runtime::RELATIONAL_BRANCH_TRANSITIONS,
-    worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS,
 };
 
 pub(crate) use {worth_store_testkit_recovery_runtime::production_entry::ordered_journals::canonical_journal_oracle::placement, worth_store_testkit_recovery_runtime::production_entry::ordered_journals::canonical_journal_oracle::serve};

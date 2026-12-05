@@ -8,6 +8,7 @@
 "license" = { "workspace" = true }
 
 [dependencies]
+worth-store-ordered-journal.workspace = true
 "worth-testkit-compiler" = { "path" = "../../../../crates/worth-testkit-compiler" }
 "sha2" = { "version" = "^0.10" }
 "tempfile" = { "version" = "^3" }

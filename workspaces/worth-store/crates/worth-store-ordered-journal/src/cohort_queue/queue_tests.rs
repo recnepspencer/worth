@@ -1,7 +1,7 @@
 //! The cohort queue's election, FIFO coalescing, pre-admission refusal and
 //! unwinding leader, driven by real threads. Each scenario orders arrivals by
 //! observing the queue itself, so cohort membership is deterministic.
-use super::queue::{CohortAdmission, CohortQueue, LeaderTenure, MemberExit, QueueRefusal};
+use super::{CohortAdmission, CohortQueue, LeaderTenure, MemberExit, QueueRefusal};
 use super::{WaitControls, WalGroupCommitPolicy};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

@@ -1,5 +1,6 @@
 //! Request stops retain the real Query adapter's original publication.
 use super::*;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 mod refused_stage;
 use std::sync::Arc;

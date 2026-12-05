@@ -10,12 +10,14 @@ use worth_store::physical_runtime::{
     AdmittedPhysicalDurabilityPolicy, CheckpointMemoryLimit,
     ConfiguredPhysicalDurabilityDeclaration, FilesystemAccessPosture, FilesystemMediaAdmission,
     GroupCommitDelay, GroupCommitLimit, IdempotencyRetentionGenerations,
-    LiveIdempotencyBindingLimit, OrderedJournalRegistry, PendingUnresolvedMutationLimit,
-    PhysicalCheckpointPolicy, PhysicalDurabilityAdmissionBasis, PhysicalDurabilityDeclaration,
-    PhysicalIdempotencyPolicy, PhysicalRecordInitialization, PhysicalRecordOpen,
-    PhysicalRuntimeAdmission, PhysicalStore, PhysicalWalPolicy, RetainedWalTailLimit,
-    ServingPhysicalRuntime, WalSegmentByteLimit, WalSegmentInventoryLimit,
-    RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+    LiveIdempotencyBindingLimit, PendingUnresolvedMutationLimit, PhysicalCheckpointPolicy,
+    PhysicalDurabilityAdmissionBasis, PhysicalDurabilityDeclaration, PhysicalIdempotencyPolicy,
+    PhysicalRecordInitialization, PhysicalRecordOpen, PhysicalRuntimeAdmission, PhysicalStore,
+    PhysicalWalPolicy, RetainedWalTailLimit, ServingPhysicalRuntime, WalSegmentByteLimit,
+    WalSegmentInventoryLimit,
+};
+use worth_store_ordered_journal::facade::{
+    OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
 };
 use worth_store_recovery_runtime::{
     PhysicalRecoveryLimitDeclaration, PhysicalRecoveryLimits, PhysicalRecoveryOpenRequest,

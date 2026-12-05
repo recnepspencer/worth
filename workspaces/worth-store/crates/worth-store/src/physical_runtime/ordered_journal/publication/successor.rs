@@ -1,9 +1,9 @@
 //! The one successor algorithm of a journal: read the protected head, admit
 //! the requested position and frame its record. Single publications and
 //! bundles both plan each journal entry here, under the Home journal writer.
-use super::super::frame::{JournalRecordHeader, SpineRecord};
 use super::super::lookup::read_header;
 use super::super::*;
+use worth_store_ordered_journal::facade::{JournalRecordHeader, SpineRecord};
 use worth_store_physical_format::RecordAnchor;
 
 type Failure = OrderedJournalPublicationFailure;
@@ -64,6 +64,7 @@ impl OrderedJournal<'_> {
                 let remembered = self
                     .runtime
                     .ordered_journal_state()
+                    .heads
                     .take_head_header(self.name, anchor.record());
                 let header = match remembered {
                     Some(header) => header,

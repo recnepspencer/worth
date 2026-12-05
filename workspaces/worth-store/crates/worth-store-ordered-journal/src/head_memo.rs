@@ -13,19 +13,18 @@ use std::collections::BTreeMap;
 
 use worth_store_physical_format::PersistedRecordIdentity;
 
-use super::frame::JournalRecordHeader;
-use super::{OrderedJournalName, OrderedJournalState};
+use crate::{frame::JournalRecordHeader, name::OrderedJournalName};
 
 /// The last entry one bundle framed for a journal: its index among the
 /// bundle's records and the header it framed.
-pub(in crate::physical_runtime::ordered_journal) struct FramedHead {
-    pub(in crate::physical_runtime::ordered_journal) journal: OrderedJournalName,
-    pub(in crate::physical_runtime::ordered_journal) record_index: usize,
-    pub(in crate::physical_runtime::ordered_journal) header: JournalRecordHeader,
+pub struct FramedHead {
+    pub journal: OrderedJournalName,
+    pub record_index: usize,
+    pub header: JournalRecordHeader,
 }
 
 #[derive(Default)]
-pub(super) struct JournalHeadMemo(
+pub struct JournalHeadMemo(
     BTreeMap<OrderedJournalName, (PersistedRecordIdentity, JournalRecordHeader)>,
 );
 
@@ -57,33 +56,27 @@ impl JournalHeadMemo {
         }
         self.0.remove(&journal).map(|(_, header)| header)
     }
-}
 
-impl OrderedJournalState {
     /// Remembers the head each journal of a completed bundle committed;
     /// `records` are the bundle's persisted records in framing order.
-    pub(in crate::physical_runtime::ordered_journal) fn remember_heads(
-        &mut self,
-        heads: Vec<FramedHead>,
-        records: &[PersistedRecordIdentity],
-    ) {
+    pub fn remember_heads(&mut self, heads: Vec<FramedHead>, records: &[PersistedRecordIdentity]) {
         for head in heads {
             let Some(&record) = records.get(head.record_index) else {
-                self.heads.0.remove(&head.journal);
+                self.0.remove(&head.journal);
                 continue;
             };
             let decoded = head.header.decoded_as(record);
-            self.heads.remember(head.journal, record, decoded);
+            self.remember(head.journal, record, decoded);
         }
     }
 
     /// The remembered header of `journal`'s head when that head is `record`.
-    pub(in crate::physical_runtime::ordered_journal) fn take_head_header(
+    pub fn take_head_header(
         &mut self,
         journal: OrderedJournalName,
         record: PersistedRecordIdentity,
     ) -> Option<JournalRecordHeader> {
-        self.heads.take(journal, record)
+        self.take(journal, record)
     }
 }
 

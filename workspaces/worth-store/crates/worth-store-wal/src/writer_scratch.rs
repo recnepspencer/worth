@@ -9,7 +9,7 @@ use worth_store_physical_format::{RecordAnchorName, MAXIMUM_BATCH_RECORD_ANCHOR_
 const INITIAL_CAPACITY: usize = 64 * 1024;
 const RETAIN_CEILING: usize = 256 * 1024;
 
-pub(in crate::physical_runtime) struct WalFrameScratch {
+pub struct WalFrameScratch {
     payload: Vec<u8>,
     anchors: [AnchorClaimKey; MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES],
 }
@@ -24,7 +24,7 @@ impl Default for WalFrameScratch {
 }
 
 impl WalFrameScratch {
-    pub(in crate::physical_runtime) fn group(&mut self) -> WalGroupScratch<'_> {
+    pub fn group(&mut self) -> WalGroupScratch<'_> {
         WalGroupScratch {
             scratch: self,
             anchor_count: 0,
@@ -35,14 +35,14 @@ impl WalFrameScratch {
 
 /// Anchor claims are local to one reservation attempt, including a replan
 /// for a rotated segment. A wider physical group uses the ordered set.
-pub(in crate::physical_runtime) struct WalGroupScratch<'a> {
+pub struct WalGroupScratch<'a> {
     scratch: &'a mut WalFrameScratch,
     anchor_count: usize,
     overflow: BTreeSet<RecordAnchorName>,
 }
 
 impl WalGroupScratch<'_> {
-    pub(in crate::physical_runtime) fn claim(&mut self, name: RecordAnchorName) -> bool {
+    pub fn claim(&mut self, name: RecordAnchorName) -> bool {
         let [first, last] = name.padded_bytes().as_chunks::<16>().0 else {
             unreachable!("the canonical anchor name has two fixed halves");
         };
@@ -61,10 +61,7 @@ impl WalGroupScratch<'_> {
         true
     }
 
-    pub(in crate::physical_runtime) fn encode_member<T>(
-        &mut self,
-        encode: impl FnOnce(&mut Vec<u8>) -> T,
-    ) -> T {
+    pub fn encode_member<T>(&mut self, encode: impl FnOnce(&mut Vec<u8>) -> T) -> T {
         let mut payload = WalMemberPayload(&mut self.scratch.payload);
         encode(payload.bytes())
     }

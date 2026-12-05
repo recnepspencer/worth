@@ -1,5 +1,6 @@
 //! Owner bytes and the physical carriage of one ordered journal entry.
-use super::{chunks, frame, AdmittedRecordPlacementPolicy, PhysicalMutationDeadline};
+use super::{chunks, AdmittedRecordPlacementPolicy, PhysicalMutationDeadline};
+use worth_store_ordered_journal::facade::MAXIMUM_HEADER_BYTES;
 
 /// One requested publication at `position`, which must be the head plus one.
 pub struct OrderedJournalPublication {
@@ -22,7 +23,7 @@ impl OrderedJournalPublication {
     ) -> Result<Self, worth_execution::WorkCeilingDenial> {
         let bytes = (payload.len() as u64)
             .checked_mul(2)
-            .and_then(|bytes| bytes.checked_add(frame::MAXIMUM_HEADER_BYTES as u64))
+            .and_then(|bytes| bytes.checked_add(MAXIMUM_HEADER_BYTES as u64))
             .ok_or(worth_execution::WorkCeilingDenial::Admission(
                 worth_execution::LeaseDenial::ChargedBytesOverflow,
             ))?;

@@ -8,6 +8,7 @@ use worth_runtime_world::facade::{
     WorldDurableArtifact, WorldDurableMediumDenial as Denial, WorldPublicationObservation,
 };
 use worth_store::physical_runtime::*;
+use worth_store_ordered_journal::facade::OrderedJournalName;
 
 pub(super) fn publish(
     medium: &ApplicationWorldMedium,
