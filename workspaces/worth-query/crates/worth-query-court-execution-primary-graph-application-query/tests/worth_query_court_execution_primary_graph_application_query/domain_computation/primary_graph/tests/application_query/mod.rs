@@ -1,4 +1,7 @@
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::domain_computation::WorthQueryApplicationQueryAccessReceipt;
+use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
+use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::{AccountPolicy, ExecutionRecords};
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_query::current_controls;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_query::installed_forged_selector_query;
 pub use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_query::installed_governed_query;
@@ -235,6 +238,93 @@ fn mapped_stranger_cannot_admit_a_valid_foreign_account_scope() {
             worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::PermissionDenied),
         )
     );
+}
+
+/// One admitted and executed public read: its receipt and the backing address
+/// of the provider name its graph-work session carried.
+fn read_once(world: &AuthorizationWorld) -> (WorthQueryApplicationQueryAccessReceipt, *const u8) {
+    let request = live_scope();
+    let external = world.authenticate("alice", Duration::from_secs(60), &request);
+    world
+        .application
+        .with_host_advancement(|phase| {
+            let selected = world.selected_product(&phase.test_host_request_for_test());
+            let principal = selected
+                .resolve_authenticated_principal(
+                    &phase,
+                    &world.binding,
+                    &external,
+                    &request,
+                    WorthQueryPrincipalResolutionMode::Ordinary,
+                )
+                .unwrap();
+            let account = selected
+                .resolve_entity(
+                    &phase,
+                    select_field::<_, _, _, String, _, _>(
+                        ExecutionRecords,
+                        Account,
+                        AccountPolicy,
+                        "AccountStatus",
+                    ),
+                    "open".to_owned(),
+                    &request,
+                    WorthQueryPrincipalResolutionMode::Ordinary,
+                )
+                .unwrap();
+            let query = installed_query(world);
+            let access = WorthQueryApplicationQueryAccessContext::new(&principal, &account);
+            let plan = selected
+                .admit_application_query(
+                    &phase,
+                    &query,
+                    &access,
+                    ApplicationQueryParameterSet::new()
+                        .bind(status_parameter(), "open".to_owned())
+                        .unwrap(),
+                    current_controls(&request),
+                )
+                .unwrap();
+            let session_provider = plan.graph_work_provider().as_ptr();
+            let result = world
+                .application
+                .execute_application_query_one_shot(&phase, plan)
+                .unwrap();
+            assert_eq!(result.rows().len(), 1);
+            (result.receipt().clone(), session_provider)
+        })
+        .expect("the fixture read owns its installed host call")
+}
+
+#[test]
+fn repeated_reads_share_one_installed_participation_identity() {
+    let world = installed_authorization_world(
+        true,
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
+    );
+    let (cold, cold_session_provider) = read_once(&world);
+    let (warm, warm_session_provider) = read_once(&world);
+
+    // The warm receipt names exactly what the cold one names.
+    assert!(!cold.graph_authority_identity().is_empty());
+    assert!(!cold.provider_identity().is_empty());
+    assert_eq!(
+        warm.graph_authority_identity(),
+        cold.graph_authority_identity()
+    );
+    assert_eq!(warm.provider_identity(), cold.provider_identity());
+    // Every read, its plan and its graph-work session hold the one installed
+    // backing instead of a per-read copy.
+    assert_eq!(
+        warm.graph_authority_identity().as_ptr(),
+        cold.graph_authority_identity().as_ptr()
+    );
+    assert_eq!(
+        warm.provider_identity().as_ptr(),
+        cold.provider_identity().as_ptr()
+    );
+    assert_eq!(cold.provider_identity().as_ptr(), cold_session_provider);
+    assert_eq!(warm_session_provider, cold_session_provider);
 }
 
 #[path = "correction_disclosure/mod.rs"]

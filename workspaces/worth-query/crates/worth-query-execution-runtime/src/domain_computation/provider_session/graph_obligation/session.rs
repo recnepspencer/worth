@@ -3,6 +3,7 @@ use worth_query_admission::facade::graph_obligation::WorthQueryAdmittedGraphWork
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryInstalledGraphObligationSetIdentity,
 };
+use std::sync::Arc;
 use worth_relational::facade::identity::EntityId;
 
 use super::{
@@ -95,7 +96,7 @@ pub struct WorthQueryManagedGraphWorkSession {
     branch: WorthQueryGraphWorkBranchAffinity,
     authorization_branch: WorthQueryGraphWorkBranchAffinity,
     basis: WorthQueryGraphWorkBasis,
-    provider: String,
+    provider: Arc<str>,
     plan: WorthQueryAdmittedGraphWorkPlan,
     retained_decision_facts: usize,
 }
@@ -115,7 +116,7 @@ impl WorthQueryManagedGraphWorkSession {
         branch: WorthQueryGraphWorkBranchAffinity,
         authorization_branch: WorthQueryGraphWorkBranchAffinity,
         basis: WorthQueryGraphWorkBasis,
-        provider: &str,
+        provider: &Arc<str>,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         if plan.binding_identity() != binding || plan.obligation_identity() != obligation {
             return Err(WorthQueryManagedGraphWorkSessionStartDenial::PlanAffinityMismatch);
@@ -137,7 +138,7 @@ impl WorthQueryManagedGraphWorkSession {
             branch,
             authorization_branch,
             basis,
-            provider: provider.to_owned(),
+            provider: Arc::clone(provider),
             plan,
             retained_decision_facts: 0,
         };
@@ -317,7 +318,8 @@ impl WorthQueryManagedGraphWorkSession {
         }
     }
 
-    pub fn provider(&self) -> &str {
+    /// The installed provider identity this session shares with its plan.
+    pub const fn provider(&self) -> &Arc<str> {
         &self.provider
     }
 }

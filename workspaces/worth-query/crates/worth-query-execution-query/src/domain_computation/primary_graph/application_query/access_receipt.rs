@@ -39,8 +39,8 @@ pub use work_evidence::WorthQueryApplicationQueryWorkEvidence;
 pub struct WorthQueryApplicationQueryAccessReceipt {
     query_identity: WorthQueryInstalledApplicationQueryIdentity,
     parameter_binding_identity: CanonicalDigestId,
-    graph_authority_identity: String,
-    provider_identity: String,
+    graph_authority_identity: std::sync::Arc<str>,
+    provider_identity: std::sync::Arc<str>,
     basis_identity: WorthQueryApplicationBasisIdentity,
     basis_version: VersionId,
     basis_posture: WorthQueryApplicationQueryBasisPosture,
@@ -73,8 +73,8 @@ pub struct WorthQueryApplicationQueryAccessReceipt {
 pub struct WorthQueryApplicationQueryAccessReceiptParts {
     pub query_identity: WorthQueryInstalledApplicationQueryIdentity,
     pub parameter_binding_identity: CanonicalDigestId,
-    pub graph_authority_identity: String,
-    pub provider_identity: String,
+    pub graph_authority_identity: std::sync::Arc<str>,
+    pub provider_identity: std::sync::Arc<str>,
     pub basis_identity: WorthQueryApplicationBasisIdentity,
     pub basis_version: VersionId,
     pub basis_posture: WorthQueryApplicationQueryBasisPosture,
@@ -108,8 +108,8 @@ pub struct WorthQueryApplicationQueryAccessReceiptParts {
 pub struct WorthQueryApplicationQueryReceiptIdentity {
     pub query_identity: WorthQueryInstalledApplicationQueryIdentity,
     pub parameter_binding_identity: CanonicalDigestId,
-    pub graph_authority_identity: String,
-    pub provider_identity: String,
+    pub graph_authority_identity: std::sync::Arc<str>,
+    pub provider_identity: std::sync::Arc<str>,
 }
 
 pub struct WorthQueryApplicationQueryReceiptBasis {

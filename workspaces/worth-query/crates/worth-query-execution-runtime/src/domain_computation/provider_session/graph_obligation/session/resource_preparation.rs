@@ -18,7 +18,7 @@ impl WorthQueryManagedGraphWorkSession {
         basis: &WorthQueryApplicationBasisIdentity,
         product: crate::basis::WorthQueryProductObservationLease,
         authorization_product: &crate::basis::WorthQueryProductObservationLease,
-        provider: &str,
+        provider: &Arc<str>,
         port: WorthQueryGraphReadOwnerPort,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial>
     where

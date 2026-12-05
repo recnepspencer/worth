@@ -41,7 +41,7 @@ impl WorthQueryManagedGraphWorkSession {
         access: WorthQueryGraphWorkAccessContextAffinity,
         basis: &WorthQueryApplicationBasisIdentity,
         product: crate::basis::WorthQueryProductObservationLease,
-        provider: &str,
+        provider: &Arc<str>,
         port: WorthQueryGraphReadOwnerPort,
     ) -> Result<Self, WorthQueryManagedGraphWorkSessionStartDenial> {
         let contract = target.contract();

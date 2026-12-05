@@ -21,7 +21,7 @@ where
             .application_resource_support_ref()
     }
 
-    pub(in crate::domain_computation) fn graph_work_provider_identity(&self) -> &str {
+    pub(in crate::domain_computation) fn graph_work_provider_identity(&self) -> &std::sync::Arc<str> {
         self.inner.graph_work_provider_identity()
     }
 }

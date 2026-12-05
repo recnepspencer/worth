@@ -301,8 +301,8 @@ where
     }
 
     #[inline]
-    pub fn graph_work_provider_identity(&self) -> &str {
-        self.primary_graph_authority().provider_identity()
+    pub fn graph_work_provider_identity(&self) -> &std::sync::Arc<str> {
+        self.graph_participation().provider_identity()
     }
 
     #[inline]

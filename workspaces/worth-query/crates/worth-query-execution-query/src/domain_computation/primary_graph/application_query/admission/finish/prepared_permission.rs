@@ -149,14 +149,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             retain_projection_for_inspection: false,
             root_window: None,
             runtime_authority: self.authority_identity(),
-            graph_authority_identity: self
-                .primary_graph_authority()
-                .authority_identity()
-                .to_string(),
-            provider_identity: self
-                .primary_graph_authority()
-                .provider_identity()
-                .to_string(),
+            graph_authority_identity: std::sync::Arc::clone(self.graph_authority_identity()),
+            provider_identity: std::sync::Arc::clone(self.graph_work_provider_identity()),
             query,
             principal: access.principal(),
             scope: access.scope(),
