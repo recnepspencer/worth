@@ -2,6 +2,7 @@
 use std::any::Any;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::WorthQueryOperationHomeRetirementDenial;
 use worth_query_execution_runtime::facade::ports::HomeMaintenanceAfterAdvancement;
 
 /// The closed Host implementation owns the actual Store maintenance operation.
@@ -16,12 +17,8 @@ pub trait WorthQueryHomeMaintenance: std::any::Any + std::fmt::Debug + Send + Sy
     fn preflight_home_retirement(
         &mut self,
         _: &ExecutionRequest<'_, '_>,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial> {
-        Err(
-            crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial::Unsupported(
-                crate::domain_computation::primary_graph::WorthQueryHomeRetirementOwner::HomeMaintenance,
-            ),
-        )
+    ) -> Result<(), WorthQueryOperationHomeRetirementDenial> {
+        Err(WorthQueryOperationHomeRetirementDenial::Unsupported)
     }
 }
 

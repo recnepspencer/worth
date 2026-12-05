@@ -208,8 +208,7 @@ impl<Schema, Operation, Input, Scope>
     #[inline]
     pub(crate) fn retain_admitted_request(
         &self,
-    ) -> crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness
-    {
+    ) -> worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness {
         self.core.retain_admitted_request()
     }
 

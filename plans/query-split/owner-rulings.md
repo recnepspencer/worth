@@ -452,5 +452,8 @@ again under World currentness. The comparator owns the retained fact
 observation and derives movement from the same exact equality check.
 
 Live measurements are 34 upward edges and 1,224 references. Median reuse
-is zero and full recompiles remain 192 of 306. The read-to-naming,
-outputs-to-authorization, and outputs-to-read relationships still survive.
+is zero and full recompiles remain 192 of 306. Read-to-naming falls from
+six to five references after the shared name-read denial moves to the
+foundation. Outputs-to-authorization falls from ten to seven references
+when the read owner constructs its borrowed admission. Outputs-to-read
+still carries 112 references.

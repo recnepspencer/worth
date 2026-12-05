@@ -2,10 +2,10 @@
 
 use crate::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_foundation::facade::domain_computation::application_outcome_identity::WorthQueryApplicationOutcomeIdentity;
-pub mod capacity;
+mod capacity;
 mod native_cause;
 use native_cause::NativeAuthorizationCause;
-pub mod workflow_actor;
+mod workflow_actor;
 use workflow_actor::WorkflowActorNativeDenial;
 pub mod relational_read;
 pub use relational_read::denial as relational_read_denial;

@@ -130,9 +130,9 @@ pub use elevation_request_program::WorthQueryElevationRequestProgram;
 pub use fact::WorthQueryApplicationObservedFact;
 pub use fact::{
     observe_adjacency, observe_indexed_candidates, reobserve_indexed_entity_selection,
-    FactMovement, Movement, ObservedRetained, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationFactKey, WorthQueryApplicationObservedRelation,
-    WorthQueryIndexedSelectionRefusal, WorthQuerySourceCurrentnessFailure,
+    FactMovement, Movement, WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationFactKey,
+    WorthQueryApplicationObservedRelation, WorthQueryIndexedSelectionRefusal,
+    WorthQuerySourceCurrentnessFailure,
 };
 pub use idempotency::WorthQueryRecordedIntentMatch;
 pub use idempotency::{

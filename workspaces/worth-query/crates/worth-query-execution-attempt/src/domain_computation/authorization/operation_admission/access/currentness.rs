@@ -1,10 +1,10 @@
 //! The original admission owner and request decide current authority.
 use super::WorthQueryAdmittedOperation;
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_execution_contracts::facade::{
     WorthQueryAdmissionLapse, WorthQueryOperationAuthorizationDenialKind,
     WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal,
 };
-use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 impl WorthQueryAdmittedOperation {
     /// Ownership precedes lapse and every read: nothing about a foreign
@@ -51,7 +51,7 @@ impl WorthQueryAdmittedOperation {
     /// The exact cause when the request authority that minted this admission
     /// has lapsed, or `None` while it is still current.
     pub fn current_authority_lapse(&self) -> Option<WorthQueryAdmissionLapse> {
-        crate::domain_computation::authorization::admitted_request::request_lapse(
+        worth_query_execution_runtime::facade::admitted_request::request_lapse(
             &self.data.request_scope,
             self.data.authentication_valid_until,
         )
@@ -59,9 +59,8 @@ impl WorthQueryAdmittedOperation {
 
     pub fn retain_admitted_request(
         &self,
-    ) -> crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness
-    {
-        crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness {
+    ) -> worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness {
+        worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness {
             request: self.data.request_scope.clone(),
             authentication_valid_until: self.data.authentication_valid_until,
         }

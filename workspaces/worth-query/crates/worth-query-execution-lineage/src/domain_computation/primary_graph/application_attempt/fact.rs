@@ -41,7 +41,7 @@ pub use indexed_entity_selection::reobserve as reobserve_indexed_entity_selectio
 pub use indexed_entity_selection::{
     observe_indexed_candidates, observe_indexed_entity_selection, WorthQueryIndexedSelectionRefusal,
 };
-pub use movement::{FactMovement, Movement, ObservedRetained};
+pub use movement::{FactMovement, Movement};
 pub use source_currentness::WorthQuerySourceCurrentnessFailure;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

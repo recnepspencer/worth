@@ -3,6 +3,7 @@ use super::runtime::DirectoryHome;
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 use worth_query_execution::facade::application_home_integration::WorthQueryHomeMaintenance;
+use worth_query_execution::facade::primary_graph::WorthQueryOperationHomeRetirementDenial;
 use worth_store_application::{
     ApplicationHomeCheckpointDenial as Denial, ApplicationHomeCheckpointLimits,
     ApplicationHomeCheckpointOperation,
@@ -19,8 +20,7 @@ impl WorthQueryHomeMaintenance for HomeMaintenance {
     fn preflight_home_retirement(
         &mut self,
         request: &ExecutionRequest<'_, '_>,
-    ) -> Result<(), worth_query_execution::facade::primary_graph::WorthQueryHomeRetirementDenial>
-    {
+    ) -> Result<(), WorthQueryOperationHomeRetirementDenial> {
         if let Some(operation) = self.operation.as_ref() {
             // Retirement joins background upkeep, so no upkeep cycle races
             // World or Native retirement. A panicked worker stays recorded by
@@ -32,16 +32,11 @@ impl WorthQueryHomeMaintenance for HomeMaintenance {
             .as_ref()
             .is_some_and(|operation| operation.checkpoint_maintenance_is_active())
         {
-            use worth_query_execution::facade::primary_graph::{
-                WorthQueryHomeRetirementDenial, WorthQueryHomeRetirementOwner,
-            };
-            return Err(WorthQueryHomeRetirementDenial::Busy(
-                WorthQueryHomeRetirementOwner::HomeMaintenance,
-            ));
+            return Err(WorthQueryOperationHomeRetirementDenial::Busy);
         }
-        request.consult().map_err(
-            worth_query_execution::facade::primary_graph::WorthQueryHomeRetirementDenial::Execution,
-        )
+        request
+            .consult()
+            .map_err(WorthQueryOperationHomeRetirementDenial::Execution)
     }
     fn after_advancement(&self, request: &ExecutionRequest<'_, '_>) {
         // Query retains the exact business value. Actual work/refusal stays in

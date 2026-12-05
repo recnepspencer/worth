@@ -20,7 +20,7 @@ impl ChargedBytes for Calls {
     }
 }
 #[derive(Clone, Default)]
-pub struct ReachedCalls {
+pub(super) struct ReachedCalls {
     entries: ExecutionOrderedMap<ReachedEntity, Calls>,
 }
 impl ReachedCalls {

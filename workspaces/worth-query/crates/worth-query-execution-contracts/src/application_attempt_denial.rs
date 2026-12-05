@@ -237,11 +237,11 @@ impl WorthQueryApplicationAttemptDenial {
 
 pub mod unobserved_write;
 pub use unobserved_write::WorthQueryApplicationUnobservedWrite;
-pub mod keyed_entity;
-pub mod output_observation;
-pub mod persistent_name;
-pub mod retained_input;
-pub mod source_disclosure;
+mod keyed_entity;
+mod output_observation;
+mod persistent_name;
+mod retained_input;
+mod source_disclosure;
 
 impl std::error::Error for WorthQueryApplicationAttemptDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
@@ -267,14 +267,14 @@ impl std::error::Error for WorthQueryApplicationAttemptDenial {
     }
 }
 
-pub mod expression;
-pub mod request_read;
+mod expression;
+mod request_read;
 
-pub mod capacity;
-pub mod indexed_lookup;
-pub mod managed_index;
+mod capacity;
+mod indexed_lookup;
+mod managed_index;
 
-pub mod decision_read_set;
+mod decision_read_set;
 
 mod court_doors_for_test;
 

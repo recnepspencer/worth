@@ -33,10 +33,9 @@ pub use declared_closure::{
 pub use denial::*;
 pub use execution_plan::*;
 pub use plan_contract::*;
+pub(crate) use product_affinity::WorthQueryProviderProductAffinity;
+pub use product_affinity::WorthQueryProviderProductObservation;
 pub use product_affinity::WorthQueryProviderTerminalProductAffinity;
-pub use product_affinity::{
-    WorthQueryProviderProductAffinity, WorthQueryProviderProductObservation,
-};
 pub use provider_port::prime_protocol_session_plateau_for_test;
 pub use provider_port::*;
 pub use readmission::{

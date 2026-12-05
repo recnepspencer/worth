@@ -10,10 +10,10 @@ use crate::domain_computation::primary_graph::application_contribution::{
 };
 use std::{collections::BTreeSet, ops::Range};
 
-pub mod funding;
-pub mod issue;
+mod funding;
+mod issue;
 
-pub mod reached;
+mod reached;
 use reached::ReachedCalls;
 
 pub type Call = (ComputationCallCharge, Option<u64>);
@@ -22,7 +22,7 @@ pub mod shape;
 pub use shape::{CallShape, CallShapeTransition};
 pub mod tree;
 use tree::{build, leaf, patch, summary, visit};
-pub mod editing;
+mod editing;
 #[derive(Clone, Copy)]
 pub struct CallSummary {
     pub accounting: Option<ComputationCallAccounting>,

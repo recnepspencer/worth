@@ -33,7 +33,8 @@
 
 use worth_query_declaration::facade::application_naming::{RecordedNameBirth, WorthQueryName};
 use worth_query_execution_contracts::facade::PendingNameRead;
-use worth_query_execution_naming::facade::{CandidateBirth, ExecutionNameReadDenial};
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNameReadDenial;
+use worth_query_execution_naming::facade::CandidateBirth;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::lineage::{LineageRecordTarget, PersistentNameSubjectKind};
 use worth_relational::facade::runtime::{

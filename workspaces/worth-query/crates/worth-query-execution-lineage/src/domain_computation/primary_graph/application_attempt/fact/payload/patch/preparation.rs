@@ -17,7 +17,7 @@ fn children(payload: &FactPayload) -> Result<(&FactPayload, &FactPayload), Store
     Ok((&children[0], &children[1]))
 }
 
-pub fn count_nodes(
+pub(super) fn count_nodes(
     payload: &FactPayload,
     changed: &im::OrdSet<usize>,
     offset: usize,
@@ -46,7 +46,7 @@ pub fn count_nodes(
     }
 }
 
-pub fn build(
+pub(super) fn build(
     payload: &FactPayload,
     changed: &im::OrdSet<usize>,
     offset: usize,

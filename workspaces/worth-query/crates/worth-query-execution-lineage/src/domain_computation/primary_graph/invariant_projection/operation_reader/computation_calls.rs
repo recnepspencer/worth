@@ -15,17 +15,18 @@ use std::sync::Arc;
 use super::decision_reads::DecisionReadOutcome;
 use super::WorthQueryApplicationOperationInvariantProjectionReader;
 use crate::domain_computation::primary_graph::application_attempt::{
-    observe_admitted_fact, ComputationRead, ObservedRetained, WorthQueryApplicationFactKey,
+    observe_admitted_fact, ComputationRead, WorthQueryApplicationFactKey,
 };
 use crate::domain_computation::primary_graph::application_attempt::read_set::computation_routing::call_sequence::{
     CallShapeTransition, CallSummary, ComputationCallAccounting, ComputationCallCharge,
     ComputationCallSequence,
 };
 use crate::domain_computation::primary_graph::application_contribution::Comparator;
+use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::incremental::retained_observation::ObservedRetained;
 use crate::domain_computation::primary_graph::invariant_projection::work::WorthQueryInvariantProjectionWorkBudget;
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenial;
 
-pub mod issue_retained;
+mod issue_retained;
 pub mod ranges;
 
 /// The work the reader had charged when a computation's run began, so a run

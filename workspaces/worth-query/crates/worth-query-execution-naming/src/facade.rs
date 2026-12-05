@@ -92,8 +92,8 @@ pub use crate::operation_outputs::{
     WorthQueryOutputMergeKeeper,
 };
 pub use crate::tracked_resolution::{
-    ExecutionNameReadDenial, ExecutionNameReader, ExecutionNameResolveDenial, NameReadCurrentness,
-    NameReadDependencies, NameReadStaleness, NameResolutionCandidates,
+    ExecutionNameReader, ExecutionNameResolveDenial, NameReadCurrentness, NameReadDependencies,
+    NameReadStaleness, NameResolutionCandidates,
 };
 /// Relational's commit-time refusals of an operation's declared output names,
 /// as a commit denial carries them.

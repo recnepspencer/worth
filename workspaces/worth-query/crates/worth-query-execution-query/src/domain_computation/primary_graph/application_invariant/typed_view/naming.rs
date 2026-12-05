@@ -16,11 +16,12 @@ use worth_query_declaration::facade::application_naming::{
 use worth_query_declaration::facade::application_schema::{
     fragment, ApplicationEntityMarkerIdentity,
 };
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNameReadDenial;
 use worth_query_execution_naming::facade::{
     invariant_entity_birth_of, invariant_entity_name_of, invariant_group_name_of,
     invariant_relation_birth_of, invariant_relation_name_of, invariant_resolve_entity,
-    invariant_resolve_group, invariant_resolve_relation, ExecutionNameReadDenial,
-    ExecutionNameResolveDenial, InvariantNameRead, InvariantNameResolution,
+    invariant_resolve_group, invariant_resolve_relation, ExecutionNameResolveDenial,
+    InvariantNameRead, InvariantNameResolution,
 };
 use worth_relational::facade::runtime::CustomInvariantNameReadDenial;
 

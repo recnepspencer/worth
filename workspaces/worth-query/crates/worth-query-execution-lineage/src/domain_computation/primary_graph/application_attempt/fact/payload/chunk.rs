@@ -7,7 +7,7 @@ use worth_execution::ExecutionArray;
 use worth_execution::ExecutionMemoryReservation;
 
 #[derive(Debug)]
-pub struct NativeFactChunk {
+pub(super) struct NativeFactChunk {
     // Facts and their inline backing drop before their additional copy funding.
     pub facts: ExecutionArray<Fact>,
     pub clone_bytes: Option<u64>,
@@ -17,7 +17,7 @@ pub struct NativeFactChunk {
     _replacement_heaps: Option<ExecutionArray<OnceLock<ExecutionMemoryReservation>>>,
 }
 impl FactPayload {
-    pub fn copied_native(
+    pub(crate) fn copied_native(
         facts: ExecutionArray<Fact>,
         copied_heaps: Option<ExecutionMemoryReservation>,
         replacement_heaps: Option<ExecutionArray<OnceLock<ExecutionMemoryReservation>>>,
@@ -83,7 +83,7 @@ fn bytes<T>(values: &Vec<T>) -> Option<u64> {
 
 /// Existing shared native endpoints, index definitions and snapshot custody
 /// clone their owner, without allocating NEW element bodies here.
-pub fn deep_clone_bytes(fact: &Fact) -> Option<u64> {
+pub(super) fn deep_clone_bytes(fact: &Fact) -> Option<u64> {
     let size = |bytes| u64::try_from(bytes).ok();
     match fact {
         Fact::RelationFieldRevision(observed) => size(observed.locator.owned_retained_bytes()),

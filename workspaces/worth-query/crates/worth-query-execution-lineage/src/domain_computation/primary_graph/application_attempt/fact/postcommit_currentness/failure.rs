@@ -23,7 +23,7 @@ impl RebaseVerificationFailure {
     pub fn into_reason(self) -> Reason {
         self.reason
     }
-    pub fn into_registration_requirement(self) -> Registration {
+    fn into_registration_requirement(self) -> Registration {
         self.registration
     }
     pub fn execution(
@@ -65,7 +65,7 @@ impl RebaseVerificationFailure {
             detail: None,
         }
     }
-    pub fn indexed_fact_denied(ordinal: usize, cause: Indexed) -> Self {
+    fn indexed_fact_denied(ordinal: usize, cause: Indexed) -> Self {
         Self {
             reason: Reason::IndexedSelectionFactDenied(cause),
             registration: Registration::IndexedSelectionFactDenied(ordinal, cause),

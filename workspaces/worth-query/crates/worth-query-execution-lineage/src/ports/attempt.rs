@@ -17,7 +17,7 @@ pub trait ApplicationAttemptPort: Any + Send {
     ) -> &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding;
     fn admitted_request(
         &self,
-    ) -> &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness;
+    ) -> &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness;
     fn operation(&self) -> &str;
     fn provider_session(
         &self,

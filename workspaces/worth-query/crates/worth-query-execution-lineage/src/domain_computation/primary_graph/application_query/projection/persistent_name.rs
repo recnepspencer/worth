@@ -7,7 +7,7 @@
 
 use worth_query_declaration::facade::application_naming::{ApplicationGroupKind, WorthQueryName};
 use worth_query_declaration::facade::application_schema::ApplicationEntityMarkerIdentity;
-use worth_query_execution_naming::facade::ExecutionNameReadDenial;
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNameReadDenial;
 
 use super::{
     projection_denial, WorthQueryApplicationProjectionDenial,

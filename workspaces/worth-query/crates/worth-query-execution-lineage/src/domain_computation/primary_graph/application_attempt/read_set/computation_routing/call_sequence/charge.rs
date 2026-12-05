@@ -21,7 +21,7 @@ pub struct ComputationCallAccounting {
 impl ComputationCallCharge {
     /// The bytes retaining the charge holds beyond its inline size, or `None`
     /// when the count overflows.
-    pub fn additional_bytes(&self) -> Option<u64> {
+    pub(crate) fn additional_bytes(&self) -> Option<u64> {
         let bytes = self.reached.len().checked_mul(size_of::<EntityId>())?;
         u64::try_from(bytes).ok()
     }

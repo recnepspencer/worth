@@ -217,17 +217,12 @@ where
     } else {
         source_query
     };
-    let read_admission = original_scope.map(|scope| {
-        crate::domain_computation::authorization::BorrowedReadOperationAdmission::new(
-            runtime,
-            principal,
-            scope,
-            request_scope,
-            admission.graph_work().identity(),
-        )
-    });
-    let source_query =
-        source_query.with_producer_reads::<Binding>(read_admission, predecessor_reads);
+    let source_query = source_query.with_producer_reads::<Binding, _, _, _>(
+        principal,
+        original_scope,
+        admission.graph_work().identity(),
+        predecessor_reads,
+    );
     let prepared = runtime.prepare_mutation_handler_plan_on_basis::<Operation<Schema, Binding>>(
         phase,
         &identities,

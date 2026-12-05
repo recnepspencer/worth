@@ -10,6 +10,7 @@
 #![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 
+mod admitted_request;
 mod advancement_phase;
 mod basis;
 mod domain_computation;

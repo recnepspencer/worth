@@ -24,6 +24,7 @@ mod resolve;
 pub(crate) mod selection_lowering;
 
 pub use candidates::NameResolutionCandidates;
-pub use denial::{ExecutionNameReadDenial, ExecutionNameResolveDenial};
+pub use denial::ExecutionNameResolveDenial;
 pub use dependencies::{NameReadCurrentness, NameReadDependencies, NameReadStaleness};
 pub use reader::ExecutionNameReader;
+pub(crate) use worth_query_execution_foundation::facade::installed_naming::ExecutionNameReadDenial;

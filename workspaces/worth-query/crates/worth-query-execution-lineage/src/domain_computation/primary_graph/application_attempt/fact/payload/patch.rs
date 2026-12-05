@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use worth_execution::{ExecutionArray, ExecutionArrayBuilder};
 use worth_query_execution_contracts::facade::StoreDenial;
 
-pub mod leaf;
-pub mod preparation;
+mod leaf;
+mod preparation;
 use leaf::PreparedLeaf;
 use preparation::{build, count_nodes};
 

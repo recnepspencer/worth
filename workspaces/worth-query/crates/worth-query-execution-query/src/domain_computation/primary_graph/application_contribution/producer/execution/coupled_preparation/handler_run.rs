@@ -124,15 +124,6 @@ where
     );
     let producer_request = admission.retain_admitted_request();
     let producer_principal = admission.operation_scope_binding().principal();
-    let read_admission = scope.map(|scope| {
-        crate::domain_computation::authorization::BorrowedReadOperationAdmission::new(
-            runtime,
-            principal,
-            scope,
-            request,
-            admission.graph_work().identity(),
-        )
-    });
     let source_query = crate::domain_computation::primary_graph::application_query::SourceQueryReaderAccess::ordinary(
         runtime, shared, external, request,
     ).with_coordinated_control(
@@ -140,7 +131,12 @@ where
             shared.selected().product().read_lease_ref(), &producer_request, &producer_principal,
         ), coordination,
     ).map_err(super::super::denial::request_admission_rejected)?
-        .with_producer_reads::<Binding>(read_admission, predecessor_reads)
+        .with_producer_reads::<Binding, _, _, _>(
+            principal,
+            scope,
+            admission.graph_work().identity(),
+            predecessor_reads,
+        )
         .with_applied_participants(participants)
         .with_applied_managed_sources(assembly)
         .with_applied_source_publication(qualified, selected_publication);

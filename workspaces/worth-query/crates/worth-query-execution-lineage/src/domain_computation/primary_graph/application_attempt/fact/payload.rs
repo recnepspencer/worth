@@ -6,13 +6,13 @@ use std::sync::Arc;
 use super::WorthQueryApplicationObservedFact as Fact;
 use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
 use worth_execution::ExecutionMemoryReservation;
-pub mod chunk;
-pub mod concatenation;
-pub mod copied;
-pub mod iteration;
+pub(crate) mod chunk;
+pub(crate) mod concatenation;
+pub(crate) mod copied;
+pub(crate) mod iteration;
 pub mod native;
-pub mod patch;
-pub mod performed_fields;
+pub(crate) mod patch;
+pub(crate) mod performed_fields;
 pub use patch::NativeFactPatchBuilder;
 
 pub mod sequence;
@@ -94,7 +94,7 @@ impl FactPayload {
     }
     /// Whole retained backing and nested payload, conservatively counting
     /// shared owners per held path; no global deduplication promise.
-    pub fn retained_resident_bytes(&self) -> Option<u64> {
+    pub(crate) fn retained_resident_bytes(&self) -> Option<u64> {
         self.resident_bytes
     }
     pub fn len(&self) -> usize {

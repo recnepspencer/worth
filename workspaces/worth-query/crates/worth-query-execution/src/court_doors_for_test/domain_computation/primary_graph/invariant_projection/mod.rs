@@ -16,6 +16,8 @@ pub mod operation_reader {
                 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::read_set::computation_routing::call_sequence::sequence::tree::visit;
             }
             pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::read_set::computation_routing::call_sequence::sequence::Call;
+            pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::read_set::computation_routing::call_sequence::sequence::CallSummary;
+            pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::read_set::computation_routing::call_sequence::sequence::CallShape;
             pub use worth_query_execution_contracts::facade::CallSequenceDenial;
             pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::read_set::computation_routing::call_sequence::sequence::CallVisit;
             pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::read_set::computation_routing::call_sequence::sequence::ComputationCallSequence;

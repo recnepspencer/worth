@@ -2,7 +2,7 @@
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::QueryRequestExecution;
 use std::sync::Arc;
 use std::collections::BTreeSet;
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::Call;
+use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::{Call, CallSummary};
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::sequence::CallVisit;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::ComputationCallAccounting;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::invariant_projection::operation_reader::computation_calls::ComputationCallCharge;
@@ -42,7 +42,7 @@ fn call_range_demand_and_consumption_match_independent_sequential_prefixes() {
                     let cost = (*charge.accounting_for_test()).unwrap();
                     sequential.carry_for_test(*cost.demand_for_test(), *cost.consumed_for_test())
                 });
-                let sum = summary(&tree, &(start..end)).unwrap();
+                let sum: CallSummary = summary(&tree, &(start..end)).unwrap();
                 let mut ranged = Budget::bounded_for_test(remaining);
                 assert_eq!(
                     ranged.carry_for_test(

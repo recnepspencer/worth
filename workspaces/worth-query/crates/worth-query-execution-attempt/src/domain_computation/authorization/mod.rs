@@ -1,6 +1,6 @@
+use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 pub use worth_query_execution_lineage::facade::domain_computation::authorization::*;
-use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenial;
 pub mod capability_revocation_progression;
 pub mod operation_admission;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
@@ -8,8 +8,8 @@ pub mod admission;
 pub mod application_commit_authorization;
 pub use home_incarnation::refuse_stale_home_authority;
 pub use worth_query_execution_lineage::facade::domain_computation::authorization::{
-    admitted_request, bridge_binding, capability_binding_lowering, capability_lowering,
-    capability_registry, home_incarnation, lowering, subject_reach_cache,
+    bridge_binding, capability_binding_lowering, capability_lowering, capability_registry,
+    home_incarnation, lowering, subject_reach_cache,
 };
 pub mod authorization_revalidation;
 pub mod bridge_observation;

@@ -6,9 +6,8 @@ use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_naming::{
     NameCandidate, NameResolutionDenial, NameSelection, ResolvedName,
 };
-use worth_query_execution_naming::facade::{
-    ExecutionNameReadDenial, ExecutionNameResolveDenial, NameReadDependencies,
-};
+use worth_query_execution::facade::application_naming::ExecutionNameReadDenial;
+use worth_query_execution_naming::facade::{ExecutionNameResolveDenial, NameReadDependencies};
 
 use crate::naming_execution_fixture::{
     execution_lease_for_workers, CadNamingSchema, Edge, Face, FaceSplitDisc,

@@ -3,7 +3,7 @@ use super::*;
 use std::sync::OnceLock;
 use worth_execution::ExecutionMemoryReservation;
 
-pub struct PreparedLeaf {
+pub(super) struct PreparedLeaf {
     pub original: FactPayload,
     pub changed: u32,
     pub filled: u32,

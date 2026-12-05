@@ -20,7 +20,7 @@ pub fn build(
     )
     .map(Some)
 }
-pub fn fresh(
+pub(super) fn fresh(
     read: ComputationRead,
     call: &Call,
     execution: &QueryRequestExecution<'_>,
@@ -162,7 +162,7 @@ fn join(
     }
     branch(a, b, execution)
 }
-pub fn leaf(node: &Node, ordinal: usize) -> &Call {
+pub(super) fn leaf(node: &Node, ordinal: usize) -> &Call {
     match &node.kind {
         Kind::Leaf(_, call) => {
             assert_eq!(ordinal, 0);
@@ -177,7 +177,7 @@ pub fn leaf(node: &Node, ordinal: usize) -> &Call {
         }
     }
 }
-pub fn patch(
+pub(super) fn patch(
     node: &Arc<Node>,
     ordinal: usize,
     call: &Call,
@@ -202,7 +202,7 @@ pub fn patch(
         }
     }
 }
-pub fn insert(
+pub(super) fn insert(
     node: Option<&Arc<Node>>,
     ordinal: usize,
     read: ComputationRead,
@@ -240,7 +240,7 @@ pub fn insert(
         }
     }
 }
-pub fn remove(
+pub(super) fn remove(
     node: &Arc<Node>,
     ordinal: usize,
     execution: &QueryRequestExecution<'_>,

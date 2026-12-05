@@ -9,8 +9,9 @@ use worth_query_declaration::facade::application_naming::{
     ApplicationNameDiscriminatorEncoder, ApplicationNameSubjectKind, EntityNameSubject,
     NameBirthDecodeDenial, Unowned, WorthQueryName, WorthQueryNamedKind,
 };
+use worth_query_execution::facade::application_naming::ExecutionNameReadDenial;
 use worth_query_execution_naming::facade::{
-    ExecutionNameReadDenial, NameReadCurrentness, NameReadDependencies, WorthQueryOutputBirth,
+    NameReadCurrentness, NameReadDependencies, WorthQueryOutputBirth,
 };
 
 use crate::naming_execution_fixture::{

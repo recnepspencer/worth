@@ -1,4 +1,4 @@
-//! Handler-local observations never certify Native or physical Home close.
+//! Operation-local retirement observations never certify Native or physical Home close.
 
 #[derive(Debug)]
 pub enum WorthQueryOperationHomeRetirementDenial {

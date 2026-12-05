@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use worth_query_execution_naming::facade::ExecutionNameReadDenial;
+use worth_query_execution_foundation::facade::installed_naming::ExecutionNameReadDenial;
 use worth_relational::facade::lineage::LineageRecordTarget;
 use worth_relational::facade::runtime::CustomInvariantNameReadDenial;
 

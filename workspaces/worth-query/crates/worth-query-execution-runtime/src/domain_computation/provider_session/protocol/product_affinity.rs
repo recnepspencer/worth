@@ -28,7 +28,7 @@ impl WorthQueryProviderProductObservation {
     }
 }
 
-pub enum WorthQueryProviderProductAffinity {
+pub(crate) enum WorthQueryProviderProductAffinity {
     Standalone,
     Application(WorthQueryProviderProductObservation),
 }

@@ -30,18 +30,18 @@ cannot cover mandatory upward references.
 | Placement | Budget | Charged references | Full recompiles | Median reusable lines |
 | --- | ---: | ---: | ---: | ---: |
 | eleven+runtime | 1,231 | 1,231 | 192 / 306 (62.75%) | 0 |
-| commit-only+world | 1,800 | 1,767 | 152 / 306 (49.67%) | 129,118 |
+| commit-only+world | 1,800 | 1,767 | 152 / 306 (49.67%) | 129,118.5 |
 | commit-only+runtime | 1,800 | 1,774 | 146 / 306 (47.71%) | 89,780 |
 | attempt-engine+runtime | 1,800 | 1,795 | 143 / 306 (46.73%) | 174,476 |
 | eleven+runtime | 1,800 | 1,798 | 103 / 306 (33.66%) | 94,754 |
 | eleven+runtime | 2,400 | 2,380 | 85 / 306 (27.78%) | 179,905 |
 | commit-only+runtime | 2,400 | 2,382 | 146 / 306 (47.71%) | 230,665 |
-| commit-only+world | 2,400 | 2,384 | 152 / 306 (49.67%) | 284,060 |
+| commit-only+world | 2,400 | 2,384 | 152 / 306 (49.67%) | 284,059.5 |
 | whole+runtime | 2,400 | 2,387 | 135 / 306 (44.12%) | 258,539 |
 | attempt-engine+runtime | 2,400 | 2,389 | 143 / 306 (46.73%) | 327,801 |
 | attempt-engine+world | 2,400 | 2,398 | 140 / 306 (45.75%) | 313,512 |
 | eleven+runtime | 3,600 | 3,540 | 85 / 306 (27.78%) | 290,279 |
-| whole+runtime | 3,600 | 3,558 | 122 / 306 (39.87%) | 356,458 |
+| whole+runtime | 3,600 | 3,558 | 122 / 306 (39.87%) | 356,458.5 |
 | commit-only+world | 3,600 | 3,567 | 134 / 306 (43.79%) | 356,636 |
 | attempt-engine+runtime | 3,600 | 3,582 | 42 / 306 (13.73%) | 354,969 |
 | whole+world-and-sessions | 3,600 | 3,592 | 37 / 306 (12.09%) | 372,084 |
@@ -59,13 +59,18 @@ a required dependency for the approved Tier 3 layout. Remeasure the live
 graph at checkpoints, since real code moves can change both source weights
 and historical attribution.
 
-- **[CODEMOD / WHOLE-MOVE]** Keep vocabulary and stable fact contracts in
-  kernel. In Tier 1, preserve existing specialized owners while preparing
-  the upper attempt address for provider execution and binding, compare
-  and commit, commit authority binding, effect programs, handlers, and
-  provider commit preparation and recovery. Tier 3 moves the remaining
-  kernel-owned application_attempt, provider, and handler families to
-  attempt just below composition.
+- **[CODEMOD / WHOLE-MOVE]** In Tier 1, preserve existing specialized owners
+  while preparing the upper attempt address for provider execution and
+  binding, compare and commit, commit authority binding, effect programs,
+  handlers, and provider commit preparation and recovery. The Tier 3
+  model promotes every remaining kernel-owned module in the
+  application_attempt, provider, and handler families to attempt just
+  below composition. It changes the projected owner of 1,268 modules
+  across attempt, product World, managed run, and provider session.
+- **[BOUNDARY SEAM]** Keep independently owned vocabulary in kernel.
+  Extract shared contracts from families that mix stable data with
+  orchestration. Recompute the score if an extraction changes the
+  owner or churn attribution represented by the model.
 - **[CODEMOD / WHOLE-MOVE]** Once World authority seams are cut, relocate
   runtime's domain_computation::execution_runtime::product_world family
   to the product owner. Keep the old path attributed to that owner in

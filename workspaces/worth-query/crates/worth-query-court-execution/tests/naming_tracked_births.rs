@@ -8,9 +8,9 @@ use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_naming::{
     NameSelection, RecordedNameBirth, ResolvedName, WorthQueryName,
 };
+use worth_query_execution::facade::application_naming::ExecutionNameReadDenial;
 use worth_query_execution_naming::facade::{
-    ExecutionNameReadDenial, ExecutionNameReader, NameReadCurrentness, NameReadDependencies,
-    WorthQueryOutputBirth,
+    ExecutionNameReader, NameReadCurrentness, NameReadDependencies, WorthQueryOutputBirth,
 };
 use worth_relational::facade::mvcc::RelationalBranchObservation;
 

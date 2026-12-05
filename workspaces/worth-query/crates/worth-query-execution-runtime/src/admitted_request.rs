@@ -14,10 +14,6 @@ pub struct AdmittedRequestCurrentness {
 }
 
 impl AdmittedRequestCurrentness {
-    pub fn authentication_deadline(&self) -> Instant {
-        self.authentication_valid_until
-    }
-
     pub fn request(&self) -> &WorthQueryRequestScope {
         &self.request
     }

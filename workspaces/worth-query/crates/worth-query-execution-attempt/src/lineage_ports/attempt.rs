@@ -42,8 +42,7 @@ impl ApplicationAttemptPort for WorthQueryPrimaryGraphApplicationAttempt {
 
     fn admitted_request(
         &self,
-    ) -> &crate::domain_computation::authorization::admitted_request::AdmittedRequestCurrentness
-    {
+    ) -> &worth_query_execution_runtime::facade::admitted_request::AdmittedRequestCurrentness {
         self.affinity().admitted_request()
     }
 
