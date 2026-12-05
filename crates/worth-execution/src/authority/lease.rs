@@ -1,7 +1,9 @@
 use std::{
-    collections::HashMap,
     num::NonZeroUsize,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed},
+        Arc, Mutex,
+    },
 };
 
 use rayon::ThreadPool;
@@ -19,8 +21,10 @@ mod byte_backing;
 mod charged_lineage;
 mod diagnostic;
 mod fixed_backing;
+
 #[cfg(test)]
 mod idle_backing_tests;
+
 mod interruption_view;
 mod limits;
 mod memory;
@@ -35,6 +39,7 @@ mod stage_origin;
 mod work_ledger;
 mod worker_context;
 mod worker_width;
+
 pub use array_backing::{
     ExecutionArray, ExecutionArrayBuilder, ExecutionArrayIntoIter, ExecutionRequestArrayBuilder,
     ExecutionRequestArrayDenial,
@@ -131,42 +136,67 @@ struct Ledger {
     next_id: u64,
     active_workers: usize,
     charged_memory_bytes: u64,
-    nodes: HashMap<u64, NodeUsage>,
+    /// Nodes with workers or memory charged on them. Usage itself lives on
+    /// each [`LeaseNode`], so an idle ledger owns no per-node backing.
+    live_nodes: usize,
     serial_budgets: std::collections::BTreeMap<u64, super::SerialMemoryBudget>,
 }
 
 impl Ledger {
-    /// Retires a node's usage entry and any attached serial budget once neither
-    /// workers nor memory remain charged on it.
-    fn retire_if_idle(&mut self, id: u64) {
-        let idle = self
-            .nodes
-            .get(&id)
-            .is_some_and(|usage| usage.active_workers == 0 && usage.charged_memory_bytes == 0);
-        if idle {
-            self.nodes.remove(&id);
-            self.serial_budgets.remove(&id);
+    /// Workers and bytes charged on `node`. Reading through the ledger keeps
+    /// every observation under the one ledger lock.
+    fn usage(&self, node: &LeaseNode) -> (usize, u64) {
+        node.usage.load()
+    }
+
+    /// Replaces what is charged on `node`. A node is live while anything is
+    /// charged on it; becoming idle retires any serial budget attached to it.
+    fn set_usage(&mut self, node: &LeaseNode, workers: usize, bytes: u64) {
+        let was_live = node.usage.load() != (0, 0);
+        node.usage.store(workers, bytes);
+        match (was_live, (workers, bytes) != (0, 0)) {
+            (false, true) => self.live_nodes += 1,
+            (true, false) => {
+                self.live_nodes -= 1;
+                self.serial_budgets.remove(&node.id);
+                debug_assert!(self.live_nodes != 0 || self.serial_budgets.is_empty());
+            }
+            _ => {}
         }
     }
 
-    /// An idle authority owns no usage backing. Retire the table after the
-    /// complete transition and destroy it after releasing the ledger lock.
-    fn take_unused_nodes(&mut self) -> Option<HashMap<u64, NodeUsage>> {
-        // Logical insertion capacity may be zero while deleted buckets still
-        // own a table. Only emptiness decides when the owner can hand it off.
-        if self.nodes.is_empty() {
-            debug_assert!(self.serial_budgets.is_empty());
-            Some(std::mem::take(&mut self.nodes))
-        } else {
-            None
-        }
+    fn charge(&mut self, node: &LeaseNode, workers: usize, bytes: u64) {
+        let (used_workers, used_bytes) = self.usage(node);
+        self.set_usage(node, used_workers + workers, used_bytes + bytes);
+    }
+
+    fn release(&mut self, node: &LeaseNode, workers: usize, bytes: u64) {
+        let (used_workers, used_bytes) = self.usage(node);
+        self.set_usage(node, used_workers - workers, used_bytes - bytes);
     }
 }
 
+/// What is charged on one lease node. Only its authority's [`Ledger`]
+/// touches it, with the ledger lock held, so that lock orders every access
+/// and relaxed atomics only lend the shared node mutability.
 #[derive(Debug, Default)]
 struct NodeUsage {
-    active_workers: usize,
-    charged_memory_bytes: u64,
+    active_workers: AtomicUsize,
+    charged_memory_bytes: AtomicU64,
+}
+
+impl NodeUsage {
+    fn load(&self) -> (usize, u64) {
+        (
+            self.active_workers.load(Relaxed),
+            self.charged_memory_bytes.load(Relaxed),
+        )
+    }
+
+    fn store(&self, workers: usize, bytes: u64) {
+        self.active_workers.store(workers, Relaxed);
+        self.charged_memory_bytes.store(bytes, Relaxed);
+    }
 }
 
 #[derive(Debug)]
@@ -181,6 +211,8 @@ pub(crate) struct LeaseNode {
     deadline: Option<crate::MonotonicDeadline>,
     cancellation: CancellationToken,
     work_ledger: Option<Arc<WorkLedgerSink>>,
+    /// Charged under the authority's ledger lock, never through a lookup table.
+    usage: NodeUsage,
 }
 
 #[derive(Debug)]

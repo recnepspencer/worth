@@ -72,13 +72,8 @@ impl ExecutionResourceLease<'_> {
         let process_used = ledger.charged_memory_bytes - held;
         let process_after = process_used + memory_bytes;
         ledger.charged_memory_bytes = process_after;
-        for id in memory.lineage.ids() {
-            let usage = ledger
-                .nodes
-                .get_mut(&id)
-                .expect("retained reservation has a node");
-            usage.charged_memory_bytes -= held;
-            ledger.retire_if_idle(id);
+        for node in memory.lineage.nodes() {
+            ledger.release(node, 0, held);
         }
         if memory_bytes != 0 {
             if let Some((budget_node_id, budget)) = new_budget {
@@ -88,11 +83,7 @@ impl ExecutionResourceLease<'_> {
                     .or_insert_with(|| budget.clone());
             }
             for node in lineage {
-                ledger
-                    .nodes
-                    .entry(node.id)
-                    .or_default()
-                    .charged_memory_bytes += memory_bytes;
+                ledger.charge(node, 0, memory_bytes);
             }
         }
         memory.lineage = if memory_bytes == 0 {
@@ -101,9 +92,6 @@ impl ExecutionResourceLease<'_> {
             ChargedLineage::whole(&self.node)
         };
         memory.bytes = memory_bytes;
-        let retired = ledger.take_unused_nodes();
-        drop(ledger);
-        drop(retired);
         Ok(())
     }
 }

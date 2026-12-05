@@ -1,5 +1,9 @@
 //! Count real request checks; callbacks may only signal external cancellation.
 use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static ACTIVE_PROBES: AtomicUsize = AtomicUsize::new(0);
+
 struct Probe {
     scope: Option<crate::backend::ObservationScope>,
     count: usize,
@@ -34,17 +38,19 @@ impl RequestConsultObservationForTest {
         scope: Option<crate::backend::ObservationScope>,
         observe: impl FnMut(usize) + 'static,
     ) -> Self {
+        let previous = PROBE.with(|p| {
+            p.replace(Some(Probe {
+                scope,
+                count: 0,
+                charges: Vec::new(),
+                checkpoint_stops: Default::default(),
+                stop_origins: Vec::new(),
+                observe: Box::new(observe),
+            }))
+        });
+        ACTIVE_PROBES.fetch_add(1, Ordering::Relaxed);
         Self {
-            previous: PROBE.with(|p| {
-                p.replace(Some(Probe {
-                    scope,
-                    count: 0,
-                    charges: Vec::new(),
-                    checkpoint_stops: Default::default(),
-                    stop_origins: Vec::new(),
-                    observe: Box::new(observe),
-                }))
-            }),
+            previous,
             _thread: std::marker::PhantomData,
         }
     }
@@ -67,19 +73,27 @@ impl RequestConsultObservationForTest {
 }
 impl Drop for RequestConsultObservationForTest {
     fn drop(&mut self) {
+        // A panic here skips the decrement: the count stays high, never low.
         PROBE.with(|p| *p.borrow_mut() = self.previous.take());
+        ACTIVE_PROBES.fetch_sub(1, Ordering::Relaxed);
     }
 }
+#[inline]
 fn is_installed() -> bool {
-    PROBE.with(|p| {
-        p.borrow().as_ref().is_some_and(|probe| {
-            probe
-                .scope
-                .as_ref()
-                .is_none_or(|scope| scope.admits_current())
+    #[cold]
+    fn probe_admits_current() -> bool {
+        PROBE.with(|p| {
+            p.borrow().as_ref().is_some_and(|probe| {
+                probe
+                    .scope
+                    .as_ref()
+                    .is_none_or(|scope| scope.admits_current())
+            })
         })
-    })
+    }
+    ACTIVE_PROBES.load(Ordering::Relaxed) != 0 && probe_admits_current()
 }
+#[inline]
 pub(crate) fn reached() {
     if !is_installed() {
         return;
@@ -115,6 +129,7 @@ pub(crate) fn charged_prefix(required: impl FnOnce() -> u64) {
     });
 }
 
+#[inline]
 pub(crate) fn stopped(checkpoint: Option<(usize, bool)>) {
     if !is_installed() {
         return;
@@ -187,5 +202,39 @@ mod tests {
             },
         );
         assert_eq!(count, 2);
+    }
+    #[test]
+    fn a_probe_on_another_thread_leaves_this_thread_unobserved() {
+        let probe = RequestConsultObservationForTest::install_on_this_thread_for_test(|_| {});
+        assert!(ACTIVE_PROBES.load(Ordering::Relaxed) > 0);
+        std::thread::spawn(|| {
+            assert!(!is_installed());
+            reached();
+            stopped(None);
+            charged_prefix(|| unreachable!("unobserved threads never price prefixes"));
+        })
+        .join()
+        .unwrap();
+        assert!(is_installed());
+        assert_eq!(probe.count_for_test(), 0);
+        assert!(probe.stop_origins_for_test().is_empty());
+        assert!(probe.charged_prefixes_for_test().is_empty());
+    }
+    #[test]
+    fn an_unwinding_nested_probe_restores_and_keeps_counting_the_outer() {
+        let outer = RequestConsultObservationForTest::install_on_this_thread_for_test(|_| {});
+        reached();
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let inner = RequestConsultObservationForTest::install_on_this_thread_for_test(|_| {});
+            reached();
+            assert_eq!(inner.count_for_test(), 1);
+            panic!("unwind through the nested probe");
+        }));
+        assert!(unwound.is_err());
+        assert!(is_installed());
+        reached();
+        assert_eq!(outer.count_for_test(), 2);
+        drop(outer);
+        assert!(!is_installed());
     }
 }

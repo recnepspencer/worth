@@ -1,4 +1,5 @@
 //! One locked memory admission across the request lineage and process.
+
 use super::{LeaseNode, Ledger};
 use crate::authority::{MemoryLimitDenial, MemoryLimitLevel};
 
@@ -48,10 +49,7 @@ fn charges<'a>(
     (0..)
         .zip(lineage)
         .map(|(ancestor, (node, held))| {
-            let used = ledger
-                .nodes
-                .get(&node.id)
-                .map_or(0, |usage| usage.charged_memory_bytes);
+            let (_, used) = ledger.usage(node);
             (
                 node.charged_memory_bytes,
                 used - held,

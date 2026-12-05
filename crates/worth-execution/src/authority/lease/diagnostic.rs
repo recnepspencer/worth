@@ -1,4 +1,5 @@
 //! A sealed diagnostic shares the physical pool, never a request's ledger.
+
 use super::*;
 use worth_foundational::ExecutionBudget;
 
@@ -37,6 +38,7 @@ impl ExecutionResourceLease<'_> {
                 posture: node.posture,
                 charged_memory_bytes: None,
                 serial_budget: None,
+                usage: super::NodeUsage::default(),
                 deadline: node.deadline.clone(),
                 cancellation: node.cancellation.clone(),
                 work_ledger: node.work_ledger.clone(),
@@ -76,6 +78,7 @@ impl ExecutionResourceLease<'_> {
         }
     }
 }
+
 impl DiagnosticResourcesForTest {
     pub(crate) fn detach_worker_context(&self) -> DetachedWorkerContext {
         DetachedWorkerContext {
