@@ -12,6 +12,12 @@ fn equivalent_installed_queries_converge_and_identity_dimensions_do_not_alias() 
 
     assert_eq!(left.identity(), equivalent.identity());
     assert!(left.shares_compiled_contract_with(&equivalent));
+    // Completed reads clone the installation-built name; none rebuild it.
+    assert_eq!(left.shared_name().as_str(), left.name());
+    assert!(std::sync::Arc::ptr_eq(
+        left.shared_name(),
+        equivalent.shared_name()
+    ));
     assert_eq!(
         left.read_family_binding().identity(),
         equivalent.read_family_binding().identity()

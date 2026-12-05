@@ -122,6 +122,10 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
     pub fn name(&self) -> &str {
         self.compiled.name()
     }
+    /// The installed name as one shared allocation; equal to [`Self::name`].
+    pub fn shared_name(&self) -> &Arc<String> {
+        self.compiled.shared_name()
+    }
     pub fn scope_entity(&self) -> &str {
         self.compiled.scope_entity()
     }

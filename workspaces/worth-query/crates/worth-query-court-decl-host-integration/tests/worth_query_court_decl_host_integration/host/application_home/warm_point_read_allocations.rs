@@ -121,32 +121,33 @@ fn measure_warm_read(
 
 #[test]
 fn warm_point_read_allocations_scale_flat_with_rows_and_checkpoints() {
-    let lease = checkpoint_capture::lease(256 * 1024 * 1024);
+    // The 10k-row bootstrap seed publishes in one commit, as the parity probe's does.
+    let lease = checkpoint_capture::lease(1 << 30);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
 
-    let small = open_seeded(100, 1, execution);
-    let alloc_100 = measure_warm_read(&small, "account-050", 7 * 50);
+    let small = open_seeded(1_000, 1, execution);
+    let alloc_1k = measure_warm_read(&small, "account-500", 7 * 500);
 
-    let large = open_seeded(1_000, 1, execution);
-    let alloc_1000 = measure_warm_read(&large, "account-500", 7 * 500);
+    let large = open_seeded(10_000, 1, execution);
+    let alloc_10k = measure_warm_read(&large, "account-5000", 7 * 5000);
 
-    let checkpointed = open_seeded(100, 10, execution);
-    let alloc_10cp = measure_warm_read(&checkpointed, "account-050", 7 * 50);
+    let checkpointed = open_seeded(1_000, 10, execution);
+    let alloc_10cp = measure_warm_read(&checkpointed, "account-500", 7 * 500);
 
-    println!("Directory point-read allocations: base={alloc_100:?}, 10× rows={alloc_1000:?}, 10× history={alloc_10cp:?}");
-    assert!(alloc_100.alloc_count > 0);
+    println!("Directory point-read allocations: 1k rows={alloc_1k:?}, 10k rows={alloc_10k:?}, 10× history={alloc_10cp:?}");
+    assert!(alloc_1k.alloc_count > 0);
     assert!(
-        alloc_100.alloc_bytes <= 56 * 1024,
-        "one point read must not allocate a residency directory for each snapshot consultation: {alloc_100:?}"
+        alloc_1k.alloc_bytes <= 56 * 1024,
+        "one point read must not allocate a residency directory for each snapshot consultation: {alloc_1k:?}"
     );
-    for scaled in [alloc_1000, alloc_10cp] {
+    for scaled in [alloc_10k, alloc_10cp] {
         assert!(
-            scaled.alloc_count * 10 <= alloc_100.alloc_count * 11,
-            "10× row or checkpoint growth: base={alloc_100:?}, scaled={scaled:?}"
+            scaled.alloc_count * 10 <= alloc_1k.alloc_count * 11,
+            "10× row or checkpoint growth: base={alloc_1k:?}, scaled={scaled:?}"
         );
         assert!(
-            scaled.alloc_bytes * 10 <= alloc_100.alloc_bytes * 11,
-            "10× row or checkpoint growth: base={alloc_100:?}, scaled={scaled:?}"
+            scaled.alloc_bytes * 10 <= alloc_1k.alloc_bytes * 11,
+            "10× row or checkpoint growth: base={alloc_1k:?}, scaled={scaled:?}"
         );
     }
 }
