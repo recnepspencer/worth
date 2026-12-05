@@ -46,7 +46,7 @@ impl WorkingState {
             .expect("the same exclusively borrowed map just installed this partition"))
     }
 
-    fn prepare_journal(
+    pub(super) fn prepare_journal(
         &mut self,
         id: PartitionId,
         request: &ExecutionRequest<'_, '_>,

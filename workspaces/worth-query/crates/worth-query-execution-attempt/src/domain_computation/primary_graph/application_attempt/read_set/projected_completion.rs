@@ -287,22 +287,16 @@ pub(super) fn observe_projection_dependency<Schema, Operation, Input, Scope>(
             admission.operation(),
         ));
     }
-    let position = admission
-        .allowed_graph_contract()
-        .graph_reads()
-        .roles()
-        .iter()
-        .flat_map(|role| role.read_scopes())
-        .find(|scope| super::observation_admission::graph_read_scope_matches_key(scope, key))
-        .and_then(|scope| {
-            super::InstalledScopePosition::from_installed(admission.allowed_graph_contract(), scope)
-        })
-        .ok_or_else(|| {
-            denial(
-                WorthQueryApplicationAttemptDenialKind::UndeclaredDecisionRead,
-                admission.operation(),
-            )
-        })?;
+    let position = super::observation_admission::installed_read_scope_for_key(
+        admission.allowed_graph_contract().graph_reads(),
+        key,
+    )
+    .ok_or_else(|| {
+        denial(
+            WorthQueryApplicationAttemptDenialKind::UndeclaredDecisionRead,
+            admission.operation(),
+        )
+    })?;
     let fact = observe_scoped_dependency(execution, admission, lease, read_scope, key, position)?;
     Ok((position, fact))
 }

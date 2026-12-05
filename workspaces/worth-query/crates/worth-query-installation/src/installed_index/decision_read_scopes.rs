@@ -22,12 +22,9 @@ pub(super) fn compile(
         .map_err(|_| ())?;
         let compiled =
             crate::application_operation::install_shared_read_scopes(binding, catalog, &reads)?;
-        let scopes = compiled
-            .roles()
-            .iter()
-            .flat_map(|role| role.read_scopes())
-            .cloned()
-            .collect::<Vec<_>>();
+        let [read_role] = compiled.roles() else {
+            return Err(());
+        };
         // A peer-scope read is admitted only by the operation's own
         // declaration; a shared scope cannot lend it to every member.
         if definition.targets().iter().any(|target| matches!(target,
@@ -40,7 +37,7 @@ pub(super) fn compile(
         }).collect::<Vec<_>>();
         let role = crate::domain_operation::WorthQueryOperationGraphReadRole::shared(
             definition.identity(),
-            scopes.into(),
+            read_role.clone(),
             parents.into(),
         );
         if catalog

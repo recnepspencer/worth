@@ -7,8 +7,7 @@ use worth_foundational::facade::{
     prepare_aspect_mask_for_canonical_basis, prepare_canonical_basis_bundle,
     prepare_canonical_export_bundle, AspectBinding, AspectContract, AspectMask, AspectShape,
     CanonicalBasisReadyArtifact, CanonicalEquivalenceBasis, CanonicalExportReadyArtifact,
-    CanonicalFieldPath, CanonicalProducerShape, CanonicalizationRuleVersion, FieldKey,
-    ProjectionMask,
+    CanonicalProducerShape, CanonicalizationRuleVersion, FieldKey, ProjectionMask,
 };
 
 use crate::application_schema::CanonicalAspectContractCommitment;
@@ -228,15 +227,23 @@ impl WorthQueryOperationApplicationProjectionScope {
     }
 
     /// Checks one logical field against this installed physical projection.
-    pub fn admits_field(&self, field: &FieldKey) -> bool {
+    pub fn admits_field_str(&self, field: &str) -> bool {
         if let Some(bound) = self.bound_scalar_field() {
-            bound == field
-        } else {
-            self.projection
-                .mask()
-                .paths()
-                .contains(&CanonicalFieldPath::single(field.clone()))
+            return bound.as_str() == field;
         }
+        self.projection
+            .mask()
+            .paths()
+            .binary_search_by(|path| {
+                // Compare as a one-component path in the mask's canonical order.
+                let fields = path.fields();
+                fields
+                    .first()
+                    .map(FieldKey::as_str)
+                    .cmp(&Some(field))
+                    .then_with(|| fields.len().cmp(&1))
+            })
+            .is_ok()
     }
 
     /// Whole Struct projections have no closed atomic field inventory here.

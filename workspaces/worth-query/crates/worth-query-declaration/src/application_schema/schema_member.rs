@@ -1,3 +1,6 @@
+#[cfg(test)]
+pub(super) mod decision_read_comparisons;
+
 use worth_foundational::facade::{AspectContractRevision, AspectIdentity, ScalarAspectType};
 
 use crate::application_aftermath::PortableApplicationAftermathContract;
@@ -57,8 +60,8 @@ pub enum ApplicationOperationProgramTarget {
     },
 }
 
-#[derive(Clone, Debug, Eq, Ord, PartialOrd)]
-#[cfg_attr(not(test), derive(PartialEq))]
+#[derive(Clone, Debug, Eq)]
+#[cfg_attr(not(test), derive(PartialEq, Ord, PartialOrd))]
 pub enum ApplicationOperationDecisionReadTarget {
     ManagedIndex {
         parent: crate::application_query::ApplicationQueryBindingReference,

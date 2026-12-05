@@ -45,21 +45,14 @@ fn is_installed_decision_read(
     target: &ApplicationMutationPreconditionTarget,
     decision_reads: &crate::domain_operation::WorthQueryOperationGraphReadContract,
 ) -> bool {
-    let Some(field) = worth_foundational::facade::FieldKey::new(target.field_name()) else {
-        return false;
-    };
     decision_reads
-        .roles()
-        .iter()
-        .flat_map(|role| role.read_scopes())
-        .any(|read| {
+        .field_read_scopes(target.entity(), target.aspect())
+        .any(|(_, _, read)| {
             let crate::domain_operation::WorthQueryOperationGraphReadScope::NativeProjection(read) =
                 read
             else {
                 return false;
             };
-            read.entity().semantic_key() == target.entity()
-                && read.aspect().as_str() == target.aspect()
-                && read.admits_field(&field)
+            read.admits_field_str(target.field_name())
         })
 }

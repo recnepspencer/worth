@@ -17,6 +17,11 @@ pub enum PartitionCloneMode {
     GraphSparseEntities,
 }
 
+pub(super) enum RelationRowPlacement {
+    Staged,
+    Canonical,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntityWorkingSetLayout {
     CanonicalSoA,
@@ -113,15 +118,9 @@ impl PartitionState {
                 entity_arena: self.entity_arena.clone(),
                 ..Self::empty(self.partition_id, self.adjacency_policy.clone())
             },
-            PartitionCloneMode::GraphSparseEntities => Self {
-                partition_id: self.partition_id,
-                adjacency_policy: self.adjacency_policy.clone(),
-                relation_overlay_is_sparse: false,
-                entity_arena: self.entity_arena.sparse_shape_clone_for_overlay(),
-                relation_arena: self.relation_arena.clone(),
-                adjacency: self.adjacency.clone(),
-                reverse_adjacency: self.reverse_adjacency.clone(),
-            },
+            PartitionCloneMode::GraphSparseEntities => {
+                self.graph_overlay(self.entity_arena.sparse_shape_clone_for_overlay(), false)
+            }
         }
     }
 
@@ -139,47 +138,34 @@ impl PartitionState {
         }
     }
 
-    pub fn clone_graph_with_sparse_entity_slots(
+    pub(in crate::internal_port::storage) fn clone_graph_with_sparse_entity_slots(
         &self,
         touched_entity_slots: &BTreeSet<usize>,
+        sparse_relations: bool,
     ) -> Self {
-        Self {
-            partition_id: self.partition_id,
-            adjacency_policy: self.adjacency_policy.clone(),
-            relation_overlay_is_sparse: false,
-            entity_arena: self
-                .entity_arena
+        self.graph_overlay(
+            self.entity_arena
                 .sparse_clone_slots_for_overlay(touched_entity_slots),
-            relation_arena: self.relation_arena.clone(),
-            adjacency: self.adjacency.clone(),
-            reverse_adjacency: self.reverse_adjacency.clone(),
-        }
-    }
-
-    pub fn clone_graph_with_sparse_entity_slots_and_relation_shape(
-        &self,
-        touched_entity_slots: &BTreeSet<usize>,
-    ) -> Self {
-        Self {
-            partition_id: self.partition_id,
-            adjacency_policy: self.adjacency_policy.clone(),
-            relation_overlay_is_sparse: true,
-            entity_arena: self
-                .entity_arena
-                .sparse_clone_slots_for_overlay(touched_entity_slots),
-            relation_arena: self.relation_arena.sparse_shape_clone_for_overlay(),
-            adjacency: self.adjacency.clone(),
-            reverse_adjacency: self.reverse_adjacency.clone(),
-        }
+            sparse_relations,
+        )
     }
 
     pub fn clone_graph_with_sparse_relation_shape(&self) -> Self {
+        self.graph_overlay(self.entity_arena.sparse_shape_clone_for_overlay(), true)
+    }
+
+    fn graph_overlay(&self, entity_arena: EntityArena, relation_overlay_is_sparse: bool) -> Self {
+        let relation_arena = if relation_overlay_is_sparse {
+            self.relation_arena.sparse_shape_clone_for_overlay()
+        } else {
+            self.relation_arena.clone()
+        };
         Self {
             partition_id: self.partition_id,
             adjacency_policy: self.adjacency_policy.clone(),
-            relation_overlay_is_sparse: true,
-            entity_arena: self.entity_arena.sparse_shape_clone_for_overlay(),
-            relation_arena: self.relation_arena.sparse_shape_clone_for_overlay(),
+            relation_overlay_is_sparse,
+            entity_arena,
+            relation_arena,
             adjacency: self.adjacency.clone(),
             reverse_adjacency: self.reverse_adjacency.clone(),
         }
@@ -203,13 +189,21 @@ impl PartitionState {
         self
     }
 
-    /// Adopt touched rows against the branch's own predecessor. The digest
-    /// binds physical rows, so new rows follow the journal's logical slot
-    /// order even when staged authoring and replay applied different orders.
+    /// Project committed rows in the physical order authenticated by replay.
     pub fn merge_overlay_from_owned(
         &mut self,
         overlay: &mut Self,
         journal: &PartitionMutationJournal,
+    ) -> u64 {
+        self.merge_overlay_with_placement(overlay, journal, RelationRowPlacement::Canonical)
+    }
+
+    /// Staging carries the complete suffix's row shape for later consequences.
+    pub(super) fn merge_overlay_with_placement(
+        &mut self,
+        overlay: &mut Self,
+        journal: &PartitionMutationJournal,
+        placement: RelationRowPlacement,
     ) -> u64 {
         let entities = self
             .entity_arena
@@ -218,11 +212,12 @@ impl PartitionState {
         let relations = if slots.is_empty() {
             0
         } else if !overlay.relation_overlay_is_sparse
-            && slots
-                .iter()
-                .filter(|&&slot| self.relation_arena.physical_index(slot).is_none())
-                .zip(self.relation_arena.slot_count()..)
-                .all(|(&slot, row)| overlay.relation_arena.physical_index(slot) == Some(row))
+            && (matches!(placement, RelationRowPlacement::Staged)
+                || slots
+                    .iter()
+                    .filter(|&&slot| self.relation_arena.physical_index(slot).is_none())
+                    .zip(self.relation_arena.slot_count()..)
+                    .all(|(&slot, row)| overlay.relation_arena.physical_index(slot) == Some(row)))
         {
             self.relation_arena = overlay.relation_arena.clone();
             0
@@ -230,7 +225,8 @@ impl PartitionState {
             self.relation_arena
                 .merge_slots_from_owned(&mut overlay.relation_arena, slots)
         };
-        self.relation_overlay_is_sparse = false;
+        self.relation_overlay_is_sparse = matches!(placement, RelationRowPlacement::Staged)
+            && (self.relation_overlay_is_sparse || !slots.is_empty());
         entities
             .saturating_add(relations)
             .saturating_add(self.merge_adjacency_from(overlay, journal))

@@ -1,16 +1,18 @@
-//! Test-only comparison observation confined to actual record membership insertion.
-use super::ReadTarget;
+//! Test-only comparison observation for declaration membership courts.
+use super::ApplicationOperationDecisionReadTarget as ReadTarget;
 use std::cell::Cell;
 
 #[derive(Clone, Copy)]
-pub(super) enum Owner {
+pub(in crate::application_schema) enum Owner {
     Local,
     Global,
+    Contribution,
 }
 #[derive(Clone, Copy, Default)]
-pub(super) struct Counts {
+pub(in crate::application_schema) struct Counts {
     pub local: u64,
     pub global: u64,
+    pub contribution: u64,
 }
 #[derive(Clone, Copy, Default)]
 struct State {
@@ -21,7 +23,7 @@ struct State {
 thread_local! {
     static STATE: Cell<State> = Cell::new(State::default());
 }
-pub(super) struct Scope(Option<Owner>);
+pub(in crate::application_schema) struct Scope(Option<Owner>);
 impl Drop for Scope {
     fn drop(&mut self) {
         STATE.with(|state| {
@@ -32,7 +34,7 @@ impl Drop for Scope {
         });
     }
 }
-pub(super) fn enter(owner: Owner) -> Scope {
+pub(in crate::application_schema) fn enter(owner: Owner) -> Scope {
     STATE.with(|state| {
         let mut value = state.get();
         let previous = value.active;
@@ -41,13 +43,14 @@ pub(super) fn enter(owner: Owner) -> Scope {
         Scope(previous)
     })
 }
-pub(super) fn comparison() {
+pub(in crate::application_schema) fn comparison() {
     STATE.with(|state| {
         state.update(|mut value| {
             if value.recording {
                 match value.active {
                     Some(Owner::Local) => value.counts.local += 1,
                     Some(Owner::Global) => value.counts.global += 1,
+                    Some(Owner::Contribution) => value.counts.contribution += 1,
                     None => {}
                 }
             }
@@ -55,7 +58,7 @@ pub(super) fn comparison() {
         })
     });
 }
-pub(super) struct Workload(State);
+pub(in crate::application_schema) struct Workload(State);
 impl Workload {
     pub fn start() -> Self {
         STATE.with(|state| {
@@ -75,8 +78,8 @@ impl Drop for Workload {
     }
 }
 
-// Exhaustive view preserves every original equality axis; Ord remains derived.
-#[derive(PartialEq)]
+// The borrowed view follows the declaration enum’s variant and field order.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum ReadView<'a> {
     ManagedIndex(&'a crate::application_query::ApplicationQueryBindingReference),
     SharedOwnerManagedIndex(
@@ -111,5 +114,18 @@ impl PartialEq for ReadTarget {
     fn eq(&self, other: &Self) -> bool {
         comparison();
         view(self) == view(other)
+    }
+}
+
+impl Ord for ReadTarget {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        comparison();
+        view(self).cmp(&view(other))
+    }
+}
+
+impl PartialOrd for ReadTarget {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
