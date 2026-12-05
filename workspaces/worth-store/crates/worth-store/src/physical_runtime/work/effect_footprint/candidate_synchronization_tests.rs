@@ -1,9 +1,10 @@
 //! A committed-chain publication synchronizes every artifact it wrote into,
 //! including a shared extent arena whose earlier ranges still serve committed
 //! records to cold readers, such as a background checkpoint's journal reads.
-//! The barrier and those reads must both admit; every writer or removal of the
-//! synchronized artifact, and every other root-publication step, still
-//! conflicts with it.
+//! The barrier and those reads must both admit, and so must the barriers of
+//! one publication's distinct artifacts; every writer or removal of the
+//! synchronized artifact, catalog replacement and namespace synchronization
+//! still conflict with it.
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
@@ -131,15 +132,27 @@ fn candidate_synchronization_still_excludes_writers_and_removal_of_its_artifact(
 }
 
 #[test]
-fn root_publication_steps_still_serialize_with_candidate_synchronization() {
+fn candidate_synchronizations_of_distinct_artifacts_admit_beside_each_other() {
+    assert_eq!(
+        admits_beside(candidate_sync(ARENA), candidate_sync(OTHER_ARENA)),
+        Ok(())
+    );
+    assert_eq!(
+        admits_beside(candidate_sync(OTHER_ARENA), candidate_sync(ARENA)),
+        Ok(())
+    );
+}
+
+#[test]
+fn catalog_replacement_and_namespace_synchronization_exclude_candidate_synchronization() {
     let conflict = Err(PhysicalEffectAdmissionDenial::Conflict);
-    for next in [
-        candidate_sync(ARENA),
-        candidate_sync(OTHER_ARENA),
+    for step in [
         root_work(PhysicalRootPublicationWorkAction::ReplaceBootstrapCatalog),
         root_work(PhysicalRootPublicationWorkAction::SynchronizeParentNamespace),
     ] {
-        assert_eq!(admits_beside(candidate_sync(ARENA), next), conflict);
+        assert_eq!(admits_beside(candidate_sync(ARENA), step.clone()), conflict);
+        assert_eq!(admits_beside(step.clone(), candidate_sync(ARENA)), conflict);
+        assert_eq!(admits_beside(step.clone(), step), conflict);
     }
 }
 

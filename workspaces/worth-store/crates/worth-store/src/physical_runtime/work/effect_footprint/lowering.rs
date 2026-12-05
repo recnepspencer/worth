@@ -152,7 +152,9 @@ pub(super) fn lower_root(action: PhysicalRootPublicationWorkAction) -> Vec<Physi
         PhysicalRootPublicationWorkAction::SynchronizeParentNamespace => {
             vec![
                 PhysicalEffectKey::Namespace,
-                PhysicalEffectKey::RootPublication,
+                PhysicalEffectKey::RootPublication {
+                    access: PhysicalEffectAccess::Write,
+                },
             ]
         }
         PhysicalRootPublicationWorkAction::ReplaceBootstrapCatalog => vec![
@@ -160,18 +162,23 @@ pub(super) fn lower_root(action: PhysicalRootPublicationWorkAction) -> Vec<Physi
                 artifact: RecordArtifactFile::BootstrapCatalog,
                 access: PhysicalEffectAccess::Write,
             },
-            PhysicalEffectKey::RootPublication,
+            PhysicalEffectKey::RootPublication {
+                access: PhysicalEffectAccess::Write,
+            },
         ],
         // The candidate's bytes were written by earlier range writes; the
         // barrier only makes them durable. A shared artifact such as an
         // extent arena keeps serving committed ranges to cold readers while
-        // it synchronizes, so the barrier must not exclude them.
+        // it synchronizes, so the barrier must not exclude them, and the
+        // barriers of one publication's distinct artifacts overlap.
         PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { artifact } => vec![
             PhysicalEffectKey::WholeArtifact {
                 artifact,
                 access: PhysicalEffectAccess::Synchronize,
             },
-            PhysicalEffectKey::RootPublication,
+            PhysicalEffectKey::RootPublication {
+                access: PhysicalEffectAccess::Synchronize,
+            },
         ],
     }
 }

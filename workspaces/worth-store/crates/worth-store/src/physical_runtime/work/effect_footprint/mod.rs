@@ -64,7 +64,13 @@ pub(in crate::physical_runtime) enum PhysicalEffectKey {
         generation: u64,
         block: Option<u64>,
     },
-    RootPublication,
+    /// One step of a root publication. A candidate synchronization declares
+    /// `Synchronize`, so the synchronizations of one publication overlap
+    /// each other; catalog replacement and namespace synchronization declare
+    /// `Write` and exclude every other step.
+    RootPublication {
+        access: PhysicalEffectAccess,
+    },
     Namespace,
     Checkpoint {
         start: u64,

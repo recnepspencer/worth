@@ -14,8 +14,7 @@ use crate::physical_runtime::record_serving::{
 };
 use crate::physical_runtime::{
     PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope,
-    PhysicalWorkSettlementEvidence, RootPublicationCandidatePlan,
-    RootPublicationPreparedPhysicalMutationMembers,
+    RootPublicationCandidatePlan, RootPublicationPreparedPhysicalMutationMembers,
 };
 
 impl RecordPublicationDirector {
@@ -129,49 +128,45 @@ impl RecordPublicationDirector {
         mut candidate: crate::physical_runtime::WrittenRootPublicationCandidate,
     ) -> Result<RootPublicationPreparedPhysicalMutationMembers, RootPublicationPreparationFailure>
     {
-        let mut synchronized = Vec::with_capacity(candidate.candidate().artifacts().len());
-        for index in 0..candidate.candidate().artifacts().len() {
-            let artifact = candidate.candidate().artifacts()[index];
-            let scope = PhysicalRootPublicationWorkScope::new(
-                candidate.identity(),
-                PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { artifact },
-            )
-            .expect("a root candidate manifest never targets the bootstrap catalog");
-            let settlement = match self.root_work.execute(scope) {
-                Ok(settlement) => settlement,
-                Err(cause) => {
-                    candidate.require_inspection();
-                    runtime.health.revoke();
-                    return Err(
-                        RootPublicationPreparationFailure::CandidateSynchronization {
-                            candidate,
-                            completed: synchronized.into_boxed_slice(),
-                            artifact,
-                            cause: RootCandidateSynchronizationFailure::Work(cause),
-                        },
-                    );
-                }
-            };
-            if !matches!(
-                settlement.evidence(),
-                PhysicalWorkSettlementEvidence::PublicationEffect { .. }
-            ) || settlement.evidence().fate()
-                != crate::physical_runtime::PhysicalWorkEffectFate::PublicationCompleted
-            {
-                let fate = settlement.evidence().fate();
-                let recovery = settlement.recovery_disposition();
-                candidate.require_inspection();
-                runtime.health.revoke();
-                return Err(
-                    RootPublicationPreparationFailure::CandidateSynchronization {
-                        candidate,
-                        completed: synchronized.into_boxed_slice(),
-                        artifact,
-                        cause: RootCandidateSynchronizationFailure::Settlement { fate, recovery },
-                    },
-                );
+        // Concurrent synchronizations (`candidate_synchronization`) settle in
+        // canonical order: `completed` is the prefix before the first failure.
+        let artifacts = candidate.candidate().artifacts().to_vec();
+        let scopes = artifacts
+            .iter()
+            .map(|&artifact| {
+                PhysicalRootPublicationWorkScope::new(
+                    candidate.identity(),
+                    PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { artifact },
+                )
+                .expect("a root candidate manifest never targets the bootstrap catalog")
+            })
+            .collect::<Vec<_>>();
+        let results = self.synchronize_candidate_artifacts(&scopes);
+        let mut synchronized = Vec::with_capacity(artifacts.len());
+        for (artifact, result) in artifacts.into_iter().zip(results) {
+            let result =
+                result.expect("a synchronization is left untaken only after an earlier one failed");
+            if super::candidate_synchronization::synchronized(&result) {
+                synchronized.extend(result.ok());
+                continue;
             }
-            synchronized.push(settlement);
+            let cause = match result {
+                Err(cause) => RootCandidateSynchronizationFailure::Work(cause),
+                Ok(settlement) => RootCandidateSynchronizationFailure::Settlement {
+                    fate: settlement.evidence().fate(),
+                    recovery: settlement.recovery_disposition(),
+                },
+            };
+            candidate.require_inspection();
+            runtime.health.revoke();
+            return Err(
+                RootPublicationPreparationFailure::CandidateSynchronization {
+                    candidate,
+                    completed: synchronized.into_boxed_slice(),
+                    artifact,
+                    cause,
+                },
+            );
         }
         let (group, members, candidate, transition) = candidate.into_parts();
         Ok(RootPublicationPreparedPhysicalMutationMembers::new(

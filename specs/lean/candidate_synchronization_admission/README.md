@@ -22,10 +22,16 @@ waiting, so:
 
 A synchronization changes no byte a reader observes. It now declares
 `PhysicalEffectAccess::Synchronize`. That access overlaps non-mutating effects
-and still conflicts with every writer and removal of the artifact. The
-`RootPublication` key it also carries keeps it serialized with every other
-root-publication step. Relations among keys that do not synchronize are
-unchanged.
+and still conflicts with every writer and removal of the artifact. Relations
+among keys that do not synchronize are unchanged.
+
+Each root-publication step also carries the `RootPublication` key, which now
+names an access. A candidate synchronization declares it `Synchronize`, so the
+synchronizations of one publication admit beside each other and may run
+concurrently (`../candidate_synchronization_fanout`). Catalog replacement and
+namespace synchronization declare it `Write`, so each still excludes every
+other root-publication step, the other one included. At `8858806a1c` the key
+carried no access and every pair of root steps conflicted.
 
 ## Run
 
@@ -43,7 +49,9 @@ cargo test --manifest-path workspaces/worth-store/Cargo.toml -p worth-store --li
 | `chain_publishes_beside_cold_reads` | with only cold reads held, every synchronization step of a chain publication admits, so it publishes and does not revoke serving |
 | `cold_read_admits_beside_syncs_and_reads` | a cold read admits while candidate synchronizations and other cold reads are held |
 | `sync_excludes_writers_of_its_artifact`, `sync_excludes_removal` | a range write or removal of the synchronized artifact still conflicts, in both admission orders |
-| `root_steps_serialize` | every pair of root-publication steps still conflicts |
+| `candidate_syncs_share`, `publication_syncs_admit_together` | two candidate synchronizations never conflict, so all of a publication's synchronizations admit together beside cold reads |
+| `catalog_and_namespace_exclude_every_root_step` | catalog replacement and namespace synchronization conflict with every root-publication step in both orders, each other included |
+| `serial_lowering_serialized_every_root_step` | under `8858806a1c`'s lowering every pair of root steps conflicted |
 | `mutating_overlap_conflicts` | any overlap on one artifact with a write conflicts |
 | `relation_unchanged_without_synchronize` | on keys neither of which synchronizes, the relation is exactly master's |
 | `mutant_master_sync_revokes_serving` | master's lowering refuses the synchronization beside a cold read of the arena and revokes serving |
@@ -51,8 +59,8 @@ cargo test --manifest-path workspaces/worth-store/Cargo.toml -p worth-store --li
 | `vector_*` | the scenarios of `candidate_synchronization_tests.rs`, with the same admissions; `vector_master_refuses_both_directions` gives the refusals those tests show on master |
 
 `conflicts_false_of`, `read_keys_never_conflict`,
-`read_key_never_conflicts_with_sync` and `admitEffect_some_iff` are supporting
-lemmas.
+`read_key_never_conflicts_with_sync`, `share_eq_master_off_sync` and
+`admitEffect_some_iff` are supporting lemmas.
 
 The Rust tests kill the same mutant: restoring `PhysicalEffectAccess::Write`
 on the synchronization key in `lower_root` fails

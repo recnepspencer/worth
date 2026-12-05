@@ -1,4 +1,5 @@
 use super::super::*;
+use worth_proof::TransitionOutcome;
 
 #[test]
 fn schedules_reject_ambiguous_or_semantically_impossible_matches() {
@@ -62,4 +63,33 @@ fn schedules_reject_ambiguous_or_semantically_impossible_matches() {
         duplicate_activated,
         Err(MediaFaultScheduleDenial::DuplicateSemanticMatch)
     ));
+}
+
+/// A caller overlaps independent effects (candidate synchronizations) only
+/// on media whose installed rules are not keyed to its operation sequence.
+#[test]
+fn media_orders_operations_exactly_only_under_a_fault_schedule() {
+    let parent = tempfile::tempdir().unwrap();
+    let qualified = |name: &str, schedule| {
+        let request = FilesystemQualificationRequest::certification(
+            parent.path().join(name),
+            FilesystemAccessPosture::CoordinatedServiceAccount,
+        )
+        .with_fault_schedule(schedule);
+        match FilesystemMediaOwner::qualify(request).into_raw() {
+            TransitionOutcome::Success(media) => media,
+            _ => panic!("qualification failed"),
+        }
+    };
+    assert!(!qualified("plain", MediaFaultSchedule::default()).orders_operations_exactly());
+    let never = MediaFaultRule::for_certification(
+        MediaOperationRole::AtomicReplace,
+        u64::MAX,
+        MediaFaultDirective::FailBefore {
+            kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
+        },
+    );
+    let schedule = MediaFaultSchedule::for_certification(vec![never]).unwrap();
+    assert!(qualified("scheduled", schedule).orders_operations_exactly());
 }
