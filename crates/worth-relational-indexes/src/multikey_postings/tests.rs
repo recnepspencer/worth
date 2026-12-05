@@ -171,12 +171,10 @@ fn bm25_top_k_prunes_blocks_matches_brute_force_and_isolates_unauthorized_rows()
 
 #[test]
 fn persisted_pages_clean_reopen_wal_catchup_and_fail_closed_rebuilding() {
-    let base_rows = vec![
-        (1u64, 10u64, vec![(1u32, 2u64), (2, 1)]),
-        (2, 20, vec![(2, 3)]),
-    ];
-    let index_v5 =
-        MultikeyPostingIndex::rebuild(base_rows.iter().map(|(r, dl, ps)| (*r, ps.as_slice(), *dl)));
+    let index_v5 = MultikeyPostingIndex::rebuild([
+        (1u64, [(1u32, 2u64), (2, 1)].as_slice(), 10u64),
+        (2, [(2, 3)].as_slice(), 20),
+    ]);
     let stamp = PersistedMultikeyIndexStamp {
         basis_version: 5,
         branch_incarnation: 1,

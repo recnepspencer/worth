@@ -1,4 +1,5 @@
--- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:30-334 sha256:d6b3a08161448da21ee5afcec3faf821784fe568b9d44468bba415a2f9fde43f
+-- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:1-287 sha256:b8b9743bcc3031a8828166ef9841919fadf94b6326e7b52871397b225dee60ae
+-- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages/packed_postings.rs:1-179 sha256:5969e881347bcb1eb6a282769de180a260104d078c4278e8bc9ae1d1faedf4e8
 import ManagedMultikeyIndex.TimeM
 import ManagedMultikeyIndex.CanonicalEmit
 import ManagedMultikeyIndex.PostingList
@@ -23,10 +24,8 @@ stamping, split non-atomic checkpoint crashes, and Arch Law 18 recovery:
   `indexBasis > dataBasis`, cold reopen discards the derived index and
   transitions to `ReopenResult.rebuilding` (never stuck refused, never serving
   corrupt/stale/phantom postings).
-* Cost accounting: charges `1` `O(1)` root stamp + commitment check step on
-  open (with lazy per-page verification on fault-in matching Issue #692), plus
-  incremental `emit(beforeRow)`/`emit(afterRow)` steps for unapplied WAL tail
-  entries only (idempotent over untruncated already-applied prefixes).
+* The replay model charges one abstract root admission step plus incremental
+  edits for the unapplied WAL tail. Physical page admission is modeled below.
 -/
 namespace ManagedMultikeyIndex.PersistedPages
 
@@ -58,12 +57,19 @@ structure PostingHeader where
   maxTf : Nat
   minLength : Nat
   count : Nat
+  deriving DecidableEq, Repr
+
+/-- One physical page binds a consecutive run of logical posting blocks. -/
+structure PostingPage where
+  blocks : Nat
   bodyDigest : Digest
   deriving DecidableEq, Repr
 
 structure ManifestCommitmentInput where
+  formatVersion : Nat
   stamp : IndexStamp
   postings : List PostingHeader
+  postingPages : List PostingPage
   documents : List Digest
   deriving DecidableEq, Repr
 
@@ -78,6 +84,15 @@ theorem rejects_changed_posting_directory
     commit { original with postings := changed } ≠ commit original := by
   intro accepted
   exact different (congrArg ManifestCommitmentInput.postings (collisionFree _ _ accepted))
+
+theorem rejects_changed_posting_page_directory
+    (commit : ManifestCommitmentInput → Digest)
+    (collisionFree : ∀ first second, commit first = commit second → first = second)
+    (original : ManifestCommitmentInput) (changed : List PostingPage)
+    (different : changed ≠ original.postingPages) :
+    commit { original with postingPages := changed } ≠ commit original := by
+  intro accepted
+  exact different (congrArg ManifestCommitmentInput.postingPages (collisionFree _ _ accepted))
 
 /-- Persisted derived index root loaded on cold reopen. Integrity is checked by
     recomputing `commit img.pages` against `img.storedDigest`. -/
@@ -402,5 +417,15 @@ theorem bounded_append_keeps_wire_limit (encoded incoming output : Nat)
   · simp at appended
   · simp at appended
     omega
+
+/-- The decoder must consume the whole body after decoding the committed number of blocks. -/
+def admitsPostingPage (page : PostingPage) (availableHeaders bytes remaining : Nat)
+    (computedDigest : Digest) : Bool :=
+  decide (0 < page.blocks ∧ page.blocks ≤ availableHeaders ∧ bytes ≤ maxPageBytes ∧
+    computedDigest = page.bodyDigest ∧ remaining = 0)
+
+theorem packed_page_rejects_unclaimed_bytes (page : PostingPage) (availableHeaders bytes remaining : Nat)
+    (trailing : remaining ≠ 0) : admitsPostingPage page availableHeaders bytes remaining page.bodyDigest = false := by
+  simp [admitsPostingPage, trailing]
 
 end ManagedMultikeyIndex.PersistedPages

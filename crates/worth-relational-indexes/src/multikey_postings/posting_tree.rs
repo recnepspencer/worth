@@ -207,7 +207,7 @@ impl<R: Copy + Ord> PostingTree<R> {
 
     pub fn blocks(&self) -> PostingBlocks<'_, R> {
         PostingBlocks {
-            pending: vec![self],
+            pending: smallvec::smallvec![self],
         }
     }
 }
@@ -286,7 +286,7 @@ fn join_summary(left: Bm25BlockSummary, right: Bm25BlockSummary) -> Bm25BlockSum
 }
 
 pub struct PostingBlocks<'a, R> {
-    pending: Vec<&'a PostingTree<R>>,
+    pending: SmallVec<[&'a PostingTree<R>; 1]>,
 }
 
 impl<'a, R> Iterator for PostingBlocks<'a, R> {
