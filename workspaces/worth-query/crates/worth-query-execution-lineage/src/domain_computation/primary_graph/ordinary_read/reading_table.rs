@@ -17,6 +17,7 @@ use worth_query_installation::facade::{
 use worth_runtime_bridge::facade::{BridgeConditionalDenial, BridgeConditionalRuntimeBuilder};
 use worth_signal::facade::durability::{InstalledSignalReading, SignalReadingTopology};
 
+use super::super::denial::GOVERNED_MEMO_HINT;
 use super::super::invariant_projection::read_basis::reading_epochs::ReadingTouchEpochs;
 use super::reading::WorthQueryReadingMeta;
 use super::reading_memo::{InstalledReadingMemo, WorthQueryReadingDisclosure};
@@ -64,12 +65,6 @@ pub enum WorthQueryReadingRegistrationDenial {
     /// `memoize(...)` on `#[derive(WorthQueryReading)]`.
     UndisclosedGovernedMemo,
 }
-
-pub(crate) const GOVERNED_MEMO_HINT: &str = concat!(
-    "A governed reading cannot share memoized answers. Declare ",
-    "`memoize(capacity = N, bytes = B, disclosure_scope_key = principal)` ",
-    "on `#[derive(WorthQueryReading)]` or omit memoization."
-);
 
 impl std::fmt::Display for WorthQueryReadingRegistrationDenial {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

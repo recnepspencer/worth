@@ -306,6 +306,12 @@ impl WorthQueryPrimaryGraphInstallationDenial {
     }
 }
 
+pub(super) const GOVERNED_MEMO_HINT: &str = concat!(
+    "A governed reading cannot share memoized answers. Declare ",
+    "`memoize(capacity = N, bytes = B, disclosure_scope_key = principal)` ",
+    "on `#[derive(WorthQueryReading)]` or omit memoization."
+);
+
 mod report;
 
 pub mod installation_conversion;

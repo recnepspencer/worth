@@ -1,6 +1,6 @@
 use super::{
     InstallationDenialCause as Cause, WorthQueryPrimaryGraphInstallationDenial as Denial,
-    WorthQueryPrimaryGraphInstallationDenialKind as Kind,
+    WorthQueryPrimaryGraphInstallationDenialKind as Kind, GOVERNED_MEMO_HINT,
 };
 use worth_execution::report::{Disposition::Retry, RetryHint};
 
@@ -14,7 +14,7 @@ worth_query_admission::query_denial_report!(Denial, denial => {
         return worth_query_admission::integration::denial_report::DenialDescription::new(
             worth_query_admission::query_denial_description!(@code "query.graph.installation"),
             worth_execution::report::DenialClass::InvalidInput,
-            super::super::ordinary_read::reading_table::GOVERNED_MEMO_HINT,
+            GOVERNED_MEMO_HINT,
         );
     }
     denial.kind.report_description()
