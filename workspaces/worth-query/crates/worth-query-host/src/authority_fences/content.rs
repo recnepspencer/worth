@@ -4,7 +4,8 @@
 //! returns the reference that column stores.
 //!
 //! ```no_run
-//! use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+//! use worth_foundational::facade::ContentRefId;
+//! use worth_query_host::facade::CanonicalDigestId;
 //! use worth_query_host::facade::{
 //!     declaration::application_schema::{fragment::*, *},
 //!     primary_graph::{CandidateEntity, FragmentDenial, View, Writing},
@@ -100,7 +101,8 @@
 //! through this view.
 //!
 //! ```compile_fail
-//! use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+//! use worth_foundational::facade::ContentRefId;
+//! use worth_query_host::facade::CanonicalDigestId;
 //! use worth_query_host::facade::{
 //!     declaration::application_schema::{fragment::*, *},
 //!     primary_graph::{CandidateEntity, FragmentDenial, View, Writing},
