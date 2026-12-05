@@ -246,6 +246,38 @@ where
         self.select_with_request(&request)
     }
 
+    /// Admits only this occurrence's branch lease, refusing as [`Self::select`]
+    /// does for a foreign phase, branch or owner. It retains no application
+    /// basis and binds no program: it carries the durable branch coordinates.
+    pub fn admit_lease(
+        self,
+        phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase<'_>,
+    ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchAdmissionDenial> {
+        let runtime = &self.application.product_runtime;
+        execution_request_for(phase, runtime).map_err(|_| {
+            WorthQueryProductBranchAdmissionDenial::Refused(AdmissionRefusal::ForeignPhase)
+        })?;
+        let product = self.admit_occurrence()?;
+        if product.observation().owner_identity() != runtime.owner_ref().owner_identity() {
+            return Err(WorthQueryProductBranchAdmissionDenial::Refused(
+                AdmissionRefusal::ForeignOwner,
+            ));
+        }
+        Ok(product)
+    }
+
+    fn admit_occurrence(
+        &self,
+    ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchAdmissionDenial> {
+        let (demands, runtime) = (
+            &self.application.outputs.output_demands,
+            &self.application.product_runtime,
+        );
+        demands.admit_with_observation_room(|| {
+            runtime.admit_product_occurrence(self.branch.occurrence())
+        })
+    }
+
     pub fn select_with_request(
         self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
@@ -253,18 +285,8 @@ where
         WorthQuerySelectedProductOperation<'runtime, Schema>,
         WorthQueryProductBranchAdmissionDenial,
     > {
-        let application = self.application;
-        let mut selected = application.on_product(
-            request,
-            application
-                .outputs
-                .output_demands
-                .admit_with_observation_room(|| {
-                    application
-                        .product_runtime
-                        .admit_product_occurrence(self.branch.occurrence())
-                })?,
-        )?;
+        let product = self.admit_occurrence()?;
+        let mut selected = self.application.on_product(request, product)?;
         selected
             .basis
             .set_origin(SelectedQueryOrigin::current_at_selection());

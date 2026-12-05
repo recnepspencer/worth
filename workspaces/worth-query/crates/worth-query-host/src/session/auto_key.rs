@@ -75,8 +75,7 @@ pub(crate) fn durable_branch_seed_in_advancement<Schema: ApplicationSchema>(
     branch: WorthQueryProductBranch,
     phase: &WorthQueryAdvancementPhase<'_>,
 ) -> Result<[u8; 32], WorthQueryProductBranchAdmissionDenial> {
-    let selected = graph.on_branch(branch).select(phase)?;
-    let product = selected.product();
+    let product = graph.on_branch(branch).admit_lease(phase)?;
     let branch_name = product.branch_identity().name().as_str();
     let lifecycle_ordinal = product.lifecycle_incarnation().ordinal();
     let reference_generation = product.reference_generation().get();
