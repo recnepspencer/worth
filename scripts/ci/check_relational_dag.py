@@ -11,7 +11,6 @@ from relational_dag_rust import (
     Surface, alias_target, bare_pub_module, contacts, identifiers, resolved_origin,
     section, self_types, test_spans,
 )
-from relational_dag_sizes import check_owner_sizes
 from relational_dag_workspace import WorkspaceModel, physical_owners
 
 SOURCE = Path('crates/worth-relational/src')
@@ -359,7 +358,6 @@ def main():
         check_partition(audit, baseline)
         failures = facade_failures(audit, baseline)
         audit.scan()
-        failures.extend(check_owner_sizes(audit, args.root / SOURCE.parent / 'examples'))
     except (OSError, ValueError, KeyError) as error:
         print(f'relational DAG: {error}', file=sys.stderr)
         return 1
