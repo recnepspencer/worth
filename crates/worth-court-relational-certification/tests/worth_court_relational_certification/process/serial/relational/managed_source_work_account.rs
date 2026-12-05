@@ -104,7 +104,7 @@ fn sample(mode: Mode, scenario: Scenario, ceiling: u64) -> Sample {
             maximum_work: scenario.rule_limit.then_some(std::num::NonZeroU64::MIN),
         })
         .unwrap()
-        .with_managed_index_sources(vec![program])
+        .with_managed_index_sources(vec![program], true)
         .unwrap();
         builder.custom_invariant(rule)
     };

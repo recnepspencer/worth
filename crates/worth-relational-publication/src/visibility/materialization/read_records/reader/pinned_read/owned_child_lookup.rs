@@ -8,7 +8,6 @@ use contracts::{
     identity::data::{EntityId, KindId, RelationId},
     indexes::data::{definition::DerivedIndexId, owned_key::OwnedKeyScope},
 };
-use std::cmp::Ordering;
 use worth_execution::{ExecutionRequest, MapKernelContext};
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 
@@ -57,7 +56,7 @@ impl RelationalOwnedChildAnswer {
 }
 
 impl<Snapshot> RelationalPinnedRead<Snapshot> {
-    /// Seeks the exact composite generation with O(log children) comparisons.
+    /// Seeks the exact composite generation in O(log children) row visits.
     /// An applied pin also visits its record delta and probes the outgoing
     /// owning relation of each changed child holding the key.
     pub fn lookup_owned_child(
@@ -123,21 +122,13 @@ fn seek(
     let Some(rows) = entries.get(&lookup.owner) else {
         return Ok(None);
     };
-    let (mut low, mut high) = (0, rows.len());
-    while low < high {
+    let row = rows.try_find_by(|row| {
         checkpoint(context, lookup.comparison_work()).map_err(Cause::from)?;
-        let middle = low + (high - low) / 2;
-        let row = rows.get(middle).ok_or(unavailable)?;
         let [value] = row.ordering_values() else {
             return Err(unavailable);
         };
         *examined += 1;
-        match value.value().cmp(lookup.key) {
-            Ordering::Less => low = middle + 1,
-            Ordering::Greater => high = middle,
-            // The predecessor's key is unique under this owner.
-            Ordering::Equal => return Ok(Some((row.child_entity_id(), row.relation_id()))),
-        }
-    }
-    Ok(None)
+        Ok(value.value().cmp(lookup.key))
+    })?;
+    Ok(row.map(|row| (row.child_entity_id(), row.relation_id())))
 }

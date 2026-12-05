@@ -87,12 +87,15 @@ impl RowAllocation {
             .len()
             .checked_add(usize::from(insert))
             .ok_or(Denial::WorkBudgetExceeded)?;
-        let (path, whole) = row_copy_bounds::<R>(length, rows.is_inline())?;
+        let (path, whole) = row_copy_bounds::<R>(length.max(rows.len()))?;
+        // The prior working bucket is live until the replacement reaches
+        // the map. Bound the simultaneous old and new paths as well.
+        let peak = whole.checked_add(path).ok_or(Denial::WorkBudgetExceeded)?;
         let next = self
             .bytes
             .checked_add(path)
             .ok_or(Denial::WorkBudgetExceeded)?
-            .min(whole)
+            .min(peak)
             .max(self.bytes);
         let bytes = (next - self.bytes)
             .checked_add(if insert {
@@ -114,33 +117,14 @@ impl RowAllocation {
     }
 }
 
-// Single vectors own one Chunk<Arc<R>>: 64 Arc slots, the Chunk's two
-// offsets, and the allocating Arc's two counts. Full RRB trees additionally
-// own 64-entry branch chunks and size tables (332 machine words per branch).
-pub fn row_copy_bounds<R>(length: usize, inline: bool) -> Result<(usize, usize), Denial> {
-    let capacity = sized_chunks::InlineArray::<Arc<R>, im::vector::Rrb<Arc<R>>>::CAPACITY;
-    if inline && length <= capacity {
-        return Ok((0, 0));
-    }
-    let leaf = worth_foundational::allocation_layout::arc_bytes::<sized_chunks::Chunk<Arc<R>>>()
-        .expect("sized Arc layout");
-    if length <= 64 {
-        return Ok((leaf, leaf));
-    }
-    let height = path_height(length);
-    let branch = 332 * size_of::<usize>();
-    // RRB append keeps non-fringe leaves at least half full. Four fringes
-    // remain; branches cover the two middle trees and their fringe paths.
-    let leaves = 2 * length.div_ceil(32) + 4;
-    let branches = 2 * leaves.div_ceil(32) + 4 * height + 4;
-    let whole = leaves
-        .checked_mul(leaf)
-        .and_then(|n| branches.checked_mul(branch).and_then(|b| n.checked_add(b)))
-        .ok_or(Denial::WorkBudgetExceeded)?;
-    let path = (5 * height + 4)
-        .checked_mul(branch)
-        .and_then(|n| n.checked_add(4 * leaf))
-        .ok_or(Denial::WorkBudgetExceeded)?;
+/// Bound the copied path and complete backing of an index row bucket.
+/// AVL height is at most twice the bit length. A changed level can copy the
+/// visited node and two rotation nodes. The deepest insertion adds one leaf.
+pub fn row_copy_bounds<R>(length: usize) -> Result<(usize, usize), Denial> {
+    let node = DerivedIndexRows::<R>::node_bytes();
+    let height = (usize::BITS - length.leading_zeros()) as usize * 2;
+    let whole = length.checked_mul(node).ok_or(Denial::WorkBudgetExceeded)?;
+    let path = (3 * height + 1).min(length) * node;
     Ok((path, whole))
 }
 
@@ -219,7 +203,7 @@ pub(super) fn prepare_cold_grouped<K: Ord + Clone, R: Clone>(
         .ok_or(Denial::WorkBudgetExceeded)?;
     for operations in edits.values() {
         let rows = operations.len();
-        let (_, row_bytes) = row_copy_bounds::<R>(rows, true)?;
+        let (_, row_bytes) = row_copy_bounds::<R>(rows)?;
         let addition = Some(row_bytes)
             .and_then(|n| {
                 rows.checked_mul(

@@ -28,6 +28,7 @@ worth-relational = { path = "../../../../crates/worth-relational" }
 worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
 worth-runtime-world = { path = "../../../../crates/worth-runtime-world" }
 worth-signal = { path = "../../../../crates/worth-signal" }
+worth-testkit-relational = { path = "../../../../crates/worth-testkit-relational" }
 
 [[test]]
 name = "worth_query_court_execution_package_archive"

@@ -21,6 +21,7 @@ mod patch_court;
 mod placement_edit;
 mod prerequisite_court;
 mod program;
+mod published_outcome_court;
 mod recovery_court;
 mod resize;
 mod schema;

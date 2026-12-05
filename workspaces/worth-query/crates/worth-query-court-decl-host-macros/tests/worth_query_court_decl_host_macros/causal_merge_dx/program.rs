@@ -1,6 +1,9 @@
 //! The part program: an entry feature owns the owner's actions, the footprint
 //! feature its fresh-evaluating producer pair, and merges derive footprints again.
-use std::{path::Path, time::Duration};
+use std::time::Duration;
+
+mod home;
+pub(super) use home::{open, open_with_config, open_with_material_probes, MeasureConfig};
 
 use worth_query_decl::facade::{
     application_program::*,
@@ -13,9 +16,7 @@ use worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion;
 use worth_query_host::facade::forks::ForkAuthorization;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_contribution::*,
-    application_installation::ApplicationBuildIdentity,
     domain::WorthQueryInstalledApplicationSchema, primary_graph::*, WorthQueryApplicationHome,
-    WorthQueryHomeConfig,
 };
 
 use super::creation::*;
@@ -25,6 +26,7 @@ use super::frame_dependency::*;
 use super::fresh_measure::*;
 use super::measure::*;
 use super::placement_edit::*;
+use super::published_outcome_court::{AreaLimit, CommitRules};
 use super::resize::{ResizeBinding, ResizeOp, Resized};
 use super::schema::*;
 use super::settled_gauge::*;
@@ -117,7 +119,7 @@ impl Registration<PartSchema> for Contracts {
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
         let schema = FrameSource::register(FrameConsumer::register(schema)?)?;
         let schema = super::fresh_index_installation_court::declare(schema);
-        let schema = gauge_cycle_operation(schema);
+        let schema = super::published_outcome_court::declare(gauge_cycle_operation(schema));
         Ok(
             GaugeFeature::declare_members(FootprintFeature::declare_members(schema))
                 .declared_operation::<CreateGaugeOp>(definition(CreateGaugeOp::reference()))
@@ -193,6 +195,12 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         setup: &mut WorthQueryApplicationContributionSetup<'_, PartSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         install_gauge(setup)?;
+        let publish_outcome = config.publish_outcome;
+        setup.invariant(
+            AreaLimit::reference(),
+            ApplicationInvariantExecutionPoint::CommitBoundary,
+            move |resolver| AreaLimit::resolve(resolver, publish_outcome),
+        )?;
         setup.handler::<WidenAndMeasureBinding, _>(PartHandler)?;
         setup.handler::<WidenBinding, _>(PartHandler)?;
         setup.handler::<DeepenBinding, _>(PartHandler)?;
@@ -203,10 +211,12 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         super::fresh_index_installation_court::configure(setup)?;
         let ordinary = Measurer {
             material_probes: 0,
+            publish_outcome: config.publish_outcome,
             trace: config.trace.clone(),
         };
         let initial = Measurer {
             material_probes: config.material_probes,
+            publish_outcome: config.publish_outcome,
             trace: config.trace,
         };
         let fresh = FreshMeasurer {
@@ -228,7 +238,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
 #[worth_query(
     schema = PartSchema, identity = "causal-merge.dx.program.v1",
     contributions = (PartContribution,), features = (PartEntry, GaugeFeature, FootprintFeature),
-    rules = ApplicationRuleLeaf,
+    rules = CommitRules,
 )]
 pub struct PartProgram;
 pub type PartHome = WorthQueryApplicationHome<PartSchema, PartProgram>;
@@ -323,77 +333,22 @@ pub(super) fn seed(
     Ok(())
 }
 
-pub fn open(directory: Option<&Path>, clock: &WorthQueryAdmissionClock) -> PartHome {
-    open_with_material_probes(directory, clock, 0)
+pub fn local_owner() -> WorthQueryLocalProcessPrincipal {
+    local_principal(identity())
 }
 
-pub(super) fn open_with_material_probes(
-    directory: Option<&Path>,
-    clock: &WorthQueryAdmissionClock,
-    material_probes: usize,
-) -> PartHome {
-    open_with_config(
-        directory,
-        clock,
-        MeasureConfig {
-            material_probes,
-            ..Default::default()
-        },
+fn local_principal(
+    identity: WorthQueryExternalPrincipalIdentity,
+) -> WorthQueryLocalProcessPrincipal {
+    WorthQueryLocalProcessPrincipal::new(
+        identity,
+        PartAudience,
+        PartMethod,
+        Duration::from_secs(600),
     )
-}
-
-#[derive(Default)]
-pub struct MeasureConfig {
-    pub material_probes: usize,
-    pub trace: Option<std::sync::Arc<std::sync::Mutex<Vec<MeasureEvent>>>>,
-    pub forbidden_read: Option<ForbiddenRead>,
-    pub framed_parts: bool,
-    pub settled_inputs: bool,
-}
-
-pub(super) fn open_with_config(
-    directory: Option<&Path>,
-    clock: &WorthQueryAdmissionClock,
-    config: MeasureConfig,
-) -> PartHome {
-    let build = ApplicationBuildIdentity::parse("0e0f0e0f-0e0f-4e0f-8e0f-0e0f0e0f0e11").unwrap();
-    let framed_parts = config.framed_parts;
-    let settled_inputs = config.settled_inputs;
-    let config = WorthQueryHomeConfig::new(build, (config,))
-        .with_clock(clock.clone())
-        .with_initial_state(move |_, graph, installed| {
-            seed(graph, installed)?;
-            if framed_parts {
-                seed_frames(graph)?;
-            }
-            if settled_inputs {
-                seed_gauge(graph)?;
-            }
-            Ok(())
-        });
-    match directory {
-        Some(path) => PartHome::open_directory(path, config),
-        None => PartHome::open_memory(config),
-    }
-    .unwrap_or_else(|denial| panic!("part Home opens: {denial:?}"))
+    .unwrap()
 }
 
 pub fn local_visitor() -> WorthQueryLocalProcessPrincipal {
-    WorthQueryLocalProcessPrincipal::new(
-        visitor(),
-        PartAudience,
-        PartMethod,
-        Duration::from_secs(600),
-    )
-    .unwrap()
-}
-
-pub fn local_owner() -> WorthQueryLocalProcessPrincipal {
-    WorthQueryLocalProcessPrincipal::new(
-        identity(),
-        PartAudience,
-        PartMethod,
-        Duration::from_secs(600),
-    )
-    .unwrap()
+    local_principal(visitor())
 }

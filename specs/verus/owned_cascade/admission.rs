@@ -1,3 +1,4 @@
+//! proof-mirror: crates/worth-relational-mutation/src/mvcc/transaction/owned_cascade.rs:256-267 sha256:bcb888abcee9156d79fe7df594422176edcc7d0d4aadb2810f037efdd2475509
 //! proof-mirror: crates/worth-relational-mutation/src/mvcc/transaction/owned_cascade.rs:81-105 sha256:a3fa5920b1924af930ae383e97a74669fa8bdbe4d1ce77d4a95cddb035f9f023
 //! proof-mirror: crates/worth-relational-publication/src/publication/ownership/retirement_admission/owned_members.rs:52-130 sha256:8cd274f77140df5b9d95295c91c368c5643bde2864f1c6b202a2010cefb1fa64
 //! proof-mirror: crates/worth-relational-mutation/src/mvcc/transaction/owned_cascade/contract_fold.rs:7-11 sha256:ace8e54b8fa9e4ac4d89a46da22cd7c668a05a88059439f0737185faceb363fa

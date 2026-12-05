@@ -361,3 +361,32 @@ fn a_cold_checkpoint_refuses_changed_origin_entries_and_missing_ownership_facts(
         );
     }
 }
+
+/// Read the exact Native commit artifact currently selected by the Home.
+pub(super) fn published_head_bytes(workshop: &Workshop, session: &Session<'_>) -> Vec<u8> {
+    let application = workshop.home.runtime().runtime();
+    let head = home_branch_observation(application, session.branch()).unwrap();
+    let commit = head
+        .basis()
+        .relational_basis()
+        .observation()
+        .commit_id()
+        .unwrap();
+    let provider = application.primary_provider_for_test();
+    application
+        .with_host_advancement(|phase| {
+            let execution = phase
+                .checked_execution_request_for(application.product_runtime())
+                .unwrap();
+            provider.graph_ref().with_runtime(&execution, |runtime| {
+                runtime
+                    .durability()
+                    .canonical_commit_artifact_of(&execution, commit)
+                    .expect("the published head has an original artifact")
+                    .unwrap()
+                    .as_bytes()
+                    .to_vec()
+            })
+        })
+        .unwrap()
+}

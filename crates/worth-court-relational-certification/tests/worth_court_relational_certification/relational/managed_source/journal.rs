@@ -14,7 +14,7 @@ fn managed_history_refuses_journal_settlement_and_decoded_rebuild() {
         court: court.clone(),
     })
     .unwrap()
-    .with_managed_index_sources(vec![program.clone()])
+    .with_managed_index_sources(vec![program.clone()], true)
     .unwrap();
     let bytes = Arc::new(medium::Bytes::default());
     let runtime = RelationalRuntimeApi::builder()

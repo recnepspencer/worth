@@ -41,9 +41,34 @@ impl<R: Clone> DerivedIndexEntryMap<AuthoritativeFieldComparisonKey, R> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct DerivedIndexRows<R>(im::Vector<Arc<R>>);
+mod row_tree;
+use row_tree::{RowIter, RowTree};
+
+#[derive(Debug, Clone)]
+pub struct DerivedIndexRows<R>(RowTree<R>);
+
+impl<R: PartialEq> PartialEq for DerivedIndexRows<R> {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter().eq(other.iter())
+    }
+}
+
+impl<R: Eq> Eq for DerivedIndexRows<R> {}
+
+impl<R: Serialize> Serialize for DerivedIndexRows<R> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
+    }
+}
+
+impl<'de, R: Deserialize<'de>> Deserialize<'de> for DerivedIndexRows<R> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let rows = Vec::<Arc<R>>::deserialize(deserializer)?;
+        let len = rows.len();
+        let rows = &mut rows.into_iter().map(Ok::<_, std::convert::Infallible>);
+        Ok(Self(RowTree::try_from_rows(rows, len).unwrap()))
+    }
+}
 
 impl<K: Ord + Clone, R: Clone> Default for DerivedIndexEntryMap<K, R> {
     fn default() -> Self {
@@ -53,7 +78,7 @@ impl<K: Ord + Clone, R: Clone> Default for DerivedIndexEntryMap<K, R> {
 
 impl<R> Default for DerivedIndexRows<R> {
     fn default() -> Self {
-        Self(im::Vector::new())
+        Self(RowTree::default())
     }
 }
 
@@ -93,7 +118,7 @@ impl<R> DerivedIndexRows<R> {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
+        self.len() == 0
     }
 
     pub fn get(&self, index: usize) -> Option<&R> {
@@ -105,14 +130,25 @@ impl<R> DerivedIndexRows<R> {
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &R> + DoubleEndedIterator {
-        self.0.iter().map(Arc::as_ref)
+        self.0.iter()
+    }
+
+    /// Find a row in one tree descent, allowing comparison to refuse.
+    pub fn try_find_by<E>(
+        &self,
+        compare: impl FnMut(&R) -> Result<std::cmp::Ordering, E>,
+    ) -> Result<Option<&R>, E> {
+        Ok(self.0.seek(compare)?.ok().map(|(_, row)| row))
     }
 
     pub fn binary_search_by(
         &self,
         mut compare: impl FnMut(&R) -> std::cmp::Ordering,
     ) -> Result<usize, usize> {
-        self.0.binary_search_by(|row| compare(row))
+        self.0
+            .seek(|row| Ok::<_, std::convert::Infallible>(compare(row)))
+            .unwrap()
+            .map(|(index, _)| index)
     }
 }
 
@@ -129,16 +165,16 @@ impl<K: Ord + Clone, R: Clone> From<BTreeMap<K, Vec<R>>> for DerivedIndexEntryMa
 
 impl<R> From<Vec<R>> for DerivedIndexRows<R> {
     fn from(rows: Vec<R>) -> Self {
-        Self(rows.into_iter().map(Arc::new).collect())
+        Self::try_collect(rows.into_iter().map(Ok::<_, std::convert::Infallible>)).unwrap()
     }
 }
 
 impl<'a, R> IntoIterator for &'a DerivedIndexRows<R> {
     type Item = &'a R;
-    type IntoIter = std::iter::Map<im::vector::Iter<'a, Arc<R>>, fn(&'a Arc<R>) -> &'a R>;
+    type IntoIter = RowIter<'a, R>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter().map(Arc::as_ref)
+        self.0.iter()
     }
 }
 
@@ -146,14 +182,14 @@ impl<'a, R> IntoIterator for &'a DerivedIndexRows<R> {
 impl<R> std::ops::Index<usize> for DerivedIndexRows<R> {
     type Output = R;
     fn index(&self, index: usize) -> &R {
-        &self.0[index]
+        self.get(index).expect("row index in bounds")
     }
 }
 
 #[cfg(test)]
 impl<R: Clone> std::ops::IndexMut<usize> for DerivedIndexRows<R> {
     fn index_mut(&mut self, index: usize) -> &mut R {
-        Arc::make_mut(&mut self.0[index])
+        Arc::make_mut(self.0.row_mut(index))
     }
 }
 
@@ -192,7 +228,8 @@ pub trait DerivedIndexRowsOwnerPort<R>: Sized {
     fn index_row_mut_for_test(&mut self, index: usize) -> &mut R
     where
         R: Clone;
-    fn is_inline(&self) -> bool;
+    fn node_bytes() -> usize;
+    fn try_collect<E>(rows: impl ExactSizeIterator<Item = Result<R, E>>) -> Result<Self, E>;
     fn insert(&mut self, index: usize, row: R);
     fn remove(&mut self, index: usize);
 }
@@ -202,11 +239,16 @@ impl<R> DerivedIndexRowsOwnerPort<R> for DerivedIndexRows<R> {
     where
         R: Clone,
     {
-        Arc::make_mut(&mut self.0[index])
+        Arc::make_mut(self.0.row_mut(index))
     }
 
-    fn is_inline(&self) -> bool {
-        self.0.is_inline()
+    fn node_bytes() -> usize {
+        RowTree::<R>::node_bytes()
+    }
+
+    fn try_collect<E>(rows: impl ExactSizeIterator<Item = Result<R, E>>) -> Result<Self, E> {
+        let len = rows.len();
+        RowTree::try_from_rows(&mut rows.map(|row| row.map(Arc::new)), len).map(Self)
     }
 
     fn insert(&mut self, index: usize, row: R) {

@@ -27,7 +27,7 @@ fn native_acyclicity_precedes_ordered_source_preparation_and_the_rewire_twin_pub
         control: Control::default(),
     })
     .unwrap()
-    .with_managed_index_sources(vec![program])
+    .with_managed_index_sources(vec![program], true)
     .unwrap();
     let runtime = RelationalRuntimeApi::builder()
         .schema_registry(registry)

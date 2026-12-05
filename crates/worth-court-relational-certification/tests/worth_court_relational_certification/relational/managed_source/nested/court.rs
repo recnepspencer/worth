@@ -289,7 +289,7 @@ fn ordinary_discovery_changed_occurrence_records_tracks_dependency_kinds_only() 
         court: court.clone(),
     })
     .unwrap()
-    .with_managed_index_sources(vec![program])
+    .with_managed_index_sources(vec![program], true)
     .unwrap();
     let runtime = RelationalRuntimeApi::builder()
         .schema_registry(registry)

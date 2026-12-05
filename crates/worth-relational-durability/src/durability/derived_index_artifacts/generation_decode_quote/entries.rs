@@ -74,9 +74,9 @@ fn map<K: Ord + Clone, R: Clone>(
             add(&mut bytes, shared::<R>()?)?;
             add(&mut bytes, row_quote(row, request)?)
         })?;
-        // im 15.1 Serde materializes Vec<Arc<R>> before its persistent vector.
+        // Row decoding stages shared payloads before building the balanced bucket.
         add(&mut bytes, vector::<Arc<R>>(count)?)?;
-        let (_, backing) = worth_relational_indexes::internal_port::indexes::authority::maintenance::persistent_allocation::row_copy_bounds::<R>(count, true)
+        let (_, backing) = worth_relational_indexes::internal_port::indexes::authority::maintenance::persistent_allocation::row_copy_bounds::<R>(count)
             .map_err(|_| malformed())?;
         add(&mut bytes, backing as u64)
     })?;
@@ -150,10 +150,7 @@ fn reachability<K, V>(
                 let count = relations.elements(request, |_| Ok(()))?;
                 add(&mut bytes, container::<K, ()>(count)?)
             })?;
-            add(
-                &mut bytes,
-                container::<V, im::OrdSet<K>>(inner)?,
-            )
+            add(&mut bytes, container::<V, im::OrdSet<K>>(inner)?)
         })?;
         add(
             &mut bytes,
@@ -163,19 +160,13 @@ fn reachability<K, V>(
     let coordinates = edges
         .field("relations", request)?
         .pairs(request, |_, _| Ok(()))?;
-    add(
-        &mut bytes,
-        container::<K, (V, V)>(coordinates)?,
-    )?;
+    add(&mut bytes, container::<K, (V, V)>(coordinates)?)?;
     for order in ["descendants", "ancestors"] {
         let outer = value.field(order, request)?.pairs(request, |_, row| {
             let inner = row.pairs(request, |_, _| Ok(()))?;
             add(&mut bytes, container::<V, u32>(inner)?)
         })?;
-        add(
-            &mut bytes,
-            container::<V, im::OrdMap<V, u32>>(outer)?,
-        )?;
+        add(&mut bytes, container::<V, im::OrdMap<V, u32>>(outer)?)?;
     }
     Ok(bytes)
 }
