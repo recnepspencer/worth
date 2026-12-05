@@ -25,20 +25,20 @@ fn column_owner_walk_deduplicates_retained_pages_and_values() {
     changed.set(500, 9000);
     let mut current = Inventory::default();
     changed.visit_allocations(true, &mut current, &mut visit_inline_value);
-    // A full 32-page binary column has five branch levels plus its leaf page;
-    // changing an inline scalar detaches those six nodes, with no scalar owner.
+    // A full 32-page column sits under one 32-way root; changing an inline
+    // scalar detaches that root and its leaf page, with no scalar owner.
     assert_eq!(
         current
             .0
             .keys()
             .filter(|id| !original.0.contains_key(id))
             .count(),
-        6
+        2
     );
     let mut combined = Inventory::default();
     column.visit_allocations(true, &mut combined, &mut visit_inline_value);
     changed.visit_allocations(true, &mut combined, &mut visit_inline_value);
-    assert_eq!(combined.0.len(), original.0.len() + 6);
+    assert_eq!(combined.0.len(), original.0.len() + 2);
     assert_eq!(column[500], 500);
 }
 

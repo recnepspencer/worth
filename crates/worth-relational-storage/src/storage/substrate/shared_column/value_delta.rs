@@ -1,4 +1,5 @@
 //! Borrow changed values while pruning exact retained storage owners.
+use super::fanout::{span, BRANCH_LEN};
 use super::{SharedColumn, PAGE_LEN};
 
 impl<T: super::StoredValue> SharedColumn<T> {
@@ -29,8 +30,8 @@ fn walk<T: super::StoredValue>(
             (Some(a), Some(b)) => a.same_storage(b),
             _ => false,
         }
-        && current.len.min(start.saturating_add(PAGE_LEN << height))
-            == previous.len.min(start.saturating_add(PAGE_LEN << height))
+        && current.len.min(start.saturating_add(span(height)))
+            == previous.len.min(start.saturating_add(span(height)))
     {
         return;
     }
@@ -51,13 +52,14 @@ fn walk<T: super::StoredValue>(
             }
         }
     } else {
-        walk(current, previous, height - 1, start, visit);
-        walk(
-            current,
-            previous,
-            height - 1,
-            start + (PAGE_LEN << (height - 1)),
-            visit,
-        );
+        let end = current.len.max(previous.len);
+        let child_span = span(height - 1);
+        for direction in 0..BRANCH_LEN {
+            let child_start = start.saturating_add(direction.saturating_mul(child_span));
+            if child_start >= end {
+                break;
+            }
+            walk(current, previous, height - 1, child_start, visit);
+        }
     }
 }

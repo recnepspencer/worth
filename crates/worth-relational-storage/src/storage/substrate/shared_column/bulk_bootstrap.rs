@@ -1,7 +1,9 @@
 //! Dense construction retains each node bill independently of temporary levels.
+use super::fanout::BRANCH_LEN;
 use super::node::{ColumnNode, ColumnStorage};
 use super::{SharedColumn, StoredValue, PAGE_LEN};
 use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
+use crate::storage::substrate::node_memory::standalone;
 use crate::storage::substrate::StorageAllocation as Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
 
@@ -12,7 +14,7 @@ struct Level<T: StoredValue> {
 impl<T: StoredValue> Level<T> {
     fn allocate(count: usize, request: Option<&ExecutionRequest<'_, '_>>) -> Result<Self, Cause> {
         charge(request, bytes::<Arc<ColumnNode<T>>>(count)?)?;
-        let memory = crate::storage::substrate::node_memory::reserve(
+        let memory = crate::storage::substrate::node_memory::reserve_for_request(
             request,
             crate::storage::substrate::node_memory::array::<Arc<ColumnNode<T>>>(count),
         )?;
@@ -70,7 +72,7 @@ impl<T: StoredValue> SharedColumn<T> {
                 .and_then(|n| n.checked_add(bytes::<T>(input.len().min(PAGE_LEN)).ok()?))
                 .ok_or(Cause::ChargedBytesOverflow)?;
             charge(request, work)?;
-            let mut page = ColumnNode::allocate(0, request)?;
+            let mut page = ColumnNode::allocate(0, standalone(request))?;
             let node = Arc::get_mut(&mut page).expect("new page is uniquely owned");
             let ColumnStorage::Page(rows) = &mut node.storage else {
                 unreachable!("leaf allocator produced a page")
@@ -84,32 +86,21 @@ impl<T: StoredValue> SharedColumn<T> {
         drop(input);
         let mut height = 0;
         while level.values.len() > 1 {
-            let mut parents = Level::allocate(level.values.len().div_ceil(2), request)?;
+            let mut parents = Level::allocate(level.values.len().div_ceil(BRANCH_LEN), request)?;
             let Level { values, memory } = level;
-            let mut children = values.into_iter();
-            while let Some(left) = children.next() {
-                // The initial branch and its final counters/children both initialize.
+            let mut children = values.into_iter().peekable();
+            while children.peek().is_some() {
                 charge(
                     request,
                     Arc::<ColumnNode<T>>::layout_bytes()
                         .checked_add(bytes::<ColumnNode<T>>(1)?)
+                        .and_then(|n| n.checked_add(ColumnNode::<T>::array_bytes(false)?))
                         .ok_or(Cause::ChargedBytesOverflow)?,
                 )?;
-                let mut parent = ColumnNode::allocated_branch(Some(left), request)?;
-                let node = Arc::get_mut(&mut parent).expect("new parent is uniquely owned");
-                let right = children.next();
-                let ordinary = ColumnNode::branch(
-                    match &mut node.storage {
-                        ColumnStorage::Branch(children) => children[0].take(),
-                        _ => unreachable!("branch allocator"),
-                    },
-                    right,
-                );
-                node.storage = ordinary.storage;
-                node.node_count = ordinary.node_count;
-                node.page_count = ordinary.page_count;
-                node.value_count = ordinary.value_count;
-                parents.values.push(parent);
+                parents.values.push(ColumnNode::allocated_branch(
+                    children.by_ref().take(BRANCH_LEN),
+                    standalone(request),
+                )?);
             }
             drop(children);
             drop(memory);
