@@ -25,6 +25,7 @@ use super::frame_dependency::*;
 use super::fresh_measure::*;
 use super::measure::*;
 use super::placement_edit::*;
+use super::resize::{ResizeBinding, ResizeOp, Resized};
 use super::schema::*;
 use super::settled_gauge::*;
 use super::sizing::*;
@@ -50,7 +51,7 @@ impl ApplicationChangeShape for Measuring {
 #[worth_query(
     schema = PartSchema, identity = "causal-merge.dx.entry.v1",
     provides(PartOutput),
-    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (AddPartBinding, PartAdded), (PlaceBinding, PartPlaced), (LinkFrameBinding, FrameLinked)),
+    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (ResizeBinding, Resized), (AddPartBinding, PartAdded), (PlaceBinding, PartPlaced), (LinkFrameBinding, FrameLinked)),
     locality_and_change = (OnePart, Measuring),
 )]
 pub struct PartEntry;
@@ -133,6 +134,8 @@ impl Registration<PartSchema> for Contracts {
                 .application_mutation_binding::<WidenBinding>()
                 .declared_operation::<DeepenOp>(definition(DeepenOp::reference()))
                 .application_mutation_binding::<DeepenBinding>()
+                .declared_operation::<ResizeOp>(definition(ResizeOp::reference()))
+                .application_mutation_binding::<ResizeBinding>()
                 .declared_operation::<AddPartOp>(definition(AddPartOp::reference()))
                 .application_mutation_binding::<AddPartBinding>()
                 .declared_operation::<FirstMeasureOp>(definition(first))
@@ -166,6 +169,8 @@ fn definition<Op, Input>(
         .finish()
 }
 
+type FreshReadiness = WorthQueryProducerReadiness<FootprintFeature, FreshRemeasureProducer>;
+
 pub struct PartContribution;
 impl ApplicationSchemaContribution<PartSchema> for PartContribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
@@ -180,9 +185,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         contracts.feature::<FootprintFeatureRequiredPair>()?;
         declare_gauge(contracts)?;
         contracts.producer::<FreshRemeasureProducer>()?;
-        contracts
-            .conditional::<WorthQueryProducerReadiness<FootprintFeature, FreshRemeasureProducer>>(
-            )?;
+        contracts.conditional::<FreshReadiness>()?;
         Ok(())
     }
     fn configure(
@@ -193,6 +196,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         setup.handler::<WidenAndMeasureBinding, _>(PartHandler)?;
         setup.handler::<WidenBinding, _>(PartHandler)?;
         setup.handler::<DeepenBinding, _>(PartHandler)?;
+        setup.handler::<ResizeBinding, _>(PartHandler)?;
         setup.handler::<AddPartBinding, _>(PartHandler)?;
         setup.handler::<PlaceBinding, _>(PlacePart)?;
         setup.handler::<LinkFrameBinding, _>(LinkFrameHandler)?;
@@ -212,10 +216,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         };
         setup.handler::<FreshRemeasureBinding, _>(fresh.clone())?;
         setup.producer::<FreshRemeasureProducer>(fresh)?;
-        setup
-            .conditional::<WorthQueryProducerReadiness<FootprintFeature, FreshRemeasureProducer>>(
-                (),
-            )?;
+        setup.conditional::<FreshReadiness>(())?;
         setup.feature::<FootprintFeatureRequiredPair>(WorthQueryFeatureRuntime::new(
             WorthQueryFeatureRoleRuntime::new(initial.clone(), initial, ()),
             WorthQueryFeatureRoleRuntime::new(ordinary.clone(), ordinary, ()),
