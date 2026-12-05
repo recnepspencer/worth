@@ -1,14 +1,17 @@
 use std::error::Error;
 
 use worth_execution::report::{
-    DenialClass, DiagnosticDetail, Disposition, ReportDetail, ReportProjection, RetryHint,
+    DenialClass, DiagnosticDetail, Disposition, ReportDetail, ReportProjection, Reportable,
+    RetryHint,
 };
 use worth_execution::{LeaseDenial, MemoryLimitDenial, MemoryLimitLevel, WorkCeilingDenial};
 
 use super::{RuntimeWorldOwnerUnavailable, RuntimeWorldServiceDenial};
 use crate::branch::ProductBranchInventoryDenial;
 use crate::history::CompositeHistoryCatalogDenial;
+use crate::publication::NoEffectCause;
 use crate::recovery::RuntimeWorldRecoveryDenial;
+use worth_runtime_world_history_dag::facade::MergeParentsDenial;
 
 #[test]
 fn report_equality_and_json_exclude_per_denial_context() {
@@ -82,4 +85,26 @@ fn missing_owner_remains_a_source_across_recovery() {
         report.disposition(),
         Disposition::Retry(RetryHint::WithFreshAuthority)
     );
+}
+
+#[test]
+fn merge_parent_refusals_keep_the_original_cause_and_retry_posture() {
+    let cause = MergeParentsDenial::MainlineMoved;
+    let catalog = CompositeHistoryCatalogDenial::Merge(cause);
+    let publication = NoEffectCause::MergeParents(cause);
+    let denials: [(&dyn Reportable, &str); 2] = [
+        (&catalog, "world.history.merge"),
+        (&publication, "world.no_effect.merge_parents"),
+    ];
+    for (denial, code) in denials {
+        let report = denial.to_operator_report(DiagnosticDetail::Standard);
+        assert_eq!(report.report_code().as_str(), code);
+        assert_eq!(report.denial_class(), DenialClass::Conflict);
+        assert_eq!(
+            report.disposition(),
+            Disposition::Retry(RetryHint::AfterBasisAdvance)
+        );
+        assert_eq!(report.chain().len(), 1);
+        assert_eq!(denial.source().unwrap().downcast_ref(), Some(&cause));
+    }
 }

@@ -9,19 +9,25 @@
 //! the roots from the one that created it through that source root: a pin,
 //! lease or reader on any of them keeps the file, and one on an older root,
 //! which never read it, does not.
+//!
+//! The generation is read once per root (`SealedRepackSource`): preparation
+//! reuses selection's scan under the root it was read under and re-reads it
+//! under any other, and planning uses the scan preparation carried or
+//! refuses. Preparation admits only a generation the recovery horizon covers.
 
 use sha2::{Digest, Sha256};
 use worth_proof::TransitionOutcome;
 
 use super::super::durable_preparation::CanonicalPayloadMaterializationObservation;
 use super::durable_preparation::{map_record_denial, PhysicalMutationPreparationAdmission};
+use super::sealed_repack_source::SealedRepackSource;
 use super::selected_segment_rewrite::admitted_terminal;
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::{
     PhysicalMutationOperationFamily, PreparedPhysicalDataPlan, RetiredArtifact,
 };
 use crate::physical_runtime::record_serving::planning::batch_placement::{
-    append_operation_allocation_bytes, ClassifiedBatch,
+    append_operation_allocation_bytes, ClassifiedBatch, MaterializedInlineInput,
 };
 use crate::physical_runtime::record_serving::planning::placement_context::PlacementPlanningContext;
 use crate::physical_runtime::record_serving::planning::prepared_payload::prepare_payload_plan;
@@ -32,7 +38,7 @@ use crate::physical_runtime::record_serving::{
 use crate::physical_runtime::{
     PhysicalManifestCapacityTransition, PhysicalMutationPreparationOutcome,
     PhysicalMutationPreparationSuccess, PhysicalMutationRequest, PhysicalMutationResourceShape,
-    PreparedPhysicalMutation, PreparedPhysicalMutationContext, SealedGeneration,
+    PreparedPhysicalMutation, PreparedPhysicalMutationContext,
 };
 
 fn damaged() -> RecordAppendError {
@@ -40,12 +46,14 @@ fn damaged() -> RecordAppendError {
 }
 
 impl RecordPublicationDirector {
-    /// Prepares the repack of `target` against the current root.
+    /// Prepares the repack `candidate` names against the current root, from
+    /// its scan when read under that root. A generation the recovery horizon
+    /// does not cover refuses: vacating it could expose a page to redo.
     pub(in crate::physical_runtime) fn prepare_sealed_page_repack(
         &self,
         placement: crate::physical_runtime::AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
-        target: SealedGeneration,
+        candidate: SealedRepackSource,
     ) -> PhysicalMutationPreparationOutcome {
         if let Err(outcome) = self.require_preparation_health() {
             return outcome;
@@ -54,14 +62,20 @@ impl RecordPublicationDirector {
             return map_record_denial(RecordAppendDenial::PlacementFormatMismatch);
         }
         let (root, _) = self.root_owner.snapshot();
-        // A membership-only member occupies one LSN. The build re-reads
-        // the same root and must find the same live records.
-        let batch = match self.repack_payloads(&root, target) {
-            Ok(Some(relocated)) => relocated,
-            Ok(None) => return map_record_denial(RecordAppendDenial::RewriteSpanNotLive),
+        let target = candidate.target();
+        // A membership-only member occupies one LSN.
+        let source = match self.current_repack_source(&root, candidate) {
+            Ok(Some(source)) if source.covered_by(self.sealed_repack_horizon()) => source,
+            Ok(_) => return map_record_denial(RecordAppendDenial::RewriteSpanNotLive),
             Err(RecordAppendError::Denied(denial)) => return map_record_denial(denial),
             Err(_) => return map_record_denial(RecordAppendDenial::PublishedLayoutDamaged),
         };
+        let batch = source
+            .scan()
+            .live
+            .iter()
+            .map(|record| record.bytes.clone())
+            .collect::<Vec<_>>();
         let record_count = u32::try_from(batch.len()).unwrap_or(u32::MAX);
         let batch_bytes = batch.iter().map(|record| record.len() as u64).sum::<u64>();
         let mut digest = Sha256::new();
@@ -118,61 +132,27 @@ impl RecordPublicationDirector {
                     rewrite_anchor: None,
                 },
             )
-            .mark_sealed_page_repack(root.generation(), target),
+            .mark_sealed_page_repack(source),
         ))
         .into()
     }
 
-    /// Plans the repack at its source root: re-reads `target`, relocates its
-    /// live records, removes its pages and
-    /// charges its file.
+    /// Plans the repack at its source root from the scan preparation carried:
+    /// relocates its live records, removes its pages and charges its file.
     pub(super) fn build_sealed_page_repack(
         &self,
         prepared: &PreparedPhysicalMutation,
-        target: SealedGeneration,
+        source: &SealedRepackSource,
     ) -> Result<(PreparedPhysicalDataPlan, PreparedPhysicalRootProjection), RecordAppendError> {
         let (current_root, current_free_space) = self.root_owner.snapshot();
-        if current_root.generation() != prepared.source_root_generation() {
+        if !source.read_under(&current_root) {
             return Err(RecordAppendError::Denied(
                 RecordAppendDenial::RewriteSpanNotLive,
             ));
         }
+        let (target, scan) = (source.target(), source.scan());
         let page_bytes = u64::from(self.format.declaration().page_size().bytes());
-        let scan_allocation = self
-            .residency
-            .begin_foreground_write_operation(
-                std::num::NonZeroU64::new(4 * page_bytes + 64 * 1024).ok_or_else(damaged)?,
-            )
-            .map_err(|denial| {
-                RecordAppendError::Denied(RecordAppendDenial::from_residency(denial))
-            })?;
-        let scan = self
-            .scan_sealed_generation(&scan_allocation, &current_root, target)?
-            .ok_or(RecordAppendError::Denied(
-                RecordAppendDenial::RewriteSpanNotLive,
-            ))?;
-        let relocated = scan.live;
-        drop(scan_allocation);
-        let prepared_batch = prepared.duplicate_prepared_batch();
-        if prepared_batch.records.len() != relocated.len()
-            || prepared_batch
-                .records
-                .iter()
-                .zip(&relocated)
-                .any(|(prepared, relocated)| {
-                    !matches!(
-                        prepared,
-                        crate::physical_runtime::record_serving::publication::batch::RecordAppendInput::Bytes(bytes)
-                            if *bytes == relocated.bytes
-                    )
-                })
-        {
-            return Err(RecordAppendError::Denied(
-                RecordAppendDenial::RewriteSpanNotLive,
-            ));
-        }
-        drop(prepared_batch);
-        let (data, mut root) = if relocated.is_empty() {
+        let (data, mut root) = if scan.live.is_empty() {
             (
                 PreparedPhysicalDataPlan::RootOnly,
                 PreparedPhysicalRootProjection::record_less(
@@ -184,6 +164,15 @@ impl RecordPublicationDirector {
         } else {
             // Fresh pages keep a later tail copy from immediately recreating
             // the sparse sealed file the repack just vacated.
+            let relocated = scan
+                .live
+                .iter()
+                .map(|record| MaterializedInlineInput {
+                    record: record.record,
+                    bytes: record.bytes.clone(),
+                    route_metadata: record.route_metadata,
+                })
+                .collect();
             self.build_relocation(prepared, &current_root, &current_free_space, relocated)?
         };
         if scan
@@ -193,7 +182,7 @@ impl RecordPublicationDirector {
         {
             return Err(damaged());
         }
-        root.segment_removals.extend(scan.pages);
+        root.segment_removals.extend(scan.pages.iter().copied());
         self.root_owner.note_displaced(
             prepared.mutation_identity(),
             current_root.generation(),
@@ -206,12 +195,15 @@ impl RecordPublicationDirector {
         Ok((data, root))
     }
 
-    /// The live payloads a repack of `target` relocates under `root`.
-    fn repack_payloads(
+    /// `candidate` when read under `root`, else `root`'s scan of its target.
+    fn current_repack_source(
         &self,
         root: &worth_store_physical_format::DurablePhysicalRootManifest,
-        target: SealedGeneration,
-    ) -> Result<Option<Vec<Vec<u8>>>, RecordAppendError> {
+        candidate: SealedRepackSource,
+    ) -> Result<Option<SealedRepackSource>, RecordAppendError> {
+        if candidate.read_under(root) {
+            return Ok(Some(candidate));
+        }
         let page_bytes = u64::from(self.format.declaration().page_size().bytes());
         let allocation = self
             .residency
@@ -222,9 +214,10 @@ impl RecordPublicationDirector {
             .map_err(|denial| {
                 RecordAppendError::Denied(RecordAppendDenial::from_residency(denial))
             })?;
+        let target = candidate.target();
         Ok(self
             .scan_sealed_generation(&allocation, root, target)?
-            .map(|scan| scan.live.into_iter().map(|record| record.bytes).collect()))
+            .map(|scan| SealedRepackSource::read(target, root, scan)))
     }
 
     /// Appends existing identities to fresh pages without inserting routes.
@@ -233,7 +226,7 @@ impl RecordPublicationDirector {
         prepared: &PreparedPhysicalMutation,
         current_root: &worth_store_physical_format::DurablePhysicalRootManifest,
         current_free_space: &worth_store_physical_format::DurableFreeSpaceManifestHeader,
-        live: Vec<crate::physical_runtime::record_serving::planning::batch_placement::MaterializedInlineInput>,
+        live: Vec<MaterializedInlineInput>,
     ) -> Result<(PreparedPhysicalDataPlan, PreparedPhysicalRootProjection), RecordAppendError> {
         let runtime = self.runtime.upgrade().ok_or(RecordAppendError::Denied(
             RecordAppendDenial::PublicationAuthorityReleased,

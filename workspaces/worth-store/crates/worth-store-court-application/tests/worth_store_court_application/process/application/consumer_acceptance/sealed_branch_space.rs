@@ -176,9 +176,45 @@ fn retired_branch_sealed_records_and_extents_leave_the_home_and_survive_a_crash(
     assert!(runtime
         .branch_identity(&BranchId("scratch".into()))
         .is_err());
-    assert!(footprint(&location).total() <= steady.total());
+    // Reopen advances the Home descriptor incarnation by one 16 KiB inline
+    // page without growing arena footprint or reviving retired branch data.
+    let reopened = footprint(&location);
+    assert!(
+        reopened.arenas <= steady.arenas && reopened.segments <= steady.segments + 16 * 1024,
+        "reopen footprint stays bounded by one descriptor page: reopened={reopened:?} steady={steady:?}"
+    );
     checkpoint(&home, &execution);
     assert_eq!(read_main(&home, &execution, &entities), main);
+    crate::durable_run::world::close(home, &execution);
+}
+
+#[test]
+fn interleaved_commit_between_arena_evacuation_and_reclaim_retires_emptied_arena() {
+    let dir = tempfile::tempdir().unwrap();
+    let location = dir.path().join("interleaved-arena-retire");
+    let request = crate::workload::serial_request();
+    let execution = ExecutionRequest::serial(&request);
+    let home = open_budgeted(&location, budget(), true, &execution);
+    let entities = seal_scratch(&home, &execution);
+    let runtime = home.home.relational().runtime();
+    super::retire_branch(runtime, &execution, &BranchId("scratch".into()));
+    let before = footprint(&location);
+    for step in 0..5 {
+        // Interleave a foreground commit on `main` right before each checkpoint
+        // so root generations advance across sliced evacuation and reclamation.
+        commit(
+            runtime,
+            &execution,
+            &BranchId("main".into()),
+            crate::batches::update(entities[step % entities.len()], 900 + step),
+        );
+        checkpoint(&home, &execution);
+    }
+    let after = footprint(&location);
+    assert!(
+        after.arenas < before.arenas,
+        "emptied arena must retire despite interleaved commits: before={before:?} after={after:?}"
+    );
     crate::durable_run::world::close(home, &execution);
 }
 

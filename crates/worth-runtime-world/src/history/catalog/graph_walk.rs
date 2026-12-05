@@ -10,7 +10,9 @@ use super::merge_base::CatalogView;
 use super::{
     CompositeHistoryCatalogDenial, CompositeHistoryCatalogState, CompositeMergeBaseDenial,
 };
-use crate::history::dag::{RetainedCommit, RetainedHistory, WalkDenial};
+use worth_runtime_world_history_dag::facade::{
+    RetainedCommit, RetainedHistory, WalkDenial, FRONTIER_ENTRY_BYTES,
+};
 
 pub(super) fn charge(
     execution: &ExecutionRequest<'_, '_>,
@@ -108,9 +110,7 @@ impl WalkBacking {
         if self.reads <= self.admitted || !context.has_accounting() {
             return Ok(());
         }
-        const ENTRY_BYTES: u64 = 4
-            * (std::mem::size_of::<crate::history::dag::FrontierCommit>()
-                + std::mem::size_of::<u64>()) as u64;
+        const ENTRY_BYTES: u64 = 4 * (FRONTIER_ENTRY_BYTES + std::mem::size_of::<u64>()) as u64;
         let capacity = self.reads.next_power_of_two().max(4);
         let bytes = capacity * ENTRY_BYTES;
         match &mut self.memory {

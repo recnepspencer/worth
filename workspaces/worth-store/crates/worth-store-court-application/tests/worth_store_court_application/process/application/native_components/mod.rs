@@ -9,3 +9,4 @@ mod checkpoint_failure;
 mod checkpoint_pending_catalog;
 mod checkpoint_retained_components;
 mod checkpoint_seed;
+mod checkpoint_tail_reopen;

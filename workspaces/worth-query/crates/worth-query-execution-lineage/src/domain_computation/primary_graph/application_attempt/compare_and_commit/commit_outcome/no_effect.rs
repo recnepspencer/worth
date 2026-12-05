@@ -23,7 +23,7 @@ pub enum WorthQueryApplicationNoEffectCause {
     /// The branch's protection refused the publication.
     BranchProtection(worth_runtime_world::facade::BranchProtectionDenial),
     /// The commit to merge was refused.
-    MergeParents(worth_runtime_world::facade::MergeParentsDenial),
+    MergeParents(worth_runtime_world_history_dag::facade::MergeParentsDenial),
     PreEffectFailure,
     DryRun,
 }

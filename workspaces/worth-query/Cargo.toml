@@ -112,6 +112,7 @@ worth-relational-mutation.opt-level = 0
 worth-signal.opt-level = 0
 worth-runtime-bridge.opt-level = 0
 worth-runtime-world.opt-level = 0
+worth-runtime-world-history-dag.opt-level = 0
 worth-harness.opt-level = 0
 worth-testkit-compiler.opt-level = 0
 # Certification targets monomorphize the whole Query runtime once per
@@ -155,6 +156,7 @@ worth-relational-mutation.opt-level = 0
 worth-signal.opt-level = 0
 worth-runtime-bridge.opt-level = 0
 worth-runtime-world.opt-level = 0
+worth-runtime-world-history-dag.opt-level = 0
 worth-harness.opt-level = 0
 worth-testkit-compiler.opt-level = 0
 # Certification symbols exceed the PDB limit; see [profile.dev.package].

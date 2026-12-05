@@ -296,3 +296,6 @@ dag_loop_fn! {
     step { index -= 1; }
     after { index > 0 }
 }
+
+/// Size of one traversal frontier entry for caller-owned memory reservations.
+pub const FRONTIER_ENTRY_BYTES: usize = std::mem::size_of::<FrontierCommit>();

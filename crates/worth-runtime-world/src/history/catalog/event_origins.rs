@@ -12,7 +12,8 @@ use worth_execution::{ExecutionMemoryReservation, ExecutionOrderedMap, Execution
 
 use super::graph_walk;
 use super::{CompositeHistoryCatalogState, CompositeMergeBaseDenial, CompositeRuntimeWorldCommit};
-use crate::history::{dag, DirectedPatch, PatchDirection};
+use crate::history::{DirectedPatch, PatchDirection};
+use worth_runtime_world_history_dag::facade::exclusive_commits;
 
 mod backing;
 use backing::map_denial;
@@ -225,7 +226,7 @@ impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
         below: u64,
     ) -> Result<(Vec<u64>, Option<ExecutionMemoryReservation>), Denial> {
         let (walked, backing) = graph_walk::read_backed(&self.execution, self.state, |view| {
-            dag::exclusive_commits(view, head, below, self.budget.get())
+            exclusive_commits(view, head, below, self.budget.get())
         })?;
         Ok((walked.commits, backing))
     }

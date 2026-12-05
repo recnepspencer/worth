@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use super::reservation::ReservedHistoryPublication;
 use crate::branch::{MovementRole, MovementSource, ProductBranchReferenceSnapshot};
-use crate::history::dag::MergeParentsDenial;
 use crate::history::{CanonicalPublicationEnvelope, DirectedPatch, MergeParents, OrdinaryParent};
 use crate::identity::{CompositeCommitIdentity, CompositePublicationAttemptIdentity};
+use worth_runtime_world_history_dag::facade::MergeParentsDenial;
 
 use super::directed_patch::recorded_edge;
 use super::support::{

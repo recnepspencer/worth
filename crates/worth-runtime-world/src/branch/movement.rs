@@ -1,8 +1,9 @@
 //! What a publication does to the reference it moves, beyond its own change.
 use super::ProductBranchObservation;
-use crate::history::{CommitParentEdge, PatchDirection};
+use crate::history::PatchDirection;
 use crate::identity::CompositeCommitIdentity;
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
+use worth_runtime_world_history_dag::facade::CommitParentEdge;
 
 /// Bound to the expected head it moves, so the two cannot be mixed.
 #[derive(Debug, Clone, Default)]

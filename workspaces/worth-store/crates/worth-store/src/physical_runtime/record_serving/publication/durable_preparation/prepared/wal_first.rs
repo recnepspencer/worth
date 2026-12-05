@@ -36,6 +36,7 @@ impl PreparedPhysicalMutation {
             rewrite_pages,
             source_root_generation: _,
             rewrite_anchor,
+            sealed_repack,
             blob_record_kind,
             selected_content_class,
             inline_only: _,
@@ -77,6 +78,7 @@ impl PreparedPhysicalMutation {
             && !selected_segment_rewrite
             && *rewrite_pages == 0
             && rewrite_anchor.is_none()
+            && sealed_repack.is_none()
             && blob_record_kind.is_none()
             && derived_directory_basis.is_none()
             && released_drop_basis.is_none()

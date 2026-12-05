@@ -20,6 +20,7 @@ worth-proof = { path = "../../../../crates/worth-proof" }
 worth-relational = { path = "../../../../crates/worth-relational" }
 worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
 worth-runtime-world = { path = "../../../../crates/worth-runtime-world" }
+worth-runtime-world-history-dag = { path = "../../../../crates/worth-runtime-world-history-dag" }
 worth-signal = { path = "../../../../crates/worth-signal" }
 worth-query-admission = { path = "../worth-query-admission" }
 worth-query-declaration = { path = "../worth-query-declaration" }

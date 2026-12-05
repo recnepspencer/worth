@@ -125,3 +125,18 @@ dag_fn! {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl std::fmt::Display for MergeParentsDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::ForeignOwner => "The merged commit belongs to another World.",
+            Self::MainlineMoved => "The branch no longer selects the merge's first parent.",
+            Self::SourceUnavailable => "The merged commit is not retained.",
+            Self::SameCommit => "A commit cannot be merged into itself.",
+        })
+    }
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl std::error::Error for MergeParentsDenial {}

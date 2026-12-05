@@ -153,7 +153,7 @@ pub(super) fn build_incremental_regions(
                     crate::storage::residency::PreparedResidentRegion::initial(
                         lane,
                         execution,
-                        overlay.clone(),
+                        overlay.clone().project_new_region(),
                         &symbols.interner_snapshot(),
                     )
                 },

@@ -14,8 +14,11 @@ mod committed_backlog;
 pub use committed_backlog::{CommittedBacklogDrainLease, PhysicalCommittedBacklogFailure};
 mod evacuation;
 pub use evacuation::{PhysicalArenaEvacuationPass, PhysicalArenaEvacuationPassEnd};
+mod maintenance_checkpoint;
 mod repack;
-pub use repack::{PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd};
+pub use repack::{
+    PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd, PhysicalSealedRepackCeiling,
+};
 #[cfg(feature = "certification-test-authority")]
 #[path = "serving_runtime/certification/mod.rs"]
 mod certification;

@@ -6,10 +6,9 @@
 //! the commits a caller no longer retains, and every question with Rust's
 //! answer. With `WORTH_SEMANTIC_GIT_TRACE_DIR=<dir>` the lines are written to
 //! `<dir>/merge_base.ndjson`, which `lake exe conformance` checks.
+use crate::facade::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use worth_runtime_world::facade::commit_dag::*;
-use worth_runtime_world::facade::MergeParentsDenial;
 
 const WIDE: usize = 1_000;
 

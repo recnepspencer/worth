@@ -1406,6 +1406,7 @@ dependencies = [
  "worth-relational",
  "worth-runtime-bridge",
  "worth-runtime-world",
+ "worth-runtime-world-history-dag",
  "worth-signal",
 ]
 
@@ -1540,6 +1541,7 @@ dependencies = [
  "worth-relational",
  "worth-runtime-bridge",
  "worth-runtime-world",
+ "worth-runtime-world-history-dag",
  "worth-signal",
 ]
 
@@ -1956,8 +1958,13 @@ dependencies = [
  "worth-proof",
  "worth-relational",
  "worth-runtime-bridge",
+ "worth-runtime-world-history-dag",
  "worth-signal",
 ]
+
+[[package]]
+name = "worth-runtime-world-history-dag"
+version = "0.1.0"
 
 [[package]]
 name = "worth-signal"

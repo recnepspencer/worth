@@ -1,9 +1,10 @@
 //! What an original open records about the movement it was admitted for.
 use super::{WorldDurableFrameDenial, WorldOpenAttemptRecord};
-use crate::history::dag::successor_generation;
-use crate::history::{CommitParentEdge, PatchDirection};
+use crate::history::PatchDirection;
 use worth_foundational::facade::DurableCompositeCommitIdentity;
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
+use worth_runtime_world_history_dag::facade::successor_generation;
+use worth_runtime_world_history_dag::facade::CommitParentEdge;
 
 /// The commit beside the mainline a movement draws on, with the generation
 /// recovery checks.

@@ -22,7 +22,7 @@ functions' results.
   published as `[epoch, sequence, observed]`, the pruned sequences, and each
   question with Rust's answer. Every disposition must appear.
 * `fork_isolation`: the `environment_isolation` court, in the same directory.
-* `merge_base`: the `commit_dag` court of worth-court-runtime-world, in the same
+* `merge_base`: the walk tests of worth-runtime-world-history-dag, in the same
   directory. Each line is one history, the commits it no longer retains, and
   each pair of commits with Rust's merge bases and fast-forward relation. Every
   answer of both must appear, with a criss-cross.

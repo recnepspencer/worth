@@ -8,6 +8,7 @@ use worth_foundational::facade::{
 use worth_relational::facade::{
     branch::RelationalBranchTransitionSequence, history::BranchId, publication::PatchStreamPosition,
 };
+use worth_runtime_world_history_dag::facade::successor_generation;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum WorldRecordedRelationalCreationPlan {
@@ -75,7 +76,7 @@ impl WorldCreationIntentRecord {
         };
         // A reused commit keeps its generation; a forked one succeeds it.
         let destination_generation = if native_forks || signal_forks {
-            crate::history::dag::successor_generation(intent.source.commit_generation, None)
+            successor_generation(intent.source.commit_generation, None)
         } else {
             Some(intent.source.commit_generation)
         };

@@ -86,7 +86,7 @@ impl RelationalPublishedPartitionDelta {
                 partition.merge_overlay_from_owned(&mut overlay, journal);
                 partition
             } else {
-                overlay.clone()
+                overlay.clone().project_new_region()
             };
             projected.insert(*partition_id, partition);
         }

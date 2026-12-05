@@ -5,6 +5,7 @@ use super::{
     CompositeMergeBaseDenial as Denial, CompositeRuntimeWorldCommit,
 };
 use crate::identity::CompositeCommitIdentity;
+use worth_runtime_world_history_dag::facade::joined_jump;
 
 /// A first-parent coordinate. Depth counts original first-parent edges,
 /// including ordinary positions spliced out by retirement.
@@ -122,7 +123,7 @@ fn jump_from(
     let Some(two) = indexed(one.ordinal).and_then(|entry| entry.jump) else {
         return parent;
     };
-    if crate::history::dag::joined_jump(parent.depth, one.depth, two.depth) {
+    if joined_jump(parent.depth, one.depth, two.depth) {
         two
     } else {
         parent

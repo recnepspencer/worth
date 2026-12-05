@@ -189,4 +189,5 @@ fn reuse_only_descendant_reclaims_its_history_before_parent_component_cleanup() 
     assert!(world.application.branches().pending_cleanup().is_empty());
 }
 
+pub(crate) mod branch_lease_admission;
 pub(crate) mod retained_read_defers_component_cleanup_and_preserves_retry_autho;
