@@ -68,6 +68,24 @@ impl BridgeConditionalRuntimeBuilder {
         self.runtime.install(request)
     }
 
+    /// Install the authored nodes of a reading before the program is sealed.
+    pub fn install_signal_reading(
+        &mut self,
+        reading: worth_signal::facade::durability::SignalReadingTopology,
+    ) -> Result<worth_signal::facade::durability::InstalledSignalReading, BridgeConditionalDenial>
+    {
+        reading
+            .install(&mut self.runtime.signal_runtime_mut().graph_mut())
+            .map_err(|cause| {
+                BridgeConditionalDenial::new(
+                    super::BridgeConditionalDenialKind::SignalExecution(
+                        super::BridgeSignalDenial::Error(cause.clone()),
+                    ),
+                    cause.to_string(),
+                )
+            })
+    }
+
     pub fn install_owned_conditional(
         &mut self,
         request: BridgeOwnedConditionalInstallationRequest,

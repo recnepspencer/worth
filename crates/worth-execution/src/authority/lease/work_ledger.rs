@@ -18,6 +18,8 @@ pub enum WorkLedgerEvent {
     ReadingCacheHit,
     ManagedIndexUpdated,
     SignalNodeEvaluated,
+    SignalBranchNodeRecomputed,
+    SignalBranchNodeShared,
     /// One authorization path evaluated against a snapshot.
     AuthorizationPathEvaluated,
     /// Adjacency edges an authorization evaluation inspected.

@@ -147,7 +147,8 @@ pub mod branches {
 }
 pub use branches::{
     BranchLiveGraph, BranchLiveObservation, BranchReadingDelivery, BranchReadingWatch,
-    BranchReadingWatchDenial,
+    BranchReadingWatchDenial, BranchSignalComparison, BranchSignalComparisonDenial,
+    BranchSignalRoot, SignalReadingInputs, SignalReadingTopology, WorthQuerySignalReadingEvaluator,
 };
 /// Read-only Home diagnostics: schema catalog, storage health and the
 /// session principal's branch capabilities.

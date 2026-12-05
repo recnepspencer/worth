@@ -8,7 +8,8 @@ use crate::basis::{
 };
 use crate::domain_computation::primary_graph::ordinary_read::reading_execution::AdmittedReading;
 use crate::domain_computation::primary_graph::ordinary_read::{
-    WorthQueryReadingDenial, WorthQueryReadingMeta, WorthQuerySessionReading,
+    WorthQueryInstalledReadingAnswer, WorthQueryReadingDenial, WorthQueryReadingMeta,
+    WorthQuerySessionReading, WorthQuerySignalReadingRequest,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationReadObservation, WorthQueryEntityResolutionDenial,
@@ -39,6 +40,13 @@ type ReadInput<Schema, R> =
     >>::InputBinding as ApplicationStructuredValueBinding>::Value;
 type RootValue<Schema, R> =
     <<R as WorthQuerySessionReading<Schema>>::Root as RecordSelection>::Value;
+type ReadingAdmission<Schema, R> =
+    crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation<
+        Schema,
+        <R as WorthQueryReadingMeta<Schema>>::Operation,
+        ReadInput<Schema, R>,
+        <R as WorthQueryReadingMeta<Schema>>::Scope,
+    >;
 
 /// Why a session's reading returned no answer. Nothing was kept or written.
 #[derive(Debug)]
@@ -88,11 +96,58 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
         root: &RootValue<Schema, R>,
         parameters: &R::Parameters,
-    ) -> Result<Arc<R::Value>, WorthQuerySessionReadingDenial<R::Stopped>>
+        overlay: Option<WorthQuerySignalReadingRequest<'_>>,
+    ) -> Result<
+        WorthQueryInstalledReadingAnswer<R::Value>,
+        WorthQuerySessionReadingDenial<R::Stopped>,
+    >
     where
         R: WorthQuerySessionReading<Schema>,
         R::Parameters: Serialize,
         R::Value: Send + Sync + 'static,
+        ReadInput<Schema, R>: 'static,
+        RootValue<Schema, R>: Clone,
+    {
+        let (admission, retained) =
+            self.admit_installed_reading::<R>(phase, branch, observation, caller, request, root)?;
+        let admitted = AdmittedReading {
+            phase,
+            runtime: self.product_runtime(),
+            admission,
+            retained: retained.as_ref(),
+            applied: None,
+            parameters,
+        };
+        match overlay {
+            Some(overlay) => self
+                .mutation_projection
+                .read_admitted_signal::<R, _>(admitted, overlay)
+                .map(WorthQueryInstalledReadingAnswer::Signal),
+            None => self
+                .mutation_projection
+                .read_admitted_reading::<R, _>(admitted)
+                .map(WorthQueryInstalledReadingAnswer::Plain),
+        }
+        .map_err(WorthQuerySessionReadingDenial::Reading)
+    }
+
+    fn admit_installed_reading<R>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        branch: WorthQueryProductBranch,
+        observation: Option<&WorthQueryApplicationReadObservation>,
+        caller: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        request: &WorthQueryRequestScope,
+        root: &RootValue<Schema, R>,
+    ) -> Result<
+        (
+            ReadingAdmission<Schema, R>,
+            Option<crate::basis::WorthQueryProductBranchLease>,
+        ),
+        WorthQuerySessionReadingDenial<R::Stopped>,
+    >
+    where
+        R: WorthQuerySessionReading<Schema>,
         ReadInput<Schema, R>: 'static,
         RootValue<Schema, R>: Clone,
     {
@@ -106,7 +161,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 ApplicationOperationRef::from_declaration(),
             )
             .map_err(Denial::Operation)?;
-        let (admission, retained) = {
+        {
             let selected = self
                 .select_reading_head(phase, branch, observation)
                 .map_err(Denial::Branch)?;
@@ -149,18 +204,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     )
                 })
                 .transpose()?;
-            (admission, retained)
-        };
-        self.mutation_projection
-            .read_admitted_reading::<R, _>(AdmittedReading {
-                phase,
-                runtime: self.product_runtime(),
-                admission,
-                retained: retained.as_ref(),
-                applied: None,
-                parameters,
-            })
-            .map_err(Denial::Reading)
+            Ok((admission, retained))
+        }
     }
 
     /// A current grant may disclose only the same entity in the retained basis.

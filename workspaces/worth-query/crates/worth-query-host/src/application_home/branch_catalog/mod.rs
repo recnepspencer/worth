@@ -63,6 +63,10 @@ pub use live_graph::{
     BranchLiveGraph, BranchLiveObservation, BranchReadingDelivery, BranchReadingWatch,
     BranchReadingWatchDenial,
 };
+pub use live_graph::{
+    BranchSignalComparison, BranchSignalComparisonDenial, BranchSignalRoot, SignalReadingInputs,
+    SignalReadingTopology, WorthQuerySignalReadingEvaluator,
+};
 pub use merge::MergeOutcome;
 pub use name::{BranchName, ProductRevision};
 pub use patch::{CherryPickOptions, PatchOutcome};

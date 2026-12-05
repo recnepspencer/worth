@@ -31,6 +31,9 @@ pub trait WorthQueryReadingMeta<S: ApplicationSchema>: Send + Sync + 'static {
 
 /// Observe while the read loan is live, then compute on owned data.
 pub trait WorthQueryReading<S: ApplicationSchema>: WorthQueryReadingMeta<S> {
+    /// The optional authored graph for persistent derived branch readings.
+    const SIGNAL_TOPOLOGY: Option<super::SignalReadingTopology> = None;
+
     type Observation: Send + 'static;
     type Value;
 
@@ -46,6 +49,18 @@ pub trait WorthQueryReading<S: ApplicationSchema>: WorthQueryReadingMeta<S> {
         observation: Self::Observation,
         checkpoint: &mut WorthQueryManagedComputationCheckpoint<'_>,
     ) -> Result<Self::Value, WorthQueryManagedComputationDenial<Self::Stopped>>;
+
+    fn signal_evaluator(
+        &self,
+    ) -> Option<
+        &dyn super::WorthQuerySignalReadingEvaluator<
+            Observation = Self::Observation,
+            Value = Self::Value,
+            Stopped = Self::Stopped,
+        >,
+    > {
+        None
+    }
 }
 
 /// A reading a session can execute by naming its root entity.

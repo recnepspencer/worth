@@ -16,7 +16,10 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementDenial,
-    primary_graph::{WorthQuerySessionReading, WorthQuerySessionReadingDenial},
+    primary_graph::{
+        WorthQuerySessionReading, WorthQuerySessionReadingDenial, WorthQuerySignalReadingAnswer,
+        WorthQuerySignalReadingRequest,
+    },
 };
 
 use worth_query_publication::facade::application_entry::WorthQueryApplicationReadObservation;
@@ -45,6 +48,26 @@ worth_query_admission::query_denial_report!(
 );
 
 impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
+    pub(crate) fn read_signal<R>(
+        &self,
+        root: &<R::Root as RecordSelection>::Value,
+        overlay: WorthQuerySignalReadingRequest<'_>,
+    ) -> Result<WorthQuerySignalReadingAnswer<R::Value>, WorthQueryReadDenial<R::Stopped>>
+    where
+        R: WorthQuerySessionReading<Schema, Parameters = ()>,
+        R::Value: Send + Sync + 'static,
+        <R::Root as RecordSelection>::Value: Clone,
+    {
+        let scope = self.fresh_scope();
+        let principal = self.call_principal();
+        let request = self.request_as(&principal, &scope);
+        self.with_funded_read(&scope, false, |phase| {
+            request.read_installed_signal::<R>(&phase, root, overlay)
+        })
+        .map_err(WorthQueryReadDenial::ExecutionRequest)?
+        .map_err(WorthQueryReadDenial::Reading)
+    }
+
     /// The answer of installed reading `R` rooted at `root`.
     ///
     /// The session's principal is admitted first, whether or not the answer

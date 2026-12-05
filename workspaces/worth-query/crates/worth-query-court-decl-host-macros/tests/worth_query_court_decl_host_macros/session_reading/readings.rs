@@ -60,7 +60,7 @@ impl Probe {
         *self.state.interlude.lock().unwrap() = Some(Box::new(interlude));
     }
 
-    fn computing(&self) {
+    pub(super) fn computing(&self) {
         self.state.computes.fetch_add(1, Ordering::Relaxed);
         let interlude = self.state.interlude.lock().unwrap().take();
         if let Some(interlude) = interlude {

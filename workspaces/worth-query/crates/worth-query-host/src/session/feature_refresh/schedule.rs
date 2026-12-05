@@ -67,7 +67,8 @@ impl<S: ApplicationSchema> FeatureImages<'_, '_, '_, S> {
                 self.scope,
                 root,
                 &(),
-            )
+                None,
+            ).map(worth_query_execution::facade::primary_graph::WorthQueryInstalledReadingAnswer::into_value)
         };
         present(answer.map_err(WorthQueryReadDenial::Reading))
     }

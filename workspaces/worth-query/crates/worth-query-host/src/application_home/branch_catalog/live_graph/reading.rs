@@ -4,7 +4,10 @@ use std::time::Duration;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock;
 
 use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
-use worth_query_execution::facade::primary_graph::{ObservationPolicy, WorthQuerySessionReading};
+use worth_query_execution::facade::primary_graph::{
+    ObservationPolicy, WorthQuerySessionReading, WorthQuerySignalReadingArtifacts,
+    WorthQuerySignalReadingReuse,
+};
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 
 use super::{admit_branch, BranchLiveObservation};
@@ -187,26 +190,45 @@ where
 
     fn read(&self) -> Result<Arc<R::Value>, BranchReadingWatchDenial<R::Stopped>> {
         use BranchReadingWatchDenial as Denial;
-        if self.hold.lock().closed {
+        let state = self.hold.lock();
+        if state.closed {
             return Err(Denial::BranchClosed);
         }
+        let previous = state.artifacts.clone();
+        drop(state);
         let result = self
             .session
             .try_with_session(|session| {
                 admit_branch(session, self.branch).map_err(Denial::Branch)?;
-                session
-                    .for_branch(self.branch)
-                    .read::<R>(&self.root, &())
-                    .map_err(Denial::Reading)
+                let selected = session.for_branch(self.branch);
+                if R::SIGNAL_TOPOLOGY.is_some() {
+                    let reuse = previous.as_deref().map_or(
+                        WorthQuerySignalReadingReuse::Standalone,
+                        WorthQuerySignalReadingReuse::Previous,
+                    );
+                    super::signal_reading::read_signal::<P, R>(&selected, &self.root, reuse)
+                        .map(|answer| (answer.value, Some(answer.artifacts)))
+                        .map_err(Denial::Reading)
+                } else {
+                    selected
+                        .read::<R>(&self.root, &())
+                        .map(|value| (value, None))
+                        .map_err(Denial::Reading)
+                }
             })
             .map_err(|cause| match cause {
                 WorthQueryOwnedSessionDenial::HomeClosed => Denial::BranchClosed,
                 WorthQueryOwnedSessionDenial::Denied(cause) => cause,
             });
-        if self.hold.lock().closed {
+        let mut state = self.hold.lock();
+        if state.closed {
             return Err(Denial::BranchClosed);
         }
-        result
+        let (value, artifacts) = result?;
+        let previous = std::mem::replace(&mut state.artifacts, artifacts);
+        drop(state);
+        drop(previous);
+        Ok(value)
     }
 
     fn closed_delivery(&mut self) -> Option<BranchReadingDelivery<R::Value>> {
@@ -224,6 +246,7 @@ struct ReadingState<T> {
     committed: u64,
     closed: bool,
     value: Option<Arc<T>>,
+    artifacts: Option<Arc<WorthQuerySignalReadingArtifacts>>,
     notification: Option<WorthQueryCommitWatchGuard>,
 }
 
@@ -234,6 +257,7 @@ impl<T> ReadingHold<T> {
                 committed: 0,
                 closed: false,
                 value: None,
+                artifacts: None,
                 notification: None,
             }),
             changed: Condvar::new(),
@@ -258,7 +282,11 @@ impl<T> OwnedRuntimeHold for ReadingHold<T> {
     fn release(&self) {
         let mut state = self.lock();
         state.closed = true;
-        let released = (state.value.take(), state.notification.take());
+        let released = (
+            state.value.take(),
+            state.artifacts.take(),
+            state.notification.take(),
+        );
         drop(state);
         drop(released);
         self.changed.notify_all();

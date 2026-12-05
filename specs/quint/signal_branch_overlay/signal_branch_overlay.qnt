@@ -1,3 +1,4 @@
+// proof-mirror: crates/worth-signal/src/durability/overlay/reading_overlay.rs:84-93 sha256:cdae4522cfa6ce4c458df78e030865272cb9c75a7e1d34d52a8e401d31cf1c20
 // proof-mirror: crates/worth-signal/src/durability/readmission/source_catalog/branch_replay.rs:123-138 sha256:cedfacca524cfa3a55754ee31a2183a218ee5e41d17bd3953b2a0f5e42a712f8
 // proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/retirement.rs:102-120 sha256:146ac34c13d5ab52f1d58575bbd719e7592d50d5f982351c4e348ae2c98b0673
 // proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/fork_frames.rs:35-113 sha256:7e3a59cf07a45cb0f8af879975dc0144377ad077193b3919962a24dfffdd8b92
@@ -21,7 +22,7 @@
 // proof-mirror: crates/worth-runtime-world/src/durability/planned_signal_leg.rs:27-60 sha256:289e7780535c33df2fd7931c8de857ed5924b50d2af4589505e4deb2ab99aaf3
 // proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:102-138 sha256:e94980d98ba99a1d8a6ee8cbaab5b5fc11036c371cf022718af22532d98154f9
 // proof-mirror: crates/worth-runtime-world/src/lifecycle/builder/home_readmission/reconcile/unpublished.rs:153-168 sha256:fa7e1bad517609345589e6e5df740bbbc2d1cd895f1f1402560d446799dc040c
-// proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:129-142 sha256:f0efedcebc2d4d1f87b73a5af7ac4d1534072acc23e22ae0a04900fbb22aedae
+// proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:136-149 sha256:f0efedcebc2d4d1f87b73a5af7ac4d1534072acc23e22ae0a04900fbb22aedae
 // proof-mirror: crates/worth-signal/src/branch/owner_services/durable_source_port/volatile_input.rs:34-63 sha256:0bd5b733b046f5f2699b65e477b6eddab2d58bcca06d66200a9849685c9a413e
 // proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/dirty_cone.rs:11-51 sha256:c910ffc61c32a47f36de92aebece5c34b1ea87d86ccb5f5708aa7250e0fd2acc
 // proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/resolution_preparation.rs:155-174 sha256:0d4e6c3b8bccf5ca45f62712de876ba1c645b7d9ae35e6d959bf452554ca72a1
@@ -68,6 +69,10 @@ module signal_branch_overlay {
     scope: if (MUTANT == 4) 0 else scope,
     schema: if (MUTANT == 5) 0 else schema,
   }
+
+  pure def reusesTarget(node: int, input: int, scope: int, schema: int,
+                        targetInput: int, targetScope: int, targetSchema: int): bool =
+    overlayKey(node, input, scope, schema) == overlayKey(node, targetInput, targetScope, targetSchema)
 
   pure def observed(world: int, input: int, schema: int): Observation = {
     val visible = overlayKey(1, input, 0, schema)
@@ -253,8 +258,13 @@ module signal_branch_overlay {
       and not(state.branches.keys().contains(branch))
       and not(state.pages.keys().contains(branch)))
 
+  val TargetReuseIsScoped = not(reusesTarget(1, 0, 0, 0, 0, 1, 0))
+    and not(reusesTarget(1, 0, 0, 0, 0, 0, 1))
+    and not(reusesTarget(1, 0, 0, 0, 1, 0, 0))
+
   val Invariants = OverlayMatchesFullRecompute and ZeroCopyForkInvariant and CutoffStopsOverlayAllocation
     and DisclosureNonInterference and NoSchemaVersionCrossTalk and NoVolatilePersistence and CleanBranchReclamation
+    and TargetReuseIsScoped
 }
 
 module SignalBranchOverlay {
@@ -437,4 +447,25 @@ module SignalForkTopologyTrace {
       and observation.recoveredSource == observation.parent and observation.sourceMatches
   val RecoveredRetirementPreservesParent =
     observation.retired and observation.parentPreserved
+}
+
+// Results from the actual Host comparison and watch, after reopening Directory.
+module SignalHostParityTrace {
+  import signal_branch_overlay(MUTANT = 0) as Model
+
+  type Parity = {
+    recomputed: int, shared: int, memoryValue: int, directoryValue: int,
+    watchValue: int, coldComputes: int, denied: bool, closed: bool, reclaimed: bool,
+  }
+  var observation: Parity
+  action start = observation' = {
+    recomputed: 0, shared: 0, memoryValue: 0, directoryValue: 0, watchValue: 0,
+    coldComputes: 0, denied: false, closed: false, reclaimed: false,
+  }
+  action replay(actual: Parity): bool = observation' = actual
+  val ColdParity = Model::TargetReuseIsScoped and observation.recomputed == 2
+    and observation.shared == 198 and observation.coldComputes == 2
+    and observation.memoryValue == observation.directoryValue
+    and observation.directoryValue == observation.watchValue
+    and observation.denied and observation.closed and observation.reclaimed
 }

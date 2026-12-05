@@ -42,3 +42,11 @@ impl<Stopped: std::fmt::Debug + Send + Sync + 'static> WorthQueryUserFacingRefus
         Summary::from_denial(self)
     }
 }
+
+impl<Stopped: std::fmt::Debug + Send + Sync + 'static> WorthQueryUserFacingRefusal
+    for crate::application_home::branch_catalog::BranchSignalComparisonDenial<Stopped>
+{
+    fn user_summary(&self) -> Summary {
+        Summary::from_denial(self)
+    }
+}

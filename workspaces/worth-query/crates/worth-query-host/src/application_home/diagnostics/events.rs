@@ -106,6 +106,8 @@ pub struct WorkLedgerSummary {
     pub reading_cache_hits: BTreeMap<String, u64>,
     /// By `(stage, node)`; a node outside any stage has no stage.
     pub signal_node_evals: BTreeMap<(Option<String>, String), u64>,
+    pub signal_branch_recomputed: BTreeMap<String, u64>,
+    pub signal_branch_shared: BTreeMap<String, u64>,
     /// Authorization paths evaluated, by evaluating owner.
     pub authorization_paths_evaluated: BTreeMap<String, u64>,
     /// Adjacency edges authorization evaluations inspected, by owner.
@@ -130,12 +132,12 @@ impl WorkLedgerSummary {
                 Work::ProducerCutOff => &mut summary.producer_early_cutoffs,
                 Work::ReadingComputed => &mut summary.reading_computes,
                 Work::ReadingCacheHit => &mut summary.reading_cache_hits,
+                Work::SignalBranchNodeRecomputed => &mut summary.signal_branch_recomputed,
+                Work::SignalBranchNodeShared => &mut summary.signal_branch_shared,
                 Work::AuthorizationPathEvaluated => &mut summary.authorization_paths_evaluated,
                 Work::AuthorizationEdgeInspected => &mut summary.authorization_edges_inspected,
                 Work::AuthorizationVerdictReused => &mut summary.authorization_verdicts_reused,
-                Work::AuthorizationIndexEntryRead => {
-                    &mut summary.authorization_index_entries_read
-                }
+                Work::AuthorizationIndexEntryRead => &mut summary.authorization_index_entries_read,
                 Work::AuthorizationIndexFallback => &mut summary.authorization_index_fallbacks,
                 Work::SignalNodeEvaluated => {
                     let node = match identity.split_once('\u{1f}') {

@@ -49,7 +49,9 @@ pub use crate::durability::{
 pub use crate::durability::{SignalReadmittedSourcePoint, SignalSourcePointReadmissionDenial};
 
 pub use crate::durability::overlay::{
-    DisclosureScopeKey, EncodedSignalOverlayPage, InputDependencyDigest, OverlayEntryKey,
-    OverlayInputDependency, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
-    SignalOverlayPageDenial, SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
+    DisclosureScopeKey, EncodedSignalOverlayPage, InputDependencyDigest, InstalledSignalReading,
+    OverlayEntryKey, OverlayInputDependency, SchemaVersionDigest, SignalOverlayBasis,
+    SignalOverlayPage, SignalOverlayPageDenial, SignalReadingTopology,
+    SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
 };
+pub use crate::durability::overlay::{SignalReadingInputs, SignalReadingOverlay};

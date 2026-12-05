@@ -10,7 +10,12 @@ use worth_query_execution::facade::{
 use worth_runtime_world::facade::TagName;
 
 mod reading;
+mod signal_reading;
 pub use reading::{BranchReadingDelivery, BranchReadingWatch, BranchReadingWatchDenial};
+pub use signal_reading::{
+    BranchSignalComparison, BranchSignalComparisonDenial, BranchSignalRoot, SignalReadingInputs,
+    SignalReadingTopology, WorthQuerySignalReadingEvaluator,
+};
 
 /// A live view of one exact product branch occurrence.
 pub struct BranchLiveGraph<'home, P: InstallableProgram> {

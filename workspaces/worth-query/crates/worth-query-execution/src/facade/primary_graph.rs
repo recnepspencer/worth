@@ -389,3 +389,5 @@ pub use crate::domain_computation::primary_graph::product_operation::{
     GeneratedOutputRestoration, GeneratedOutputSuspension, RecoverableOperation, Recovery,
     RecoveryFailure, RecoveryOutcome, RecoveryRelease, RecoveryReleaseFailure, RecoveryStage,
 };
+mod signal_reading;
+pub use signal_reading::*;

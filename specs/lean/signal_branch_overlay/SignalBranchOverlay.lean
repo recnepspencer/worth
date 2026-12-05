@@ -1,3 +1,4 @@
+-- proof-mirror: crates/worth-signal/src/durability/overlay/reading_overlay.rs:84-93 sha256:cdae4522cfa6ce4c458df78e030865272cb9c75a7e1d34d52a8e401d31cf1c20
 -- proof-mirror: crates/worth-signal/src/durability/readmission/source_catalog/branch_replay.rs:123-138 sha256:cedfacca524cfa3a55754ee31a2183a218ee5e41d17bd3953b2a0f5e42a712f8
 -- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/retirement.rs:102-120 sha256:146ac34c13d5ab52f1d58575bbd719e7592d50d5f982351c4e348ae2c98b0673
 -- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/fork_frames.rs:35-113 sha256:7e3a59cf07a45cb0f8af879975dc0144377ad077193b3919962a24dfffdd8b92
@@ -38,7 +39,7 @@
 -- proof-mirror: crates/worth-signal/src/data/graph/runtime/effect/output_commit.rs:148-160 sha256:e05dce45e1109317e752ad4126fd5ca1d4de8df7e5e68a78e25cfe12b59b76ad
 -- proof-mirror: crates/worth-signal/src/logic/invalidation/causality/dependency_admission.rs:122-174 sha256:5ff86af1b1460db417deacc39440563d847d7738785d5042b6b8b6e2a80ccfa4
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:53-88 sha256:24a8859ba68737ce9af8b4f0272b0b85faf73c02d108bf1cf8e7c8982a32dc4e
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:129-142 sha256:f0efedcebc2d4d1f87b73a5af7ac4d1534072acc23e22ae0a04900fbb22aedae
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:136-149 sha256:f0efedcebc2d4d1f87b73a5af7ac4d1534072acc23e22ae0a04900fbb22aedae
 -- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_source_port/volatile_input.rs:34-63 sha256:0bd5b733b046f5f2699b65e477b6eddab2d58bcca06d66200a9849685c9a413e
 -- The indexed in-memory page representation of Signal's branch storage.
 import Std
@@ -148,6 +149,24 @@ structure OverlayEntryKey where
   scope : Nat
   schema : Nat
   deriving DecidableEq
+
+def reuseTarget (key : OverlayEntryKey) (target : OverlayEntryKey × α) : Option α :=
+  if key = target.1 then some target.2 else none
+
+theorem target_reuse_requires_exact_disclosure_and_schema (key : OverlayEntryKey)
+    (target : OverlayEntryKey × α) (value : α) :
+    reuseTarget key target = some value →
+      key.node = target.1.node ∧ key.dependencies = target.1.dependencies ∧
+      key.scope = target.1.scope ∧ key.schema = target.1.schema := by
+  unfold reuseTarget
+  split
+  next same =>
+    intro _
+    rw [same]
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  next _ =>
+    intro impossible
+    cases impossible
 
 def lookupOverlay (key : OverlayEntryKey) : List (OverlayEntryKey × α) → Option α
   | [] => none

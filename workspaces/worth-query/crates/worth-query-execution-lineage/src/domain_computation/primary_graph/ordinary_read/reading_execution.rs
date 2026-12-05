@@ -50,6 +50,12 @@ pub enum WorthQueryReadingDenial<Stopped> {
     Observation(Stopped),
     /// The reading stopped, panicked or was interrupted while it computed.
     Computation(WorthQueryManagedComputationDenial<Stopped>),
+    /// The selected branch has no compatible installed Signal topology.
+    SignalTopology,
+    /// The serving Signal owner could not admit the selected branch graph.
+    SignalBasis(Box<worth_signal::facade::branch::SignalBranchBasisReadmissionDenial>),
+    /// The node output was outside the reading's funded page or codec bounds.
+    SignalOutput,
 }
 
 worth_query_admission::query_denial_report!(
@@ -65,6 +71,9 @@ worth_query_admission::query_denial_report!(
         Self::Projection(cause) => (Unavailable; cause),
         Self::Observation(_) => (Conflict),
         Self::Computation(cause) => (from cause),
+        Self::SignalTopology => (Unavailable),
+        Self::SignalBasis(_) => (Unavailable),
+        Self::SignalOutput => (InvalidInput),
     }
 );
 
@@ -122,7 +131,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
     {
         use WorthQueryReadingDenial as Denial;
         let readings = self.readings().ok_or(Denial::NotInstalled)?;
-        let InstalledReading { reading, memo } = readings
+        let InstalledReading { reading, memo, .. } = readings
             .installed::<Schema, R>()
             .ok_or(Denial::NotInstalled)?;
         let AdmittedReading {
@@ -238,7 +247,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
     }
 }
 
-fn foreign_phase(operation: &str) -> WorthQueryOperationProjectionDenial {
+pub(super) fn foreign_phase(operation: &str) -> WorthQueryOperationProjectionDenial {
     WorthQueryOperationProjectionDenial::from_invariant(
         WorthQueryInvariantProjectionDenial::from_kind(
             WorthQueryInvariantProjectionDenialKind::ForeignPhase,
