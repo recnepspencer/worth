@@ -39,7 +39,8 @@ fn promote_if_fully_materialized(
 }
 
 // A membership-only repack has no page decisions. Its own serialized root
-// step must appear in the independently verified checkpoint-to-selected walk.
+// step (or member inside a collapsed ordinary run) must appear in the
+// independently verified checkpoint-to-selected walk.
 fn extend_published_repacks(
     redo: &ImmutablePhysicalRedoPlan,
     history: &VerifiedOrderedRootHistory,
@@ -57,14 +58,25 @@ fn extend_published_repacks(
     if repacks.is_empty() {
         return;
     }
+    let mut record_if_repack = |operation: [u8; 32], group, redo_sha256| {
+        if repacks.get(&operation).is_some_and(|projection| {
+            group == projection.group()
+                && Some(redo_sha256) == projection.semantics_admitted_redo_sha256()
+        }) {
+            materialized.push(operation);
+        }
+    };
     for edge in history.edges() {
-        if let VerifiedOrderedRootEdge::Ordinary(step) = edge
-            && repacks.get(&step.operation()).is_some_and(|projection| {
-                step.group() == projection.group()
-                    && Some(step.redo_sha256()) == projection.semantics_admitted_redo_sha256()
-            })
-        {
-            materialized.push(step.operation());
+        match edge {
+            VerifiedOrderedRootEdge::Ordinary(step) => {
+                record_if_repack(step.operation(), step.group(), step.redo_sha256());
+            }
+            VerifiedOrderedRootEdge::OrdinaryRun(run) => {
+                for member in run.members() {
+                    record_if_repack(member.operation(), member.group(), member.redo_sha256());
+                }
+            }
+            _ => {}
         }
     }
 }

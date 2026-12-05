@@ -7,8 +7,8 @@
 //! generations included, and the recovered runtime keeps repacking.
 use super::super::wal_first_commits::{append, payload, payload_of, physical_checkpoint};
 use super::{
-    counted_repack, current_values, expected_values, open_home, placement, repack_until_idle,
-    routed_records, seal_sparse_history,
+    anchor, counted_repack, current_values, expected_values, open_home, placement, publish,
+    repack_until_idle, routed_records, seal_sparse_history,
 };
 use crate::media_case::with_world_serving;
 use worth_execution::ExecutionRequest;
@@ -152,6 +152,47 @@ fn repacks_pending_in_the_wal_between_appends_recover_after_a_crash() {
     let home = open_home(&location, false);
     with_world_serving(&home, |serving| {
         assert_eq!(current_values(serving), expected_values(ROUNDS + 1));
+        assert_appended(serving, &appended);
+    });
+    drop(home);
+}
+
+#[test]
+fn collapsed_wal_first_vacate_chain_recovers_after_a_crash() {
+    let dir = tempfile::tempdir().unwrap();
+    let location = dir.path().join("repack-wal-first-collapsed-crash");
+    let home = open_home(&location, true);
+    let (expected, routed, appended) = with_world_serving(&home, |serving| {
+        primed(serving, &location, 0x63);
+        let ceiling = serving.sealed_repack_ceiling();
+        let mut appended = Vec::new();
+        let mut repacked = 0;
+        for index in 0..u8::MAX {
+            appended.push((index, append_indexed(serving, index)));
+            let pass = slice(serving, ceiling);
+            repacked += pass.repacked_generations;
+            if pass.repacked_generations == 0 {
+                break;
+            }
+        }
+        assert!(
+            repacked >= 2,
+            "the WAL-first chain carries empty and live repacks: {repacked}"
+        );
+        // An anchored update releasing a prior value forces
+        // publish_committed_chain to collapse the WAL-first chain onto media
+        // without completing a new checkpoint.
+        publish(serving, anchor("churned", 0), ROUNDS, 100);
+        let expected = current_values(serving);
+        assert_appended(serving, &appended);
+        (expected, routed_records(serving), appended)
+    });
+    // Crash: collapsed root is on media with no checkpoint covering the chain.
+    drop(home);
+    let home = open_home(&location, false);
+    with_world_serving(&home, |serving| {
+        assert_eq!(current_values(serving), expected);
+        assert_eq!(routed_records(serving), routed);
         assert_appended(serving, &appended);
     });
     drop(home);

@@ -12,6 +12,8 @@ Mirrors (worth-store)
                                   `terminal_generation`        -> `terminal`
   worth-store-recovery-runtime  progression/planned/basis/derivation/materialization.rs
                                   `collect` + `compact_last`   -> `lastWriter`
+  worth-store-recovery-physics  operation_reconciliation/materialized_join.rs
+                                  `extend_published_repacks`   -> `extendPublishedRepacks`
   record_serving/publication/director/retirement_progression.rs
                                   `reclaim_pass_checked`, `retire_displaced_artifact_step`
                                                                -> `pass`
@@ -25,6 +27,7 @@ Mirrors (worth-store)
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/pending.rs:93-120 sha256:50737bb9619c28dace3ae84a68dffb02232835aa4f5ce62f5fa72cf4e65ddb02
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/materialization.rs:138-143 sha256:bbfc7fa6538d755bb960a6947ef27ec3b7b9a28e924274a43820182d8bfb45ef
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/materialization.rs:173-185 sha256:2094da9720e2b07427e25df61d9f40eba00fc23ce5574ff0efa56bb860a9efa8
+-- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-physics/src/operation_reconciliation/materialized_join.rs:44-82 sha256:ac30debf9f98817c86b05113296c5c747084e8ca28fe80637f78cfd6c8f02793
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/retirement_progression.rs:40-56 sha256:a8c01673aa49129718fa625be92538b99ece54a18bb3ec8c23c62218825453a1
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/retirement_progression.rs:167-176 sha256:de216634497921b23f8f9095ce8967aa53fca18099e92eed954c92d9164b633c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/covering_witness.rs:26-37 sha256:4bb54326f5e0f8d02d514af3e0b81af3557048d5b9475b3f1724d3a25e26f45b
@@ -442,5 +445,59 @@ theorem retain_monotone (held : Option Nat) (c h : Nat) (hh : held = some h) :
 theorem covers_monotone (s w w' : Nat) (h : covers s w = true) (hle : w ≤ w') :
     covers s w' = true := by
   simp [covers] at *; omega
+
+/-! ### Collapsed-run fate reconciliation (`extend_published_repacks`) -/
+
+/-- A verified checkpoint-to-selected root edge: either a single ordinary root
+step (`Ordinary`) or a collapsed run of WAL-first members (`OrdinaryRun`). -/
+inductive PublishedEdge where
+  | ordinary (op : Nat)
+  | ordinaryRun (ops : List Nat)
+  | other
+  deriving DecidableEq
+
+/-- Operations carried by a verified edge when reconciling membership-only
+`SealedPagesVacated` repacks (`materialized_join.rs`). -/
+def edgeOps : PublishedEdge → List Nat
+  | .ordinary op => [op]
+  | .ordinaryRun ops => ops
+  | .other => []
+
+/-- Published membership-only repacks recognized across `Ordinary` and
+`OrdinaryRun` edges. -/
+def extendPublishedRepacks (vacates : List Nat) (edges : List PublishedEdge) : List Nat :=
+  (edges.flatMap edgeOps).filter (fun op => op ∈ vacates)
+
+/-- Mutant: matching only `Ordinary` edges and ignoring `OrdinaryRun`. -/
+def extendOrdinaryOnly (vacates : List Nat) (edges : List PublishedEdge) : List Nat :=
+  (edges.flatMap (fun e => match e with | .ordinary op => [op] | _ => [])).filter
+    (fun op => op ∈ vacates)
+
+theorem extend_promotes_ordinary_vacate (op : Nat) (vacates : List Nat) (edges : List PublishedEdge)
+    (hv : op ∈ vacates) (he : PublishedEdge.ordinary op ∈ edges) :
+    op ∈ extendPublishedRepacks vacates edges := by
+  simp only [extendPublishedRepacks, List.mem_filter, List.mem_flatMap, decide_eq_true_eq]
+  exact ⟨⟨PublishedEdge.ordinary op, he, by simp [edgeOps]⟩, hv⟩
+
+theorem extend_promotes_collapsed_run_vacate (op : Nat) (ops vacates : List Nat)
+    (edges : List PublishedEdge)
+    (hv : op ∈ vacates) (hm : op ∈ ops) (he : PublishedEdge.ordinaryRun ops ∈ edges) :
+    op ∈ extendPublishedRepacks vacates edges := by
+  simp only [extendPublishedRepacks, List.mem_filter, List.mem_flatMap, decide_eq_true_eq]
+  exact ⟨⟨PublishedEdge.ordinaryRun ops, he, by simp [edgeOps, hm]⟩, hv⟩
+
+theorem extend_only_promotes_declared_vacates (op : Nat) (vacates : List Nat)
+    (edges : List PublishedEdge) (h : op ∈ extendPublishedRepacks vacates edges) :
+    op ∈ vacates := by
+  simp only [extendPublishedRepacks, List.mem_filter, decide_eq_true_eq] at h
+  exact h.2
+
+/-- Mutant kill: ignoring `OrdinaryRun` leaves a collapsed `SealedPagesVacated`
+member unpromoted (causing cold recovery to treat it as pending and fail). -/
+theorem mutant_ordinary_only_leaves_collapsed_vacate_pending :
+    let edges := [PublishedEdge.ordinaryRun [10, 11, 12]]
+    let vacates := [11]
+    11 ∈ extendPublishedRepacks vacates edges ∧ 11 ∉ extendOrdinaryOnly vacates edges := by
+  decide
 
 end SealedRepackWalFirst
