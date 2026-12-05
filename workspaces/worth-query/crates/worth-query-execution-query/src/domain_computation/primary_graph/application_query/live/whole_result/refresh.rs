@@ -8,7 +8,7 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleI
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_runtime_world::facade::ProductBranchReferenceGeneration;
 
-use super::recipe::WholeResultInvalidationRecipe;
+use super::recipe::{FootprintEvidence, WakeAuthorization, WholeResultInvalidationRecipe};
 use super::{
     WholeResultLiveStageForTest, WholeResultStageObserver,
     WorthQueryApplicationWholeResultLiveLease, WorthQueryApplicationWholeResultLiveOutcome,
@@ -131,8 +131,14 @@ where
             layout,
             self.query.name(),
             self.controls.request(),
-            completed.read.result_set_observation(),
-            completed.read.observed_sources(),
+            FootprintEvidence {
+                result_set: completed.read.result_set_observation(),
+                row_sources: completed.read.observed_sources(),
+                wake_authorization: self
+                    .wake_selection
+                    .as_ref()
+                    .map(|_| WakeAuthorization::from_read(&completed.authorization, &self.scope)),
+            },
         ) {
             Ok(footprint) => footprint,
             Err(stop) => return self.handle_footprint_stop(stop),
@@ -150,6 +156,9 @@ where
         let request = self.controls.request().clone();
         if let Some(outcome) = self.observe_interruption(&request) {
             return outcome;
+        }
+        if let Some(selection) = &self.wake_selection {
+            selection.install(&next_footprint);
         }
         self.footprint = Some(next_footprint);
         self.acknowledge(delivery);

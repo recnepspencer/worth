@@ -53,6 +53,37 @@ fn commits_wake_registered_tasks_and_changes_before_registration_are_observed() 
 }
 
 #[test]
+fn rejected_publications_stay_quiet_and_selection_panics_wake_for_closure() {
+    let source = BridgeLivePublicationWindow::new(BridgeLiveSubscriptionOptions {
+        coalescing: DeliveryCoalescing::KeepLatest,
+        backpressure: BackpressurePosture::OverflowMarker,
+    })
+    .unwrap()
+    .with_selection(Box::new(|event| match event {
+        0 => false,
+        1 => true,
+        _ => panic!("selection failed"),
+    }));
+    let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+    let consumer = source.add_consumer(Some(wake.clone())).unwrap();
+    let generation = wake.generation();
+
+    source.publish(Arc::new(0), None);
+    assert!(consumer.read().is_none());
+    assert_eq!(wake.generation(), generation);
+
+    source.publish(Arc::new(1), None);
+    assert_eq!(wake.generation(), generation + 1);
+    let batch = consumer.read_one().unwrap();
+    assert_eq!(**batch.deliveries()[0].cause(), 1);
+    consumer.acknowledge(&batch).unwrap();
+
+    source.publish(Arc::new(2), None);
+    assert_eq!(wake.generation(), generation + 2);
+    assert!(!source.has_consumers());
+}
+
+#[test]
 fn a_stalled_cursor_cannot_evict_another_consumers_pending_delivery() {
     for backpressure in [
         BackpressurePosture::OverflowMarker,

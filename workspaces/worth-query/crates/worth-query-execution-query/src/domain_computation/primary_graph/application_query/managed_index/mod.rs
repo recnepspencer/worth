@@ -71,6 +71,7 @@ mod stop {
     };
 }
 
+pub(crate) use candidates::CandidateOrder;
 pub use candidates::WorthQueryManagedIndexCandidateWriter;
 pub use configuration::ManagedIndexProviderCatalog;
 pub use control::WorthQueryManagedIndexControl;

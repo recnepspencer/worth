@@ -73,7 +73,7 @@ impl<Event> BridgeLivePublicationWindow<Event> {
             .map(|select| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| select(&event))))
         {
             None | Some(Ok(true)) => self.window.enqueue(event, basis),
-            Some(Ok(false)) => self.window.consumer_wakes(),
+            Some(Ok(false)) => BridgeLivePublicationWakes::default(),
             Some(Err(_)) => self.window.close_deferred(),
         }
     }

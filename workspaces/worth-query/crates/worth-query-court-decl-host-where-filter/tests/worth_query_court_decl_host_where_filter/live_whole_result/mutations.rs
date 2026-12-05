@@ -9,7 +9,9 @@ use task_creation::create_task;
 use worth_foundational::facade::CanonicalDate;
 use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::RecordSelection;
-use worth_query_decl::facade::{application_operation::*, application_schema::*, authentication::*, *};
+use worth_query_decl::facade::{
+    application_operation::*, application_schema::*, authentication::*, *,
+};
 use worth_query_host::facade::primary_graph::*;
 use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::operator_identity;
 
@@ -34,7 +36,7 @@ worth_query_structured_value_binding!(pub MutateInput for MutateLiveBoard { iden
 worth_query_structured_value_binding!(pub MutateResult for Mutated { identity: "live-whole-result.mutate.result.v1" });
 worth_query_structured_value_binding!(pub MutateDenial for Denied { identity: "live-whole-result.mutate.denial.v1" });
 worth_query_operation!(pub MutateLiveBoardOp for Schema, input MutateInput;
-    writes [Status, Due, GrantStatus, MappingStatus]
+    writes [Status, Due, Notes, GrantStatus, MappingStatus]
 );
 worth_query_operation_reads!(MutateLiveBoardOp => [Contains, BlockedBy, Project, Task]);
 worth_query_operation_links!(MutateLiveBoardOp => [BlockedBy, Contains]);
@@ -44,7 +46,10 @@ worth_query_operation_unlinks!(MutateLiveBoardOp => [BlockedBy, Contains]);
 
 pub enum Plan {
     SetStatus(WorthQueryInvariantMutationTarget<Schema, Task>, String),
-    SetDue(WorthQueryInvariantMutationTarget<Schema, Task>, Option<CanonicalDate>),
+    SetDue(
+        WorthQueryInvariantMutationTarget<Schema, Task>,
+        Option<CanonicalDate>,
+    ),
     Link(
         WorthQueryInvariantMutationTarget<Schema, Task>,
         WorthQueryInvariantMutationTarget<Schema, Task>,
@@ -93,7 +98,8 @@ mod authorization;
 impl worth_query_decl::facade::application_schema::fragment::Registration<Schema> for Registered {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<Schema>,
-    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial> {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
+    {
         let op = MutateLiveBoardOp::reference();
         Ok(authorization::register(builder)
             .operation(op.definition().no_external_effect().no_aftermath().finish())
@@ -116,7 +122,7 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             )
             .operation_read_field(
                 op,
-                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"),
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskNotes, "Notes"),
             )
             .operation_read_field(
                 op,
@@ -124,15 +130,27 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             )
             .operation_read_field(
                 op,
-                select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(Board, Task, TaskFacts, "Due"),
+                select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(
+                    Board, Task, TaskFacts, "Due",
+                ),
             )
             .operation_read_field(
                 op,
-                select_field::<_, _, _, String, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantIdentity"),
+                select_field::<_, _, _, String, _, _>(
+                    Board,
+                    BoardGrant,
+                    BoardGrantFacts,
+                    "GrantIdentity",
+                ),
             )
             .operation_read_field(
                 op,
-                select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantStatus"),
+                select_field::<_, _, _, u64, _, _>(
+                    Board,
+                    BoardGrant,
+                    BoardGrantFacts,
+                    "GrantStatus",
+                ),
             )
             .operation_read_field(
                 op,
@@ -158,7 +176,7 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             )
             .operation_write(
                 op,
-                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"),
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskNotes, "Notes"),
             )
             .operation_write(
                 op,
@@ -166,11 +184,18 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             )
             .operation_write(
                 op,
-                select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(Board, Task, TaskFacts, "Due"),
+                select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(
+                    Board, Task, TaskFacts, "Due",
+                ),
             )
             .operation_write(
                 op,
-                select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantStatus"),
+                select_field::<_, _, _, u64, _, _>(
+                    Board,
+                    BoardGrant,
+                    BoardGrantFacts,
+                    "GrantStatus",
+                ),
             )
             .operation_write(
                 op,

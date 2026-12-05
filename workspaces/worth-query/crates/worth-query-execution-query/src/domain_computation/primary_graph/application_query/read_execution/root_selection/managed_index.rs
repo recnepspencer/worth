@@ -2,7 +2,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::{
     application_query::{
-        observed_source::DeclaredManagedIndexSelection,
+        managed_index::CandidateOrder, observed_source::DeclaredManagedIndexSelection,
         one_shot::outcome::material::MaterialCompletion,
     },
     source_facts::SourceFactsAllocation,
@@ -46,6 +46,7 @@ pub fn select(
         plan,
         AdmittedRootSelection {
             roots: rows.roots(),
+            order: rows.order,
             source: DeclaredManagedIndexSelection {
                 access: Arc::clone(rows.association().access_contract()),
                 dependencies: Arc::clone(rows.dependencies()),
@@ -69,6 +70,7 @@ pub fn select(
 /// A borrowed sealed provider roster plus its actual Source dependencies.
 struct AdmittedRootSelection<'a> {
     roots: &'a [EntityId],
+    order: CandidateOrder,
     source: DeclaredManagedIndexSelection,
 }
 #[allow(clippy::too_many_arguments)]
@@ -175,9 +177,24 @@ fn select_roots<ReadIdentity>(
         .try_reserve_exact(frontier.len())
         .map_err(|_| relational_read_denial(Cause::AllocationFailed, plan.name))?;
     let mut sources = BTreeMap::new();
-    for root in frontier {
+    match selection.order {
+        CandidateOrder::Canonical => candidates.extend(frontier),
+        CandidateOrder::Bm25 => {
+            // The ranked roster is unique. Predicate filtering only removes roots.
+            for &root in selection.roots {
+                work.checkpoint(plan.name)?;
+                let depth = usize::BITS - frontier.len().leading_zeros();
+                storage
+                    .work(u64::from(depth.max(1)))
+                    .map_err(|cause| relational_read_denial(cause, plan.name))?;
+                if frontier.contains(&root) {
+                    candidates.push(root);
+                }
+            }
+        }
+    }
+    for &root in &candidates {
         admit_search(&storage, sources.len(), plan.name)?;
-        candidates.push(root);
         sources.insert(root, Arc::clone(&source));
     }
     Ok(BoundedRootSelection {

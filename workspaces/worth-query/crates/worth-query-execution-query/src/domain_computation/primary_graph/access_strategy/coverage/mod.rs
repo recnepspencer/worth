@@ -5,8 +5,9 @@ pub use traversal::visit;
 mod frame;
 mod frontier;
 use crate::domain_computation::primary_graph::application_query::managed_index::{
-    SourceTree, WorthQueryManagedIndexControl as Control, WorthQueryManagedIndexSourceSlot as Slot,
-    WorthQueryManagedIndexStop as Stop, WorthQueryManagedIndexWorkDenial as Denial,
+    CandidateOrder, SourceTree, WorthQueryManagedIndexControl as Control,
+    WorthQueryManagedIndexSourceSlot as Slot, WorthQueryManagedIndexStop as Stop,
+    WorthQueryManagedIndexWorkDenial as Denial,
 };
 use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
 pub use frame::CoverageFrame;
@@ -73,6 +74,7 @@ impl CoverageVerifier {
         Ok(CandidateSelection {
             frame,
             slots,
+            order: CandidateOrder::Canonical,
             coverage: Some(Arc::new(RetainedCoverage {
                 proof,
                 frontier,
@@ -88,13 +90,19 @@ impl CoverageVerifier {
 pub struct CandidateSelection<'a, 'loan> {
     frame: CoverageFrame<'a, 'loan>,
     slots: ExecutionArray<Slot>,
+    order: CandidateOrder,
     coverage: Option<Arc<RetainedCoverage>>,
 }
 impl<'a, 'loan> CandidateSelection<'a, 'loan> {
-    pub fn conservative(frame: CoverageFrame<'a, 'loan>, slots: ExecutionArray<Slot>) -> Self {
+    pub(crate) fn conservative(
+        frame: CoverageFrame<'a, 'loan>,
+        slots: ExecutionArray<Slot>,
+        order: CandidateOrder,
+    ) -> Self {
         Self {
             frame,
             slots,
+            order,
             coverage: None,
         }
     }
@@ -126,12 +134,14 @@ impl<'a, 'loan> CandidateSelection<'a, 'loan> {
         }
         Ok(ReceivedSelection {
             slots: self.slots,
+            order: self.order,
             coverage: self.coverage,
         })
     }
 }
 pub struct ReceivedSelection {
     slots: ExecutionArray<Slot>,
+    order: CandidateOrder,
     coverage: Option<Arc<RetainedCoverage>>,
 }
 impl ReceivedSelection {
@@ -158,8 +168,14 @@ impl ReceivedSelection {
             None => (ordinal < self.slots.len()).then_some(true),
         }
     }
-    pub fn into_parts(self) -> (ExecutionArray<Slot>, Option<Arc<RetainedCoverage>>) {
-        (self.slots, self.coverage)
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        ExecutionArray<Slot>,
+        Option<Arc<RetainedCoverage>>,
+        CandidateOrder,
+    ) {
+        (self.slots, self.coverage, self.order)
     }
     pub fn complete_slots(&self) -> Result<&[Slot], Stop> {
         if self.coverage.is_none() {

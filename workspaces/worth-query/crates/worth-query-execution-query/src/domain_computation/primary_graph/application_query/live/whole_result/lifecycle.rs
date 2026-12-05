@@ -77,6 +77,7 @@ impl<Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope
         // Retire active source custody, footprint memory, and opening leases
         // immediately on every terminal outcome without waiting for Drop.
         self.subscription = None;
+        self.wake_selection = None;
         self.footprint = None;
         self.opening_product = None;
         self.initial = None;

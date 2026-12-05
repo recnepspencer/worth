@@ -8,6 +8,7 @@ mod open;
 pub mod outcome;
 mod recipe;
 mod refresh;
+mod wake_selection;
 
 pub use custody::WorthQuerySharedLiveRuntime;
 pub use outcome::{
@@ -49,6 +50,7 @@ impl WholeResultStageObserver for CallbackStageObserver<'_> {
 use std::marker::PhantomData;
 
 use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
+use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 
 use super::controls::WorthQueryApplicationLiveControls;
@@ -79,6 +81,7 @@ pub struct WorthQueryApplicationWholeResultLiveLease<
     // initial snapshot release before the basis finalizes.
     pub(super) opening_product: Option<crate::basis::WorthQueryProductBranchLease>,
     pub(super) subscription: Option<WorthQueryLiveSubscription>,
+    wake_selection: Option<std::sync::Arc<wake_selection::WholeResultWakeSelection>>,
     pub(super) footprint: Option<WholeResultInvalidationRecipe>,
     pub(super) initial: Option<WorthQueryApplicationWholeResultLiveSnapshot<Query, QueryResult>>,
     pub(super) basis: LiveBasisSlot,
@@ -125,6 +128,15 @@ impl<Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope
             self.resume_basis = subscription
                 .acknowledged_resume_basis()
                 .or(self.resume_basis);
+            if let Some(selection) = &self.wake_selection {
+                selection.acknowledge(
+                    delivery
+                        .batch()
+                        .product()
+                        .observation()
+                        .reference_generation(),
+                );
+            }
         }
     }
 

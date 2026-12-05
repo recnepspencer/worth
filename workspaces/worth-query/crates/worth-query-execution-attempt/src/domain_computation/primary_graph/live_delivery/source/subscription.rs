@@ -45,6 +45,7 @@ impl PublicationSelection {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum PublicationScope {
     All,
+    WholeResult(u64),
     Cause(std::any::TypeId, worth_foundational::facade::AspectValue),
     Predicate(crate::ports::WatchSlot),
 }
@@ -133,6 +134,7 @@ impl WorthQueryLiveDeliverySource {
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         options: BridgeLiveSubscriptionOptions,
         wake: Option<Arc<BridgeLiveSubscriptionWake>>,
+        selects: Option<SelectPublication>,
         bridge: &RuntimeBridge,
     ) -> Result<
         WorthQueryLiveSubscription,
@@ -164,13 +166,33 @@ impl WorthQueryLiveDeliverySource {
                 .checked_add(1)
                 .ok_or("live subscriber count is exhausted")?;
         }
+        // Each mutable whole-result footprint belongs to its own delivery window.
+        let selection = if let Some(selects) = selects {
+            let id = state.next_whole_result_window;
+            state.next_whole_result_window = id
+                .checked_add(1)
+                .ok_or("whole-result live window identities exhausted")?;
+            Some(PublicationSelection {
+                scope: PublicationScope::WholeResult(id),
+                selects,
+            })
+        } else {
+            None
+        };
         let _allocation = self.install_funded_partition(&mut state, &key, &mut candidate)?;
         let partition = state
             .partitions
             .get_mut(&key)
             .expect("actual opening partition");
         let subscription = partition
-            .subscribe(self.state.clone(), key, options, wake, None, Some(bridge))
+            .subscribe(
+                self.state.clone(),
+                key,
+                options,
+                wake,
+                selection,
+                Some(bridge),
+            )
             .ok_or("whole-result live consumer identities exhausted")?;
         partition.subscriber_count += 1;
         state.subscriber_count = total;

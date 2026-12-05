@@ -35,8 +35,16 @@ pub enum WorthQueryMultikeyProbe<K> {
     Exact(K),
     And(Vec<K>),
     Or(Vec<K>),
-    Range { start: Bound<K>, end: Bound<K> },
-    TopK { keys: Vec<K>, k: usize },
+    Range {
+        start: Bound<K>,
+        end: Bound<K>,
+    },
+    /// Rank by BM25 score descending with stable source-row keys for ties.
+    /// The parent query uses this rank as its root ordering.
+    TopK {
+        keys: Vec<K>,
+        k: usize,
+    },
 }
 
 /// Pure metered domain contract for a 1->N multi-key (posting-list) managed
@@ -117,7 +125,9 @@ where
         root: Option<&Self::Node>,
         position: &worth_relational::facade::runtime::ManagedIndexCheckpointPosition,
     ) -> Result<Option<Vec<u8>>, String> {
-        use worth_relational::facade::indexes::{seal_persisted_pages, PersistedMultikeyIndexStamp};
+        use worth_relational::facade::indexes::{
+            seal_persisted_pages, PersistedMultikeyIndexStamp,
+        };
 
         let stamp = PersistedMultikeyIndexStamp {
             basis_version: position.version,
@@ -139,7 +149,10 @@ where
             .map_err(|cause| cause.to_string())
     }
 
-    fn readmit_root(&self, artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact) -> Option<Self::Node> {
+    fn readmit_root(
+        &self,
+        artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact,
+    ) -> Option<Self::Node> {
         use worth_relational::facade::indexes::{
             reopen_persisted_pages, AuthorityReopenContext, PersistedIndexReopenOutcome,
         };
@@ -213,6 +226,11 @@ where
         };
         let root = nodes.get(root_id, control)?;
         let owner = sources.image().owner;
+        let source_slot = |key| {
+            crate::facade::primary_graph::WorthQueryManagedIndexSourceSlot::from_stable_key(
+                owner, key,
+            )
+        };
         let matched: Vec<StableRowKey> = match parsed {
             WorthQueryMultikeyProbe::Exact(key) => probe_exact(&root.index, &key),
             WorthQueryMultikeyProbe::And(keys) => probe_and(&root.index, &keys),
@@ -222,16 +240,13 @@ where
             }
             WorthQueryMultikeyProbe::TopK { keys, k } => {
                 let ranked = top_k_bm25(&root.index, &keys, k, |units| control.checkpoint(units))?;
-                ranked.hits.into_iter().map(|hit| hit.row_id).collect()
+                candidates.emit_bm25(ranked.hits.into_iter().map(|hit| source_slot(hit.row_id)))?;
+                return Ok(());
             }
         };
         for key in matched {
             control.checkpoint(1)?;
-            let slot =
-                crate::facade::primary_graph::WorthQueryManagedIndexSourceSlot::from_stable_key(
-                    owner, key,
-                );
-            candidates.emit(slot)?;
+            candidates.emit(source_slot(key))?;
         }
         Ok(())
     }

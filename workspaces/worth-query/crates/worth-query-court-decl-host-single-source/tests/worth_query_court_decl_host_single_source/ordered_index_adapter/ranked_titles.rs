@@ -145,11 +145,54 @@ impl WorthQueryMultikeyIndexDomain<DaymarkSchema, RankedTitles> for TitleTerms {
         if let Some(term) = probe.strip_prefix("posting:") {
             return Ok(WorthQueryMultikeyProbe::Exact(term.to_owned()));
         }
+        let (term, k) = probe
+            .strip_prefix("top-three:")
+            .map_or((probe.as_str(), 1), |term| (term, 3));
         Ok(WorthQueryMultikeyProbe::TopK {
-            keys: vec![probe.clone()],
-            k: 1,
+            keys: vec![term.to_owned()],
+            k,
         })
     }
+}
+
+#[test]
+fn parent_query_preserves_bm25_relevance_ahead_of_declared_key_order() {
+    use super::{keys, seed_workspace, Configuration, Home};
+    use worth_query_host::facade::{application_installation::ApplicationBuildIdentity, WorthQueryHomeConfig};
+    use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::{
+        authenticate_operator, request_scope,
+    };
+
+    let seed = [
+        (1, "term filler filler filler filler", 10, 20),
+        (9, "term term term", 10, 20),
+        (7, "term term filler", 10, 20),
+    ];
+    let config = WorthQueryHomeConfig::new(
+        ApplicationBuildIdentity::parse("7b7b7b7b-7b7b-7b7b-7b7b-7b7b7b7b7b7b").unwrap(),
+        (Configuration::default(),),
+    )
+    .with_initial_state(move |_, graph, installed| seed_workspace(graph, installed, &seed));
+    let home = Home::open_memory(config).unwrap();
+    let scope = request_scope();
+    let session = home.session(authenticate_operator(
+        home.runtime().installed_schema(),
+        &scope,
+    ));
+    let request = session.request(&scope);
+    let input = |term: &str| FindRankedTitles {
+        workspace: "main".into(),
+        term: term.into(),
+    };
+    let index = request
+        .query(input("term"))
+        .open_index::<RankedTitles>()
+        .unwrap();
+    request.query(input("term")).rebuild_index(&index).unwrap();
+
+    let results = |probe| keys(&session.query(input(probe)).unwrap());
+    assert_eq!(results("posting:term"), [1, 7, 9]);
+    assert_eq!(results("top-three:term"), [9, 7, 1]);
 }
 
 #[test]

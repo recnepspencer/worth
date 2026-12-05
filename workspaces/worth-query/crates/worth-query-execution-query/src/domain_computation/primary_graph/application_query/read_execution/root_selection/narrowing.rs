@@ -7,7 +7,8 @@ use super::{
     WorthQueryApplicationReadExecutionDenialKind,
 };
 use crate::domain_computation::primary_graph::{
-    source_facts::SourceFactsAllocation, WorthQueryPrimaryGraphLayout,
+    application_query::managed_index::CandidateOrder, source_facts::SourceFactsAllocation,
+    WorthQueryPrimaryGraphLayout,
 };
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::runtime::{
@@ -33,6 +34,12 @@ pub fn narrow_selected_roots<ReadIdentity>(
     WorthQueryApplicationReadExecutionDenial,
 > {
     let contract = plan.contract;
+    let ranked = plan
+        .managed_rows
+        .is_some_and(|rows| rows.order == CandidateOrder::Bm25)
+        || plan
+            .applied_managed_rows
+            .is_some_and(|rows| rows.order == CandidateOrder::Bm25);
     let has_root_predicate = contract.where_filter().is_some()
         || (!contract.root_paths().is_empty() && !contract.predicates().is_empty());
     let root_order = plan.root_window.is_some()
@@ -77,7 +84,8 @@ pub fn narrow_selected_roots<ReadIdentity>(
         }
     }
     let has_predicates = has_root_predicate || !contract.related_predicates().is_empty();
-    let order_rows = plan.root_window.is_some() || (root_order && selection.candidates.len() > 1);
+    let order_rows =
+        plan.root_window.is_some() || (root_order && !ranked && selection.candidates.len() > 1);
     if !order_rows && !has_predicates {
         return Ok((selection, None));
     }
@@ -146,7 +154,16 @@ pub fn narrow_selected_roots<ReadIdentity>(
     candidates.try_reserve_exact(result.rows().len()).map_err(|_| stop(worth_relational::facade::transactions::RelationalExecutionDenialCause::AllocationFailed))?;
     candidates.extend(result.rows().map(|row| row.entity));
     if !order_rows && let Some(sources) = selection.root_path_source.as_mut() {
-        sources.retain(|root, _| candidates.binary_search(root).is_ok());
+        if ranked {
+            let mut retained = result.positions().peekable();
+            for (position, root) in selection.candidates.iter().enumerate() {
+                if retained.next_if_eq(&position).is_none() {
+                    sources.remove(root);
+                }
+            }
+        } else {
+            sources.retain(|root, _| candidates.binary_search(root).is_ok());
+        }
     }
     selection.candidates = candidates;
     selection.ordering_comparisons = result.ordering_comparisons;

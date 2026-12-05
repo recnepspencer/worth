@@ -11,9 +11,12 @@ use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPo
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 
 mod observations;
+mod publication_authority;
 mod routing;
 use observations::retain_unique_observations;
+pub(super) use publication_authority::WakeAuthorization;
 use routing::LiveFactRecipe;
+pub(super) use routing::PublicationTouchKeys;
 use worth_relational::facade::{publication::PatchStreamPosition, transactions::CommitResult};
 use worth_signal::facade::{runtime::ObservationTrigger, ObservationPolicy};
 
@@ -79,8 +82,14 @@ pub struct WholeResultInvalidationRecipe {
     _allocation: Arc<SourceFactsAllocation>,
 }
 
+pub(super) struct FootprintEvidence<'a, Query> {
+    pub result_set: &'a WorthQueryObservedResultSet<Query>,
+    pub row_sources: &'a [WorthQueryObservedSource<Query>],
+    pub wake_authorization: Option<WakeAuthorization<'a>>,
+}
+
 impl WholeResultInvalidationRecipe {
-    pub fn capture<Query>(
+    pub(super) fn capture<Query>(
         execution: &ExecutionRequest<'_, '_>,
         owner: Result<
             worth_runtime_bridge::facade::BridgeScopedRecipeOwner,
@@ -89,9 +98,13 @@ impl WholeResultInvalidationRecipe {
         layout: &WorthQueryPrimaryGraphLayout,
         subject: &str,
         request: &WorthQueryRequestScope,
-        result_set: &WorthQueryObservedResultSet<Query>,
-        row_sources: &[WorthQueryObservedSource<Query>],
+        evidence: FootprintEvidence<'_, Query>,
     ) -> Result<Self, FootprintStop> {
+        let FootprintEvidence {
+            result_set,
+            row_sources,
+            wake_authorization,
+        } = evidence;
         let owner = owner.map_err(|_| FootprintStop::Unavailable)?;
         check_interruption(request)?;
         let mut total_hint = 0_usize;
@@ -182,7 +195,14 @@ impl WholeResultInvalidationRecipe {
         drop(scratch);
 
         let facts = retain_unique_observations(execution, request, combined)?;
-        let routing = LiveFactRecipe::capture(execution, request, &allocation, owner, &facts)?;
+        let routing = LiveFactRecipe::capture(
+            execution,
+            request,
+            &allocation,
+            owner,
+            &facts,
+            wake_authorization,
+        )?;
         Ok(Self {
             facts,
             routing,
@@ -192,6 +212,10 @@ impl WholeResultInvalidationRecipe {
 
     pub(super) fn recipe_owner(&self) -> worth_runtime_bridge::facade::BridgeScopedRecipeOwner {
         self.routing.owner()
+    }
+
+    pub(super) fn publication_keys(&self) -> Option<Arc<PublicationTouchKeys>> {
+        self.routing.publication_keys()
     }
 
     pub fn verify_at_snapshot(

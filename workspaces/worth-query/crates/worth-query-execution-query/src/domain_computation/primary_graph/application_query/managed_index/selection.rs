@@ -2,7 +2,8 @@
 use super::{
     invocation::controlled,
     retention::{ManagedIndexState, ReadyIndex},
-    WorthQueryManagedIndexStop as Stop, WorthQueryManagedIndexWorkDenial as WorkDenial,
+    CandidateOrder, WorthQueryManagedIndexStop as Stop,
+    WorthQueryManagedIndexWorkDenial as WorkDenial,
 };
 use crate::domain_computation::primary_graph::access_strategy::coverage::{
     ReceivedSelection, RetainedCoverage,
@@ -82,6 +83,7 @@ pub struct SelectionRows {
     association: WorthQueryInstalledManagedIndexParent,
     scope: EntityId,
     roots: ExecutionArray<EntityId>,
+    pub(crate) order: CandidateOrder,
     dependencies: Arc<ManagedSourceDependencies>,
     currency: Arc<dyn RootCurrency>,
     pub coverage: Option<Arc<RetainedCoverage>>,
@@ -175,7 +177,7 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
             return Err(SelectionDenial::ForeignSelection);
         }
         let execution = proof.execution();
-        let (slots, coverage) = selected.into_parts();
+        let (slots, coverage, order) = selected.into_parts();
         let roots = controlled(&execution, |control| {
             let mut roots = ExecutionRequestArrayBuilder::allocate(execution, slots.len())
                 .map_err(|cause| control.refuse(Stop::Storage(cause)))?;
@@ -225,6 +227,7 @@ impl<'parent, 'request, 'authority> ManagedSelectionLease<'parent, 'request, 'au
                 association,
                 scope,
                 roots,
+                order,
                 dependencies,
                 currency,
                 coverage,

@@ -2,17 +2,17 @@
 use super::invocation::{decoded_provider, provider_result};
 use super::*;
 use crate::domain_computation::primary_graph::access_strategy::coverage::{
-    CandidateSelection, CoverageFrame, CoverageVerifier, RecordedFrontier,
+    CandidateSelection, CoverageFrame, CoverageVerifier,
 };
 use crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity as Session;
 use std::{any::Any, sync::Arc};
 use worth_execution::{ExecutionRequest, WorkLedgerEvent};
-use worth_proof::ManagedCoverageDisposition as Disposition;
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
 use worth_query_installation::facade::WorthQueryInstalledManagedIndex;
 
+mod candidate_selection;
 mod checkpoint;
 mod execution;
 mod fold;
@@ -25,7 +25,10 @@ where
     I: ApplicationManagedIndexBinding<S>,
 {
     fn is_checkpointed(&self) -> bool;
-    fn readmit_checkpoint(&self, artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact) -> Option<Box<dyn Any + Send + Sync>>;
+    fn readmit_checkpoint(
+        &self,
+        artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact,
+    ) -> Option<Box<dyn Any + Send + Sync>>;
     fn checkpoint_root(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -108,8 +111,13 @@ where
         P::CHECKPOINTED
     }
 
-    fn readmit_checkpoint(&self, artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact) -> Option<Box<dyn Any + Send + Sync>> {
-        self.provider.readmit_root(artifact).map(|node| Box::new(node) as Box<dyn Any + Send + Sync>)
+    fn readmit_checkpoint(
+        &self,
+        artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact,
+    ) -> Option<Box<dyn Any + Send + Sync>> {
+        self.provider
+            .readmit_root(artifact)
+            .map(|node| Box::new(node) as Box<dyn Any + Send + Sync>)
     }
 
     fn checkpoint_root(
@@ -158,8 +166,13 @@ where
         checkpoint: Option<Box<dyn Any + Send + Sync>>,
     ) -> Result<Arc<dyn Any + Send + Sync>, WorthQueryManagedIndexWorkDenial> {
         let checkpoint = checkpoint::typed_node::<P::Node>(checkpoint)?;
-        let (nodes, structure) =
-            build::build::<S, I, P>(execution, self.provider.as_ref(), build_session, image, checkpoint)?;
+        let (nodes, structure) = build::build::<S, I, P>(
+            execution,
+            self.provider.as_ref(),
+            build_session,
+            image,
+            checkpoint,
+        )?;
         node_backing::retain::<S, I, P>(execution, nodes, structure).map_err(Into::into)
     }
     fn candidates<'frame, 'loan>(
@@ -194,121 +207,7 @@ where
                 })?;
             let source =
                 WorthQueryManagedIndexSourceRows::<S, I>::new(image, session, control, *execution);
-            use worth_query_declaration::facade::application_query::ApplicationManagedIndexMembership as Membership;
-            let complete = I::MEMBERSHIP != Membership::Candidates;
-            if complete {
-                provider_result(
-                    execution,
-                    control,
-                    self.provider.validate_probe(&probe, control),
-                )?;
-            }
-            let refinement = if frame.posture == worth_query_declaration::facade::application_query::ApplicationManagedIndexMatchPosture::Refined {
-                if !complete { return Err(control.refuse(WorthQueryManagedIndexStop::MembershipUnavailable).into()); }
-                let callbacks = self.refinement.as_ref().ok_or_else(|| control.refuse(WorthQueryManagedIndexStop::RefinementUnavailable))?;
-                provider_result(execution, control, callbacks.validate(&self.provider, &probe, control))?;
-                Some(callbacks)
-            } else { None };
-            let mut candidates =
-                WorthQueryManagedIndexCandidateWriter::allocate(execution, &source, control)?;
-            let mut frontier = RecordedFrontier::new();
-            if complete {
-                let tree = nodes.structure.as_ref().ok_or_else(|| {
-                    control.refuse(WorthQueryManagedIndexStop::MembershipUnavailable)
-                })?;
-                let context = source_structure::SummaryContext::new(tree, &source, control);
-                crate::domain_computation::primary_graph::access_strategy::coverage::visit(
-                    tree,
-                    nodes.nodes.root().map(|id| id.ordinal),
-                    control,
-                    &mut |ordinal, slot| {
-                        if I::MEMBERSHIP == Membership::CheckedSummarySourceTree {
-                            let node = nodes.nodes.node_at_ordinal(ordinal, control)?.ok_or_else(
-                                || control.refuse(WorthQueryManagedIndexStop::IncompleteTraversal),
-                            )?;
-                            let summary = provider_result(
-                                execution,
-                                control,
-                                self.provider.node_summary(node, control),
-                            )?;
-                            let sources =
-                                WorthQueryManagedIndexSummarySources::new(&context, ordinal);
-                            if !provider_result(
-                                execution,
-                                control,
-                                self.provider
-                                    .summary_may_match(summary, &sources, &probe, control),
-                            )? {
-                                frontier.record(
-                                    execution,
-                                    ordinal,
-                                    Disposition::Pruned,
-                                    control,
-                                )?;
-                                return Ok(false);
-                            }
-                        }
-                        if let Some(slot) = slot {
-                            let row = source.get(slot)?;
-                            let matches = provider_result(
-                                execution,
-                                control,
-                                self.provider.matches_source(row, &probe, control),
-                            )?;
-                            if matches {
-                                candidates.emit(slot)?;
-                            }
-                            frontier.record(
-                                execution,
-                                ordinal,
-                                if matches {
-                                    Disposition::Matched
-                                } else {
-                                    Disposition::Excluded
-                                },
-                                control,
-                            )?;
-                        } else {
-                            frontier.record(execution, ordinal, Disposition::Branch, control)?;
-                        }
-                        Ok(true)
-                    },
-                )?;
-            } else {
-                provider_result(
-                    execution,
-                    control,
-                    self.provider
-                        .query(&source, &nodes.nodes, &probe, &mut candidates, control),
-                )?;
-            }
-            source.check()?;
-            let slots = candidates.finish(execution)?;
-            if complete {
-                let selected = self.coverage.complete(
-                    execution,
-                    frame,
-                    nodes.structure.as_ref().unwrap(),
-                    frontier,
-                    I::MEMBERSHIP == Membership::CheckedSummarySourceTree,
-                    slots,
-                    control,
-                )?;
-                let selected = match refinement {
-                    Some(callbacks) => selected.refine(execution, control, |slot| {
-                        provider_result(
-                            execution,
-                            control,
-                            callbacks.evaluate(&self.provider, source.get(slot)?, &probe, control),
-                        )
-                    })?,
-                    None => selected,
-                };
-                source.check()?;
-                Ok(selected)
-            } else {
-                Ok(CandidateSelection::conservative(frame, slots))
-            }
+            self.select_candidates(execution, frame, control, &source, &probe, nodes)
         })
     }
     fn fold(
