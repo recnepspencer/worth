@@ -168,52 +168,27 @@ impl ServingPhysicalRuntime {
                     }
                     .map_err(WorkCeilingDenial::Stopped)
                 };
-                self.repack_checked(
+                self.repack_steps(
                     placement,
                     max_generations,
                     ceiling,
-                    trailing_checkpoint,
                     &mut pass,
                     &mut admit,
                     interruption.as_ref(),
-                )
+                )?;
+                if trailing_checkpoint && pass.repacked_generations > 0 {
+                    admit()?;
+                    if self.maintenance_checkpoint(interruption.as_ref()).is_none() {
+                        pass.end = PhysicalSealedPageRepackPassEnd::Refused;
+                    }
+                }
+                Ok(())
             })
         })
         .and_then(|stepped| stepped)
         .map_err(|stop| (pass, stop))?;
         stepped.0.map_err(|stop| (pass, stop))?;
         Ok(pass)
-    }
-
-    /// Runs the pass's steps and, when `trailing_checkpoint` is set, completes
-    /// the checkpoint that lets reclaim retire what they vacated. A pass whose
-    /// generations stay uncovered for retirement ends `Refused`.
-    #[allow(clippy::too_many_arguments)]
-    fn repack_checked<Stop>(
-        &self,
-        placement: AdmittedRecordPlacementPolicy,
-        max_generations: u64,
-        ceiling: Option<SealedGeneration>,
-        trailing_checkpoint: bool,
-        pass: &mut PhysicalSealedPageRepackPass,
-        admit: &mut impl FnMut() -> Result<(), Stop>,
-        interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> Result<(), Stop> {
-        let stepped = self.repack_steps(
-            placement,
-            max_generations,
-            ceiling,
-            pass,
-            admit,
-            interruption,
-        );
-        if trailing_checkpoint
-            && pass.repacked_generations > 0
-            && self.maintenance_checkpoint(interruption).is_none()
-        {
-            pass.end = PhysicalSealedPageRepackPassEnd::Refused;
-        }
-        stepped
     }
 
     fn repack_steps<Stop>(

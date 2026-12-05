@@ -117,6 +117,7 @@ fn run_slice(
         }
         Slice::RepackCheckpoint => {
             match serving.complete_sealed_repack_checkpoint_within_request(execution) {
+                Ok(false) if execution.consult().is_err() => Ok(SliceOutcome::Stopped),
                 Ok(_) => Ok(SliceOutcome::RepackCheckpointed),
                 Err(WorkCeilingDenial::Stopped(_)) => Ok(SliceOutcome::Stopped),
                 Err(denial) => Err(Failure::Execution(denial)),

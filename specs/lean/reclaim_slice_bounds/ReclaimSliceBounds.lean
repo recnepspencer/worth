@@ -37,8 +37,8 @@ while bounding both retired artifacts and discovery steps.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:170-209 sha256:1d246c9c6ce31eae4acf36cf14416a83a4ec8cd65b88101041c6b7eebd86168e
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim/schedule.rs:211-254 sha256:c642228383a9402c3d0845568b3d0462cb520ac972f1f9196348ae3af88b8d34
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:41-70 sha256:473059d9f018b8bf53ee0c5904c907efc1c6e23d16c3458816c8053ad45b6f85
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:90-145 sha256:cbd8c1af77bdc8e9bc503945a6fb05448e88605858f97a09fcb8cc8b74fbb450
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:168-185 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:90-146 sha256:880fbba0962100addb6b983689020833f9dfbbbef8a1c48e76056b7aa91e3386
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:169-186 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_retirement.rs:84-105 sha256:99a07062310ca9af8c316d960f439417320a521b7f7a7f1debc0267bca306389
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:52-136 sha256:dfc03acade97c351ae1637e9532330099d91eedaedf663bb477f4ea62ab721d7
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/retirement.rs:79-111 sha256:5e2e8959b6ddccda20dca384fceb069a14116204d5ee760bf0f42d0b35063424
