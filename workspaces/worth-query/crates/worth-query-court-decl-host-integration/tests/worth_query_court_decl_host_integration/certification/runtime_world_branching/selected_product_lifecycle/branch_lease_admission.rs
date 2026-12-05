@@ -141,3 +141,33 @@ fn admitted_lease_refuses_foreign_and_retired_tokens_as_selection_does() {
     );
     assert_eq!(admitted, selected);
 }
+
+#[test]
+fn admitted_lease_refuses_foreign_phase_as_selection_does() {
+    let world = CourtroomWorld::publish("ready");
+    let foreign = CourtroomWorld::publish("ready");
+    let branch = world.application.current_world();
+    let (admitted, selected) = foreign
+        .application
+        .with_host_advancement(|foreign_phase| {
+            let admitted = world
+                .application
+                .on_branch(branch)
+                .admit_lease(&foreign_phase)
+                .err();
+            let selected = world
+                .application
+                .on_branch(branch)
+                .select(&foreign_phase)
+                .err();
+            (admitted, selected)
+        })
+        .expect("foreign installed host call opens");
+    assert_eq!(
+        admitted,
+        Some(WorthQueryProductBranchAdmissionDenial::Refused(
+            Refusal::ForeignPhase
+        ))
+    );
+    assert_eq!(admitted, selected);
+}
