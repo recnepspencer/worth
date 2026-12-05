@@ -1,6 +1,8 @@
-use worth_query_execution_lineage::facade::ports::OperationMutationTargetPort as _;
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationIdentities, ApplicationMutationScopeBinding,
+};
+use worth_query_execution_lineage::facade::ports::{
+    OperationMutationTargetPort as _, SourceQueryReaderPort as _,
 };
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -9,6 +11,7 @@ use super::super::{
     WorthQueryOperationScopeBinding,
 };
 use super::DecisionContextUse;
+use crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial;
 
 mod admission_time;
 mod interruption;
@@ -107,6 +110,7 @@ where
 
     /// Borrows the projection for reads outside the tracked decision methods.
     /// An opaque borrow makes the decision ineligible for candidate planning.
+    /// A merge-only producer cannot seal a decision after this borrow.
     ///
     /// ```compile_fail
     /// use worth_query_execution_query::facade::primary_graph::{
@@ -131,6 +135,13 @@ where
         Schema,
         Binding::Operation,
     > {
+        if let Some(access) = self.source_query
+            && access.requires_settled_upstream()
+        {
+            access.record_observation_failure(
+                &WorthQueryProducerObservationReadDenial::UndeclaredObservationRead,
+            );
+        }
         self.context_use.set(self.context_use.get().opaque_reader());
         self.reader.restrict_opaque_projection_to_reads();
         self.reader

@@ -3,6 +3,7 @@ use super::fresh_index_installation_court::FramePeer;
 use super::measure::FootprintDemand;
 use super::program::{FootprintFeature, FootprintGraph, MeasurePart};
 use super::schema::*;
+use super::settled_gauge::{GaugeFeature, GaugeOutput, GaugePrerequisite, SupplyGauge};
 use super::{execution, Failure};
 use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::{
@@ -42,7 +43,7 @@ pub struct PlacedOn;
 #[derive(WorthQueryDerivedRelation)]
 #[worth_query(
     schema = PartSchema, id = "FrameSource", from = Part, to = Part,
-    recipe = frame_sources, laws = ApplicationRelationGraphLaws::unbounded().acyclic(),
+    recipe = frame_sources, laws = frame_source_laws(),
 )]
 pub struct FrameSource;
 
@@ -52,6 +53,15 @@ pub struct FrameSource;
     recipe = frame_consumers,
 )]
 pub struct FrameConsumer;
+
+fn frame_source_laws() -> ApplicationRelationGraphLaws {
+    let laws = ApplicationRelationGraphLaws::unbounded();
+    if super::settled_upstream_court::GAUGE_SETTLEMENT.get() {
+        laws
+    } else {
+        laws.acyclic()
+    }
+}
 
 fn frame_sources() -> ApplicationDerivedRelation<PartSchema, Part, Part> {
     ApplicationDerivedRelation::relation(PlacedOn::reference())
@@ -174,6 +184,14 @@ impl ApplicationOccurrenceComponent<PartSchema> for FrameDependencies {
             FootprintFeature,
             FramePrerequisite,
             FrameDependency,
+        >,
+        ApplicationConnectionRef<
+            PartSchema,
+            GaugeFeature,
+            GaugeOutput,
+            FootprintFeature,
+            GaugePrerequisite,
+            SupplyGauge,
         >,
     );
 }

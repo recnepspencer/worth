@@ -66,12 +66,13 @@ impl<Schema> super::WorthQueryInstalledApplicationProducerRegistry<Schema> {
 pub(super) fn check_observation_contract(
     declared: &DeclaredProducerBinding,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-    if (declared.merge_only
-        && (!declared.fresh_evaluation
-            || !declared.input_reuse.is_some_and(|reuse| {
-                reuse.determinism()
-                    == worth_foundational::facade::DeterminismContract::CanonicalBitwise
-            })))
+    if (!declared.merge_only && !declared.settled_upstream_families.is_empty())
+        || (declared.merge_only
+            && (!declared.fresh_evaluation
+                || !declared.input_reuse.is_some_and(|reuse| {
+                    reuse.determinism()
+                        == worth_foundational::facade::DeterminismContract::CanonicalBitwise
+                })))
         || (declared.fresh_evaluation
             && (declared
                 .predecessor_reads
@@ -97,6 +98,8 @@ enum OutputRead<'a, Path> {
     Elsewhere,
     /// Which output record a producer keeps: not what it computes.
     Identity,
+    /// Reads whose output instances require settlement custody at execution.
+    DeclaredUpstream,
     /// Fields of one output aspect, or the whole of it.
     Fields { whole: bool, paths: &'a [Path] },
     /// An edge with an output at either end, or a dependency closure no one
@@ -109,7 +112,7 @@ enum OutputRead<'a, Path> {
 /// an output reads what an earlier run wrote.
 fn admits_read<Path>(read: OutputRead<'_, Path>, written: impl Fn(&Path) -> bool) -> bool {
     match read {
-        OutputRead::Elsewhere | OutputRead::Identity => true,
+        OutputRead::Elsewhere | OutputRead::Identity | OutputRead::DeclaredUpstream => true,
         OutputRead::Fields { whole, paths } => {
             !whole && !paths.is_empty() && paths.iter().all(written)
         }
@@ -141,6 +144,7 @@ pub(super) fn check_operation<S, B>(
         super::super::ProducerSourceBinding<S, B>,
     >,
     output_kinds: impl Fn(&str) -> bool,
+    upstream_kinds: impl Fn(&str) -> bool,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
 where
     S: ApplicationSchema,
@@ -154,15 +158,15 @@ where
         <<B as WorthQueryApplicationProducerBinding<S>>::Operation as ApplicationMutationBinding<
             S,
         >>::Output;
-    let is_output = |entity: &str| {
-        (B::MERGE_ONLY && output_kinds(entity))
-            || Output::<S, B>::ROLES
-                .iter()
-                .any(|role| role.entity() == entity)
+    let is_own_output = |entity: &str| {
+        Output::<S, B>::ROLES
+            .iter()
+            .any(|role| role.entity() == entity)
             || Output::<S, B>::ROLE_FAMILIES
                 .iter()
                 .any(|family| family.entity() == entity)
     };
+    let is_output = |entity: &str| is_own_output(entity) || (B::MERGE_ONLY && output_kinds(entity));
     let operation = mutation.operation().contracts();
     let source = source.query();
     let query = source.read_graph();
@@ -170,7 +174,10 @@ where
     let overlapping = overlap.reads();
     let reads = overlapping.iter().map(|read| {
         let written = move |path: &_| overwrites(read, path, overlap.touches());
-        (classify(read, &is_output), written)
+        (
+            classify(read, &is_output, &is_own_output, &upstream_kinds),
+            written,
+        )
     });
     let external = operation.external_effect().is_declared();
     let operation_admitted = operation.managed_index_reads().is_empty()
@@ -238,15 +245,32 @@ fn overwrites(
 fn classify<'r>(
     read: &'r Read,
     is_output: &impl Fn(&str) -> bool,
+    is_own_output: &impl Fn(&str) -> bool,
+    upstream: &impl Fn(&str) -> bool,
 ) -> OutputRead<'r, worth_foundational::facade::CanonicalFieldPath> {
     match read {
-        Read::Entity(read) if is_output(read.semantic_key()) => OutputRead::Identity,
-        Read::NativeProjection(projection) if is_output(projection.entity().semantic_key()) => {
+        Read::Entity(read) if upstream(read.semantic_key()) => OutputRead::DeclaredUpstream,
+        Read::NativeProjection(read) if upstream(read.entity().semantic_key()) => {
+            OutputRead::DeclaredUpstream
+        }
+        Read::Relation(read)
+            if (upstream(read.from()) || upstream(read.to()))
+                && (!is_output(read.from()) || upstream(read.from()))
+                && (!is_output(read.to()) || upstream(read.to())) =>
+        {
+            OutputRead::DeclaredUpstream
+        }
+        Read::Entity(read) if is_own_output(read.semantic_key()) => OutputRead::Identity,
+        Read::NativeProjection(projection) if is_own_output(projection.entity().semantic_key()) => {
             let mask = projection.projection().mask();
             OutputRead::Fields {
                 whole: mask.is_whole_aspect(),
                 paths: mask.paths(),
             }
+        }
+        Read::Entity(read) if is_output(read.semantic_key()) => OutputRead::Unbounded,
+        Read::NativeProjection(read) if is_output(read.entity().semantic_key()) => {
+            OutputRead::Unbounded
         }
         Read::Relation(read) if is_output(read.from()) || is_output(read.to()) => {
             OutputRead::Unbounded

@@ -79,6 +79,16 @@ impl<S> NativeDecision<'_, S> {
         identity: NativeIdentity<'_>,
         entity: &str,
     ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
+        super::settled_reads::admit_entity(self.source_query, entity, identity.entity_id)?;
+        self.observe_entity_identity(identity, entity)
+    }
+
+    /// Record the identity of an already selected prior output write role.
+    pub(in super::super) fn observe_entity_identity(
+        &mut self,
+        identity: NativeIdentity<'_>,
+        entity: &str,
+    ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
         self.admit_target(&ApplicationOperationDecisionReadTarget::Entity {
             entity: entity.to_owned(),
         })?;
@@ -116,11 +126,15 @@ impl<S> NativeDecision<'_, S> {
         identity: NativeIdentity<'_>,
         field: &ApplicationFieldBindingLocus,
     ) -> Result<AspectFieldLocator, WorthQueryInvariantDecisionPlanDenial> {
-        self.admit_target(&ApplicationOperationDecisionReadTarget::Field {
-            entity: field.entity().to_owned(),
-            aspect: field.aspect().to_owned(),
-            field: field.field().to_owned(),
-        })?;
+        super::settled_reads::admit_entity(self.source_query, field.entity(), identity.entity_id)?;
+        admit_target(
+            self.contracts,
+            &ApplicationOperationDecisionReadTarget::Field {
+                entity: field.entity().to_owned(),
+                aspect: field.aspect().to_owned(),
+                field: field.field().to_owned(),
+            },
+        )?;
         self.track_admitted_field(identity, field)
     }
 
@@ -241,7 +255,7 @@ pub(super) fn admit_value_target<S>(
     target: &ApplicationOperationDecisionReadTarget,
 ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
     if let ApplicationOperationDecisionReadTarget::Field { entity, .. } = target
-        && source_query.is_some_and(|source| source.refuses_output_value(entity))
+        && source_query.is_some_and(|source| source.refuses_output_search(entity))
     {
         return Err(WorthQueryInvariantDecisionPlanDenial::new(
             WorthQueryInvariantDecisionPlanDenialKind::UndeclaredDecisionTarget,
@@ -271,9 +285,10 @@ pub fn admit_target(
 }
 
 /// Admit and record a complete adjacency read, including a failed read.
-pub(super) fn decision_relations(
+pub(in super::super) fn decision_relations<S>(
     mut reader: super::super::super::native_read::NativeRead<'_, '_>,
     contracts: Option<&Contracts>,
+    access: Option<&dyn crate::ports::SourceQueryReaderPort<S>>,
     facts: &mut super::super::DecisionReads,
     (name, source, destination): (&str, &str, &str),
     anchor: NativeIdentity<'_>,
@@ -284,8 +299,24 @@ pub(super) fn decision_relations(
 > {
     let target = relation_target(name, source, destination);
     admit_target(contracts, &target).map_err(|denial| decision_traversal_denial(&denial))?;
+    let (anchor_kind, related_kind) = match direction {
+        RelationDirection::Forward => (source, destination),
+        RelationDirection::Reverse => (destination, source),
+    };
+    super::settled_reads::admit_adjacency(access, anchor_kind, anchor.entity_id, related_kind)?;
     let before = *reader.budget;
-    let relations = reader.collect_relations(name, source, destination, anchor, direction);
+    let relations = reader
+        .collect_relations(name, source, destination, anchor, direction)
+        .and_then(|relations| {
+            for edge in &relations {
+                super::settled_reads::admit_entity(access, source, edge.from.entity_id)
+                    .and_then(|()| {
+                        super::settled_reads::admit_entity(access, destination, edge.to.entity_id)
+                    })
+                    .map_err(|denial| decision_traversal_denial(&denial))?;
+            }
+            Ok(relations)
+        });
     record_adjacency(
         facts,
         name,

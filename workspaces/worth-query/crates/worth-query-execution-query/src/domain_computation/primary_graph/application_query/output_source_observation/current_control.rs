@@ -25,6 +25,7 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
             predecessor: None,
             original: None,
             fresh_output_kinds: Default::default(),
+            settled_upstream: Default::default(),
             observation_refused: Default::default(),
             applied_participants: None,
             authored_prefix: false,

@@ -8,11 +8,26 @@ use worth_query_execution_lineage::facade::primary_graph::output_lineage::consum
 };
 /// Borrow the actual assembly roster; descriptors never admit a provider attempt.
 pub trait AppliedOutputParticipants {
+    /// Borrow the settled strict prerequisites of the deciding route.
+    fn verified_upstream(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        family: &str,
+        source: worth_relational::facade::identity::EntityId,
+        pin: &worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >,
+    ) -> Result<
+        Option<worth_relational::facade::mvcc::RelationalRequiredOutputPublication>,
+        WorthQueryCurrentOutputDenial,
+    >;
+
     fn visit(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         family: &str,
         source: worth_relational::facade::identity::EntityId,
+        settled_only: bool,
         consume: &mut dyn FnMut(
             crate::domain_computation::WorthQueryProviderSessionView<'_>,
         ) -> Result<(), WorthQueryCurrentOutputDenial>,
@@ -41,6 +56,7 @@ pub trait AppliedOutputParticipants {
     );
 }
 pub struct AppliedFamilyOutputs {
+    pub upstream: Option<worth_query_execution_lineage::facade::ports::SettledUpstreamRoster>,
     pub outputs: Vec<ConsumedOutputEvidence>,
     pub replaced: Vec<(Option<crate::equality_type_id::EqualityTypeId>, [u8; 32])>,
 }
@@ -52,6 +68,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
         family: &str,
         source: worth_relational::facade::identity::EntityId,
         participants: &dyn AppliedOutputParticipants,
+        settled_only: bool,
         selected: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
@@ -68,9 +85,10 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut found = AppliedFamilyOutputs {
             outputs: Vec::new(),
+            upstream: None,
             replaced: Vec::new(),
         };
-        participants.visit(execution, family, source, &mut |session| {
+        participants.visit(execution, family, source, settled_only, &mut |session| {
             let state = attempts.attempt_state(session).ok_or_else(unavailable)?;
             let attempt = state.attempt();
             let Some(preparation) = attempt.coupled_preparation() else {
@@ -109,6 +127,17 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             found.replaced.push((attempt.output_binding_type(), *outputs.meaning.source_partition.bytes()));
             let Some((_, entity)) = attempt.native_publication_roles().zip(outputs.entities.iter())
                 .find(|((actual, posture, _, _), _)| *actual == role && *posture != crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationOutputPosture::Retire) else { return Ok(()); };
+            if settled_only {
+                if found.upstream.is_some() {
+                    return Err(unavailable());
+                }
+                let members = attempt.native_publication_roles().zip(outputs.entities.iter())
+                    .filter(|((_, posture, _, _), _)| *posture != crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationOutputPosture::Retire)
+                    .map(|(_, entity)| *entity);
+                found.upstream = Some(worth_query_execution_lineage::facade::ports::SettledUpstreamRoster::collect(
+                    execution, *entity, members,
+                ).map_err(|cause| WorthQueryCurrentOutputDenial::new(Kind::ExecutionRequest(cause), family))?);
+            }
             let link = AppliedConsumedOutput::capture(
                 execution,
                 attempt,

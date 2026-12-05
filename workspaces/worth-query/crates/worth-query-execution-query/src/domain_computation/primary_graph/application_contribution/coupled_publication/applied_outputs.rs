@@ -7,11 +7,41 @@ use crate::domain_computation::primary_graph::{
     provider::AppliedOutputParticipants,
 };
 impl<S: ApplicationSchema> AppliedOutputParticipants for CoupledApplicationAssembly<'_, '_, '_, S> {
+    fn verified_upstream(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        family: &str,
+        source: worth_relational::facade::identity::EntityId,
+        pin: &worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >,
+    ) -> Result<
+        Option<worth_relational::facade::mvcc::RelationalRequiredOutputPublication>,
+        WorthQueryCurrentOutputDenial,
+    > {
+        if self.root.settlement_root().is_none() {
+            return Ok(None);
+        }
+        self.application
+            .primary_provider
+            .verified_upstream_publication(
+                execution,
+                &self.root,
+                self.before,
+                &self.consuming.borrow(),
+                family,
+                source,
+                pin,
+            )
+            .map_err(|_| WorthQueryCurrentOutputDenial::new(Kind::OutputUnavailable, family))
+    }
+
     fn visit(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         family: &str,
         source: worth_relational::facade::identity::EntityId,
+        settled_only: bool,
         consume: &mut dyn FnMut(
             crate::domain_computation::WorthQueryProviderSessionView<'_>,
         ) -> Result<(), WorthQueryCurrentOutputDenial>,
@@ -34,6 +64,13 @@ impl<S: ApplicationSchema> AppliedOutputParticipants for CoupledApplicationAssem
                     WorthQueryCurrentOutputDenial::new(Kind::ExecutionRequest(cause.into()), family)
                 })?;
             if writer.meaning.source_scope != source || writer.meaning.family != family {
+                continue;
+            }
+            if settled_only
+                && (self.root.settlement_root().is_none()
+                    || !writer.producer.declaration.supplies_settled_upstream()
+                    || !self.consuming.borrow().contains(&writer.produces))
+            {
                 continue;
             }
             let Some(CoupledWriterStage::Inspected(writer)) = writer.stage.as_ref() else {

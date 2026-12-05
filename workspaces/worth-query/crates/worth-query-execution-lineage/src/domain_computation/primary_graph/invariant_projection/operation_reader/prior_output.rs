@@ -3,9 +3,7 @@ use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, WorthQueryApplicationOutputCardinality,
     WorthQueryApplicationOutputRole, WorthQueryApplicationOutputRoleFamily,
 };
-use worth_query_installation::facade::{
-    ApplicationEntityRef, ApplicationOperationDecisionReadTarget,
-};
+use worth_query_installation::facade::ApplicationOperationDecisionReadTarget;
 use worth_relational::facade::runtime::ProjectionAspectScope;
 use worth_relational::facade::storage::RecordLifecycleState;
 
@@ -367,13 +365,11 @@ where
                 .map(|id| id.qualification()),
             _marker: PhantomData,
         };
-        self.require_decision_entity(
-            &identity,
-            ApplicationEntityRef::from_schema_identifier(Entity::IDENTIFIER),
-        )
-        .map_err(|_| {
-            WorthQueryPriorOutputDenial::new(WorthQueryPriorOutputDenialKind::Unavailable, role)
-        })?;
+        self.native_decision()
+            .observe_entity_identity(identity.native_identity(), Entity::IDENTIFIER)
+            .map_err(|_| {
+                WorthQueryPriorOutputDenial::new(WorthQueryPriorOutputDenialKind::Unavailable, role)
+            })?;
         Ok(identity)
     }
 }

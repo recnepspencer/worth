@@ -65,6 +65,14 @@ where
         OperationReads<Operation>,
 {
     let result = (|| {
+        if let Some(access) = source_query
+            && access.settled_upstream.borrow().family.is_some()
+        {
+            access.record_observation_failure(
+                &crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial::UndeclaredObservationRead,
+            );
+            return Err(Cause::ContextUnavailable.into());
+        }
         reader_self
             .require_decision_entity(
                 producer,

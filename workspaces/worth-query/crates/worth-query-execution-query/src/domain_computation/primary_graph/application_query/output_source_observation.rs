@@ -27,8 +27,10 @@ mod permission;
 mod predecessor;
 mod read_closure;
 mod same_scope;
+mod settled_upstream;
 mod single;
 pub use read_closure::SourceQueryReadClosure;
+use settled_upstream::SettledUpstreamReads;
 
 type SourceValue<S, B> =
     <<B as ApplicationQueryBinding<S>>::ResultBinding as ApplicationStructuredValueBinding>::Value;
@@ -58,6 +60,7 @@ pub struct SourceQueryReaderAccess<'a, Schema: 'static> {
     pub applied_managed_sources:
         Option<&'a worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'a>>,
     pub(in super::super) fresh_output_kinds: std::collections::BTreeSet<&'a str>,
+    pub(crate) settled_upstream: std::cell::RefCell<SettledUpstreamReads>,
     observation_refused: std::cell::RefCell<Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial>>,
     read_authorization: Option<crate::domain_computation::authorization::BorrowedReadOperationAdmission<'a>>,
     predecessor: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess<Schema>>,
