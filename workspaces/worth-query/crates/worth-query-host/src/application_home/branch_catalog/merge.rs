@@ -4,12 +4,13 @@ use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryDisclosureScope, WorthQueryMergeOutcome, WorthQueryMergePreview,
     WorthQueryMergeResolutions, WorthQueryMergeReview, WorthQueryPreviewOutcome,
-    WorthQuerySemanticDiff,
+    WorthQuerySemanticChange, WorthQuerySemanticDiff,
 };
 use worth_query_execution::facade::{
     application_home_integration::{
         diff_commits, merge_bases, merge_branch, preview_branch_merge,
-        WorthQueryAdmittedDisclosure, WorthQuerySettlementCouplingContext,
+        WorthQueryAdmittedDisclosure, WorthQueryMergePreviewDetail,
+        WorthQuerySettlementCouplingContext,
     },
     product::WorthQueryProductBranch,
 };
@@ -104,9 +105,9 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     }
 
     /// [`Self::preview_merge`], with what the target itself changed since the
-    /// first merge base in [`WorthQueryMergePreview::target_changes`], read in
-    /// the same admitted operation instead of a separate `merge_bases` and
-    /// `diff` round trip. Only a caller that shows the target's side pays for it.
+    /// comparison base in [`WorthQueryMergePreview::target_changes`], read in
+    /// the same admitted operation. The preview carries no target diff where a
+    /// disputed comparison base prevents an exact answer.
     pub fn preview_merge_with_target_changes(
         &self,
         into: WorthQueryProductBranch,
@@ -116,18 +117,14 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             let disclosed = operation.admit_reading()?;
             let heads = operation.heads(into, from)?;
             operation.refuse_undone_merge(&heads.0, &heads.1)?;
-            match operation.preview(&disclosed, &heads)? {
-                WorthQueryPreviewOutcome::Preview(preview) => {
-                    let Some(base) = preview.bases().first().copied() else {
-                        return Ok(WorthQueryPreviewOutcome::Preview(preview));
-                    };
-                    let (target, _) = heads;
-                    let base = operation.observe_beside(&target, &base)?;
-                    let changed = operation.diff(&disclosed, &(base, target))?;
-                    Ok(WorthQueryPreviewOutcome::Preview(
-                        preview.with_target_changes(changed),
-                    ))
-                }
+            match operation.preview_detail(
+                &disclosed,
+                &heads,
+                WorthQueryMergePreviewDetail::WithTargetChanges,
+            )? {
+                WorthQueryPreviewOutcome::Preview(preview) => operation
+                    .attach_target_changes(preview, &disclosed, heads.0)
+                    .map(WorthQueryPreviewOutcome::Preview),
                 current => Ok(current),
             }
         })
@@ -312,7 +309,16 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     pub(super) fn preview(
         &self,
         disclosed: &WorthQueryAdmittedDisclosure,
+        heads: &(ProductBranchObservation, ProductBranchObservation),
+    ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
+        self.preview_detail(disclosed, heads, WorthQueryMergePreviewDetail::Settlement)
+    }
+
+    fn preview_detail(
+        &self,
+        disclosed: &WorthQueryAdmittedDisclosure,
         (target, source): &(ProductBranchObservation, ProductBranchObservation),
+        detail: WorthQueryMergePreviewDetail,
     ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
         let outcome = preview_branch_merge(
             self.graph,
@@ -320,8 +326,52 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             &P::merge_policies(),
             disclosed,
             (target, source),
+            detail,
         )
         .map_err(BranchDenial::Merge)?;
         Ok(self.impacted_outcome(outcome))
+    }
+
+    fn attach_target_changes(
+        &self,
+        preview: WorthQueryMergePreview,
+        disclosed: &WorthQueryAdmittedDisclosure,
+        target: ProductBranchObservation,
+    ) -> Result<WorthQueryMergePreview, BranchDenial> {
+        let Some((first, rest)) = preview.bases().split_first() else {
+            return Ok(preview);
+        };
+        let since = |base| {
+            let base = self.observe_beside(&target, base)?;
+            self.diff(disclosed, &(base, target.clone()))
+                .map(WorthQuerySemanticDiff::into_changes)
+        };
+        if rest.is_empty() {
+            let changes = since(first)?;
+            return Ok(preview.with_target_changes(Some(changes)));
+        }
+        let Some(records) = preview.target_changes() else {
+            return Ok(preview);
+        };
+        // Naming and workflows retain their own historical semantics.
+        let domain_changes = |diff: Vec<WorthQuerySemanticChange>| {
+            diff.into_iter()
+                .filter(|change| {
+                    matches!(
+                        change,
+                        WorthQuerySemanticChange::Naming { .. }
+                            | WorthQuerySemanticChange::Workflow { .. },
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let domains = domain_changes(since(first)?);
+        for base in rest {
+            if domain_changes(since(base)?) != domains {
+                return Ok(preview.with_target_changes(None));
+            }
+        }
+        let changes = records.iter().cloned().chain(domains).collect();
+        Ok(preview.with_target_changes(Some(changes)))
     }
 }

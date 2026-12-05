@@ -446,8 +446,24 @@ and otherwise at the first merge.
   the add's identity.
 - The merged records meet every rule a commit on the target meets. A violated
   rule is a `PostMergeInvariant` conflict.
-- Two branches that merged each other have several merge bases. A result is
-  taken only where every base reaches the same one.
+- `merge_bases` returns every maximal common ancestor, including the real
+  commits in a criss-cross. To compare the records, a merge folds those
+  ancestors in commit-identity order and recursively resolves the common
+  ancestry of the accumulated history and each next input. The resulting
+  virtual base exists only while the operation reads it.
+- A conflict in virtual history carries the possible field or record values.
+  Equal values on the two outer heads settle the subject. If the two histories
+  chose the same resolution when they first incorporated all the bases, that
+  resolution is the comparison value for their later edits. Otherwise an
+  outer disagreement is a reviewable conflict. A cleanly synthesized subject
+  uses ordinary three-way reconciliation.
+- `preview_merge_with_target_changes` compares the target with the same virtual
+  base. Where a dispute prevents an exact target diff, the preview carries no
+  target changes. The preview and review packets still name the real ancestors.
+- Synthesis reads retained history using the merge's request. The recursive
+  walk is capped at 32 levels, 32 candidates per frontier, 1,024 distinct
+  pair walks and 4,096 reduction steps. Exhaustion reports
+  `MergeDenial::WalkBudgetExhausted` before publication.
 - An edge whose record the other side removed is an `EndpointRetired` conflict,
   in a set as anywhere else.
 - `HistoryUnavailable` also answers a merge whose common history was retired.

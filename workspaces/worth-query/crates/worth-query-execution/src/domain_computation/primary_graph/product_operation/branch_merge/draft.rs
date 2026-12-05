@@ -13,7 +13,7 @@ use super::change::WorthQuerySemanticChange;
 use super::conflict::{
     WorthQueryConflictKind as Kind, WorthQueryConflictSubject as Subject, WorthQueryMergeConflict,
 };
-use super::correspondence::{Correspondence, KeyLookup, KeyedHead};
+use super::correspondence::{named_records, Correspondence, KeyLookup, KeyedHead};
 use super::derived_touches::{DerivedTouches, FreshFamilies, WorthQueryDerivedOutput};
 use super::disclosure::Projection;
 use super::emergency_elevation::{refuse_transfer, ElevationKinds};
@@ -35,6 +35,7 @@ use super::workflows::draft_workflows;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphIntegrationHandle;
+mod target_changes;
 
 /// What an entity is after the merge, where that is not what it was.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,6 +61,7 @@ pub(super) struct MergeDraft {
     pub(super) derived: BTreeSet<WorthQueryDerivedOutput>,
     /// Every record a merged reference names, and what losing it is about.
     pub(super) references: Vec<(Subject, EntityId)>,
+    pub(super) target_changes: Option<Vec<WorthQuerySemanticChange>>,
 }
 
 /// Everything a draft reads.
@@ -81,6 +83,7 @@ pub(super) struct DraftBasis<'a> {
     pub(super) patch: Option<PatchEdge<'a>>,
     /// The sides chosen for fields the merge cannot decide.
     pub(super) resolutions: &'a WorthQueryMergeResolutions,
+    pub(super) target_changes: bool,
 }
 
 /// What each part of a draft's history touched.
@@ -161,6 +164,7 @@ impl<'a> DraftBasis<'a> {
             source_unchanged: touched.source.len() == 0 && !naming.has_source_groups,
             derived: BTreeSet::new(),
             references: Vec::new(),
+            target_changes: self.changes_from_virtual_base(&sides, &subjects, &naming)?,
         };
         let mut fates = BTreeMap::new();
         for target_id in sides.subjects(&subjects) {
@@ -345,6 +349,8 @@ impl<'a> DraftBasis<'a> {
             source_history,
             patch: self.patch,
             patched,
+            regions: self.regions,
+            policies: self.policies,
         })
     }
 
@@ -375,25 +381,3 @@ type CorrespondingHead<'s, 'a> = (
     &'s worth_relational::facade::branch::AdmittedRelationalBranchBasis,
     SideHistory<'s, 'a>,
 );
-
-/// Every record the touched ones are or name, on either head.
-fn named_records(
-    target: &CommitRecords<'_>,
-    source: &CommitRecords<'_>,
-    touched: &TouchedRecords,
-) -> Result<BTreeSet<EntityId>, Denial> {
-    let mut named = touched.entities.clone();
-    for records in [target, source] {
-        for id in &touched.entities {
-            if let Some(held) = records.entity(*id)? {
-                named.extend(held.references().map(|(_, id)| id));
-            }
-        }
-        for id in &touched.relations {
-            if let Some(held) = records.relation(*id)? {
-                named.extend([held.from, held.to]);
-            }
-        }
-    }
-    Ok(named)
-}

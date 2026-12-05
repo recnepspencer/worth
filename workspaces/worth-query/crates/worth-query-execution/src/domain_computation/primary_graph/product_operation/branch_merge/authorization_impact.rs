@@ -56,15 +56,19 @@ impl WorthQueryMergePreview {
         self.authorization.as_ref()
     }
 
-    /// What the target itself changed since the preview's first merge base,
-    /// where its host diffed it in the same admitted preview.
+    /// What the target itself changed since the preview's comparison base,
+    /// where its host diffed it in the same admitted preview. A disputed
+    /// comparison base cannot supply an exact diff.
     pub fn target_changes(&self) -> Option<&[WorthQuerySemanticChange]> {
         self.target_changes.as_deref()
     }
 
-    /// The preview, with the target's own changes since its first merge base.
-    pub fn with_target_changes(mut self, since_base: super::WorthQuerySemanticDiff) -> Self {
-        self.target_changes = Some(since_base.into_changes());
+    /// The preview, with the target's own changes since its comparison base.
+    pub fn with_target_changes(
+        mut self,
+        since_base: Option<Vec<super::WorthQuerySemanticChange>>,
+    ) -> Self {
+        self.target_changes = since_base;
         self
     }
 

@@ -144,7 +144,7 @@ impl DiffBasis<'_> {
         }
         for id in &touched.relations {
             let sides = (from.relation(*id)?, to.relation(*id)?);
-            self.relation(&mut changes, &from, &to, sides)?;
+            self.relation(&mut changes, (&from, &to), sides)?;
         }
         self.workflows(&mut changes, &touched, (&from, &to), ends)?;
         if self.shown.is_whole() && self.layout.declares_persistent_names() {
@@ -214,7 +214,7 @@ impl DiffBasis<'_> {
         Ok(())
     }
 
-    fn entity(
+    pub(super) fn entity(
         &self,
         changes: &mut Vec<WorthQuerySemanticChange>,
         before: Option<EntityState>,
@@ -254,16 +254,24 @@ impl DiffBasis<'_> {
     fn relation(
         &self,
         changes: &mut Vec<WorthQuerySemanticChange>,
-        from: &CommitRecords<'_>,
-        to: &CommitRecords<'_>,
+        (from, to): (&CommitRecords<'_>, &CommitRecords<'_>),
+        sides: (Option<RelationState>, Option<RelationState>),
+    ) -> Result<(), Denial> {
+        let end = |id: EntityId| match to.entity(id)? {
+            None => from.entity(id),
+            held => Ok(held),
+        };
+        self.relation_from(changes, end, sides)
+    }
+
+    pub(super) fn relation_from(
+        &self,
+        changes: &mut Vec<WorthQuerySemanticChange>,
+        end: impl Fn(EntityId) -> Result<Option<EntityState>, Denial>,
         sides: (Option<RelationState>, Option<RelationState>),
     ) -> Result<(), Denial> {
         let Some(state) = sides.1.as_ref().or(sides.0.as_ref()) else {
             return Ok(());
-        };
-        let end = |id: EntityId| match to.entity(id)? {
-            None => from.entity(id),
-            held => Ok(held),
         };
         let ends = (end(state.from)?, end(state.to)?);
         let named = describe::relation(self.layout, self.shown, state, ends);
