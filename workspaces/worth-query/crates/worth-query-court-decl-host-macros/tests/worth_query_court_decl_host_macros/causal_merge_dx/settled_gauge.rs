@@ -118,7 +118,11 @@ thread_local! {
 }
 
 use worth_query_host::facade::{
-    application_contribution::*, primary_graph::WorthQueryPrimaryGraphInstallationDenial,
+    application_contribution::*,
+    primary_graph::{
+        WorthQueryApplicationEntityKey, WorthQueryApplicationRelationSeed,
+        WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
+    },
 };
 
 pub(super) fn declare_gauge(
