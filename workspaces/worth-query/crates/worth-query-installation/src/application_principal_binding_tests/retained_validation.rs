@@ -30,6 +30,9 @@ fn retained_principal_validation_rejects_an_independent_same_content_issuer() {
             .kind(),
         WorthQueryPrincipalBindingInstallationDenialKind::AuthorityMismatch
     );
+    // The foreign refusal ran the full seal check and left the installing
+    // issuer's carried verification intact.
+    original.validate_principal_binding(&binding).unwrap();
     assert!(!independently_rooted.retains_validated_principal_binding(&retained, &binding));
     assert!(!original
         .successor_generation()

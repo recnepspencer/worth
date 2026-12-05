@@ -10,12 +10,12 @@ use crate::application_schema::{
     WorthQueryInstalledApplicationSchema, WorthQueryInstalledApplicationValueBinding,
 };
 use crate::authority_cryptography::{
-    AuthoritySeal, AuthoritySealDomain, AuthorityTranscript, PackageAuthorityKey,
+    AuthoritySeal, AuthoritySealDomain, AuthoritySealVerification, AuthorityTranscript,
+    PackageAuthorityKey,
 };
 
 #[path = "installed_contract/admission_cost.rs"]
 mod admission_cost;
-use crate::installed_index::WorthQueryInstalledPackageAuthority;
 
 /// Opaque installation authority for one schema-declared principal binding.
 ///
@@ -30,8 +30,9 @@ pub struct WorthQueryInstalledPrincipalBinding<
     PrincipalIdentityBinding,
 > {
     binding_identity: ApplicationSchemaBindingIdentity,
-    owner: String,
-    schema_name: String,
+    /// The installed schema's `(owner, schema name)` index key, kept in the
+    /// index's own key shape so per-read validation borrows it.
+    schema_key: (String, String),
     binding: String,
     mapping_entity: String,
     identity_aspect: String,
@@ -46,6 +47,8 @@ pub struct WorthQueryInstalledPrincipalBinding<
     principal_identity_value_type: String,
     principal_identity_binding: WorthQueryInstalledApplicationValueBinding,
     authority_identity: AuthoritySeal,
+    /// The package key `authority_identity` is known to verify under.
+    authority_verification: AuthoritySealVerification,
     _marker: PhantomData<
         fn() -> (
             Schema,
@@ -107,8 +110,7 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
         );
         Self {
             binding_identity,
-            owner: schema.owner().to_string(),
-            schema_name: schema.schema_name().to_string(),
+            schema_key: (schema.owner().to_string(), schema.schema_name().to_string()),
             binding: binding.to_string(),
             mapping_entity: mapping_entity.to_string(),
             identity_aspect: identity_aspect.to_string(),
@@ -123,6 +125,9 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
             principal_identity_value_type: principal_identity_value_type.to_string(),
             principal_identity_binding,
             authority_identity,
+            authority_verification: AuthoritySealVerification::sealed_under(
+                &schema.package_authority.authority_key,
+            ),
             _marker: PhantomData,
         }
     }
@@ -132,11 +137,15 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
     }
 
     pub fn owner(&self) -> &str {
-        &self.owner
+        &self.schema_key.0
     }
 
     pub fn schema_name(&self) -> &str {
-        &self.schema_name
+        &self.schema_key.1
+    }
+
+    pub(crate) const fn schema_key(&self) -> &(String, String) {
+        &self.schema_key
     }
 
     pub fn binding(&self) -> &str {
@@ -237,9 +246,14 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
         )
     }
 
-    pub(crate) fn authority_matches(&self, package: &WorthQueryInstalledPackageAuthority) -> bool {
+    pub(crate) fn authority_matches(&self, authority_key: &PackageAuthorityKey) -> bool {
+        self.authority_verification
+            .verifies_under(authority_key, || self.seal_verifies(authority_key))
+    }
+
+    fn seal_verifies(&self, authority_key: &PackageAuthorityKey) -> bool {
         authority_transcript(
-            &package.authority_key,
+            authority_key,
             &self.binding_identity,
             PrincipalBindingAuthorityMeaning {
                 binding: &self.binding,

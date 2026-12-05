@@ -7,11 +7,17 @@ decision its plan admitted on the exact registered snapshot it reads
 cold admission. The model proves that composition is the cold canonical read,
 that reuse fails closed, and that the warm path's Query-owned cost does not
 depend on the row count. It also covers the shared observed-source Query name
-(`one_shot/outcome.rs`, built once in `binding/compilation.rs`).
+(`one_shot/outcome.rs`, built once in `binding/compilation.rs`) and carried seal
+verification (`authority_cryptography/seal_verification.rs`): an installed Query
+or principal binding records the package key its immutable seal was derived
+under, so a read under that key skips the keyed transcript while any other key
+runs the full check and a failed check records nothing.
 
 | Site | Before (`0d77c0f998`) | After |
 |---|---|---|
 | Observed-source `query_identifier` (`complete_one_shot_with_capture`) | `Arc::new(name.to_owned())` per completed read: 2 allocations | `Arc::clone` of the installed Query's `shared_name`: 0 allocations |
+| Query and principal seal checks (`validate_installed_query`, `validate_principal_binding`) (`1e3ee65d1f`) | Full HMAC-SHA256 transcript per check: three per warm read | Carried verification under the installing key: no transcript; a foreign key runs it |
+| Principal schema and package lookups (`validate_principal_binding`) (`1e3ee65d1f`) | Fresh owned `(owner, schema)` key plus a `domain()` authority copy: 3 allocations | Borrowed retained index key and in-place package record: 0 allocations |
 
 ## Run
 
@@ -34,10 +40,15 @@ outside `propext`, `Classical.choice` and `Quot.sound`; zero changed ranges.
 - Cost: `warm_steps_bound`, `warm_independent_of_rows`,
   `warm_allocates_nothing`, `shared_name_equal`,
   `shared_name_allocates_nothing`, `shared_name_saves_two`.
+- Carried seal verification: `sealed_under_sound`, `seal_carriage_equiv`,
+  `seal_carriage_stays_sound`, `seal_failure_records_nothing`,
+  `seal_foreign_key_runs_full_check`, `seal_carried_read_takes_no_step`.
 - Mutants: `mutant_no_basis_check_serves_a_moved_head`,
   `mutant_no_exact_check_reads_after_revocation`,
   `mutant_no_expiry_check_reads_after_expiry`,
-  `mutant_no_history_check_skips_the_cutoff`, `mutant_per_source_name_grows`.
+  `mutant_no_history_check_skips_the_cutoff`, `mutant_per_source_name_grows`,
+  `mutant_any_record_accepts_a_foreign_key`,
+  `mutant_record_failure_breaks_soundness`.
 
 ## Rust courts
 
@@ -53,3 +64,11 @@ In `workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/
 
 In `workspaces/worth-query/crates/worth-query-installation/src/application_query/tests/installed_identity.rs`,
 equivalent installed handles share one `shared_name` `Arc`, equal to `name()`.
+
+Carried seal verification is checked by
+`worth-query-installation/src/authority_cryptography/seal_verification.rs`
+(unit tests), `application_query/tests/authority_validation_tests.rs`
+(`installed_query_seal_is_refused_by_an_independent_same_content_issuer`) and
+`application_principal_binding_tests/retained_validation.rs`: an independently
+rooted issuer with the same content is refused after the installing issuer
+verified, and the installing issuer still verifies after the refusal.

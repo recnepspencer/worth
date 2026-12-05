@@ -146,45 +146,15 @@ impl WorthQueryInstalledPackageIndex {
             .ok_or(Denied::AccountingOverflow)?;
         let schema_lookup = ordered_lookup_work(self.application_schemas.len(), schema_text)
             .ok_or(Denied::AccountingOverflow)?;
-        let schema_text = u64::try_from(schema_text).map_err(|_| Denied::AccountingOverflow)?;
         // First search obtains the member inventory; validation performs a
-        // second search with its own freshly constructed owned key.
-        prepare(
-            schema_lookup
-                .checked_add(schema_text)
-                .ok_or(Denied::AccountingOverflow)?,
-            schema_text,
-        )
-        .map_err(Denied::Admission)?;
-        let schema = self.application_schemas.get(&(
-            installed.owner().to_owned(),
-            installed.schema_name().to_owned(),
-        ));
-        // The validator performs the same lookup with a new owned key.
-        prepare(
-            schema_lookup
-                .checked_add(schema_text)
-                .ok_or(Denied::AccountingOverflow)?,
-            schema_text,
-        )
-        .map_err(Denied::Admission)?;
+        // second search. Both borrow the binding's retained index key.
+        prepare(schema_lookup, 0).map_err(Denied::Admission)?;
+        let schema = self.application_schemas.get(installed.schema_key());
+        prepare(schema_lookup, 0).map_err(Denied::Admission)?;
+        // The validator reads the installed package record in place.
         let package_lookup = ordered_lookup_work(self.packages.len(), installed.owner().len())
             .ok_or(Denied::AccountingOverflow)?;
-        let owner_bytes =
-            u64::try_from(installed.owner().len()).map_err(|_| Denied::AccountingOverflow)?;
-        prepare(
-            package_lookup
-                .checked_add(
-                    owner_bytes
-                        .checked_mul(2)
-                        .ok_or(Denied::AccountingOverflow)?,
-                )
-                .ok_or(Denied::AccountingOverflow)?,
-            owner_bytes
-                .checked_mul(2)
-                .ok_or(Denied::AccountingOverflow)?,
-        )
-        .map_err(Denied::Admission)?;
+        prepare(package_lookup, 0).map_err(Denied::Admission)?;
 
         prepare(14, 0).map_err(Denied::Admission)?;
         let transcript_work = installed
@@ -240,29 +210,28 @@ impl WorthQueryInstalledPackageIndex {
         }
         let schema = self
             .application_schemas
-            .get(&(
-                installed.owner().to_string(),
-                installed.schema_name().to_string(),
-            ))
+            .get(installed.schema_key())
             .ok_or_else(|| {
                 principal_binding_denial(
                     WorthQueryPrincipalBindingInstallationDenialKind::SchemaMeaningChanged,
                     installed,
                 )
             })?;
-        let package = self.domain(installed.owner()).map_err(|_| {
+        // The installed record is read in place: the same package identity
+        // and authority key `domain()` would copy, without the copy.
+        let package = self.packages.get(installed.owner()).ok_or_else(|| {
             principal_binding_denial(
                 WorthQueryPrincipalBindingInstallationDenialKind::PackageIdentityChanged,
                 installed,
             )
         })?;
-        if package.package_identity().digest() != identity.package_identity() {
+        if package.package.package().identity().digest() != identity.package_identity() {
             return Err(principal_binding_denial(
                 WorthQueryPrincipalBindingInstallationDenialKind::PackageIdentityChanged,
                 installed,
             ));
         }
-        if !installed.authority_matches(&package) {
+        if !installed.authority_matches(&package.authority_key) {
             return Err(principal_binding_denial(
                 WorthQueryPrincipalBindingInstallationDenialKind::AuthorityMismatch,
                 installed,
