@@ -3,8 +3,8 @@
 use super::rule::ReadSample;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenial;
 use worth_relational::facade::durability::{
-    CheckpointAllocatorInspection, CheckpointRecordIdentity, NativeRecordAllocationBytes,
-    RelationalCheckpointInspection, RelationalCheckpointMember, RelationalNativeCheckpoint,
+    CheckpointAllocatorInspection, CheckpointRecordIdentity, RelationalCheckpointInspection,
+    RelationalCheckpointMember, RelationalNativeCheckpoint,
 };
 use worth_relational::facade::inspection::RecordReservationReport;
 use worth_testkit_relational::cold_recovery::members_source;
@@ -32,8 +32,8 @@ impl Case {
         let after = inspect(&execution, &self.after);
         assert_eq!(before.model, after.model);
         assert_eq!(
-            model_members(&self.before, &before.record_allocation_bytes),
-            model_members(&self.after, &after.record_allocation_bytes),
+            model_members(&self.before, &before),
+            model_members(&self.after, &after),
             "refusal must preserve every external model member byte"
         );
         assert!(
@@ -86,10 +86,11 @@ fn inspect<'a>(
 
 fn model_members<'a>(
     checkpoint: &'a RelationalNativeCheckpoint,
-    allocator: &NativeRecordAllocationBytes<'_>,
+    inspection: &RelationalCheckpointInspection<'_>,
 ) -> Vec<&'a RelationalCheckpointMember> {
     let mut allocation_members = std::collections::BTreeSet::new();
-    allocator
+    inspection
+        .record_allocation_bytes
         .visit_member_locators(|locator| {
             allocation_members.insert(locator);
         })

@@ -34,12 +34,12 @@ pub use crate::durability::checkpoint_admission::{
 pub use crate::durability::data::CompleteRelationalNativeCheckpoint;
 pub use crate::durability::data::{
     CheckpointCoverage, CheckpointRestoreWork, DurabilityError, DurableCheckpoint,
-    NativeCheckpointSectionBytes, NativeRecordAllocationBytes, PartitionCheckpointImage,
-    RecoveryAuthorityContinuityCheck, RecoveryAuthorityContinuityMismatch, RecoveryAuthorityParity,
-    RecoveryCoverage, RecoveryFailureClass, RecoveryOutcome, RecoveryPlan,
-    RecoveryVerificationMode, RecoveryVerificationOutcome, RecoveryVerificationPlan,
-    RelationIntegrityContractFamily, RelationalCheckpointArtifactPolicy,
-    RelationalCheckpointComponentRoster, RelationalCheckpointMember, RelationalNativeCheckpoint,
+    NativeCheckpointSectionBytes, PartitionCheckpointImage, RecoveryAuthorityContinuityCheck,
+    RecoveryAuthorityContinuityMismatch, RecoveryAuthorityParity, RecoveryCoverage,
+    RecoveryFailureClass, RecoveryOutcome, RecoveryPlan, RecoveryVerificationMode,
+    RecoveryVerificationOutcome, RecoveryVerificationPlan, RelationIntegrityContractFamily,
+    RelationalCheckpointArtifactPolicy, RelationalCheckpointComponentRoster,
+    RelationalCheckpointMember, RelationalNativeCheckpoint,
     RelationalNativeCheckpointCaptureDenial, RelationalRecoveryStop,
 };
 pub use crate::durability::medium::home_write_denial::RelationalHomeProgramWriteDenial;
