@@ -13,6 +13,7 @@
 mod coalescing;
 mod conflict;
 mod durability;
+mod pinned_home_read;
 mod pinned_read;
 mod queued_deadline;
 mod seeded_schedules;

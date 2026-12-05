@@ -74,6 +74,18 @@ pub struct Home<Program: InstallableProgram> {
     home: WorthQueryApplicationHome<Program::Schema, Program>,
 }
 
+const _: () = {
+    // The bound is checked for every program independently of its marker's
+    // auto traits. A Home owns installed meaning, never a program value.
+    #[expect(
+        dead_code,
+        reason = "the signature checks the public auto-trait contract"
+    )]
+    fn home_is_send_sync<P: InstallableProgram>(home: Home<P>) -> impl Send + Sync {
+        home
+    }
+};
+
 pub type Session<'home, Program> =
     crate::session::WorthQueryHostSession<'home, <Program as InstallableProgram>::Schema, Program>;
 

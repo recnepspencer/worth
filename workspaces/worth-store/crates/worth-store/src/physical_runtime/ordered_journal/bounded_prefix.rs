@@ -20,7 +20,7 @@ impl OrderedJournal<'_> {
         positions: RangeInclusive<u64>,
         scratch: &mut [u8],
         routing_scratch: &mut Vec<RootRoutingCoordinateKey>,
-        mut visit: impl FnMut(&[u8]) -> Result<(), Failure>,
+        mut visit: impl FnMut(PersistedRecordIdentity, &[u8]) -> Result<(), Failure>,
     ) -> Result<(), Failure> {
         let reader = self.reader()?;
         let newest = self.locate_header(&reader, *positions.end(), None)?;
@@ -59,7 +59,7 @@ impl OrderedJournal<'_> {
             let previous = header.spine.first().copied();
             let payload =
                 self.finish_payload(&reader, record, header, session, &prefix[..filled], scratch)?;
-            visit(payload)?;
+            visit(record, payload)?;
             if let Some(previous) = previous {
                 if previous.position.checked_add(1) != Some(position) {
                     return Err(Failure::Damaged);

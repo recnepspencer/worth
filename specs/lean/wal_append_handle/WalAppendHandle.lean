@@ -77,8 +77,8 @@ is free to take it, so no job waits behind a running one.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:7e177751a7e6ef04c49b6ff21456e82c27858d74377f3db4f2f60a13a87a91af
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:271-344 sha256:739d91d74b7fea15adfb0230b6bee9a3c9e4c246edbd18c7ae8696b5448f890f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker_pool.rs:45-146 sha256:2b57003f3f71d3f62308d336ac08b9215b9e54283031eee5e2de0a45f4167795
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:150-188 sha256:4740ade838cf301f3affc73293217f70955b32359dc593f413ab5777e451cf85
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:191-209 sha256:9899866c6d705c949e1c86d92bf368cad31f6fda2d375c99b2c3771a92fff100
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:153-191 sha256:4740ade838cf301f3affc73293217f70955b32359dc593f413ab5777e451cf85
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:194-212 sha256:9899866c6d705c949e1c86d92bf368cad31f6fda2d375c99b2c3771a92fff100
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker.rs:6-53 sha256:f3517f3ce396803e4a519b8cb9ce42a80c2a47bc11ddb824ad4dfa3962d8721b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker.rs:79-107 sha256:8ab27dda99e50e5f07bbefcd8e016e5bb5c7a1ce31963703aa89f18204339eb0
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation/batch_reservation.rs:7-63 sha256:f5c136119a61a26cb6d8d9f0bd9b8e70a2d3a13a60805c7a56a41f66144fccc8

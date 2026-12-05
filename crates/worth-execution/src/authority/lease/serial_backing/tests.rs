@@ -71,3 +71,21 @@ fn a_foreign_serial_root_cannot_reset_an_active_lease() {
     let child = lease.controlled_child(crate::CancellationToken::new(), None);
     assert!(child.reserve_entry(1).is_ok());
 }
+
+#[test]
+fn a_read_reservation_cannot_leave_its_independent_request() {
+    let first = ExecutionResourceLease::independent_serial(request(1, 32, 20)).unwrap();
+    let second = ExecutionResourceLease::independent_serial(request(1, 32, 20)).unwrap();
+    let mut held = first.reserve_memory(32).unwrap();
+    assert_eq!(
+        second.transfer_memory(&mut held),
+        Err(LeaseDenial::UnrelatedNestedLease)
+    );
+    assert_eq!(first.charged_memory_bytes(), 32);
+    assert_eq!(second.charged_memory_bytes(), 0);
+    let child = first.controlled_child(crate::CancellationToken::new(), None);
+    child.transfer_memory(&mut held).unwrap();
+    assert_eq!(child.charged_memory_bytes(), 32);
+    drop(held);
+    assert_eq!(first.charged_memory_bytes(), 0);
+}

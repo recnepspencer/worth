@@ -77,7 +77,18 @@ impl OrderedJournalBundle<'_> {
         heads: Vec<FramedHead>,
         interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<OrderedJournalBundlePublished, Failure> {
-        let outcome = self.execute(append, interruption)?;
+        self.execute_planned_with_pin(append, receipts, heads, interruption, None)
+    }
+
+    pub(in crate::physical_runtime::ordered_journal) fn execute_planned_with_pin(
+        &self,
+        append: AnchoredRecordAppend,
+        receipts: &[BundleReceipt],
+        heads: Vec<FramedHead>,
+        interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+        pin: Option<Arc<crate::physical_runtime::stability::durable_pins::SuccessorRootPin>>,
+    ) -> Result<OrderedJournalBundlePublished, Failure> {
+        let outcome = self.execute(append, interruption, pin)?;
         self.settle(outcome, receipts, heads)
     }
 
@@ -105,6 +116,7 @@ impl OrderedJournalBundle<'_> {
         &self,
         append: AnchoredRecordAppend,
         interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+        pin: Option<Arc<crate::physical_runtime::stability::durable_pins::SuccessorRootPin>>,
     ) -> Result<PhysicalMutationOutcome, Failure> {
         let prepared = append
             .into_durable_append()
@@ -144,6 +156,11 @@ impl OrderedJournalBundle<'_> {
             // The bundle holds the Home journal writer: it orders behind a
             // pending checkpoint or reclaim publication instead of refusing.
             PreparedDurableRecordAppend::Prepared(prepared) => {
+                let prepared = if let Some(pin) = pin {
+                    prepared.with_successor_pin(pin)
+                } else {
+                    prepared
+                };
                 Ok(prepared.execute_ordered_behind_pending_publication(self.durability))
             }
         }

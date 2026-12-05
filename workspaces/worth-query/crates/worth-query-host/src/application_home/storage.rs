@@ -47,6 +47,12 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
         self.home.directory.as_ref().map(|home| home.storage())
     }
 
+    pub(crate) fn durable_retention(
+        &self,
+    ) -> Option<worth_store_application::facade::DurableHomeRetention> {
+        self.directory().map(|storage| storage.frontier_retention())
+    }
+
     /// Physical demand from the selected Relational checkpoint and journal.
     pub fn relational_cold_reads(&self) -> Option<RelationalStoreColdReadCounters> {
         self.directory()

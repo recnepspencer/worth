@@ -38,7 +38,15 @@ impl RecordPublicationDirector {
         &self,
         durable: RootNamespaceDurablePhysicalMutationMembers,
     ) -> PhysicalCurrentRootAdvanceOutcome {
-        let outcome = self.root_owner.advance(durable);
+        self.advance_namespace_durable_root_with_pin(durable, None)
+    }
+
+    pub(super) fn advance_namespace_durable_root_with_pin(
+        &self,
+        durable: RootNamespaceDurablePhysicalMutationMembers,
+        pin: Option<&crate::physical_runtime::stability::durable_pins::SuccessorRootPin>,
+    ) -> PhysicalCurrentRootAdvanceOutcome {
+        let outcome = self.root_owner.advance(durable, pin);
         if let PhysicalCurrentRootAdvanceOutcome::Advanced(completed) = &outcome {
             // Only this group's completed data becomes live payload. Another
             // manually driven group may still hold candidate growth leases.

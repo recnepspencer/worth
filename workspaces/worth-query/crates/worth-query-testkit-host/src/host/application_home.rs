@@ -61,6 +61,19 @@ impl ApplicationProgramDefinition<HomeIdentitySchema> for HomeProgram {
         ]
     }
 }
+impl worth_query_host::InstallableProgram for HomeProgram {
+    type Schema = HomeIdentitySchema;
+}
+
+pub fn config(
+    build: ApplicationBuildIdentity,
+    clock: &worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock,
+) -> worth_query_host::HomeConfig<'static, HomeIdentitySchema, HomeProgram> {
+    worth_query_host::HomeConfig::new(build, (Arc::new(AtomicUsize::new(0)),))
+        .with_clock(clock.clone())
+        .with_initial_state(|_, graph, installed| schema::seed(graph, installed))
+}
+
 pub fn location() -> std::path::PathBuf {
     worth_harness::tooling::fixture_path::unique_path("query-directory-home")
 }

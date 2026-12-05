@@ -125,6 +125,15 @@ pub(crate) fn open_policy_lease<'a, Schema: ApplicationSchema>(
     policy: ExecutionRequestPolicy,
     scope: &WorthQueryRequestScope,
 ) -> Result<ExecutionResourceLease<'a>, WorthQueryAdvancementDenial> {
+    open_with_serial_fallback(graph, policy, scope, ExecutionResourceLease::serial)
+}
+
+pub(super) fn open_with_serial_fallback<'a, Schema: ApplicationSchema>(
+    graph: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    policy: ExecutionRequestPolicy,
+    scope: &WorthQueryRequestScope,
+    serial: fn(LeaseRequest) -> Result<ExecutionResourceLease<'static>, LeaseDenial>,
+) -> Result<ExecutionResourceLease<'a>, WorthQueryAdvancementDenial> {
     let installed =
         graph
             .installed_execution_policy()
@@ -142,7 +151,7 @@ pub(crate) fn open_policy_lease<'a, Schema: ApplicationSchema>(
         Err(WorthQueryExecutionLeaseDenial::Unavailable) => {
             let bounded =
                 constrain_against_installed_serial(policy, installed).map_err(map_lease_denial)?;
-            ExecutionResourceLease::serial(LeaseRequest {
+            serial(LeaseRequest {
                 policy: bounded,
                 cancellation: request.cancellation,
                 deadline: request.deadline,

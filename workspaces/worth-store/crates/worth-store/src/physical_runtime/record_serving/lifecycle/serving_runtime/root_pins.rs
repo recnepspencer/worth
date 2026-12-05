@@ -55,7 +55,12 @@ impl ServingPhysicalRuntime {
             return;
         }
         let restored = self.ordered_journal(name).ok().and_then(|journal| {
-            crate::physical_runtime::stability::durable_pins::restore::replay(&journal, prior).ok()
+            crate::physical_runtime::stability::durable_pins::restore::replay(
+                &journal,
+                prior,
+                self.parts.publication.current_root(),
+            )
+            .ok()
         });
         match restored {
             Some(core) => {

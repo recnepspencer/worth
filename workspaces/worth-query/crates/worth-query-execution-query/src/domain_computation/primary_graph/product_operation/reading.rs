@@ -26,6 +26,7 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationStructuredValueBinding, TypedMutationPreconditions,
 };
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
@@ -107,8 +108,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(Denial::Operation)?;
         let (admission, retained) = {
             let selected = self
-                .on_branch(branch)
-                .select(phase)
+                .select_reading_head(phase, branch, observation)
                 .map_err(Denial::Branch)?;
             let principal = selected
                 .resolve_authenticated_principal(
@@ -148,8 +148,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         request,
                     )
                 })
-                .transpose()?
-                .map(|selected| selected.into_parts().1);
+                .transpose()?;
             (admission, retained)
         };
         self.mutation_projection
@@ -176,7 +175,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         ),
         request: &WorthQueryRequestScope,
     ) -> Result<
-        WorthQuerySelectedProductOperation<'_, Schema>,
+        crate::basis::WorthQueryProductBranchLease,
         WorthQuerySessionReadingDenial<R::Stopped>,
     >
     where
@@ -190,6 +189,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     WorthQueryProductBranchAdmissionRefusalKind::IncarnationChanged,
                 ),
             ));
+        }
+        // Authorization and root resolution already ran against this exact
+        // occurrence. Share its admitted custody instead of opening another
+        // Bridge lease and Native snapshot for each reader of an unchanged pin.
+        if self.matches_retained_read(current, observation) {
+            return Ok(current.product().retained_clone());
         }
         let retained = self
             .select_application_read_observation(phase, observation)
@@ -211,6 +216,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 R::root().field(),
             )));
         }
-        Ok(retained)
+        Ok(retained.into_parts().1)
     }
 }

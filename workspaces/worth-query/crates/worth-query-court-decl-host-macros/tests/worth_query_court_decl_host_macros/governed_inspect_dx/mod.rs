@@ -9,6 +9,7 @@ mod disclosure_court;
 mod handler;
 mod neighborhood_court;
 mod paging_court;
+mod parallel_disclosure;
 mod pinned_basis_court;
 mod program;
 mod schema;

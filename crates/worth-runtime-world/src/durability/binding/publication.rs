@@ -92,6 +92,10 @@ impl WorldDurableMediumBinding {
         self.medium.scope_occurrence_follower(follower)
     }
 
+    pub(crate) fn requires_occurrence_follower(&self) -> bool {
+        self.medium.requires_occurrence_follower()
+    }
+
     pub(super) fn submit(
         self: &Arc<Self>,
         subject: &WorldDurableArtifact,

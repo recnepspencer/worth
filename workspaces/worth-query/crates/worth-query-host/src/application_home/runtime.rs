@@ -208,6 +208,11 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         Self { inner }
     }
 
+    /// Keep an admitted loan of this exact serving allocation through close preflight.
+    pub(crate) fn retain_owned_loan(&self) -> Self {
+        Self::lend(Arc::clone(&self.inner))
+    }
+
     pub(crate) fn attach_owned(&self) -> HomeAttachment<Schema, Program> {
         self.attachment.bind(&self.inner);
         self.attachment.clone()
