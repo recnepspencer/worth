@@ -178,6 +178,14 @@ impl WorthQueryProducerInputCaptureHandler<SketchSchema, LaterProducer, Capture>
                     .prior_output::<FirstOutlineBinding, CreatedOutline>()
                     .map_err(denied)?,
             };
+            let keyed = reader
+                .owned_child_by_key(OutlineOf, &sketch, &input.sketch)
+                .map_err(denied)?;
+            assert_eq!(keyed.as_ref(), Some(&outline));
+            assert!(reader
+                .owned_child_by_key(OutlineOf, &sketch, &0_u64)
+                .map_err(denied)?
+                .is_none());
             if self.read_elements_in_decision {
                 // Record the incoming adjacency and its elements' cases in
                 // the writer's decision as well as in its input capture.
@@ -265,7 +273,7 @@ impl OperationHandler<SketchSchema, FirstOutlineBinding> for Outliner {
             .map_err(execution)?;
         view.write_one_of(&created, &OutlineMark::for_run(1), &mut |_, _| Ok(()))
             .map_err(execution)?;
-        view.link(&carrier, SketchOutline, &created)
+        view.link(&created, OutlineOf, &carrier)
             .map_err(execution)?;
         writer
             .create_output::<CreatedOutline>(&outline)

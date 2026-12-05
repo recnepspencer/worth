@@ -4,7 +4,7 @@ use super::{field_delta, request_payment, root_view::IndexRootView};
 use crate::contracts::execution::denial_cause::RelationalExecutionDenialCause as Cause;
 use crate::contracts::execution::request_stage::checkpoint;
 use crate::contracts::identity::data::primitives::VersionId;
-use crate::contracts::identity::data::record_ids::EntityId;
+use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
 use crate::contracts::indexes::data::definition::{DerivedIndexGenerationId, DerivedIndexId};
 use crate::contracts::indexes::data::entry_map::DerivedIndexEntryMap;
 use crate::contracts::indexes::data::maintenance::{
@@ -36,7 +36,8 @@ pub struct AppliedFieldImage {
     before: Arc<RelationalBranchRoot>,
     after: Arc<RelationalBranchRoot>,
     version: VersionId,
-    changed: Vec<EntityId>,
+    changed_entities: Vec<EntityId>,
+    changed_relations: Vec<RelationId>,
     previous: Option<Arc<Self>>,
     cache: Mutex<(u64, ExecutionOrderedMap<Key, Arc<AppliedFieldEntries>>)>,
     _memory: ExecutionMemoryReservation,
@@ -50,7 +51,7 @@ impl AppliedFieldImage {
         records: &[RecordRef],
         previous: Option<Arc<Self>>,
     ) -> Result<Arc<Self>, Cause> {
-        let count = execution
+        let entities = execution
             .run_native_with_checkpoint(|context| {
                 checkpoint(
                     context,
@@ -66,8 +67,12 @@ impl AppliedFieldImage {
             .map_err(Cause::from)?
             .0
             .map_err(Cause::from)?;
-        let bytes = count
+        let relations = records.len() - entities;
+        let bytes = entities
             .checked_mul(std::mem::size_of::<EntityId>())
+            .and_then(|bytes| {
+                bytes.checked_add(relations.checked_mul(std::mem::size_of::<RelationId>())?)
+            })
             .and_then(|bytes| {
                 bytes.checked_add(
                     worth_foundational::allocation_layout::arc_bytes::<Self>()
@@ -80,24 +85,51 @@ impl AppliedFieldImage {
             bytes as u64,
         )
         .map_err(crate::contracts::execution::denial::lease_denial)?;
-        let mut changed = Vec::new();
-        changed
-            .try_reserve_exact(count)
+        let mut changed_entities = Vec::new();
+        changed_entities
+            .try_reserve_exact(entities)
+            .map_err(|_| Cause::AllocationFailed)?;
+        let mut changed_relations = Vec::new();
+        changed_relations
+            .try_reserve_exact(relations)
             .map_err(|_| Cause::AllocationFailed)?;
         for record in records {
-            if let RecordRef::Entity(id) = record {
-                changed.push(*id);
+            match record {
+                RecordRef::Entity(id) => changed_entities.push(*id),
+                RecordRef::Relation(id) => changed_relations.push(*id),
             }
         }
         Ok(Arc::new(Self {
             before,
             after,
             version,
-            changed,
+            changed_entities,
+            changed_relations,
             previous,
             cache: Mutex::new((0, ExecutionOrderedMap::default())),
             _memory: memory,
         }))
+    }
+
+    /// Newest image first. All records are observed at the reader's final
+    /// applied root, including records supplied by an earlier revision.
+    pub fn changed_records(
+        &self,
+    ) -> impl Iterator<Item = impl Iterator<Item = RecordRef> + '_> + '_ {
+        std::iter::successors(Some(self), |image| image.previous.as_deref()).map(|image| {
+            image
+                .changed_entities
+                .iter()
+                .copied()
+                .map(RecordRef::Entity)
+                .chain(
+                    image
+                        .changed_relations
+                        .iter()
+                        .copied()
+                        .map(RecordRef::Relation),
+                )
+        })
     }
 
     pub(crate) fn entries(
@@ -160,7 +192,7 @@ impl AppliedFieldImage {
                     locator,
                     &before,
                     &after,
-                    &image.changed,
+                    &image.changed_entities,
                     kind_scope,
                     work,
                 )?;

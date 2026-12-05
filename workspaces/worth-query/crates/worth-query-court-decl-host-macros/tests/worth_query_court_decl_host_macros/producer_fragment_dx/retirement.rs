@@ -17,8 +17,8 @@ use super::{execution, schema::*, Failure};
     access(
         read_entities: [Sketch, Outline];
         read_fields: [SketchRow::COL.id, OutlineRow::COL.sketch];
-        read_relations: [SketchOutline];
-        unlinks: [SketchOutline, ElementOf];
+        read_relations: [OutlineOf];
+        unlinks: [OutlineOf, ElementOf];
         deletes: [Sketch, Outline, Element];
     )
 )]
@@ -102,7 +102,10 @@ enum ExtraTarget {
         WorthQueryInvariantMutationTarget<SketchSchema, Sketch>,
         bool,
     ),
-    Outline(WorthQueryInvariantMutationTarget<SketchSchema, Outline>),
+    Outline(
+        WorthQueryInvariantMutationTarget<SketchSchema, Outline>,
+        WorthQueryInvariantMutationTarget<SketchSchema, Sketch>,
+    ),
 }
 
 pub struct Targets {
@@ -135,7 +138,7 @@ impl OperationHandler<SketchSchema, DiscardBinding> for DiscardHandler {
             .entity(&outline, Outline::reference())
             .map_err(execution)?;
         reader
-            .relations_from(SketchOutline::reference(), &sketch)
+            .relations_to(OutlineOf::reference(), &sketch)
             .map_err(execution)?;
         let extra = match input.extra {
             Some(ExtraRetirement::UndeclaredSketch(id) | ExtraRetirement::AuthoredSketch(id)) => {
@@ -157,8 +160,15 @@ impl OperationHandler<SketchSchema, DiscardBinding> for DiscardHandler {
                 reader
                     .entity(&other, Outline::reference())
                     .map_err(execution)?;
+                let foreign = reader
+                    .resolve_entity(SketchRow::COL.id, id)
+                    .map_err(execution)?;
+                reader
+                    .relations_to(OutlineOf::reference(), &foreign)
+                    .map_err(execution)?;
                 Some(ExtraTarget::Outline(
                     reader.mutation_target(&other).map_err(execution)?,
+                    reader.mutation_target(&foreign).map_err(execution)?,
                 ))
             }
             None => None,
@@ -183,7 +193,7 @@ impl OperationHandler<SketchSchema, DiscardBinding> for DiscardHandler {
             .projected_entity(&targets.sketch)
             .map_err(execution)?;
         writer
-            .unlink(SketchOutline::reference(), &sketch, &outline)
+            .unlink(OutlineOf::reference(), &outline, &sketch)
             .map_err(execution)?;
         writer
             .delete_entity(Outline::reference(), &outline)
@@ -211,8 +221,12 @@ impl OperationHandler<SketchSchema, DiscardBinding> for DiscardHandler {
                         .map_err(execution)?;
                 }
             }
-            Some(ExtraTarget::Outline(other)) => {
+            Some(ExtraTarget::Outline(other, foreign)) => {
+                let foreign = writer.projected_entity(&foreign).map_err(execution)?;
                 let other = writer.projected_entity(&other).map_err(execution)?;
+                writer
+                    .unlink(OutlineOf::reference(), &other, &foreign)
+                    .map_err(execution)?;
                 writer
                     .delete_entity(Outline::reference(), &other)
                     .map_err(execution)?;

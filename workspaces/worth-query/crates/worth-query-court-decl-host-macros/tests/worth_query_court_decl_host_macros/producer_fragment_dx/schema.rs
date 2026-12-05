@@ -108,7 +108,6 @@ pub struct Mapping;
 #[worth_query(
     entity,
     aspects(SketchFacts, StampFacts),
-    relations(SketchOutline),
     reference(SketchSchema, Records)
 )]
 pub struct Sketch;
@@ -123,7 +122,12 @@ pub struct Sketch;
 pub struct Element;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(OutlineFacts, Exclusive<OutlineMarkCases>), reference(SketchSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(OutlineFacts, Exclusive<OutlineMarkCases>),
+    relations(OutlineOf),
+    reference(SketchSchema, Records)
+)]
 pub struct Outline;
 
 #[derive(WorthQueryRelation)]
@@ -141,8 +145,14 @@ pub struct MappingOwner;
 pub struct ElementOf;
 
 #[derive(WorthQueryRelation)]
-#[worth_query(to = Outline, from = Sketch, reference(SketchSchema, Records))]
-pub struct SketchOutline;
+#[worth_query(
+    from = Outline,
+    to = Sketch,
+    reference(SketchSchema, Records),
+    cardinality = ApplicationRelationCardinality::exactly_one_target(),
+    owned(key = OutlineRow::COL.sketch, cascade_delete = false)
+)]
+pub struct OutlineOf;
 
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
@@ -282,7 +292,7 @@ pub struct ReadSketch {
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = OUTLINES, member,
     result = OutlineView, root = Outline, scope = SketchRow::COL.id,
-    root_path(forward(SketchOutline)),
+    root_path(reverse(OutlineOf)),
     cardinality = OptionalOne, limits = 8,
 )]
 pub struct ReadOutline {
