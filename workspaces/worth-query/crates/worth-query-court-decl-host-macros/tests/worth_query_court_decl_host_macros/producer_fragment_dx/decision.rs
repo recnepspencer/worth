@@ -1,6 +1,9 @@
 //! An outline is decided from its capture and its previous publication, each
 //! read through the fragment, then written as text.
-use worth_query_decl::facade::{application_operation::*, application_schema::fragment::*};
+use worth_query_decl::facade::{
+    application_operation::*,
+    application_schema::{fragment::*, OperationReads},
+};
 use worth_query_host::facade::{application_contribution::*, primary_graph::*};
 
 use super::operation::*;
@@ -29,6 +32,34 @@ pub struct Later {
 
 fn denied(cause: impl std::error::Error + Send + Sync + 'static) -> HandlerExecutionDenial {
     HandlerExecutionDenial::new(cause)
+}
+
+fn read_element_positions<B>(
+    reader: &mut DecisionReader<'_, '_, '_, SketchSchema, B>,
+    sketch: &Identity<Sketch>,
+) -> Result<(), HandlerExecutionDenial>
+where
+    B: ApplicationMutationBinding<SketchSchema>,
+    ElementOf: OperationReads<B::Operation>,
+{
+    for link in reader
+        .relations_to(ElementOf::reference(), sketch)
+        .map_err(denied)?
+    {
+        let position = reader.relation_field(&link, element_position())?;
+        assert!(
+            position.is_some(),
+            "draw initializes every element link position"
+        );
+        reader
+            .fragment(Records)
+            .map_err(denied)?
+            .read(&link.into_from().for_fragment(), SolveCases, &mut |_, _| {
+                Ok(())
+            })
+            .map_err(denied)?;
+    }
+    Ok(())
 }
 
 /// Describes the sketch. An armed fault meets its refusal first, which this
@@ -132,6 +163,9 @@ impl WorthQueryProducerInputCaptureHandler<SketchSchema, FirstProducer, Capture>
             let sketch = reader
                 .resolve_entity(SketchRow::COL.id, input.sketch)
                 .map_err(denied)?;
+            if self.read_elements_in_decision {
+                read_element_positions(reader, &sketch)?;
+            }
             Ok::<_, HandlerExecutionDenial>(First {
                 predecessor: predecessor(reader, &sketch)?,
                 sketch: reader.mutation_target(&sketch).map_err(denied)?,
@@ -187,22 +221,7 @@ impl WorthQueryProducerInputCaptureHandler<SketchSchema, LaterProducer, Capture>
                 .map_err(denied)?
                 .is_none());
             if self.read_elements_in_decision {
-                // Record the incoming adjacency and its elements' cases in
-                // the writer's decision as well as in its input capture.
-                for relation in reader
-                    .relations_to(ElementOf::reference(), &sketch)
-                    .map_err(denied)?
-                {
-                    reader
-                        .fragment(Records)
-                        .map_err(denied)?
-                        .read(
-                            &relation.into_from().for_fragment(),
-                            SolveCases,
-                            &mut |_, _| Ok(()),
-                        )
-                        .map_err(denied)?;
-                }
+                read_element_positions(reader, &sketch)?;
             }
             let mut view = reader.fragment(Records).map_err(denied)?;
             let entity = outline.for_fragment();

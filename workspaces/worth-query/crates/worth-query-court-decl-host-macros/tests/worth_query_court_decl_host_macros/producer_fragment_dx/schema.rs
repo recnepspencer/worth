@@ -116,7 +116,7 @@ pub struct Sketch;
 #[worth_query(
     entity,
     aspects(ElementFacts, Exclusive<SolveCases>),
-    relations(ElementOf),
+    relations(WithAspects<ElementOf, (ElementLinkFacts,)>),
     reference(SketchSchema, Records)
 )]
 pub struct Element;
@@ -143,6 +143,17 @@ pub struct MappingOwner;
     owned(key = ElementRow::COL.key, cascade_delete = true)
 )]
 pub struct ElementOf;
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = ElementLinkFacts)]
+pub struct ElementLinkRow {
+    pub position: u64,
+}
+
+pub fn element_position(
+) -> RelationFieldSelection<Records, Element, ElementOf, ElementLinkFacts, u64> {
+    select_relation_field(Records, Element, ElementOf, ElementLinkFacts, "Position")
+}
 
 #[derive(WorthQueryRelation)]
 #[worth_query(

@@ -11,7 +11,12 @@ pub fn append_fact(
             record(entries, prefix, "relation", observed.edge.relation_id);
             entity(entries, prefix, "source", observed.edge.from);
             entity(entries, prefix, "target", observed.edge.to);
-            number_u64(entries, prefix, "kind", u64::from(observed.kind.as_u32()));
+            number_u64(
+                entries,
+                prefix,
+                "relation-kind",
+                u64::from(observed.kind.as_u32()),
+            );
             optional_u64(
                 entries,
                 prefix,
