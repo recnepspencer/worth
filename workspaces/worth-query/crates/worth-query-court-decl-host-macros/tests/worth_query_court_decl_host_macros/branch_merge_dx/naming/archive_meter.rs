@@ -88,7 +88,7 @@ pub struct MeterValue {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = MeterValue, root = Meter, scope = MeterRow::COL.meter_id, limits = 1,
+    result = MeterValue, public = true, root = Meter, scope = MeterRow::COL.meter_id, limits = 1,
 )]
 pub struct ReadMeter {
     #[worth_query(scope)]

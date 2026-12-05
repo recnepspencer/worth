@@ -4,7 +4,9 @@
 //!
 //! Required struct keys: `schema = Schema`, `context = Context`,
 //! `namespace = NS`, `query = QueryMarker`, `binding = QueryBinding`,
-//! `result = ResultBinding`, `limits = N`.
+//! `result = ResultBinding`, `limits = N`, and exactly one authorization
+//! choice: `ability = Ability::reference()` (also spelled `authorization`)
+//! or `public = true`.
 //!
 //! Optional struct keys: `input = InputBinding` (default `<Request>Input`),
 //! `name = ".."` (default snake_case of the request struct),
@@ -13,9 +15,8 @@
 //! `NativeScalars`), `scope_name = ".."`, `validate = path::to::check`, and
 //! `root = Entity` (emitting `QueryMarker::definition()` and
 //! `definition_with(shape)` with defaults `Many`, `Public` disclosure,
-//! `CurrentAndPinned` basis, `OneShot` lanes, and `Public` authorization,
-//! overridable via `cardinality`, `disclosure`, `basis_support`, `lanes`, and
-//! `ability`).
+//! `CurrentAndPinned` basis and `OneShot` lanes, overridable via
+//! `cardinality`, `disclosure`, `basis_support` and `lanes`).
 //!
 //! Governed shared queries: `disclosure = access::disclosure()` with
 //! `disclose_by = access::scope_view()` (both typed, from a stock
@@ -39,6 +40,8 @@ use proc_macro2::TokenStream;
 use syn::DeriveInput;
 
 mod audit_history;
+#[cfg(test)]
+mod authorization_tests;
 mod collection;
 mod defaults;
 mod emit;

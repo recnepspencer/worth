@@ -135,7 +135,7 @@ pub struct NoteView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = NotebookSchema, context = Desktop, namespace = NOTEBOOK, member,
-    result = NoteView, root = Note, scope = NoteRow::COL.id, cardinality = ExactlyOne, limits = 1
+    result = NoteView, public = true, root = Note, scope = NoteRow::COL.id, cardinality = ExactlyOne, limits = 1
 )]
 pub struct ReadNote {
     #[worth_query(scope)]

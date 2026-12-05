@@ -152,6 +152,42 @@ impl ApplicationIdentityNamespace {
         reading => Reading,
     );
 
+    /// Derives `root.<role>` (or `root.<member>.<role>`) for an application
+    /// role. Built-in role segments, the slot segment and override identities
+    /// are reserved.
+    pub const fn custom_role(
+        &self,
+        role: &str,
+    ) -> Result<ApplicationDerivedIdentity, ApplicationIdentityNamespaceDenial> {
+        if !is_segment(role) || is_reserved_segment(role) {
+            return Err(ApplicationIdentityNamespaceDenial::InvalidCustomRole);
+        }
+        let required = self.root.len()
+            + 1
+            + role.len()
+            + match self.member {
+                Some(member) => member.len() + 1,
+                None => 0,
+            };
+        if required > MAXIMUM_APPLICATION_IDENTITY_BYTES {
+            return Err(overlong(required));
+        }
+        let identity = match self.member {
+            Some(member) => ApplicationDerivedIdentity::joined(&[self.root, member, role]),
+            None => ApplicationDerivedIdentity::joined(&[self.root, role]),
+        };
+        let mut index = 0;
+        while index < ROLE_COUNT {
+            if let Some(overridden) = self.overrides[index]
+                && same_text(identity.as_str(), overridden)
+            {
+                return Err(ApplicationIdentityNamespaceDenial::InvalidCustomRole);
+            }
+            index += 1;
+        }
+        Ok(identity)
+    }
+
     /// The identity of one result or capability slot: `root.slot.<field>`.
     pub const fn slot(
         &self,

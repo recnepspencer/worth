@@ -46,7 +46,7 @@ pub struct OutlineLinks {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = OUTLINES, member,
-    result = OutlineLinks, root = Outline, scope = OutlineRow::COL.sketch, limits = 8,
+    result = OutlineLinks, public = true, root = Outline, scope = OutlineRow::COL.sketch, limits = 8,
 )]
 pub struct ReadOutlineLinks {
     #[worth_query(scope)]

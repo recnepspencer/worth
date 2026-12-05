@@ -151,7 +151,7 @@ worth_query_query_binding!(pub DueBinding for DueBy, schema Schema, context Boar
     query = TitleSearchQuery,
     binding = TitleSearchBinding,
     result = RowBinding,
-    root = Task,
+    public = true, root = Task,
     limits = 32,
     name = "task_title_search",
     summary(summary = u64, identity = 0, fold = sum_keys),

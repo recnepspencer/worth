@@ -106,7 +106,9 @@ fn blank_capability_identity_is_rejected_before_canonicalization() {
         ])
         .build()
         .map(|_| ()),
-        Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier)
+        Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier {
+            identifier: "".into()
+        })
     );
 }
 

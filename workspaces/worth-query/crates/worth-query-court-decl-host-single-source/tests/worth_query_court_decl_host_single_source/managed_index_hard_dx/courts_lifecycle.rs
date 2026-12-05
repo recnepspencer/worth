@@ -55,7 +55,7 @@ pub(super) struct FailOnceIndex;
     context = ShopContext,
     namespace = FAIL_ONCE_NS,
     scope = FloorFactsRow::COL.floor_id,
-    managed_index = FailOnceIndex,
+    public = true, managed_index = FailOnceIndex,
     limits = 64
 )]
 pub(super) struct FindFailOnce {

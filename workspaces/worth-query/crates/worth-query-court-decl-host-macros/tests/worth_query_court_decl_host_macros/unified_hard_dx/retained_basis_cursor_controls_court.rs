@@ -50,7 +50,7 @@ const UNORDERED_NS: ApplicationIdentityNamespace =
     context = DaymarkContext,
     namespace = UNORDERED_NS,
     result = TaskRow,
-    root = Task,
+    public = true, root = Task,
     scope = ProjectFactsValue::COL.project_key,
     root_path(Contains),
     limits = 64,

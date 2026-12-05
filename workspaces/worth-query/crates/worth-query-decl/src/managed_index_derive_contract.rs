@@ -315,13 +315,13 @@
 //!     fn principal_binding() -> ApplicationPrincipalBindingRef<S, PB, M, P, u64, U64ApplicationValueBinding> { unimplemented!() }
 //! }
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = ERow::COL.k, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, public = true, root = E, scope = ERow::COL.k, limits = 8)]
 //! pub struct Src { #[worth_query(scope)] pub k: u64 }
 //! #[derive(WorthManagedIndex)]
 //! #[worth_query(schema = S, entity = E, source = SrcBinding, probe = String)]
 //! pub struct StrIdx;
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = Q_NS, scope = ERow::COL.k, managed_index = StrIdx, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = Q_NS, scope = ERow::COL.k, public = true, managed_index = StrIdx, limits = 8)]
 //! pub struct ValidProbeQuery {
 //!     #[worth_query(scope)] pub k: u64,
 //!     #[worth_query(probe)] pub prefix: String,
@@ -386,13 +386,13 @@
 //!     fn principal_binding() -> ApplicationPrincipalBindingRef<S, PB, M, P, u64, U64ApplicationValueBinding> { unimplemented!() }
 //! }
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, root = E, scope = ERow::COL.k, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = S_NS, result = RowB, public = true, root = E, scope = ERow::COL.k, limits = 8)]
 //! pub struct Src { #[worth_query(scope)] pub k: u64 }
 //! #[derive(WorthManagedIndex)]
 //! #[worth_query(schema = S, entity = E, source = SrcBinding, probe = String)]
 //! pub struct StrIdx;
 //! #[derive(Clone, Debug, WorthQuery)]
-//! #[worth_query(schema = S, context = Ctx, namespace = Q_NS, scope = ERow::COL.k, managed_index = StrIdx, limits = 8)]
+//! #[worth_query(schema = S, context = Ctx, namespace = Q_NS, scope = ERow::COL.k, public = true, managed_index = StrIdx, limits = 8)]
 //! pub struct DerefProbeQuery {
 //!     #[worth_query(scope)] pub k: u64,
 //!     #[worth_query(probe)] pub boxed_string: Box<String>,

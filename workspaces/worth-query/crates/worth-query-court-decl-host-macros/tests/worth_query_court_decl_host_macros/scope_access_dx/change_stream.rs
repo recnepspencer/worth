@@ -9,7 +9,7 @@ use worth_query_host::facade::primary_graph::{
 #[derive(Clone, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desktop, namespace = NS, member,
-    result = SharedProject, root = Project, scope = ProjectRow::COL.project_id,
+    result = SharedProject, public = true, root = Project, scope = ProjectRow::COL.project_id,
     cardinality = ExactlyOne, limits = 1,
     live = effect(
         ProjectRenamedEffect,

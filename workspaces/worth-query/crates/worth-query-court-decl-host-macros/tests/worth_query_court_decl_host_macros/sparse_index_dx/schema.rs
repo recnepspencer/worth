@@ -142,7 +142,7 @@ pub struct TaskView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SparseSchema, context = Desktop, namespace = SPARSE, member,
-    result = TaskView, root = Task, scope = InboxRow::COL.inbox_id, root_path(InboxTasks),
+    result = TaskView, public = true, root = Task, scope = InboxRow::COL.inbox_id, root_path(InboxTasks),
     order_by(TaskView::id(), Ascending), live = whole_result, limits = 64,
 )]
 pub struct ReadInbox {
@@ -161,7 +161,7 @@ pub struct TitleIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SparseSchema, context = Desktop, namespace = SPARSE, member,
-    scope = InboxRow::COL.inbox_id, managed_index = TitleIndex, lanes = OneShotAndLive,
+    scope = InboxRow::COL.inbox_id, public = true, managed_index = TitleIndex, lanes = OneShotAndLive,
     order_by(TaskView::id(), Ascending), limits = 64,
 )]
 pub struct FindTitle {
@@ -183,7 +183,7 @@ pub struct FocusIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SparseSchema, context = Desktop, namespace = SPARSE, member,
-    scope = InboxRow::COL.inbox_id, managed_index = FocusIndex, lanes = OneShotAndLive,
+    scope = InboxRow::COL.inbox_id, public = true, managed_index = FocusIndex, lanes = OneShotAndLive,
     order_by(TaskView::id(), Ascending), limits = 64,
 )]
 pub struct ReadFocus {

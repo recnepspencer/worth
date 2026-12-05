@@ -36,7 +36,7 @@ pub struct ProjectKeyRow {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desktop, namespace = NS, member,
-    result = ProjectKeyRow, root = Project, scope = ProjectRow::COL.project_id, root_path(ProjectDirectory), limits = 1,
+    result = ProjectKeyRow, public = true, root = Project, scope = ProjectRow::COL.project_id, root_path(ProjectDirectory), limits = 1,
 )]
 pub struct ProjectIndexSource {
     #[worth_query(scope)]
@@ -53,7 +53,7 @@ pub struct ProjectKeyIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desktop, namespace = NS, member,
-    scope = ProjectRow::COL.project_id, managed_index = ProjectKeyIndex, lanes = OneShotAndLive, limits = 1,
+    scope = ProjectRow::COL.project_id, public = true, managed_index = ProjectKeyIndex, lanes = OneShotAndLive, limits = 1,
     disclosure = project_access::disclosure(), disclose_by = project_access::scope_view(),
 )]
 pub struct FindSharedProject {

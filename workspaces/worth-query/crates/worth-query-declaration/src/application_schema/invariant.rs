@@ -2,6 +2,9 @@ use crate::archive_decode_authority::ARCHIVE_DECODE;
 use std::marker::PhantomData;
 use std::num::NonZeroU64;
 
+/// Provider identity for invariants installed on the primary relational graph.
+pub const PRIMARY_RELATIONAL_PROVIDER: &str = "primary-relational-provider";
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ApplicationInvariantExecutionPoint {
     CommitBoundary,
@@ -84,6 +87,12 @@ pub struct ApplicationInvariantOperationalContract {
 }
 
 impl ApplicationInvariantOperationalContract {
+    /// Whether this provider is supported on the primary relational graph.
+    pub const fn is_primary_relational_provider(provider: &str) -> bool {
+        const EXPECTED: &[u8] = PRIMARY_RELATIONAL_PROVIDER.as_bytes();
+        matches!(provider.as_bytes(), EXPECTED)
+    }
+
     pub fn new(
         enforcement: ApplicationInvariantEnforcement,
         required_groups: impl IntoIterator<Item = ApplicationInvariantGroup>,

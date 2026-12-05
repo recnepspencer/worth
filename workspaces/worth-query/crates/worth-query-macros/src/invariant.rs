@@ -2,8 +2,10 @@
 use crate::facade_paths::declaration;
 use crate::grammar::{unknown_key, value, visit_keys, Header, Once};
 use proc_macro2::TokenStream;
-use quote::quote;
-use syn::{meta::ParseNestedMeta, DeriveInput, Expr, Ident, LitInt, LitStr, Token, Type};
+use quote::{quote, quote_spanned};
+use syn::{
+    meta::ParseNestedMeta, spanned::Spanned, DeriveInput, Expr, Ident, LitInt, LitStr, Token, Type,
+};
 
 const DERIVE: &str = "WorthQueryInvariant";
 mod typed_reads;
@@ -35,7 +37,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut enforce = Once::<Ident>::new("enforce");
     let mut groups = Once::<Vec<Ident>>::new("groups");
     let mut cost = Once::<Expr>::new("cost");
-    let mut provider = Once::<LitStr>::new("provider");
+    let mut provider = Once::<Expr>::new("provider");
     let mut reads = Once::<Vec<TokenStream>>::new("reads");
     let mut applies = Once::<Applicability>::new("applies");
     let mut major = Once::<LitInt>::new("major");
@@ -86,7 +88,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let point = point.required(span, DERIVE)?;
     let enforce = enforce.required(span, DERIVE)?;
     let cost = cost.required(span, DERIVE)?;
-    let provider = provider.required(span, DERIVE)?;
+    validate_id(&id)?;
     let groups = groups
         .optional()
         .ok_or_else(|| syn::Error::new(span, "declare invariant groups with groups(...)"))?;
@@ -107,6 +109,14 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let minor = minor.optional().unwrap_or_else(|| syn::parse_quote!(0));
     let decl = declaration();
     let model = quote!(#decl::application_schema);
+    let provider_check = provider.optional().map(|provider| quote_spanned! {provider.span()=>
+        const _: () = {
+            ::core::assert!(
+                #model::ApplicationInvariantOperationalContract::is_primary_relational_provider(#provider),
+                "WorthQueryInvariant expects PRIMARY_RELATIONAL_PROVIDER (\"primary-relational-provider\")",
+            );
+        };
+    });
     let observed = observed.optional();
     let source = observed.as_ref().map(|rows| {
         let index = &rows.index;
@@ -116,6 +126,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     });
     let observed = observed.map(|rows| observed_method(rows, &header, &schema));
     Ok(quote! {
+        #provider_check
         impl #parameters #model::ApplicationInvariantMarkerIdentity<#schema>
             for #name #arguments #constraints
         {
@@ -137,13 +148,25 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
                         [#(#model::ApplicationInvariantGroup::#groups),*],
                         read_closure,
                         applies,
-                        #provider,
+                        #model::PRIMARY_RELATIONAL_PROVIDER,
                         #cost,
                     ),
                 ) #source
             }
         }
     })
+}
+
+fn validate_id(id: &LitStr) -> syn::Result<()> {
+    let text = id.value();
+    if worth_foundational_identities::facade::is_valid_simple_identifier(&text) {
+        Ok(())
+    } else {
+        Err(syn::Error::new(
+            id.span(),
+            format!("invariant id {text:?} must be a single, nonempty identifier without dots, whitespace or control characters"),
+        ))
+    }
 }
 
 fn scopes(meta: &ParseNestedMeta<'_>) -> syn::Result<Vec<Expr>> {
@@ -247,7 +270,7 @@ mod tests {
         ] {
             let input = syn::parse_str(&format!(
                 r#"#[worth_query(schema = Schema, id = "rule", point = CommitBoundary,
-                    enforce = BlockCommit, provider = "RuleProvider", cost = Touched,
+                    enforce = BlockCommit, cost = Touched,
                     {clauses})]
                     struct Rule;"#
             ))

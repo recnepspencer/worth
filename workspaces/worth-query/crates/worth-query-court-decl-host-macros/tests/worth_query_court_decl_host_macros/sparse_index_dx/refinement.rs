@@ -35,7 +35,7 @@ pub struct RefinedTitleIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SparseSchema, context = Desktop, namespace = SPARSE, member,
-    scope = InboxRow::COL.inbox_id, managed_index = RefinedTitleIndex, managed_index_refined, lanes = OneShot,
+    scope = InboxRow::COL.inbox_id, public = true, managed_index = RefinedTitleIndex, managed_index_refined, lanes = OneShot,
     order_by(TaskView::id(), Ascending), limits = 64,
 )]
 pub struct FindExactTitle {

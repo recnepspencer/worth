@@ -70,3 +70,9 @@ fn a_twelve_member_fragment_registers_every_member_in_order() {
     let lowered = LOWERED.with(|lowered| lowered.borrow().clone());
     assert_eq!(lowered, (1..=12).collect::<Vec<_>>());
 }
+
+#[test]
+fn a_late_fragment_member_has_a_typed_membership_witness() {
+    fn require_member<T: fragment::In<Members, Witness, WideSchema>, Members, Witness>() {}
+    require_member::<M12, <WideSchema as Fragment>::Members, _>();
+}

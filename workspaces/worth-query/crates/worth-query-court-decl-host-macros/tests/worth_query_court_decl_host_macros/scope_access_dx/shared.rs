@@ -55,7 +55,7 @@ worth_query_remote_codec!(SharedProject { id, name });
 #[derive(Clone, Debug, Eq, PartialEq, WorthQuery)]
 #[worth_query(
     schema = WorthLiveSchema, context = Desktop, namespace = SHARED, member,
-    result = SharedProject, root = Project, scope = ProjectRow::COL.project_id,
+    result = SharedProject, public = true, root = Project, scope = ProjectRow::COL.project_id,
     cardinality = ExactlyOne, limits = 1,
     disclosure = project_access::disclosure(), disclose_by = project_access::scope_view(),
     live = effect(

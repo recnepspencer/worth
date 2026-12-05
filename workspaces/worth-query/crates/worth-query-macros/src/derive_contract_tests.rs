@@ -165,14 +165,25 @@ derive_contract!(
 );
 
 derive_contract!(
+    invariant_rejects_a_dotted_id_at_the_declaration,
+    invariant::expand,
+    r#"#[worth_query(schema = Schema, id = "limit", point = CommitBoundary, enforce = BlockCommit,
+        groups(RelationIntegrity), cost = Cost, reads(ITEM), applies = reads)] struct Limit;"#,
+    "PRIMARY_RELATIONAL_PROVIDER",
+    r#"#[worth_query(schema = Schema, id = "item.limit", point = CommitBoundary, enforce = BlockCommit,
+        groups(RelationIntegrity), cost = Cost, reads(ITEM), applies = reads)] struct Limit;"#,
+    "invariant id \"item.limit\""
+);
+
+derive_contract!(
     invariant_emits_its_source_requirement_and_refuses_partial_source_syntax,
     invariant::expand,
     r#"#[worth_query(schema = Schema, id = "limit", point = CommitBoundary, enforce = BlockCommit,
-        groups(RelationIntegrity), cost = Cost, provider = "provider", reads(ITEM), applies = reads,
+        groups(RelationIntegrity), cost = Cost, reads(ITEM), applies = reads,
         observed_rows(index = Index, entity = Entity))] struct Limit;"#,
     "managed_index_source",
     r#"#[worth_query(schema = Schema, id = "limit", point = CommitBoundary, enforce = BlockCommit,
-        groups(RelationIntegrity), cost = Cost, provider = "provider", reads(ITEM), applies = reads,
+        groups(RelationIntegrity), cost = Cost, reads(ITEM), applies = reads,
         observed_rows(index = Index))] struct Limit;"#,
     "entity"
 );

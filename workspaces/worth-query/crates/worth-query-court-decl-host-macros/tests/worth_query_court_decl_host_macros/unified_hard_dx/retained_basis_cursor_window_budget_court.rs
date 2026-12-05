@@ -294,7 +294,7 @@ impl<Query: ApplicationQueryMarkerIdentity<DaymarkSchema>>
     context = DaymarkContext,
     namespace = EXPANDING_NS,
     result = ExpandingRow,
-    root = Task,
+    public = true, root = Task,
     scope = ProjectFactsValue::COL.project_key,
     root_path(Contains),
     order_by(TaskRow::task_key(), Ascending),

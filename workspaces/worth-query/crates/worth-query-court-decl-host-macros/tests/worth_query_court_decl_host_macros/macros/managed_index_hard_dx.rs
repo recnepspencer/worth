@@ -179,7 +179,7 @@ use super::managed_index_hard_dx_probes::{QueryBox2D, QueryBox2DBinding};
     context = ShopContext,
     namespace = SOURCE_NS,
     result = EquipmentRowBinding,
-    root = Equipment,
+    public = true, root = Equipment,
     scope = FloorRow::COL.floor_id,
     limits = 64,
 )]
@@ -216,7 +216,7 @@ fn native_refuse_cold_is_a_typed_managed_index_posture() {
     context = ShopContext,
     namespace = FIND_BOX_NS,
     scope = FloorRow::COL.floor_id,
-    managed_index = EquipmentBoxIndex,
+    public = true, managed_index = EquipmentBoxIndex,
     lanes = OneShotAndLive,
     limits = 64,
 )]
@@ -233,7 +233,7 @@ pub struct FindEquipmentInBox {
     context = ShopContext,
     namespace = FIND_TITLE_NS,
     scope = FloorRow::COL.floor_id,
-    managed_index = EquipmentTitleIndex,
+    public = true, managed_index = EquipmentTitleIndex,
     lanes = OneShotAndLive,
     limits = 64,
 )]

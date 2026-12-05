@@ -17,6 +17,7 @@ use syn::{DeriveInput, Expr, FieldsNamed, Ident, LitStr, Path, Type};
 
 mod definition;
 mod scope;
+pub(super) use definition::QueryAuthorization;
 use definition::RawDefinitionKeys;
 pub(super) use scope::{QueryScope, StructScope};
 
@@ -50,6 +51,8 @@ const STRUCT_KEYS: &[&str] = &[
     "basis_support",
     "lanes",
     "ability",
+    "authorization",
+    "public",
     "explicit_shape",
     "audit_history",
     "summary",
@@ -125,7 +128,7 @@ pub(super) struct DefinitionDefaults {
     pub(super) disclose_by: Option<Expr>,
     pub(super) basis_support: Option<Expr>,
     pub(super) lanes: Option<Expr>,
-    pub(super) ability: Option<Expr>,
+    pub(super) authorization: QueryAuthorization,
     pub(super) explicit_shape: bool,
     pub(super) live: Option<LiveMode>,
     pub(super) root_paths: Vec<RootPathSpec>,
@@ -188,9 +191,9 @@ impl QueryDeclaration {
             parameters_fn.is_some(),
             managed_index.is_some(),
         )?;
-        let definition = keys
-            .definition
-            .finish(&schema, managed_index.as_ref(), &params)?;
+        let definition =
+            keys.definition
+                .finish(&schema, managed_index.as_ref(), &params, missing)?;
         let query = keys
             .query
             .optional()
@@ -329,7 +332,7 @@ impl StructKeys {
             "disclose_by" => self.definition.disclose_by.set(meta, value(meta)?),
             "basis_support" => self.definition.basis_support.set(meta, value(meta)?),
             "lanes" => self.definition.lanes.set(meta, value(meta)?),
-            "ability" => self.definition.ability.set(meta, value(meta)?),
+            "ability" | "authorization" | "public" => self.definition.read_authorization(key, meta),
             "explicit_shape" => self.definition.explicit_shape.set(meta, flag(meta)?),
             "audit_history" => self.audit_history.set(meta, flag(meta)?),
             "live" => self.definition.live.set(meta, parse_live_mode(meta)?),

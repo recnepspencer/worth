@@ -223,7 +223,7 @@ mod hygiene_collision {
         context = HygContext,
         namespace = HYG_NS,
         result = HygienicRelatedTaskRow,
-        root = HygTask,
+        public = true, root = HygTask,
         scope = HygProjectValue::COL.project_key,
         root_path(HygContains),
         where_equal(HygTaskValue::COL.state = "OPEN"),

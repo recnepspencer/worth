@@ -103,7 +103,7 @@ pub struct TaskTitle {
 }
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = TaskSchema, context = BoardContext, namespace = BOARD, member,
-    result = TaskTitle, root = Task, scope = TaskRow::COL.key, cardinality = ExactlyOne, limits = 1)]
+    result = TaskTitle, public = true, root = Task, scope = TaskRow::COL.key, cardinality = ExactlyOne, limits = 1)]
 pub struct ReadTask {
     #[worth_query(scope)]
     pub key: u64,

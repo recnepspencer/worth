@@ -357,25 +357,33 @@ impl<S, K> ApplicationNameSchemeBuilder<S, K> {
 pub(crate) fn validate_erased_scheme_identifiers(
     definition: &ErasedApplicationNameScheme,
 ) -> Result<(), crate::application_schema::ApplicationSchemaDeclarationDenial> {
-    validate_scheme_identifier(definition.scheme_id())
-        .and_then(|()| validate_subject_name(definition.scheme_id(), definition.subject_name()))
-        .and_then(|()| {
-            for role in definition.role_order() {
-                validate_role_name(definition.scheme_id(), role)?;
-            }
-            for dependency in definition.role_dependencies() {
-                validate_role_name(definition.scheme_id(), dependency.role())?;
-                validate_role_name(definition.scheme_id(), dependency.depends_on())?;
-            }
-            for role in definition.discriminator_referenced_roles() {
-                validate_role_name(definition.scheme_id(), role)?;
-            }
-            if let Some(disc_id) = definition.split_discriminator_identity() {
-                validate_discriminator_identity(definition.scheme_id(), disc_id)?;
-            }
-            Ok(())
-        })
-        .map_err(|_| {
-            crate::application_schema::ApplicationSchemaDeclarationDenial::InvalidIdentifier
-        })
+    use crate::application_schema::ApplicationSchemaDeclarationDenial as Denial;
+
+    let scheme = definition.scheme_id();
+    let subject = definition.subject_name();
+    validate_scheme_identifier(scheme).map_err(|_| Denial::invalid_identifier(scheme))?;
+    validate_subject_name(scheme, subject).map_err(|_| Denial::invalid_identifier(subject))?;
+    let dependency_roles = definition
+        .role_dependencies()
+        .iter()
+        .flat_map(|dependency| [dependency.role(), dependency.depends_on()]);
+    for role in definition
+        .role_order()
+        .iter()
+        .map(String::as_str)
+        .chain(dependency_roles)
+        .chain(
+            definition
+                .discriminator_referenced_roles()
+                .iter()
+                .map(String::as_str),
+        )
+    {
+        validate_role_name(scheme, role).map_err(|_| Denial::invalid_identifier(role))?;
+    }
+    if let Some(discriminator) = definition.split_discriminator_identity() {
+        validate_discriminator_identity(scheme, discriminator)
+            .map_err(|_| Denial::invalid_identifier(discriminator))?;
+    }
+    Ok(())
 }

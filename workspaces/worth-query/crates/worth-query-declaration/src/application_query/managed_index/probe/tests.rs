@@ -37,7 +37,7 @@ impl BinaryValueDelegate for ProbeByte {
 }
 
 crate::worth_query_value_binding!(ProbeByteBinding for ProbeByteValue {
-    identity: "worth.test.managed-index.probe-byte.v1", binary: ProbeByte,
+    identity: "worth.test.managed-index.probe-byte.v1", binary: ProbeByte
 });
 
 #[derive(worth_foundational::facade::WorthValue)]

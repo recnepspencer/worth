@@ -183,7 +183,7 @@ pub struct PartView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = PartView, root = Part, scope = PartRow::COL.part_number, limits = 1,
+    result = PartView, public = true, root = Part, scope = PartRow::COL.part_number, limits = 1,
 )]
 pub struct ReadPart {
     #[worth_query(scope)]

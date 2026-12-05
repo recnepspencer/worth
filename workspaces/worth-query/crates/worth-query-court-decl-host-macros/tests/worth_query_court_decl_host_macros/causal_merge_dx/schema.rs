@@ -180,7 +180,7 @@ pub struct FootprintView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = PartView, root = Part, scope = PartRow::COL.id,
+    result = PartView, public = true, root = Part, scope = PartRow::COL.id,
     cardinality = ExactlyOne, limits = 8, live = whole_result,
 )]
 pub struct ReadPart {
@@ -191,7 +191,7 @@ pub struct ReadPart {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = FootprintView, root = Footprint, scope = PartRow::COL.id,
+    result = FootprintView, public = true, root = Footprint, scope = PartRow::COL.id,
     root_path(forward(PartFootprint)),
     cardinality = OptionalOne, limits = 8, live = whole_result,
 )]

@@ -17,6 +17,7 @@ use worth_query_installation::facade::{
 use worth_runtime_bridge::facade::{BridgeConditionalDenial, BridgeConditionalRuntimeBuilder};
 use worth_signal::facade::durability::{InstalledSignalReading, SignalReadingTopology};
 
+use super::super::denial::GOVERNED_MEMO_HINT;
 use super::super::invariant_projection::read_basis::reading_epochs::ReadingTouchEpochs;
 use super::reading::WorthQueryReadingMeta;
 use super::reading_memo::{InstalledReadingMemo, WorthQueryReadingDisclosure};
@@ -60,7 +61,8 @@ pub enum WorthQueryReadingRegistrationDenial {
     EffectfulOperation,
     DuplicateReading,
     /// A reading governed by per-principal authority keeps answers without
-    /// saying whose they are.
+    /// saying whose they are. Add `disclosure_scope_key = principal` inside
+    /// `memoize(...)` on `#[derive(WorthQueryReading)]`.
     UndisclosedGovernedMemo,
 }
 
@@ -72,9 +74,7 @@ impl std::fmt::Display for WorthQueryReadingRegistrationDenial {
             Self::InvalidIdentity => "invalid reading identity",
             Self::EffectfulOperation => "reading operation declares effects",
             Self::DuplicateReading => "reading type or declared identity is already installed",
-            Self::UndisclosedGovernedMemo => {
-                "a governed reading must declare a disclosure_scope_key to memoize"
-            }
+            Self::UndisclosedGovernedMemo => GOVERNED_MEMO_HINT,
         })
     }
 }

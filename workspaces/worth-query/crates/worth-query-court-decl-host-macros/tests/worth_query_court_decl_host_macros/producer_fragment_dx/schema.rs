@@ -291,7 +291,7 @@ pub struct OutlineView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = OUTLINES, member,
-    result = SketchView, root = Sketch, scope = SketchRow::COL.id,
+    result = SketchView, public = true, root = Sketch, scope = SketchRow::COL.id,
     cardinality = ExactlyOne, limits = 8,
 )]
 pub struct ReadSketch {
@@ -302,7 +302,7 @@ pub struct ReadSketch {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = OUTLINES, member,
-    result = OutlineView, root = Outline, scope = SketchRow::COL.id,
+    result = OutlineView, public = true, root = Outline, scope = SketchRow::COL.id,
     root_path(reverse(OutlineOf)),
     cardinality = OptionalOne, limits = 8,
 )]

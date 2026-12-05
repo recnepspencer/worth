@@ -6,6 +6,51 @@
 /// instead uses `native_envelope: DomainEnvelope` and its pure domain readers.
 /// The manual scalar arm takes an encoder and an `Option<Value>` decoder.
 /// Domain validators return `Result<(), &'static str>`.
+///
+/// For a variable-length binary record column, implement
+/// [`BinaryValueDelegate`](crate::facade::application_schema::BinaryValueDelegate)
+/// for the column value's codec and declare `binary: Delegate`. The binding
+/// uses `ScalarAspectType::InlineBytes`. Implement `Scalar<Value>` on the
+/// record's binding set and use the binding set in `#[worth_query(bindings = ...)]`.
+///
+/// ```
+/// use worth_query_declaration::facade::application_schema::{
+///     fragment::Scalar, ApplicationReadableScalarValueBinding, ApplicationScalarValueBinding,
+///     BinaryValueDelegate, BinaryValueWriter, ScalarAspectType, ValueCodecDenial, ValueDecodeAdmission,
+/// };
+/// use worth_query_declaration::{worth_query_native_scalar_bindings, worth_query_value_binding};
+///
+/// struct BytesCodec;
+/// impl BinaryValueDelegate for BytesCodec {
+///     type Value = Vec<u8>;
+///     const MAXIMUM_WIRE_BYTES: usize = 1025;
+///
+///     fn encode(value: &Vec<u8>, output: &mut dyn BinaryValueWriter) -> Result<(), ValueCodecDenial> {
+///         output.write(&[1])?;
+///         output.write(value)
+///     }
+///
+///     fn admit(raw: &[u8], admission: &mut ValueDecodeAdmission<'_>) -> Result<Vec<u8>, ValueCodecDenial> {
+///         let [1, data @ ..] = raw else { return Err(ValueCodecDenial::Malformed) };
+///         admission.admit(data.len(), data.len())?;
+///         let mut value = Vec::new();
+///         value.try_reserve_exact(data.len()).map_err(|_| ValueCodecDenial::Allocation)?;
+///         value.extend_from_slice(data);
+///         Ok(value)
+///     }
+/// }
+/// worth_query_value_binding!(Bytes for Vec<u8> {
+///     identity: "example.bytes.v1", binary: BytesCodec
+/// });
+/// worth_query_native_scalar_bindings!(Codecs);
+/// impl Scalar<Vec<u8>> for Codecs {
+///     type Binding = Bytes;
+/// }
+/// assert_eq!(Bytes::SCALAR_FAMILY, ScalarAspectType::InlineBytes);
+/// for value in [vec![], vec![4, 7, 2]] {
+///     assert_eq!(Bytes::decode(&Bytes::encode(&value).unwrap()).unwrap(), value);
+/// }
+/// ```
 #[macro_export]
 macro_rules! worth_query_value_binding {
     ($vis:vis $Binding:ident for $Value:ty {
@@ -16,9 +61,9 @@ macro_rules! worth_query_value_binding {
         });
     };
     ($vis:vis $Binding:ident for $Value:ty {
-        identity: $identity:literal, binary: $Delegate:ty,
-        $(unit: $unit:literal,)? $(frame: $frame:literal,)?
-        $(validate: $validate:path $(,)?)?
+        identity: $identity:literal, binary: $Delegate:ty
+        $(, unit: $unit:literal)? $(, frame: $frame:literal)?
+        $(, validate: $validate:path)? $(,)?
     }) => {
         $crate::__worth_query_binary_value_binding!($vis $Binding for $Value {
             identity: $identity, binary: $Delegate,

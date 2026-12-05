@@ -127,7 +127,7 @@ pub struct InvoiceView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = InvoiceSchema, context = Desktop, namespace = BILLING, member,
-    result = InvoiceView, root = Invoice, scope = CustomerRow::COL.customer_number,
+    result = InvoiceView, public = true, root = Invoice, scope = CustomerRow::COL.customer_number,
     root_path(CustomerInvoice), limits = 512,
 )]
 pub struct CustomerInvoices {
@@ -146,7 +146,7 @@ pub struct ByReference;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = InvoiceSchema, context = Desktop, namespace = BILLING, member,
-    scope = CustomerRow::COL.customer_number, managed_index = ByReference, limits = 512,
+    scope = CustomerRow::COL.customer_number, public = true, managed_index = ByReference, limits = 512,
 )]
 pub struct FindReference {
     #[worth_query(scope)]

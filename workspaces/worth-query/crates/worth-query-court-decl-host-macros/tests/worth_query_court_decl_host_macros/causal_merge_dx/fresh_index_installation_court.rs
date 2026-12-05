@@ -27,7 +27,7 @@ pub struct IndexedFootprint {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    result = IndexedFootprint, root = Footprint, scope = PartRow::COL.id,
+    result = IndexedFootprint, public = true, root = Footprint, scope = PartRow::COL.id,
     root_path(forward(PartFootprint)), limits = 8,
 )]
 pub struct FootprintSource {
@@ -45,7 +45,7 @@ pub struct FootprintIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
-    scope = PartRow::COL.id, managed_index = FootprintIndex, limits = 8,
+    scope = PartRow::COL.id, public = true, managed_index = FootprintIndex, limits = 8,
 )]
 pub struct FindFootprint {
     #[worth_query(scope)]

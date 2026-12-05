@@ -122,7 +122,7 @@ pub struct LotView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = LotView, root = Lot, scope = LotRow::COL.lot_id, cardinality = ExactlyOne, limits = 1,
+    result = LotView, public = true, root = Lot, scope = LotRow::COL.lot_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadLot {
     #[worth_query(scope)]

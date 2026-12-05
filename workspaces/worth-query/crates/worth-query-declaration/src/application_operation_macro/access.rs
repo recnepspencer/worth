@@ -162,6 +162,10 @@ macro_rules! __worth_query_operation_access {
     (@register writes $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write($operation, $Member))*
     };
+    (@capabilities writes_relation_fields $Operation:tt [$($Member:ty => $field:expr),* $(,)?]) => {};
+    (@register writes_relation_fields $schema:ident $operation:ident [$($Member:ty => $field:expr),* $(,)?]) => {
+        $schema$(.operation_write_relation_field::<_, _, $Member>($operation, $field))*
+    };
     (@capabilities writes_optional_records $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register writes_optional_records $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write_optional_record($operation, $Member))*

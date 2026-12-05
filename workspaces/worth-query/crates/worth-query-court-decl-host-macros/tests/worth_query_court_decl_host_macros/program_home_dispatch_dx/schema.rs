@@ -125,7 +125,7 @@ pub struct OrderView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DeskSchema, context = Desk, namespace = DESK, member,
-    result = OrderView, root = Order, scope = OrderRow::COL.po_number,
+    result = OrderView, public = true, root = Order, scope = OrderRow::COL.po_number,
     cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadOrder {

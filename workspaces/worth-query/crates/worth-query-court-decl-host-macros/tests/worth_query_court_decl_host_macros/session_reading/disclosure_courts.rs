@@ -64,4 +64,8 @@ fn a_governed_memo_without_a_disclosure_scope_is_refused_at_installation() {
         cause.kind(),
         WorthQueryPrimaryGraphInstallationDenialKind::ReadingMemoUndisclosed
     );
+    assert!(
+        cause.to_string().contains("disclosure_scope_key = principal"),
+        "{cause}"
+    );
 }

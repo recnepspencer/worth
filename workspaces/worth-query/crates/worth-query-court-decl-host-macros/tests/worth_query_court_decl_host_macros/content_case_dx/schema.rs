@@ -198,7 +198,7 @@ pub struct SketchView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = SOLVE, member,
-    result = SketchView, root = Sketch, scope = SketchRow::COL.id,
+    result = SketchView, public = true, root = Sketch, scope = SketchRow::COL.id,
     cardinality = OptionalOne, limits = 8,
 )]
 pub struct ReadSketch {

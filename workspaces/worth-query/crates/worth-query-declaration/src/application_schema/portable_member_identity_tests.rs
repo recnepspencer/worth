@@ -230,7 +230,9 @@ fn blank_portable_type_identity_is_rejected_before_canonical_meaning() {
         .unwrap_err();
     assert_eq!(
         denial,
-        ApplicationSchemaDeclarationDenial::InvalidIdentifier
+        ApplicationSchemaDeclarationDenial::InvalidIdentifier {
+            identifier: "".into()
+        }
     );
 }
 
@@ -302,7 +304,9 @@ fn blank_capability_marker_identity_is_rejected() {
         .unwrap_err();
     assert_eq!(
         denial,
-        ApplicationSchemaDeclarationDenial::InvalidIdentifier
+        ApplicationSchemaDeclarationDenial::InvalidIdentifier {
+            identifier: "".into()
+        }
     );
 
     let slot_denial = ApplicationSchemaDeclarationBuilder::<Schema>::from_fragment(PortableRecords)
@@ -313,7 +317,9 @@ fn blank_capability_marker_identity_is_rejected() {
         .unwrap_err();
     assert_eq!(
         slot_denial,
-        ApplicationSchemaDeclarationDenial::InvalidIdentifier
+        ApplicationSchemaDeclarationDenial::InvalidIdentifier {
+            identifier: "".into()
+        }
     );
 
     let provenance_denial = ApplicationSchemaDeclarationBuilder::<Schema>::for_schema()
@@ -322,7 +328,9 @@ fn blank_capability_marker_identity_is_rejected() {
         .unwrap_err();
     assert_eq!(
         provenance_denial,
-        ApplicationSchemaDeclarationDenial::InvalidIdentifier
+        ApplicationSchemaDeclarationDenial::InvalidIdentifier {
+            identifier: "".into()
+        }
     );
 }
 

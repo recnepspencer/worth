@@ -117,7 +117,7 @@ fn query_derives_defaults_omits_no_parameters_and_is_copy_clone_clean() {
     let input = syn::parse_str(
         "#[worth_query(schema = Schema, context = BoardContext, namespace = SEARCH, \
          query = SearchQuery, binding = SearchBinding, result = RowBinding, \
-         root = Task, limits = 32, name = \"task_search\")] \
+         root = Task, public = true, limits = 32, name = \"task_search\")] \
          pub struct Search { #[worth_query(scope = ProjectKey)] pub project: u64, pub q: String }",
     )
     .unwrap();
@@ -184,7 +184,7 @@ fn explicit_shape_query_omits_default_definition_and_requires_root() {
     let input = syn::parse_str(
         "#[worth_query(schema = Schema, context = BoardContext, namespace = READ, \
          query = DomainQuery, binding = DomainBinding, result = DomainCarrierBinding, \
-         root = Task, explicit_shape, limits = 8)] \
+         root = Task, public = true, explicit_shape, limits = 8)] \
          pub struct ReadDomain { #[worth_query(scope = ProjectKey)] pub project: u64 }",
     )
     .unwrap();
@@ -198,7 +198,7 @@ fn unit_struct_query_with_scope_value_and_overridden_defaults_expands_cleanly() 
     let input = syn::parse_str(
         "#[worth_query(schema = Schema, context = BoardContext, namespace = INBOX, \
          query = InboxQuery, binding = InboxBinding, result = RowBinding, \
-         scope = ProjectKey, scope_value = inbox_key, root = Task, \
+         scope = ProjectKey, scope_value = inbox_key, public = true, root = Task, \
          cardinality = ExactlyOne, basis_support = CurrentOnly, limits = 1)] \
          pub struct ReadInbox;",
     )
@@ -256,7 +256,7 @@ fn managed_index_query_wires_probe_binding_defaults_and_refuses_malformed_shapes
 
     let input = syn::parse_str(
         "#[worth_query(schema = Schema, context = ShopContext, namespace = FIND, \
-         scope = FloorId, managed_index = EquipmentBoxIndex, lanes = OneShotAndLive, limits = 64)] \
+         scope = FloorId, managed_index = EquipmentBoxIndex, public = true, lanes = OneShotAndLive, limits = 64)] \
          pub struct FindEquipmentInBox { \
              #[worth_query(scope)] pub floor: String, \
              #[worth_query(probe)] pub region: QueryBox2D, \
@@ -329,7 +329,7 @@ fn unified_predicates_optional_params_related_and_live_whole_result_expand_clean
 
     let input = syn::parse_str(
         "#[worth_query(schema = __WorthQuerySchema, context = Ctx, namespace = NS, \
-         result = TaskRow, root = Task, fields = TaskFacts, root_path(Contains), \
+         result = TaskRow, root = Task, public = true, fields = TaskFacts, root_path(Contains), \
          where_equal(state = \"OPEN\"), where_optional(priority = priority), \
          where_lte_optional(due_date = due_before), \
          where_no_related(BlockedBy, state = \"OPEN\"), \

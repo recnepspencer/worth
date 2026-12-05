@@ -9,6 +9,8 @@ pub enum ApplicationIdentityNamespaceDenial {
     InvalidOverride { role: ApplicationIdentityRole },
     /// The slot field is empty, contains `.`, or a byte outside printable ASCII.
     InvalidSlotField,
+    /// An application role is invalid, reserved, or collides with an override.
+    InvalidCustomRole,
     /// A derived identity or override would exceed the identity bound.
     Overlong { required: usize, maximum: usize },
     /// The role already carries an explicit override.
@@ -33,6 +35,9 @@ impl ApplicationIdentityNamespaceDenial {
             }
             Self::InvalidSlotField => {
                 "identity slot field must be one non-empty printable ASCII segment without `.`"
+            }
+            Self::InvalidCustomRole => {
+                "custom identity role must be one printable ASCII segment that does not use a built-in role, slot, or override"
             }
             Self::Overlong { .. } => "derived identity exceeds the application identity bound",
             Self::DuplicateOverride { .. } => "identity role already has an explicit override",
@@ -64,6 +69,7 @@ impl std::fmt::Display for ApplicationIdentityNamespaceDenial {
             ),
             Self::InvalidRoot
             | Self::InvalidSlotField
+            | Self::InvalidCustomRole
             | Self::InvalidMember
             | Self::MemberWithOverrides => formatter.write_str(self.message()),
         }

@@ -13,13 +13,16 @@ use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{Expr, Ident, Token, Type};
 
+mod relation;
+pub(crate) use relation::lower_relation_writes;
+
 pub(crate) fn lower_markers(access: TokenStream) -> syn::Result<TokenStream> {
     let (operation, access) = (|input: syn::parse::ParseStream<'_>| {
         Ok((input.parse::<Ident>()?, input.parse::<TokenStream>()?))
     })
     .parse2(access)?;
     let declaration = crate::facade_paths::declaration();
-    let markers = with_declared_writes(Vec::new(), Some(&access), false)
+    let markers = with_declared_writes(Vec::new(), Some(&access), false, Vec::new())
         .into_iter()
         .flat_map(|(_, markers)| markers);
     Ok(quote!(#declaration::worth_query_operation_writes!(#operation => [#(#markers),*]);))
@@ -29,17 +32,18 @@ pub(crate) fn with_declared_writes(
     mut capabilities: Vec<(Ident, Vec<Type>)>,
     access: Option<&TokenStream>,
     generic: bool,
+    relation_markers: Vec<Type>,
 ) -> Vec<(Ident, Vec<Type>)> {
-    let Some(access) = access.filter(|_| !generic) else {
-        return capabilities;
-    };
     let position = capabilities.iter().position(|(kind, _)| kind == "writes");
     let mut seen = position.map_or_else(Vec::new, |index| {
         capabilities[index].1.iter().map(spelling).collect()
     });
-    let markers: Vec<Type> = write_clauses(access)
+    let markers: Vec<Type> = access
+        .filter(|_| !generic)
         .into_iter()
+        .flat_map(write_clauses)
         .flat_map(nominal_markers)
+        .chain(relation_markers)
         .filter(|marker| {
             let marker = spelling(marker);
             let fresh = !seen.contains(&marker);

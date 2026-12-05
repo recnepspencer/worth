@@ -262,7 +262,7 @@ pub(crate) fn validate_erased_group_scheme_identifiers(
         .flatten()
     {
         super::validate_role_name(scheme_id, role).map_err(|_| {
-            crate::application_schema::ApplicationSchemaDeclarationDenial::InvalidIdentifier
+            crate::application_schema::ApplicationSchemaDeclarationDenial::invalid_identifier(role)
         })?;
     }
     Ok(())

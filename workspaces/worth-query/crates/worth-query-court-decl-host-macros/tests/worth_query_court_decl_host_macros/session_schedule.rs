@@ -159,7 +159,7 @@ impl WorthQueryRecurringRow for RuleRow {
 }
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = Schema, context = Context, namespace = NAMESPACE, member,
-    result = RuleRow, root = Rule, scope = RuleIdentityRecord::COL.id, root_path(Rules),
+    result = RuleRow, public = true, root = Rule, scope = RuleIdentityRecord::COL.id, root_path(Rules),
     order_by(RuleRow::id(), Ascending), limits = 4)]
 struct ReadRules {
     #[worth_query(scope)]

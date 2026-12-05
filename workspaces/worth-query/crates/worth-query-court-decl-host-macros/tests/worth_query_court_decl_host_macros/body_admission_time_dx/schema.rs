@@ -166,7 +166,7 @@ pub struct TicketView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DeskSchema, context = Desktop, namespace = DESK, member,
-    result = TicketView, root = Ticket, scope = TicketRow::COL.ticket_id, cardinality = ExactlyOne, limits = 1,
+    result = TicketView, public = true, root = Ticket, scope = TicketRow::COL.ticket_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadTicket {
     #[worth_query(scope)]
@@ -185,7 +185,7 @@ pub struct EntryView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DeskSchema, context = Desktop, namespace = DESK, member,
-    result = EntryView, root = Entry, scope = EntryRow::COL.entry_id, cardinality = ExactlyOne, limits = 1,
+    result = EntryView, public = true, root = Entry, scope = EntryRow::COL.entry_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadEntry {
     #[worth_query(scope)]
@@ -204,7 +204,7 @@ pub struct DeskView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = DeskSchema, context = Desktop, namespace = DESK, member,
-    result = DeskView, root = Desk, scope = DeskRow::COL.desk_id, cardinality = ExactlyOne, limits = 1,
+    result = DeskView, public = true, root = Desk, scope = DeskRow::COL.desk_id, cardinality = ExactlyOne, limits = 1,
 )]
 pub struct ReadDesk {
     #[worth_query(scope)]

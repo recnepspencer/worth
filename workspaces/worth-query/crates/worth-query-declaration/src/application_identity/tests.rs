@@ -214,3 +214,35 @@ fn reserved_nested_and_overridden_members_are_refused() {
         Err(Denial::MemberWithOverrides)
     );
 }
+#[test]
+fn a_typed_application_role_keeps_the_namespace_and_its_reserved_roles() {
+    enum ExportRole {
+        Manifest,
+    }
+    impl ExportRole {
+        const fn segment(self) -> &'static str {
+            match self {
+                Self::Manifest => "manifest",
+            }
+        }
+    }
+    const ROOT: ApplicationIdentityNamespace =
+        crate::worth_query_identity_namespace!("example.exports");
+    const MEMBER: ApplicationIdentityNamespace = crate::worth_query_identity_member!(ROOT, "daily");
+    const MANIFEST: &str =
+        crate::worth_query_identity!(MEMBER, custom ExportRole::Manifest.segment());
+    const INPUT: &str = crate::worth_query_identity!(MEMBER, input);
+    assert_eq!(MANIFEST, "example.exports.daily.manifest");
+    assert_eq!(INPUT, "example.exports.daily.input");
+    assert_eq!(
+        ROOT.custom_role("slot"),
+        Err(ApplicationIdentityNamespaceDenial::InvalidCustomRole)
+    );
+    let overridden = ROOT
+        .with_override(ApplicationIdentityRole::Binding, "example.exports.manifest")
+        .unwrap();
+    assert_eq!(
+        overridden.custom_role("manifest"),
+        Err(ApplicationIdentityNamespaceDenial::InvalidCustomRole)
+    );
+}

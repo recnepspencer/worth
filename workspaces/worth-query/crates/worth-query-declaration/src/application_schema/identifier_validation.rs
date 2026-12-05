@@ -19,7 +19,9 @@ pub(super) fn validate_schema_header(
     name: &str,
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
     if !worth_foundational_identities::facade::is_valid_role_identifier(owner) {
-        return Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier);
+        return Err(ApplicationSchemaDeclarationDenial::invalid_identifier(
+            owner,
+        ));
     }
     validate_simple_identifier(name)
 }
@@ -28,7 +30,9 @@ pub(super) fn validate_simple_identifier(
     value: &str,
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
     if !worth_foundational_identities::facade::is_valid_simple_identifier(value) {
-        return Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier);
+        return Err(ApplicationSchemaDeclarationDenial::invalid_identifier(
+            value,
+        ));
     }
     Ok(())
 }
@@ -131,9 +135,6 @@ pub(super) fn validate_member_identifiers(
                 ..
             } => {
                 validate_simple_identifier(invariant)?;
-                if *major == 0 && *minor == 0 {
-                    return Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier);
-                }
                 validate_simple_identifier(provider)?;
                 for target in read_closure.iter().chain(applicability) {
                     let value = match target {
@@ -153,12 +154,17 @@ pub(super) fn validate_member_identifiers(
                         super::ApplicationInvariantEnforcement::BlockPublication
                     )
                 );
-                if required_groups.is_empty()
+                if (*major == 0 && *minor == 0)
+                    || required_groups.is_empty()
                     || read_closure.is_empty()
                     || applicability.is_empty()
                     || !valid_enforcement
                 {
-                    return Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier);
+                    return Err(
+                        ApplicationSchemaDeclarationDenial::InvalidInvariantContract {
+                            invariant: invariant.clone(),
+                        },
+                    );
                 }
             }
             ApplicationSchemaMember::Entity { entity } => validate_simple_identifier(entity)?,
@@ -363,7 +369,7 @@ fn validate_portable_type_identity(
     identity
         .is_valid()
         .then_some(())
-        .ok_or(ApplicationSchemaDeclarationDenial::InvalidIdentifier)
+        .ok_or_else(|| ApplicationSchemaDeclarationDenial::invalid_identifier(identity.as_str()))
 }
 
 pub(super) fn validate_portable_type_identifier(
@@ -372,7 +378,9 @@ pub(super) fn validate_portable_type_identifier(
     if worth_foundational_identities::facade::is_valid_identifier_text(value) {
         Ok(())
     } else {
-        Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier)
+        Err(ApplicationSchemaDeclarationDenial::invalid_identifier(
+            value,
+        ))
     }
 }
 

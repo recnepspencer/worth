@@ -3,7 +3,8 @@
 use std::marker::PhantomData;
 
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is not an aspect or relation of entity/fragment `{Owner}`"
+    message = "`{Self}` is not an aspect or relation of entity/fragment `{Owner}`",
+    note = "typed membership supports up to 16 members in one tuple; nest fragment members or split the declaration if needed"
 )]
 pub trait In<Members, Witness, Owner>: private::Sealed<Members, Witness, Owner> {}
 impl<T, Members, Witness, Owner> In<Members, Witness, Owner> for T where
@@ -47,6 +48,13 @@ mod cases;
 mod relation;
 
 macro_rules! tuple_positions {
+    (@prefixes [$($done:ident:$position:literal),*];) => {};
+    (@prefixes [$($done:ident:$position:literal),*];
+        $member:ident:$next:literal $(, $rest:ident:$index:literal)*
+    ) => {
+        tuple_positions!($($done:$position,)* $member:$next);
+        tuple_positions!(@prefixes [$($done:$position,)* $member:$next]; $($rest:$index),*);
+    };
     ($($member:ident:$position:literal),+) => {
         tuple_positions!(@each (); $($member:$position),+);
     };
@@ -72,11 +80,5 @@ macro_rules! tuple_positions {
     (@each ($($before:ident,)*);) => {};
 }
 
-tuple_positions!(A:0);
-tuple_positions!(A:0, B:1);
-tuple_positions!(A:0, B:1, C:2);
-tuple_positions!(A:0, B:1, C:2, D:3);
-tuple_positions!(A:0, B:1, C:2, D:3, E:4);
-tuple_positions!(A:0, B:1, C:2, D:3, E:4, F:5);
-tuple_positions!(A:0, B:1, C:2, D:3, E:4, F:5, G:6);
-tuple_positions!(A:0, B:1, C:2, D:3, E:4, F:5, G:6, H:7);
+tuple_positions!(@prefixes []; A:0, B:1, C:2, D:3, E:4, F:5, G:6, H:7,
+    I:8, J:9, K:10, L:11, M:12, N:13, O:14, P:15);

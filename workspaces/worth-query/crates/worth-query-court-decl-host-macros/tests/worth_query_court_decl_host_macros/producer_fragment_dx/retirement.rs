@@ -39,7 +39,7 @@ pub enum ExtraRetirement {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = OUTLINES, member,
-    result = OutlineView, root = Outline, scope = OutlineRow::COL.sketch,
+    result = OutlineView, public = true, root = Outline, scope = OutlineRow::COL.sketch,
     cardinality = ExactlyOne, limits = 8,
 )]
 pub struct ReadOutlineByKey {

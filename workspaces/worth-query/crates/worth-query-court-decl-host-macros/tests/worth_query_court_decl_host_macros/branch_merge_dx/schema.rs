@@ -234,7 +234,7 @@ pub struct ItemView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = ItemView, root = Item, scope = ItemRow::COL.sku, limits = 1, live = whole_result,
+    result = ItemView, public = true, root = Item, scope = ItemRow::COL.sku, limits = 1, live = whole_result,
 )]
 pub struct ReadItem {
     #[worth_query(scope)]
@@ -251,7 +251,7 @@ pub struct LabelView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = LabelView, root = Label, scope = ItemRow::COL.sku, root_path(Labelled), limits = 16,
+    result = LabelView, public = true, root = Label, scope = ItemRow::COL.sku, root_path(Labelled), limits = 16,
 )]
 pub struct ReadLabels {
     #[worth_query(scope)]
@@ -261,7 +261,7 @@ pub struct ReadLabels {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = LabelView, root = Label, scope = ItemRow::COL.sku, root_path(Restricted), limits = 16,
+    result = LabelView, public = true, root = Label, scope = ItemRow::COL.sku, root_path(Restricted), limits = 16,
 )]
 pub struct ReadRestrictions {
     #[worth_query(scope)]
@@ -271,7 +271,7 @@ pub struct ReadRestrictions {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = LabelView, root = Label, scope = ItemRow::COL.sku, root_path(Pinned), limits = 16,
+    result = LabelView, public = true, root = Label, scope = ItemRow::COL.sku, root_path(Pinned), limits = 16,
 )]
 pub struct ReadPins {
     #[worth_query(scope)]
@@ -297,7 +297,7 @@ pub struct ItemPins {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
-    result = ItemPins, root = Item, scope = ItemRow::COL.sku, limits = 16,
+    result = ItemPins, public = true, root = Item, scope = ItemRow::COL.sku, limits = 16,
 )]
 pub struct ReadPinPayloads {
     #[worth_query(scope)]
@@ -367,7 +367,8 @@ pub enum Edit {
             ItemRow::COL.sku, ItemRow::COL.barcode, ItemRow::COL.title, ItemRow::COL.shelf,
             ItemRow::COL.on_hand, ItemRow::COL.notes, ItemRow::COL.balance,
             MovementRow::COL.movement_id, MovementRow::COL.quantity,
-            ComponentRow::COL.component_key, ComponentRow::COL.title
+            ComponentRow::COL.component_key, ComponentRow::COL.title,
+            Weight => pin_weight(), Weight => pin_tally(), Caption => pin_caption()
         ];
         creates: [Item, Movement, Component];
         deletes: [Item, Movement, Component];
@@ -381,6 +382,3 @@ pub struct EditStock {
     pub by: u64,
     pub edit: Edit,
 }
-
-impl OperationWrites<EditStockOp> for Weight {}
-impl OperationWrites<EditStockOp> for Caption {}

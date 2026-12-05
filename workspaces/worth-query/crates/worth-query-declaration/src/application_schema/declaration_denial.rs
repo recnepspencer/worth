@@ -100,7 +100,13 @@ pub enum ApplicationSchemaDeclarationDenial {
     InvalidRecordField {
         field: super::ApplicationFieldBindingLocus,
     },
-    InvalidIdentifier,
+    InvalidIdentifier {
+        identifier: String,
+    },
+    InvalidInvariantContract {
+        invariant: String,
+    },
+    InvalidDecisionReadIdentity,
     InvalidCanonicalOrdering,
     DuplicateMember,
     ConflictingFieldBinding,
@@ -298,6 +304,12 @@ impl std::error::Error for ApplicationSchemaDeclarationDenial {
 }
 
 impl ApplicationSchemaDeclarationDenial {
+    pub(crate) fn invalid_identifier(identifier: &str) -> Self {
+        Self::InvalidIdentifier {
+            identifier: identifier.to_owned(),
+        }
+    }
+
     pub(crate) fn program_body_dependency(operation: &str) -> Self {
         Self::MissingOperationProgramDependency {
             operation: operation.to_owned(),
