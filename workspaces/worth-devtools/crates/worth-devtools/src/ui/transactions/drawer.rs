@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use spenstar_ui::egui::{Align, Layout, RichText, Ui};
 use spenstar_ui::feedback::Tone;
 
-use worth_query_host::facade::diagnostics::{SchemaCatalog, TransactionEvent, TransactionOutcome};
+use worth_query_host::facade::diagnostics::{SchemaCatalog, TransactionEvent};
 
 use super::contract;
 use super::super::chips::chip_button;
@@ -40,14 +40,9 @@ pub(super) fn draw(
 }
 
 fn outcome_card(ui: &mut Ui, event: &TransactionEvent) {
-    let refused = matches!(event.outcome, TransactionOutcome::Refused { .. });
-    card(ui, refused, |ui| {
+    card(ui, false, |ui| {
         ui.horizontal_wrapped(|ui| {
-            let tone = if refused { Tone::Danger } else { Tone::Success };
-            solid(ui, &status_text(&event.outcome), tone);
-            if let TransactionOutcome::Refused { category: Some(category), .. } = &event.outcome {
-                kv(ui, "Category", &format!("{category:?}"));
-            }
+            solid(ui, &status_text(&event.outcome), Tone::Success);
         });
         ui.horizontal_wrapped(|ui| {
             kv(ui, "Kind", kind_text(event.kind));

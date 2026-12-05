@@ -12,9 +12,13 @@ from query_gate_cost import DOC_SUITES
 from query_gate_courts import FIXTURE
 from workspace import WORKSPACES
 
+# DevTools is its own workspace over worth-query-host; the root excludes it.
+DEVTOOLS = 'workspaces/worth-devtools/Cargo.toml'
+OUTPUTS = ('consumer_docs', 'checkpoint_recovery', 'devtools')
+
 
 def full(reason):
-    return {'consumer_docs': True, 'checkpoint_recovery': True, 'reason': reason}
+    return {'consumer_docs': True, 'checkpoint_recovery': True, 'devtools': True, 'reason': reason}
 
 
 def select(repo, changed, discover=local_package_dirs):
@@ -26,7 +30,7 @@ def select(repo, changed, discover=local_package_dirs):
     docs = any(path in documents for path in changed)
     candidates = [path for path in changed if path not in documents and
                   not path.startswith(('plans/', 'docs/', 'scripts/test_cost/slots/'))]
-    result = {'consumer_docs': docs, 'checkpoint_recovery': False,
+    result = {'consumer_docs': docs, 'checkpoint_recovery': False, 'devtools': False,
               'reason': 'configured documents and Cargo package/input reach'}
     if not candidates:
         return result
@@ -37,8 +41,10 @@ def select(repo, changed, discover=local_package_dirs):
                 result['consumer_docs'] = True
         if workspace_hits(candidates, FIXTURE, discover(repo, FIXTURE, offline=False)):
             result['checkpoint_recovery'] = True
+        if workspace_hits(candidates, DEVTOOLS, discover(repo, DEVTOOLS, offline=False)):
+            result['devtools'] = True
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
-        return full('Cargo graph unavailable; retain both jobs: ' + str(error))
+        return full('Cargo graph unavailable; retain every job: ' + str(error))
     return result
 
 
@@ -53,7 +59,8 @@ def selection(repo, event_name, event, discover=local_package_dirs):
         if scope not in ('all', 'consumer-docs', 'checkpoint-only'):
             return full('unknown manual scope; retain full qualification')
         return {'consumer_docs': scope != 'checkpoint-only',
-                'checkpoint_recovery': scope != 'consumer-docs', 'reason': 'explicit manual ' + scope}
+                'checkpoint_recovery': scope != 'consumer-docs', 'devtools': scope == 'all',
+                'reason': 'explicit manual ' + scope}
     try:
         if event_name == 'pull_request':
             pull = event['pull_request']
@@ -84,7 +91,7 @@ def main():
     print(json.dumps(result, indent=2))
     if args.output:
         with args.output.open('a', encoding='utf-8') as stream:
-            for name in ('consumer_docs', 'checkpoint_recovery'):
+            for name in OUTPUTS:
                 stream.write(f'{name}={str(result[name]).lower()}\n')
     return 0
 

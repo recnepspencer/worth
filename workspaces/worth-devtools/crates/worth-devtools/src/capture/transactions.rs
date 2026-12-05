@@ -137,10 +137,6 @@ pub fn status_text(outcome: &TransactionOutcome) -> String {
     match outcome {
         TransactionOutcome::Committed { revision: Some(revision) } => format!("✓ r{revision}"),
         TransactionOutcome::Committed { revision: None } => "✓".into(),
-        TransactionOutcome::Refused { report_code, domain_refusal_code, .. } => match domain_refusal_code {
-            Some(domain) => format!("× {report_code} · {domain}"),
-            None => format!("× {report_code}"),
-        },
     }
 }
 
@@ -149,6 +145,8 @@ pub fn kind_text(kind: TransactionKind) -> &'static str {
     match kind {
         TransactionKind::Action => "Action",
         TransactionKind::Batch => "Batch",
+        TransactionKind::Workflow => "Workflow",
+        TransactionKind::Writeback => "Writeback",
         TransactionKind::BranchOperation => "Branch",
         _ => "Other",
     }

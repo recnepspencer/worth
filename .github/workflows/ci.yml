@@ -72,6 +72,7 @@ jobs:
     outputs:
       consumer_docs: ${{ steps.select.outputs.consumer_docs }}
       checkpoint_recovery: ${{ steps.select.outputs.checkpoint_recovery }}
+      devtools: ${{ steps.select.outputs.devtools }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -136,6 +137,32 @@ jobs:
           path: |
             target/query-gate/**/*.log
             target/query-gate/**/*.json
+
+  devtools:
+    needs: qualification-selection
+    if: needs.qualification-selection.outputs.devtools == 'true'
+    name: DevTools build and courts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      # The root excludes this workspace, so nothing else compiles DevTools
+      # against the current worth-query-host facade.
+      - name: Cache DevTools Cargo artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            workspaces/worth-devtools/target/debug/*
+            !workspaces/worth-devtools/target/debug/incremental
+          key: ${{ runner.os }}-${{ runner.arch }}-devtools-debug-${{ hashFiles('rust-toolchain.toml', '.cargo/config*', 'workspaces/worth-devtools/Cargo.toml') }}-${{ hashFiles('workspaces/worth-devtools/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-devtools-debug-${{ hashFiles('rust-toolchain.toml', '.cargo/config*', 'workspaces/worth-devtools/Cargo.toml') }}-
+      - name: Build and test DevTools
+        run: >-
+          env -u CARGO_INCREMENTAL cargo test --locked
+          --manifest-path workspaces/worth-devtools/Cargo.toml
 
   line-cap:
     if: github.event_name != 'workflow_dispatch' || (inputs.scope != 'consumer-docs' && inputs.scope != 'checkpoint-only')
