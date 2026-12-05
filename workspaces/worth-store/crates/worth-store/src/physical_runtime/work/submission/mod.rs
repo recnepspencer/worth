@@ -103,6 +103,10 @@ impl PhysicalWorkSubmissionOwner {
         self.shared.runtime
     }
 
+    pub(in crate::physical_runtime) fn capacity(&self) -> PhysicalWorkCapacity {
+        self.shared.capacity
+    }
+
     pub(in crate::physical_runtime) fn new(foundation: PhysicalWorkSubmissionFoundation) -> Self {
         let capacity = foundation.bindings.capacity();
         Self {

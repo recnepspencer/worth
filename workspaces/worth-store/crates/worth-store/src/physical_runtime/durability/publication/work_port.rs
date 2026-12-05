@@ -100,6 +100,10 @@ impl PhysicalRootPublicationWorkPort {
         }
     }
 
+    pub(in crate::physical_runtime) fn root_publication_semantic_bytes(&self) -> usize {
+        self.record.root_publication_basis().semantic_byte_width()
+    }
+
     pub(in crate::physical_runtime) fn execute(
         &self,
         scope: PhysicalRootPublicationWorkScope,
