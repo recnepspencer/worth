@@ -1,5 +1,5 @@
-use super::node::{ColumnNode, ColumnStorage};
 use super::fanout::span;
+use super::node::{ColumnNode, ColumnStorage};
 use crate::storage::substrate::StoredValue;
 
 pub struct SharedColumnIter<'a, T: StoredValue> {

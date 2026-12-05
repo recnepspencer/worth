@@ -36,8 +36,9 @@ fn adoption_counts_actual_path_copies_without_cloning_values() {
     let page_bytes = (PAGE_LEN
         * std::mem::size_of::<Option<crate::storage::substrate::StorageAllocation<Counted>>>())
         as u64;
-    let branch_bytes = ColumnNode::<crate::storage::substrate::StorageAllocation<Counted>>::array_bytes(false)
-        .unwrap();
+    let branch_bytes =
+        ColumnNode::<crate::storage::substrate::StorageAllocation<Counted>>::array_bytes(false)
+            .unwrap();
     // 32 pages sit under one 32-way root: the first write detaches root + page.
     assert_eq!(original.height, 1);
     assert_eq!(

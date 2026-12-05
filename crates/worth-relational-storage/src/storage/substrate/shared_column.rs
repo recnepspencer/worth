@@ -114,19 +114,24 @@ impl<T: StoredValue> SharedColumn<T> {
         if index >= self.len {
             return Ok(None);
         }
-        super::node_memory::scoped(request, |scope| {
-            if self
-                .root
-                .as_ref()
-                .and_then(|root| root.get(index, self.height))
-                .is_none()
-            {
-                let value = self
-                    .default
+        let mut value = if self
+            .root
+            .as_ref()
+            .and_then(|root| root.get(index, self.height))
+            .is_none()
+        {
+            Some(
+                self.default
                     .as_ref()
                     .expect("sparse column retains a default")
-                    .clone();
-                self.set_shared_in(index, &mut Some(value), scope)?;
+                    .clone(),
+            )
+        } else {
+            None
+        };
+        super::node_memory::scoped(request, |scope| {
+            if value.is_some() {
+                self.set_shared_in(index, &mut value, scope)?;
             }
             ColumnNode::carrier_mut(
                 self.root.as_mut().expect("materialized root"),
@@ -255,7 +260,9 @@ impl<T: StoredValue> SharedColumn<T> {
         request: Option<&ExecutionRequest<'_, '_>>,
     ) -> Result<u64, Cause> {
         let mut value = Some(value);
-        super::node_memory::scoped(request, |scope| self.set_shared_in(index, &mut value, scope))
+        super::node_memory::scoped(request, |scope| {
+            self.set_shared_in(index, &mut value, scope)
+        })
     }
     /// Detach (or allocate) the selected path inside one write's node scope.
     fn set_shared_in(

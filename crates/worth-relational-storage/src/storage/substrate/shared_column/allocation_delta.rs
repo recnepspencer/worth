@@ -1,7 +1,7 @@
 //! Compare retained owners by exact allocation identity, pruning reused subtrees.
 use super::{
-    node::{ColumnNode, ColumnStorage},
     fanout::{branch_index, pages_below, span},
+    node::{ColumnNode, ColumnStorage},
     SharedColumn, PAGE_LEN,
 };
 use crate::storage::substrate::{

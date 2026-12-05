@@ -2,8 +2,8 @@
 use super::fanout::{branch_index, BRANCH_LEN};
 use super::PAGE_LEN;
 use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
-use crate::storage::substrate::{StorageAllocation as Arc, StoredValue};
 use crate::storage::substrate::node_memory::NodeScope;
+use crate::storage::substrate::{StorageAllocation as Arc, StoredValue};
 use worth_execution::ExecutionMemoryReservation;
 
 /// One branch's fixed child array; a single allocation like a page.
@@ -126,8 +126,7 @@ impl<T: StoredValue> ColumnNode<T> {
         }
         if Arc::get_mut(this).is_none() {
             let page = matches!(this.storage, ColumnStorage::Page(_));
-            let memory =
-                crate::storage::substrate::node_memory::reserve(scope, Self::bytes(page))?;
+            let memory = crate::storage::substrate::node_memory::reserve(scope, Self::bytes(page))?;
             let array_bytes = Self::array_bytes(page).ok_or(Cause::ChargedBytesOverflow)?;
             let node = Self {
                 storage: this.storage.clone(),
@@ -184,20 +183,29 @@ impl<T: StoredValue> ColumnNode<T> {
             }
             ColumnStorage::Branch(children) => {
                 let selected = &mut children[branch_index(index, height)];
-                let before = selected.as_ref().map_or((0, 0, 0), |child| {
-                    (child.node_count, child.page_count, child.value_count)
-                });
-                if selected.is_none() {
-                    *selected = Some(Self::allocate(height - 1, scope)?);
+                if let Some(existing) = selected.as_mut() {
+                    let before = (
+                        existing.node_count,
+                        existing.page_count,
+                        existing.value_count,
+                    );
+                    let child = Self::detach(existing, copied, scope)?;
+                    child.set(index, height - 1, value, copied, scope)?;
+                    // Only the selected child changed: adjust by its delta, not by
+                    // re-summing every sibling.
+                    self.node_count = self.node_count + child.node_count - before.0;
+                    self.page_count = self.page_count + child.page_count - before.1;
+                    self.value_count = self.value_count + child.value_count - before.2;
+                } else {
+                    let mut created = Self::allocate(height - 1, scope)?;
+                    let child =
+                        Arc::get_mut(&mut created).expect("newly allocated child is unique");
+                    child.set(index, height - 1, value, copied, scope)?;
+                    self.node_count += child.node_count;
+                    self.page_count += child.page_count;
+                    self.value_count += child.value_count;
+                    *selected = Some(created);
                 }
-                let child =
-                    Self::detach(selected.as_mut().expect("installed child"), copied, scope)?;
-                child.set(index, height - 1, value, copied, scope)?;
-                // Only the selected child changed: adjust by its delta, not by
-                // re-summing every sibling.
-                self.node_count = self.node_count + child.node_count - before.0;
-                self.page_count = self.page_count + child.page_count - before.1;
-                self.value_count = self.value_count + child.value_count - before.2;
             }
         }
         Ok(())

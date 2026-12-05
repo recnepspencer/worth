@@ -160,3 +160,85 @@ fn shared_growing_append_admits_each_new_node_once_in_one_checkpoint() {
         .unwrap();
     assert_eq!((zero.charged_memory_bytes(), grown[1_025]), (0, 10));
 }
+
+fn visited_allocation_bytes(column: &SharedColumn<u64>) -> u64 {
+    use crate::internal_port::storage::substrate::allocation_visitor::{
+        visit_inline_value, StorageAllocationObservation, StorageAllocationVisitor,
+    };
+    use std::collections::BTreeMap;
+
+    #[derive(Default)]
+    struct Inventory(BTreeMap<u64, u64>);
+    impl StorageAllocationVisitor for Inventory {
+        fn visit(&mut self, allocation: StorageAllocationObservation) -> bool {
+            if let Some(previous) = self.0.insert(allocation.id, allocation.bytes) {
+                assert_eq!(previous, allocation.bytes);
+                false
+            } else {
+                true
+            }
+        }
+    }
+
+    let mut inventory = Inventory::default();
+    column.visit_allocations(true, &mut inventory, &mut visit_inline_value);
+    inventory.0.values().sum()
+}
+
+#[test]
+fn refused_growing_append_preserves_exact_node_and_allocation_accounting_across_retry() {
+    let original: SharedColumn<u64> = (0..1_024).collect();
+    let bill = 2 * branch_bytes() + page_bytes();
+    let denied = SerialMemoryBudget::new(Some(controller_bytes() + bill - 1));
+    let denied_host = host(&denied);
+    let mut column = original.clone();
+    assert!(matches!(
+        column.push_for_request(9, &ExecutionRequest::serial(&denied_host)),
+        Err(Cause::PolicyMemoryExhausted { requested, .. }) if requested == page_bytes()
+    ));
+    assert_eq!(column.len(), 1_024);
+    assert_eq!(column.allocation_bytes(), visited_allocation_bytes(&column));
+    // Retrying with sufficient budget must not inherit a drifted node_count.
+    let retry_budget = SerialMemoryBudget::new(Some(controller_bytes() + bill));
+    let retry_host = host(&retry_budget);
+    column
+        .push_for_request(9, &ExecutionRequest::serial(&retry_host))
+        .expect("retry push succeeds");
+    assert_eq!((column.len(), column[1_024]), (1_025, 9));
+    assert_eq!(column.allocation_bytes(), visited_allocation_bytes(&column));
+    assert_eq!(
+        column.root.as_ref().unwrap().node_count,
+        original.root.as_ref().unwrap().node_count + 3
+    );
+}
+
+#[test]
+fn nested_stop_inside_single_stage_refuses_push_before_mutating_column() {
+    let original: SharedColumn<u64> = (0..64).collect();
+    let mut candidate = original.clone();
+    let budget = SerialMemoryBudget::new(Some(controller_bytes() + 1024 * 1024));
+    let serial = host(&budget);
+    let request = ExecutionRequest::serial(&serial);
+    let mut push_result = None;
+    let stage = request.run_single_stage(|_| {
+        // Trigger a nested work-ceiling stop inside the active single stage so
+        // `meter.nested_stop` is recorded while `checkpoint_stop` is still None
+        // and the outer memory budget has ample room.
+        let _ = request.run(worth_execution::ExecutionWorkCeiling::new(Some(0)), |_| {
+            let _ = request.run_native_with_checkpoint(|ctx| ctx.checkpoint(1));
+        });
+        push_result = Some(candidate.push_for_request(99, &request));
+    });
+    assert!(stage.is_err());
+    assert!(
+        matches!(push_result, Some(Err(Cause::NestedStopped))),
+        "expected NestedStopped, got {push_result:?}"
+    );
+    assert_eq!(candidate.len(), original.len());
+    assert_eq!(
+        candidate.root.as_ref().unwrap().value_count,
+        original.len(),
+        "refused push must not materialize a value past len"
+    );
+    assert_eq!(candidate.into_vec(), (0..64).collect::<Vec<_>>());
+}

@@ -42,7 +42,13 @@ fn geometry_reproduces_the_lean_model_vectors() {
     let binary_height = |pages: usize| pages.next_power_of_two().trailing_zeros() as usize;
     assert_eq!((binary_height(47) + 1, binary_height(469) + 1), (7, 10));
     // `branch_index` is the base-32 digit of the page ordinal (`branchIndex_eq_digit`).
-    for (index, height) in [(0, 1), (32 * 31, 1), (32 * 32, 1), (32 * 1_000, 2), (40_000, 2)] {
+    for (index, height) in [
+        (0, 1),
+        (32 * 31, 1),
+        (32 * 32, 1),
+        (32 * 1_000, 2),
+        (40_000, 2),
+    ] {
         let digit = index / PAGE_LEN / pages_below(height - 1) % BRANCH_LEN;
         assert_eq!(branch_index(index, height), digit);
     }
@@ -65,7 +71,10 @@ fn first_write_detaches_one_path_whose_length_is_independent_of_row_count() {
         assert_eq!(original.height, 2, "{len} rows");
         let mut changed = original.clone();
         let index = len as usize - 1;
-        assert_eq!(changed.copy_value_from(index, &original, 0), path_copy_bytes(2));
+        assert_eq!(
+            changed.copy_value_from(index, &original, 0),
+            path_copy_bytes(2)
+        );
         assert_eq!(changed.copy_value_from(index - 1, &original, 1), 0);
         assert_eq!(changed[index], 0);
         assert_eq!(original[index], len - 1);
@@ -129,7 +138,9 @@ fn sparse_and_dense_edits_match_flat_sequence_and_report_exact_changes() {
         let mut reversed = flat.clone();
         reversed.reverse();
         assert_eq!(changed.iter().rev().copied().collect::<Vec<_>>(), reversed);
-        assert!(BOUNDARIES.iter().all(|&index| changed.get(index) == flat.get(index)));
+        assert!(BOUNDARIES
+            .iter()
+            .all(|&index| changed.get(index) == flat.get(index)));
         let mut reported = Vec::new();
         changed.visit_changed_values(&original, &mut |index, new, old| {
             reported.push((index, new.copied(), old.copied()));

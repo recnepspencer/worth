@@ -62,10 +62,17 @@ pub(super) fn scoped<R>(
     }
     let mut written = None;
     let outcome = request.run_native_with_checkpoint(|context| {
-        written = Some(write(Some(NodeScope {
-            request,
-            admission: Admission::Shared(context),
-        })));
+        written = Some(
+            context
+                .poll()
+                .map_err(|stop| Cause::from(WorkCeilingDenial::Stopped(stop)))
+                .and_then(|()| {
+                    write(Some(NodeScope {
+                        request,
+                        admission: Admission::Shared(context),
+                    }))
+                }),
+        );
     });
     match (outcome, written) {
         (Ok(_), Some(written)) => written,
