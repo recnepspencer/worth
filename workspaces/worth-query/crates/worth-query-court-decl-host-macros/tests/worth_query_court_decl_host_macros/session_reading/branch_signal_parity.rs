@@ -1,5 +1,9 @@
 //! Exact derived-reading work across Memory and cold Directory branch heads.
 use super::{program, readings::Probe, schema::*};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 use std::time::Duration;
 use worth_query_decl::facade::{application_schema::*, worth_query_operation, WorthQueryReading};
 use worth_query_host::facade::{
@@ -62,6 +66,7 @@ impl Reading<BodySchema> for BranchDag {
         body: &Identity<BodySchema, Body>,
         (): &(),
     ) -> Result<Self::Observation, String> {
+        self.0.observing_fields();
         let id = reader.field(body, BodyRow::COL.id).ok_or("root id")?;
         let size = reader.field(body, BodyRow::COL.size).ok_or("root size")?;
         let orbit = reader
@@ -86,6 +91,7 @@ impl Reading<BodySchema> for BranchDag {
         [first, second]: Self::Observation,
         _: &mut Checkpoint<'_>,
     ) -> Result<u64, WorthQueryManagedComputationDenial<String>> {
+        self.0.computing();
         Ok(first / 2 + second / 2)
     }
 
@@ -144,36 +150,42 @@ impl WorthQuerySignalReadingEvaluator for BranchDag {
 #[test]
 fn two_recomputations_and_198_shared_nodes_match_cold_directory() {
     let directory = crate::test_directory::TestDirectory::new("branch-signal-parity");
+    let directory_home = directory.path().join("home");
     let clock = WorthQueryAdmissionClock::system();
     let key = BranchSignalRoot::<BodySchema, BranchDag>::new(program::BODY_IDS[0]);
     let name = BranchName::new("exp").unwrap();
     let mut memory = None;
-    for path in [None, Some(directory.path())] {
-        let probe = Probe::default();
+    for path in [None, Some(directory_home.as_path())] {
+        let observations = Arc::new(AtomicUsize::new(0));
+        let probe = Probe::observing({
+            let observations = Arc::clone(&observations);
+            move || {
+                observations.fetch_add(1, Ordering::Relaxed);
+            }
+        });
         let home = program::open_on(path, &clock, &probe, false).unwrap();
+        assert!(home.clock().same_clock(&clock));
         let session = home
-            .local_session(program::local(program::OWNERS[0]), &clock)
+            .local_session(program::local(program::OWNERS[0]), home.clock())
             .unwrap();
         let branches = session.branches();
         let main = session.branch();
-        let main_watch = branches
+        let before = probe.computes();
+        let (main_watch, initial) = branches
             .live_graph(&main)
             .unwrap()
             .observe(ObservationPolicy::meaningful_change())
-            .subscribe_reading::<BranchDag>(&key)
+            .subscribe_reading_with_initial::<BranchDag>(&key)
             .unwrap();
-        assert_eq!(*main_watch.current().unwrap(), program::AREA);
+        assert_eq!(*initial, program::AREA);
+        assert_eq!(probe.computes() - before, NODE_COUNT);
+        assert_eq!(observations.load(Ordering::Relaxed), 1);
         drop(main_watch);
         if path.is_some() {
             let other = BranchSignalRoot::<BodySchema, BranchDag>::new(program::BODY_IDS[1]);
             let before_other = probe.computes();
-            let other_watch = branches
-                .live_graph(&main)
-                .unwrap()
-                .observe(ObservationPolicy::meaningful_change())
-                .subscribe_reading::<BranchDag>(&other)
-                .unwrap();
-            assert_eq!(*other_watch.current().unwrap(), program::AREA);
+            let answer = session.read::<BranchDag>(&other, &()).unwrap();
+            assert_eq!(*answer, program::AREA);
             assert_eq!(probe.computes() - before_other, NODE_COUNT);
         }
         let parent_pages = path.map(overlay_branches);
@@ -208,11 +220,25 @@ fn two_recomputations_and_198_shared_nodes_match_cold_directory() {
             (home, probe)
         };
         let session = home
-            .local_session(program::local(program::OWNERS[0]), &clock)
+            .local_session(program::local(program::OWNERS[0]), home.clock())
             .unwrap();
         let branches = session.branches();
         let main = session.branch();
         let exp = branches.branch(&name).unwrap().unwrap().branch();
+        if path.is_some() {
+            let before = probe.computes();
+            let answer = session.read::<BranchDag>(&key, &()).unwrap();
+            assert_eq!(*answer, program::AREA);
+            let other = session
+                .read::<BranchDag>(&program::BODY_IDS[1], &())
+                .unwrap();
+            assert_eq!(*other, program::AREA);
+            assert_eq!(
+                probe.computes(),
+                before,
+                "the cold main branch reuses its Directory page"
+            );
+        }
         let before = probe.computes();
         let (comparison, ledger) = session.with_work_ledger().record(|session| {
             session
@@ -252,6 +278,12 @@ fn two_recomputations_and_198_shared_nodes_match_cold_directory() {
             .is_err();
         assert!(denied);
         assert!(outsider.branches().live_graph(&exp).is_err());
+        assert!(matches!(
+            outsider.read::<BranchDag>(&key, &()),
+            Err(worth_query_host::facade::WorthQueryReadDenial::Reading(
+                worth_query_host::facade::primary_graph::WorthQuerySessionReadingDenial::Authorization(_)
+            )),
+        ));
         let before_cutoff = probe.computes();
         session
             .clone()
@@ -273,6 +305,16 @@ fn two_recomputations_and_198_shared_nodes_match_cold_directory() {
             .unwrap();
         assert!(matches!(watch.next(super::PROMPTLY).unwrap(),
             Some(BranchReadingDelivery::Value(value)) if *value == 12));
+        let branch_value = session
+            .clone()
+            .on_branch(exp)
+            .read::<BranchDag>(&key, &())
+            .unwrap();
+        assert_eq!(*branch_value, 12);
+        assert_eq!(
+            *session.read::<BranchDag>(&key, &()).unwrap(),
+            program::AREA
+        );
         branches.delete_branch(&name).unwrap();
         let closed = matches!(
             watch.next(Duration::ZERO).unwrap(),

@@ -211,14 +211,12 @@ fn approve_as_second_principal(home: &Home<BirthProgram>, subject: &RequestSubje
         .execute_capability_operation::<RequestWorkflow, _>(&required, subject.clone(), &5);
     assert!(
         matches!(
-            refusal,
+            &refusal,
             Err(WorthQuerySessionWorkflowOperationDenial::Run(
-                WorthQuerySessionRunDenial::Request(
-                    WorthQueryApplicationRequestMutationDenial::Authorization(ref denial)
-                )
-            )) if denial.kind() == WorthQueryOperationAuthorizationDenialKind::Refused(
+                WorthQuerySessionRunDenial::Request(request_denial)
+            )) if matches!(request_denial.as_ref(), WorthQueryApplicationRequestMutationDenial::Authorization(denial) if denial.kind() == WorthQueryOperationAuthorizationDenialKind::Refused(
                 WorthQueryOperationAuthorizationRefusalKind::WorkflowActorComparisonMismatch
-            )
+            ))
         ),
         "{refusal:?}"
     );
@@ -328,16 +326,14 @@ fn a_fresh_workflow_mutation_requires_a_funded_advancement() {
         .execute_capability_operation::<RequestWorkflow, _>(&required, subject.clone(), &5);
     assert!(
         matches!(
-            refusal,
+            &refusal,
             Err(WorthQuerySessionWorkflowOperationDenial::Run(
-                WorthQuerySessionRunDenial::Request(
-                    WorthQueryApplicationRequestMutationDenial::ExecutionRequest(
+                WorthQuerySessionRunDenial::Request(request_denial)
+            )) if matches!(request_denial.as_ref(), WorthQueryApplicationRequestMutationDenial::ExecutionRequest(
                         WorthQueryAdvancementDenial::Resource(
                             WorthQueryManagedComputationResourceDenial::WorkExhausted
                         )
-                    )
-                )
-            ))
+                    ))
         ),
         "{refusal:?}"
     );

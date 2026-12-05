@@ -35,9 +35,10 @@ fn a_forged_effective_date_is_refused_at_commit_and_leaves_the_home_untouched() 
         expires_on: date(2027, 1, 1),
     };
     let denial = session.run(forged).expect_err("a backdated lot is refused");
-    let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(commit)) =
-        &denial
-    else {
+    let WorthQuerySessionRunDenial::Uncommitted(uncommitted) = &denial else {
+        panic!("the invariant refuses at the commit boundary: {denial:?}");
+    };
+    let WorthQueryApplicationUncommitted::Denied(commit) = uncommitted.as_ref() else {
         panic!("the invariant refuses at the commit boundary: {denial:?}");
     };
     assert_eq!(commit.kind(), Kind::CustomInvariantDenied);

@@ -189,9 +189,10 @@ fn a_discovered_refresh_preserves_handler_denials_and_interruptions() {
             panic!("part 3 must own the refusal: {denial:?}");
         };
         match cause {
-            WorthQuerySessionRunDenial::DomainDenied(
-                WorthQueryOperationBodyDenial::DomainRefused(cause),
-            ) => {
+            WorthQuerySessionRunDenial::DomainDenied(domain_denial) => {
+                let WorthQueryOperationBodyDenial::DomainRefused(cause) = *domain_denial else {
+                    panic!("expected the declared domain refusal");
+                };
                 assert_eq!(cause.code(), expected);
                 assert_eq!(cause.message(), "No replacement stock is available.");
             }

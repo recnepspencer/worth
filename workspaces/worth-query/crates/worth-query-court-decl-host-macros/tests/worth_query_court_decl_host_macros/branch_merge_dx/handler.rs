@@ -81,10 +81,14 @@ fn decide(
         on_hand: 0,
         balance: 0,
     };
-    if input.edit.stocked().is_some() {
+    if input.edit.stocked().is_some() || input.edit == Edit::StockViaWrite {
         return Ok(decision);
     }
     let item = reader.resolve_entity(ItemRow::COL.sku, input.sku.clone())?;
+    if input.edit == Edit::DiscardWithoutObservation {
+        decision.item = Some(reader.mutation_target(&item)?);
+        return Ok(decision);
+    }
     reader.entity(&item, Item::reference())?;
     reader.field(&item, ItemRow::COL.title)?;
     reader.field(&item, ItemRow::COL.shelf)?;
@@ -175,6 +179,11 @@ fn build(
     decision: &Decision,
     writer: &mut Writer<'_>,
 ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+    if input.edit == Edit::StockViaWrite {
+        let key = WorthQueryApplicationEntityKey::new(input.sku.clone()).expect("an item key");
+        let item = writer.create_entity(Item::reference(), key)?;
+        return writer.write_field(&item, ItemRow::COL.title, input.sku.clone());
+    }
     if let Some((barcode, title, on_hand)) = input.edit.stocked() {
         let barcode = barcode.unwrap_or(&input.sku).to_owned();
         let key = WorthQueryApplicationEntityKey::new(input.sku.clone())
@@ -224,7 +233,11 @@ fn build(
         | Edit::RetitleComponent(..) => {
             decision.graph.as_ref().unwrap().write(input, writer, &item)
         }
-        Edit::Discard => writer.delete_entity(Item::reference(), &item),
+        Edit::Discard | Edit::DiscardWithoutObservation => {
+            writer.delete_entity(Item::reference(), &item)
+        }
+        Edit::Rekey(key) => writer.write_field(&item, ItemRow::COL.sku, key.clone()),
+        Edit::StockViaWrite => unreachable!("handled at creation"),
         Edit::Label(_) => writer.link(Labelled::reference(), edge(), &item, label.unwrap()),
         Edit::Unlabel(_) => writer.unlink(Labelled::reference(), &item, label.unwrap()),
         Edit::Restrict(_) => writer.link(Restricted::reference(), edge(), &item, label.unwrap()),

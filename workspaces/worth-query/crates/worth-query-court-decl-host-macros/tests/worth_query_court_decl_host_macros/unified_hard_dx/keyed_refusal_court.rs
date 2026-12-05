@@ -117,11 +117,9 @@ fn a_handler_resolve_miss_is_not_found_even_through_an_application_error() {
         HandlerExecutionDenial::new(StockDenial(miss())),
     ] {
         let run: WorthQuerySessionRunDenial<std::convert::Infallible> =
-            WorthQuerySessionRunDenial::Request(
-                WorthQueryApplicationRequestMutationDenial::Handler(
-                    MutationHandlerExecutionDenial::Handler(handler),
-                ),
-            );
+            WorthQuerySessionRunDenial::from(WorthQueryApplicationRequestMutationDenial::Handler(
+                MutationHandlerExecutionDenial::Handler(handler),
+            ));
         assert_eq!(run.refusal_category(), Category::NotFound);
         assert_keyed(
             run.keyed_entity(),

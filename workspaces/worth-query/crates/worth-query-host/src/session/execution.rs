@@ -31,11 +31,11 @@ pub(super) fn map_mutation_outcome<D, R>(
             Ok(WorthQuerySessionCommit { receipt, result })
         }
         WorthQueryApplicationMutationOutcome::DomainDenied(denial) => {
-            Err(WorthQuerySessionRunDenial::DomainDenied(denial))
+            Err(WorthQuerySessionRunDenial::DomainDenied(Box::new(denial)))
         }
-        WorthQueryApplicationMutationOutcome::AlreadyCommitted(receipt) => {
-            Err(WorthQuerySessionRunDenial::AlreadyCommitted(receipt))
-        }
+        WorthQueryApplicationMutationOutcome::AlreadyCommitted(receipt) => Err(
+            WorthQuerySessionRunDenial::AlreadyCommitted(Box::new(receipt)),
+        ),
         WorthQueryApplicationMutationOutcome::RecoveredCommitted(receipt) => {
             Err(WorthQuerySessionRunDenial::RecoveredCommitted(receipt))
         }
@@ -48,9 +48,9 @@ pub(super) fn map_mutation_outcome<D, R>(
         WorthQueryApplicationMutationOutcome::DeadlineExceeded => {
             Err(WorthQuerySessionRunDenial::DeadlineExceeded)
         }
-        WorthQueryApplicationMutationOutcome::Commit(uncommitted) => {
-            Err(WorthQuerySessionRunDenial::Uncommitted(uncommitted))
-        }
+        WorthQueryApplicationMutationOutcome::Commit(uncommitted) => Err(
+            WorthQuerySessionRunDenial::Uncommitted(Box::new(uncommitted)),
+        ),
     }
 }
 
@@ -152,7 +152,7 @@ where
                 let principal = session.call_principal();
                 let request = session.request_as(&principal, &scope);
                 let lease = session.open_lease(&scope).map_err(|cause| {
-                    WorthQuerySessionRunDenial::Request(
+                    WorthQuerySessionRunDenial::from(
                         WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
                     )
                 })?;
@@ -167,7 +167,7 @@ where
                         |phase, receipt| session.settle_commit(phase, receipt),
                     )
                     .into_outcome()
-                    .map_err(WorthQuerySessionRunDenial::Request)?;
+                    .map_err(WorthQuerySessionRunDenial::from)?;
                 map_mutation_outcome(outcome)
             },
         )
@@ -209,7 +209,7 @@ where
         self.observe_mutation::<Intent::Binding, _>(crate::application_home::diagnostics::TransactionKind::Action, crate::session::write_refusal::run, |session| {
             let scope = session.fresh_scope();
             let lease = session.open_lease(&scope).map_err(|cause| {
-                WorthQuerySessionRunDenial::Request(
+                WorthQuerySessionRunDenial::from(
                     WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
                 )
             })?;
@@ -220,7 +220,7 @@ where
                     let seed =
                         durable_branch_seed_in_advancement(graph, session.settings.branch, &phase).map_err(
                             |cause| {
-                                WorthQuerySessionRunDenial::Request(
+                                WorthQuerySessionRunDenial::from(
                                     WorthQueryApplicationRequestMutationDenial::ProductSelection(cause),
                                 )
                             },
@@ -243,7 +243,7 @@ where
                                 session.home.runtime(),
                                 allocation,
                             )
-                            .map_err(WorthQuerySessionRunDenial::Request)?;
+                            .map_err(WorthQuerySessionRunDenial::from)?;
                         match prepared {
                             WorthQueryApplicationProgramMutationPreparation::Settled(outcome)
                                 if is_pre_submission_occupied(&outcome) =>
@@ -271,7 +271,7 @@ where
                     Err(WorthQuerySessionRunDenial::AutoIdempotencyKeysExhausted)
                 })
                 .map_err(|cause| {
-                    WorthQuerySessionRunDenial::Request(
+                    WorthQuerySessionRunDenial::from(
                         WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
                     )
                 })?
@@ -317,7 +317,7 @@ where
                 let principal = session.call_principal();
                 let request = session.request_as(&principal, &scope);
                 let lease = session.open_lease(&scope).map_err(|cause| {
-                    WorthQuerySessionRunDenial::Request(
+                    WorthQuerySessionRunDenial::from(
                         WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
                     )
                 })?;
@@ -331,7 +331,7 @@ where
                         ExecutionAllocationPolicy::Execution(&lease),
                         |phase, receipt| session.settle_commit(phase, receipt),
                     )
-                    .map_err(WorthQuerySessionRunDenial::Request)?;
+                    .map_err(WorthQuerySessionRunDenial::from)?;
                 map_mutation_outcome(outcome)
             },
         )

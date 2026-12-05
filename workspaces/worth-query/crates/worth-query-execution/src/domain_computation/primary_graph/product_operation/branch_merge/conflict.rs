@@ -39,6 +39,8 @@ pub struct WorthQueryMergedColumn {
     #[serde(skip)]
     pub(super) locator: AspectFieldLocator,
     pub(super) aspect: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) aspect_path: Option<String>,
     pub(super) field: String,
 }
 
@@ -47,8 +49,14 @@ impl WorthQueryMergedColumn {
         &self.locator
     }
 
+    /// The installed aspect key used in the locator.
     pub fn aspect(&self) -> &str {
         &self.aspect
+    }
+
+    /// The declared fragment path, when this aspect came from a fragment.
+    pub fn aspect_path(&self) -> Option<&str> {
+        self.aspect_path.as_deref()
     }
 
     pub fn field(&self) -> &str {

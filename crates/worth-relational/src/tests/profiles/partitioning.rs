@@ -233,7 +233,7 @@ fn cross_context_relations_respect_relation_kind_policy() {
     let error = txn.commit(execution, &runtime).unwrap_err();
 
     assert!(matches!(
-        error,
+        &error,
         TransactionCommitError::Conflict {
             error: CommitConflict {
                 code: DiagnosticCode::InvalidRelationEndpoint,
@@ -242,6 +242,7 @@ fn cross_context_relations_respect_relation_kind_policy() {
             ..
         }
     ));
+    assert!(error.detail().contains("AllowExplicit"), "{error:?}");
 }
 
 #[test]

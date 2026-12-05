@@ -1,6 +1,7 @@
 //! One non-cloneable Home wrapper owns the concrete lifecycle and Query service.
 use std::ops::Deref;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock;
 use worth_query_execution::facade::{
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime, product::WorthQueryProductBranch,
@@ -271,6 +272,13 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
 
     pub(crate) fn graph_runtime(&self) -> &WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         self.query.runtime()
+    }
+    /// The admission clock installed with this Home.
+    pub fn clock(&self) -> &WorthQueryAdmissionClock
+    where
+        Schema: worth_query_declaration::facade::application_schema::ApplicationSchema,
+    {
+        self.graph_runtime().runtime_clock().admission_clock()
     }
     pub fn is_directory(&self) -> bool {
         self.directory.is_some()

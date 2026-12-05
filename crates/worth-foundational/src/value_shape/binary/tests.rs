@@ -94,11 +94,33 @@ impl BinaryValueDelegate for Corrupt {
 fn an_independent_byte_comparison_catches_a_corrupted_owner_result() {
     assert_eq!(
         decode_binary_value::<Corrupt>(&[1, 0, 7]),
-        Err(D::InternalInconsistency)
+        Err(D::NonCanonical)
     );
     assert_eq!(
         decode_binary_value_with_admission::<Corrupt>(&[1, 0, 7], &mut |_, _| Ok(())),
-        Err(D::InternalInconsistency)
+        Err(D::NonCanonical)
+    );
+}
+
+struct AcceptsTrailing;
+impl BinaryValueDelegate for AcceptsTrailing {
+    type Value = i8;
+    const MAXIMUM_WIRE_BYTES: usize = 4;
+
+    fn encode(value: &i8, output: &mut dyn BinaryValueWriter) -> Result<(), D> {
+        SignedByte::encode(value, output)
+    }
+
+    fn admit(raw: &[u8], admission: &mut ValueDecodeAdmission<'_>) -> Result<i8, D> {
+        SignedByte::admit(&raw[..raw.len().min(3)], admission)
+    }
+}
+
+#[test]
+fn a_valid_encoding_with_trailing_bytes_is_noncanonical() {
+    assert_eq!(
+        decode_binary_value::<AcceptsTrailing>(&[1, 0, 7, 0]),
+        Err(D::NonCanonical)
     );
 }
 

@@ -74,7 +74,12 @@ impl<'facts, Facts: FactSequence + ?Sized> ObservedFactIndex<'facts, Facts> {
                     .expect("indexed observed fact")
                     .locator_identity()
             })
-            .ok_or_else(progression_denial)
+            .ok_or_else(|| {
+                WorthQueryApplicationAttemptDenial::new(
+                    worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::IncompleteEffectBasis,
+                    "delete_entity requires a prior DecisionReader::entity(..) observation of its target",
+                )
+            })
     }
 
     pub(super) fn relation_identity(

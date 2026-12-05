@@ -49,6 +49,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
         observation: Option<&WorthQueryApplicationReadObservation>,
         root: &<R::Root as RecordSelection>::Value,
         parameters: &R::Parameters,
+        overlay: Option<WorthQuerySignalReadingRequest<'_>>,
     ) -> Result<Arc<R::Value>, WorthQuerySessionReadingDenial<R::Stopped>>
     where
         R: WorthQuerySessionReading<Schema>,
@@ -65,7 +66,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                 self.scope,
                 root,
                 parameters,
-                None,
+                overlay,
             )
             .map(WorthQueryInstalledReadingAnswer::into_value)
     }

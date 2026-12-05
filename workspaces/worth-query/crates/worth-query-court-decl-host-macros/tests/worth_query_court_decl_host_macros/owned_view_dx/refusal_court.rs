@@ -35,7 +35,10 @@ fn ask(sketches: &Sketches, door: Door, asked: Asked) -> Result<(), RunDenial> {
 
 fn refused(ended: Result<(), RunDenial>) -> Kind {
     let denial = ended.expect_err("the read is refused");
-    let Run::Request(Request::Handler(MutationHandlerExecutionDenial::Handler(cause))) = &denial
+    let Run::Request(request_denial) = &denial else {
+        panic!("a handler refusal: {denial:?}");
+    };
+    let Request::Handler(MutationHandlerExecutionDenial::Handler(cause)) = request_denial.as_ref()
     else {
         panic!("a handler refusal: {denial:?}");
     };

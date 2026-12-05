@@ -164,6 +164,8 @@ Beyond isolated leaf resource fetchers, WORTH's Signal engine lets *any* interio
 Instead of polling whole tables on every commit, apps subscribe to live deltas, predicate-routed index watches (including governed and break-glass-approved watches), and multi-consumer checkpointed change streams. Multiple UI widgets watching the same query share one coalesced window with backpressure and observation policies (wake only on meaningful changes), and mixed commit+timer streams deliver commits before timer ticks deterministically.
 - **Tie in when:** Publishing 2-parent merges, revoking permissions, or adopting preview forks — wake callbacks must run after merge locks release, revocations must re-gate or terminate watches immediately, and change streams must resume cleanly across 2-parent merges.
 
+Installed Signal readings can reuse scoped Directory pages on the current branch through `session.read::<R>`. A subscription can return its already-authorized starting value along with the watch.
+
 ### Speculative Signal Previews (`compare_to_main`)
 In memory, you can fork not just the database rows but also the live reactive signal graph to preview how a hypothetical edit cascades through derived values and compare the result side-by-side against `main` before promoting or discarding it.
 - **Tie in when:** Supporting Directory Homes or promoting previews — full signal-branch previews are currently Memory-only, and promoting must check that `main` hasn't moved and detach preview subscriptions cleanly.

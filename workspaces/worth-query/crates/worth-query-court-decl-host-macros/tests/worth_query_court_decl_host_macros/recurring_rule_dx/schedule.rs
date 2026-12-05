@@ -64,9 +64,11 @@ fn assert_schedule_refused(
 ) {
     let before = session.pin_snapshot().unwrap().selected_commit().ordinal();
     let denial = session.run(action).expect_err("schedule should be refused");
-    let Run::Request(Request::Handler(MutationHandlerExecutionDenial::Handler(cause))) = denial
-    else {
+    let Run::Request(request_denial) = denial else {
         panic!("expected a schedule handler refusal, got {denial:?}");
+    };
+    let Request::Handler(MutationHandlerExecutionDenial::Handler(cause)) = *request_denial else {
+        panic!("expected a schedule handler refusal, got {request_denial:?}");
     };
     assert_eq!(
         cause.downcast::<WorthQueryRecurringRuleRefusal>().unwrap(),

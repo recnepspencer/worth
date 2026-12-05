@@ -117,9 +117,10 @@ impl Sketches {
 
 /// The write the installed operation access refused.
 fn refused_fragment(denial: &RunDenial) -> &FragmentDenial {
-    let WorthQuerySessionRunDenial::Request(Request::Handler(
-        MutationHandlerExecutionDenial::Handler(cause),
-    )) = denial
+    let WorthQuerySessionRunDenial::Request(request_denial) = denial else {
+        panic!("a handler refusal: {denial:?}");
+    };
+    let Request::Handler(MutationHandlerExecutionDenial::Handler(cause)) = request_denial.as_ref()
     else {
         panic!("a handler refusal: {denial:?}");
     };

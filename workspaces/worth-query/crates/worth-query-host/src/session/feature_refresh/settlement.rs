@@ -137,7 +137,7 @@ where
     let refusal = Arc::new(Mutex::new(None));
     let (outcome, token, discovered) = graph.with_funded_application_completion(&scope, allocation, |phase| {
         let seed = durable_branch_seed_in_advancement(graph, branch, &phase)
-            .map_err(|cause| Refused::Edit(WorthQuerySessionRunDenial::Request(
+            .map_err(|cause| Refused::Edit(WorthQuerySessionRunDenial::from(
                 worth_query_publication::facade::application_entry::WorthQueryApplicationRequestMutationDenial::ProductSelection(cause),
             )))?;
         let request = fork.request_as(&principal, &scope);
@@ -184,18 +184,20 @@ where
                 .or_else(|| schedule.refreshed.pop())
         }) {
             let cause = match discovered.into_refusal() {
-                Some(Ok(denial)) => WorthQuerySessionRunDenial::DomainDenied(denial),
+                Some(Ok(denial)) => WorthQuerySessionRunDenial::DomainDenied(Box::new(denial)),
                 Some(Err(AuthoredStageExecutionCause::Cancelled)) => {
                     WorthQuerySessionRunDenial::Cancelled
                 }
                 Some(Err(AuthoredStageExecutionCause::DeadlineExceeded)) => {
                     WorthQuerySessionRunDenial::DeadlineExceeded
                 }
-                _ => WorthQuerySessionRunDenial::Uncommitted(uncommitted),
+                _ => WorthQuerySessionRunDenial::Uncommitted(Box::new(uncommitted)),
             };
             Refused::Refresh { feature, cause }
         } else {
-            Refused::Edit(WorthQuerySessionRunDenial::Uncommitted(uncommitted))
+            Refused::Edit(WorthQuerySessionRunDenial::Uncommitted(Box::new(
+                uncommitted,
+            )))
         }
     };
     match outcome.map_err(Refused::Envelope)? {
@@ -209,15 +211,15 @@ where
             Ok((WorthQuerySessionCommit { receipt, result }, refreshed))
         }
         WorthQueryEditEnvelopeOutcome::Uncommitted(cause) => Err(typed_denial(cause)),
-        WorthQueryEditEnvelopeOutcome::DomainDenied(cause) => {
-            Err(Refused::Edit(WorthQuerySessionRunDenial::DomainDenied(
+        WorthQueryEditEnvelopeOutcome::DomainDenied(cause) => Err(Refused::Edit(
+            WorthQuerySessionRunDenial::DomainDenied(Box::new(
                 cause
                     .into_stage_denial(token)
                     .expect("the refusing edit owns its denial"),
-            )))
-        }
+            )),
+        )),
         WorthQueryEditEnvelopeOutcome::AlreadyCommitted(receipt) => Err(Refused::Edit(
-            WorthQuerySessionRunDenial::AlreadyCommitted(receipt),
+            WorthQuerySessionRunDenial::AlreadyCommitted(Box::new(receipt)),
         )),
         WorthQueryEditEnvelopeOutcome::RecoveredCommitted(receipt) => Err(Refused::Edit(
             WorthQuerySessionRunDenial::RecoveredCommitted(receipt),

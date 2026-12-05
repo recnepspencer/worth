@@ -23,6 +23,7 @@ mod opening;
 pub use opening::GestureRecoveryDenial;
 pub(crate) mod owned_holds;
 mod preview;
+pub(crate) mod reading_cache;
 mod refusal;
 mod request;
 mod retirement;

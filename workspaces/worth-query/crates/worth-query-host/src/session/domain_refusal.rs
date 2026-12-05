@@ -19,15 +19,17 @@ impl<DomainDenial: WorthQueryDomainRefusalCarrier> WorthQuerySessionRunDenial<Do
     pub fn domain_refusal(&self) -> Option<WorthQueryDomainRefusal> {
         match self {
             Self::DomainDenied(denial) => denial.domain_refusal().cloned(),
-            Self::Uncommitted(Uncommitted::Denied(denial)) => denial.domain_refusal(),
+            Self::Uncommitted(uncommitted) => match uncommitted.as_ref() {
+                Uncommitted::Denied(denial) => denial.domain_refusal(),
+                _ => None,
+            },
             Self::Request(_)
             | Self::AlreadyCommitted(_)
             | Self::RecoveredCommitted(_)
             | Self::IdempotencyIntentDrift
             | Self::AutoIdempotencyKeysExhausted
             | Self::Cancelled
-            | Self::DeadlineExceeded
-            | Self::Uncommitted(_) => None,
+            | Self::DeadlineExceeded => None,
         }
     }
 }

@@ -1,5 +1,6 @@
 //! A handle on one open fork.
 
+use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -49,6 +50,7 @@ use crate::session::{SessionHome, WorthQueryHostSession};
 /// fn observe<P: InstallableProgram>(fork: &Fork<P, Sandboxed>, session: &Session<'_, P>) {
 ///     let _ = fork.captured_outbound(session);
 ///     let _ = fork.clock();
+///     let _ = format!("{fork:?}");
 /// }
 /// ```
 ///
@@ -70,13 +72,6 @@ use crate::session::{SessionHome, WorthQueryHostSession};
 /// use worth_query_host::{Home, InstallableProgram, Session};
 /// fn captured<P: InstallableProgram>(home: &Home<P>, session: &Session<'_, P>) {
 ///     let _ = home.captured_outbound(session);
-/// }
-/// ```
-///
-/// ```compile_fail,E0599
-/// use worth_query_host::{Home, InstallableProgram};
-/// fn clock<P: InstallableProgram>(home: &Home<P>) {
-///     let _ = home.clock();
 /// }
 /// ```
 ///
@@ -105,6 +100,12 @@ pub struct Fork<P: InstallableProgram, Posture, Promotion = Promotable> {
     /// The abilities its Home's configuration installed for its forks.
     pub(super) fork_authorization: Option<Arc<ForkAuthorization<P::Schema>>>,
     kind: PhantomData<fn() -> (Posture, Promotion)>,
+}
+
+impl<P: InstallableProgram, Posture, Promotion> fmt::Debug for Fork<P, Posture, Promotion> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Fork").finish_non_exhaustive()
+    }
 }
 
 /// A Session in a fork. While it lives, the fork's root stays readable whatever

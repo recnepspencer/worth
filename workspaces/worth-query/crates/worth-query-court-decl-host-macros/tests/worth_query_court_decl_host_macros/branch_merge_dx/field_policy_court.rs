@@ -54,6 +54,14 @@ fn a_field_both_sides_changed_conflicts_unless_they_agree() {
             panic!("a field conflicts: {conflict:?}");
         };
         assert_eq!((entity.kind(), column.field()), (Some("Item"), "Title"));
+        assert_eq!(
+            column.aspect_path(),
+            Some("branch_merge_dx.branch_merge_dx.Item.ItemFacts")
+        );
+        assert_eq!(
+            column.aspect(),
+            column.locator().aspect().aspect_key().as_str()
+        );
         assert_eq!(room.item(main, "bolt").unwrap().title, "long bolt");
 
         room.edit(side, "bolt", title("long bolt"));

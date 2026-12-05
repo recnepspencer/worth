@@ -11,13 +11,18 @@ use super::{WorthQueryOwnedSessionDenial, WorthQuerySessionRunDenial};
 impl<DomainDenial> WorthQuerySessionRunDenial<DomainDenial> {
     /// The original relation invariant violation, if this attempt reached that boundary.
     pub fn relation_law(&self) -> Option<&InvariantViolationFields> {
-        match self {
-            Self::Uncommitted(WorthQueryApplicationUncommitted::Denied(cause)) => cause.relation_law(),
-            Self::Uncommitted(WorthQueryApplicationUncommitted::CleanupRequired(cleanup)) => {
+        let Self::Uncommitted(uncommitted) = self else {
+            return None;
+        };
+        match uncommitted.as_ref() {
+            WorthQueryApplicationUncommitted::Denied(cause) => cause.relation_law(),
+            WorthQueryApplicationUncommitted::CleanupRequired(cleanup) => {
                 let mut outcome = cleanup.outcome();
                 loop {
                     match outcome {
-                        WorthQueryApplicationCommitOutcome::Denied(cause) => return cause.relation_law(),
+                        WorthQueryApplicationCommitOutcome::Denied(cause) => {
+                            return cause.relation_law()
+                        }
                         WorthQueryApplicationCommitOutcome::CleanupRequired(cleanup) => {
                             outcome = cleanup.outcome();
                         }

@@ -48,12 +48,14 @@ pub enum WorthQueryEntityResolutionRefusalKind {
 pub struct WorthQueryEntityResolutionDenial {
     kind: WorthQueryEntityResolutionDenialKind,
     subject: String,
-    native_lookup: Option<(
-        worth_relational::facade::indexes::DerivedIndexId,
-        worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind,
-    )>,
+    native_lookup: Option<Box<NativeLookup>>,
     keyed: Option<Box<crate::keyed_entity_refusal::WorthQueryKeyedEntityRefusal>>,
 }
+
+type NativeLookup = (
+    worth_relational::facade::indexes::DerivedIndexId,
+    worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind,
+);
 
 impl WorthQueryEntityResolutionDenial {
     pub fn new(kind: WorthQueryEntityResolutionDenialKind, subject: impl Into<String>) -> Self {
@@ -86,7 +88,7 @@ impl WorthQueryEntityResolutionDenial {
         index: worth_relational::facade::indexes::DerivedIndexId,
         cause: worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind,
     ) -> Self {
-        self.native_lookup = Some((index, cause));
+        self.native_lookup = Some(Box::new((index, cause)));
         self
     }
     /// The original exact index failure, when Native refused the identity lookup.
@@ -96,7 +98,10 @@ impl WorthQueryEntityResolutionDenial {
         worth_relational::facade::indexes::DerivedIndexId,
         worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind,
     )> {
-        self.native_lookup
+        match &self.native_lookup {
+            Some(lookup) => Some(**lookup),
+            None => None,
+        }
     }
 
     pub const fn kind(&self) -> WorthQueryEntityResolutionDenialKind {
@@ -113,7 +118,11 @@ impl worth_execution::ChargedBytes for WorthQueryEntityResolutionDenial {
         let keyed = self.keyed.as_deref().map_or(0, |keyed| {
             std::mem::size_of_val(keyed) + keyed.entity().len() + keyed.field().len()
         });
-        self.subject.capacity() as u64 + keyed as u64
+        let native_lookup = self
+            .native_lookup
+            .as_deref()
+            .map_or(0, std::mem::size_of_val);
+        (self.subject.capacity() + keyed + native_lookup) as u64
     }
 }
 

@@ -1,6 +1,7 @@
 //! The entity key or owned-relation law behind a refused session run.
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryKeyedEntityRefusal, WorthQueryOwnedRelationRefusal,
+    WorthQueryApplicationUncommitted as Uncommitted, WorthQueryKeyedEntityRefusal,
+    WorthQueryOwnedRelationRefusal,
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationRequestMutationDenial as Request;
 
@@ -24,13 +25,15 @@ impl<DomainDenial> WorthQuerySessionRunDenial<DomainDenial> {
     /// ```
     pub fn keyed_entity(&self) -> Option<&WorthQueryKeyedEntityRefusal> {
         match self {
-            Self::Request(Request::Handler(denial)) => denial.keyed_entity(),
-            Self::Request(Request::ScopeResolution(denial)) => denial.keyed_entity(),
-            Self::Uncommitted(
-                worth_query_execution::facade::primary_graph::WorthQueryApplicationUncommitted::Denied(
-                    denial,
-                ),
-            ) => denial.keyed_entity(),
+            Self::Request(request) => match request.as_ref() {
+                Request::Handler(denial) => denial.keyed_entity(),
+                Request::ScopeResolution(denial) => denial.keyed_entity(),
+                _ => None,
+            },
+            Self::Uncommitted(uncommitted) => match uncommitted.as_ref() {
+                Uncommitted::Denied(denial) => denial.keyed_entity(),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -39,12 +42,11 @@ impl<DomainDenial> WorthQuerySessionRunDenial<DomainDenial> {
     /// and key, or a cascade an outside relation restricts. `None` for every
     /// other refusal.
     pub fn owned_relation(&self) -> Option<WorthQueryOwnedRelationRefusal> {
-        match self {
-            Self::Uncommitted(
-                worth_query_execution::facade::primary_graph::WorthQueryApplicationUncommitted::Denied(
-                    denial,
-                ),
-            ) => denial.owned_relation(),
+        let Self::Uncommitted(uncommitted) = self else {
+            return None;
+        };
+        match uncommitted.as_ref() {
+            Uncommitted::Denied(denial) => denial.owned_relation(),
             _ => None,
         }
     }

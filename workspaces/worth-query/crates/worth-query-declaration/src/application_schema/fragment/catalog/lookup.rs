@@ -2,6 +2,21 @@
 use super::*;
 
 impl FragmentCatalog {
+    /// The declared path behind a fragment's installed Native aspect key.
+    #[doc(hidden)]
+    pub fn declared_aspect_path(&self, native_aspect: &str) -> Option<&str> {
+        let digest = native_aspect.strip_prefix('a')?;
+        if digest.len() != 16
+            || !digest
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
+        {
+            return None;
+        }
+        let identity = u64::from_str_radix(digest, 16).ok()?;
+        self.native_aspects.get(&identity).map(String::as_str)
+    }
+
     #[doc(hidden)]
     pub fn exclusive_groups(
         &self,

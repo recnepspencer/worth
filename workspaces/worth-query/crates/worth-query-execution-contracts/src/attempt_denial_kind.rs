@@ -73,6 +73,8 @@ pub enum WorthQueryApplicationAttemptDenialKind {
     ForeignConditionalDefinitionChange,
     DuplicateConditionalDefinitionChange,
     IncompleteEffectBasis,
+    /// A resolve-key column can only be set during entity creation.
+    ImmutableKeyColumn,
     /// A write of a unique field names a value another live entity holds,
     /// or the program writes that value twice. Deleting the holder in the
     /// same program does not free it.
@@ -182,6 +184,7 @@ worth_query_admission::query_denial_report!(
     WorthQueryApplicationAttemptDenialKind, "query.attempt", "The application attempt was refused.",
     match {
         Self::ValueDecode(cause) => (from cause),
+        Self::ImmutableKeyColumn => (code "query.attempt.immutable_key_column", InvalidInput),
         Self::ExecutionRequest(cause) => (from cause),
         Self::EffectExecution(cause) => (from cause),
         Self::Cancelled | Self::WorkflowInstanceCancelled => (Cancelled),

@@ -74,7 +74,7 @@ fn every_primary_refusal_family_explains_itself_without_debug_structure() {
     let rule = WorthQueryOperationBodyDenial::DeclaredRequirementUnmet {
         identity: "daymark.unified.task.open-only".to_owned(),
     };
-    let handler_stop = WorthQuerySessionRunDenial::DomainDenied(rule);
+    let handler_stop = WorthQuerySessionRunDenial::DomainDenied(Box::new(rule));
     let cases: [(&dyn WorthQueryUserFacingRefusal, Category, bool); 10] = [
         (&handler_stop, Category::Validation, false),
         (

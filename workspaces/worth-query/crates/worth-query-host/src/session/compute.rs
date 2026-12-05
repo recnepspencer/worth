@@ -75,15 +75,15 @@ where
                 .into_dry_run()
                 .map(WorthQueryDryRunReceipt)
                 .map_err(|evidence| {
-                    WorthQuerySessionRunDenial::Uncommitted(
+                    WorthQuerySessionRunDenial::Uncommitted(Box::new(
                         WorthQueryApplicationUncommitted::NoEffect(evidence),
-                    )
+                    ))
                 }),
             outcome => match map_mutation_outcome(outcome) {
                 Err(denial) => Err(denial),
-                Ok(committed) => Err(WorthQuerySessionRunDenial::AlreadyCommitted(
+                Ok(committed) => Err(WorthQuerySessionRunDenial::AlreadyCommitted(Box::new(
                     committed.receipt,
-                )),
+                ))),
             },
         }
     }

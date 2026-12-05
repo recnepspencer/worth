@@ -57,9 +57,11 @@ fn an_unavailable_trusted_time_source_refuses_the_birth_and_writes_nothing() {
         .expect_err("no birth without trusted time");
     // The body's own decision refused with the typed trusted-time denial; it
     // did not fall back to the host clock or stamp a fabricated instant.
-    let WorthQuerySessionRunDenial::Request(Request::Handler(Handler::Handler(cause))) = denial
-    else {
+    let WorthQuerySessionRunDenial::Request(request_denial) = denial else {
         panic!("the body decision refuses: {denial:?}");
+    };
+    let Request::Handler(Handler::Handler(cause)) = *request_denial else {
+        panic!("the body decision refuses: {request_denial:?}");
     };
     assert_eq!(
         cause.downcast::<WorthQueryRuntimeTimeDenial>().ok(),

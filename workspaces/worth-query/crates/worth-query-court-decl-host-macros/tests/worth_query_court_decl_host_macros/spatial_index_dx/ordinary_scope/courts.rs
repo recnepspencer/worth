@@ -47,11 +47,11 @@ fn clearing_non_indexed_metadata_refuses_without_advancing_the_head() {
     let session = studio.session();
     let revision = revision(&session);
     let result = session.run(realization(None));
-    let Err(WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(
-        denial,
-    ))) = result
-    else {
+    let Err(WorthQuerySessionRunDenial::Uncommitted(uncommitted)) = result else {
         panic!("expected realization integrity to refuse: {result:?}");
+    };
+    let WorthQueryApplicationUncommitted::Denied(denial) = *uncommitted else {
+        panic!("expected realization integrity to refuse: {uncommitted:?}");
     };
     let failure = denial.custom_invariant_denial();
     assert!(
@@ -187,10 +187,10 @@ fn assert_access_refused<R>(
 ) {
     let before = revision(session);
     let result = action();
-    let Err(WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(
-        denial,
-    ))) = result
-    else {
+    let Err(WorthQuerySessionRunDenial::Uncommitted(uncommitted)) = result else {
+        panic!("expected invariant access refusal");
+    };
+    let WorthQueryApplicationUncommitted::Denied(denial) = *uncommitted else {
         panic!("expected invariant access refusal");
     };
     assert!(

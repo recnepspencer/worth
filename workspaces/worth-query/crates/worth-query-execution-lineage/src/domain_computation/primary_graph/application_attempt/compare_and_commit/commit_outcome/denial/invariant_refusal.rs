@@ -43,3 +43,25 @@ impl WorthQueryApplicationCommitDenial {
             .ok_or(WorthQueryInvariantRefusalDecodeDenial::NoDomainRefusal)
     }
 }
+
+impl std::fmt::Debug for WorthQueryApplicationCommitDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut detail = formatter.debug_struct("WorthQueryApplicationCommitDenial");
+        detail
+            .field("kind", &self.kind)
+            .field("stage", &self.stage)
+            .field("detail", &self.detail);
+        if let Some(refusal) = self.domain_refusal() {
+            if let Some(identity) = self.custom_invariant_violation_identity() {
+                detail.field("invariant", identity);
+            }
+            if let Some(failure) = self.custom_invariant_failure() {
+                detail.field("failure", &failure);
+            }
+            detail.field("domain_refusal", &refusal);
+        } else {
+            detail.field("cause", &self.cause);
+        }
+        detail.finish()
+    }
+}

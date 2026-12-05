@@ -104,9 +104,9 @@ fn mutation<D: 'static, V>(outcome: &Mutation<D, V>) -> Option<Facts> {
 /// with a stock carrier; an application's own denial type names none.
 pub(crate) fn run_denial<D: 'static>(denial: &Run<D>) -> Facts {
     match denial {
-        Run::Request(cause) => reported(cause),
+        Run::Request(cause) => reported(cause.as_ref()),
         Run::Uncommitted(cause) => uncommitted(cause),
-        Run::DomainDenied(denial) => domain(denial),
+        Run::DomainDenied(denial) => domain(denial.as_ref()),
         Run::Cancelled | Run::DeadlineExceeded => Facts::new(RUN, Some(Category::Interrupted)),
         Run::AlreadyCommitted(_)
         | Run::RecoveredCommitted(_)

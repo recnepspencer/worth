@@ -97,14 +97,12 @@ fn installed_serial_ceiling_and_single_metered_probe_budget() {
         .expect_err("session exceeding installed serial ceiling must refuse run");
     assert!(
         matches!(
-            run_err,
-            WorthQuerySessionRunDenial::Request(
-                WorthQueryApplicationRequestMutationDenial::ExecutionRequest(
+            &run_err,
+            WorthQuerySessionRunDenial::Request(request_denial) if matches!(request_denial.as_ref(), WorthQueryApplicationRequestMutationDenial::ExecutionRequest(
                     WorthQueryAdvancementDenial::Resource(
                         WorthQueryManagedComputationResourceDenial::WorkLimit
                     )
-                )
-            )
+                ))
         ),
         "expected WorkLimit refusal on wider serial run, got {run_err:?}"
     );

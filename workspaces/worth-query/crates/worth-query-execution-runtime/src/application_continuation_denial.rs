@@ -68,7 +68,7 @@ pub enum WorthQueryApplicationContinuationDenialKind {
 /// [`Self::authorization_denial`] carries the full denial.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryApplicationContinuationDenial {
-    kind: WorthQueryApplicationContinuationDenialKind,
+    kind: Box<WorthQueryApplicationContinuationDenialKind>,
     authorization_denial: Option<Box<WorthQueryOperationAuthorizationDenial>>,
     subject: String,
 }
@@ -79,7 +79,7 @@ impl WorthQueryApplicationContinuationDenial {
         subject: impl Into<String>,
     ) -> Self {
         Self {
-            kind,
+            kind: Box::new(kind),
             authorization_denial: None,
             subject: subject.into(),
         }
@@ -87,14 +87,16 @@ impl WorthQueryApplicationContinuationDenial {
 
     pub fn from_authorization(denial: WorthQueryOperationAuthorizationDenial) -> Self {
         Self {
-            kind: WorthQueryApplicationContinuationDenialKind::Authorization(denial.kind()),
+            kind: Box::new(WorthQueryApplicationContinuationDenialKind::Authorization(
+                denial.kind(),
+            )),
             subject: denial.subject().to_string(),
             authorization_denial: Some(Box::new(denial)),
         }
     }
 
     pub const fn kind(&self) -> WorthQueryApplicationContinuationDenialKind {
-        self.kind
+        *self.kind
     }
 
     pub fn subject(&self) -> &str {
@@ -137,8 +139,8 @@ worth_query_admission::query_denial_report!(WorthQueryApplicationContinuationDen
 worth_query_admission::query_denial_report!(WorthQueryApplicationContinuationDenial, denial => {
     use worth_query_admission::integration::denial_report::DenialDescription;
     denial.authorization_denial().map_or_else(
-        || DenialDescription::forward(&denial.kind),
+        || DenialDescription::forward(denial.kind.as_ref()),
         |cause| DenialDescription::forward(cause),
     )
 }; denial => denial.authorization_denial().map(|cause| cause as &dyn std::error::Error)
-    .or(Some(&denial.kind)));
+    .or(Some(denial.kind.as_ref())));

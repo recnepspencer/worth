@@ -108,6 +108,7 @@ fn a_frozen_fork_admits_at_its_origin_while_the_home_moves_on() {
     on_each_medium("frozen", |world| {
         let origin = at(2026, 11, 27, 12, 0);
         let fork = world.fork(ForkSpec::sandbox("frozen").clock_frozen_at_origin());
+        assert_eq!(format!("{fork:?}"), "Fork { .. }");
         world.time.advance(TEN_DAYS);
         assert_eq!(fork.clock().now().unwrap(), system_time(origin));
         let day = date(2026, 11, 27);
