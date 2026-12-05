@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::config::data::AdjacencyPolicy;
 use crate::identity::data::PartitionId;
 use crate::storage::overlay::CurrentPartitionAccess;
-use crate::storage::substrate::{EntityArena, RelationArena};
 
 use super::super::{
     EntityWorkingSetLayout, PartitionCloneMode, PartitionMutationJournal, PartitionState,
@@ -137,14 +136,6 @@ impl WorkingState {
         self.mutation_journal.entry(partition_id).or_default();
         self.partitions
             .entry(partition_id)
-            .or_insert_with(|| PartitionState {
-                partition_id,
-                adjacency_policy: self.adjacency_policy.clone(),
-                relation_overlay_is_sparse: false,
-                entity_arena: EntityArena::with_capacity(0),
-                relation_arena: RelationArena::with_capacity(0),
-                adjacency: Default::default(),
-                reverse_adjacency: Default::default(),
-            })
+            .or_insert_with(|| PartitionState::empty(partition_id, self.adjacency_policy.clone()))
     }
 }
