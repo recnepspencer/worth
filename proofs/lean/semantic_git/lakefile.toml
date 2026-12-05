@@ -15,8 +15,8 @@ srcDir = "../../../specs/lean/rebac_predicates"
 # <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson>
 # <workflows.ndjson> <gates.ndjson> <naming.ndjson> <naming_replay.ndjson>` checks, against the proved functions, the traces of the `receipt_parents` court of
 # worth-court-relational-certification (`WORTH_RECEIPT_PARENTS_TRACE=<path>`),
-# the `frontier_index`, `commit_dag` and `parent_edges` courts of
-# worth-court-runtime-world, the `conformance_trace`, `patch_trace` and
+# the `frontier_index` court of worth-court-runtime-world, the walk and parent-edge
+# unit tests of worth-runtime-world-history-dag, the `conformance_trace`, `patch_trace` and
 # `workflow_trace`, `gate_trace` and `naming_trace` courts of worth-court-merge-algebra,
 # the rebuilt-row court of worth-relational-lineage, and the
 # `environment_isolation` court of worth-court-foundational-certification-boundary-evidence

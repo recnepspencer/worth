@@ -1,5 +1,5 @@
-use crate::history::dag::MergeParentsDenial;
 use crate::identity::{CompositeCommitIdentity, RuntimeWorldOwnerIdentity};
+use worth_runtime_world_history_dag::facade::MergeParentsDenial;
 
 /// The owner, retention, continuation or publication condition that stopped a
 /// history operation. A changed inspection frontier requires a fresh page;
@@ -159,5 +159,9 @@ crate::denial_report::world_denial_report!(CompositeHistoryCatalogDenial, "histo
         "The history reservation does not match its charge.",
         (Defect, Escalate)
     ),
-    Self::Merge(cause) => ("merge", "The two commits cannot be merged.", (from cause)),
+    Self::Merge(cause) => (
+        "merge",
+        "The two commits cannot be merged.",
+        (with crate::denial_report::merge_parents_posture(cause)); cause
+    ),
 });

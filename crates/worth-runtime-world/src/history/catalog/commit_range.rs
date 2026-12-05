@@ -12,9 +12,10 @@ use super::{
     CompositeHistoryCatalog, CompositeHistoryCatalogState, CompositeHistoryProtectionObligation,
     CompositeMergeBaseDenial, CompositeRuntimeWorldCommit,
 };
-use crate::history::{dag, DirectedPatchId, EventId};
+use crate::history::{DirectedPatchId, EventId};
 use crate::identity::CompositeCommitIdentity;
 use worth_foundational::facade::HomeIncarnationDomain;
+use worth_runtime_world_history_dag::facade::exclusive_commits;
 
 /// One commit of a range, and the retained commit its mainline continues.
 ///
@@ -93,7 +94,7 @@ impl RetainedCommitRange {
         budget: NonZeroUsize,
     ) -> Result<Self, CompositeMergeBaseDenial> {
         let (range, _walk_backing) = graph_walk::read_backed(execution, state, |view| {
-            dag::exclusive_commits(view, head, below, budget.get())
+            exclusive_commits(view, head, below, budget.get())
         })?;
         let origins =
             EventOrigins::new(state, *execution, budget).among(&range.commits, (head, below))?;

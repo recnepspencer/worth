@@ -8,7 +8,8 @@
 //! has to be recorded beside it.
 
 use worth_query_installation::facade::ApplicationSchema;
-use worth_runtime_world::facade::{CommitParentEdge, PatchDirection, ProductBranchObservation};
+use worth_runtime_world::facade::{PatchDirection, ProductBranchObservation};
+use worth_runtime_world_history_dag::facade::CommitParentEdge;
 
 use super::commit_patch::{
     edge, WorthQueryPatchParent, WorthQueryPatchUse, WorthQueryPatchedCommit,

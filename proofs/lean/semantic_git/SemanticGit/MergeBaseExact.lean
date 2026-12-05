@@ -3,19 +3,19 @@ import SemanticGit.CommitDag
 /-!
 # Exact maximal common ancestors (`MergeBaseExact`)
 
-proof-mirror: crates/worth-runtime-world/src/history/dag/mod.rs:50-57 sha256:ddda87f07cc57e99496b82402ee724568ccba58abaa454f7c85b5a57d6f6a191
-proof-mirror: crates/worth-runtime-world/src/history/dag/frontier.rs:11-20 sha256:ceab235c769e46e84bbb8eaf1a51e76184a3c1159110ce78220314ebc325b406
-proof-mirror: crates/worth-runtime-world/src/history/dag/frontier.rs:183-218 sha256:5eb6543e9fdee5f2a8aa1f95e36f258a2085eda75c88e5f5b3fb926276cd4c72
-proof-mirror: crates/worth-runtime-world/src/history/dag/frontier.rs:220-278 sha256:ccf80ecf0b2c0806314803b9ad76d1a2884cc04e6a5c8e8e01588ce679f25b48
-proof-mirror: crates/worth-runtime-world/src/history/dag/frontier.rs:280-298 sha256:264bda73495c10d6d6157b70092e82fa8b7995a905e7e84183ab3dbb1ef901e7
-proof-mirror: crates/worth-runtime-world/src/history/dag/lca_walker.rs:47-96 sha256:e0f895941bec230447feb51aab210c36b124a32afd79c89a7e24779a089dfe88
-proof-mirror: crates/worth-runtime-world/src/history/dag/lca_walker.rs:98-138 sha256:91f3cbacb1a13c02c6ee9ac38068cdaba4bd7b0916488f68172245b0f3a78265
-proof-mirror: crates/worth-runtime-world/src/history/dag/lca_walker.rs:140-191 sha256:2c74967c231d234401034bc38baf1c1c6f7af884285006cbf31f069889bbfb1e
-proof-mirror: crates/worth-runtime-world/src/history/dag/lca_walker.rs:245-276 sha256:9eca91a43d01218385442cf4a2c06e93e3d726a1fbb3fa12294495acc944c697
-proof-mirror: crates/worth-runtime-world/src/history/dag/lca_walker.rs:278-379 sha256:befa32040a981cea8e98c013a4e63dfa50f4b27cdf16c7eecfe1ae49b8d11b8c
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/mod.rs:50-57 sha256:ddda87f07cc57e99496b82402ee724568ccba58abaa454f7c85b5a57d6f6a191
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/frontier.rs:11-20 sha256:ceab235c769e46e84bbb8eaf1a51e76184a3c1159110ce78220314ebc325b406
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/frontier.rs:183-218 sha256:5eb6543e9fdee5f2a8aa1f95e36f258a2085eda75c88e5f5b3fb926276cd4c72
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/frontier.rs:220-278 sha256:ccf80ecf0b2c0806314803b9ad76d1a2884cc04e6a5c8e8e01588ce679f25b48
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/frontier.rs:280-298 sha256:264bda73495c10d6d6157b70092e82fa8b7995a905e7e84183ab3dbb1ef901e7
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/lca_walker.rs:47-96 sha256:e0f895941bec230447feb51aab210c36b124a32afd79c89a7e24779a089dfe88
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/lca_walker.rs:98-138 sha256:91f3cbacb1a13c02c6ee9ac38068cdaba4bd7b0916488f68172245b0f3a78265
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/lca_walker.rs:140-191 sha256:2c74967c231d234401034bc38baf1c1c6f7af884285006cbf31f069889bbfb1e
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/lca_walker.rs:245-276 sha256:9eca91a43d01218385442cf4a2c06e93e3d726a1fbb3fa12294495acc944c697
+proof-mirror: crates/worth-runtime-world-history-dag/src/dag/lca_walker.rs:278-379 sha256:befa32040a981cea8e98c013a4e63dfa50f4b27cdf16c7eecfe1ae49b8d11b8c
 
 Models `maximal_common_ancestors`
-(`crates/worth-runtime-world/src/history/dag/lca_walker.rs`) and its frontier.
+(`crates/worth-runtime-world-history-dag/src/dag/lca_walker.rs`) and its frontier.
 The Rust frontier is the list below in reverse.
 
 * `walk_exact`: an answer is every maximal common ancestor and nothing else.

@@ -1,5 +1,5 @@
-use crate::history::dag::{admit_merge, MergeClaim, MergeParentsDenial};
 use crate::identity::{CompositeCommitIdentity, RuntimeWorldOwnerIdentity};
+use worth_runtime_world_history_dag::facade::{admit_merge, MergeClaim, MergeParentsDenial};
 
 /// The ordered parents of a merge commit. They are two different retained
 /// commits of one World: the mainline its reference was on, then the commit
@@ -45,29 +45,3 @@ impl MergeParents {
         &self.parents[1]
     }
 }
-
-use worth_execution::report::Disposition::{CorrectInput, Final, Reauthorize, Retry};
-use worth_execution::report::RetryHint::AfterBasisAdvance;
-
-crate::denial_report::world_denial_report!(MergeParentsDenial, "merge_parents", {
-    Self::ForeignOwner => (
-        "foreign_owner",
-        "The merged commit belongs to another World.",
-        (Authorization, Reauthorize)
-    ),
-    Self::MainlineMoved => (
-        "mainline_moved",
-        "The branch no longer selects the merge's first parent.",
-        (Conflict, Retry(AfterBasisAdvance))
-    ),
-    Self::SourceUnavailable => (
-        "source_unavailable",
-        "The merged commit is not retained.",
-        (NotFound, Final)
-    ),
-    Self::SameCommit => (
-        "same_commit",
-        "A commit cannot be merged into itself.",
-        (InvalidInput, CorrectInput)
-    ),
-});

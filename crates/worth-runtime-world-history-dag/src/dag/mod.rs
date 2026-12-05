@@ -12,7 +12,7 @@ mod macros;
 mod exclusive;
 mod first_parent;
 mod frontier;
-pub(super) use frontier::FrontierCommit;
+pub use frontier::FRONTIER_ENTRY_BYTES;
 mod lca_walker;
 mod mainline_jump;
 mod merge_parents;
@@ -27,7 +27,7 @@ mod walk_settlement;
 pub use exclusive::{exclusive_commits, ExclusiveCommits};
 pub use first_parent::{FirstParentFastForward, FirstParentRelation};
 pub use lca_walker::{maximal_common_ancestors, MergeBases};
-pub(crate) use mainline_jump::joined_jump;
+pub use mainline_jump::joined_jump;
 pub use merge_parents::{admit_merge, successor_generation, MergeClaim, MergeParentsDenial};
 pub use parent_edge::{select_parent, CommitParentEdge, ParentSelectionDenial};
 
