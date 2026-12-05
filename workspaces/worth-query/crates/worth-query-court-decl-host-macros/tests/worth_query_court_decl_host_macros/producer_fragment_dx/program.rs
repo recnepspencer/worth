@@ -19,6 +19,8 @@ use super::branch_governance::{branch_authorization, BranchGovernance};
 use super::create_sketch::*;
 use super::element::*;
 use super::operation::*;
+use super::outline_link::peer_reader::*;
+use super::outline_link::{weight, LinkEffect, ReadOutlineLinksQuery};
 use super::producer::*;
 use super::retirement::*;
 use super::schema::*;
@@ -63,7 +65,7 @@ pub struct SketchEntry;
         SketchInput,
         ApplicationFeatureInputList<PrerequisiteInput, ApplicationFeatureInputLeaf>,
     >,
-    queries(ReadSketchQuery, ReadOutlineQuery, ReadOutlineByKeyQuery),
+    queries(ReadSketchQuery, ReadOutlineQuery, ReadOutlineByKeyQuery, ReadOutlineLinksQuery),
     artifacts(OutlineArtifact),
     outputs = OutlineTree,
     readiness = OutlineRow::COL.runs,
@@ -202,7 +204,7 @@ impl Registration<SketchSchema> for Contracts {
     ) -> Result<ApplicationSchemaDeclarationBuilder<SketchSchema>, ApplicationSchemaDeclarationDenial>
     {
         let (first, later) = (FirstOutlineOp::reference(), LaterOutlineOp::reference());
-        let schema = SketchEntry::declare_members(schema);
+        let schema = PeerFeature::declare_members(SketchEntry::declare_members(schema));
         Ok(OutlineFeature::declare_members(schema)
             .declared_operation::<DrawOp>(definition(DrawOp::reference()))
             .application_mutation_binding::<DrawBinding>()
@@ -218,15 +220,17 @@ impl Registration<SketchSchema> for Contracts {
             .declared_operation::<FirstOutlineOp>(definition(first))
             .application_mutation_binding::<FirstOutlineBinding>()
             .operation_requires_principal(first)
+            .operation_initialize_relation_field(first, weight())
             .declared_operation::<LaterOutlineOp>(definition(later))
             .application_mutation_binding::<LaterOutlineBinding>()
             .operation_requires_principal(later)
+            .operation_write_relation_field(later, weight())
             .declared_operation::<ReadElements>(definition(ReadElements::reference()))
             .declared_operation::<ReadElementRows>(definition(ReadElementRows::reference())))
     }
 }
 
-fn definition<Op, Input>(
+pub(super) fn definition<Op, Input>(
     operation: ApplicationOperationRef<SketchSchema, Op, Input>,
 ) -> ApplicationOperationDefinition<SketchSchema, Op, Input> {
     operation
@@ -243,25 +247,27 @@ impl ApplicationSchemaContribution<SketchSchema> for OutlineContribution {
     type Members = (Records, OwnerBinding, Contracts, BranchGovernance);
 }
 impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
-    type Configuration = bool;
+    type Configuration = Outliner;
     fn contracts(
         contracts: &mut WorthQueryApplicationContributionContracts<SketchSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         contracts.feature::<OutlineFeatureRequiredPair>()?;
+        contracts.producer::<PeerObserver>()?;
+        contracts.conditional::<PeerReadiness>()?;
         Ok(())
     }
     fn configure(
-        read_elements_in_decision: bool,
+        outliner: Outliner,
         setup: &mut WorthQueryApplicationContributionSetup<'_, SketchSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<DrawBinding, _>(ElementHandler)?;
         setup.handler::<SolveElementBinding, _>(ElementHandler)?;
         setup.handler::<StampBinding, _>(ElementHandler)?;
+        setup.handler::<ObservePeerBinding, _>(PeerReader)?;
+        setup.producer::<PeerObserver>(PeerReader)?;
+        setup.conditional::<PeerReadiness>(())?;
         setup.handler::<DiscardBinding, _>(DiscardHandler)?;
         setup.handler::<CreateSketchBinding, _>(CreateSketchHandler)?;
-        let outliner = Outliner {
-            read_elements_in_decision,
-        };
         setup.producer_with_input_capture::<FirstProducer, Capture, _>(
             outliner.clone(),
             outliner.clone(),
@@ -276,7 +282,7 @@ impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
 #[derive(WorthQueryProgram)]
 #[worth_query(
     schema = SketchSchema, identity = "producer-fragment.dx.program.v1",
-    contributions = (OutlineContribution,), features = (SketchEntry, OutlineFeature),
+    contributions = (OutlineContribution,), features = (SketchEntry, OutlineFeature, PeerFeature),
     rules = ApplicationRuleLeaf,
 )]
 pub struct SketchProgram;
@@ -339,10 +345,10 @@ fn seed(
 
 fn config(
     clock: &WorthQueryAdmissionClock,
-    read_elements_in_decision: bool,
+    outliner: Outliner,
 ) -> WorthQueryHomeConfig<'static, SketchSchema, SketchProgram> {
     let build = ApplicationBuildIdentity::parse("0d0c0d0c-0e0f-4e0f-8e0f-0e0f0e0f0e11").unwrap();
-    WorthQueryHomeConfig::new(build, (read_elements_in_decision,))
+    WorthQueryHomeConfig::new(build, (outliner,))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed))
 }
@@ -352,16 +358,26 @@ pub fn open(
     clock: &WorthQueryAdmissionClock,
     path: Option<&std::path::Path>,
 ) -> Home<SketchProgram> {
+    let config = config(clock, Outliner::default());
     match path {
-        Some(path) => Home::<SketchProgram>::open_directory(path, config(clock, false)),
-        None => Home::<SketchProgram>::open_memory(config(clock, false)),
+        Some(path) => Home::<SketchProgram>::open_directory(path, config),
+        None => Home::<SketchProgram>::open_memory(config),
     }
     .unwrap_or_else(|denial| panic!("sketch Home opens: {denial:?}"))
 }
 
-pub fn open_with_decision_inputs(clock: &WorthQueryAdmissionClock) -> Home<SketchProgram> {
-    Home::<SketchProgram>::open_memory(config(clock, true))
-        .unwrap_or_else(|denial| panic!("sketch Home opens: {denial:?}"))
+pub fn open_with_decision_inputs(
+    clock: &WorthQueryAdmissionClock,
+    link_effect: Option<LinkEffect>,
+) -> Home<SketchProgram> {
+    Home::<SketchProgram>::open_memory(config(
+        clock,
+        Outliner {
+            read_elements_in_decision: true,
+            link_effect,
+        },
+    ))
+    .unwrap_or_else(|denial| panic!("sketch Home opens: {denial:?}"))
 }
 
 pub fn local_owner() -> WorthQueryLocalProcessPrincipal {

@@ -1,10 +1,16 @@
 //! An ordered edit reopens the outline chain when a later stage changes its input.
 use super::*;
 
+use super::outline_link::{LinkEffect, ReadOutlineLinks};
+
 fn sketches() -> Sketches {
+    sketches_with_link_effect(None)
+}
+
+fn sketches_with_link_effect(link_effect: Option<LinkEffect>) -> Sketches {
     let clock = WorthQueryAdmissionClock::system();
     Sketches {
-        home: program::open_with_decision_inputs(&clock),
+        home: program::open_with_decision_inputs(&clock, link_effect),
         clock,
         path: None,
         edits: Cell::new(0),
@@ -88,4 +94,101 @@ fn a_successor_reads_a_new_edge_outside_the_outlines_writes() {
     assert_eq!(outline.captured, "1/a#1=approximate 7, 1/b#1=unsolved");
     // The successor replaces the first publication in this envelope.
     assert_eq!(outline.runs, 2);
+}
+
+fn link_weights(sketches: &Sketches, sketch: u64) -> Vec<u64> {
+    let rows = sketches
+        .session()
+        .query(ReadOutlineLinks { sketch })
+        .unwrap();
+    let [row] = rows.as_slice() else {
+        panic!("exactly one outline should resolve");
+    };
+    row.links.iter().map(|link| link.weight).collect()
+}
+
+#[test]
+fn a_producer_can_unlink_its_outline_edge_after_reading_its_weight() {
+    let sketches = sketches_with_link_effect(Some(LinkEffect::Unlink));
+    sketches.draw(&["a"]);
+    assert_eq!(
+        link_weights(&sketches, SKETCH),
+        [outline_link::INITIAL_WEIGHT]
+    );
+
+    assert_committed(sketches.try_solve("a", Solved::Approximate(7)));
+
+    assert!(link_weights(&sketches, SKETCH).is_empty());
+    assert_eq!(sketches.outline().unwrap().runs, 2);
+}
+
+#[test]
+fn a_producer_can_update_its_outline_edge_after_reading_its_weight() {
+    let sketches = sketches_with_link_effect(Some(LinkEffect::Increment));
+    sketches.draw(&["a"]);
+    let initial = outline_link::INITIAL_WEIGHT;
+    assert_eq!(link_weights(&sketches, SKETCH), [initial]);
+
+    assert_committed(sketches.try_solve("a", Solved::Approximate(7)));
+
+    assert_eq!(link_weights(&sketches, SKETCH), [initial + 1]);
+    assert_eq!(sketches.outline().unwrap().runs, 2);
+}
+
+#[test]
+fn a_later_producer_cannot_change_the_edge_weight_another_producer_read() {
+    use super::outline_link::peer_reader::PeerTree;
+    use worth_query_host::facade::primary_graph::WorthQueryInvariantExecutionDenialKind;
+
+    let sketches = sketches_with_link_effect(Some(LinkEffect::Increment));
+    let peer = outline_link::PEER;
+    assert_committed(sketches.edit(|edit| {
+        edit.push_stage::<OutlineTree, _>(Draw {
+            sketch: peer,
+            keys: vec!["b".to_owned()],
+        });
+    }));
+    let initial = outline_link::INITIAL_WEIGHT;
+    assert_eq!(link_weights(&sketches, peer), [initial]);
+
+    let ended = sketches.edit(|edit| {
+        edit.push_stage::<PeerTree, _>(Draw {
+            sketch: SKETCH,
+            keys: vec![],
+        });
+        edit.push_stage::<OutlineTree, _>(SolveElement {
+            sketch: peer,
+            key: "b".to_owned(),
+            solved: Solved::Approximate(7),
+            expected_outline_runs: None,
+        });
+    });
+    let denial = match ended {
+        Ok(Outcome::Committed(_)) => panic!("stale relation-field support committed"),
+        Ok(Outcome::Uncommitted(WorthQueryApplicationUncommitted::Denied(denial))) => denial,
+        other => panic!("expected a coupled support refusal: {other:?}"),
+    };
+    let failure = denial
+        .invariant_execution_failure()
+        .unwrap_or_else(|| panic!("expected a typed support refusal: {denial:?}"));
+    assert_eq!(
+        failure.kind(),
+        WorthQueryInvariantExecutionDenialKind::CoupledReadSupportChanged,
+        "{failure:?}"
+    );
+    assert!(
+        failure.detail().contains("application-relation-field:"),
+        "{failure:?}"
+    );
+    assert_eq!(
+        failure.affected_records().len(),
+        2,
+        "reader and foreign writer"
+    );
+    assert_eq!(link_weights(&sketches, peer), [initial]);
+    assert!(sketches
+        .session()
+        .query(ReadOutline { sketch: SKETCH })
+        .unwrap()
+        .is_empty());
 }

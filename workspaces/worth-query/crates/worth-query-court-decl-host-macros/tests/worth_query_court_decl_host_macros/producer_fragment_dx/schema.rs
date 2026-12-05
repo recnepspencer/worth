@@ -125,7 +125,7 @@ pub struct Element;
 #[worth_query(
     entity,
     aspects(OutlineFacts, Exclusive<OutlineMarkCases>),
-    relations(OutlineOf),
+    relations(OutlineOf, WithAspects<super::outline_link::OutlineLink, (super::outline_link::OutlineLinkFacts,)>),
     reference(SketchSchema, Records)
 )]
 pub struct Outline;

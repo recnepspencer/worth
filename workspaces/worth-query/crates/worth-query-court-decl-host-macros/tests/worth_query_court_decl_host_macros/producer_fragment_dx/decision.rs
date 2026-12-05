@@ -7,6 +7,7 @@ use worth_query_decl::facade::{
 use worth_query_host::facade::{application_contribution::*, primary_graph::*};
 
 use super::operation::*;
+use super::outline_link::{self, LinkEdit};
 use super::probe::{self, Armed};
 use super::producer::{Capture, Captured, FirstProducer, LaterProducer, Outliner};
 use super::reading::elements;
@@ -24,6 +25,7 @@ pub struct First {
 }
 
 pub struct Later {
+    link_edit: Option<LinkEdit>,
     outline: Target<Outline>,
     runs: u64,
     captured: String,
@@ -235,7 +237,12 @@ impl WorthQueryProducerInputCaptureHandler<SketchSchema, LaterProducer, Capture>
                     .map_err(denied)?;
                 assert_eq!(mark, OutlineMark::for_run(runs));
             }
+            let link_edit = self
+                .link_effect
+                .map(|effect| outline_link::decide(reader, effect, &outline))
+                .transpose()?;
             Ok::<_, HandlerExecutionDenial>(Later {
+                link_edit,
                 outline: reader.mutation_target(&outline).map_err(denied)?,
                 runs: runs + 1,
                 captured: captured.into_data().elements,
@@ -294,6 +301,9 @@ impl OperationHandler<SketchSchema, FirstOutlineBinding> for Outliner {
             .map_err(execution)?;
         view.link(&created, OutlineOf, &carrier)
             .map_err(execution)?;
+        if self.link_effect.is_some() {
+            outline_link::initialize(writer, &outline, &sketch)?;
+        }
         writer
             .create_output::<CreatedOutline>(&outline)
             .map_err(execution)
@@ -337,6 +347,9 @@ impl OperationHandler<SketchSchema, LaterOutlineBinding> for Outliner {
                 &mut |_, _| Ok(()),
             )
             .map_err(execution)?;
+        }
+        if let Some(edit) = decision.link_edit {
+            edit.apply(writer, &outline)?;
         }
         writer
             .preserve_output::<KeptOutline>(&outline)

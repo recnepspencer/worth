@@ -7,6 +7,7 @@ use worth_query_decl::facade::{
 };
 
 use super::decision::{First, Later};
+use super::outline_link::OutlineLink;
 use super::schema::*;
 
 #[derive(Clone, Debug, Deserialize, Serialize, WorthQueryAction)]
@@ -22,7 +23,7 @@ use super::schema::*;
         read_relations: [ElementOf];
         reads_one_of: [SolveCases];
         creates: [Outline];
-        links: [OutlineOf];
+        links: [OutlineOf, OutlineLink];
         writes_records: [OutlineFacts];
         reads_one_of: [OutlineMarkCases];
         writes_one_of: [OutlineMarkCases];
@@ -46,7 +47,8 @@ impl ApplicationOperationAuthorization<SketchSchema> for FirstOutlineOp {
         read_entities: [Sketch, Element, Outline];
         read_fields: [SketchRow::COL.id, OutlineRow::COL.sketch];
         reads_records: [ElementFacts, OutlineFacts];
-        read_relations: [ElementOf, OutlineOf];
+        read_relations: [ElementOf, OutlineOf, OutlineLink];
+        unlinks: [OutlineLink];
         reads_one_of: [SolveCases, OutlineMarkCases];
         writes_one_of: [OutlineMarkCases];
         writes: [OutlineRow::COL.runs, OutlineRow::COL.captured, OutlineRow::COL.predecessor];
