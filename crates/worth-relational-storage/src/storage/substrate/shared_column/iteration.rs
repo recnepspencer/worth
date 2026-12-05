@@ -1,5 +1,5 @@
 use super::node::{ColumnNode, ColumnStorage};
-use super::PAGE_LEN;
+use super::fanout::span;
 use crate::storage::substrate::StoredValue;
 
 pub struct SharedColumnIter<'a, T: StoredValue> {
@@ -61,7 +61,7 @@ impl<'a, T: StoredValue> Iterator for SharedColumnIter<'a, T> {
             }
             let (node, height) = self.pending.pop()?;
             match node.map(|node| &node.storage) {
-                None => self.default_run = (PAGE_LEN << height).min(self.remaining),
+                None => self.default_run = span(height).min(self.remaining),
                 Some(ColumnStorage::Page(values)) => self.page = values.iter(),
                 Some(ColumnStorage::Branch(children)) => self.pending.extend(
                     children

@@ -1,13 +1,18 @@
 //! Actual column node/page backing; element carriers have independent ownership.
+use super::fanout::{branch_index, BRANCH_LEN};
 use super::PAGE_LEN;
 use crate::execution::denial_cause::RelationalExecutionDenialCause as Cause;
 use crate::storage::substrate::{StorageAllocation as Arc, StoredValue};
-use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
+use crate::storage::substrate::node_memory::NodeScope;
+use worth_execution::ExecutionMemoryReservation;
+
+/// One branch's fixed child array; a single allocation like a page.
+pub(super) type Children<T> = Box<[Option<Arc<ColumnNode<T>>>; BRANCH_LEN]>;
 
 #[derive(Debug, Clone)]
 pub(super) enum ColumnStorage<T: StoredValue> {
     Page(Vec<Option<T>>),
-    Branch([Option<Arc<ColumnNode<T>>>; 2]),
+    Branch(Children<T>),
 }
 #[derive(Debug)]
 pub(super) struct ColumnNode<T: StoredValue> {
@@ -15,7 +20,7 @@ pub(super) struct ColumnNode<T: StoredValue> {
     pub(super) node_count: usize,
     pub(super) page_count: usize,
     pub(super) value_count: usize,
-    pub(super) memory: Option<ExecutionMemoryReservation>,
+    _memory: Option<ExecutionMemoryReservation>,
 }
 impl<T: StoredValue> Clone for ColumnNode<T> {
     fn clone(&self) -> Self {
@@ -25,60 +30,83 @@ impl<T: StoredValue> Clone for ColumnNode<T> {
             node_count: self.node_count,
             page_count: self.page_count,
             value_count: self.value_count,
-            memory: None,
+            _memory: None,
         }
     }
 }
 impl<T: StoredValue> ColumnNode<T> {
-    fn bytes(page: bool) -> Option<u64> {
-        Arc::<Self>::layout_bytes().checked_add(if page {
-            crate::storage::substrate::node_memory::array::<Option<T>>(PAGE_LEN)?
+    /// Heap bytes of one page's or one branch's fixed backing array.
+    pub(super) fn array_bytes(page: bool) -> Option<u64> {
+        if page {
+            crate::storage::substrate::node_memory::array::<Option<T>>(PAGE_LEN)
         } else {
-            0
-        })
+            crate::storage::substrate::node_memory::array::<Option<Arc<Self>>>(BRANCH_LEN)
+        }
+    }
+    /// Heap bytes of this node's actual backing array.
+    pub(super) fn backing_bytes(&self) -> u64 {
+        match &self.storage {
+            ColumnStorage::Page(values) => {
+                (values.capacity() * std::mem::size_of::<Option<T>>()) as u64
+            }
+            ColumnStorage::Branch(children) => std::mem::size_of_val(&**children) as u64,
+        }
+    }
+    fn bytes(page: bool) -> Option<u64> {
+        Arc::<Self>::layout_bytes().checked_add(Self::array_bytes(page)?)
     }
     pub(super) fn allocate(
         height: usize,
-        request: Option<&ExecutionRequest<'_, '_>>,
+        scope: Option<NodeScope<'_>>,
     ) -> Result<Arc<Self>, Cause> {
-        let memory =
-            crate::storage::substrate::node_memory::reserve(request, Self::bytes(height == 0))?;
-        let mut node = if height == 0 {
-            Self {
-                storage: ColumnStorage::Page(vec![None; PAGE_LEN]),
-                node_count: 1,
-                page_count: 1,
-                value_count: 0,
-                memory: None,
-            }
-        } else {
-            Self::branch(None, None)
-        };
-        node.memory = memory;
-        Ok(Arc::new(node))
-    }
-    pub(super) fn allocated_branch(
-        left: Option<Arc<Self>>,
-        request: Option<&ExecutionRequest<'_, '_>>,
-    ) -> Result<Arc<Self>, Cause> {
-        let memory = crate::storage::substrate::node_memory::reserve(request, Self::bytes(false))?;
-        let mut node = Self::branch(left, None);
-        node.memory = memory;
-        Ok(Arc::new(node))
-    }
-    pub(super) fn branch(left: Option<Arc<Self>>, right: Option<Arc<Self>>) -> Self {
-        let children = [left, right];
-        Self {
-            node_count: 1 + children
-                .iter()
-                .flatten()
-                .map(|node| node.node_count)
-                .sum::<usize>(),
-            page_count: children.iter().flatten().map(|node| node.page_count).sum(),
-            value_count: children.iter().flatten().map(|node| node.value_count).sum(),
-            storage: ColumnStorage::Branch(children),
-            memory: None,
+        if height != 0 {
+            return Self::allocated_branch(None, scope);
         }
+        let memory = crate::storage::substrate::node_memory::reserve(scope, Self::bytes(true))?;
+        Ok(Arc::new(Self {
+            storage: ColumnStorage::Page(vec![None; PAGE_LEN]),
+            node_count: 1,
+            page_count: 1,
+            value_count: 0,
+            _memory: memory,
+        }))
+    }
+    /// Admit one branch holding `children` in its leading slots, in order.
+    pub(super) fn allocated_branch(
+        children: impl IntoIterator<Item = Arc<Self>>,
+        scope: Option<NodeScope<'_>>,
+    ) -> Result<Arc<Self>, Cause> {
+        let memory = crate::storage::substrate::node_memory::reserve(scope, Self::bytes(false))?;
+        let mut slots: Children<T> = Box::new(std::array::from_fn(|_| None));
+        let mut children = children.into_iter();
+        for (slot, child) in slots.iter_mut().zip(children.by_ref()) {
+            *slot = Some(child);
+        }
+        assert!(
+            children.next().is_none(),
+            "a branch addresses at most BRANCH_LEN children"
+        );
+        let mut node = Self {
+            storage: ColumnStorage::Branch(slots),
+            node_count: 1,
+            page_count: 0,
+            value_count: 0,
+            _memory: memory,
+        };
+        node.recount();
+        Ok(Arc::new(node))
+    }
+    fn recount(&mut self) {
+        let ColumnStorage::Branch(children) = &self.storage else {
+            return;
+        };
+        let (mut nodes, mut pages, mut values) = (1, 0, 0);
+        for child in children.iter().flatten() {
+            nodes += child.node_count;
+            pages += child.page_count;
+            values += child.value_count;
+        }
+        (self.node_count, self.page_count, self.value_count) = (nodes, pages, values);
     }
     pub(super) fn get(&self, index: usize, height: usize) -> Option<&T> {
         match &self.storage {
@@ -91,30 +119,25 @@ impl<T: StoredValue> ColumnNode<T> {
     pub(super) fn detach<'a>(
         this: &'a mut Arc<Self>,
         copied_bytes: &mut u64,
-        request: Option<&ExecutionRequest<'_, '_>>,
+        scope: Option<NodeScope<'_>>,
     ) -> Result<&'a mut Self, Cause> {
-        if let Some(request) = request {
-            request.consult()?;
+        if let Some(scope) = scope {
+            scope.consult()?;
         }
         if Arc::get_mut(this).is_none() {
             let page = matches!(this.storage, ColumnStorage::Page(_));
             let memory =
-                crate::storage::substrate::node_memory::reserve(request, Self::bytes(page))?;
-            let page_bytes = if page {
-                crate::storage::substrate::node_memory::array::<Option<T>>(PAGE_LEN)
-                    .ok_or(Cause::ChargedBytesOverflow)?
-            } else {
-                0
-            };
+                crate::storage::substrate::node_memory::reserve(scope, Self::bytes(page))?;
+            let array_bytes = Self::array_bytes(page).ok_or(Cause::ChargedBytesOverflow)?;
             let node = Self {
                 storage: this.storage.clone(),
                 node_count: this.node_count,
                 page_count: this.page_count,
                 value_count: this.value_count,
-                memory,
+                _memory: memory,
             };
             *copied_bytes =
-                copied_bytes.saturating_add(std::mem::size_of::<Self>() as u64 + page_bytes);
+                copied_bytes.saturating_add(std::mem::size_of::<Self>() as u64 + array_bytes);
             *this = Arc::new(node);
         }
         Ok(Arc::get_mut(this)
@@ -125,9 +148,9 @@ impl<T: StoredValue> ColumnNode<T> {
         index: usize,
         height: usize,
         copied: &mut u64,
-        request: Option<&ExecutionRequest<'_, '_>>,
+        scope: Option<NodeScope<'_>>,
     ) -> Result<&'a mut T, Cause> {
-        let node = Self::detach(this, copied, request)?;
+        let node = Self::detach(this, copied, scope)?;
         match &mut node.storage {
             ColumnStorage::Page(values) => Ok(values[index % PAGE_LEN]
                 .as_mut()
@@ -139,7 +162,7 @@ impl<T: StoredValue> ColumnNode<T> {
                 index,
                 height - 1,
                 copied,
-                request,
+                scope,
             ),
         }
     }
@@ -147,36 +170,34 @@ impl<T: StoredValue> ColumnNode<T> {
         &mut self,
         index: usize,
         height: usize,
-        value: T,
+        value: &mut Option<T>,
         copied: &mut u64,
-        request: Option<&ExecutionRequest<'_, '_>>,
+        scope: Option<NodeScope<'_>>,
     ) -> Result<(), Cause> {
         match &mut self.storage {
             ColumnStorage::Page(values) => {
                 if values[index % PAGE_LEN].is_none() {
                     self.value_count += 1;
                 }
-                values[index % PAGE_LEN] = Some(value);
+                // Taken only here, after every reservation on the path.
+                values[index % PAGE_LEN] = Some(value.take().expect("one value per write"));
             }
             ColumnStorage::Branch(children) => {
                 let selected = &mut children[branch_index(index, height)];
+                let before = selected.as_ref().map_or((0, 0, 0), |child| {
+                    (child.node_count, child.page_count, child.value_count)
+                });
                 if selected.is_none() {
-                    *selected = Some(Self::allocate(height - 1, request)?);
+                    *selected = Some(Self::allocate(height - 1, scope)?);
                 }
-                Self::detach(selected.as_mut().expect("installed child"), copied, request)?.set(
-                    index,
-                    height - 1,
-                    value,
-                    copied,
-                    request,
-                )?;
-                self.node_count = 1 + children
-                    .iter()
-                    .flatten()
-                    .map(|node| node.node_count)
-                    .sum::<usize>();
-                self.page_count = children.iter().flatten().map(|node| node.page_count).sum();
-                self.value_count = children.iter().flatten().map(|node| node.value_count).sum();
+                let child =
+                    Self::detach(selected.as_mut().expect("installed child"), copied, scope)?;
+                child.set(index, height - 1, value, copied, scope)?;
+                // Only the selected child changed: adjust by its delta, not by
+                // re-summing every sibling.
+                self.node_count = self.node_count + child.node_count - before.0;
+                self.page_count = self.page_count + child.page_count - before.1;
+                self.value_count = self.value_count + child.value_count - before.2;
             }
         }
         Ok(())
@@ -188,13 +209,11 @@ impl<T: StoredValue> ColumnNode<T> {
                 output.extend(values.into_iter().flatten().map(T::into_value))
             }
             ColumnStorage::Branch(children) => {
+                let children: [_; BRANCH_LEN] = *children;
                 for child in children.into_iter().flatten() {
                     Self::into_values(child, output);
                 }
             }
         }
     }
-}
-fn branch_index(index: usize, height: usize) -> usize {
-    ((index / PAGE_LEN) >> (height - 1)) & 1
 }

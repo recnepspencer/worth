@@ -7,6 +7,9 @@ pub mod allocation_delta;
 pub mod bulk_bootstrap;
 #[cfg(test)]
 mod custody_tests;
+mod fanout;
+#[cfg(test)]
+mod fanout_tests;
 pub mod iteration;
 pub mod iteration_observation;
 pub use iteration_observation::observe_history_prefix_traversal;
@@ -80,7 +83,7 @@ impl<T: StoredValue> SharedColumn<T> {
         let pages = len.div_ceil(PAGE_LEN).max(1);
         Self {
             root: None,
-            height: pages.next_power_of_two().trailing_zeros() as usize,
+            height: fanout::height_for_pages(pages),
             len,
             default: Some(value),
         }
@@ -111,25 +114,37 @@ impl<T: StoredValue> SharedColumn<T> {
         if index >= self.len {
             return Ok(None);
         }
-        if self
-            .root
-            .as_ref()
-            .and_then(|root| root.get(index, self.height))
-            .is_none()
-        {
-            let value = self
-                .default
+        super::node_memory::scoped(request, |scope| {
+            if self
+                .root
                 .as_ref()
-                .expect("sparse column retains a default")
-                .clone();
-            self.set_shared_using(index, value, request)?;
-        }
+                .and_then(|root| root.get(index, self.height))
+                .is_none()
+            {
+                let value = self
+                    .default
+                    .as_ref()
+                    .expect("sparse column retains a default")
+                    .clone();
+                self.set_shared_in(index, &mut Some(value), scope)?;
+            }
+            ColumnNode::carrier_mut(
+                self.root.as_mut().expect("materialized root"),
+                index,
+                self.height,
+                &mut 0,
+                scope,
+            )
+            .map(drop)
+        })?;
+        // Proof: the scoped write above left every node on this path uniquely
+        // owned, so this borrow detaches nothing and needs no admission.
         Ok(Some(ColumnNode::carrier_mut(
             self.root.as_mut().expect("materialized root"),
             index,
             self.height,
             &mut 0,
-            request,
+            None,
         )?))
     }
     pub(in crate::internal_port::storage::substrate) fn push_value_using(
@@ -183,11 +198,14 @@ impl<T: StoredValue> SharedColumn<T> {
         request: Option<&ExecutionRequest<'_, '_>>,
     ) -> Result<u64, Cause> {
         let next = self.len.checked_add(1).ok_or(Cause::ChargedBytesOverflow)?;
-        if self.len / PAGE_LEN == 1usize << self.height {
-            self.root = Some(ColumnNode::allocated_branch(self.root.clone(), request)?);
-            self.height += 1;
-        }
-        let copied = self.set_shared_using(self.len, value, request)?;
+        let mut value = Some(value);
+        let copied = super::node_memory::scoped(request, |scope| {
+            if self.len / PAGE_LEN == fanout::pages_below(self.height) {
+                self.root = Some(ColumnNode::allocated_branch(self.root.clone(), scope)?);
+                self.height += 1;
+            }
+            self.set_shared_in(self.len, &mut value, scope)
+        })?;
         self.len = next;
         Ok(copied)
     }
@@ -236,16 +254,26 @@ impl<T: StoredValue> SharedColumn<T> {
         value: T,
         request: Option<&ExecutionRequest<'_, '_>>,
     ) -> Result<u64, Cause> {
+        let mut value = Some(value);
+        super::node_memory::scoped(request, |scope| self.set_shared_in(index, &mut value, scope))
+    }
+    /// Detach (or allocate) the selected path inside one write's node scope.
+    fn set_shared_in(
+        &mut self,
+        index: usize,
+        value: &mut Option<T>,
+        scope: Option<super::node_memory::NodeScope<'_>>,
+    ) -> Result<u64, Cause> {
         if self.root.is_none() {
-            self.root = Some(ColumnNode::allocate(self.height, request)?);
+            self.root = Some(ColumnNode::allocate(self.height, scope)?);
         }
         let mut copied = 0;
         ColumnNode::detach(
             self.root.as_mut().expect("installed root"),
             &mut copied,
-            request,
+            scope,
         )?
-        .set(index, self.height, value, &mut copied, request)?;
+        .set(index, self.height, value, &mut copied, scope)?;
         Ok(copied)
     }
     pub fn set(&mut self, index: usize, value: T::Value) {
@@ -286,13 +314,13 @@ impl<T: StoredValue> SharedColumn<T> {
     }
     pub fn allocation_bytes(&self) -> u64 {
         let default = self.default.as_ref().map_or(0, |_| T::allocation_bytes());
+        let array = |page| ColumnNode::<T>::array_bytes(page).unwrap_or(u64::MAX);
         self.root.as_ref().map_or(default, |root| {
+            let branches = (root.node_count - root.page_count) as u64;
             (root.node_count as u64)
                 .saturating_mul(Arc::<ColumnNode<T>>::layout_bytes())
-                .saturating_add(
-                    (root.page_count as u64)
-                        .saturating_mul((PAGE_LEN * std::mem::size_of::<Option<T>>()) as u64),
-                )
+                .saturating_add((root.page_count as u64).saturating_mul(array(true)))
+                .saturating_add(branches.saturating_mul(array(false)))
                 .saturating_add((root.value_count as u64).saturating_mul(T::allocation_bytes()))
                 .saturating_add(default)
         })

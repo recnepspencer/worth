@@ -48,7 +48,7 @@ impl<K: RecordKind> RecordArena<K> {
         self.lifecycle
             .push_value_using(RecordLifecycleState::Live, request)?;
         self.kind_ids.push_value_using(Some(kind_id), request)?;
-        let input_memory = crate::storage::substrate::node_memory::reserve(
+        let input_memory = crate::storage::substrate::node_memory::reserve_for_request(
             request,
             crate::storage::substrate::node_memory::array::<K::Meta>(1),
         )?;

@@ -1,6 +1,7 @@
 //! Compare retained owners by exact allocation identity, pruning reused subtrees.
 use super::{
     node::{ColumnNode, ColumnStorage},
+    fanout::{branch_index, pages_below, span},
     SharedColumn, PAGE_LEN,
 };
 use crate::storage::substrate::{
@@ -42,7 +43,7 @@ impl<T: super::StoredValue> SharedColumn<T> {
         index: usize,
         height: usize,
     ) -> Option<&StorageAllocation<ColumnNode<T>>> {
-        if height > self.height || index / PAGE_LEN >= 1usize << self.height {
+        if height > self.height || index / PAGE_LEN >= pages_below(self.height) {
             return None;
         }
         let mut current = self.root.as_ref()?;
@@ -51,7 +52,7 @@ impl<T: super::StoredValue> SharedColumn<T> {
             let ColumnStorage::Branch(children) = &current.storage else {
                 return None;
             };
-            current = children[((index / PAGE_LEN) >> (remaining - 1)) & 1].as_ref()?;
+            current = children[branch_index(index, remaining)].as_ref()?;
             remaining -= 1;
         }
         Some(current)
@@ -78,9 +79,7 @@ fn visit_node<T: super::StoredValue>(
         return;
     }
     let mut allocation = node.observation(false);
-    if let ColumnStorage::Page(values) = &node.storage {
-        allocation.bytes += (values.capacity() * std::mem::size_of::<Option<T>>()) as u64;
-    }
+    allocation.bytes += node.backing_bytes();
     if !visitor.visit(allocation) {
         return;
     }
@@ -107,7 +106,7 @@ fn visit_node<T: super::StoredValue>(
                     visit_node(
                         child,
                         height - 1,
-                        start + direction * (PAGE_LEN << (height - 1)),
+                        start + direction * span(height - 1),
                         previous,
                         visitor,
                         value,

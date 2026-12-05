@@ -15,6 +15,9 @@ fn page_bytes() -> u64 {
             .unwrap()
             .size() as u64
 }
+fn branch_bytes() -> u64 {
+    arc_bytes::<ColumnNode<u64>>() + ColumnNode::<u64>::array_bytes(false).unwrap()
+}
 fn controller_bytes() -> u64 {
     let budget = SerialMemoryBudget::new(Some(65536));
     let host = host(&budget);
@@ -68,8 +71,8 @@ fn dense_levels_refund_before_surviving_node_backing_and_final_owner() {
         &ExecutionRequest::serial(&host),
     )
     .unwrap();
-    // Three fixed pages, then two branches, then one root. No level Vec survives.
-    let retained = 3 * page_bytes() + 3 * arc_bytes::<ColumnNode<u64>>();
+    // Three fixed pages under one 32-way root. No level Vec survives.
+    let retained = 3 * page_bytes() + branch_bytes();
     assert_eq!(budget.charged_memory_bytes(), retained);
     assert_eq!(column.to_vec(), (0..65).collect::<Vec<_>>());
     let alias = column.clone();
@@ -99,7 +102,7 @@ fn original_stop_preserves_published_column_and_typed_cause() {
 fn partial_cow_retains_admitted_branch_until_failed_workspace_drop() {
     let original: SharedColumn<u64> = (0..64).collect();
     let mut candidate = original.clone();
-    let branch = arc_bytes::<ColumnNode<u64>>();
+    let branch = branch_bytes();
     let leaf = page_bytes();
     let budget = SerialMemoryBudget::new(Some(controller_bytes() + branch + leaf - 1));
     let host = host(&budget);
@@ -118,4 +121,42 @@ fn partial_cow_retains_admitted_branch_until_failed_workspace_drop() {
     drop(candidate);
     assert_eq!(budget.charged_memory_bytes(), 0);
     assert_eq!(original[16], 16);
+}
+
+#[test]
+fn shared_growing_append_admits_each_new_node_once_in_one_checkpoint() {
+    // 1,024 values fill a height-1 root; the append grows a new root, a new
+    // second-level branch and a fresh page, while the old root stays shared.
+    let original: SharedColumn<u64> = (0..1_024).collect();
+    let bill = 2 * branch_bytes() + page_bytes();
+    let denied = SerialMemoryBudget::new(Some(controller_bytes() + bill - 1));
+    let denied_host = host(&denied);
+    let mut refused = original.clone();
+    assert!(matches!(
+        refused.push_for_request(9, &ExecutionRequest::serial(&denied_host)),
+        Err(Cause::PolicyMemoryExhausted { requested, .. }) if requested == page_bytes()
+    ));
+    assert_eq!(refused.len(), 1_024);
+    drop(refused);
+    assert_eq!(denied.charged_memory_bytes(), 0);
+    let accepted = SerialMemoryBudget::new(Some(controller_bytes() + bill));
+    let accepted_host = host(&accepted);
+    let mut grown = original.clone();
+    grown
+        .push_for_request(9, &ExecutionRequest::serial(&accepted_host))
+        .unwrap();
+    assert_eq!(accepted.charged_memory_bytes(), bill);
+    assert_eq!((grown.height, grown.len(), grown[1_024]), (2, 1_025, 9));
+    assert_eq!(original.len(), 1_024);
+    assert_eq!(
+        grown.root.as_ref().unwrap().node_count,
+        original.root.as_ref().unwrap().node_count + 3
+    );
+    // The appended path is now unique: a second append needs no admission.
+    let zero = SerialMemoryBudget::new(Some(0));
+    let zero_host = host(&zero);
+    grown
+        .push_for_request(10, &ExecutionRequest::serial(&zero_host))
+        .unwrap();
+    assert_eq!((zero.charged_memory_bytes(), grown[1_025]), (0, 10));
 }
