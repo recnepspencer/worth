@@ -28,7 +28,7 @@ where
         use SignalDurableAdvanceDenial as Dn;
         execution.consult().map_err(Dn::Request)?;
         let state = self.state.upgrade().ok_or(Dn::OwnerUnavailable)?;
-        let owner = Self::admit_fork_owner(&state, expected)?;
+        let owner = Self::admit_durable_owner(&state, expected)?;
         let source_port = crate::branch::owner_services::SignalDurableBranchSourcePort::new(
             state.owner.clone(),
             Arc::downgrade(&state),
@@ -79,7 +79,7 @@ where
         {
             return Err(Dn::CompositeOwnerNotAttached);
         }
-        Self::admit_fork_owner(&state, &reservation.source)?;
+        Self::admit_durable_owner(&state, &reservation.source)?;
         SignalCompositeForkBinding::capture(execution, reservation, association, self.state.clone())
             .map_err(Dn::Frame)
     }
@@ -92,7 +92,7 @@ where
     ) -> Result<SignalDurableAdvanceTask, SignalDurableAdvanceDenial> {
         self.begin_prepared_fork(execution, reservation, publication, cancellation, None)
     }
-    fn admit_fork_owner(
+    pub(super) fn admit_durable_owner(
         state: &SignalDurablePublicationState<D, I, T>,
         expected: &SignalDurableBranchHandle,
     ) -> Result<Arc<SignalOwner<D, I, T>>, SignalDurableAdvanceDenial> {
@@ -122,7 +122,7 @@ where
     ) -> Result<SignalDurableAdvanceTask, SignalDurableAdvanceDenial> {
         use SignalDurableAdvanceDenial as Dn;
         let state = self.state.upgrade().ok_or(Dn::OwnerUnavailable)?;
-        let owner = Self::admit_fork_owner(&state, &reservation.source)?;
+        let owner = Self::admit_durable_owner(&state, &reservation.source)?;
         let admission = owner
             .admit()
             .map_err(super::super::mutation_port::map_fork_admission_denial)

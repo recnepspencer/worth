@@ -42,12 +42,12 @@ where
             .tasks
             .lock()
             .map_err(|_| Dn::PublicationStatePoisoned)?;
-        if !table.tasks.is_empty() {
+        if table.original_count() != 0 {
             let mut originals =
-                ExecutionRequestArrayBuilder::allocate(*execution, table.tasks.len())
+                ExecutionRequestArrayBuilder::allocate(*execution, table.original_count())
                     .map_err(Dn::Backing)?;
-            for original in table.tasks.keys() {
-                originals.push(*original).map_err(Dn::Backing)?;
+            for original in table.originals() {
+                originals.push(original).map_err(Dn::Backing)?;
             }
             return Err(Dn::CompositeAttachmentPending {
                 originals: originals.seal().map_err(Dn::Backing)?,
@@ -64,17 +64,29 @@ where
         std::sync::MutexGuard<'_, Option<InstalledCompositeSignalPublicationAuthority>>,
         SignalDurableAdvanceDenial,
     > {
+        self.admit_publication_grant(
+            authorization.map(|authorization| (&authorization.grant, &authorization.commitment)),
+        )
+    }
+
+    pub(super) fn admit_publication_grant(
+        &self,
+        grant: Option<(&AdmittedCompositeSignalPublication, &[u8; 32])>,
+    ) -> Result<
+        std::sync::MutexGuard<'_, Option<InstalledCompositeSignalPublicationAuthority>>,
+        SignalDurableAdvanceDenial,
+    > {
         use SignalDurableAdvanceDenial as Dn;
         let installed = self
             .composite
             .lock()
             .map_err(|_| Dn::PublicationStatePoisoned)?;
-        match (installed.as_ref(), authorization) {
+        match (installed.as_ref(), grant) {
             (None, None) => {}
             (Some(_), None) => return Err(Dn::CompositePublicationRequired),
             (None, Some(_)) => return Err(Dn::CompositeOwnerNotAttached),
-            (Some(authority), Some(authorization)) => authority
-                .admit(&authorization.grant, &authorization.commitment)
+            (Some(authority), Some((grant, commitment))) => authority
+                .admit(grant, commitment)
                 .map_err(Dn::CompositeAdmission)?,
         }
         Ok(installed)

@@ -86,7 +86,28 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
     }
 }
 
-trait ConditionalRoutesBacking<Schema>: Send + Sync {
+use crate::domain_computation::primary_graph::conditional_operation::lifecycle::RetiredConditionalCustody;
+
+impl<Schema> RetiredConditionalCustody for ConditionalRoutes<Schema> {
+    fn release_occurrence(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+        owner: &worth_query_execution_contracts::facade::ConditionalOwner,
+    ) -> Result<(), worth_runtime_bridge::facade::BridgeConditionalDenial> {
+        let bridge = owner
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let registry = self
+            .operations
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .snapshot();
+        registry.release_retired_occurrence(request, occurrence, &bridge)
+    }
+}
+
+trait ConditionalRoutesBacking<Schema>: RetiredConditionalCustody {
     fn as_routes(&self) -> &ConditionalRoutes<Schema>;
 }
 
@@ -103,6 +124,11 @@ pub(in crate::domain_computation::primary_graph) struct SharedConditionalRoutes<
 impl<Schema: 'static> SharedConditionalRoutes<Schema> {
     fn from_arc(routes: Arc<ConditionalRoutes<Schema>>) -> Self {
         Self(routes)
+    }
+    pub(in crate::domain_computation::primary_graph) fn retirement_port(
+        &self,
+    ) -> Arc<dyn RetiredConditionalCustody> {
+        self.0.clone()
     }
 }
 

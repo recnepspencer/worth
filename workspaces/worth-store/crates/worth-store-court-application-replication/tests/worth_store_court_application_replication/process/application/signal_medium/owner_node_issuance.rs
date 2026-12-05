@@ -177,11 +177,12 @@ fn unused_body_vacancies_and_retired_slots_bound_future_node_issuance() {
     let previous = owner
         .read_definition_source(&target_head, &execution)
         .unwrap();
-    let mut unused = cold_source_graph(&source.authored_image(), &execution);
+    let topology = source.materialized_topology().unwrap();
+    let mut unused = cold_source_graph(topology.graph(), &execution);
     let config = Box::new(
         worth_signal::facade::runtime::RuntimeConfig::readmit_authored_image(
             &execution,
-            &source.authored_runtime_image(),
+            topology.runtime(),
             &unused,
             &fixture::vocabulary(),
         )

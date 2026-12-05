@@ -151,3 +151,26 @@ pub(super) fn foreign_reconstruction() -> WorthQueryConditionalRuntimeInstallati
         "conditional reconstruction belongs to another installed temporal binding",
     )
 }
+
+pub(super) fn complete_reinstallation_preparation<Clock: 'static, Input: Send + 'static>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    mut prepared: super::WorthQueryPreparedConditionalRuntimeBinding,
+    reconstruction: super::super::temporal_reconstruction::WorthQueryTemporalReconstruction<
+        Clock,
+        Input,
+    >,
+) -> Result<
+    super::WorthQueryPreparedConditionalRuntimeBinding,
+    super::super::installation::WorthQueryConditionalRuntimeInstallationDenial,
+> {
+    prepared.reconstructed_intent_count = reconstruction.intents.len();
+    prepared.commit_watch = super::touch_scope::successor(
+        execution,
+        None,
+        &reconstruction.intents,
+        prepared.lowering.as_ref(),
+        Some(reconstruction.intents.len()),
+    )?;
+    prepared.authoritative_reconstruction = Box::new(reconstruction);
+    Ok(prepared)
+}

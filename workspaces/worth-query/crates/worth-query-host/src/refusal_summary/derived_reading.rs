@@ -34,3 +34,11 @@ where
         }
     }
 }
+
+impl<Stopped: std::fmt::Debug + Send + Sync + 'static> WorthQueryUserFacingRefusal
+    for crate::application_home::branch_catalog::BranchReadingWatchDenial<Stopped>
+{
+    fn user_summary(&self) -> Summary {
+        Summary::from_denial(self)
+    }
+}

@@ -65,8 +65,22 @@ fn assert_sources(
         assert_eq!(descriptor.definition(), definition.reference());
         let basis = port.readmit_descriptor(&descriptor).unwrap();
         let (graph, runtime) = port.capture_authored_images(&basis, execution).unwrap();
-        assert_eq!(graph.as_bytes(), definition.image_bytes());
-        assert_eq!(runtime.as_bytes(), definition.runtime_bytes());
+        assert_eq!(
+            graph.as_bytes(),
+            definition
+                .materialized_topology()
+                .unwrap()
+                .graph()
+                .as_bytes()
+        );
+        assert_eq!(
+            runtime.as_bytes(),
+            definition
+                .materialized_topology()
+                .unwrap()
+                .runtime()
+                .as_bytes()
+        );
         assert_eq!(
             owner
                 .with_authored_branch(*branch, |view| view

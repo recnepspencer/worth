@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLockWriteGuard};
 
 use worth_signal::facade::InstalledSignalConditionalContract;
 
@@ -39,7 +39,8 @@ pub struct BridgeInstalledConditionalLowering {
     pub(super) semantic_observation_plan:
         Option<super::semantic_observation_plan::BridgeConditionalSemanticObservationPlan>,
     pub(crate) signal_contract: std::sync::OnceLock<InstalledSignalConditionalContract>,
-    pub(super) signal_port: std::sync::OnceLock<super::signal_port::BridgeConditionalSignalPort>,
+    pub(super) signal_port:
+        std::sync::RwLock<Option<super::signal_port::BridgeConditionalSignalPort>>,
     pub(super) definition_custody:
         std::sync::OnceLock<worth_signal::facade::branch::SignalConditionalInstallationCustody>,
     pub(crate) providers: BridgeConditionalProviderSet,
@@ -80,24 +81,20 @@ impl BridgeInstalledConditionalLowering {
         &self,
         port: Arc<worth_signal::facade::branch::SignalConditionalExecutionPort<(), (), ()>>,
     ) {
-        self.signal_port
-            .set(super::signal_port::BridgeConditionalSignalPort::shared(
-                port,
-            ))
-            .ok();
+        self.signal_port_slot()
+            .get_or_insert_with(|| super::signal_port::BridgeConditionalSignalPort::shared(port));
     }
 
     pub(super) fn reserve_signal_port(&self) {
-        self.signal_port
-            .set(super::signal_port::BridgeConditionalSignalPort::reserve())
-            .ok();
+        self.signal_port_slot()
+            .get_or_insert_with(super::signal_port::BridgeConditionalSignalPort::reserve);
     }
 
     pub(super) fn initialize_reserved_signal_port(
         &self,
         port: worth_signal::facade::branch::SignalConditionalExecutionPort<(), (), ()>,
     ) {
-        if let Some(port_slot) = self.signal_port.get() {
+        if let Some(port_slot) = self.signal_port() {
             port_slot.initialize(port);
         }
     }
@@ -114,7 +111,23 @@ impl BridgeInstalledConditionalLowering {
     }
 
     pub(super) fn signal_port(&self) -> Option<super::signal_port::BridgeConditionalSignalPort> {
-        self.signal_port.get().cloned()
+        self.signal_port
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn signal_port_slot(
+        &self,
+    ) -> RwLockWriteGuard<'_, Option<super::signal_port::BridgeConditionalSignalPort>> {
+        self.signal_port
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn release_signal_port(&self) {
+        let released = self.signal_port_slot().take();
+        drop(released);
     }
 
     pub(in crate::conditional_execution) fn signal_contract(

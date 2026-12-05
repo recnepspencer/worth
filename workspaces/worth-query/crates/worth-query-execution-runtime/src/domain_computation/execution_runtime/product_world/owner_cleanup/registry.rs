@@ -154,9 +154,9 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
                     .iter()
                     .filter_map(|work| match work {
                         worth_runtime_world::facade::OwnerRetirementWork::SignalBranchRetirement {
-                            reference,
+                            retirement,
                             ..
-                        } => Some(reference.clone()),
+                        } => Some(retirement.reference().clone()),
                         worth_runtime_world::facade::OwnerRetirementWork::RelationalBranchRetirement {
                             ..
                         } => None,

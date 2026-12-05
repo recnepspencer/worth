@@ -1,6 +1,4 @@
 use std::sync::Arc;
-use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
@@ -21,7 +19,7 @@ use super::super::installation::ConditionalClockLease;
 use super::super::signal_decision_reentry::WorthQueryConditionalTruthBasis;
 use super::{
     authoritative_clock_progression, bridge_clock_outcome, due_wake_retention,
-    isolate_clock_source, resource_observation, runtime_rebinding, touch_scope,
+    isolate_clock_source, resource_observation, runtime_rebinding,
     WorthQueryConditionalRetainedResourceCounts, WorthQueryInstalledConditionalOperation,
     WorthQueryInstalledTemporalOperation, WorthQueryPreparedConditionalRuntimeBinding,
 };
@@ -97,6 +95,15 @@ where
         bridge: &crate::domain_computation::primary_graph::managed_bridge::conditional_execution::ConditionalExecutionOwner<'_>,
     ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial> {
         self.handoff_to_home(request, runtime, bridge)
+    }
+
+    fn release_retired_occurrence(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+        bridge: &super::installed_operation::ConditionalHandoffBridge<'_>,
+    ) -> Result<(), worth_runtime_bridge::facade::BridgeConditionalDenial> {
+        self.release_retired_occurrence(execution, occurrence, bridge)
     }
 
     fn reset_retained_wakes_for_replay_for_test(&mut self) {
@@ -212,16 +219,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             runtime, &self.definition.binding, &self.definition.reconstruction, self.definition.execution.identity_field,
             product,
         )?;
-        prepared.reconstructed_intent_count = reconstruction.intents.len();
-        prepared.commit_watch = touch_scope::successor(
-            execution,
-            None,
-            &reconstruction.intents,
-            prepared.lowering.as_ref(),
-            Some(reconstruction.intents.len()),
-        )?;
-        prepared.authoritative_reconstruction = Box::new(reconstruction);
-        Ok(prepared)
+        runtime_rebinding::complete_reinstallation_preparation(execution, prepared, reconstruction)
     }
 
     fn apply_derived_runtime_reinstallation(

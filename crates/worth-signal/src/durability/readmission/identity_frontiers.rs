@@ -2,6 +2,7 @@
 mod image_codec;
 use super::SignalOwnerReadmissionDenial as D;
 use crate::durability::{SignalDefinitionTransitionArtifact, SignalDurableBranchDescriptor};
+use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{
     DurableSignalConditionalOccurrence, DurableSignalOwnerIdentity, SignalBranchAdvanceIdentity,
     SignalDefinitionTransitionIdentity,
@@ -101,22 +102,67 @@ impl SignalRecordedIdentityContribution {
         &mut self,
         branch: worth_foundational::facade::DurableSignalBranchIdentity,
         graph: &crate::data::graph::SignalGraph,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<worth_execution::ExecutionOrderedMap<u32, u32>, D> {
+        self.check_owner(branch.owner())?;
+        let mut topology = worth_execution::ExecutionOrderedMap::default();
+        let mut issued = self.node_issuance_root(branch);
+        for (index, generation) in graph.authored_node_issuance_bounds() {
+            topology
+                .insert_cloned_native_for_request(&index, &generation, *execution)
+                .map_err(D::OrderedStorage)?;
+            if issued.get(&index).is_none_or(|prior| *prior < generation) {
+                issued
+                    .insert_cloned_native_for_request(&index, &generation, *execution)
+                    .map_err(D::OrderedStorage)?;
+            }
+        }
+        if !issued.is_empty() {
+            self.nodes
+                .insert_cloned_native_for_request(&branch, &issued, *execution)
+                .map_err(D::OrderedStorage)?;
+        }
+        self.branch = self.branch.max(branch.ordinal());
+        Ok(topology)
+    }
+
+    pub(crate) fn observe_inherited_issuance(
+        &mut self,
+        branch: worth_foundational::facade::DurableSignalBranchIdentity,
+        bounds: &worth_execution::ExecutionOrderedMap<u32, u32>,
+        execution: &ExecutionRequest<'_, '_>,
     ) -> Result<(), D> {
         self.check_owner(branch.owner())?;
-        for (index, generation) in graph.authored_node_issuance_bounds() {
-            self.observe_node(
-                worth_foundational::facade::DurableSignalNodeIdentity::from_recorded(
-                    branch, index, generation,
-                ),
-                execution,
-            )?;
+        if bounds.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        let mut issued = bounds.clone();
+        if let Some(known) = self.nodes.get(&branch) {
+            for (&index, &generation) in known {
+                if issued.get(&index).is_none_or(|prior| *prior < generation) {
+                    issued
+                        .insert_cloned_native_for_request(&index, &generation, *execution)
+                        .map_err(D::OrderedStorage)?;
+                }
+            }
+        }
+        self.nodes
+            .insert_cloned_native_for_request(&branch, &issued, *execution)
+            .map_err(D::OrderedStorage)
+            .map(|_| ())
     }
+
     pub(crate) fn next_branch(&self) -> Result<u64, D> {
         self.branch.checked_add(1).ok_or(D::IdentityExhausted)
     }
+    pub(crate) fn issue_advance(&mut self) -> Result<SignalBranchAdvanceIdentity, D> {
+        self.advance = self.advance.checked_add(1).ok_or(D::IdentityExhausted)?;
+        Ok(SignalBranchAdvanceIdentity::from_recorded(
+            self.owner,
+            self.advance,
+        ))
+    }
+
     pub(crate) fn issue_advance_and_admission(
         &mut self,
     ) -> Result<

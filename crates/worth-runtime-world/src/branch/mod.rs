@@ -63,7 +63,7 @@ pub use currentness_scope::{
 };
 pub use custody::{
     ComponentBranchTarget, CustodyComponent, OwnerCreatedComponentCustodyRecord,
-    OwnerRetirementWork, ProductBranchRetirementReport,
+    OwnerRetirementWork, ProductBranchRetirementReport, WorldOwnedSignalRetirement,
 };
 pub(crate) use custody::{OwnerCreatedComponentCustodyRegistry, ReservedCustodySlot};
 pub use history::{

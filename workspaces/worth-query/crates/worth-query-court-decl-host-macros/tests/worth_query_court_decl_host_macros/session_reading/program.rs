@@ -216,6 +216,7 @@ impl worth_query_host::InstallableProgram for BodyProgram {
         Some(
             BranchAuthorization::reading(owner())
                 .creating(owner())
+                .deleting(owner())
                 .merging(owner())
                 .administering(owner()),
         )

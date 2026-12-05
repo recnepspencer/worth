@@ -1,7 +1,7 @@
 //! Another owner's authored section is rebuilt against an actual private fork.
 use super::{
     SignalAuthoredBranchInstallation, SignalBridgeAuthoredSection,
-    SignalDefinitionTransitionArtifact, SignalReadmittedConditionalContract,
+    SignalReadmittedConditionalContract,
 };
 use crate::branch::{owner_services::SignalDurableAdvanceDenial as D, SignalBranchObservation};
 use crate::data::{conditional_execution::InstalledSignalConditionalContract, graph::SignalGraph};
@@ -16,7 +16,7 @@ pub struct SignalForkPublicationContext<'a> {
     pub(crate) branch: DurableSignalBranchIdentity,
     pub(crate) observation: &'a SignalBranchObservation,
     pub(crate) graph: &'a SignalGraph,
-    pub(crate) predecessor: &'a SignalDefinitionTransitionArtifact,
+    pub(crate) predecessor: &'a SignalBridgeAuthoredSection,
     pub(crate) occurrences: &'a [DurableSignalConditionalDefinitionOccurrence],
 }
 impl SignalForkPublicationContext<'_> {
@@ -29,7 +29,7 @@ impl SignalForkPublicationContext<'_> {
     pub fn observation(&self) -> &SignalBranchObservation {
         self.observation
     }
-    pub fn predecessor(&self) -> &SignalDefinitionTransitionArtifact {
+    pub fn predecessor_bridge(&self) -> &SignalBridgeAuthoredSection {
         self.predecessor
     }
     pub fn occurrences(&self) -> &[DurableSignalConditionalDefinitionOccurrence] {
@@ -101,10 +101,10 @@ impl SignalDurableForkPublication for SignalOnlyForkPublication {
         _: &ExecutionRequest<'_, '_>,
         context: SignalForkPublicationContext<'_>,
     ) -> Result<SignalBridgeAuthoredSection, D> {
-        if !context.predecessor.bridge_bytes().is_empty() {
+        if !context.predecessor.as_bytes().is_empty() {
             return Err(D::DefinitionSectionRefused);
         }
-        Ok(context.predecessor.bridge_section())
+        Ok(context.predecessor.clone())
     }
 }
 impl super::SignalDurableProjectionPublication for SignalOnlyForkPublication {

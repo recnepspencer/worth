@@ -2,6 +2,8 @@
 mod fork;
 pub(crate) use fork::PreparedWorldSignalFork;
 pub use fork::WorldSignalForkPreparationDenial;
+mod retirement;
+pub use retirement::WorldSignalRetirementDenial;
 mod signal_leg;
 pub use signal_leg::WorldSignalLegDenial;
 use std::sync::Arc;

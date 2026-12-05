@@ -17,18 +17,43 @@ pub(crate) struct RecordedDefinitionLocation {
     pub(crate) position: u64,
     pub(crate) reference: SignalDefinitionTransitionReference,
     branch: DurableSignalBranchIdentity,
+    topology: Option<DefinitionTopologyLocation>,
+    predecessor: Option<SignalDefinitionTransitionReference>,
+    pub(crate) fork_projection: crate::durability::SignalForkProjection,
+    pub(crate) node_issuance: worth_execution::ExecutionOrderedMap<u32, u32>,
+}
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DefinitionTopologyLocation {
+    pub(crate) position: u64,
+    pub(crate) reference: SignalDefinitionTransitionReference,
+    pub(crate) branch: DurableSignalBranchIdentity,
 }
 impl RecordedDefinitionLocation {
     pub(in crate::durability::readmission) fn original(
         position: u64,
-        reference: SignalDefinitionTransitionReference,
-        branch: DurableSignalBranchIdentity,
+        artifact: &SignalDefinitionTransitionArtifact,
+        topology: Option<DefinitionTopologyLocation>,
+        fork_projection: crate::durability::SignalForkProjection,
     ) -> Self {
         Self {
             position,
-            reference,
-            branch,
+            reference: artifact.reference(),
+            branch: artifact.branch(),
+            topology,
+            predecessor: artifact.predecessor(),
+            fork_projection,
+            node_issuance: Default::default(),
         }
+    }
+    pub(crate) fn topology(&self) -> DefinitionTopologyLocation {
+        self.topology.unwrap_or(DefinitionTopologyLocation {
+            position: self.position,
+            reference: self.reference,
+            branch: self.branch,
+        })
+    }
+    pub(crate) fn inherited_topology(&self) -> Option<DefinitionTopologyLocation> {
+        self.topology
     }
     pub(in crate::durability::readmission) fn matches(
         &self,
@@ -37,7 +62,7 @@ impl RecordedDefinitionLocation {
     ) -> bool {
         self.reference == reference && self.branch == branch
     }
-    pub(in crate::durability::readmission) fn branch(&self) -> DurableSignalBranchIdentity {
+    pub(crate) fn branch(&self) -> DurableSignalBranchIdentity {
         self.branch
     }
 }
@@ -209,62 +234,106 @@ impl SignalOwnerSourceReadmission {
             {
                 return Err(D::DuplicateDefinition(artifact.identity()));
             }
-            if let Some(previous) = artifact.predecessor()
-                && !self
-                    .definitions_by_identity
-                    .get(&previous.identity())
-                    .and_then(|index| self.definitions.get(*index))
-                    .is_some_and(|location| location.reference == previous)
-            {
-                return Err(D::MissingDefinition(previous));
-            }
+            let previous = artifact
+                .predecessor()
+                .map(|previous| self.location_by_reference(previous))
+                .transpose()?;
+            let topology = if artifact.inherits_topology() {
+                let previous = previous
+                    .filter(|previous| previous.branch() != artifact.branch())
+                    .ok_or(D::MissingDefinition(artifact.reference()))?;
+                Some(previous.topology())
+            } else {
+                None
+            };
             self.definitions_by_identity
                 .insert(artifact.identity(), self.definitions.len());
-            self.definitions.push(RecordedDefinitionLocation {
+            let fork_projection =
+                crate::durability::SignalForkProjection::capture(&artifact, execution)
+                    .map_err(D::Frame)?;
+            self.definitions.push(RecordedDefinitionLocation::original(
                 position,
-                reference: artifact.reference(),
-                branch: artifact.branch(),
-            });
+                &artifact,
+                topology,
+                fork_projection,
+            ));
         }
         Ok(())
+    }
+    pub(crate) fn inherited_node_issuance(
+        &self,
+        location: &RecordedDefinitionLocation,
+    ) -> Result<Option<worth_execution::ExecutionOrderedMap<u32, u32>>, D> {
+        location
+            .inherited_topology()
+            .map(|topology| {
+                self.location_by_reference(topology.reference)
+                    .map(|original| original.node_issuance.clone())
+            })
+            .transpose()
+    }
+
+    fn location_by_reference(
+        &self,
+        reference: SignalDefinitionTransitionReference,
+    ) -> Result<&RecordedDefinitionLocation, D> {
+        self.definitions_by_identity
+            .get(&reference.identity())
+            .and_then(|index| self.definitions.get(*index))
+            .filter(|row| row.reference == reference)
+            .ok_or(D::MissingDefinition(reference))
     }
     fn definition_location(
         &self,
         reference: SignalDefinitionTransitionReference,
         branch: DurableSignalBranchIdentity,
     ) -> Result<&RecordedDefinitionLocation, D> {
-        self.definitions_by_identity
-            .get(&reference.identity())
-            .and_then(|index| self.definitions.get(*index))
-            .filter(|row| row.reference == reference && row.branch == branch)
-            .ok_or(D::MissingDefinition(reference))
+        let location = self.location_by_reference(reference)?;
+        if location.branch != branch {
+            return Err(D::MissingDefinition(reference));
+        }
+        Ok(location)
     }
-    pub(crate) fn read_definition(
-        &self,
+    pub(crate) fn select_definition<'s>(
+        &'s self,
         descriptor: &SignalDurableBranchDescriptor,
         execution: &ExecutionRequest<'_, '_>,
-    ) -> Result<SignalDefinitionTransitionArtifact, D> {
+    ) -> Result<SignalColdDefinition<'s>, D> {
         let location = self.definition_location(descriptor.definition(), descriptor.branch())?;
-        self.read_location(location, execution)
+        let source = self.original.as_ref();
+        Ok(SignalColdDefinition {
+            location,
+            source,
+            transition: location.read_transition(source, execution)?,
+        })
     }
     pub(crate) fn read_location(
         &self,
         location: &RecordedDefinitionLocation,
         execution: &ExecutionRequest<'_, '_>,
-    ) -> Result<SignalDefinitionTransitionArtifact, D> {
-        let bytes = self
-            .original
-            .read(
-                SignalDurableJournal::Definitions,
-                location.position,
-                execution,
-            )
-            .map_err(D::Medium)?;
-        let artifact =
-            SignalDefinitionTransitionArtifact::readmit_owned(bytes).map_err(D::Frame)?;
-        if artifact.reference() != location.reference || artifact.branch() != location.branch {
-            return Err(D::MissingDefinition(location.reference));
-        }
-        Ok(artifact)
+    ) -> Result<crate::durability::SignalReadmittedDefinition, D> {
+        location.read(self.original.as_ref(), execution)
+    }
+}
+
+/// Reopening an inherited branch needs its exact metadata, then its original
+/// body only on a topology cache miss.
+pub(crate) struct SignalColdDefinition<'a> {
+    location: &'a RecordedDefinitionLocation,
+    source: &'a dyn crate::durability::SignalDurableReadSource,
+    pub(crate) transition: SignalDefinitionTransitionArtifact,
+}
+
+impl SignalColdDefinition<'_> {
+    pub(crate) fn topology_reference(&self) -> SignalDefinitionTransitionReference {
+        self.location.topology().reference
+    }
+
+    pub(crate) fn read_topology(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<crate::durability::SignalDefinitionTopology, D> {
+        self.location
+            .read_topology(self.source, execution, &self.transition)
     }
 }

@@ -114,9 +114,10 @@ impl BridgeReadmittedAuthoredAssembly {
                 .read_definition_source(&descriptor, execution)
                 .map_err(|cause| Denial::SignalPublicationCatalog(Box::new(cause)))?;
             let candidate = if branch == target_branch
-                && (target_graph.as_bytes() != definition.image_bytes()
-                    || target_runtime.as_bytes() != definition.runtime_bytes())
-            {
+                && definition.materialized_topology().is_none_or(|topology| {
+                    target_graph.as_bytes() != topology.graph().as_bytes()
+                        || target_runtime.as_bytes() != topology.runtime().as_bytes()
+                }) {
                 let leg = BridgePlannedProgrammeLeg::capture(
                     execution,
                     definition.digest(),

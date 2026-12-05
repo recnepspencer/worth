@@ -39,6 +39,18 @@ impl SignalDurableBranchHandle {
     pub fn basis(&self) -> &AdmittedSignalBranchBasis {
         &self.phase.admission().basis
     }
+    /// Descriptive binding for a grant issued by the installed composing owner.
+    pub fn retirement_commitment(&self) -> [u8; 32] {
+        let mut digest = worth_foundational::Sha256Digest::default();
+        digest.update(b"worth:signal-branch-retirement:v1");
+        digest.update(&self.source_point().reference().digest());
+        digest.finish()
+    }
+
+    pub(in crate::branch::owner_services) fn into_basis(self) -> AdmittedSignalBranchBasis {
+        self.phase.consume(|custody| custody.basis)
+    }
+
     pub(in crate::branch::owner_services) fn fence(&self) -> HomeIncarnationFence {
         self.phase.admission().fence
     }

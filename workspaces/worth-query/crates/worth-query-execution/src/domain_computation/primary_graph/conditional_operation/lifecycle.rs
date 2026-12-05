@@ -1,4 +1,6 @@
 mod authoritative_clock_progression;
+mod branch_handoff;
+pub(in crate::domain_computation::primary_graph) use branch_handoff::RetiredConditionalCustody;
 mod bridge_clock_outcome;
 pub(crate) mod clock_source_observation;
 mod due_wake_retention;

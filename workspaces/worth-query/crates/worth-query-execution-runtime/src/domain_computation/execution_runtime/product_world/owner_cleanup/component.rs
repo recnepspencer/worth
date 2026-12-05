@@ -36,16 +36,31 @@ impl WorthQueryProductRuntime {
                     Err(_) => Err(WorthQueryProductBranchOwnerCleanupDenial::RelationalOwnerDenied),
                 }
             }
-            OwnerRetirementWork::SignalBranchRetirement { reference, .. } => {
-                let lifecycle=match &self.fields().signal_lifecycle {
-                    super::super::signal_lifecycle::SignalLifecycleServices::Memory(port)=>port,
-                    super::super::signal_lifecycle::SignalLifecycleServices::AuthoredHome=>return Err(WorthQueryProductBranchOwnerCleanupDenial::DurableSignalRetirementRequired),
+            OwnerRetirementWork::SignalBranchRetirement { retirement, .. } => {
+                use super::super::signal_lifecycle::SignalLifecycleServices;
+                let lifecycle = match &self.fields().signal_lifecycle {
+                    SignalLifecycleServices::Memory(port) => port,
+                    SignalLifecycleServices::AuthoredHome => {
+                        return self
+                            .fields()
+                            .owner
+                            .publication_port()
+                            .retire_released_signal_branch(execution, retirement)
+                            .map_err(|cause| {
+                                use WorthQueryProductBranchOwnerCleanupDenial as Denial;
+                                if cause.requires_readmission() {
+                                    Denial::SignalDurabilityUnresolved
+                                } else {
+                                    Denial::SignalOwnerDenied
+                                }
+                            });
+                    }
                 };
 
                 let basis = self
                     .fields()
                     .signal_basis
-                    .observe_current(reference)
+                    .observe_current(retirement.reference())
                     .map_err(WorthQueryProductBranchOwnerCleanupDenial::SignalObservation)?;
                 let plan = match lifecycle.plan_retirement_exact(
                     basis,

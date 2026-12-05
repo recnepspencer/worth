@@ -2,7 +2,7 @@
 use super::*;
 use worth_foundational::facade::DurableSignalBranchIdentity;
 use worth_signal::facade::durability::SignalDurableBranchDescriptor;
-use worth_signal::facade::runtime::SignalRuntimePolicy;
+use worth_signal::facade::{SignalGraph, SignalRuntime};
 
 fn durable_signal_descriptor(
     f: &Fixture,
@@ -15,11 +15,11 @@ fn durable_signal_descriptor(
     f.signal().source_port().observe(branch).unwrap()
 }
 
-fn publish_signal_policy(
+fn publish_signal_edit(
     f: &Fixture,
     request: &ExecutionRequest<'_, '_>,
     from: &ProductBranchObservation,
-    set_history_limit: Option<usize>,
+    authored_key: Option<&str>,
 ) -> ProductBranchObservation {
     let branch = from.branch_identity().clone();
     let token = RuntimeWorldCancellationSource::new().token();
@@ -39,10 +39,11 @@ fn publish_signal_policy(
         panic!("Signal open")
     };
     let prepared = opened.prepare_signal(&f.native, request, None).unwrap();
+    let mut program = SignalRuntime::build_for::<()>(SignalGraph::new());
+    let recipe = super::super::super::artifact_source::signal_medium::authored_recipe(&mut program);
     let outcome = port.execute_durable_with_signal(*request, prepared, &mut (), &token, |tx| {
-        if let Some(limit) = set_history_limit {
-            tx.try_set_runtime_policy(SignalRuntimePolicy::default().with_history_limit(limit))
-                .expect("valid history limit policy");
+        if let Some(key) = authored_key {
+            recipe.keyed(key).node_in_transaction(tx);
         } else {
             tx.emit_event(());
         }
@@ -64,22 +65,26 @@ fn redo_across_fork_restores_forks_own_signal_state_on_cold_reopen() {
     let request = ExecutionRequest::serial(&funding);
     let mut f = Fixture::journal(&request);
     let base = root(&mut f, &request);
-    let commit_a = publish_signal_policy(&f, &request, &base, Some(11));
+    let commit_a = publish_signal_edit(&f, &request, &base, Some("base"));
     let a_descriptor = durable_signal_descriptor(&f, &commit_a);
     let a_image = f
         .signal()
-        .read_definition_source(&a_descriptor, &request)
+        .read_definition_with_topology(&a_descriptor, &request)
         .unwrap()
-        .authored_image();
+        .topology()
+        .graph()
+        .clone();
 
     let fork_init = fork_both_owners(&f, &request, &commit_a, "redo-fork");
-    let fork_b = publish_signal_policy(&f, &request, &fork_init, Some(77));
+    let fork_b = publish_signal_edit(&f, &request, &fork_init, Some("fork"));
     let b_descriptor = durable_signal_descriptor(&f, &fork_b);
     let b_image = f
         .signal()
-        .read_definition_source(&b_descriptor, &request)
+        .read_definition_with_topology(&b_descriptor, &request)
         .unwrap()
-        .authored_image();
+        .topology()
+        .graph()
+        .clone();
     assert_ne!(
         a_image.as_bytes(),
         b_image.as_bytes(),
@@ -88,7 +93,7 @@ fn redo_across_fork_restores_forks_own_signal_state_on_cold_reopen() {
 
     let fork_signal_branch = fork_b.basis().signal_basis().branch_id();
     let b_gen = fork_b.basis().signal_basis().observation().generation();
-    let source_advanced = publish_signal_policy(&f, &request, &commit_a, Some(22));
+    let source_advanced = publish_signal_edit(&f, &request, &commit_a, Some("main-successor"));
     let (a_commit, b_commit) = (at(&commit_a).0, at(&fork_b).0);
 
     // Undo fork across the fork boundary to A, then redo back to B before closing.
@@ -140,13 +145,15 @@ fn redo_across_fork_restores_forks_own_signal_state_on_cold_reopen() {
     );
 
     // Publishing fresh monotonic Signal C from B keeps B's definition and authored image (NOT A's).
-    let fork_c = publish_signal_policy(&f, &request, &reopened_fork, None);
+    let fork_c = publish_signal_edit(&f, &request, &reopened_fork, None);
     let c_descriptor = durable_signal_descriptor(&f, &fork_c);
     let c_image = f
         .signal()
-        .read_definition_source(&c_descriptor, &request)
+        .read_definition_with_topology(&c_descriptor, &request)
         .unwrap()
-        .authored_image();
+        .topology()
+        .graph()
+        .clone();
     assert_eq!(
         c_descriptor.definition(),
         b_descriptor.definition(),
@@ -173,16 +180,18 @@ fn redo_to_non_tip_own_signal_point_after_cross_fork_undo_reopens_to_exact_point
     let request = ExecutionRequest::serial(&funding);
     let mut f = Fixture::journal(&request);
     let base = root(&mut f, &request);
-    let commit_a = publish_signal_policy(&f, &request, &base, Some(11));
+    let commit_a = publish_signal_edit(&f, &request, &base, Some("base"));
     let fork_init = fork_both_owners(&f, &request, &commit_a, "redo-non-tip");
-    let fork_b = publish_signal_policy(&f, &request, &fork_init, Some(77));
+    let fork_b = publish_signal_edit(&f, &request, &fork_init, Some("fork"));
     let b_descriptor = durable_signal_descriptor(&f, &fork_b);
     let b_image = f
         .signal()
-        .read_definition_source(&b_descriptor, &request)
+        .read_definition_with_topology(&b_descriptor, &request)
         .unwrap()
-        .authored_image();
-    let fork_c = publish_signal_policy(&f, &request, &fork_b, None);
+        .topology()
+        .graph()
+        .clone();
+    let fork_c = publish_signal_edit(&f, &request, &fork_b, None);
     let (a_commit, b_commit) = (at(&commit_a).0, at(&fork_b).0);
 
     // Undo C -> B -> A (cross-branch), then redo A -> B (non-tip own point) and reopen.
@@ -218,13 +227,15 @@ fn redo_to_non_tip_own_signal_point_after_cross_fork_undo_reopens_to_exact_point
         .signal()
         .workspace_port()
         .has_cross_branch_selection(reopened.basis().signal_basis()));
-    let fork_d = publish_signal_policy(&f, &request, &reopened, None);
+    let fork_d = publish_signal_edit(&f, &request, &reopened, None);
     let d_descriptor = durable_signal_descriptor(&f, &fork_d);
     let d_image = f
         .signal()
-        .read_definition_source(&d_descriptor, &request)
+        .read_definition_with_topology(&d_descriptor, &request)
         .unwrap()
-        .authored_image();
+        .topology()
+        .graph()
+        .clone();
     assert_eq!(
         d_descriptor.definition(),
         b_descriptor.definition(),
@@ -243,7 +254,7 @@ fn cross_fork_undo_succeeds_with_many_unrelated_sibling_and_child_forks() {
     let request = ExecutionRequest::serial(&funding);
     let mut f = Fixture::journal(&request);
     let base = root(&mut f, &request);
-    let commit_a = publish_signal_policy(&f, &request, &base, Some(15));
+    let commit_a = publish_signal_edit(&f, &request, &base, Some("wide-base"));
     let mid = fork_both_owners(&f, &request, &commit_a, "mid");
     for i in 0..16 {
         let sib = fork_both_owners(&f, &request, &commit_a, &format!("sib-{i}"));
@@ -253,9 +264,10 @@ fn cross_fork_undo_succeeds_with_many_unrelated_sibling_and_child_forks() {
         let _mid_sib = fork_both_owners(&f, &request, &mid, &format!("mid-sib-{i}"));
     }
     let leaf = fork_both_owners(&f, &request, &mid, "target-leaf");
-    let leaf_b = publish_signal_policy(&f, &request, &leaf, Some(45));
+    let leaf_b = publish_signal_edit(&f, &request, &leaf, Some("wide-leaf"));
     let b_descriptor = durable_signal_descriptor(&f, &leaf_b);
-    let _source_advanced = publish_signal_policy(&f, &request, &commit_a, Some(25));
+    let _source_advanced =
+        publish_signal_edit(&f, &request, &commit_a, Some("wide-main-successor"));
     let (a_commit, b_commit) = (at(&commit_a).0, at(&leaf_b).0);
 
     // Undo across two fork boundaries (leaf -> mid -> A), then redo to B and reopen.
@@ -277,7 +289,7 @@ fn cross_fork_undo_succeeds_with_many_unrelated_sibling_and_child_forks() {
         .signal()
         .workspace_port()
         .has_cross_branch_selection(reopened_leaf.basis().signal_basis()));
-    let leaf_c = publish_signal_policy(&f, &request, &reopened_leaf, None);
+    let leaf_c = publish_signal_edit(&f, &request, &reopened_leaf, None);
     let c_descriptor = durable_signal_descriptor(&f, &leaf_c);
     assert_eq!(c_descriptor.definition(), b_descriptor.definition());
     drop((reopened_leaf, leaf_c));

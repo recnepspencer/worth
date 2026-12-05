@@ -27,7 +27,7 @@ where
             let predecessor_ref = prepared
                 .source_definition
                 .unwrap_or_else(|| prepared.predecessor.definition());
-            let (identity, previous_source) = {
+            let (identity, previous_source, node_issuance) = {
                 let mut source = self
                     .source
                     .lock()
@@ -36,7 +36,7 @@ where
                     .frontiers
                     .issue_definition()
                     .map_err(Dn::Readmission)?;
-                source
+                let node_issuance = source
                     .frontiers
                     .observe_graph(branch, prepared.state.graph(), execution)
                     .map_err(Dn::Readmission)?;
@@ -45,7 +45,7 @@ where
                     None => source.definition_record(&prepared.predecessor),
                 }
                 .map_err(Dn::Readmission)?;
-                (identity, previous)
+                (identity, previous, node_issuance)
             };
             let previous = previous_source
                 .read(self.medium.as_ref(), execution)
@@ -180,6 +180,9 @@ where
                 SignalAuthoredBranchChange::Advanced,
             )
             .map_err(Dn::Frame)?;
+            let definition_location =
+                PreparedSignalDefinitionLocation::prepare(&definition, node_issuance, execution)
+                    .map_err(Dn::Readmission)?;
             Ok(TaskPhase::Definition(Box::new(DefinitionPending {
                 advance: ReadyPublication {
                     prepared: PreparedSignalOwnerEffect::Advanced(Box::new(prepared)),
@@ -192,8 +195,7 @@ where
                     }),
                 },
                 definition,
-                location: SignalDefinitionLocationReservation::reserve(execution)
-                    .map_err(Dn::Readmission)?,
+                location: definition_location,
             })))
         } else {
             let definition = self

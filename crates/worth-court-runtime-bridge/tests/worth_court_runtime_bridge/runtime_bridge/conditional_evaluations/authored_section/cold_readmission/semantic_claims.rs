@@ -90,8 +90,8 @@ fn cold_correspondence_rebinds_full_semantics_and_preserves_the_selected_slot_wi
                 SignalDefinitionTransitionIdentity::from_recorded(branch.owner(), 2),
                 branch,
                 Some(definition.reference()),
-                &definition.authored_image(),
-                &definition.authored_runtime_image(),
+                definition.materialized_topology().unwrap().graph(),
+                definition.materialized_topology().unwrap().runtime(),
                 &[next],
                 section.as_signal_section(),
             )
@@ -180,10 +180,21 @@ fn cold_correspondence_rebinds_full_semantics_and_preserves_the_selected_slot_wi
         let descriptor = port.observe(branch).unwrap();
         let handle = port.readmit_descriptor(&descriptor).unwrap();
         let (image, runtime) = port.capture_authored_images(&handle, &execution).unwrap();
-        assert_eq!(image.as_bytes(), definition.authored_image().as_bytes());
+        assert_eq!(
+            image.as_bytes(),
+            definition
+                .materialized_topology()
+                .unwrap()
+                .graph()
+                .as_bytes()
+        );
         assert_eq!(
             runtime.as_bytes(),
-            definition.authored_runtime_image().as_bytes()
+            definition
+                .materialized_topology()
+                .unwrap()
+                .runtime()
+                .as_bytes()
         );
         assert_eq!(contacts.reads.load(Ordering::SeqCst), 0);
         assert_eq!(contacts.predicates.load(Ordering::SeqCst), 0);

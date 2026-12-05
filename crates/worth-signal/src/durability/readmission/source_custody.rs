@@ -9,6 +9,12 @@ use worth_foundational::facade::{SignalBranchAdvanceIdentity, SignalDefinitionTr
 pub(crate) struct SignalDefinitionLocationReservation {
     _memory: Option<ExecutionMemoryReservation>,
 }
+
+pub(crate) struct PreparedSignalDefinitionLocation {
+    pub(crate) custody: SignalDefinitionLocationReservation,
+    pub(crate) fork_projection: crate::durability::SignalForkProjection,
+    pub(crate) node_issuance: worth_execution::ExecutionOrderedMap<u32, u32>,
+}
 pub(crate) struct SignalAdvanceLocationReservation {
     _memory: Option<ExecutionMemoryReservation>,
 }
@@ -24,6 +30,20 @@ impl SignalDefinitionLocationReservation {
             .reserve_retained_memory(charge.bytes())
             .map(|_memory| Self { _memory })
             .map_err(D::Request)
+    }
+}
+impl PreparedSignalDefinitionLocation {
+    pub(crate) fn prepare(
+        artifact: &crate::durability::SignalDefinitionTransitionArtifact,
+        node_issuance: worth_execution::ExecutionOrderedMap<u32, u32>,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<Self, D> {
+        Ok(Self {
+            custody: SignalDefinitionLocationReservation::reserve(execution)?,
+            node_issuance,
+            fork_projection: crate::durability::SignalForkProjection::capture(artifact, execution)
+                .map_err(D::Frame)?,
+        })
     }
 }
 pub(crate) struct SignalFundedAdvanceLocation {

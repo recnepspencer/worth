@@ -37,7 +37,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryOperationCloseDenial {
                 | Owner::RelationalOwnerDenied
                 | Owner::SignalOwnerDenied
                 | Owner::SignalObservation(_)
-                | Owner::DurableSignalRetirementRequired,
+                | Owner::SignalDurabilityUnresolved,
             )
             | Self::FreshRequestMismatch => INTERNAL,
             Self::DeferredFixedCompletionUnsupported { .. } => UNSUPPORTED,

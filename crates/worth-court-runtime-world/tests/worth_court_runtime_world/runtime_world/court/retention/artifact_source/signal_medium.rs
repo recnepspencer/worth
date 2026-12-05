@@ -204,9 +204,10 @@ pub(super) fn owner(
     request: &ExecutionRequest<'_, '_>,
 ) -> (SignalDurableOwner<(), (), (), (), ()>, Arc<Medium>) {
     let medium = Medium::new(request);
-    let program = Box::new(worth_signal::facade::SignalRuntime::build_for::<()>(
+    let mut program = Box::new(worth_signal::facade::SignalRuntime::build_for::<()>(
         worth_signal::facade::SignalGraph::new(),
     ));
+    authored_recipe(&mut program);
     let empty = ExecutionRequestArrayBuilder::allocate(*request, 0)
         .unwrap()
         .seal_immutable_bytes()
@@ -246,6 +247,23 @@ pub(super) fn readmit(
         request,
     )
     .unwrap()
+}
+
+pub(in super::super) fn authored_recipe(
+    runtime: &mut worth_signal::facade::SignalRuntime<(), (), (), (), ()>,
+) -> worth_signal::facade::RecipeInstance<
+    (),
+    impl Fn(&mut worth_signal::facade::EvaluationContext<'_, ()>) -> worth_signal::facade::AspectVersion,
+> {
+    runtime
+        .define(worth_signal::facade::runtime::Recipe::new(
+            "world-fork-authored-reading",
+            (),
+            |_: &mut worth_signal::facade::EvaluationContext<'_, ()>| {
+                worth_signal::facade::AspectVersion::default()
+            },
+        ))
+        .unwrap()
 }
 
 mod authored_clock;

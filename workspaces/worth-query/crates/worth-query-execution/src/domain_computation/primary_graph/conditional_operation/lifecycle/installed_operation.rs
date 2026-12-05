@@ -20,6 +20,13 @@ pub type ConditionalHandoffBridge<'a> =
     crate::domain_computation::primary_graph::managed_bridge::conditional_execution::ConditionalExecutionOwner<'a>;
 
 pub trait WorthQueryInstalledConditionalOperation<Schema>: Send {
+    fn release_retired_occurrence(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+        bridge: &ConditionalHandoffBridge<'_>,
+    ) -> Result<(), worth_runtime_bridge::facade::BridgeConditionalDenial>;
+
     fn binding_identity(&self) -> &str;
     fn handoff_to_home(
         &mut self,

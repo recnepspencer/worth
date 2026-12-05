@@ -72,8 +72,10 @@ impl BridgePlannedProgrammeLeg {
         definition: &worth_signal::facade::durability::SignalDefinitionTransitionArtifact,
     ) -> bool {
         self.image.branch() == definition.branch()
-            && self.image.as_bytes() == definition.image_bytes()
-            && self.runtime.as_bytes() == definition.runtime_bytes()
+            && definition.materialized_topology().is_some_and(|topology| {
+                self.image.as_bytes() == topology.graph().as_bytes()
+                    && self.runtime.as_bytes() == topology.runtime().as_bytes()
+            })
     }
 
     pub fn as_bytes(&self) -> &[u8] {

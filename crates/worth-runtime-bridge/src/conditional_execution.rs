@@ -2,15 +2,16 @@ pub(crate) mod authored_section;
 mod authoritative_delivery;
 mod authoritative_delivery_view;
 pub use authored_section::{
-    BridgeAuthoredBranchDenial, BridgeAuthoredBranchView, BridgeAuthoredDependencyDescription,
-    BridgeAuthoredInstallationBindings, BridgeAuthoredReadmissionDenial, BridgeAuthoredSection,
-    BridgeAuthoredSectionDenial, BridgeDurableDefinitionCompletion,
-    BridgeDurableDefinitionCompletionDenial, BridgeDurableDefinitionPublicationDenial,
-    BridgeDurableForkPublicationDenial, BridgePlannedDefinitionLeg, BridgePlannedProgrammeLeg,
-    BridgePlannedSignalLeg, BridgePreparedAuthoredDefinitionPublication,
-    BridgePreparedAuthoredSignalLeg, BridgePreparedProgrammePublication,
-    BridgeReadmittedAuthoredAssembly, BRIDGE_AUTHORED_SECTION_PROTOCOL,
-    BRIDGE_AUTHORED_SECTION_VERSION, BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
+    BridgeAuthoredBranchDenial, BridgeAuthoredBranchRetirementDenial, BridgeAuthoredBranchView,
+    BridgeAuthoredDependencyDescription, BridgeAuthoredInstallationBindings,
+    BridgeAuthoredReadmissionDenial, BridgeAuthoredSection, BridgeAuthoredSectionDenial,
+    BridgeDurableDefinitionCompletion, BridgeDurableDefinitionCompletionDenial,
+    BridgeDurableDefinitionPublicationDenial, BridgeDurableForkPublicationDenial,
+    BridgePlannedDefinitionLeg, BridgePlannedProgrammeLeg, BridgePlannedSignalLeg,
+    BridgePreparedAuthoredDefinitionPublication, BridgePreparedAuthoredSignalLeg,
+    BridgePreparedProgrammePublication, BridgeReadmittedAuthoredAssembly,
+    BRIDGE_AUTHORED_SECTION_PROTOCOL, BRIDGE_AUTHORED_SECTION_VERSION,
+    BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
 };
 mod authored_declaration;
 mod authored_provider;

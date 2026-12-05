@@ -1,13 +1,16 @@
 //! Exact original membership survives after the startup protected cut is released.
-use super::source_catalog::{RecordedAdvanceLocation, RecordedDefinitionLocation};
+use super::source_catalog::{
+    DefinitionTopologyLocation, RecordedAdvanceLocation, RecordedDefinitionLocation,
+};
 use super::source_custody::{
-    SignalAdvanceLocationReservation, SignalDefinitionLocationReservation,
-    SignalFundedAdvanceLocation,
+    PreparedSignalDefinitionLocation, SignalAdvanceLocationReservation,
+    SignalDefinitionLocationReservation, SignalFundedAdvanceLocation,
 };
 use super::{SignalOwnerReadmissionDenial as D, SignalRecordedIdentityContribution};
 use crate::durability::publication_binding::SignalCommittedDefinition;
 use crate::durability::{
     SignalDefinitionTransitionArtifact, SignalDurableBranchDescriptor, SignalDurableMedium,
+    SignalDurableReadSource, SignalReadmittedDefinition,
 };
 use std::{collections::BTreeMap, sync::Arc};
 use worth_execution::ExecutionRequest;
@@ -35,20 +38,45 @@ pub(crate) struct SignalAdvanceSourceRecord {
 impl SignalDefinitionSourceRecord {
     pub(crate) fn from_committed(
         proof: DurablyCommitted<SignalCommittedDefinition>,
-        _custody: SignalDefinitionLocationReservation,
+        location: PreparedSignalDefinitionLocation,
     ) -> Arc<Self> {
         proof.consume(|subject| {
             let (artifact, position) = subject.into_original();
-            Arc::new(Self {
-                location: RecordedDefinitionLocation::original(
-                    position.get(),
-                    artifact.reference(),
-                    artifact.branch(),
-                ),
-                _custody,
-            })
+            assert!(
+                !artifact.inherits_topology(),
+                "an initial definition owns its topology"
+            );
+            Self::install(position.get(), &artifact, None, location)
         })
     }
+
+    fn install(
+        position: u64,
+        artifact: &SignalDefinitionTransitionArtifact,
+        topology: Option<DefinitionTopologyLocation>,
+        location: PreparedSignalDefinitionLocation,
+    ) -> Arc<Self> {
+        let mut recorded = RecordedDefinitionLocation::original(
+            position,
+            artifact,
+            topology,
+            location.fork_projection,
+        );
+        recorded.node_issuance = location.node_issuance;
+        Arc::new(Self {
+            location: recorded,
+            _custody: location.custody,
+        })
+    }
+
+    pub(crate) fn node_issuance(&self) -> &worth_execution::ExecutionOrderedMap<u32, u32> {
+        &self.location.node_issuance
+    }
+
+    pub(crate) fn fork_projection(&self) -> &crate::durability::SignalForkProjection {
+        &self.location.fork_projection
+    }
+
     pub(crate) fn reference(&self) -> SignalDefinitionTransitionReference {
         self.location.reference
     }
@@ -124,12 +152,29 @@ impl SignalRecoveredSourceLocations {
     pub(crate) fn record_committed_definition(
         &mut self,
         proof: DurablyCommitted<SignalCommittedDefinition>,
-        _custody: SignalDefinitionLocationReservation,
+        location: PreparedSignalDefinitionLocation,
     ) -> Arc<SignalDefinitionSourceRecord> {
-        let record = SignalDefinitionSourceRecord::from_committed(proof, _custody);
-        self.definitions
-            .insert(record.reference().identity(), Arc::clone(&record));
-        record
+        proof.consume(|subject| {
+            let (artifact, position) = subject.into_original();
+            let topology = artifact.inherits_topology().then(|| {
+                let previous = artifact
+                    .predecessor()
+                    .expect("fork definition records its source");
+                self.definition_record_by_reference(previous)
+                    .expect("the original fork was prepared from its indexed source")
+                    .location
+                    .topology()
+            });
+            let record = SignalDefinitionSourceRecord::install(
+                position.get(),
+                &artifact,
+                topology,
+                location,
+            );
+            self.definitions
+                .insert(artifact.identity(), Arc::clone(&record));
+            record
+        })
     }
     pub(crate) fn definition_record(
         &self,
@@ -196,12 +241,27 @@ impl SignalAdvanceSourceRecord {
     }
 }
 impl SignalDefinitionSourceRecord {
+    pub(crate) fn read_with_topology(
+        &self,
+        medium: &dyn SignalDurableMedium,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<SignalReadmittedDefinition, D> {
+        let source = medium
+            .capture_recovery_source(execution)
+            .map_err(D::Medium)?;
+        if self.branch().owner() != medium.binding().owner()
+            || source.owner() != self.branch().owner()
+        {
+            return Err(D::ForeignOwner);
+        }
+        self.location.read(source.as_ref(), execution)
+    }
+
     pub(crate) fn read(
         &self,
         medium: &dyn SignalDurableMedium,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<SignalDefinitionTransitionArtifact, D> {
-        let reference = self.reference();
         if self.branch().owner() != medium.binding().owner() {
             return Err(D::ForeignOwner);
         }
@@ -211,17 +271,64 @@ impl SignalDefinitionSourceRecord {
         if source.owner() != medium.binding().owner() {
             return Err(D::ForeignOwner);
         }
+        self.location.read_transition(source.as_ref(), execution)
+    }
+}
+
+impl RecordedDefinitionLocation {
+    pub(super) fn read_transition(
+        &self,
+        source: &dyn SignalDurableReadSource,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<SignalDefinitionTransitionArtifact, D> {
+        DefinitionTopologyLocation {
+            position: self.position,
+            reference: self.reference,
+            branch: self.branch(),
+        }
+        .read(source, execution)
+    }
+
+    pub(crate) fn read(
+        &self,
+        source: &dyn SignalDurableReadSource,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<SignalReadmittedDefinition, D> {
+        let transition = self.read_transition(source, execution)?;
+        let topology = self.read_topology(source, execution, &transition)?;
+        Ok(SignalReadmittedDefinition::new(
+            transition,
+            self.topology().reference,
+            topology,
+        ))
+    }
+    pub(super) fn read_topology(
+        &self,
+        source: &dyn SignalDurableReadSource,
+        execution: &ExecutionRequest<'_, '_>,
+        transition: &SignalDefinitionTransitionArtifact,
+    ) -> Result<crate::durability::SignalDefinitionTopology, D> {
+        match self.inherited_topology() {
+            Some(original) => original.read(source, execution)?.materialized_topology(),
+            None => transition.materialized_topology(),
+        }
+        .ok_or(D::MissingDefinition(self.topology().reference))
+    }
+}
+
+impl DefinitionTopologyLocation {
+    fn read(
+        self,
+        source: &dyn SignalDurableReadSource,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<SignalDefinitionTransitionArtifact, D> {
         let bytes = source
-            .read(
-                SignalDurableJournal::Definitions,
-                self.location.position,
-                execution,
-            )
+            .read(SignalDurableJournal::Definitions, self.position, execution)
             .map_err(D::Medium)?;
         let artifact =
             SignalDefinitionTransitionArtifact::readmit_owned(bytes).map_err(D::Frame)?;
-        if artifact.reference() != reference || artifact.branch() != self.branch() {
-            return Err(D::MissingDefinition(reference));
+        if artifact.reference() != self.reference || artifact.branch() != self.branch {
+            return Err(D::MissingDefinition(self.reference));
         }
         Ok(artifact)
     }

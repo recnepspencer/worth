@@ -51,12 +51,12 @@ where
         {
             return Err(Dn::PublicationUnsettled { original });
         }
-        if !table.tasks.is_empty() {
+        if table.original_count() != 0 {
             let mut originals =
-                ExecutionRequestArrayBuilder::allocate(*execution, table.tasks.len())
+                ExecutionRequestArrayBuilder::allocate(*execution, table.original_count())
                     .map_err(Dn::Backing)?;
-            for original in table.tasks.keys() {
-                originals.push(*original).map_err(Dn::Backing)?;
+            for original in table.originals() {
+                originals.push(original).map_err(Dn::Backing)?;
             }
             return Err(Dn::CheckpointOriginalsPending {
                 originals: originals.seal().map_err(Dn::Backing)?,

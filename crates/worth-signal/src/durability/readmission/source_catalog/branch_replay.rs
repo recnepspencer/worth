@@ -44,9 +44,16 @@ impl SignalOwnerSourceReadmission {
                     digest: advance.digest(),
                 },
             );
-            self.definition_location(descriptor.definition(), descriptor.branch())?;
+            let definition =
+                self.definition_location(descriptor.definition(), descriptor.branch())?;
             match advance.change() {
                 SignalAuthoredBranchChange::Created { name, parent } => {
+                    if definition.inherited_topology().is_some()
+                        && definition.predecessor
+                            != parent.as_ref().map(|source| source.definition())
+                    {
+                        return Err(D::BranchChainMismatch(descriptor.branch()));
+                    }
                     if let Some(parent) = parent {
                         self.frontiers.observe_descriptor(parent)?;
                         self.definition_location(parent.definition(), parent.branch())?;
@@ -145,7 +152,14 @@ impl SignalOwnerSourceReadmission {
             .branches
             .get_mut(&descriptor.branch())
             .ok_or(D::MissingBranch(descriptor.branch()))?;
-        if branch.head.descriptor().cell() != descriptor.cell()
+        let definition = self
+            .definitions_by_identity
+            .get(&descriptor.definition().identity())
+            .and_then(|index| self.definitions.get(*index))
+            .expect("admitted definition");
+        if (definition.inherited_topology().is_some()
+            && descriptor.definition() != branch.head.descriptor().definition())
+            || branch.head.descriptor().cell() != descriptor.cell()
             || branch
                 .head
                 .descriptor()

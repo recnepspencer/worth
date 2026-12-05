@@ -152,8 +152,18 @@ fn conditional_definition_publication_resumes_its_original_and_reopens_only_the_
                 .source_port()
                 .capture_authored_images(&handle, &execution)
                 .unwrap();
-            assert_eq!(image.as_bytes(), recorded.image_bytes());
-            assert_eq!(runtime.as_bytes(), recorded.runtime_bytes());
+            assert_eq!(
+                image.as_bytes(),
+                recorded.materialized_topology().unwrap().graph().as_bytes()
+            );
+            assert_eq!(
+                runtime.as_bytes(),
+                recorded
+                    .materialized_topology()
+                    .unwrap()
+                    .runtime()
+                    .as_bytes()
+            );
         } else {
             assert!(matches!(
                 definitions[0].contract().condition(),

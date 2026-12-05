@@ -76,9 +76,15 @@ pub fn create_named_branch<S: ApplicationSchema>(
     source: WorthQueryProductBranch,
     name: &str,
 ) -> Result<ProductBranchIncarnation, Denial> {
-    create_copied_branch(application, phase, execution, source, |fork| {
-        fork.with_reusable_name(name.to_owned())
-    })
+    create_copied_branch(
+        phase,
+        execution,
+        application
+            .branches()
+            .fork(source)
+            .with_reusable_name(name.to_owned())
+            .components(|owners| owners.fork_relational().fork_signal()),
+    )
     .map_err(Denial::Creation)
 }
 

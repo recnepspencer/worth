@@ -91,10 +91,11 @@ fn definition_transition_retains_exact_authored_image_bridge_section_and_predece
     assert_eq!(read.identity(), identity);
     assert_eq!(read.branch(), branch);
     assert_eq!(read.predecessor(), Some(previous));
-    assert_eq!(read.image_bytes(), image.as_bytes());
-    assert_eq!(read.runtime_bytes(), runtime.as_bytes());
-    assert_eq!(read.authored_image().branch(), branch);
-    assert_eq!(read.authored_runtime_image().branch(), branch);
+    let topology = read.materialized_topology().unwrap();
+    assert_eq!(topology.graph().as_bytes(), image.as_bytes());
+    assert_eq!(topology.runtime().as_bytes(), runtime.as_bytes());
+    assert_eq!(topology.graph().branch(), branch);
+    assert_eq!(topology.runtime().branch(), branch);
     assert_eq!(
         read.conditional_occurrences().collect::<Vec<_>>(),
         [occurrence]
@@ -102,7 +103,7 @@ fn definition_transition_retains_exact_authored_image_bridge_section_and_predece
     assert_eq!(read.bridge_bytes(), bridge_bytes);
     assert_eq!(read.reference(), artifact.reference());
     let mut unknown = artifact.as_bytes().to_vec();
-    unknown[8..12].copy_from_slice(&2_u32.to_le_bytes());
+    unknown[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(matches!(
         SignalDefinitionTransitionArtifact::readmit_bytes(&request, &unknown),
         Err(SignalDurableFrameDenial::UnsupportedVersion(_))

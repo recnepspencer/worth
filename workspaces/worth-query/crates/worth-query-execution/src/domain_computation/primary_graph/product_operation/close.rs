@@ -59,18 +59,12 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             .ok_or(WorthQueryApplicationProductBranchCloseDenial::Product(
                 WorthQueryProductBranchCloseDenial::AlreadyClosed,
             ))?;
-        WorthQueryApplicationProductBranchCleanup::new(
-            cleanup,
-            self.application.inner.bridge.conditional_operations(),
-            self.application
-                .installed_program_support()
-                .map(|support| support.obligation_history()),
-        )
-        .retry_in_advancement(phase)
-        .map(|receipt| {
-            WorthQueryProductBranchCloseReceipt::from_owner_cleanup(self.branch, receipt)
-        })
-        .map_err(WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending)
+        WorthQueryApplicationProductBranchCleanup::new(cleanup, self.application)
+            .retry_in_advancement(phase)
+            .map(|receipt| {
+                WorthQueryProductBranchCloseReceipt::from_owner_cleanup(self.branch, receipt)
+            })
+            .map_err(WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending)
     }
 
     pub fn close(
@@ -210,18 +204,10 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
                 pending.occurrence().branch(),
                 pending.occurrence().incarnation(),
             );
-        let obligations = self
-            .application
-            .installed_program_support()
-            .map(|support| support.obligation_history());
         let (branch, cleanup) = pending.into_cleanup();
-        WorthQueryApplicationProductBranchCleanup::new(
-            cleanup,
-            self.application.inner.bridge.conditional_operations(),
-            obligations,
-        )
-        .retry_with_retirements(&execution, &mut retirements)
-        .map(|receipt| WorthQueryProductBranchCloseReceipt::from_owner_cleanup(branch, receipt))
-        .map_err(WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending)
+        WorthQueryApplicationProductBranchCleanup::new(cleanup, self.application)
+            .retry_with_retirements(&execution, &mut retirements)
+            .map(|receipt| WorthQueryProductBranchCloseReceipt::from_owner_cleanup(branch, receipt))
+            .map_err(WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending)
     }
 }

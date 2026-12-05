@@ -1,10 +1,16 @@
+// proof-mirror: crates/worth-signal/src/durability/readmission/source_catalog/branch_replay.rs:123-138 sha256:cedfacca524cfa3a55754ee31a2183a218ee5e41d17bd3953b2a0f5e42a712f8
+// proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/retirement.rs:102-120 sha256:146ac34c13d5ab52f1d58575bbd719e7592d50d5f982351c4e348ae2c98b0673
+// proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/fork_frames.rs:35-113 sha256:7e3a59cf07a45cb0f8af879975dc0144377ad077193b3919962a24dfffdd8b92
+// proof-mirror: crates/worth-signal/src/durability/readmission/source_catalog.rs:241-249 sha256:cbaa7507950133b0aa5e275c009e81dcf11483144fbea078650302b74804bc36
+// proof-mirror: crates/worth-signal/src/durability/readmission/source_catalog/branch_replay.rs:51-57 sha256:9e5e7dda1e0adb7909b380fe248d4e2497e54e01ddfb2fe82110e29cf57d5bb0
+// proof-mirror: crates/worth-signal/src/logic/transaction/runtime/state/runtime_state/authored_owner/topology.rs:59-81 sha256:389b33c0fb784e3b4629d0abb69cb2068708cabb8f653e4db7cd944864f98957
 // proof-mirror: crates/worth-signal/src/durability/authored_image/codec/primitives.rs:78-84 sha256:87706aa7ff905e876b7771b56f495f555bd51f7f93828c1c94379cab8024270e
 // proof-mirror: crates/worth-signal/src/data/graph/authored_image.rs:36-117 sha256:0cd05636defa44521a749f9588c7fe0961a0a3836ac166e0f0967deaf0c97fe3
 // proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_slots.rs:12-46 sha256:79747692a6f92524b5d83ab0b37135d7222c932dd56b147acfad4ca72646bc88
 // proof-mirror: crates/worth-signal/src/data/graph/programme_successor.rs:7-51 sha256:561798f084536dd0c53069a2177a0202731097121919cec64fa628af311d6a38
-// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:240-255 sha256:c71c867f5b59b60c1ca4611cce9c138c26f66b6c7ab323232e87ffd7b4197d8b
+// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:241-257 sha256:273359f94ed6de8b37a9ea2c55f9459ee783d63645133f0c52450c6e89de2214
 // proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/authored_section/signal_publication.rs:68-92 sha256:e757eecdf34f7461aaf2995c31a5ba80dbf29d1eaf5c374db2f836784e30ef1e
-// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:116-182 sha256:c925721ebdfe7f8c3b45954535bb6640e12ae73c6759dbfb210583b5688a89cc
+// proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/programme_handoff.rs:116-184 sha256:95bab79fe0280023e8cd6adbc8c4bdf459baafdb0cfb616c13b6765621f51017
 // proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/composite_programme.rs:108-143 sha256:1584e88b83f124cd6337790d1a673b7168c15d672e401f36f3b8be101e56bd35
 // proof-mirror: crates/worth-runtime-world/src/lifecycle/authored_signal/signal_leg.rs:82-106 sha256:8f37e488abcc7982dbd31b99d2761bf2113a6ef3f858bfd78227bcb0cdba968d
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/transition/planning.rs:82-213 sha256:4bfa679914280ae60aac0434bc4bdf60f3d25226ac6d3734da3ef3a31b409e56
@@ -408,4 +414,27 @@ module preserved_signal_home {
 
 module PreservedSignalHome {
   import preserved_signal_home(MUTANT = 0).*
+}
+
+
+// A protected Store fork frame names the original authored topology. The
+// observation comes from the actual Created frame and reopened definition.
+module SignalForkTopologyTrace {
+  type Fork = {
+    parent: int, child: int, copied: bool, copiedNodes: int,
+    recoveredSource: int, sourceMatches: bool, retired: bool, parentPreserved: bool,
+  }
+
+  var observation: Fork
+  action start = observation' = {
+    parent: 0, child: 0, copied: false, copiedNodes: 0, recoveredSource: 0, sourceMatches: true,
+    retired: false, parentPreserved: true,
+  }
+  action replay(actual: Fork): bool = observation' = actual
+  val RecoveredForkSharesTopology =
+    observation.child != observation.parent and not(observation.copied)
+      and observation.copiedNodes == 0
+      and observation.recoveredSource == observation.parent and observation.sourceMatches
+  val RecoveredRetirementPreservesParent =
+    observation.retired and observation.parentPreserved
 }
