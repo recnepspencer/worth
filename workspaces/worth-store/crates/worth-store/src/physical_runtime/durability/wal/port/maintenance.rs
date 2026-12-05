@@ -91,14 +91,20 @@ impl PhysicalWalAppendPort {
             ));
         };
         let frame_digest = Sha256::digest(&bytes).into();
-        let command =
-            match prepare_wal_frame_command(self, artifact.clone(), bytes, frame_digest, scope) {
-                Ok(command) => command,
-                Err(cause) => {
-                    self.abort_maintenance_frame();
-                    return Err(ScheduledMaintenanceDenial::NotStarted(cause));
-                }
-            };
+        let command = match prepare_wal_frame_command(
+            self,
+            artifact.clone(),
+            bytes,
+            frame_digest,
+            scope,
+            false,
+        ) {
+            Ok(command) => command,
+            Err(cause) => {
+                self.abort_maintenance_frame();
+                return Err(ScheduledMaintenanceDenial::NotStarted(cause));
+            }
+        };
         let settled = match self.execution.execute_physical_work(command) {
             Ok(outcome) => outcome.into_settled(),
             Err(_) => {
@@ -177,6 +183,7 @@ pub(super) fn prepare_wal_frame_command(
     payload: Vec<u8>,
     payload_digest: [u8; 32],
     scope: PhysicalWalAppendScope,
+    commit_critical: bool,
 ) -> Result<PhysicalExecutorCommand, PhysicalWalAppendFailureCause> {
     let runtime = port
         .runtime
@@ -229,19 +236,21 @@ pub(super) fn prepare_wal_frame_command(
             })
         }
     };
-    let (reservation, backend) = port
-        .scheduler
-        .wal_append(port.record.scheduler_security(), scope.byte_count())
-        .map_err(|denial: RecordSchedulerReservationDenial| match denial {
-            RecordSchedulerReservationDenial::Admission(denial) => {
-                PhysicalWalAppendFailureCause::SchedulerReservationDenied(denial)
-            }
-            RecordSchedulerReservationDenial::OwedBackgroundTurn => {
-                PhysicalWalAppendFailureCause::Scheduler(
-                    PhysicalSchedulerDenial::OwedBackgroundTurn,
-                )
-            }
-        })?;
+    let (reservation, backend) = if commit_critical {
+        port.scheduler
+            .commit_wal_append(port.record.scheduler_security(), scope.byte_count())
+    } else {
+        port.scheduler
+            .wal_append(port.record.scheduler_security(), scope.byte_count())
+    }
+    .map_err(|denial: RecordSchedulerReservationDenial| match denial {
+        RecordSchedulerReservationDenial::Admission(denial) => {
+            PhysicalWalAppendFailureCause::SchedulerReservationDenied(denial)
+        }
+        RecordSchedulerReservationDenial::OwedBackgroundTurn => {
+            PhysicalWalAppendFailureCause::Scheduler(PhysicalSchedulerDenial::OwedBackgroundTurn)
+        }
+    })?;
     let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None)
         .map_err(PhysicalWalAppendFailureCause::Scheduler)?;
     PhysicalWorkAdmission::require_current(&runtime.submission, demand.intent(), &runtime.health)

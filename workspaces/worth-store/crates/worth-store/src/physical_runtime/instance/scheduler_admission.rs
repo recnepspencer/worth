@@ -118,6 +118,25 @@ impl PhysicalSchedulerAdmissionOwner {
         })
     }
 
+    pub(in crate::physical_runtime) fn wal_append(
+        &self,
+        security: &worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission,
+        bytes: u64,
+    ) -> Result<
+        (
+            worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundReservation,
+            IoSchedulerBackendCapabilityAdmission,
+        ),
+        RecordSchedulerReservationDenial,
+    > {
+        let reservation = self.reserve_selected_foreground(
+            wal_append_lane(bytes),
+            &self.buffered_file,
+            security,
+        )?;
+        Ok((reservation, self.buffered_file))
+    }
+
     pub(in crate::physical_runtime) fn wal_durability_barrier(
         &self,
         security: &worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission,
@@ -296,6 +315,19 @@ impl PhysicalSchedulerAdmissionOwner {
     {
         self.foreground.snapshot()
     }
+}
+
+/// The WAL-append lane of one WAL frame write.
+fn wal_append_lane(
+    bytes: u64,
+) -> worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration {
+    worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration::
+        commit_critical_wal_append()
+        .with_latency_envelope(
+            worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope::
+                bounded_interference("physical-wal-append", 2),
+        )
+        .with_budget(wal_append_budget(bytes))
 }
 
 /// The page-write lane of one record frame write.

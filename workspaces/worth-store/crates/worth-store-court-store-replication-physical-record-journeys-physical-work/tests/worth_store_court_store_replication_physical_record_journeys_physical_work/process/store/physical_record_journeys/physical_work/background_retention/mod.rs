@@ -198,11 +198,27 @@ fn an_owed_background_turn_refuses_no_sealed_commit_wal_step_nor_root_publicatio
     // the owed turn would leave the sealed commit unresolved.
     let committed = completed(prepare(&serving, placement, [93; 32], b"owed-turn").execute());
     assert_owed(&serving);
-    // Root publication is the drain the owed turn waits for: refusing its
-    // frame writes would park the taken chain and revoke serving.
+    // Append enough inline records (< 8 KiB each) to span at least two 16 KiB
+    // pages in one Segment so root publication must execute BOTH offset == 0
+    // (`admit_range`) and offset > 0 (`write_back_staged_frame` writeback).
+    let multi_page_payloads: Vec<Vec<u8>> = (0..4u8).map(|i| vec![0xA0 + i; 6_000]).collect();
+    let multi_page_records: Vec<_> = multi_page_payloads
+        .iter()
+        .enumerate()
+        .map(|(i, payload)| {
+            let mut key = [0xB0; 32];
+            key[0] = i as u8;
+            let done = completed(prepare(&serving, placement, key, payload).execute());
+            done.into_acknowledgment().record_ids().next().unwrap()
+        })
+        .collect();
+    assert_owed(&serving);
+    // Root publication is the drain the owed turn waits for: refusing either
+    // its new-artifact writes or its multi-page writebacks would park the
+    // taken chain and revoke serving.
     assert!(
         serving.certification_publish_committed_root(),
-        "the WAL-first commit's root publishes while the turn is owed"
+        "the WAL-first commit's multi-page root publishes while the turn is owed"
     );
     assert_owed(&serving);
 
@@ -214,6 +230,9 @@ fn an_owed_background_turn_refuses_no_sealed_commit_wal_step_nor_root_publicatio
     let after = completed(prepare(&serving, placement, [94; 32], b"still-serving").execute());
     assert_eq!(after.persisted_records().len(), 1);
     assert_eq!(read_record(&serving, record), b"owed-turn");
+    for (record_id, expected) in multi_page_records.into_iter().zip(multi_page_payloads) {
+        assert_eq!(read_record(&serving, record_id), expected);
+    }
     assert!(matches!(
         serving.close_plan().execute(),
         worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }

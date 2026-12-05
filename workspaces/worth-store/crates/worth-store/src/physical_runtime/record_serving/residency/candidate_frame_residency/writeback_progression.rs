@@ -63,7 +63,7 @@ impl StoreCandidateFramePublicationSession<'_> {
             Ok(ready) => ready,
             Err(failure) => return discard_transition_failure(Some(identity), failure),
         };
-        let admitted = match writeback.admit(ready, None) {
+        let admitted = match writeback.admit_commit_critical(ready, None) {
             Ok(admitted) => admitted,
             Err(failure) => return discard_transition_failure(Some(identity), failure),
         };

@@ -225,6 +225,7 @@ impl PhysicalWalAppendPort {
             reserved.encoded_frame().to_vec(),
             declaration.payload_digest(),
             scope,
+            true,
         )
     }
 
