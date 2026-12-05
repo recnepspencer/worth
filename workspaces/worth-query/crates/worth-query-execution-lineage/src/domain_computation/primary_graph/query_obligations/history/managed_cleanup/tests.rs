@@ -110,9 +110,9 @@ fn unacknowledged_retention_no_effect_refuses_acknowledgment() {
 fn retired_branch_demand_selection_isolates_recreated_same_name_incarnation() {
     use std::num::NonZeroU64;
     use worth_foundational::facade::{
-        CanonicalDigestId, DurableCompositeCommitIdentity, DurableWorldOwnerIdentity,
-        WorldOwnerSlotIdentity,
+        DurableCompositeCommitIdentity, DurableWorldOwnerIdentity, WorldOwnerSlotIdentity,
     };
+    use worth_foundational_identities::facade::CanonicalDigestId;
 
     let home = HomeIdentity::from_observed_bytes([11; 16]).unwrap();
     let owner =

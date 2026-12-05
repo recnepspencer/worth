@@ -1,7 +1,7 @@
 use super::identity::{decode_identity, encode_identity};
 use super::record::{read_u64, CheckpointStreamDecodeDenial};
 use super::{CheckpointSelectiveRecordAggregate, PhysicalCheckpointIdentity};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(super) const FOOTER_PAYLOAD_BYTES: usize = 136;
 pub const CHECKPOINT_STREAM_FOOTER_RECORD_BYTES: usize = 156;

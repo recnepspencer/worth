@@ -20,7 +20,8 @@ impl ApplicationQueryDisclosureContract {
             ApplicationHistoryMetadataFacet, ApplicationQueryDisclosurePosture,
         };
         let refused = ApplicationHistoryMetadataDisclosureDenial;
-        let valid_name = |value: &str| worth_foundational::facade::is_valid_identifier_text(value);
+        let valid_name =
+            |value: &str| worth_foundational_identities::facade::is_valid_identifier_text(value);
         if self.classification().trim().is_empty() || !history.is_valid() {
             return Err(refused);
         }

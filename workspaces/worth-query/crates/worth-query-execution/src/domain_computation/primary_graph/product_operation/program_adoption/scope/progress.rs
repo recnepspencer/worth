@@ -9,8 +9,8 @@ pub enum WorthQueryBranchSetAdoptionProgress {
     RecordedPerformed {
         branch: WorthQueryProductBranch,
         commit: worth_foundational::facade::DurableCompositeCommitIdentity,
-        source: worth_foundational::facade::CanonicalDigestId,
-        target: worth_foundational::facade::CanonicalDigestId,
+        source: worth_foundational_identities::facade::CanonicalDigestId,
+        target: worth_foundational_identities::facade::CanonicalDigestId,
     },
     /// The recorded stop had no owner effect; diagnostic text grants no authority.
     RecordedNoEffect {

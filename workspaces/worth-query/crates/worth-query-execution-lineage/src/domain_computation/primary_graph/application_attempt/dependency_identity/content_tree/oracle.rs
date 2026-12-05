@@ -3,9 +3,8 @@ use super::super::super::WorthQueryApplicationObservedFact as Fact;
 use super::super::canonical_encoding::{derive_identity, fact_entries, push, unsigned};
 use super::*;
 use worth_foundational::facade::AspectKey;
-use worth_foundational::facade::{
-    CanonicalBasisEntryKind as Kind, CanonicalBasisValue as Value, CanonicalDigestId,
-};
+use worth_foundational::facade::{CanonicalBasisEntryKind as Kind, CanonicalBasisValue as Value};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::identity::{EntityId, PartitionId};
 
 fn fact(ordinal: usize, revision: u64) -> Fact {

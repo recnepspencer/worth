@@ -1,5 +1,5 @@
 use std::num::NonZeroU32;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::super::super::test_support::{fingerprint, fixture, mutation, RegistryFixture};
 use super::super::*;

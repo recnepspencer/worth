@@ -40,7 +40,7 @@ impl Serialize for Node<'_> {
         record.serialize_field("source", &node.route.source)?;
         record.serialize_field(
             "partition",
-            &worth_foundational::CanonicalDigestId::new(node.route.partition),
+            &worth_foundational_identities::facade::CanonicalDigestId::new(node.route.partition),
         )?;
         record.serialize_field("publication", &publication)?;
         record.serialize_field("left", &Node(node.left.as_deref()))?;

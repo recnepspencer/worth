@@ -1,5 +1,5 @@
 use std::time::Duration;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::OfflinePhysicalArtifactFamily;
 use worth_store_physical_backend::{OfflineMediaClosureEntry, OfflineMediaFileIdentity};

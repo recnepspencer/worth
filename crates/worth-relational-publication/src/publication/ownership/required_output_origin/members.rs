@@ -228,7 +228,7 @@ pub(super) fn capture(
                 |member| member.birth_producer.clone(),
             ),
             birth_dependency: old.map_or(
-                worth_foundational::CanonicalDigestId::new(dependency),
+                worth_foundational_identities::facade::CanonicalDigestId::new(dependency),
                 |member| member.birth_dependency,
             ),
             before_write,

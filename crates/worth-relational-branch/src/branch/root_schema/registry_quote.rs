@@ -88,7 +88,7 @@ pub(super) fn retained(
     let content = (*registry.owner_content_formats())
         .copy_geometry(control)
         .map_err(Denial::Request)?;
-    use worth_foundational::facade::CanonicalDigestId;
+    use worth_foundational_identities::facade::CanonicalDigestId;
     if content.formats != 0 {
         add(
             &mut bytes,

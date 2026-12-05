@@ -1,4 +1,4 @@
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::admission_digest::canonical_hash_parts;
 

@@ -3,9 +3,9 @@
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
-    CanonicalDigestId, CanonicalDigestWorkBudget, CanonicalIntegerWidth,
-    CanonicalizationRuleVersion,
+    CanonicalDigestWorkBudget, CanonicalIntegerWidth, CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 
 use super::super::WorthQueryAftermathDerivationFailure;

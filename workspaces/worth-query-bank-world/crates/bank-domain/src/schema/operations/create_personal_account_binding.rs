@@ -2,8 +2,9 @@ use crate::schema::{AccountRecords, Institution, InstitutionIdentity};
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
-    CanonicalDigestId, CanonicalizationRuleVersion,
+    CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::{
     application_operation::{

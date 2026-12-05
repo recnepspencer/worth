@@ -6,8 +6,9 @@ use super::scheme::WorthQueryEvidenceIdentityScheme;
 use super::scope::WorthQueryEvidenceScope;
 use super::tag::WorthQueryEvidenceTag;
 use worth_foundational::facade::{
-    CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalDigestId, FoundationalIdentityKind,
+    CanonicalBasisEntry, CanonicalBasisEntryKind, FoundationalIdentityKind,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_bridge::facade::{BridgeIdentityEvidence, BridgeTruthBoundaryBridgedIdentity};
 
 pub fn worth_query_evidence_identity(

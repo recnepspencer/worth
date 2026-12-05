@@ -1,4 +1,4 @@
-use crate::identities::{BoundaryEpoch, BoundaryHandle, EquivalenceBasisId};
+use worth_foundational_identities::facade::{BoundaryEpoch, BoundaryHandle, EquivalenceBasisId};
 
 /// Candidate identity for non-authoritative branch-local work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

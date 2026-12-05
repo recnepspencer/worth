@@ -1,7 +1,7 @@
 //! Coordinates of a selected Complete section, read for the stale-capture check.
 //! Home admission sections are read first; the earlier plain envelope is only read.
 use worth_foundational::facade::BoundaryProtocolVersion;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const MAGIC: &[u8; 8] = b"WSRCSRC1";
 const VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(1);

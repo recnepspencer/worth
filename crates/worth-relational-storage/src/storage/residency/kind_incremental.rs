@@ -61,8 +61,10 @@ impl RegionKindIndexes {
     }
     pub(super) fn commitment(&self) -> RelationalRegionKindCommitment {
         RelationalRegionKindCommitment {
-            head: worth_foundational::CanonicalDigestId::new(self.head.digest()),
-            history: worth_foundational::CanonicalDigestId::new(self.history.digest()),
+            head: worth_foundational_identities::facade::CanonicalDigestId::new(self.head.digest()),
+            history: worth_foundational_identities::facade::CanonicalDigestId::new(
+                self.history.digest(),
+            ),
         }
     }
     pub(super) fn allocation_bytes(&self) -> u64 {

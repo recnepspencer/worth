@@ -3,9 +3,8 @@ use super::*;
 use crate::application_entry::mutation::{
     request::WorthQueryMutationExpectedSource, WorthQueryCapturedMutationInput,
 };
-use worth_foundational::facade::{
-    CanonicalDigestId, ProgramSupportObligationIdentity, ValueDecodeBounds,
-};
+use worth_foundational::facade::{ProgramSupportObligationIdentity, ValueDecodeBounds};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationEncodedInput, ApplicationMutationInputScope,

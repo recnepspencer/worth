@@ -1,4 +1,4 @@
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WorthQueryDecisionFactKind {
     ObservedValue,

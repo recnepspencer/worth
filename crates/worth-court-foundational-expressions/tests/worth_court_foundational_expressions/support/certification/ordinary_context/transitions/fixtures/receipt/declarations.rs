@@ -1,6 +1,7 @@
+pub(crate) use worth_foundational_identities::facade::BoundaryHandle;
 pub(crate) use worth_proof::AuthorityWitness;
 pub(crate) use {
-    worth_foundational::foundational_commit_receipt_issuance, worth_foundational::BoundaryHandle,
+    worth_foundational::foundational_commit_receipt_issuance,
     worth_foundational::FoundationalBranchCloseoutCause, worth_foundational::FoundationalCommitId,
     worth_foundational::FoundationalCommitReceiptIdentity,
     worth_foundational::FoundationalTransitionIssuanceCause,
@@ -19,12 +20,14 @@ pub(crate) fn receipt_authority(
 }
 
 pub(crate) const fn commit_id(value: u64) -> FoundationalCommitId {
-    worth_foundational::FoundationalCommitId::new(worth_foundational::BoundaryHandle::new(value))
+    worth_foundational::FoundationalCommitId::new(
+        worth_foundational_identities::facade::BoundaryHandle::new(value),
+    )
 }
 
 pub(crate) const fn receipt_identity(value: u64) -> FoundationalCommitReceiptIdentity {
     worth_foundational::FoundationalCommitReceiptIdentity::new(
-        worth_foundational::BoundaryHandle::new(value),
+        worth_foundational_identities::facade::BoundaryHandle::new(value),
     )
 }
 

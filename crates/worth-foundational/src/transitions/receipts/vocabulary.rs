@@ -4,7 +4,6 @@ use crate::boundary_artifacts::{
     FoundationalBoundarySummarySurface, FoundationalReceiptEvidenceBoundaryClaim,
     FoundationalSupportOnlyBoundaryClaim,
 };
-use crate::identities::BoundaryHandle;
 use crate::transitions::{
     FoundationalAuthorityTransitionClass, FoundationalBranchCandidateComparisonBasis,
     FoundationalBranchCandidateForkBasis, FoundationalBranchCandidateObservationBasis,
@@ -13,6 +12,7 @@ use crate::transitions::{
     FoundationalTransitionRemapBasis, FoundationalTransitionStrategyDescriptorDigest,
     FoundationalTransitionStrategyIdentity, FoundationalTransitionStrategyOwnershipClass,
 };
+use worth_foundational_identities::facade::BoundaryHandle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FoundationalCommitId(BoundaryHandle);

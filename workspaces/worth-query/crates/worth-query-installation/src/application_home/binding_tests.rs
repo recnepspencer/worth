@@ -6,7 +6,8 @@ use crate::facade::{
     WorthQueryHomeBindingDenial, WorthQueryInstalledApplicationSchema,
     WorthQueryProgramSupportAdmission, WorthQueryProgramSupportRoster,
 };
-use worth_foundational::facade::{ApplicationHomeBinding, CanonicalDigestId, HomeProgramBinding};
+use worth_foundational::facade::{ApplicationHomeBinding, HomeProgramBinding};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
 
 fn roster(

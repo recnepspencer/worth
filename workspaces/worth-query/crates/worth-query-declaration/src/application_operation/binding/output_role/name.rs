@@ -23,7 +23,7 @@ impl WorthQueryApplicationOutputRoleNameDenial {
         if name.trim() != name {
             return Err(Self::SurroundingWhitespace);
         }
-        if worth_foundational::facade::has_control_characters(&name) {
+        if worth_foundational_identities::facade::has_control_characters(&name) {
             return Err(Self::ControlCharacter);
         }
         if name.len() > MAXIMUM_OUTPUT_ROLE_NAME_BYTES {

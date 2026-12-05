@@ -34,8 +34,8 @@ pub struct RelationalBranchBasisDescriptor {
     truth_version: RelationalBranchVersion,
     root_identity: u64,
     #[serde(default)]
-    schema_commitment: worth_foundational::CanonicalDigestId,
-    visibility_commitment: worth_foundational::CanonicalDigestId,
+    schema_commitment: worth_foundational_identities::facade::CanonicalDigestId,
+    visibility_commitment: worth_foundational_identities::facade::CanonicalDigestId,
     posture: RelationalBranchBasisPosture,
 }
 
@@ -61,8 +61,10 @@ impl RelationalBranchBasisDescriptor {
             reference: axes.reference,
             truth_version: axes.truth_version,
             root_identity: axes.root_identity,
-            schema_commitment: worth_foundational::CanonicalDigestId::new(axes.schema_commitment),
-            visibility_commitment: worth_foundational::CanonicalDigestId::new(
+            schema_commitment: worth_foundational_identities::facade::CanonicalDigestId::new(
+                axes.schema_commitment,
+            ),
+            visibility_commitment: worth_foundational_identities::facade::CanonicalDigestId::new(
                 axes.visibility_commitment,
             ),
             posture,

@@ -1,12 +1,12 @@
 // A codec is native contract meaning even when its physical scalar is unchanged.
+pub(crate) use worth_foundational_identities::facade::CanonicalDigestId;
 pub(crate) use {
     worth_foundational::facade::aspects,
     worth_foundational::facade::canonical_basis_sequence_material,
     worth_foundational::facade::prepare_aspect_contract_for_canonical_basis,
     worth_foundational::facade::AspectContract, worth_foundational::facade::AspectContractRevision,
     worth_foundational::facade::AspectEvolutionKind, worth_foundational::facade::AspectIdentity,
-    worth_foundational::facade::AspectKey, worth_foundational::facade::CanonicalDigestId,
-    worth_foundational::facade::CanonicalizationRuleVersion,
+    worth_foundational::facade::AspectKey, worth_foundational::facade::CanonicalizationRuleVersion,
     worth_foundational::facade::PortableAspectContract,
     worth_foundational::facade::ScalarAspectType, worth_foundational::facade::StructAspectShape,
 };

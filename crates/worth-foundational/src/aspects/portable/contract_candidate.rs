@@ -289,9 +289,9 @@ mod tests {
     #[test]
     fn readmitted_document_contract_counts_owned_record_identity() {
         use crate::facade::{
-            BoundaryProtocolIdentity, BoundaryProtocolVersion, CanonicalDigestId,
-            CanonicalRecordFormat,
+            BoundaryProtocolIdentity, BoundaryProtocolVersion, CanonicalRecordFormat,
         };
+        use worth_foundational_identities::facade::CanonicalDigestId;
 
         let field = declaration("document", FieldRequirement::Required, AbsenceLaw::Required)
             .with_record_codec(

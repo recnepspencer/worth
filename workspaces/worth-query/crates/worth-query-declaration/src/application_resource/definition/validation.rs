@@ -95,7 +95,7 @@ fn validate_disclosure(parts: &WorthQueryPortableApplicationResourceParts) -> Re
 }
 
 fn name_is_valid(value: &str) -> bool {
-    worth_foundational::facade::is_valid_identifier_text(value)
+    worth_foundational_identities::facade::is_valid_identifier_text(value)
 }
 
 fn validate_temporal_policies(policies: &AsyncResourcePolicies) -> Result<(), Denial> {

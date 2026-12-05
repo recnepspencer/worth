@@ -26,7 +26,7 @@ worth_relational::facade::durability::RelationalCheckpointArtifactPolicy::Extern
         .unwrap();
     restore(&execution, &native);
     let leaf = rows(field(manifest(&native), "mirror"))[0];
-    let digest: worth_foundational::CanonicalDigestId =
+    let digest: worth_foundational_identities::facade::CanonicalDigestId =
         rmp_serde::from_slice(field(field(leaf, "kind_authority"), "head")).unwrap();
     let mut current = rmp_serde::to_vec("head").unwrap();
     current.extend(rmp_serde::to_vec(&digest).unwrap());
@@ -256,16 +256,19 @@ fn forge_regions(bytes: &[u8], dimension: usize) -> Vec<u8> {
     let (part, key, value) = match dimension {
         0 => {
             let part = "kind_authority";
-            let mut digest = *rmp_serde::from_slice::<worth_foundational::CanonicalDigestId>(
-                field(field(leaf, part), "head"),
-            )
+            let mut digest = *rmp_serde::from_slice::<
+                worth_foundational_identities::facade::CanonicalDigestId,
+            >(field(field(leaf, part), "head"))
             .unwrap()
             .bytes();
             digest[0] ^= 1;
             (
                 part,
                 "head",
-                rmp_serde::to_vec(&worth_foundational::CanonicalDigestId::new(digest)).unwrap(),
+                rmp_serde::to_vec(
+                    &worth_foundational_identities::facade::CanonicalDigestId::new(digest),
+                )
+                .unwrap(),
             )
         }
         1 | 2 => {

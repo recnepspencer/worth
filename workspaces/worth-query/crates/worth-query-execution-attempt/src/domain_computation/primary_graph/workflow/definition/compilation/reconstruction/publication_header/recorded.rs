@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryApplicationAdjacencyDirection, WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowDefinitionContentIdentity;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_relational::facade::{

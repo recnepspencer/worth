@@ -138,8 +138,8 @@ pub struct RelationalSchemaRegistry {
 impl RelationalSchemaRegistry {
     pub fn bind_content_field(
         mut self,
-        field_meaning: worth_foundational::facade::CanonicalDigestId,
-        format: worth_foundational::facade::CanonicalDigestId,
+        field_meaning: worth_foundational_identities::facade::CanonicalDigestId,
+        format: worth_foundational_identities::facade::CanonicalDigestId,
     ) -> Result<Self, crate::content::denial::RelationalContentDenial> {
         self.content_formats.bind_field(field_meaning, format)?;
         Ok(self)
@@ -147,7 +147,7 @@ impl RelationalSchemaRegistry {
 
     pub fn register_content_format(
         mut self,
-        identity: worth_foundational::facade::CanonicalDigestId,
+        identity: worth_foundational_identities::facade::CanonicalDigestId,
         codec: std::sync::Arc<dyn crate::content::codec::RelationalContentCodec>,
     ) -> Result<Self, crate::content::denial::RelationalContentDenial> {
         self.content_formats.register(identity, codec)?;

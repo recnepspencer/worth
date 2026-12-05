@@ -1,7 +1,7 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::{self, Write};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Lowercase hexadecimal SHA-256 of `value`'s canonical JSON bytes.
 ///

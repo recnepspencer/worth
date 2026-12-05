@@ -5,11 +5,11 @@
 //! Foundational canonical basis — never from hardcoded byte arrays.
 
 use worth_foundational::facade::{
-    canonicalization, is_valid_identifier_text, prepare_canonical_basis_sequence,
-    CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus,
-    CanonicalBasisValue, CanonicalDigestAlgorithmId, CanonicalDigestId, CanonicalDigestWorkBudget,
-    CanonicalIntegerWidth, CanonicalizationRuleVersion,
+    canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
+    CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
+    CanonicalDigestWorkBudget, CanonicalIntegerWidth, CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::{is_valid_identifier_text, CanonicalDigestId};
 
 use super::denial::{
     WorthQueryAftermathInstallationDenial, WorthQueryAftermathInstallationDenialKind,

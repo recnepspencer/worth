@@ -22,7 +22,7 @@ pub(crate) struct FinancialLocalityCaseEvidence {
     identity: FinancialCanonicalCaseIdentity,
     counters: SignalInvalidationRealizedCounters,
     canonical_work_items: usize,
-    operational_digest: worth_foundational::facade::CanonicalDigestId,
+    operational_digest: worth_foundational_identities::facade::CanonicalDigestId,
     execution_stage_outcomes: Vec<crate::logic::planner::StageExecutionOutcome>,
     performed_work: FinancialPerformedCanonicalWork,
     necessary_evaluations: Vec<LocalitySemanticOutputId>,
@@ -71,7 +71,9 @@ impl FinancialLocalityCaseEvidence {
         self.canonical_work_items
     }
 
-    pub(crate) const fn operational_digest(&self) -> worth_foundational::facade::CanonicalDigestId {
+    pub(crate) const fn operational_digest(
+        &self,
+    ) -> worth_foundational_identities::facade::CanonicalDigestId {
         self.operational_digest
     }
 
@@ -81,7 +83,9 @@ impl FinancialLocalityCaseEvidence {
         &self.execution_stage_outcomes
     }
 
-    pub(crate) fn identity_digest(&self) -> worth_foundational::facade::CanonicalDigestId {
+    pub(crate) fn identity_digest(
+        &self,
+    ) -> worth_foundational_identities::facade::CanonicalDigestId {
         self.identity.digest_id()
     }
 

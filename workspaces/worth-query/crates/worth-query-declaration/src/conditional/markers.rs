@@ -39,7 +39,8 @@ impl WorthQueryTypedFamilyIdentity {
     }
 
     pub(crate) fn is_portable(&self) -> bool {
-        worth_foundational::facade::is_valid_identifier_text(&self.0) && self.0.contains('.')
+        worth_foundational_identities::facade::is_valid_identifier_text(&self.0)
+            && self.0.contains('.')
     }
 }
 

@@ -4,7 +4,8 @@ use super::{
 };
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::{AspectValue, CanonicalDigestId, DurableCompositeCommitIdentity};
+use worth_foundational::facade::{AspectValue, DurableCompositeCommitIdentity};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{identity::EntityId, runtime::RelationalRuntime};
 use worth_runtime_world::facade::*;
 
@@ -38,8 +39,13 @@ impl<'a> BranchActivationSource<'a> {
         execution: &ExecutionRequest<'_, '_>,
         branch: &ProductBranchObservation,
     ) -> Result<(Self, AspectValue), Denial> {
-        let (published, current) =
-            read_record(execution, native, layout, branch.basis().relational_basis(), None)?;
+        let (published, current) = read_record(
+            execution,
+            native,
+            layout,
+            branch.basis().relational_basis(),
+            None,
+        )?;
         Ok((Self::new(native, layout, published, None), current))
     }
     pub(in crate::domain_computation::primary_graph) fn read(
@@ -96,9 +102,10 @@ impl<'a> BranchActivationSource<'a> {
                                 branch: branch.branch_identity().clone(),
                             }
                         })?;
-                        let skipped_revision = skipped
-                            .expected_activation(execution)
-                            .map_err(|cause| Denial::Source(RuntimeWorldServiceDenial::Denied(cause)))?;
+                        let skipped_revision =
+                            skipped.expected_activation(execution).map_err(|cause| {
+                                Denial::Source(RuntimeWorldServiceDenial::Denied(cause))
+                            })?;
                         revisions.insert(CanonicalDigestId::new(skipped_revision));
                         expected = skipped.predecessor().ok_or_else(|| {
                             Denial::HistoryPredecessorMismatch {
@@ -137,9 +144,10 @@ impl<'a> BranchActivationSource<'a> {
                             branch: branch.branch_identity().clone(),
                         }
                     })?;
-                    let skipped_revision = skipped
-                        .expected_activation(execution)
-                        .map_err(|cause| Denial::Source(RuntimeWorldServiceDenial::Denied(cause)))?;
+                    let skipped_revision =
+                        skipped.expected_activation(execution).map_err(|cause| {
+                            Denial::Source(RuntimeWorldServiceDenial::Denied(cause))
+                        })?;
                     revisions.insert(CanonicalDigestId::new(skipped_revision));
                     if let Some(parent) = skipped.predecessor() {
                         predecessor = Some((parent, skipped_revision));

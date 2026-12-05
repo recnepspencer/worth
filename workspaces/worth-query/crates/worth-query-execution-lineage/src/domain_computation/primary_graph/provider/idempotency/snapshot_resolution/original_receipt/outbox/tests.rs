@@ -2,7 +2,7 @@
 use super::*;
 pub mod installation;
 use installation::{installed, OutboxContractProfile};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 fn fields(source: &dyn InstalledOperationSource) -> WorthQueryDispatchOutboxRestoredFields {
     let view = source.installed_view();

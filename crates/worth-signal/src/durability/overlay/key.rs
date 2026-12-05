@@ -1,6 +1,6 @@
 //! Exact identity of a derived Signal entry within an admitted branch basis.
 use crate::data::handle::NodeId;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Canonical digest of the input dependency snapshot in declaration order.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]

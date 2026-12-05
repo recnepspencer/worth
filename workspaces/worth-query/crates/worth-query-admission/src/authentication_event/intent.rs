@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 
 /// Exact signing meaning supplied by the approval owner, not an authority token.

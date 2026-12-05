@@ -2,7 +2,7 @@ mod entries;
 
 use worth_proof::TransitionOutcome;
 
-use crate::identities::{
+use worth_foundational_identities::facade::{
     BoundaryArtifactId, BoundaryEpoch, BoundaryHandle, CanonicalDigestId, EquivalenceBasisId,
 };
 

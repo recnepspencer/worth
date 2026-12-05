@@ -94,18 +94,24 @@ fn publish_prepared<Schema>(
     }
     let parts = ApplicationSigningProvenanceParts {
         metadata: sealed.metadata,
-        operation_meaning: worth_foundational::CanonicalDigestId::new(sealed.operation_meaning),
-        logical_request: worth_foundational::CanonicalDigestId::new(sealed.logical_request),
-        input: worth_foundational::CanonicalDigestId::new(sealed.input),
+        operation_meaning: worth_foundational_identities::facade::CanonicalDigestId::new(
+            sealed.operation_meaning,
+        ),
+        logical_request: worth_foundational_identities::facade::CanonicalDigestId::new(
+            sealed.logical_request,
+        ),
+        input: worth_foundational_identities::facade::CanonicalDigestId::new(sealed.input),
         subject: coordinates(sealed.subject),
         signer: coordinates(sealed.signer),
-        signing_intent: worth_foundational::CanonicalDigestId::new(
+        signing_intent: worth_foundational_identities::facade::CanonicalDigestId::new(
             *sealed.intent.signing_intent().bytes(),
         ),
-        subject_coverage: worth_foundational::CanonicalDigestId::new(
+        subject_coverage: worth_foundational_identities::facade::CanonicalDigestId::new(
             *sealed.intent.subject_coverage().bytes(),
         ),
-        event_reference: worth_foundational::CanonicalDigestId::new(*consumed.event_reference()),
+        event_reference: worth_foundational_identities::facade::CanonicalDigestId::new(
+            *consumed.event_reference(),
+        ),
         issued_at_nanoseconds: consumed.issued_at_nanoseconds(),
         observed_at_nanoseconds: consumed.observed_at_nanoseconds(),
     };

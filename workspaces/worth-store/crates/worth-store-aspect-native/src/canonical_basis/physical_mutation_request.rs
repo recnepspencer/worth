@@ -2,7 +2,8 @@ use worth_foundational::canonicalization_api::lower_lane::basis::{
     CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus,
     CanonicalBasisValue, CanonicalIntegerWidth,
 };
-use worth_foundational::{CanonicalDigestId, InternedString};
+use worth_foundational::InternedString;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const DOMAIN: CanonicalBasisDomain =
     CanonicalBasisDomain::Future("store.physical.mutation.request-fingerprint.v1");

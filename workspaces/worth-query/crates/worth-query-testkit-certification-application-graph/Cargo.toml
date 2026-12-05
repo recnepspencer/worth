@@ -15,6 +15,7 @@ doctest = false
 serde = { version = "1", features = ["derive", "rc"] }
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-query-admission = { path = "../worth-query-admission" }
 worth-query-decl = { workspace = true }
 worth-query-execution = { path = "../worth-query-execution" }

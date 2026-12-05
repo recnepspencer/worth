@@ -1,5 +1,6 @@
 //! Required work is durable data; installed executors and World issue live custody.
-use worth_foundational::facade::{CanonicalDigestId, DurableCompositeCommitIdentity};
+use worth_foundational::facade::DurableCompositeCommitIdentity;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(super) mod codec;
 pub(super) mod fold;

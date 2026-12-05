@@ -14,9 +14,10 @@ use worth_foundational::facade::{
     prepare_owned_canonical_basis_sequence_admitted, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisPreparationStop,
     CanonicalBasisValue, CanonicalDigestAdmissionStop, CanonicalDigestAlgorithmId,
-    CanonicalDigestFrontDoor, CanonicalDigestId, CanonicalDigestWorkBudget, CanonicalIntegerWidth,
+    CanonicalDigestFrontDoor, CanonicalDigestWorkBudget, CanonicalIntegerWidth,
     CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_bridge::facade::{bridge_truth_external_identity_token, BridgeIdentityEvidence};
 
 mod source;

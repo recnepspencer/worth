@@ -1,6 +1,6 @@
 use super::envelope::{admitted_chunk_size, encode, nonzero_16, nonzero_32};
 use super::{BlobRecordDenial, BlobRecordKind};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const PAYLOAD_BYTES: usize = 108;
 

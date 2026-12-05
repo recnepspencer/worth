@@ -1,4 +1,4 @@
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_offline_verifier::OfflineVerifierBoundarySeam;
 use worth_store_offline_verifier::RecoveryObserverReport;
 use worth_store_recovery_runtime::{RecoveryReportEnvelope, RecoveryReportOutcome};

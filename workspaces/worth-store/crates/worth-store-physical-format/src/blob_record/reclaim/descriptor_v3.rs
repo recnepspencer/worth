@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::super::envelope::{
     canonical_frame_sha256, decode, nonzero_32, visit_canonical_frame, BLOB_RECORD_HEADER_BYTES,

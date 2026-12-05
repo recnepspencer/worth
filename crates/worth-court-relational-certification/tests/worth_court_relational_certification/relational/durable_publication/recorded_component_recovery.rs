@@ -88,12 +88,13 @@ fn recorded_component_recovery_admits_original_empty_and_historical_tail_subject
         Cause::ForeignRecoveryRuntime
     ));
     let mut changed = serde_json::to_value(&successor).unwrap();
-    let digest: worth_foundational::CanonicalDigestId =
+    let digest: worth_foundational_identities::facade::CanonicalDigestId =
         serde_json::from_value(changed["target"]["Canonical"]["artifact_digest"].clone()).unwrap();
     let mut bytes = *digest.bytes();
     bytes[0] ^= 1;
     changed["target"]["Canonical"]["artifact_digest"] =
-        serde_json::to_value(worth_foundational::CanonicalDigestId::new(bytes)).unwrap();
+        serde_json::to_value(worth_foundational_identities::facade::CanonicalDigestId::new(bytes))
+            .unwrap();
     let changed: RecordedRelationalComponentReference = serde_json::from_value(changed).unwrap();
     assert_ne!(changed, successor);
     assert!(matches!(

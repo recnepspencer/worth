@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 pub(super) struct RetentionOmission {
     count: u64,
     high_water: u64,
-    digest: worth_foundational::CanonicalDigestId,
+    digest: worth_foundational_identities::facade::CanonicalDigestId,
 }
 
 impl RetentionOmission {
@@ -21,7 +21,8 @@ impl RetentionOmission {
         let encoded = serde_json::to_vec(value).expect("retention evidence serializes");
         sha.update((encoded.len() as u64).to_le_bytes());
         sha.update(encoded);
-        self.digest = worth_foundational::CanonicalDigestId::new(sha.finalize().into());
+        self.digest =
+            worth_foundational_identities::facade::CanonicalDigestId::new(sha.finalize().into());
         self.count = self.count.saturating_add(1);
         self.high_water = self.high_water.max(ordinal);
     }

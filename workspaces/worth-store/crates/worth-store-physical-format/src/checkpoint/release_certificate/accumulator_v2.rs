@@ -6,7 +6,7 @@ use super::{
     write_prefix_v2, Cursor, ReleaseCheckpointAccumulatorV1, ReleaseCheckpointCertificateDenial,
     ACCUMULATOR_KIND, RELEASE_CHECKPOINT_ACCUMULATOR_WIRE_BYTES,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub const RELEASE_CHECKPOINT_ACCUMULATOR_V2_WIRE_BYTES: usize =
     RELEASE_CHECKPOINT_ACCUMULATOR_WIRE_BYTES + 8 + 32 + 8 + 32;

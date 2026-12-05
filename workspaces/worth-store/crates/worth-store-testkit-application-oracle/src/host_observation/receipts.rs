@@ -5,7 +5,8 @@ use super::{
     requests::MutationOutcome,
 };
 use crate::facade::{DurableIdentityCorrespondence, ObservedDurableIdentity as Id};
-use worth_foundational::facade::{CanonicalDigestId, WorldOwnerCoordinate};
+use worth_foundational::facade::WorldOwnerCoordinate;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_host::facade::{
     application_entry::WorthQueryApplicationMutationOutcome as Outcome, primary_graph::*,
 };

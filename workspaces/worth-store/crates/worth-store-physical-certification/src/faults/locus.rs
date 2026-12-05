@@ -127,7 +127,7 @@ impl PhysicalArtifactFaultLocus {
                 PhysicalArtifactKind::FutureExtensionSlot,
                 PhysicalFaultFieldKind::FutureExtensionSlot,
                 BoundaryArtifactLocator::new(
-                    worth_foundational::BoundaryArtifactId::new(0),
+                    worth_foundational_identities::facade::BoundaryArtifactId::new(0),
                     BoundaryArtifactField::Basis,
                 ),
                 None,

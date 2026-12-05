@@ -6,7 +6,8 @@ use crate::application_query::{
     WorthQueryInstalledGraphReadContract, WorthQueryReadGraphPlanningContract,
     WorthQueryReadGraphRelationDirection,
 };
-use worth_foundational::facade::{CanonicalDigestId, CanonicalDigestWorkBudget};
+use worth_foundational::facade::CanonicalDigestWorkBudget;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryOrderingDirection, ApplicationQueryRelatedPolarity,
     ApplicationQueryRelatedPredicate,

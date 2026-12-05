@@ -4,6 +4,7 @@ use super::*;
 use crate::content::fixture::{grid, Codec};
 use std::sync::Arc;
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::content::{RelationalContentAttachments, RelationalContentFrame};
 
 pub const GRID: CanonicalDigestId = CanonicalDigestId::new([31; 32]);

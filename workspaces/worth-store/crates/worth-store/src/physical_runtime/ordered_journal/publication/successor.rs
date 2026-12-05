@@ -119,6 +119,7 @@ fn set_chunked_payload(header: &mut JournalRecordHeader, chunked: Option<chunks:
     if let Some(chunked) = chunked {
         header.chunk_count = chunked.count;
         header.payload_bytes = chunked.payload_bytes;
-        header.payload_sha256 = worth_foundational::CanonicalDigestId::new(chunked.digest);
+        header.payload_sha256 =
+            worth_foundational_identities::facade::CanonicalDigestId::new(chunked.digest);
     }
 }

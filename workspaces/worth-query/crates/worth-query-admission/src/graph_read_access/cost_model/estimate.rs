@@ -4,7 +4,7 @@ use super::{
     WorthQueryGraphReadCostEvidence, WorthQueryGraphReadMemoryByteEstimate,
 };
 use std::fmt::{self, Write};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::admission_digest::hash_parts_with_digests;
 

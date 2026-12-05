@@ -6,7 +6,7 @@ fn identity_basis_keeps_equal_storage_categories_distinct() {
     let handle = match prepare_identity_for_canonical_basis(
         version(),
         worth_foundational::CanonicalIdentityInput::BoundaryHandle(
-            worth_foundational::BoundaryHandle::new(9),
+            worth_foundational_identities::facade::BoundaryHandle::new(9),
         ),
     ) {
         worth_proof::TransitionOutcome::Success(ready) => ready,
@@ -15,7 +15,7 @@ fn identity_basis_keeps_equal_storage_categories_distinct() {
     let epoch = match prepare_identity_for_canonical_basis(
         version(),
         worth_foundational::CanonicalIdentityInput::BoundaryEpoch(
-            worth_foundational::BoundaryEpoch::new(9),
+            worth_foundational_identities::facade::BoundaryEpoch::new(9),
         ),
     ) {
         worth_proof::TransitionOutcome::Success(ready) => ready,
@@ -24,7 +24,7 @@ fn identity_basis_keeps_equal_storage_categories_distinct() {
     let equivalence = match prepare_identity_for_canonical_basis(
         version(),
         worth_foundational::CanonicalIdentityInput::EquivalenceBasis(
-            worth_foundational::EquivalenceBasisId::new(9),
+            worth_foundational_identities::facade::EquivalenceBasisId::new(9),
         ),
     ) {
         worth_proof::TransitionOutcome::Success(ready) => ready,
@@ -60,7 +60,7 @@ fn identity_basis_keeps_equal_storage_categories_distinct() {
 #[test]
 fn locator_basis_canonicalizes_source_and_mismatch_categories() {
     let artifact = worth_foundational::BoundaryArtifactLocator::new(
-        worth_foundational::BoundaryArtifactId::new(11),
+        worth_foundational_identities::facade::BoundaryArtifactId::new(11),
         worth_foundational::BoundaryArtifactField::Basis,
     );
     let source = match prepare_locator_for_canonical_basis(
@@ -188,7 +188,7 @@ fn identity_and_locator_basis_do_not_collapse_adjacent_numeric_meanings() {
     let identity = match prepare_identity_for_canonical_basis(
         version(),
         worth_foundational::CanonicalIdentityInput::BoundaryArtifact(
-            worth_foundational::BoundaryArtifactId::new(11),
+            worth_foundational_identities::facade::BoundaryArtifactId::new(11),
         ),
     ) {
         worth_proof::TransitionOutcome::Success(ready) => ready,
@@ -198,7 +198,7 @@ fn identity_and_locator_basis_do_not_collapse_adjacent_numeric_meanings() {
         version(),
         worth_foundational::CanonicalLocatorInput::BoundaryArtifact(
             worth_foundational::BoundaryArtifactLocator::new(
-                worth_foundational::BoundaryArtifactId::new(11),
+                worth_foundational_identities::facade::BoundaryArtifactId::new(11),
                 worth_foundational::BoundaryArtifactField::Payload,
             ),
         ),

@@ -1,7 +1,8 @@
 use worth_foundational::{
-    EquivalenceBasisId, FoundationalBranchId, FoundationalBranchReferenceGeneration,
+    FoundationalBranchId, FoundationalBranchReferenceGeneration,
     FoundationalBranchReferenceObservation, FoundationalBranchTarget,
 };
+use worth_foundational_identities::facade::EquivalenceBasisId;
 
 fn main() {
     let _observation = FoundationalBranchReferenceObservation::new(

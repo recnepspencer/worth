@@ -8,7 +8,8 @@ pub use preparation::{
     admit_application_query_parameters_admitted, WorthQueryParameterPreparationStop,
 };
 pub use source_request::WorthQueryCanonicalSourceRequest;
-use worth_foundational::facade::{AspectValue, CanonicalDigestDerivationDenial, CanonicalDigestId};
+use worth_foundational::facade::{AspectValue, CanonicalDigestDerivationDenial};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 

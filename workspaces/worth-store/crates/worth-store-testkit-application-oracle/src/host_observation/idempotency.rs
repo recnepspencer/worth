@@ -5,8 +5,9 @@ use super::{
 };
 use crate::facade::{DurableIdentityCorrespondence, ObservedDurableIdentity as Id};
 use worth_foundational::facade::{
-    AspectKey, AspectValue, CanonicalDigestId, ContractValidatedAspectValueView, FieldKey,
+    AspectKey, AspectValue, ContractValidatedAspectValueView, FieldKey,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     identity::{EntityId, VersionId},
     runtime::EntityReadRecord,

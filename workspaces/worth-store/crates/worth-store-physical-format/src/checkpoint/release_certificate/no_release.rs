@@ -5,7 +5,7 @@ use super::{
     read_checkpoint, write_checkpoint, write_prefix, Cursor, PhysicalCheckpointIdentity,
     ReleaseCheckpointCertificateDenial, NO_RELEASE_KIND, PREFIX_BYTES,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub const RELEASE_CHECKPOINT_NO_RELEASE_WIRE_BYTES: usize =
     PREFIX_BYTES + 24 + 8 + 32 + 8 + 32 + 32;

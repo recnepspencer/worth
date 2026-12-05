@@ -3,6 +3,7 @@ use super::{definition, WorldHomeFixture, WorldHomeFixtureRefusal};
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_bridge::facade::*;
 use worth_runtime_world::facade::RuntimeWorldClock;
 use worth_signal::facade::durability::{

@@ -2,7 +2,6 @@ use crate::canonicalization::{
     CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus,
     CanonicalBasisValue, CanonicalIntegerWidth, CanonicalizationRuleVersion,
 };
-use crate::identities::CanonicalDigestId;
 use crate::performance::claims::FoundationalPerformanceObservationContext;
 use crate::performance::{
     FoundationalPerformanceAccessPatternPosture, FoundationalPerformanceAllocationPosture,
@@ -15,6 +14,7 @@ use crate::performance::{
     FoundationalPerformanceWorkClass,
 };
 use crate::profiles::{FoundationalObservationActivationScope, FoundationalObservationDisposition};
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub fn performance_basis_rule_version() -> CanonicalizationRuleVersion {
     CanonicalizationRuleVersion::new("WORTH.performance.v1")

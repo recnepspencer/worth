@@ -1,9 +1,9 @@
 //! Restoration of the durable operation-bound dispatch-outbox projection.
 
 use worth_foundational::facade::{
-    AspectValue, BoundaryProtocolIdentity, BoundaryProtocolVersion, CanonicalDigestId,
-    InternedString,
+    AspectValue, BoundaryProtocolIdentity, BoundaryProtocolVersion, InternedString,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::domain_computation::application_aftermath::{
     WorthQueryDispatchOutboxLayout, WorthQueryDispatchOutboxRestoredFields,

@@ -1,11 +1,11 @@
+pub use worth_foundational_identities::facade::BoundaryArtifactId;
 pub use {
     worth_foundational::foundational_diagnostic_boundary_artifact_subject,
     worth_foundational::foundational_diagnostic_code,
     worth_foundational::foundational_diagnostic_locator_boundary_artifact,
     worth_foundational::foundational_diagnostic_scope,
     worth_foundational::AdmissionReadinessProfile, worth_foundational::BoundaryArtifactField,
-    worth_foundational::BoundaryArtifactId, worth_foundational::BoundaryArtifactLocator,
-    worth_foundational::CertificationPostureProfile,
+    worth_foundational::BoundaryArtifactLocator, worth_foundational::CertificationPostureProfile,
     worth_foundational::CompatibilityPostureProfile, worth_foundational::DiagnosticRichnessProfile,
     worth_foundational::FoundationalDiagnosticAssemblyDebt,
     worth_foundational::FoundationalDiagnosticAssemblyDebtClass,
@@ -90,7 +90,7 @@ pub fn support_input(
 
 pub fn subject() -> worth_foundational::FoundationalDiagnosticSubject {
     foundational_diagnostic_boundary_artifact_subject(
-        worth_foundational::BoundaryArtifactId::new(51),
+        worth_foundational_identities::facade::BoundaryArtifactId::new(51),
         worth_foundational::BoundaryArtifactField::Payload,
     )
 }
@@ -98,7 +98,7 @@ pub fn subject() -> worth_foundational::FoundationalDiagnosticSubject {
 pub fn locator() -> worth_foundational::FoundationalDiagnosticLocator {
     foundational_diagnostic_locator_boundary_artifact(
         worth_foundational::BoundaryArtifactLocator::new(
-            worth_foundational::BoundaryArtifactId::new(51),
+            worth_foundational_identities::facade::BoundaryArtifactId::new(51),
             worth_foundational::BoundaryArtifactField::Payload,
         ),
     )

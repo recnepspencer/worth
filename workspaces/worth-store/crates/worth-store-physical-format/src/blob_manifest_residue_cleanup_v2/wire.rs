@@ -5,7 +5,7 @@ use super::{
     BLOB_MANIFEST_RESIDUE_CLEANUP_V2_DOMAIN, WIRE_BYTES,
 };
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 impl BlobManifestResidueCleanupV2 {
     pub fn encode(self) -> Vec<u8> {

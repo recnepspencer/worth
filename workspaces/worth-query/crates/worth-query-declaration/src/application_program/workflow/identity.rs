@@ -107,7 +107,7 @@ impl std::fmt::Display for ApplicationWorkflowDefinitionContentIdentity {
 }
 
 pub(super) fn require_identity(identity: &str) -> Result<(), String> {
-    if !worth_foundational::facade::is_valid_identifier_text(identity) {
+    if !worth_foundational_identities::facade::is_valid_identifier_text(identity) {
         Err(identity.to_owned())
     } else {
         Ok(())

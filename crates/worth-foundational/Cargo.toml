@@ -9,6 +9,7 @@
 
 
 [dependencies]
+worth-foundational-identities = { path = "../worth-foundational-identities" }
 worth-proof = { path = "../worth-proof" }
 worth-value-shape-derive = { path = "../worth-value-shape-derive" }
 serde = { version = "1", features = ["derive", "rc"] }

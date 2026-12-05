@@ -2,7 +2,7 @@ use super::identity::{decode_identity, encode_identity};
 use super::record::{read_u64, CheckpointStreamDecodeDenial};
 use super::PhysicalCheckpointIdentity;
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(super) const HEADER_PAYLOAD_BYTES: usize = 144;
 pub const CHECKPOINT_STREAM_HEADER_RECORD_BYTES: usize = 164;

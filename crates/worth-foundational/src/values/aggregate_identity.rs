@@ -38,22 +38,24 @@ impl AggregateIdentity {
 
 impl Serialize for AggregateDefinitionIdentity {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        crate::CanonicalDigestId::new(self.0).serialize(serializer)
+        worth_foundational_identities::facade::CanonicalDigestId::new(self.0).serialize(serializer)
     }
 }
 impl<'de> Deserialize<'de> for AggregateDefinitionIdentity {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::CanonicalDigestId::deserialize(deserializer).map(|digest| Self(*digest.bytes()))
+        worth_foundational_identities::facade::CanonicalDigestId::deserialize(deserializer)
+            .map(|digest| Self(*digest.bytes()))
     }
 }
 
 impl Serialize for AggregateIdentity {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        crate::CanonicalDigestId::new(self.0).serialize(serializer)
+        worth_foundational_identities::facade::CanonicalDigestId::new(self.0).serialize(serializer)
     }
 }
 impl<'de> Deserialize<'de> for AggregateIdentity {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        crate::CanonicalDigestId::deserialize(deserializer).map(|digest| Self(*digest.bytes()))
+        worth_foundational_identities::facade::CanonicalDigestId::deserialize(deserializer)
+            .map(|digest| Self(*digest.bytes()))
     }
 }

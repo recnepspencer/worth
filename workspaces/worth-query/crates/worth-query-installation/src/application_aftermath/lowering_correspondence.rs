@@ -4,7 +4,7 @@
 //! against a typed catalog of installed correspondences and stores the resolved
 //! value. The slot alone is never binding identity.
 
-use worth_foundational::facade::{is_valid_identifier_text, CanonicalDigestId};
+use worth_foundational_identities::facade::{is_valid_identifier_text, CanonicalDigestId};
 
 /// Typed installed Bridge correspondence resolved at aftermath installation.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]

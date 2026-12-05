@@ -10,14 +10,14 @@ pub use page::{roster_kind_commitment, KindPageCommitment};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelationalRegionKindCommitment {
-    pub head: worth_foundational::CanonicalDigestId,
-    pub history: worth_foundational::CanonicalDigestId,
+    pub head: worth_foundational_identities::facade::CanonicalDigestId,
+    pub history: worth_foundational_identities::facade::CanonicalDigestId,
 }
 
 pub(super) fn digest(
     lane: &ReconstructionLane<'_>,
     projection: &[RegionRelationProjection],
-) -> Result<worth_foundational::CanonicalDigestId, Cause> {
+) -> Result<worth_foundational_identities::facade::CanonicalDigestId, Cause> {
     digest_controlled(lane, projection, &mut |_, _| Ok(()))
 }
 
@@ -25,7 +25,7 @@ pub(super) fn digest_full(
     lane: &ReconstructionLane<'_>,
     projection: &super::kind_projection::full::FullKindProjection,
     request: &worth_execution::ExecutionRequest<'_, '_>,
-) -> Result<worth_foundational::CanonicalDigestId, super::RegionContentFailure> {
+) -> Result<worth_foundational_identities::facade::CanonicalDigestId, super::RegionContentFailure> {
     projection.commitment(lane, request)
 }
 
@@ -151,16 +151,16 @@ pub fn digest_controlled(
     lane: &ReconstructionLane<'_>,
     projection: &[RegionRelationProjection],
     checkpoint: &mut super::kind_projection::ProjectionCheckpoint<'_>,
-) -> Result<worth_foundational::CanonicalDigestId, Cause> {
+) -> Result<worth_foundational_identities::facade::CanonicalDigestId, Cause> {
     checkpoint(1, 0)?;
     super::kind_index::KindIndex::rebuild(lane, projection, checkpoint)
-        .map(|index| worth_foundational::CanonicalDigestId::new(index.digest()))
+        .map(|index| worth_foundational_identities::facade::CanonicalDigestId::new(index.digest()))
 }
 
 pub fn verify(
     lane: &ReconstructionLane<'_>,
     projection: &[RegionRelationProjection],
-    expected: worth_foundational::CanonicalDigestId,
+    expected: worth_foundational_identities::facade::CanonicalDigestId,
     partition: crate::identity::data::PartitionId,
     request: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<(), super::RelationalResidencyDemandFailure> {

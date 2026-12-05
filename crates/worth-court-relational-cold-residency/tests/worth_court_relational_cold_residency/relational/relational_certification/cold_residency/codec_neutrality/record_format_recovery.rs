@@ -2,8 +2,9 @@
 use super::fixture::*;
 use worth_foundational::facade::{
     AspectContract, AspectShape, BoundaryProtocolIdentity, BoundaryProtocolVersion,
-    CanonicalDigestId, CanonicalRecordFormat, StructAspectShape,
+    CanonicalRecordFormat, StructAspectShape,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::{
     durability::{RecoveryFailureClass, RelationalRecoveryStop},
     identity::KindId,

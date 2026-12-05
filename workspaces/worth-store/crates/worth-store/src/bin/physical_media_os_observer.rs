@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const IDENTITY_RELATIVE_PATH: &str = "namespace/identity";
 const IDENTITY_RECORD_LENGTH: usize = 108;

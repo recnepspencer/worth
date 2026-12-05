@@ -1,10 +1,10 @@
 //! Actual field custody on root/nested Source loans and genuine materialization.
 use super::*;
 use worth_foundational::facade::{
-    AspectValue, CanonicalDigestId, ContentRefId, ContractValidationInput,
-    PortableAspectContractBasis, PortableAspectPatchOperation, PortableRecordAspectPatch,
-    StructAspectValue,
+    AspectValue, ContentRefId, ContractValidationInput, PortableAspectContractBasis,
+    PortableAspectPatchOperation, PortableRecordAspectPatch, StructAspectValue,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 mod lifecycle;
 pub(super) fn observe(
     source: &ManagedIndexSourcePreparation<'_>,

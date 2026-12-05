@@ -17,7 +17,7 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleI
 use std::sync::{Arc, Mutex};
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_installation::facade::ApplicationSchema;
 

@@ -10,6 +10,7 @@
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 "worth-foundational" = { "path" = "../worth-foundational" }
+worth-foundational-identities = { path = "../worth-foundational-identities" }
 "worth-proof" = { "path" = "../worth-proof" }
 
 [lib]

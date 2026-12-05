@@ -197,7 +197,7 @@ where
 fn validate_semantic_identity(
     identity: &str,
 ) -> Result<(), WorthQueryConditionalApplicationOperationDenial> {
-    if !worth_foundational::facade::is_valid_identifier_text(&identity) {
+    if !worth_foundational_identities::facade::is_valid_identifier_text(&identity) {
         Err(WorthQueryConditionalApplicationOperationDenial::new(
             WorthQueryConditionalApplicationOperationDenialKind::ProviderIdentityInvalid,
             identity,

@@ -1,4 +1,4 @@
-use worth_foundational::facade::has_control_characters;
+use worth_foundational_identities::facade::has_control_characters;
 
 use super::{
     WorthQueryInstalledGraphObligationInspection, WorthQueryInstalledGraphObligationKind,

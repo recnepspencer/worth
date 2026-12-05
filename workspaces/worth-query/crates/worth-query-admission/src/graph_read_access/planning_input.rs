@@ -1,4 +1,5 @@
-use worth_foundational::facade::{AspectKey, CanonicalDigestId, FieldKey};
+use worth_foundational::facade::{AspectKey, FieldKey};
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::{
     WorthQueryAdmittedGraphReadRelationDirection, WorthQueryGraphReadFanoutPosture,

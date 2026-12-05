@@ -1,10 +1,10 @@
+pub(crate) use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 pub(crate) use {
     worth_foundational::boundary_evidence, worth_foundational::boundary_evidence_api::common_path,
     worth_foundational::boundary_evidence_api::lower_lane,
     worth_foundational::foundational_boundary_evidence_closeout_disposition_definitions,
     worth_foundational::foundational_boundary_evidence_receipt_kind_definitions,
-    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactId,
-    worth_foundational::BoundaryArtifactLocator, worth_foundational::BoundaryHandle,
+    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactLocator,
     worth_foundational::FoundationalBoundaryEvidenceCloseoutDisposition,
     worth_foundational::FoundationalBoundaryEvidenceExecutionPosture,
     worth_foundational::FoundationalBoundaryEvidenceReceiptBoundary,
@@ -28,10 +28,10 @@ pub(crate) fn receipt_boundary() -> FoundationalBoundaryEvidenceReceiptBoundary 
         worth_foundational::FoundationalTransitionLocator::CommitParentage(
             worth_foundational::FoundationalCommitParentageLocator::new(
                 worth_foundational::FoundationalCommitId::new(
-                    worth_foundational::BoundaryHandle::new(91),
+                    worth_foundational_identities::facade::BoundaryHandle::new(91),
                 ),
                 worth_foundational::FoundationalCommitParentBasis::new(
-                    worth_foundational::EquivalenceBasisId::new(17),
+                    worth_foundational_identities::facade::EquivalenceBasisId::new(17),
                 ),
             ),
         ),

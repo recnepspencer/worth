@@ -3,9 +3,10 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositePublicationAttemptIdentity,
-    ProgramSupportObligationIdentity, ProgramSupportObligationKind, WorldOriginalFate,
+    DurableCompositePublicationAttemptIdentity, ProgramSupportObligationIdentity,
+    ProgramSupportObligationKind, WorldOriginalFate,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution::facade::query_obligations::{
     QueryObligationDenial as Denial, QueryObligationFrame, QueryObligationLedger,
     QueryObligationPublicationGenerations, QueryObligationPublicationOutcome as Outcome,

@@ -1,6 +1,6 @@
 //! Stopped branch-set DATA uses the same serialized Query publisher.
 use super::*;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution_obligations::facade::ledger_inspect;
 impl QueryObligationHistory {
     pub fn retain_stopped_adoption(

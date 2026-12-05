@@ -1,9 +1,10 @@
 use std::num::NonZeroU64;
 use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositePublicationAttemptIdentity, HomeIdentity,
-    ProgramSupportObligationIdentity, ProgramSupportObligationKind, ProgramSupportStatus,
+    DurableCompositePublicationAttemptIdentity, HomeIdentity, ProgramSupportObligationIdentity,
+    ProgramSupportObligationKind, ProgramSupportStatus,
 };
 use worth_foundational::facade::{DurableWorldOwnerIdentity, WorldOwnerSlotIdentity};
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_execution::facade::query_obligations::*;
 fn original(home: HomeIdentity, ordinal: u64) -> DurableCompositePublicationAttemptIdentity {
     DurableCompositePublicationAttemptIdentity::from_recorded(

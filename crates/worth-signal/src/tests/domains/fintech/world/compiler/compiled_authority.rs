@@ -83,8 +83,10 @@ impl CompiledFinancialWorld {
 
     pub(crate) fn locality_operational_digest_without_observation_work(
         &self,
-    ) -> Result<worth_foundational::facade::CanonicalDigestId, crate::data::error::SignalError>
-    {
+    ) -> Result<
+        worth_foundational_identities::facade::CanonicalDigestId,
+        crate::data::error::SignalError,
+    > {
         match &self.kind {
             CompiledFinancialWorldKind::Locality(locality) => {
                 locality.operational_digest_without_observation_work()

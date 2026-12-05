@@ -14,6 +14,7 @@ certification-test-authority = []
 
 [dependencies]
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-store-aspect-native.workspace = true
 worth-store-authority.workspace = true

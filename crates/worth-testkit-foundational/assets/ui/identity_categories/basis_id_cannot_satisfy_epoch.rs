@@ -1,4 +1,4 @@
-use worth_foundational::{BoundaryEpoch, EquivalenceBasisId};
+use worth_foundational_identities::facade::{BoundaryEpoch, EquivalenceBasisId};
 
 fn needs_epoch(_epoch: BoundaryEpoch) {}
 

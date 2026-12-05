@@ -201,9 +201,15 @@ where
     LifecycleValue: Clone + Send + Sync + 'static,
     Authorization: super::WorthQueryTemporalOperationAuthorization<Schema, ApplicationOperation, Input, Scope>
         + 'static,
-    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
-    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
-    DueField: super::operation_invocation::WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, ApplicationOperation>,
+    RevisionField::WriteMarker:
+        worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    LifecycleField::WriteMarker:
+        worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    DueField: super::operation_invocation::WorthQueryTemporalDueFieldWriter<
+        Schema,
+        IntentEntity,
+        ApplicationOperation,
+    >,
 {
     fn binding_identity(&self) -> &str {
         self.binding_identity.support_identity()
@@ -331,7 +337,7 @@ where
         super::canonical_identity::TemporalBindingIdentityParts {
             node_authority: node.authority_identity(),
             node_definition: super::canonical_identity::prepare_temporal_node_definition(
-                worth_foundational::facade::CanonicalDigestId::new(
+                worth_foundational_identities::facade::CanonicalDigestId::new(
                     node.operation()
                         .application_operation()
                         .definition_identity_bytes(),

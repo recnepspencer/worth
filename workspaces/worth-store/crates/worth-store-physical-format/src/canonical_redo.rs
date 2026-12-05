@@ -4,7 +4,7 @@
 //! recovery fate or authorize replay. Those remain C8 responsibilities.
 
 use std::collections::BTreeSet;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use sha2::{Digest, Sha256};
 

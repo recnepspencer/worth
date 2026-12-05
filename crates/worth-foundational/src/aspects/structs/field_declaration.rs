@@ -72,7 +72,7 @@ pub struct FieldDeclaration {
     requirement: FieldRequirement,
     absence: AbsenceLaw,
     evolution: AspectEvolutionPolicy,
-    codec: Option<crate::CanonicalDigestId>,
+    codec: Option<worth_foundational_identities::facade::CanonicalDigestId>,
     record_format: Option<crate::value_shape::CanonicalRecordFormat>,
 }
 
@@ -121,7 +121,10 @@ impl FieldDeclaration {
 
     /// Portable representation meaning, separate from its scalar carrier.
     /// This description grants neither decoding nor migration authority.
-    pub fn with_codec(mut self, codec: crate::CanonicalDigestId) -> Self {
+    pub fn with_codec(
+        mut self,
+        codec: worth_foundational_identities::facade::CanonicalDigestId,
+    ) -> Self {
         self.codec = Some(codec);
         self.record_format = None;
         self
@@ -130,7 +133,7 @@ impl FieldDeclaration {
     /// Describe a canonical record codec using the domain's declared format.
     pub fn with_record_codec(
         mut self,
-        codec: crate::CanonicalDigestId,
+        codec: worth_foundational_identities::facade::CanonicalDigestId,
         format: crate::value_shape::CanonicalRecordFormat,
     ) -> Self {
         self.codec = Some(codec);
@@ -146,7 +149,7 @@ impl FieldDeclaration {
         self.codec == other.codec && self.record_format == other.record_format
     }
 
-    pub const fn codec(&self) -> Option<crate::CanonicalDigestId> {
+    pub const fn codec(&self) -> Option<worth_foundational_identities::facade::CanonicalDigestId> {
         self.codec
     }
 }

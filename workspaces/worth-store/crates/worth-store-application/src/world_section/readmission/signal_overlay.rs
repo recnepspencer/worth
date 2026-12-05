@@ -1,7 +1,7 @@
 //! Bind optional physical Signal pages to the selected World head.
 use super::WorldReadmittedApplicationHome;
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::AdmittedBranchProgramSource;
 use worth_runtime_world::facade::{
     world_branch_program_source_commitment, ProductBranchObservation, RuntimeWorldBranchPort,

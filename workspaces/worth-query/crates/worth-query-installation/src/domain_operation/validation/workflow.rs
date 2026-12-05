@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 
 use super::super::conditional_node::validate_conditional_nodes;
 use super::super::*;

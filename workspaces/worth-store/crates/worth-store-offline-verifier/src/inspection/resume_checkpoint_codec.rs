@@ -1,5 +1,5 @@
 use std::time::Duration;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::OfflinePhysicalArtifactFamily;
 use sha2::{Digest, Sha256};

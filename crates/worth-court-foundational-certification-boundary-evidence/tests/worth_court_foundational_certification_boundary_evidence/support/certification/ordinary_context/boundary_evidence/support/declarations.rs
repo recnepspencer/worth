@@ -1,3 +1,4 @@
+pub(crate) use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use {
     worth_foundational::boundary_evidence, worth_foundational::boundary_evidence_api::common_path,
@@ -6,8 +7,7 @@ pub(crate) use {
     worth_foundational::foundational_boundary_evidence_support_recovery_posture_definitions,
     worth_foundational::foundational_boundary_evidence_support_residual_debt_kind_definitions,
     worth_foundational::foundational_boundary_evidence_support_truth_kind_definitions,
-    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactId,
-    worth_foundational::BoundaryArtifactLocator, worth_foundational::BoundaryHandle,
+    worth_foundational::BoundaryArtifactField, worth_foundational::BoundaryArtifactLocator,
     worth_foundational::FoundationalBoundaryEvidenceFreshnessPosture,
     worth_foundational::FoundationalBoundaryEvidenceLineageSubject,
     worth_foundational::FoundationalBoundaryEvidenceReceiptBoundary,
@@ -28,10 +28,10 @@ pub(crate) fn receipt_boundary(seed: u64) -> FoundationalBoundaryEvidenceReceipt
         worth_foundational::FoundationalTransitionLocator::CommitParentage(
             worth_foundational::FoundationalCommitParentageLocator::new(
                 worth_foundational::FoundationalCommitId::new(
-                    worth_foundational::BoundaryHandle::new(seed),
+                    worth_foundational_identities::facade::BoundaryHandle::new(seed),
                 ),
                 worth_foundational::FoundationalCommitParentBasis::new(
-                    worth_foundational::EquivalenceBasisId::new(seed + 10),
+                    worth_foundational_identities::facade::EquivalenceBasisId::new(seed + 10),
                 ),
             ),
         ),
@@ -41,7 +41,7 @@ pub(crate) fn receipt_boundary(seed: u64) -> FoundationalBoundaryEvidenceReceipt
 pub(crate) fn source_basis() -> FoundationalBoundaryEvidenceSourceBasis {
     worth_foundational::FoundationalBoundaryEvidenceSourceBasis::boundary_artifact(
         worth_foundational::BoundaryArtifactLocator::new(
-            worth_foundational::BoundaryArtifactId::new(90),
+            worth_foundational_identities::facade::BoundaryArtifactId::new(90),
             worth_foundational::BoundaryArtifactField::Basis,
         ),
     )

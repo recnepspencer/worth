@@ -15,7 +15,7 @@
 //! record's own identity.
 
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_physical_format::{PersistedRecordIdentity, RecordAnchorName};
 
 use super::OrderedJournalName;

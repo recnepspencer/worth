@@ -1,4 +1,5 @@
-use worth_foundational::facade::{AspectValue, CanonicalDigestId};
+use worth_foundational::facade::AspectValue;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryObservableInfluence, ApplicationQueryResultSlotKey,
 };

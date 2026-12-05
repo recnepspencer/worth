@@ -1,6 +1,6 @@
 use super::WorthQueryGraphReadAccessRequirementRow;
 use std::fmt::{self, Write};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(super) const DOMAIN: &str = "worth-query.application-query-access-requirements";
 pub(super) const VERSION: &str = "worth-query-application-query-access-requirements-v1";

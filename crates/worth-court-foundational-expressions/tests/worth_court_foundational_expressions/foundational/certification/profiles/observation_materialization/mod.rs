@@ -152,8 +152,8 @@ fn profile_materialization_front_door_preserves_disposition_boundary() {
 fn explicit_activation_is_distinct_from_continuous_and_inactive() {
     let activated = worth_foundational::FoundationalObservationDisposition::ExplicitlyActivated {
         scope: worth_foundational::FoundationalObservationActivationScope::Operation,
-        session: worth_foundational::BoundaryHandle::new(10),
-        observed_epoch: worth_foundational::BoundaryEpoch::new(4),
+        session: worth_foundational_identities::facade::BoundaryHandle::new(10),
+        observed_epoch: worth_foundational_identities::facade::BoundaryEpoch::new(4),
     };
     assert!(activated.is_active());
     assert_eq!(
@@ -186,8 +186,8 @@ fn explicit_activation_survives_materialization_and_allows_selected_surface() {
     };
     let disposition = worth_foundational::FoundationalObservationDisposition::ExplicitlyActivated {
         scope: worth_foundational::FoundationalObservationActivationScope::ManagedSession,
-        session: worth_foundational::BoundaryHandle::new(11),
-        observed_epoch: worth_foundational::BoundaryEpoch::new(5),
+        session: worth_foundational_identities::facade::BoundaryHandle::new(11),
+        observed_epoch: worth_foundational_identities::facade::BoundaryEpoch::new(5),
     };
     let plan = plan_selected_foundational_profile_materialization_with_disposition::<
         ProofBearingArtifactTarget,

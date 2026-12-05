@@ -7,7 +7,8 @@ use worth_proof::{
 
 use crate::canonical_work::WorthQueryCanonicalWorkEvidence;
 use crate::package::WorthQueryValidatedPortableDomainPackage;
-use worth_foundational::facade::{CanonicalDigestDerivationDenial, CanonicalDigestId};
+use worth_foundational::facade::CanonicalDigestDerivationDenial;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 mod artifact_support;
 mod identity;

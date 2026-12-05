@@ -1,12 +1,13 @@
 use worth_foundational::{
     foundational_diagnostic_boundary_artifact_subject, foundational_diagnostic_code,
     foundational_diagnostic_locator_boundary_artifact, foundational_diagnostic_scope,
-    BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
-    FoundationalDiagnosticLocalityClaim, FoundationalDiagnosticOutcomeKind,
-    FoundationalDiagnosticProvenanceReadyRow, FoundationalDiagnosticSemanticLabelSet,
-    FoundationalDiagnosticSeverity, FoundationalDiagnosticSupportEvidencePosture,
-    FoundationalDiagnosticSupportRow, FoundationalDiagnosticWidenedFalloutPosture,
+    BoundaryArtifactField, BoundaryArtifactLocator, FoundationalDiagnosticLocalityClaim,
+    FoundationalDiagnosticOutcomeKind, FoundationalDiagnosticProvenanceReadyRow,
+    FoundationalDiagnosticSemanticLabelSet, FoundationalDiagnosticSeverity,
+    FoundationalDiagnosticSupportEvidencePosture, FoundationalDiagnosticSupportRow,
+    FoundationalDiagnosticWidenedFalloutPosture,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 fn needs_provenance_ready(_row: FoundationalDiagnosticProvenanceReadyRow) {}
 

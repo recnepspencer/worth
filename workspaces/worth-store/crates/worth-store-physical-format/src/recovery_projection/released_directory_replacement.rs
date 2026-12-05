@@ -1,5 +1,5 @@
 use crate::DerivedFamilyRootDirectoryBinding;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::PersistedDerivedDirectoryRecordBinding;
 

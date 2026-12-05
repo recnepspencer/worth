@@ -5,7 +5,7 @@ use contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAd
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Weak};
 use worth_execution::ExecutionRequest;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_branch::internal_port::branch::root::visibility::RelationalBranchVisibilityCommitment;
 use worth_relational_branch::internal_port::durability::checkpoint_admission::admitted_commit::{
     require_encoded, CheckpointAdmittedCommit,

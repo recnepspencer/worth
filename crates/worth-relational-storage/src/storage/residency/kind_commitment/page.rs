@@ -59,16 +59,16 @@ impl KindPageCommitment {
 /// opening any untouched pages.
 pub fn roster_kind_commitment(roster: &RegionHeadPageRoster) -> RelationalRegionKindCommitment {
     let basis = |basis: usize| {
-        worth_foundational::CanonicalDigestId::new(kind_index::commitment([0, 1].map(
-            |direction| {
+        worth_foundational_identities::facade::CanonicalDigestId::new(kind_index::commitment(
+            [0, 1].map(|direction| {
                 let roots = roster
                     .pages
                     .iter()
                     .filter_map(|page| page.kinds.0[basis][direction])
                     .collect::<Vec<_>>();
                 DigestIndex::compose_aligned(&roots)
-            },
-        )))
+            }),
+        ))
     };
     RelationalRegionKindCommitment {
         head: basis(0),

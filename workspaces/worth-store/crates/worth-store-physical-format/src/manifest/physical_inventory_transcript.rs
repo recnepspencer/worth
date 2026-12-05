@@ -3,7 +3,7 @@
 //! a time; tree-block layout does not affect the resulting commitment.
 
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::durable_root_entry;
 use super::{

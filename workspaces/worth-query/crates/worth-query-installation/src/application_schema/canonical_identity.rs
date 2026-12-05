@@ -1,7 +1,8 @@
 use worth_foundational::facade::{
     canonicalization, CanonicalDigestAlgorithmId, CanonicalDigestDerivationDenial,
-    CanonicalDigestId, CanonicalDigestWorkBudget,
+    CanonicalDigestWorkBudget,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaIdentity;
 
 use crate::canonical_work::{

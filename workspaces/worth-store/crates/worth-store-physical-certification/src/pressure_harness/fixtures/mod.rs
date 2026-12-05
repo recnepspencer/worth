@@ -3,7 +3,8 @@
 mod boundary_fact;
 mod sample;
 
-use worth_foundational::{BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator};
+use worth_foundational::{BoundaryArtifactField, BoundaryArtifactLocator};
+use worth_foundational_identities::facade::BoundaryArtifactId;
 use worth_store_io_scheduler::IoQueueExecutionRecorder;
 
 use super::execution::materialize_io_pressure_observation;

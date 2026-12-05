@@ -4,9 +4,10 @@ mod admission_trace;
 use super::{medium_fixture, physical_open};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositeCommitIdentity, DurableProductBranchIncarnation,
-    DurableWorldOwnerIdentity, HomeIdentity, WorldOwnerSlotIdentity,
+    DurableCompositeCommitIdentity, DurableProductBranchIncarnation, DurableWorldOwnerIdentity,
+    HomeIdentity, WorldOwnerSlotIdentity,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_signal::facade::{
     durability::{
         DisclosureScopeKey, InputDependencyDigest, OverlayEntryKey, OverlayInputDependency,

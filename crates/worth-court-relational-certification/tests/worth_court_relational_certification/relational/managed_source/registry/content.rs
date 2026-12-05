@@ -1,8 +1,9 @@
 //! The same Native Source schema, with one actual typed content field.
 use super::*;
 use worth_foundational::facade::{
-    CanonicalDigestId, ContentFormat, FieldDeclaration, FieldRequirement, StructAspectShape,
+    ContentFormat, FieldDeclaration, FieldRequirement, StructAspectShape,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 pub(super) fn declaration() -> DeclaredAspectContractBinding {
     let value_field = FieldDeclaration::new(
         field("value"),

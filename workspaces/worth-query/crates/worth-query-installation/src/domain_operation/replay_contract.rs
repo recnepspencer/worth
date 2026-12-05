@@ -28,7 +28,7 @@ impl WorthQueryOperationReplayComparatorContract {
         family: impl Into<String>,
     ) -> Result<Self, WorthQueryOperationReplayComparatorDenial> {
         let family = family.into();
-        if !worth_foundational::facade::is_valid_identifier_text(&family) {
+        if !worth_foundational_identities::facade::is_valid_identifier_text(&family) {
             return Err(WorthQueryOperationReplayComparatorDenial::InvalidPortableFamily);
         }
         Ok(Self { family })

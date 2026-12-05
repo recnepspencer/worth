@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::time::Duration;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::super::process_execution::{fresh_identity, hex, run_offline_observer, run_subject};
 use super::super::process_manifest::ProcessTreeSnapshot;

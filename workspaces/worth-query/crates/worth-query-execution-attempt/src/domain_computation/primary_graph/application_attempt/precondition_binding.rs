@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use worth_foundational::facade::AspectFieldLocator;
 use worth_foundational::facade::AspectValue;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::ApplicationMutationPreconditionFamily;
 use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;

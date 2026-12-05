@@ -7,7 +7,7 @@
 //! repeated local authentications; rebound schemas start empty.
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 
 use crate::application_schema::WorthQueryInstalledApplicationSchema;
@@ -17,7 +17,9 @@ const MAX_CACHED_ADAPTER_IDENTITIES: usize = 32;
 
 #[derive(Default)]
 pub(crate) struct InstalledAdapterIdentityReuse {
-    entries: Mutex<BTreeMap<(String, String, String), (CanonicalDigestId, WorthQueryCanonicalWorkEvidence)>>,
+    entries: Mutex<
+        BTreeMap<(String, String, String), (CanonicalDigestId, WorthQueryCanonicalWorkEvidence)>,
+    >,
 }
 
 impl InstalledAdapterIdentityReuse {
@@ -62,10 +64,7 @@ impl<Schema: ApplicationSchema> WorthQueryInstalledApplicationSchema<Schema> {
         method: &str,
         compute: impl FnOnce() -> Result<(CanonicalDigestId, WorthQueryCanonicalWorkEvidence), E>,
     ) -> Result<(CanonicalDigestId, WorthQueryCanonicalWorkEvidence), E> {
-        if let Some(hit) = self
-            .adapter_identities
-            .get(configuration, audience, method)
-        {
+        if let Some(hit) = self.adapter_identities.get(configuration, audience, method) {
             return Ok(hit);
         }
         let computed = compute()?;

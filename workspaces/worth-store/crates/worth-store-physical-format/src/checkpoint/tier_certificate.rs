@@ -3,7 +3,7 @@
 //! before accepting a fold and must bind this record to the selected checkpoint.
 
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::identity::{decode_identity, encode_identity};
 use super::PhysicalCheckpointIdentity;

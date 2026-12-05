@@ -1,5 +1,7 @@
-use crate::identities::{BoundaryHandle, CanonicalDigestId, EquivalenceBasisId};
 use crate::transitions::FoundationalBranchId;
+use worth_foundational_identities::facade::{
+    BoundaryHandle, CanonicalDigestId, EquivalenceBasisId,
+};
 
 macro_rules! nonempty_string_wrapper {
     ($name:ident, $empty_variant:ident) => {

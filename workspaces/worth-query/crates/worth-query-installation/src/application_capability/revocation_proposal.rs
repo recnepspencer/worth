@@ -3,9 +3,10 @@
 use worth_foundational::facade::{
     canonical_basis_value_for_aspect_value, canonicalization, prepare_canonical_basis_sequence,
     AspectValue, CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind,
-    CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId, CanonicalDigestId,
+    CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
     CanonicalDigestWorkBudget, CanonicalIntegerWidth, CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::canonical_work::WorthQueryCanonicalWorkEvidence;
 

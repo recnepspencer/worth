@@ -39,8 +39,10 @@ pub(super) fn append_member(
             basis.text(format!("{prefix}.kind"), "content-format");
             basis.text(
                 format!("{prefix}.identity"),
-                &worth_foundational::facade::CanonicalDigestId::new(declaration.identity)
-                    .render_hex(),
+                &worth_foundational_identities::facade::CanonicalDigestId::new(
+                    declaration.identity,
+                )
+                .render_hex(),
             );
             basis.text(format!("{prefix}.name"), &declaration.name);
             basis.u32(format!("{prefix}.version"), declaration.version);

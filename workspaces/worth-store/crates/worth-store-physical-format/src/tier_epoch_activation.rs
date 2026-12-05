@@ -3,7 +3,7 @@
 //! only a checksum-bound selected candidate root does so.
 
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub const TIER_EPOCH_ACTIVATION_DOMAIN: &[u8] = b"store.physical.tier-epoch-activation.v1";
 const BODY_BYTES: usize = 168;

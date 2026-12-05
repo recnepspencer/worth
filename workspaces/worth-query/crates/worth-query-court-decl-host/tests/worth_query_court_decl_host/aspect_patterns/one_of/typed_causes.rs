@@ -74,7 +74,7 @@ fn installation_refuses_missing_required_case_and_preserves_custom_capacity_caus
         .unwrap();
     assert_eq!(
         *group_id,
-        worth_foundational::facade::CanonicalDigestId::new(*contract).render_hex()
+        worth_foundational_identities::facade::CanonicalDigestId::new(*contract).render_hex()
     );
     let denial = match world::try_install_seed(None, Some(256)) {
         Err(denial) => denial,

@@ -36,3 +36,6 @@ path = "tests/worth_store_court_store_replication_physical_blob_journeys.rs"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }

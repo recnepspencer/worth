@@ -1,4 +1,4 @@
-use worth_foundational::{BoundaryArtifactId, BoundaryHandle};
+use worth_foundational_identities::facade::{BoundaryArtifactId, BoundaryHandle};
 
 fn needs_handle(_handle: BoundaryHandle) {}
 

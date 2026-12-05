@@ -8,7 +8,7 @@ use crate::application_operation::{
     WorthQueryApplicationOperationInstallationDenialKind as DenialKind,
 };
 use std::collections::BTreeMap;
-use worth_foundational::facade::is_valid_identifier_text;
+use worth_foundational_identities::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::{
     application_aftermath::{DeclaredCorrectionAuthority, PortableCorrectionMechanism},
     application_operation::ApplicationMutationBindingDescriptor,

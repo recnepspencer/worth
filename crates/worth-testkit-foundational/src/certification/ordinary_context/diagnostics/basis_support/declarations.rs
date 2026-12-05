@@ -1,12 +1,12 @@
+pub use worth_foundational_identities::facade::BoundaryArtifactId;
 pub use {
     worth_foundational::foundational_diagnostic_code,
     worth_foundational::foundational_diagnostic_locator_boundary_artifact,
     worth_foundational::foundational_diagnostic_scope, worth_foundational::BoundaryArtifactField,
-    worth_foundational::BoundaryArtifactId, worth_foundational::BoundaryArtifactLocator,
-    worth_foundational::CanonicalBasisDomain, worth_foundational::CanonicalBasisEntry,
-    worth_foundational::CanonicalBasisEntryKind, worth_foundational::CanonicalBasisLocus,
-    worth_foundational::CanonicalBasisValue, worth_foundational::CanonicalIntegerWidth,
-    worth_foundational::DiagnosticRichnessProfile,
+    worth_foundational::BoundaryArtifactLocator, worth_foundational::CanonicalBasisDomain,
+    worth_foundational::CanonicalBasisEntry, worth_foundational::CanonicalBasisEntryKind,
+    worth_foundational::CanonicalBasisLocus, worth_foundational::CanonicalBasisValue,
+    worth_foundational::CanonicalIntegerWidth, worth_foundational::DiagnosticRichnessProfile,
     worth_foundational::FoundationalDiagnosticComparisonRow,
     worth_foundational::FoundationalDiagnosticDecisionRow,
     worth_foundational::FoundationalDiagnosticDeliveryClass,
@@ -184,7 +184,7 @@ pub fn explanation_bundle_with_mixed_rows(
                         labels(["provenance"]),
                         foundational_diagnostic_locator_boundary_artifact(
                             worth_foundational::BoundaryArtifactLocator::new(
-                                worth_foundational::BoundaryArtifactId::new(51),
+                                worth_foundational_identities::facade::BoundaryArtifactId::new(51),
                                 worth_foundational::BoundaryArtifactField::Proofs,
                             ),
                         ),

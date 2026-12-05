@@ -1,8 +1,9 @@
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
-    CanonicalDigestId, CanonicalIntegerWidth, CanonicalizationRuleVersion,
+    CanonicalIntegerWidth, CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::{BankProposalDenial, CanonicalProposalPayload};
 

@@ -12,8 +12,9 @@ use super::{
 use crate::application_schema::{ApplicationStructuredValueBinding, ApplicationValueEncodeDenial};
 use reader::{CanonicalInputDecodeError, Reader};
 use serde::{de::DeserializeOwned, Serialize};
-use worth_foundational::facade::{CanonicalDigestId, ValueCodecDenial, ValueDecodeBounds};
+use worth_foundational::facade::{ValueCodecDenial, ValueDecodeBounds};
 use worth_foundational::Sha256Digest;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Typed refusal to retain or reconstruct a canonical input value.
 /// The returned input is fresh value data; it carries no original authorization.

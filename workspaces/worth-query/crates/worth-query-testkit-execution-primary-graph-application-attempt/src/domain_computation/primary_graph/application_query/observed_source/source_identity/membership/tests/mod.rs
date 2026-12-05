@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::identity::PartitionId;

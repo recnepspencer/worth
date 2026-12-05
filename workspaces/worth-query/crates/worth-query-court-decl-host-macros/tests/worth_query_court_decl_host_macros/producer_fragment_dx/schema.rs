@@ -1,7 +1,8 @@
 //! Sketches own elements by key. A producer derives one outline per sketch from
 //! its elements, including a solve whose certificate is stored as content.
 use serde::{Deserialize, Serialize};
-use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+use worth_foundational::facade::ContentRefId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_schema::{fragment::*, *},

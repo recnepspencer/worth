@@ -8,7 +8,7 @@ use contracts::durability::data::native_checkpoint_capture_denial::RelationalNat
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::schema_carrier::RecordedBranchSchemaImage;
 use std::{marker::PhantomData, sync::Arc};
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub(super) struct CompleteSchemas<'a> {
     original: ExecutionOrderedMap<usize, CanonicalDigestId>,

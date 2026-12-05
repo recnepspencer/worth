@@ -41,7 +41,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
                 != [
                     *installed.package_identity(),
                     *installed.schema_identity(),
-                    worth_foundational::facade::CanonicalDigestId::new(
+                    worth_foundational_identities::facade::CanonicalDigestId::new(
                         *self._pending._state.support.initial_revision.as_bytes(),
                     ),
                 ]

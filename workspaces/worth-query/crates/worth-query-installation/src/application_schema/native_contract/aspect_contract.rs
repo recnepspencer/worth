@@ -67,7 +67,7 @@ impl WorthQueryInstalledApplicationAspectContract {
     ) -> Option<(
         worth_foundational::facade::ScalarAspectType,
         worth_foundational::facade::FieldRequirement,
-        Option<worth_foundational::facade::CanonicalDigestId>,
+        Option<worth_foundational_identities::facade::CanonicalDigestId>,
     )> {
         use worth_foundational::facade::{AspectShape, FieldRequirement};
         if !self.contains_field(field) {

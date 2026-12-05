@@ -151,7 +151,7 @@ fn validate_identities(
 }
 
 fn valid_identity(identity: &str) -> bool {
-    worth_foundational::facade::is_valid_identifier_text(identity)
+    worth_foundational_identities::facade::is_valid_identifier_text(identity)
 }
 
 fn validate_operation<Schema>(

@@ -21,6 +21,7 @@ getrandom = "0.4"
 sha2 = "0.10"
 tempfile = "3"
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-store-aspect-native.workspace = true
 worth-store-authority.workspace = true

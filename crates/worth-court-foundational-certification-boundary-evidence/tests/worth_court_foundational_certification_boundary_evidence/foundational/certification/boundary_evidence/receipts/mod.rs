@@ -135,7 +135,7 @@ fn completed_receipt_families_are_explicit_and_stable() {
         .snapshot_bound(
             worth_foundational::FoundationalBoundaryEvidenceSourceBasis::boundary_artifact(
                 worth_foundational::BoundaryArtifactLocator::new(
-                    worth_foundational::BoundaryArtifactId::new(12),
+                    worth_foundational_identities::facade::BoundaryArtifactId::new(12),
                     worth_foundational::BoundaryArtifactField::Basis,
                 ),
             ),

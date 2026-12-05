@@ -1,7 +1,7 @@
 use super::ApplicationQueryResultShape;
 
 pub(super) fn portable_identity_is_valid(identity: &str) -> bool {
-    worth_foundational::facade::is_valid_identifier_text(identity)
+    worth_foundational_identities::facade::is_valid_identifier_text(identity)
 }
 
 pub(super) fn shape_portable_identities_are_valid(shape: &ApplicationQueryResultShape) -> bool {

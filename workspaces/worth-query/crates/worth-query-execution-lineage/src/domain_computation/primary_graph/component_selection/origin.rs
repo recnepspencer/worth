@@ -9,7 +9,7 @@ pub enum ComponentSelectionOrigin {
     Derived(WorthQueryOperationComponentReadScope),
     Query {
         binding: ApplicationSchemaBindingIdentity,
-        graph: worth_foundational::facade::CanonicalDigestId,
+        graph: worth_foundational_identities::facade::CanonicalDigestId,
     },
 }
 impl ComponentSelection {

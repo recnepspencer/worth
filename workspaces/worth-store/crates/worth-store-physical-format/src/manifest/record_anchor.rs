@@ -6,7 +6,7 @@
 //! generation the publisher observed.
 
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::durable_root_routing::{decode_identity, encode_identity};
 

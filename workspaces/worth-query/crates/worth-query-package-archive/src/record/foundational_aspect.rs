@@ -1,8 +1,9 @@
 use worth_foundational::facade::{
     AbsenceLaw, AspectContract, AspectContractRevision, AspectEvolutionPolicy, AspectIdentity,
-    AspectKey, AspectMask, AspectShape, CanonicalDigestId, CanonicalFieldPath, FieldDeclaration,
-    FieldKey, FieldRequirement, ProjectionMask, ScalarAspectType, StructAspectShape,
+    AspectKey, AspectMask, AspectShape, CanonicalFieldPath, FieldDeclaration, FieldKey,
+    FieldRequirement, ProjectionMask, ScalarAspectType, StructAspectShape,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use crate::binary_encoding::BinaryEncodingSink;
 use crate::binary_input::BinaryInput;

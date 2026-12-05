@@ -45,7 +45,7 @@ pub struct WorthQueryUnpublishedProgramOutputSource {
     pub(super) correction: Option<UnpublishedCorrectionCommand>,
     pub(super) runtime_authority: u64,
     pub(super) program: AspectValue,
-    pub(super) revision: worth_foundational::facade::CanonicalDigestId,
+    pub(super) revision: worth_foundational_identities::facade::CanonicalDigestId,
     pub(super) discovery_recipe: Option<Vec<u8>>,
     pub(super) root_identity: &'static str,
     pub(super) binding: TypeId,
@@ -103,8 +103,14 @@ impl WorthQueryUnpublishedProgramOutputSource {
         _: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         binding: WorthQueryApplicationIdempotencyBinding,
     ) -> WorthQueryBoundProgramRecoverySource<'_> {
-        let binding = self.correction.as_ref().map_or(binding, |correction| correction.bind(binding));
-        WorthQueryBoundProgramRecoverySource { source: self, binding }
+        let binding = self
+            .correction
+            .as_ref()
+            .map_or(binding, |correction| correction.bind(binding));
+        WorthQueryBoundProgramRecoverySource {
+            source: self,
+            binding,
+        }
     }
 }
 

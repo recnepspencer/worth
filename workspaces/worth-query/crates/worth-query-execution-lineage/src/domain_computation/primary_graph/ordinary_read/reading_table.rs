@@ -4,7 +4,8 @@ use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,
 };
-use worth_foundational::{facade::CanonicalDigestId, Sha256Digest};
+use worth_foundational::Sha256Digest;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationOperationMarkerIdentity, ApplicationSchema, ApplicationSchemaBindingIdentity,
     ApplicationSchemaMember,

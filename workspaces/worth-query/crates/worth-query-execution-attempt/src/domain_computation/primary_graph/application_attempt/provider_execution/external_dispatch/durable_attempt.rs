@@ -20,7 +20,7 @@ use worth_query_execution_contracts::facade::WorthQueryExternalDispatchAttemptDe
 pub struct DurableDispatchContact<'journal> {
     pub journal: &'journal WorthQueryDispatchJournal,
     pub attempt: Option<DispatchAttemptIdentity>,
-    pub correlation: worth_foundational::facade::CanonicalDigestId,
+    pub correlation: worth_foundational_identities::facade::CanonicalDigestId,
     contact_started: std::sync::atomic::AtomicBool,
 }
 
@@ -28,7 +28,7 @@ impl<'journal> DurableDispatchContact<'journal> {
     pub fn new(
         journal: &'journal WorthQueryDispatchJournal,
         attempt: Option<DispatchAttemptIdentity>,
-        correlation: worth_foundational::facade::CanonicalDigestId,
+        correlation: worth_foundational_identities::facade::CanonicalDigestId,
     ) -> Self {
         Self {
             journal,
@@ -44,7 +44,7 @@ impl<'journal> DurableDispatchContact<'journal> {
         self.attempt
             .expect("recorded contact owns its actual attempt")
     }
-    pub fn correlation(&self) -> &worth_foundational::facade::CanonicalDigestId {
+    pub fn correlation(&self) -> &worth_foundational_identities::facade::CanonicalDigestId {
         &self.correlation
     }
     pub fn mark_contact_started(&self) {

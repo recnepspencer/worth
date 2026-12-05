@@ -204,7 +204,8 @@ fn require_exact_query(
 fn validate_binding_identity(
     descriptor: &ApplicationQueryBindingDescriptor,
 ) -> Result<(), WorthQueryApplicationQueryInstallationDenial> {
-    let valid = |identity: &str| worth_foundational::facade::is_valid_identifier_text(identity);
+    let valid =
+        |identity: &str| worth_foundational_identities::facade::is_valid_identifier_text(identity);
     if !valid(descriptor.identity()) || !valid(descriptor.input_identity().as_str()) {
         return Err(denial(
             DenialKind::InvalidBindingIdentity,

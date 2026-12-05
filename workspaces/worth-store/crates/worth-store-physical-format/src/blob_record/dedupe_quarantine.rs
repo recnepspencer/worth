@@ -1,5 +1,5 @@
 use crate::PersistedRecordIdentity;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::envelope::{admitted_chunk_size, encode, nonzero_16, nonzero_32};
 use super::{BlobRecordDenial, BlobRecordKind};

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-pub use worth_foundational::CanonicalDigestId;
+pub use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub mod harness;
 

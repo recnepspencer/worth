@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_backend::{OfflineMediaReadDenial, ReadOnlyOfflineMediaCapability};

@@ -1,7 +1,8 @@
 use worth_foundational::{
-    boundary_evidence_api::common_path, BoundaryArtifactField, BoundaryArtifactId,
-    BoundaryArtifactLocator, FoundationalBoundaryEvidenceSourceBasis,
+    boundary_evidence_api::common_path, BoundaryArtifactField, BoundaryArtifactLocator,
+    FoundationalBoundaryEvidenceSourceBasis,
 };
+use worth_foundational_identities::facade::BoundaryArtifactId;
 
 fn main() {
     let source_basis = FoundationalBoundaryEvidenceSourceBasis::boundary_artifact(

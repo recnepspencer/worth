@@ -3,8 +3,9 @@ use worth_foundational::facade::{
     CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus,
     CanonicalBasisReadyArtifact, CanonicalBasisValue, CanonicalDerivedDigest,
     CanonicalDigestAlgorithmId, CanonicalDigestDerivationDenial, CanonicalDigestFrontDoor,
-    CanonicalDigestId, CanonicalizationRuleVersion,
+    CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_proof::TransitionOutcome;
 
 use super::scheme::WorthQueryEvidenceIdentityScheme;

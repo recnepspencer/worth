@@ -5,7 +5,7 @@ use crate::{
     BlobReclaimDescriptorV3, BlobReclaimSourceBasisV1, BlobReclaimSourceKind, DropSetManifestV3,
     DropSetManifestV3View, OriginalDropReservedV1, PersistedRecordIdentity,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::{ReleaseCustodyHeadDenial, ReleaseCustodyHeadEntryV1, ReleaseCustodyHeadKeyV1};
 

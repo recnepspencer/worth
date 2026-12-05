@@ -25,7 +25,7 @@ pub(super) fn canonicalize(
         if !matches!(domain, RegistrationDomain::Entity) {
             return Err(invalid("only entity kinds may declare an exclusion group"));
         }
-        if !worth_foundational::is_valid_simple_identifier(&group.group_id) {
+        if !worth_foundational_identities::facade::is_valid_simple_identifier(&group.group_id) {
             return Err(invalid("group ID must be a simple identifier"));
         }
         if previous_id == Some(group.group_id.as_str()) {

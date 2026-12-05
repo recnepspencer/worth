@@ -52,8 +52,8 @@ pub(super) fn meaning(_route: usize, source: EntityId) -> RequiredOutputPublicat
         .unwrap(),
         family: "owned-route".into(),
         source_scope: source,
-        source_partition: worth_foundational::facade::CanonicalDigestId::new([0; 32]),
-        source_epoch: worth_foundational::facade::CanonicalDigestId::new([1; 32]),
+        source_partition: worth_foundational_identities::facade::CanonicalDigestId::new([0; 32]),
+        source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new([1; 32]),
     }
 }
 pub(super) fn create_batch(

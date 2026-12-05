@@ -1,5 +1,5 @@
-use crate::identities::CanonicalDigestId;
 use crate::transitions::FoundationalBranchId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::scope_evidence_validation::{
     sorted_unique_no_ops, validate_no_op_loci, validate_scope_evidence_loci,

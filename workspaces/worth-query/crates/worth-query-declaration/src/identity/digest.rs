@@ -4,9 +4,9 @@ use std::fmt::Write;
 use worth_foundational::facade::{
     canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDerivedDigest,
-    CanonicalDigestAlgorithmId, CanonicalDigestId, CanonicalDigestWorkBudget,
-    CanonicalizationRuleVersion,
+    CanonicalDigestAlgorithmId, CanonicalDigestWorkBudget, CanonicalizationRuleVersion,
 };
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 macro_rules! declaration_digest {
     ($name:ident) => {

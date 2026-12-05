@@ -15,7 +15,7 @@ use serde::{
     Serialize, Serializer,
 };
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_contracts::internal_port as contracts;
 
 pub(in crate::internal_port::durability::authority::checkpoint_complete) fn encode(

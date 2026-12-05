@@ -121,8 +121,8 @@ fn cold_region_union_refuses_without_demanding_any_payload() {
             length: 0,
         };
         let kind_authority = RelationalRegionKindCommitment {
-            head: worth_foundational::CanonicalDigestId::new([0; 32]),
-            history: worth_foundational::CanonicalDigestId::new([0; 32]),
+            head: worth_foundational_identities::facade::CanonicalDigestId::new([0; 32]),
+            history: worth_foundational_identities::facade::CanonicalDigestId::new([0; 32]),
         };
         use crate::storage::residency::cold_readmission::ColdRegionReadmission;
         static READMISSION: ColdRegionReadmission = ColdRegionReadmission::new(

@@ -18,7 +18,7 @@ pub(super) fn validate_schema_header(
     owner: &str,
     name: &str,
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
-    if !worth_foundational::is_valid_role_identifier(owner) {
+    if !worth_foundational_identities::facade::is_valid_role_identifier(owner) {
         return Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier);
     }
     validate_simple_identifier(name)
@@ -27,7 +27,7 @@ pub(super) fn validate_schema_header(
 pub(super) fn validate_simple_identifier(
     value: &str,
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
-    if !worth_foundational::is_valid_simple_identifier(value) {
+    if !worth_foundational_identities::facade::is_valid_simple_identifier(value) {
         return Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier);
     }
     Ok(())
@@ -369,7 +369,7 @@ fn validate_portable_type_identity(
 pub(super) fn validate_portable_type_identifier(
     value: &str,
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
-    if worth_foundational::facade::is_valid_identifier_text(value) {
+    if worth_foundational_identities::facade::is_valid_identifier_text(value) {
         Ok(())
     } else {
         Err(ApplicationSchemaDeclarationDenial::InvalidIdentifier)

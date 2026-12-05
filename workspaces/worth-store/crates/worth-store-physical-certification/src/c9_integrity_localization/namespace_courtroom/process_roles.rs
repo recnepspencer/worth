@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::process::Command;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_physical_backend::QualifiedRecoveryFilesystemMedia;
 
 use super::super::process_execution::hex;
@@ -42,7 +42,8 @@ pub(super) fn execute(request: Request) -> Value {
         .unwrap();
     let pid = child.id();
     assert_ne!(pid, std::process::id());
-    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
+    let deadline =
+        worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             assert!(status.success());

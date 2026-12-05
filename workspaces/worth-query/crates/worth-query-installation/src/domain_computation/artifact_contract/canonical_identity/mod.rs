@@ -103,7 +103,7 @@ pub(crate) fn canonical_artifact_contract_identity(
     let mut hash = Sha256Digest::default();
     append_artifact_contract(&mut hash, contract);
     WorthQueryArtifactContractIdentity::minted(
-        worth_foundational::facade::CanonicalDigestId::new(hash.finish()).render_hex(),
+        worth_foundational_identities::facade::CanonicalDigestId::new(hash.finish()).render_hex(),
     )
 }
 

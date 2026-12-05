@@ -2,7 +2,8 @@
 use super::{RelationalContentDenial as Denial, RelationalContentFrame};
 use crate::branch::AdmittedRelationalBranchBasis;
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::{CanonicalDigestId, ContentRefId};
+use worth_foundational::facade::ContentRefId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisFieldsPort as _;
 use worth_relational_contracts::internal_port::content::registry::RelationalContentFormatRegistryOwnerPort as _;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;

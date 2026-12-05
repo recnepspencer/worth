@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 tempfile = { version = "3", optional = true }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
+worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-store.workspace = true
 worth-store-aspect-native.workspace = true

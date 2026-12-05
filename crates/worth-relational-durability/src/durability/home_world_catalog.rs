@@ -6,7 +6,8 @@ use std::sync::Arc;
 use worth_execution::{
     ExecutionArray, ExecutionMemoryReservation, ExecutionRequest, WorkCeilingDenial,
 };
-use worth_foundational::{CanonicalDigestId, WorldOriginalFate};
+use worth_foundational::WorldOriginalFate;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_branch::internal_port::branch::recorded_basis::RecordedRelationalComponentReference;
 use worth_relational_contracts::internal_port as contracts;
 

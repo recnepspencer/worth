@@ -138,7 +138,7 @@ pub(super) fn canonical_operation_identity(
 ) -> String {
     let mut hasher = Sha256Digest::default();
     append_operation_identity(&mut hasher, identity, semantics);
-    worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
+    worth_foundational_identities::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
 }
 
 pub(crate) fn canonical_operation_encoded_bytes(

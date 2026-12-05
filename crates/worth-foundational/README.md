@@ -5,6 +5,9 @@ for vocabulary that must remain identical when Query, Relational, Runtime
 Bridge, Signal, Proof, or a downstream domain crosses a boundary.
 
 It does not own runtime execution or stronger owner-specific authority.
+Import portable boundary IDs and identifier grammar from
+[`worth-foundational-identities`](../worth-foundational-identities/README.md).
+Foundational owns the proof-bearing identity lifecycle and canonical digest derivation.
 
 ## What It Owns
 

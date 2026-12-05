@@ -3,7 +3,7 @@ use super::denial::RelationalContentDenial as Denial;
 use crate::content::registry::RelationalContentFormat as Format;
 use crate::internal_port::content::registry::RelationalContentFormatOwnerPort as _;
 use std::cell::RefCell;
-use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 thread_local! {
     static ARMED: RefCell<Option<Format>> = const { RefCell::new(None) };

@@ -33,7 +33,11 @@ pub fn foundational_responsibilities() -> [ResponsibilityArea; 14] {
     [
         crate::values::responsibility(),
         crate::aspects::responsibility(),
-        crate::identities::responsibility(),
+        ResponsibilityArea::new(
+            "identity_categories",
+            "typed identity, handle, key, and basis-id boundary categories",
+            "producer-private identity allocation or storage indexes",
+        ),
         crate::locators::responsibility(),
         crate::compatibility::responsibility(),
         crate::canonicalization::responsibility(),

@@ -191,7 +191,7 @@ pub(super) fn terminal_projection(
         native_position: source.native_position().unwrap().0,
         native_digest: source.native_artifact_digest().unwrap(),
         semantic: serde_json::to_value(original.semantic_result()).unwrap(),
-        key: worth_foundational::facade::CanonicalDigestId::new(
+        key: worth_foundational_identities::facade::CanonicalDigestId::new(
             *original.idempotency_key_identity(),
         ),
         intent: original.recorded_intent().to_owned(),

@@ -57,7 +57,7 @@ fn fixed_source_supersession_and_branch_retirement_pin_lifecycle() {
         QueryObligationPublicationGenerations, QueryOutputSourceObligation,
         QueryOutputSourceRecord, QueryProgramSupportRecord,
     };
-    use worth_foundational::facade::CanonicalDigestId;
+    use worth_foundational_identities::facade::CanonicalDigestId;
 
     let home = HomeIdentity::from_observed_bytes([9; 16]).unwrap();
     let owner =

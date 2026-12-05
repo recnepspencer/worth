@@ -2,7 +2,7 @@ use crate::{
     CheckpointInterlockObservation, ObservationDenial, PhysicalInterleavingSchedule,
     PhysicalScenarioActorRole, PhysicalSimulationPlan, RecoveryOutcomeObservation,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_physical_isolation::{
     CheckpointInterlockEvidenceOrigin, CheckpointInterlockFoundationalEvidence,
 };

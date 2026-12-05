@@ -41,7 +41,7 @@ pub struct WorthQueryPrimaryGraph {
     managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
     workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,
     readings: Option<Arc<WorthQueryReadingTable>>,
-    installation_contract_digest: worth_foundational::facade::CanonicalDigestId,
+    installation_contract_digest: worth_foundational_identities::facade::CanonicalDigestId,
     truth_partition_role: Option<worth_foundational::facade::TruthPartitionRole>,
 }
 
@@ -199,14 +199,14 @@ pub struct WorthQueryPrimaryGraphIntegrationHandle {
     pub(crate) managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
     pub(crate) workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,
     readings: Option<Arc<WorthQueryReadingTable>>,
-    installation_contract_digest: worth_foundational::facade::CanonicalDigestId,
+    installation_contract_digest: worth_foundational_identities::facade::CanonicalDigestId,
     pub(crate) truth_partition_role: Option<worth_foundational::facade::TruthPartitionRole>,
 }
 
 impl WorthQueryPrimaryGraphIntegrationHandle {
     pub const fn installation_contract_digest(
         &self,
-    ) -> worth_foundational::facade::CanonicalDigestId {
+    ) -> worth_foundational_identities::facade::CanonicalDigestId {
         self.installation_contract_digest
     }
 

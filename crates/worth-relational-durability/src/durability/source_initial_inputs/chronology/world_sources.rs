@@ -6,7 +6,8 @@ use crate::durability::home_world_catalog::{
     RelationalWorldSourceDescription as Source,
 };
 use contracts::history::data::coordinates::CommitId;
-use worth_foundational::{CanonicalDigestId, WorldOriginalFate as Fate};
+use worth_foundational::WorldOriginalFate as Fate;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_relational_branch::internal_port::history::commit::index_entry::RelationalCommitIndexEntry as Index;
 use worth_relational_contracts::internal_port as contracts;
 pub mod source;

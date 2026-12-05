@@ -9,7 +9,7 @@ use crate::{
     PhysicalRecordSlot, PhysicalRootReference, PhysicalSegmentId,
 };
 use sha2::{Digest, Sha256};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 #[test]
 fn output_names_are_unique_across_nonadjacent_families() {

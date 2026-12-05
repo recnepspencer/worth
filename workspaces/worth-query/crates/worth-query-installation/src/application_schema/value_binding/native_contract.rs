@@ -62,7 +62,9 @@ impl WorthQueryInstalledApplicationValueBinding {
             && declaration.version == C::VERSION
             && declaration.maximum_frame_bytes == C::MAXIMUM_FRAME_BYTES as u64
     }
-    pub fn content_codec(&self) -> Option<worth_foundational::facade::CanonicalDigestId> {
+    pub fn content_codec(
+        &self,
+    ) -> Option<worth_foundational_identities::facade::CanonicalDigestId> {
         self.content.as_ref().map(|content| content.codec)
     }
     pub fn schema(&self) -> &ApplicationSchemaBindingIdentity {

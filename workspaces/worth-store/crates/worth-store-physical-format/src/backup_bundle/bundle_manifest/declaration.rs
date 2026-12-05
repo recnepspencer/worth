@@ -1,5 +1,5 @@
 use super::{BackupBundleArtifactManifestRow, BackupBundleManifest};
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 /// Stable identity fields declared for a backup bundle manifest.
 ///

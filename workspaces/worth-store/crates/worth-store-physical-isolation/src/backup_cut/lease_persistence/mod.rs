@@ -3,7 +3,7 @@ mod protected_owner;
 #[cfg(test)]
 mod tests;
 
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_physical_format::PhysicalGenerationOwner;
 
 use self::binary_codec::{canonicalize_protected_owners, decode, encode};

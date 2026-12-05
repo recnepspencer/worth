@@ -110,8 +110,10 @@ impl<S: ApplicationSchema> ProducerPredecessorReadAccess<S> {
             implementation: self.implementation,
             family: self.family.into(),
             source_scope: scope,
-            source_partition: worth_foundational::CanonicalDigestId::new(partition),
-            source_epoch: worth_foundational::CanonicalDigestId::new(self.epoch),
+            source_partition: worth_foundational_identities::facade::CanonicalDigestId::new(
+                partition,
+            ),
+            source_epoch: worth_foundational_identities::facade::CanonicalDigestId::new(self.epoch),
         };
         let prior = native
             .readmit_current_owned_output_successor(

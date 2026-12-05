@@ -1,4 +1,5 @@
 use crate::facade::*;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 struct TextSink(String);
 

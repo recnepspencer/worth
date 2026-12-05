@@ -1,9 +1,8 @@
 //! Owning expiry keeps terminal metadata and serializes the joined disposal.
 use super::catalog::MaterialBody;
 use super::*;
-use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositePublicationAttemptIdentity as Original,
-};
+use worth_foundational::facade::DurableCompositePublicationAttemptIdentity as Original;
+use worth_foundational_identities::facade::CanonicalDigestId;
 impl CorrectionMaterialOwner {
     pub fn settle_retention(
         &self,

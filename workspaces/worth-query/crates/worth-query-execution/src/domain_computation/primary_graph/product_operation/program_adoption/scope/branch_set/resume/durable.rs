@@ -4,7 +4,8 @@ use super::*;
 use crate::domain_computation::primary_graph::query_obligations::{
     QueryAdoptionPerformedDescription, QueryObligationDenial, QueryStoppedBranchSetObligation,
 };
-use worth_foundational::facade::{CanonicalDigestId, DurableCompositeCommitIdentity};
+use worth_foundational::facade::DurableCompositeCommitIdentity;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;

@@ -11,7 +11,7 @@ use crate::derived_relation::definition::{
 use crate::graph_member::NativeMemberDomain as Domain;
 use crate::identity::data::KindId;
 use crate::schema::data::RelationalSchemaRegistry;
-use worth_foundational::{is_valid_role_identifier, is_valid_simple_identifier};
+use worth_foundational_identities::facade::{is_valid_role_identifier, is_valid_simple_identifier};
 
 pub(super) struct ValidatedExpression {
     pub(super) dependencies: BTreeSet<Identity>,

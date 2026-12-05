@@ -1315,8 +1315,16 @@ dependencies = [
  "serde_stacker",
  "sha2",
  "stacker",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-value-shape-derive",
+]
+
+[[package]]
+name = "worth-foundational-identities"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -1335,6 +1343,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-query-declaration",
  "worth-query-installation",
 ]
@@ -1347,6 +1356,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
 ]
 
 [[package]]
@@ -1360,6 +1370,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-merge-algebra",
  "worth-proof",
  "worth-query-admission",
@@ -1394,6 +1405,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-merge-algebra",
  "worth-proof",
  "worth-query-admission",
@@ -1420,6 +1432,7 @@ dependencies = [
  "serde",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",
@@ -1438,6 +1451,7 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-runtime-bridge",
@@ -1482,6 +1496,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-query-declaration",
  "worth-query-execution-naming",
  "worth-query-installation",
@@ -1499,6 +1514,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",
@@ -1539,6 +1555,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-execution-foundation",
  "worth-relational",
@@ -1558,6 +1575,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-admission",
  "worth-query-declaration",
@@ -1614,6 +1632,7 @@ dependencies = [
  "sha2",
  "subtle",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-declaration",
  "zeroize",
@@ -1636,6 +1655,7 @@ dependencies = [
  "smallvec",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-branch",
  "worth-relational-contracts",
@@ -1661,6 +1681,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-contracts",
  "worth-relational-storage",
@@ -1678,6 +1699,7 @@ dependencies = [
  "smallvec",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
 ]
 
@@ -1692,6 +1714,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-branch",
  "worth-relational-contracts",
@@ -1764,6 +1787,7 @@ dependencies = [
  "smallvec",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-branch",
  "worth-relational-contracts",
@@ -1785,6 +1809,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational-contracts",
 ]
@@ -1798,6 +1823,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational",
  "worth-signal",
@@ -1811,6 +1837,7 @@ dependencies = [
  "serde_json",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational",
  "worth-runtime-bridge",
@@ -1836,6 +1863,7 @@ dependencies = [
  "wasm-bindgen",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
 ]
 
@@ -1850,6 +1878,7 @@ dependencies = [
  "tracking-allocator",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-signal",
  "worth-store-aspect-native",
@@ -1878,6 +1907,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-query-execution",
  "worth-query-installation",
@@ -1899,6 +1929,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-contracts",
 ]
@@ -1919,6 +1950,7 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-aspect-native",
  "worth-store-authority",
@@ -2034,6 +2066,7 @@ dependencies = [
  "winapi-util",
  "winx",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-authority",
  "worth-store-contracts",
@@ -2048,6 +2081,7 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-aspect-native",
  "worth-store-authority",
@@ -2070,6 +2104,7 @@ dependencies = [
  "fs4",
  "sha2",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-store-authority",
  "worth-store-budgets",
@@ -2122,6 +2157,7 @@ dependencies = [
  "sha2",
  "worth-execution",
  "worth-foundational",
+ "worth-foundational-identities",
  "worth-proof",
  "worth-relational",
  "worth-store",

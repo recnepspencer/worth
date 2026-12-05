@@ -2,7 +2,8 @@
 use super::{program, WorldHomeFixture};
 use std::sync::atomic::AtomicUsize;
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::{CanonicalDigestId, DurableProductBranchReference};
+use worth_foundational::facade::DurableProductBranchReference;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_runtime_world::facade::ProductBranchObservation;
 use worth_signal::facade::durability::{
     DisclosureScopeKey, InputDependencyDigest, OverlayEntryKey, SchemaVersionDigest,

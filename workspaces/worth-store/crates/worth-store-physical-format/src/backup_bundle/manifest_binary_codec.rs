@@ -1,5 +1,5 @@
 use std::io::Read;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 use super::manifest_binary_cursor::{FallibleEncoder, ManifestDecoder};
 use super::manifest_binary_tags::{family_from_tag, family_tag, format_from_tag, format_tag};

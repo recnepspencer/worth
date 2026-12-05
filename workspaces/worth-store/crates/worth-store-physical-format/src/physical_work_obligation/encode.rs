@@ -6,7 +6,7 @@ use super::{
     PhysicalWorkObligationOperationCode, PhysicalWorkObligationTargetCode,
     PHYSICAL_WORK_OBLIGATION_V6_RECORD_BYTES, PHYSICAL_WORK_OBLIGATION_V6_VERSION,
 };
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const MAGIC: &[u8; 8] = b"WPEFFECT";
 

@@ -1,5 +1,5 @@
 use super::BackupReachabilityLease;
-use worth_foundational::CanonicalDigestId;
+use worth_foundational_identities::facade::CanonicalDigestId;
 
 const MAGIC: &[u8; 4] = b"WBR1";
 const RECORD_BYTES: usize = 36;

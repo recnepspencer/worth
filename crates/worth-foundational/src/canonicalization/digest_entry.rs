@@ -54,7 +54,7 @@ pub enum CanonicalDigestPreparationEntry {
     ContractFieldCodec {
         key: AspectKey,
         field: FieldKey,
-        codec: crate::CanonicalDigestId,
+        codec: worth_foundational_identities::facade::CanonicalDigestId,
         record_format: Option<crate::value_shape::CanonicalRecordFormat>,
     },
     ContractMaskMode {
