@@ -17,7 +17,7 @@ pub enum PartitionCloneMode {
     GraphSparseEntities,
 }
 
-pub(in crate::internal_port::storage) enum RelationRowPlacement {
+pub(super) enum RelationRowPlacement {
     Staged,
     Canonical,
 }
@@ -138,25 +138,15 @@ impl PartitionState {
         }
     }
 
-    pub fn clone_graph_with_sparse_entity_slots(
+    pub(in crate::internal_port::storage) fn clone_graph_with_sparse_entity_slots(
         &self,
         touched_entity_slots: &BTreeSet<usize>,
+        sparse_relations: bool,
     ) -> Self {
         self.graph_overlay(
             self.entity_arena
                 .sparse_clone_slots_for_overlay(touched_entity_slots),
-            false,
-        )
-    }
-
-    pub fn clone_graph_with_sparse_entity_slots_and_relation_shape(
-        &self,
-        touched_entity_slots: &BTreeSet<usize>,
-    ) -> Self {
-        self.graph_overlay(
-            self.entity_arena
-                .sparse_clone_slots_for_overlay(touched_entity_slots),
-            true,
+            sparse_relations,
         )
     }
 
@@ -199,9 +189,17 @@ impl PartitionState {
         self
     }
 
-    /// Adopt a complete suffix's row shape for later consequence admission.
-    /// Publication binds physical rows and appends in the journal's slot order.
-    pub(in crate::internal_port::storage) fn merge_overlay_from_owned(
+    /// Project committed rows in the physical order authenticated by replay.
+    pub fn merge_overlay_from_owned(
+        &mut self,
+        overlay: &mut Self,
+        journal: &PartitionMutationJournal,
+    ) -> u64 {
+        self.merge_overlay_with_placement(overlay, journal, RelationRowPlacement::Canonical)
+    }
+
+    /// Staging carries the complete suffix's row shape for later consequences.
+    pub(super) fn merge_overlay_with_placement(
         &mut self,
         overlay: &mut Self,
         journal: &PartitionMutationJournal,

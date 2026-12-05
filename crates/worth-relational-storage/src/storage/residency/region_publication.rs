@@ -7,7 +7,6 @@ use crate::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTabl
 use crate::storage::data::{
     RelationalStorageSubject, RelationalStorageUnavailable, RelationalStorageUnavailableCause,
 };
-use crate::storage::overlay::partition::RelationRowPlacement::Canonical;
 use crate::storage::overlay::{
     PartitionContentCommitment, PartitionMutationJournal, PartitionState,
     RelationalPartitionAllocationInventory,
@@ -93,8 +92,7 @@ impl PreparedResidentRegion {
             absent(RelationalStorageUnavailableCause::MissingResidentPublicationCommitment)
         })?;
         let mut partition = previous.partition.clone();
-        let copied_truth_bytes =
-            partition.merge_overlay_from_owned(&mut overlay.clone(), journal, Canonical);
+        let copied_truth_bytes = partition.merge_overlay_from_owned(&mut overlay.clone(), journal);
         let prior_kind = previous.kind_indexes.as_ref().ok_or_else(|| {
             absent(RelationalStorageUnavailableCause::MissingResidentPublicationKindIndexes)
         })?;

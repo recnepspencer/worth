@@ -23,7 +23,7 @@ impl WorkingState {
             }
             let journal = next.mutation_journal.get(&id).cloned().unwrap_or_default();
             let adjacency_omitted = if let Some(prior) = self.partitions.get_mut(&id) {
-                prior.merge_overlay_from_owned(&mut overlay, &journal, Staged);
+                prior.merge_overlay_with_placement(&mut overlay, &journal, Staged);
                 self.mutation_journal
                     .get(&id)
                     .is_some_and(|j| j.adjacency_omitted)
