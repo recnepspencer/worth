@@ -14,9 +14,9 @@ use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
 mod declared;
 mod membership;
-use membership::member_key;
 #[cfg(test)]
-mod comparison_observation;
+use crate::application_schema::schema_member::decision_read_comparisons as comparison_observation;
+use membership::member_key;
 #[cfg(test)]
 mod cost;
 

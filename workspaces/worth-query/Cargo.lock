@@ -1863,6 +1863,7 @@ dependencies = [
  "worth-query-admission",
  "worth-query-declaration",
  "worth-query-execution",
+ "worth-query-execution-foundation",
  "worth-query-installation",
  "worth-query-testkit-execution-primary-graph-application-attempt",
  "worth-query-testkit-execution-primary-graph-application-attempt-2",

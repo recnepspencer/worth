@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
 use super::{ApplicationSchemaContributionIdentity, ApplicationSchemaContributionProvenance};
 use crate::application_schema::{
     ApplicationSchemaDeclarationDenial as Denial, ApplicationSchemaMember,
@@ -6,7 +9,8 @@ use crate::application_schema::{
 #[derive(Clone, Debug)]
 pub(in crate::application_schema) struct AuthoredApplicationSchemaContribution {
     identity: ApplicationSchemaContributionIdentity,
-    members: Vec<ApplicationSchemaMember>,
+    members: Vec<Arc<ApplicationSchemaMember>>,
+    seen: BTreeSet<Arc<ApplicationSchemaMember>>,
     access: Vec<crate::application_schema::fragment::RecordAccess>,
 }
 
@@ -16,9 +20,12 @@ impl AuthoredApplicationSchemaContribution {
         members: Vec<ApplicationSchemaMember>,
         access: Vec<crate::application_schema::fragment::RecordAccess>,
     ) -> Self {
+        let members: Vec<_> = members.into_iter().map(Arc::new).collect();
+        let seen = members.iter().cloned().collect();
         Self {
             identity,
             members,
+            seen,
             access,
         }
     }
@@ -45,14 +52,17 @@ impl AuthoredApplicationSchemaContribution {
         source: &ApplicationSchemaMember,
         derived: &ApplicationSchemaMember,
     ) {
-        if self.members.contains(source) {
+        if self.seen.contains(source) {
             self.retain_derived(std::slice::from_ref(derived));
         }
     }
+    // Each candidate needs O(log M) comparisons against the retained closure.
     fn retain_derived(&mut self, derived: &[ApplicationSchemaMember]) {
         for member in derived {
-            if !self.members.contains(member) {
-                self.members.push(member.clone());
+            if !self.seen.contains(member) {
+                let member = Arc::new(member.clone());
+                self.seen.insert(Arc::clone(&member));
+                self.members.push(member);
             }
         }
     }
@@ -144,3 +154,6 @@ fn canonical_member_ordinal(
         .map_err(|_| Denial::IncompleteContributionClosure)?;
     u32::try_from(index).map_err(|_| Denial::InvalidContributionMemberOrdinal)
 }
+
+#[cfg(test)]
+mod cost;

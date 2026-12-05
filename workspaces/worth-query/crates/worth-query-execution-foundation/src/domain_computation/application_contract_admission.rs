@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 
-use worth_foundational::facade::FieldKey;
 use worth_query_installation::facade::{
     ApplicationOperationDecisionReadTarget, ApplicationOperationProgramTarget,
     WorthQueryCompiledApplicationOperationContracts, WorthQueryOperationGraphReadContract,
@@ -13,18 +12,24 @@ pub fn graph_reads_admit_target(
     contract: &WorthQueryOperationGraphReadContract,
     target: &ApplicationOperationDecisionReadTarget,
 ) -> bool {
-    installed_read_scope_for_target(contract, target).is_some()
+    installed_read_scope_position(contract, target).is_some()
 }
 
-pub fn installed_read_scope_for_target<'contract>(
-    contract: &'contract WorthQueryOperationGraphReadContract,
+pub fn installed_read_scope_position(
+    contract: &WorthQueryOperationGraphReadContract,
     target: &ApplicationOperationDecisionReadTarget,
-) -> Option<&'contract WorthQueryOperationGraphReadScope> {
-    contract
-        .roles()
-        .iter()
-        .flat_map(|role| role.read_scopes())
-        .find(|scope| read_scope_admits_target(scope, target))
+) -> Option<(usize, usize)> {
+    let (role, scope, _) =
+        if let ApplicationOperationDecisionReadTarget::Field { entity, aspect, .. } = target {
+            contract
+                .field_read_scopes(entity, aspect)
+                .find(|(_, _, scope)| read_scope_admits_target(scope, target))?
+        } else {
+            contract
+                .read_scopes_with_positions()
+                .find(|(_, _, scope)| read_scope_admits_target(scope, target))?
+        };
+    Some((role, scope))
 }
 
 pub fn graph_reads_exactly_match_targets(
@@ -115,11 +120,11 @@ fn read_scope_admits_target(
                 aspect,
                 field,
             },
-        ) => FieldKey::new(field.clone()).is_some_and(|field| {
+        ) => {
             scope.entity().semantic_key() == entity
                 && scope.aspect().as_str() == aspect
-                && scope.admits_field(&field)
-        }),
+                && scope.admits_field_str(field)
+        }
         (
             WorthQueryOperationGraphReadScope::Relation(scope),
             ApplicationOperationDecisionReadTarget::Relation { relation, from, to },

@@ -17,16 +17,11 @@ impl<Schema, Operation, Input, Scope, Phase>
         &self,
         target: &ApplicationOperationDecisionReadTarget,
     ) -> Result<super::InstalledScopePosition, WorthQueryApplicationAttemptDenial> {
-        crate::domain_computation::application_contract_admission::installed_read_scope_for_target(
+        crate::domain_computation::application_contract_admission::installed_read_scope_position(
             self.admission.allowed_graph_contract().graph_reads(),
             target,
         )
-        .and_then(|scope| {
-            super::InstalledScopePosition::from_installed(
-                self.admission.allowed_graph_contract(),
-                scope,
-            )
-        })
+        .map(|(role, scope)| super::InstalledScopePosition::Physical { role, scope })
         .ok_or_else(|| {
             denial(
                 WorthQueryApplicationAttemptDenialKind::UndeclaredDecisionRead,
@@ -102,6 +97,27 @@ impl<Schema, Operation, Input, Scope, Phase>
     }
 }
 
+pub(super) fn installed_read_scope_for_key(
+    contract: &WorthQueryOperationGraphReadContract,
+    key: &WorthQueryApplicationFactKey,
+) -> Option<super::InstalledScopePosition> {
+    let matches = |&(_, _, scope): &(_, _, &WorthQueryOperationGraphReadScope)| {
+        graph_read_scope_matches_key(scope, key)
+    };
+    let (role, scope, _) = match key {
+        WorthQueryApplicationFactKey::Field {
+            entity, locator, ..
+        }
+        | WorthQueryApplicationFactKey::AspectPresence {
+            entity, locator, ..
+        } => contract
+            .field_read_scopes(entity, locator.aspect().aspect_key().as_str())
+            .find(matches),
+        _ => contract.read_scopes_with_positions().find(matches),
+    }?;
+    Some(super::InstalledScopePosition::Physical { role, scope })
+}
+
 pub(super) fn graph_read_scope_matches_key(
     scope: &WorthQueryOperationGraphReadScope,
     key: &WorthQueryApplicationFactKey,
@@ -153,7 +169,7 @@ pub(super) fn graph_read_scope_matches_key(
             };
             scope.entity().semantic_key() == entity
                 && scope.aspect() == locator.aspect().aspect_key()
-                && scope.admits_field(field)
+                && scope.admits_field_str(field.as_str())
         }
         (
             WorthQueryOperationGraphReadScope::Relation(scope),
