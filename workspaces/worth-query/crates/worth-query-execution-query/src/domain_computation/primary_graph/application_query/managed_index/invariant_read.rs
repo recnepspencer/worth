@@ -56,14 +56,19 @@ where
     .ok_or(NativeDenial::ForeignSource)
 }
 
-pub fn query<S, I>(
+pub fn query<S, I, Hit>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     source: &ManagedIndexSourceRead<'_>,
     program: &worth_relational::facade::runtime::ManagedIndexSourceProgram,
     posture: ReadPosture,
     match_posture: worth_query_declaration::facade::application_query::ApplicationManagedIndexMatchPosture,
     probe: &WorthQueryManagedIndexProbeValue<S, I>,
-) -> Result<Vec<ManagedSourceValue<S, I>>, WorthQueryManagedIndexInvariantDenial>
+    receive: &mut dyn FnMut(
+        worth_relational::facade::identity::EntityId,
+        ManagedSourceValue<S, I>,
+        worth_relational::facade::runtime::CustomInvariantReadBudget<'_>,
+    ) -> Result<Hit, WorthQueryManagedIndexInvariantDenial>,
+) -> Result<Vec<Hit>, WorthQueryManagedIndexInvariantDenial>
 where
     S: ApplicationSchema,
     I: ApplicationManagedIndexBinding<S>,
@@ -90,5 +95,5 @@ where
         selection.receive(frame, root.adapter.coverage_authority(), true, &control)
     })
     .map_err(Denial::Provider)?;
-    projection::read::<S, I>(execution, source, program, root, &rows, selected)
+    projection::read::<S, I, Hit>(execution, source, program, root, &rows, selected, receive)
 }

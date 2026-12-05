@@ -27,11 +27,9 @@ pub struct PreparedManagedIndexSourceRead {
     availability: ManagedIndexSourceAvailability,
     committed_available: bool,
     audience: crate::contracts::validation::data::rule_id::CustomInvariantSemanticIdentity,
-    /// The receiving rule's declared Source set, as the retain that checked
-    /// this program's membership saw it; later reads compare it by identity.
+    /// The retained declaration set proves program membership.
     sources: Arc<[ManagedIndexSourceProgram]>,
-    /// The selected program's and root's positions in the draft's prepared
-    /// Sources: a checked coordinate, never a share of the delta itself.
+    /// Positions of the program and root in the observation's prepared Sources.
     coordinate: [usize; 2],
 }
 
@@ -46,15 +44,20 @@ impl PreparedManagedIndexSourceRead {
     pub const fn scope(&self) -> EntityId {
         self.scope
     }
-    pub(crate) fn matches_invocation(
+    pub(crate) fn require_invocation(
         &self,
         scope: EntityId,
         sources: &Arc<[ManagedIndexSourceProgram]>,
         audience: &crate::contracts::validation::data::rule_id::CustomInvariantSemanticIdentity,
-    ) -> bool {
-        // Membership was checked once at retain; the same declared set, by
-        // identity, carries that proof without a search.
-        self.scope == scope && self.audience == *audience && Arc::ptr_eq(&self.sources, sources)
+    ) -> Result<(), Denial> {
+        if self.scope == scope && self.audience == *audience && Arc::ptr_eq(&self.sources, sources)
+        {
+            Ok(())
+        } else if !sources.contains(&self.program) {
+            Err(Definition::OutsideDeclaredAccess.into())
+        } else {
+            Err(Denial::ForeignSource)
+        }
     }
 }
 

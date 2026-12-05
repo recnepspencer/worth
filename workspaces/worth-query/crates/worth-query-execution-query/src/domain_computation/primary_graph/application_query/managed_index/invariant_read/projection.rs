@@ -4,14 +4,19 @@ use super::*;
 use worth_relational::facade::runtime::ManagedIndexSourceRows;
 type Denial = WorthQueryManagedIndexInvariantDenial;
 
-pub fn read<S, I>(
+pub fn read<S, I, Hit>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     source: &ManagedIndexSourceRead<'_>,
     program: &worth_relational::facade::runtime::ManagedIndexSourceProgram,
     root: &ManagedSourceRoot<S, I>,
     rows: &ManagedIndexSourceRows<'_>,
     selected: crate::domain_computation::primary_graph::access_strategy::coverage::ReceivedSelection,
-) -> Result<Vec<ManagedSourceValue<S, I>>, Denial>
+    receive: &mut dyn FnMut(
+        worth_relational::facade::identity::EntityId,
+        ManagedSourceValue<S, I>,
+        worth_relational::facade::runtime::CustomInvariantReadBudget<'_>,
+    ) -> Result<Hit, Denial>,
+) -> Result<Vec<Hit>, Denial>
 where
     S: ApplicationSchema,
     I: ApplicationManagedIndexBinding<S>,
@@ -30,7 +35,7 @@ where
         .complete_slots()
         .map_err(|cause| Denial::Provider(cause.into()))?;
     let budget = source.read_budget();
-    let mut output = reserve_output::<ManagedSourceValue<S, I>>(&budget, slots.len())?;
+    let mut output = reserve_output::<Hit>(&budget, slots.len())?;
     decoded_provider(execution, &root.bindings, |control, decode| {
         let control = control.under_source(&budget);
         let result: Result<(), Denial> = (|| {
@@ -45,7 +50,9 @@ where
                     &WorthQueryApplicationQueryGovernance::Public,
                     decode,
                 );
-                output.push(ManagedSourceValue::<S, I>::project(&row).map_err(Denial::Projection)?);
+                let value =
+                    ManagedSourceValue::<S, I>::project(&row).map_err(Denial::Projection)?;
+                output.push(receive(entity, value, source.read_budget())?);
             }
             Ok(())
         })();

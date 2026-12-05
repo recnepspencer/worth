@@ -169,6 +169,9 @@ impl WorthQueryApplicationInvariantRule<SpatialSchema> for Rule {
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, SpatialSchema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
+        super::indexed_scope::record_other_index(
+            || Ok(planner.retain_managed_index(&self.edges)?),
+        )?;
         Ok(planner.retain_managed_index(&self.edges)?)
     }
 

@@ -34,6 +34,7 @@ pub fn derived_entry_bytes() -> u64 {
 }
 
 pub fn entity_entry_bytes() -> u64 {
+    // The insertion-only HashSet fits the same conservative bound as derived entries.
     conservative_entry_bytes::<EntityId>()
 }
 

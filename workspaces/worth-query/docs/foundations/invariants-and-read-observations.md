@@ -110,6 +110,34 @@ completed projection owns its output, snapshot and observations. Keep the
 snapshot when further reads must use the same version; release it when finished.
 An identity from another projection authority is not a local read grant.
 
+### Discover entities with a managed index
+
+Declare the index with `managed_index_source(..)` and include the Source's
+entity and relation access in the rule. Resolve the index and its source kind
+with `resolver.typed_managed_index(..)` and `resolver.typed_entity(..)`.
+
+In `prepare_scope`, retain the index with `planner.retain_managed_index(..)`.
+Open it with `planner.managed_index(&index)?`, choose `committed()` or
+`proposed()`, and call `query_entities(&source_kind, &probe)`. The result
+contains the typed source entity and its projected row in canonical Source
+slot order. Each hit enters the prepared scope for the selected invocation.
+Use the handle with the matching view to read fields or to prepare
+`relations_from` or `relations_to` immediately, including for unchanged rows.
+`refined_managed_index` uses the index's declared exact refinement.
+
+Keep the handles or retained index in the rule's returned scope when evaluation
+needs them. Evaluation's `context.managed_index(&index)?.proposed()` (or
+`committed()`) supports the same `query_entities` call. A hit outside the frozen
+scope refuses with `OutsidePreparedScope`. The projection-only `query` in
+evaluation reads the index's declared projection. Graph reads remain governed
+by the prepared scope.
+
+The provider charges its query work to the original request. Preparing typed
+hits adds one metered scope admission per hit and retains only admitted
+entities. Runtime access outside the rule’s declaration refuses with
+`OutsideDeclaredAccess`. Schema declaration rejects an index Source with an
+undeclared source kind before the rule can be installed.
+
 ## How It Executes
 
 1. Declare the invariant's operational contract and include the installed rule

@@ -78,8 +78,12 @@ impl<Cause> From<worth_relational::facade::runtime::ManagedIndexSourcePreparatio
 fn managed_index_cause(
     cause: super::super::application_query::WorthQueryManagedIndexInvariantDenial,
 ) -> SystemInvariantError {
-    SystemInvariantError::ManagedIndex {
-        detail: cause.to_string(),
+    use super::super::application_query::WorthQueryManagedIndexInvariantDenial as Denial;
+    match cause {
+        Denial::Access(cause) => SystemInvariantError::Access(cause),
+        cause => SystemInvariantError::ManagedIndex {
+            detail: cause.to_string(),
+        },
     }
 }
 fn required_field_cause(field: &'static str) -> SystemInvariantError {

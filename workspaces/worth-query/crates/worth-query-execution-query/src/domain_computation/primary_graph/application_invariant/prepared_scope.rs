@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use worth_relational::facade::identity::{EntityId, RelationId};
@@ -14,7 +14,7 @@ mod retention_extent;
 
 #[derive(Default)]
 pub struct PlanningAdmission {
-    entities: BTreeSet<EntityId>,
+    entities: HashSet<EntityId>,
     relations: BTreeSet<RelationId>,
     incoming_sums: incoming_sum::IncomingSumReads,
     censuses: HashMap<
@@ -28,7 +28,7 @@ pub struct PlanningAdmission {
 }
 
 pub struct ApplicationInvariantAdmission {
-    entities: BTreeSet<EntityId>,
+    entities: HashSet<EntityId>,
     relations: BTreeSet<RelationId>,
     incoming_sums: incoming_sum::IncomingSumReads,
     censuses: HashMap<
@@ -66,9 +66,7 @@ impl ApplicationInvariantAdmissionAccess {
         let Self::Planning(admission) = self else {
             unreachable!("only planning admission can be frozen");
         };
-        let admission = admission
-            .lock()
-            .expect("application invariant admission mutex must not be poisoned");
+        let admission = admission.lock().map_err(|_| denial("prepared scope"))?;
         budget
             .claim_retained(
                 retention_extent::frozen_bytes(
@@ -97,9 +95,7 @@ impl ApplicationInvariantAdmissionAccess {
         budget.check_live().map_err(retention_denial)?;
         match self {
             Self::Planning(admission) => {
-                let mut admission = admission
-                    .lock()
-                    .expect("application invariant admission mutex must not be poisoned");
+                let mut admission = admission.lock().map_err(|_| denial("prepared scope"))?;
                 if !admission.entities.contains(&entity_id) {
                     budget
                         .claim_retained(retention_extent::entity_entry_bytes())
@@ -121,9 +117,7 @@ impl ApplicationInvariantAdmissionAccess {
         budget.check_live().map_err(retention_denial)?;
         match self {
             Self::Planning(admission) => {
-                let mut admission = admission
-                    .lock()
-                    .expect("application invariant admission mutex must not be poisoned");
+                let mut admission = admission.lock().map_err(|_| denial("prepared scope"))?;
                 if !admission.relations.contains(&relation_id) {
                     budget
                         .claim_retained(retention_extent::relation_entry_bytes())

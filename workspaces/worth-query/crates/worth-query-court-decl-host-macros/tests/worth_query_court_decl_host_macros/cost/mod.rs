@@ -10,3 +10,5 @@ mod retirement;
 
 mod parallel_snapshot;
 mod review_resolution;
+
+mod indexed_neighbors;
