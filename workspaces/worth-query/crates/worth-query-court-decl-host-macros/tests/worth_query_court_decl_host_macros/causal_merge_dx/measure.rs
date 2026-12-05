@@ -117,17 +117,29 @@ impl WorthQueryApplicationOutputDemand<PartSchema> for FootprintDemand {
     }
 }
 
-#[derive(WorthQueryProducer)]
-#[worth_query(
-    schema = PartSchema, identity = INITIAL, operation = FirstMeasureBinding,
-    family = FootprintFamily, provider = Measurer, role = CreatedFootprint, reuse = "exact-source",
-    applicability = &[WorthQueryProducerApplicability::new(
-        PROFILE, WorthQueryProducerLifecyclePosture::Initial,
-    )],
-    ownership = ProducerPublicationOwnership::SourceScopeCascade,
-    fresh_evaluation = true,
-)]
 pub struct FirstMeasureProducer;
+
+impl WorthQueryApplicationProducerBinding<PartSchema> for FirstMeasureProducer {
+    type Operation = FirstMeasureBinding;
+    type OutputFamily = FootprintFamily;
+    type Provider = Measurer;
+    type OutputRole = CreatedFootprint;
+    const IDENTITY: &'static str = INITIAL;
+    const APPLICABILITY: &'static [WorthQueryProducerApplicability] =
+        &[WorthQueryProducerApplicability::new(
+            PROFILE,
+            WorthQueryProducerLifecyclePosture::Initial,
+        )];
+    const REQUIRED_INVARIANTS: &'static [WorthQueryProducerInvariantRequirement] = &[];
+    const REUSE_POLICY: &'static str = "exact-source";
+    const OWNERSHIP: ProducerPublicationOwnership =
+        ProducerPublicationOwnership::SourceScopeCascade;
+    const FRESH_EVALUATION: bool = true;
+    const INPUT_REUSE: Option<WorthQueryProducerInputReuseContract> =
+        Some(WorthQueryProducerInputReuseContract::canonical_bitwise(
+            WorthQueryDecisionContextDependencies::NONE,
+        ));
+}
 
 #[derive(WorthQueryProducer)]
 #[worth_query(

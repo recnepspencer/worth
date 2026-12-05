@@ -104,36 +104,22 @@ impl<S: ApplicationSchema, O, const MUTABLE: bool> ReadPort for Reader<'_, '_, S
         from: &ErasedObserved,
         relation: &worth_query_declaration::facade::application_schema::fragment::RelationDefinition,
     ) -> Result<Vec<ErasedObserved>, FragmentDenial> {
-        use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection;
-        use worth_query_declaration::facade::application_schema::{
-            ApplicationOperationDecisionReadTarget, RelationDirection,
-        };
-        use worth_query_execution_contracts::facade::WorthQueryInvariantProjectionTraversalDenial;
-        let target = ApplicationOperationDecisionReadTarget::Relation {
-            relation: relation.name.clone(),
-            from: relation.from.clone(),
-            to: relation.to.clone(),
-        };
-        self.admit_decision_target(&target)
-            .map_err(HandlerExecutionDenial::new)?;
-        self.recorded_adjacency(
-            &target,
-            from.identity.entity_id,
-            WorthQueryApplicationAdjacencyDirection::Outgoing,
-            |reader| {
-                let mut targets = Vec::new();
-                reader.native_read().relations(
-                    &relation.name,
-                    &relation.from,
-                    &relation.to,
-                    from.identity.native_identity(),
-                    RelationDirection::Forward,
-                    &mut |_, _, identity| targets.push(ErasedObserved { identity }),
-                )?;
-                Ok::<_, WorthQueryInvariantProjectionTraversalDenial>(targets)
-            },
+        let edges = super::decision_plan::native_decision::decision_relations(
+            self.reader.native_read(),
+            self.admitted_contracts.as_deref(),
+            self.source_query,
+            self.decision_facts,
+            (&relation.name, &relation.from, &relation.to),
+            from.identity.native_identity(),
+            worth_query_declaration::facade::application_schema::RelationDirection::Forward,
         )
-        .map_err(|cause| FragmentDenial::Read(HandlerExecutionDenial::new(cause)))
+        .map_err(HandlerExecutionDenial::new)?;
+        Ok(edges
+            .into_iter()
+            .map(|edge| ErasedObserved {
+                identity: edge.into_to(),
+            })
+            .collect())
     }
 
     fn owned_child_by_key(

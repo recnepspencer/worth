@@ -10,6 +10,7 @@ use worth_query_decl::facade::{
 };
 use worth_query_host::facade::branches::{BranchAuthorization, MergeRecomputation};
 use worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion;
+use worth_query_host::facade::forks::ForkAuthorization;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_contribution::*,
     application_installation::ApplicationBuildIdentity,
@@ -25,6 +26,7 @@ use super::fresh_measure::*;
 use super::measure::*;
 use super::placement_edit::*;
 use super::schema::*;
+use super::settled_gauge::*;
 use super::sizing::*;
 
 worth_query_decl::facade::worth_query_authentication_method!(PartMethod);
@@ -114,36 +116,43 @@ impl Registration<PartSchema> for Contracts {
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
         let schema = FrameSource::register(FrameConsumer::register(schema)?)?;
         let schema = super::fresh_index_installation_court::declare(schema);
-        Ok(FootprintFeature::declare_members(schema)
-            .declared_operation::<LinkFrameOp>(definition(LinkFrameOp::reference()))
-            .application_mutation_binding::<LinkFrameBinding>()
-            .declared_operation::<PlaceOp>(definition(PlaceOp::reference()))
-            .application_mutation_binding::<PlaceBinding>()
-            .declared_operation::<WidenAndMeasureOp>(definition(WidenAndMeasureOp::reference()))
-            .application_mutation_binding::<WidenAndMeasureBinding>()
-            .declared_operation::<WidenOp>(definition(WidenOp::reference()))
-            .application_mutation_binding::<WidenBinding>()
-            .declared_operation::<DeepenOp>(definition(DeepenOp::reference()))
-            .application_mutation_binding::<DeepenBinding>()
-            .declared_operation::<AddPartOp>(definition(AddPartOp::reference()))
-            .application_mutation_binding::<AddPartBinding>()
-            .declared_operation::<FirstMeasureOp>(definition(first))
-            .application_mutation_binding::<FirstMeasureBinding>()
-            .operation_requires_principal(first)
-            .declared_operation::<RemeasureOp>(definition(again))
-            .application_mutation_binding::<RemeasureBinding>()
-            .operation_requires_principal(again)
-            .declared_operation::<ReadOldPart>(definition(ReadOldPart::reference()))
-            .declared_operation::<FreshRemeasureOp>(definition(FreshRemeasureOp::reference()))
-            .application_mutation_binding::<FreshRemeasureBinding>()
-            .operation_requires_principal(FreshRemeasureOp::reference())
-            .policy(GovernancePolicy::reference())
-            .ability(GovernBranches::reference())
-            .ability_policy(
-                GovernBranches::reference(),
-                GovernancePolicy::reference(),
-                [path.allow(Owner::reference())],
-            ))
+        let schema = gauge_cycle_operation(schema);
+        Ok(
+            GaugeFeature::declare_members(FootprintFeature::declare_members(schema))
+                .declared_operation::<CreateGaugeOp>(definition(CreateGaugeOp::reference()))
+                .application_mutation_binding::<CreateGaugeBinding>()
+                .declared_operation::<UpdateGaugeOp>(definition(UpdateGaugeOp::reference()))
+                .application_mutation_binding::<UpdateGaugeBinding>()
+                .declared_operation::<LinkFrameOp>(definition(LinkFrameOp::reference()))
+                .application_mutation_binding::<LinkFrameBinding>()
+                .declared_operation::<PlaceOp>(definition(PlaceOp::reference()))
+                .application_mutation_binding::<PlaceBinding>()
+                .declared_operation::<WidenAndMeasureOp>(definition(WidenAndMeasureOp::reference()))
+                .application_mutation_binding::<WidenAndMeasureBinding>()
+                .declared_operation::<WidenOp>(definition(WidenOp::reference()))
+                .application_mutation_binding::<WidenBinding>()
+                .declared_operation::<DeepenOp>(definition(DeepenOp::reference()))
+                .application_mutation_binding::<DeepenBinding>()
+                .declared_operation::<AddPartOp>(definition(AddPartOp::reference()))
+                .application_mutation_binding::<AddPartBinding>()
+                .declared_operation::<FirstMeasureOp>(definition(first))
+                .application_mutation_binding::<FirstMeasureBinding>()
+                .operation_requires_principal(first)
+                .declared_operation::<RemeasureOp>(definition(again))
+                .application_mutation_binding::<RemeasureBinding>()
+                .operation_requires_principal(again)
+                .declared_operation::<ReadOldPart>(definition(ReadOldPart::reference()))
+                .declared_operation::<FreshRemeasureOp>(definition(FreshRemeasureOp::reference()))
+                .application_mutation_binding::<FreshRemeasureBinding>()
+                .operation_requires_principal(FreshRemeasureOp::reference())
+                .policy(GovernancePolicy::reference())
+                .ability(GovernBranches::reference())
+                .ability_policy(
+                    GovernBranches::reference(),
+                    GovernancePolicy::reference(),
+                    [path.allow(Owner::reference())],
+                ),
+        )
     }
 }
 
@@ -169,6 +178,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         contracts: &mut WorthQueryApplicationContributionContracts<PartSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         contracts.feature::<FootprintFeatureRequiredPair>()?;
+        declare_gauge(contracts)?;
         contracts.producer::<FreshRemeasureProducer>()?;
         contracts
             .conditional::<WorthQueryProducerReadiness<FootprintFeature, FreshRemeasureProducer>>(
@@ -179,6 +189,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         config: MeasureConfig,
         setup: &mut WorthQueryApplicationContributionSetup<'_, PartSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+        install_gauge(setup)?;
         setup.handler::<WidenAndMeasureBinding, _>(PartHandler)?;
         setup.handler::<WidenBinding, _>(PartHandler)?;
         setup.handler::<DeepenBinding, _>(PartHandler)?;
@@ -197,6 +208,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         let fresh = FreshMeasurer {
             measure: ordinary.clone(),
             forbidden_read: config.forbidden_read,
+            settled_inputs: config.settled_inputs,
         };
         setup.handler::<FreshRemeasureBinding, _>(fresh.clone())?;
         setup.producer::<FreshRemeasureProducer>(fresh)?;
@@ -214,7 +226,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
 #[derive(WorthQueryProgram)]
 #[worth_query(
     schema = PartSchema, identity = "causal-merge.dx.program.v1",
-    contributions = (PartContribution,), features = (PartEntry, FootprintFeature),
+    contributions = (PartContribution,), features = (PartEntry, GaugeFeature, FootprintFeature),
     rules = ApplicationRuleLeaf,
 )]
 pub struct PartProgram;
@@ -224,14 +236,6 @@ impl worth_query_host::InstallableProgram for PartProgram {
     type Schema = PartSchema;
 
     fn branch_authorization() -> Option<BranchAuthorization<PartSchema>> {
-        let governs = || {
-            WorthQueryEligibilityQuestion::new(
-                Desktop,
-                GovernBranches::reference(),
-                OwnerRow::COL.id,
-                1,
-            )
-        };
         Some(
             BranchAuthorization::reading(governs())
                 .creating(governs())
@@ -240,14 +244,34 @@ impl worth_query_host::InstallableProgram for PartProgram {
         )
     }
 
+    fn fork_authorization() -> Option<ForkAuthorization<PartSchema>> {
+        Some(ForkAuthorization::forking(governs()))
+    }
+
     fn merge_recomputation() -> MergeRecomputation<Self> {
         let recomputation = MergeRecomputation::new();
         if super::fresh_recomputation_court::DEFER_RECOMPUTATION.get() {
             recomputation
         } else {
+            let recomputation = if super::settled_upstream_court::GAUGE_SETTLEMENT.get() {
+                recomputation.output::<GaugeGraph, _, _>(PartRow::COL.id, GaugeDemand)
+            } else {
+                recomputation
+            };
             recomputation.output::<FootprintGraph, _, _>(PartRow::COL.id, FootprintDemand)
         }
     }
+}
+
+fn governs() -> WorthQueryEligibilityQuestion<
+    PartSchema,
+    Desktop,
+    GovernBranches,
+    <OwnerRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("id") },
+    >>::Selector,
+> {
+    WorthQueryEligibilityQuestion::new(Desktop, GovernBranches::reference(), OwnerRow::COL.id, 1)
 }
 
 /// Seeded parts, each `WIDTH` by `DEPTH`.
@@ -323,6 +347,7 @@ pub struct MeasureConfig {
     pub trace: Option<std::sync::Arc<std::sync::Mutex<Vec<MeasureEvent>>>>,
     pub forbidden_read: Option<ForbiddenRead>,
     pub framed_parts: bool,
+    pub settled_inputs: bool,
 }
 
 pub(super) fn open_with_config(
@@ -332,12 +357,16 @@ pub(super) fn open_with_config(
 ) -> PartHome {
     let build = ApplicationBuildIdentity::parse("0e0f0e0f-0e0f-4e0f-8e0f-0e0f0e0f0e11").unwrap();
     let framed_parts = config.framed_parts;
+    let settled_inputs = config.settled_inputs;
     let config = WorthQueryHomeConfig::new(build, (config,))
         .with_clock(clock.clone())
         .with_initial_state(move |_, graph, installed| {
             seed(graph, installed)?;
             if framed_parts {
                 seed_frames(graph)?;
+            }
+            if settled_inputs {
+                seed_gauge(graph)?;
             }
             Ok(())
         });

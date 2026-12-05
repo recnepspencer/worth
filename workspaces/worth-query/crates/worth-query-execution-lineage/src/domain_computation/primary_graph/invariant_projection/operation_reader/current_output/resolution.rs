@@ -73,26 +73,72 @@ where
         Producer: ApplicationEntityMarkerIdentity<Schema> + OperationReads<Operation> + 'static,
         Family::Entity: OperationReads<Operation>,
     {
+        let restricted = self
+            .source_query
+            .filter(|access| access.requires_settled_upstream());
+        let selected = if restricted.is_some_and(|access| {
+            !access.check_settled_upstream_route(Family::IDENTITY, producer.entity_id())
+        }) {
+            Err(WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::UndeclaredDecisionTarget,
+                format!("{} settlement route", Family::IDENTITY),
+            ))
+        } else {
+            self.resolve_current_output::<Family, Producer>(producer, restricted.is_some())
+        };
+        if let Some(access) = restricted
+            && selected.is_err()
+        {
+            use crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial;
+            access.record_observation_failure(
+                &WorthQueryProducerObservationReadDenial::UndeclaredObservationRead,
+            );
+        }
+        selected
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn resolve_current_output<Family, Producer>(
+        &mut self,
+        producer: &WorthQueryInvariantEntityIdentity<Schema, Producer>,
+        settled_only: bool,
+    ) -> Result<
+        WorthQueryCurrentOutputSelection<Schema, Family::Entity>,
+        WorthQueryCurrentOutputDenial,
+    >
+    where
+        Family: WorthQueryProducerOutputFamily<Schema>,
+        Family::Source: ApplicationQueryBinding<Schema>,
+        <Family::Source as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeBinding<Schema, Scope = Producer>,
+        Producer: ApplicationEntityMarkerIdentity<Schema> + OperationReads<Operation> + 'static,
+        Family::Entity: OperationReads<Operation>,
+    {
         let execution = self.reader.execution;
         let subject = Family::IDENTITY;
+        let unavailable = || {
+            WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::OutputUnavailable,
+                subject,
+            )
+        };
+        let mut upstream = None;
         self.require_decision_entity(
             producer,
             ApplicationEntityRef::from_schema_identifier(Producer::IDENTIFIER),
         )
-        .map_err(|denial| decision_plan_denial(denial.kind(), Family::IDENTITY))?;
+        .map_err(|denial| decision_plan_denial(denial.kind(), denial.subject()))?;
         // A refusal can exit before the selection fact is available.
         self.decision_facts.record_unkeyed_read();
         self.admit_decision_target(&ApplicationOperationDecisionReadTarget::Entity {
             entity: <Family::Entity as ApplicationEntityMarkerIdentity<Schema>>::IDENTIFIER
                 .to_owned(),
         })
-        .map_err(|_| {
-            WorthQueryCurrentOutputDenial::new(
-                WorthQueryCurrentOutputDenialKind::UndeclaredDecisionTarget,
-                subject,
-            )
-        })?;
+        .map_err(|denial| decision_plan_denial(denial.kind(), denial.subject()))?;
         if !self.current_source_is_live(execution, producer)? {
+            if settled_only {
+                return Err(unavailable());
+            }
             self.retain_current_selection::<Family, Producer>(
                 producer,
                 SelectionAnswer::ObsoleteSource,
@@ -114,8 +160,20 @@ where
                 self.binding_identity,
                 Family::IDENTITY,
                 producer.entity_id(),
+                settled_only,
                 pin,
             )?;
+            if settled_only {
+                upstream = selected.upstream;
+                if upstream.is_none() {
+                    upstream = access.clean_upstream_roster(
+                        execution,
+                        subject,
+                        producer.entity_id(),
+                        pin,
+                    )?;
+                }
+            }
             replaced = selected.replaced;
             for evidence in selected.outputs {
                 entities.push(evidence.applied().expect("appended selection").entity());
@@ -123,6 +181,9 @@ where
                     self.reader.applied_consumptions.push(evidence);
                 }
             }
+        }
+        if settled_only && upstream.is_none() {
+            return Err(unavailable());
         }
         if self.read_applied_absence::<Family>(producer.entity_id())? {
             let partition = self
@@ -210,6 +271,15 @@ where
             answer,
             Some(selected.frontier),
         )?;
+        if let Some(roster) = upstream {
+            if !matches!(selection, WorthQueryCurrentOutputSelection::Unique(ref entity) if entity.entity_id() == roster.root)
+            {
+                return Err(unavailable());
+            }
+            self.source_query
+                .expect("upstream source access")
+                .admit_settled_upstream_roster(subject, producer.entity_id(), roster);
+        }
         Ok(selection)
     }
 }

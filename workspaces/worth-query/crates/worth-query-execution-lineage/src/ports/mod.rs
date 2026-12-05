@@ -39,8 +39,8 @@ pub use lineage::{
 };
 pub use query::{
     AppliedOutputsSelection, DiagnosticComparisonAdmissionPort, EmptyWorkflowRetentionPort,
-    GraphIntegrationPort, ManagedIndexCausePort, SourceAuthorizationLocus, SourceQueryReaderPort,
-    SourceReadSupportPort, WorkflowRetentionPort,
+    GraphIntegrationPort, ManagedIndexCausePort, SettledUpstreamRoster, SourceAuthorizationLocus,
+    SourceQueryReaderPort, SourceReadSupportPort, WorkflowRetentionPort,
 };
 
 #[doc(hidden)]

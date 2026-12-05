@@ -116,23 +116,46 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                 WorthQueryApplicationAdjacencyDirection::Incoming,
             ),
         };
-        self.recorded_adjacency(&target, near.entity_id, fact, |reader| {
-            let mut far = Vec::new();
-            reader.native_read().relations(
-                hop.relation(),
-                hop.from(),
-                hop.to(),
-                near.native_identity(),
-                direction,
-                &mut |_, from, to| {
-                    far.push(match hop.direction() {
-                        NameOwnerHopDirection::Forward => to,
-                        NameOwnerHopDirection::Reverse => from,
-                    });
-                },
-            )?;
-            Ok(far)
-        })
-        .map_err(WorthQueryDecisionNameDenial::OwnerRead)
+        let (anchor_kind, related_kind) = match hop.direction() {
+            NameOwnerHopDirection::Forward => (hop.from(), hop.to()),
+            NameOwnerHopDirection::Reverse => (hop.to(), hop.from()),
+        };
+        use super::decision_plan::settled_reads;
+        settled_reads::admit_adjacency(
+            self.source_query,
+            anchor_kind,
+            near.entity_id,
+            related_kind,
+        )
+        .map_err(WorthQueryDecisionNameDenial::OwnerRead)?;
+        let reached = self
+            .recorded_adjacency(&target, near.entity_id, fact, |reader| {
+                let mut far = Vec::new();
+                reader.native_read().relations(
+                    hop.relation(),
+                    hop.from(),
+                    hop.to(),
+                    near.native_identity(),
+                    direction,
+                    &mut |_, from, to| {
+                        far.push(match hop.direction() {
+                            NameOwnerHopDirection::Forward => to,
+                            NameOwnerHopDirection::Reverse => from,
+                        });
+                    },
+                )?;
+                Ok(far)
+            })
+            .map_err(WorthQueryDecisionNameDenial::OwnerRead)?;
+        if self
+            .source_query
+            .is_some_and(|access| access.requires_settled_upstream())
+        {
+            for far in &reached {
+                settled_reads::admit_entity(self.source_query, related_kind, far.entity_id)
+                    .map_err(WorthQueryDecisionNameDenial::UndeclaredDecisionTarget)?;
+            }
+        }
+        Ok(reached)
     }
 }

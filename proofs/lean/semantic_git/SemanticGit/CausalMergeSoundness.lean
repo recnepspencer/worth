@@ -4,8 +4,15 @@ import SemanticGit.DiffNonInterference
 # Currency of original causal reads and conditional projections
 
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:15-66 sha256:052a171c685b9138cf8656dc43749cb8474beac5a0ce46da802d18387d55807b
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:110-137 sha256:c3105ad0222444c1d8cd0fca6923222bce94a2c75d03b0157801d0fefe63837d
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:176-178 sha256:e0a30878df6763fc43e54e80c3c2b185d3b2cd0ad77f097e399b07a22ce75430
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:113-140 sha256:3f25cf5ebd1138ccc4b51bce102bd61b7a43b8d757b7acd8f5005f04b9aef7e4
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:182-185 sha256:0f3d497de0290a82018a6df2e0e6bf786a8cea2cb48c594c73b030492e8c7d9b
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:245-279 sha256:366781c55d4f5b2e74e0e0b0fc6befaddc142f1753545095032a6039b41bfa27
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/settled_upstream.rs:17-81 sha256:8e9be5b0fcbfb4bdfb99c83e33c3e849bcf543a71eaf0c907383438281e40ae7
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/coupled_publication/applied_outputs.rs:69-76 sha256:9e6833516e7adc7875b6a5474d41c60ac93fb86a8f5db6d07e625f3f316d4680
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/provider_binding/registration/provider_registration/candidate_read_support/verified_publication.rs:34-59 sha256:4ea1e961cad27788b1aeb8bddd095ee686e52dfe2118ebce5eb19525cdd28648
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/invariant_projection/operation_reader/settled_upstream.rs:17-75 sha256:8fc194c5593daffe82cd3d3fbe0745d06aab480af50a6b543e93fb9a637f322a
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution.rs:167-185 sha256:a8e9ae0a0e2f66561ea3c0e488d3148f62ea00b597b4a8ff78324ffcd4b31eb6
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution.rs:274-283 sha256:01fc1abb824bc0378c4dad612ad3bbbd60d4f8ead8eacb0e7fa9f744a0354379
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/settlement_history.rs:4-10 sha256:a77b4b8ff242d4630af82798fab64d361f1131a4ac6fbe8f18cf1c85aeb2e9ac
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand.rs:216-237 sha256:2653a0f5a7acf4ff5a7011970d21177d745db40e11becd8e718968a949e0ac7d
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/selection/native_selection.rs:90-95 sha256:c0264ce429c335ff1f05af069ec467a0bc1dd022357363fbec732030a023f7ae
@@ -299,11 +306,12 @@ inductive OutputRead where
   | elsewhere
   | identity
   | fields (whole : Bool) (paths : List Nat)
+  | declaredUpstream
   | unbounded
 
 /-- Rust `admits_read`. -/
 def admitsRead (written : Nat → Bool) : OutputRead → Bool
-  | .elsewhere | .identity => true
+  | .elsewhere | .identity | .declaredUpstream => true
   | .fields whole paths => !whole && !paths.isEmpty && paths.all written
   | .unbounded => false
 
@@ -425,5 +433,87 @@ theorem OrdinaryFallbackMutantDependsOnHistory :
       dispatchedResult producers 0 (needsFresh .lazy (some 3) [some 2]) 7 4 = some 7 ∧
       dispatchedResult producers 0 false 7 4 ≠ dispatchedResult producers 0 false 7 9 := by
   decide
+
+/-! ## A settlement wave of strict prerequisite instances
+
+Installation admits the declared output kinds. Runtime requires the exact
+prerequisite route and its verified roster before a decision can read an entity.
+The same family may supply two different instances. A node cannot read its own
+pre-settlement publication. -/
+
+inductive UpstreamCustody where
+  | unavailable
+  | settledEarlier
+  | verifiedClean
+deriving DecidableEq
+
+def admitsUpstreamEntity (declared sameInstance member : Bool) : UpstreamCustody → Bool
+  | .unavailable => false
+  | .settledEarlier | .verifiedClean => declared && !sameInstance && member
+
+theorem UpstreamAdmissionRequiresInstanceCustody
+    (declared sameInstance member : Bool) (custody : UpstreamCustody)
+    (admitted : admitsUpstreamEntity declared sameInstance member custody = true) :
+    declared = true ∧ sameInstance = false ∧ member = true ∧
+      (custody = .settledEarlier ∨ custody = .verifiedClean) := by
+  cases custody <;> simp_all [admitsUpstreamEntity, Bool.and_eq_true]
+
+/-- A kind-only admission would accept a sibling's stale entity or even
+the deciding instance itself. Neither belongs to this prerequisite's custody. -/
+theorem KindOnlyAdmissionLeaksOtherInstances :
+    admitsUpstreamEntity true false true .settledEarlier = true ∧
+    admitsUpstreamEntity true false false .settledEarlier = false ∧
+    admitsUpstreamEntity true true true .verifiedClean = false ∧
+    admitsUpstreamEntity true false true .unavailable = false := by
+  decide
+
+section Dag
+
+variable {Node Authored Output : Type} {depends : Node → Node → Prop}
+
+/-- Canonical evaluation can consult only strict predecessors. The edge
+relation is well founded, as with a finite DAG ordered by dependency. -/
+def freshDagValue (wf : WellFounded depends)
+    (evaluate : (v : Node) → Authored → ((u : Node) → depends u v → Output) → Output)
+    (merged : Authored) : Node → Output :=
+  wf.fix fun v earlier => evaluate v merged earlier
+
+/-- At a retained node, clean verification equates both the authored image
+and the strict predecessor image to the staged merge. A recomputed node
+directly uses those images. Each published value therefore equals the
+unique canonical evaluation, independent of history and the order of
+incomparable nodes. -/
+theorem MergedDerivedDagEqualsFreshEval (wf : WellFounded depends)
+    (evaluate : (v : Node) → Authored → ((u : Node) → depends u v → Output) → Output)
+    (merged : Authored) (settled : Node → Output)
+    (observedAuthored : Node → Authored)
+    (observedParents : (v u : Node) → depends u v → Output)
+    (retained : Node → Output) (current : Node → Currentness)
+    (fromEvaluation : ∀ v, retained v = evaluate v (observedAuthored v) (observedParents v))
+    (cleanAuthored : ∀ v, moved (current v) = false → observedAuthored v = merged)
+    (cleanParents : ∀ v, moved (current v) = false →
+      ∀ u h, observedParents v u h = settled u)
+    (published : ∀ v, settled v =
+      if moved (current v) then evaluate v merged (fun u _ => settled u) else retained v) :
+    ∀ v, settled v = freshDagValue wf evaluate merged v := by
+  intro v
+  induction v using wf.induction with
+  | h v ih =>
+    have localValue : settled v = evaluate v merged (fun u _ => settled u) := by
+      rw [published v]
+      split
+      · rfl
+      · rename_i kept
+        have clean : moved (current v) = false := Bool.eq_false_iff.mpr kept
+        rw [fromEvaluation, cleanAuthored v clean]
+        congr 1
+        funext u h
+        exact cleanParents v clean u h
+    rw [localValue, freshDagValue, WellFounded.fix_eq]
+    congr 1
+    funext u h
+    exact ih u h
+
+end Dag
 
 end SemanticGit.CausalMergeSoundness

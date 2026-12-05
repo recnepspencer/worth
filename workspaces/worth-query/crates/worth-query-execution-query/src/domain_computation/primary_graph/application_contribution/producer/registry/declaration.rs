@@ -53,6 +53,7 @@ impl DeclaredProducerBinding {
             input_reuse: Binding::INPUT_REUSE,
             fresh_evaluation: Binding::FRESH_EVALUATION,
             merge_only: Binding::MERGE_ONLY,
+            settled_upstream_families: Binding::SETTLED_UPSTREAM_FAMILIES.iter().copied().collect(),
             source_scope: {
                 type Source<S, B> = <<B as WorthQueryApplicationProducerBinding<S>>::OutputFamily as WorthQueryProducerOutputFamily<S>>::Source;
                 let field =
@@ -117,6 +118,7 @@ impl DeclaredProducerBinding {
             && self.input_reuse == expected.input_reuse
             && self.fresh_evaluation == expected.fresh_evaluation
             && self.merge_only == expected.merge_only
+            && self.settled_upstream_families == expected.settled_upstream_families
             && self.input_capture == expected.input_capture
             && self.output_equivalence == expected.output_equivalence
             && self.binding_type == expected.binding_type

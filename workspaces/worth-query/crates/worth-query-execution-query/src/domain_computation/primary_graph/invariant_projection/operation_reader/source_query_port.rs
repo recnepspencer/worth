@@ -4,7 +4,7 @@ use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 
 use worth_query_execution_lineage::facade::ports::{
-    AppliedOutputsSelection, SourceQueryReaderPort,
+    AppliedOutputsSelection, SettledUpstreamRoster, SourceQueryReaderPort,
 };
 use worth_query_installation::facade::{ApplicationSchema, InstalledOperationView};
 use worth_relational::facade::{
@@ -27,12 +27,52 @@ use crate::domain_computation::primary_graph::application_query::output_source_o
 use crate::domain_computation::primary_graph::WorthQueryCurrentOutputDenial;
 
 impl<S: ApplicationSchema + 'static> SourceQueryReaderPort<S> for SourceQueryReaderAccess<'_, S> {
-    fn refuses_output_value(&self, entity: &str) -> bool {
-        if !self.fresh_output_kinds.contains(entity) {
-            return false;
-        }
-        self.record_observation_failure(&Denial::UndeclaredObservationRead);
-        true
+    fn refuses_output_search(&self, kind: &str) -> bool {
+        self.refuses_upstream_read(!self.fresh_output_kinds.contains(kind))
+    }
+
+    fn refuses_output_entity_read(&self, kind: &str, entity: EntityId) -> bool {
+        self.refuses_upstream_read(self.upstream_entity_allowed(kind, entity))
+    }
+
+    fn refuses_output_adjacency(
+        &self,
+        anchor_kind: &str,
+        anchor: EntityId,
+        related_kind: &str,
+    ) -> bool {
+        self.refuses_upstream_read(self.upstream_adjacency_allowed(
+            anchor_kind,
+            anchor,
+            related_kind,
+        ))
+    }
+
+    fn requires_settled_upstream(&self) -> bool {
+        self.settled_upstream.borrow().family.is_some()
+    }
+
+    fn check_settled_upstream_route(&self, family: &str, scope: EntityId) -> bool {
+        self.settlement_route_allowed(family, scope)
+    }
+
+    fn admit_settled_upstream_roster(
+        &self,
+        family: &str,
+        scope: EntityId,
+        roster: SettledUpstreamRoster,
+    ) {
+        self.retain_upstream_roster(family, scope, roster);
+    }
+
+    fn clean_upstream_roster(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        family: &str,
+        scope: EntityId,
+        pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+    ) -> Result<Option<SettledUpstreamRoster>, WorthQueryCurrentOutputDenial> {
+        self.verified_upstream_roster(execution, family, scope, pin)
     }
 
     fn applied_outputs(
@@ -41,12 +81,14 @@ impl<S: ApplicationSchema + 'static> SourceQueryReaderPort<S> for SourceQueryRea
         binding_identity: &worth_query_installation::facade::ApplicationSchemaBindingIdentity,
         family: &'static str,
         producer: EntityId,
+        settled_only: bool,
         pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     ) -> Result<AppliedOutputsSelection, WorthQueryCurrentOutputDenial> {
         let Some(participants) = self.applied_participants else {
             return Ok(AppliedOutputsSelection {
                 replaced: Vec::new(),
                 outputs: Vec::new(),
+                upstream: None,
             });
         };
         let found = self.application.primary_provider.applied_outputs(
@@ -55,11 +97,13 @@ impl<S: ApplicationSchema + 'static> SourceQueryReaderPort<S> for SourceQueryRea
             family,
             producer,
             participants,
+            settled_only,
             pin,
         )?;
         Ok(AppliedOutputsSelection {
             replaced: found.replaced,
             outputs: found.outputs,
+            upstream: found.upstream,
         })
     }
 

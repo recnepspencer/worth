@@ -137,19 +137,21 @@ where
         {
             contract.validate(installed, Binding::OWNERSHIP)?;
         }
+        super::fresh_evaluation::check_observation_contract(declared)?;
         super::fresh_evaluation::check_operation::<Schema, Binding>(
             &mutation,
             &source_query,
             |entity| {
+                self.declared
+                    .values()
+                    .any(|producer| producer.outputs_entity(entity))
+            },
+            |entity| {
                 self.declared.values().any(|producer| {
-                    producer
-                        .output_role_descriptors
-                        .iter()
-                        .any(|role| role.entity() == entity)
-                        || producer
-                            .output_role_families
-                            .iter()
-                            .any(|family| family.entity() == entity)
+                    declared
+                        .settled_upstream_families
+                        .contains(producer.output_family.as_str())
+                        && producer.outputs_entity(entity)
                 })
             },
         )?;
@@ -205,7 +207,8 @@ where
                     format!("{left} / {right}"),
                 ));
             }
-            self.validate_complete()
+            self.validate_complete()?;
+            super::settled_upstream::validate(&self.declared)
         })();
         if let Err(cause) = validation {
             return Err(super::seal_refusal::RefusedProducerSeal::new(

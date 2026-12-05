@@ -1,7 +1,9 @@
 //! Admit relation-payload reads through the installed operation relation scope.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    application_attempt::fact::{relation_field::RelationFieldRead, WorthQueryApplicationObservedRelation},
+    application_attempt::fact::{
+        relation_field::RelationFieldRead, WorthQueryApplicationObservedRelation,
+    },
     value_decode::ScalarFieldDecoder,
 };
 use worth_query_declaration::facade::application_schema::fragment::RelationSelection;
@@ -29,12 +31,16 @@ impl<S: ApplicationSchema, Operation>
         self.admit_decision_target(&target)?;
         let from = identity.from();
         let to = identity.to();
+        settled_reads::admit_entity(self.source_query, field.from(), from.entity_id)?;
+        settled_reads::admit_entity(self.source_query, field.to(), to.entity_id)?;
         if !self.reader.identity_is_local(from, field.from())
             || !self.reader.identity_is_local(to, field.to())
         {
             return Err(Denial::new(Kind::ForeignIdentity, field.entity()));
         }
-        let locator = self.reader.layout
+        let locator = self
+            .reader
+            .layout
             .relation_field_locator(field.entity(), field.aspect(), field.field())
             .cloned()
             .ok_or_else(|| Denial::new(Kind::FieldNotInstalled, field.field()))?;
@@ -56,11 +62,14 @@ impl<S: ApplicationSchema, Operation>
             (field.from(), field.to()),
             &mut decoded,
         );
-        self.decision_facts.record(key, if observed.is_some() {
-            DecisionReadOutcome::Observed
-        } else {
-            DecisionReadOutcome::Failed
-        });
+        self.decision_facts.record(
+            key,
+            if observed.is_some() {
+                DecisionReadOutcome::Observed
+            } else {
+                DecisionReadOutcome::Failed
+            },
+        );
         observed.ok_or_else(|| Denial::new(Kind::ForeignIdentity, field.field()))?;
         Ok(decoded.value)
     }
