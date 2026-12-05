@@ -538,6 +538,31 @@ It consumes snapshots and emits derived refreshes.
   leases, and owner-service ports. Retention answers *is it available?*
   Readmission answers *is it current?* Being current never denies retention.
 
+**Named branch readings.** A named fork points at its base's immutable Signal
+topology without copying Signal nodes. Query admits the selected branch and
+reading before evaluating authorized source data. A comparison evaluates the
+target and shares its unchanged artifacts with the candidate where the exact
+node, input dependency digest, disclosure scope and schema version match.
+Equivalent output stops downstream recomputation. The Host exposes these reads
+through `session.branches().live_graph(..)` and
+`session.branches().compare_derived_to_target(..)` on both Home media.
+
+Directory storage binds optional overlay pages to the branch incarnation,
+selected commit and schema version, and checks the payload checksum before
+lookup. A cold open can reuse valid pages and derive missing values from the
+authoritative branch. Volatile input stays outside these pages and starts
+absent after reopen. Branch watches re-admit disclosure for current values and
+deliveries. Retirement releases their retained artifacts and makes the
+retired overlay eligible for budgeted reclamation.
+
+A Directory program transition prepares the successor's declarations and
+provider bindings before reserving intent. It retains compatible runtime-authored
+conditional occurrences while publishing the successor topology under its own
+program binding. If a runtime-authored definition cannot be preserved, a fresh
+transition refuses with `AuthoredSignalPreservation` and `ProvenNoEffect`.
+World records the planned Signal leg before Native effects, allowing the
+original transition to resume across a crash.
+
 Signal docs sometimes say "truth" for Signal's own committed branch state.
 Read that as *Signal's committed derived state*. It is never domain truth.
 

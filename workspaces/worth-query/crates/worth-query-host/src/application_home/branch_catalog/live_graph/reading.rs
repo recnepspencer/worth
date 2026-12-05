@@ -10,7 +10,7 @@ use worth_query_execution::facade::primary_graph::{
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 
-use super::{admit_branch, BranchLiveObservation};
+use super::{admit_branch, operate, BranchLiveObservation};
 use crate::application_home::branch_catalog::BranchDenial;
 use crate::application_home::owned_holds::{BranchRuntimeHold, OwnedRuntimeHold};
 use crate::background::commit_watch::{WorthQueryCommitWatchDenial, WorthQueryCommitWatchGuard};
@@ -152,7 +152,7 @@ where
                 let state = self.hold.lock();
                 if state.closed {
                     drop(state);
-                    return Ok(self.closed_delivery());
+                    return self.closed_delivery();
                 }
                 state.committed
             };
@@ -160,7 +160,7 @@ where
             let mut state = self.hold.lock();
             if state.closed {
                 drop(state);
-                return Ok(self.closed_delivery());
+                return self.closed_delivery();
             }
             let value = answer?;
             if state.value.as_ref().is_none_or(|last| **last != *value) {
@@ -192,6 +192,8 @@ where
         use BranchReadingWatchDenial as Denial;
         let state = self.hold.lock();
         if state.closed {
+            drop(state);
+            self.admit_closure()?;
             return Err(Denial::BranchClosed);
         }
         let previous = state.artifacts.clone();
@@ -222,6 +224,8 @@ where
             });
         let mut state = self.hold.lock();
         if state.closed {
+            drop(state);
+            self.admit_closure()?;
             return Err(Denial::BranchClosed);
         }
         let (value, artifacts) = result?;
@@ -231,9 +235,25 @@ where
         Ok(value)
     }
 
-    fn closed_delivery(&mut self) -> Option<BranchReadingDelivery<R::Value>> {
-        (!std::mem::replace(&mut self.delivered_close, true))
-            .then_some(BranchReadingDelivery::BranchClosed)
+    // A live Home still governs disclosure of branch retirement. A closed
+    // Home has released the watch, so there is no serving catalog to admit.
+    fn admit_closure(&self) -> Result<(), BranchReadingWatchDenial<R::Stopped>> {
+        match self.session.try_with_session(|session| {
+            operate(session, |operation| operation.admit_reading().map(drop))
+        }) {
+            Ok(()) | Err(WorthQueryOwnedSessionDenial::HomeClosed) => Ok(()),
+            Err(WorthQueryOwnedSessionDenial::Denied(cause)) => {
+                Err(BranchReadingWatchDenial::Branch(cause))
+            }
+        }
+    }
+
+    fn closed_delivery(
+        &mut self,
+    ) -> Result<Option<BranchReadingDelivery<R::Value>>, BranchReadingWatchDenial<R::Stopped>> {
+        self.admit_closure()?;
+        Ok((!std::mem::replace(&mut self.delivered_close, true))
+            .then_some(BranchReadingDelivery::BranchClosed))
     }
 }
 

@@ -14,6 +14,9 @@ use worth_query_host::facade::{
     WorthQueryDirectoryOpenDenial, WorthQueryHomeConfig,
 };
 
+use super::branch_signal_disclosure::{
+    disable_watcher, CatalogRead, DisableWatcherBinding, DisableWatcherOperation, WatcherDisabled,
+};
 use super::branch_signal_parity::{BranchDag, BranchDagRead};
 use super::derived_graph::{
     self, Artifact, CountBinding, CountCollection, CountComputation, CountOp, Counted,
@@ -40,6 +43,7 @@ pub const AREA: u64 = 10;
 pub struct GovernedAuthorization;
 impl OperationRequiresAbility<GovernedRead> for GovernedAuthorization {}
 impl OperationRequiresAbility<BranchDagRead> for GovernedAuthorization {}
+impl OperationRequiresAbility<DisableWatcherOperation> for GovernedAuthorization {}
 impl Registration<BodySchema> for GovernedAuthorization {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<BodySchema>,
@@ -66,7 +70,8 @@ impl Registration<BodySchema> for GovernedAuthorization {
             .ability(ability)
             .ability_policy(ability, policy, grants)
             .operation_requires_ability(GovernedRead::reference(), ability)
-            .operation_requires_ability(BranchDagRead::reference(), ability))
+            .operation_requires_ability(BranchDagRead::reference(), ability)
+            .operation_requires_ability(DisableWatcherOperation::reference(), ability))
     }
 }
 
@@ -84,7 +89,7 @@ impl ApplicationChangeShape for Editing {
 #[derive(WorthQueryFeature)]
 #[worth_query(
     schema = BodySchema, identity = "session-reading.bodies.v1",
-    actions((EditBinding, BodyEdited), (CountBinding, Counted), (ReportBinding, Reported)), locality_and_change = (OneBody, Editing),
+    actions((EditBinding, BodyEdited), (CountBinding, Counted), (ReportBinding, Reported), (DisableWatcherBinding, WatcherDisabled)), locality_and_change = (OneBody, Editing),
     artifacts(Artifact, ReportArtifact), collections(CountCollection),
     computations(CountComputation, ReportComputation),
 )]
@@ -101,6 +106,8 @@ impl Registration<BodySchema> for Contracts {
         let edit = EditOp::reference().definition();
         Ok(
             Bodies::declare_members(schema)
+                .declared_operation(disable_watcher())
+                .application_mutation_binding::<DisableWatcherBinding>()
                 .declared_operation::<EditOp>(edit.no_external_effect().no_aftermath().finish())
                 .application_mutation_binding::<EditBinding>()
                 .declared_operation::<CountOp>(
@@ -157,6 +164,7 @@ impl ApplicationSchemaContribution<BodySchema> for BodyContribution {
         LiveIntroductions,
         Contracts,
         GovernedAuthorization,
+        CatalogRead,
         DisplayRead,
         FaceAreaRead,
         SurroundingsRead,
@@ -178,6 +186,7 @@ impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         let Installed { probe, undisclosed } = installed;
         setup.handler::<EditBinding, _>(BodyEditor)?;
+        setup.operation_body::<DisableWatcherBinding>()?;
         setup.reading(DisplayRead::reference(), Display(probe.clone()))?;
         setup.reading(FaceAreaRead::reference(), FaceArea(probe.clone()))?;
         setup.reading(SurroundingsRead::reference(), Surroundings(probe.clone()))?;
@@ -211,9 +220,7 @@ impl worth_query_host::InstallableProgram for BodyProgram {
 
     fn branch_authorization(
     ) -> Option<worth_query_host::facade::branches::BranchAuthorization<BodySchema>> {
-        use worth_query_host::facade::{
-            branches::BranchAuthorization, eligibility::WorthQueryEligibilityQuestion,
-        };
+        use worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion;
         let owner = || {
             WorthQueryEligibilityQuestion::new(
             Desk,
@@ -225,7 +232,7 @@ impl worth_query_host::InstallableProgram for BodyProgram {
         )
         };
         Some(
-            BranchAuthorization::reading(owner())
+            CatalogRead::authorization()
                 .creating(owner())
                 .deleting(owner())
                 .merging(owner())
@@ -234,7 +241,7 @@ impl worth_query_host::InstallableProgram for BodyProgram {
     }
 }
 
-fn identity(owner: u64) -> WorthQueryExternalPrincipalIdentity {
+pub(super) fn identity(owner: u64) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(BodyIssuer, format!("owner-{owner}")).unwrap()
 }
 
@@ -268,6 +275,12 @@ pub(crate) fn seed(
             status,
         )?;
     }
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        CatalogGrant::reference(),
+        "branch-catalog-reader",
+        WorthQueryApplicationEntityKey::new(format!("owner-{}", OWNERS[1])).unwrap(),
+        WorthQueryApplicationEntityKey::new(format!("owner-{}", OWNERS[0])).unwrap(),
+    ))?;
     for id in BODY_IDS.into_iter().chain([BODY_WITHOUT_FACES]) {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Body::reference(), body_key(id))

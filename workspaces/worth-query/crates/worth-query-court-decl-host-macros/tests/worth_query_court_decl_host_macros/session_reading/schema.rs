@@ -42,7 +42,12 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 }
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(OwnerFacts), reference(BodySchema, Records))]
+#[worth_query(
+    entity,
+    aspects(OwnerFacts),
+    relations(CatalogGrant),
+    reference(BodySchema, Records)
+)]
 pub struct Owner;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
@@ -75,6 +80,10 @@ pub struct Face;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Owner, from = Mapping, reference(BodySchema, Records))]
 pub struct MappingOwner;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Owner, from = Owner, reference(BodySchema, Records))]
+pub struct CatalogGrant;
 
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Face, from = Body, reference(BodySchema, Records))]

@@ -160,9 +160,21 @@ Beyond isolated leaf resource fetchers, WORTH's Signal engine lets *any* interio
 Instead of polling whole tables on every commit, apps subscribe to live deltas, predicate-routed index watches (including governed and break-glass-approved watches), and multi-consumer checkpointed change streams. Multiple UI widgets watching the same query share one coalesced window with backpressure and observation policies (wake only on meaningful changes), and mixed commit+timer streams deliver commits before timer ticks deterministically.
 - **Tie in when:** Publishing 2-parent merges, revoking permissions, or adopting preview forks — wake callbacks must run after merge locks release, revocations must re-gate or terminate watches immediately, and change streams must resume cleanly across 2-parent merges.
 
-### Speculative Signal Previews (`compare_to_main`)
-In memory, you can fork not just the database rows but also the live reactive signal graph to preview how a hypothetical edit cascades through derived values and compare the result side-by-side against `main` before promoting or discarding it.
-- **Tie in when:** Supporting Directory Homes or promoting previews — full signal-branch previews are currently Memory-only, and promoting must check that `main` hasn't moved and detach preview subscriptions cleanly.
+### Live Signal Readings on Named Branches
+
+Memory and Directory Homes share the selected Signal basis when they fork a
+named branch. An authorized session can follow an installed reading with
+`branches().live_graph(&branch)` and compare a Signal reading against another
+named branch with `compare_derived_to_target`. The comparison reports the two
+values, node recomputations, and unchanged node artifacts shared with the
+target. Observers receive meaningful changes and a `BranchClosed` event when
+their authorized watch ends with the branch.
+
+Directory Homes can retain the branch-owned results in optional pages. Reads
+admit the principal and bind page reuse to disclosure scope and the exact
+branch, head and program schema. Missing or invalid pages are rebuilt from
+the retained authoritative state. Home storage can reclaim retired branch
+pages within a supplied budget.
 
 ### Diagnostics Tiers & Execution Work Ledger
 Every database exposes configurable runtime diagnostics (`Minimal`, `Standard`, `Exhaustive`), structured operator error reports preserving full cause chains, user-facing output demand summaries with the original redacted report and retry hint, and an opt-in zero-overhead **Work Ledger** that counts exact invariant runs, producer recomputes, early cutoffs, cache hits, and index updates per operation.
@@ -326,4 +338,4 @@ Exports and imports verifiable offline review-packet, branch-delta, and binary-p
 
 - **Retired & deleted (never revive):** Hand-authored inverse undo (`WorthQueryCorrection`, linear `home.undo`/`redo`), legacy in-place document/model history (`HistoryDocument`, `OwnedModelGraph`), legacy separate workflow Home (`WorthQueryWorkflowApplicationHome`), legacy `worth_query_recurring_rule!`, legacy derived-state Signal/Bridge branch merge, legacy Relational merge (`LastWriterWins`, `Debug` digests), and authority-minting `*_for_test` constructors.
 - **Directory Signal upgrades:** A successor can change derived Signal topology and reorder existing conditional declarations while retaining their persisted runtime-authored definitions. An incompatible declaration refuses before changing either head.
-- **Planned / not built yet:** Multi-hop correlated joins and bulk provider set execution, governed decision attachments and incremental summaries, full cross-attempt subartifact reuse (beyond branch occurrence safety), runtime lifecycle consolidation, Store background auto-compaction / replication / point-in-time recovery, Directory-mode Signal previews, in-place Memory Home program upgrades, and migrations that add conditional declarations to a Directory Home.
+- **Planned / not built yet:** Multi-hop correlated joins and bulk provider set execution, governed decision attachments and incremental summaries, full cross-attempt subartifact reuse (beyond branch occurrence safety), runtime lifecycle consolidation, Store background auto-compaction / replication / point-in-time recovery, Directory Signal-only and combined preview sessions, in-place Memory Home program upgrades, and upgrades that add conditional declarations.

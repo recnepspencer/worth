@@ -313,7 +313,9 @@ fn two_recomputations_and_198_shared_nodes_match_cold_directory() {
     }
 }
 
-fn overlay_branches(directory: &std::path::Path) -> std::collections::BTreeSet<std::ffi::OsString> {
+pub(super) fn overlay_branches(
+    directory: &std::path::Path,
+) -> std::collections::BTreeSet<std::ffi::OsString> {
     let media = directory.join("families/signal-overlays");
     if !media.exists() {
         return Default::default();

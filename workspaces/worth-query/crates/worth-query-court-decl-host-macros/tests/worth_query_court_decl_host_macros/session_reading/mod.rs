@@ -1,4 +1,7 @@
 //! Readings a session executes: bodies, their faces and which bodies touch.
+mod branch_signal_disclosure;
+mod branch_signal_parity;
+mod branch_signal_simulation;
 mod courts;
 mod derived_graph;
 mod disclosure_courts;
@@ -59,4 +62,3 @@ impl Studio {
             .expect("the owner edits a body");
     }
 }
-mod branch_signal_parity;

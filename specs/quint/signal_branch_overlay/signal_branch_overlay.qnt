@@ -469,3 +469,59 @@ module SignalHostParityTrace {
     and observation.directoryValue == observation.watchValue
     and observation.denied and observation.closed and observation.reclaimed
 }
+
+// Refine the installed two-leaf Host reading used in the seeded court.
+// Drive this machine with each production edit and check the final Host
+// observations against its independent authored state on both media.
+module SignalSeededHostTrace {
+  type Leaves = { left: int, right: int }
+  type Answer = { branch: int, target: int, watched: int, recomputed: int, shared: int, closed: bool }
+  var branches: int -> Leaves
+  var retired: Set[int]
+
+  action start = all {
+    branches' = Map(),
+    retired' = Set(),
+  }
+
+  action fork(branch: int): bool = all {
+    Set(0, 1, 2).contains(branch),
+    not(branches.keys().contains(branch) or retired.contains(branch)),
+    branches' = branches.put(branch, { left: 10, right: 10 }),
+    retired' = retired,
+  }
+
+  action edit(branch: int, leaf: int, value: int): bool = all {
+    branches.keys().contains(branch),
+    Set(0, 1).contains(leaf),
+    value >= 0,
+    branches' = branches.setBy(branch, row =>
+      if (leaf == 0) { ...row, left: value } else { ...row, right: value }),
+    retired' = retired,
+  }
+
+  action reopen = all {
+    branches' = branches,
+    retired' = retired,
+  }
+
+  action retire(branch: int): bool = all {
+    branches.keys().contains(branch),
+    branches' = branches.keys().exclude(Set(branch)).mapBy(key => branches.get(key)),
+    retired' = retired.union(Set(branch)),
+  }
+
+  def matches(branch: int, observed: Answer): bool = {
+    val row = branches.get(branch)
+    val derived = row.left / 2 + row.right / 2
+    val changed = (if (row.left == 10) 0 else 1) + (if (row.right == 10) 0 else 1)
+    val recomputed = changed + (if (derived == 10) 0 else 198)
+    observed == {
+      branch: derived, target: 10, watched: derived, recomputed: recomputed,
+      shared: 200 - recomputed, closed: true,
+    }
+  }
+
+  def clean(copied: int, reclaimed: bool): bool =
+    branches.keys() == Set() and retired == Set(0, 1, 2) and copied == 0 and reclaimed
+}
