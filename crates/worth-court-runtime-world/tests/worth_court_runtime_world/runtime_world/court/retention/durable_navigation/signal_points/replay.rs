@@ -1,6 +1,5 @@
 //! Reconcile published Signal effects across an uncheckpointed World journal.
 use super::*;
-use std::time::Instant;
 
 #[test]
 fn journal_reopen_retains_the_signal_tip_across_tail_sizes() {
@@ -15,12 +14,7 @@ fn journal_reopen_retains_the_signal_tip_across_tail_sizes() {
         }
         let expected = at(&tip);
         drop(tip);
-        let started = Instant::now();
         let fixture = fixture.reopen(&request);
-        eprintln!(
-            "{commits} published Signal effects reopened in {:?}",
-            started.elapsed()
-        );
         let recovered = head(&fixture);
         assert_eq!(at(&recovered), expected);
         assert_eq!(

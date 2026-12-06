@@ -2,8 +2,8 @@
 use super::super::owner_evidence::mixed_definition;
 use super::*;
 
-mod cost;
 mod cross_fork;
+mod replay;
 
 #[test]
 fn signal_only_and_mixed_steps_restore_their_selected_points_on_reopen() {
