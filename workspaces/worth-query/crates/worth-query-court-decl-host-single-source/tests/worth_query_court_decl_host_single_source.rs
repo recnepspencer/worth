@@ -1,5 +1,7 @@
 //! Single-source feature, action and schema declarations through the public facades.
 #![recursion_limit = "512"]
+#[path = "worth_query_court_decl_host_single_source/coupled_publication/mod.rs"]
+mod coupled_publication;
 #[path = "worth_query_court_decl_host_single_source/directory.rs"]
 mod directory;
 #[path = "worth_query_court_decl_host_single_source/keyed_expected_head/mod.rs"]
