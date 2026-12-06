@@ -4,6 +4,7 @@
 //! multi-branch cache isolation.
 mod closure_court;
 mod closure_merge_court;
+mod live_reachability;
 mod materialized_court;
 mod court;
 mod seeded_pages;

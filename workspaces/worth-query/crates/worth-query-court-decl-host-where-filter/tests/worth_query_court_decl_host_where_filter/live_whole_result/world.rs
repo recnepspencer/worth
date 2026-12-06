@@ -1,6 +1,7 @@
 //! In-memory and Directory Home worlds for whole-result live subscription courts
 //! and the 64-seed Differential Live-Subscription DST.
 mod seed;
+mod session_policy;
 use seed::seed_board;
 
 use super::mutations::*;

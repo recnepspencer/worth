@@ -4,7 +4,9 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationR
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
-use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_attempt::facade::ports::{
+    AuthenticatedPrincipalInternalPort as _, PrimaryGraphProviderInternalPort as _,
+};
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
     ProductBranchLeaseInternalPort as _, ProductObservationLeaseInternalPort as _,
@@ -15,6 +17,7 @@ use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition;
 use worth_runtime_world::facade::ProductBranchReferenceGeneration;
 
 use super::super::outcome::WorthQueryApplicationLiveOverflow;
+use super::wake_selection::WakePolicyEvidence;
 use super::{
     CallbackStageObserver, NoopStageObserver, WholeResultLiveStageForTest,
     WholeResultStageObserver, WorthQueryApplicationWholeResultLiveLease,
@@ -231,6 +234,23 @@ where
             return Err(
                 self.terminate_outcome(WorthQueryApplicationWholeResultLiveOutcome::Unavailable)
             );
+        }
+        if let Some(selection) = &self.wake_selection {
+            selection
+                .record_current_authority(
+                    execution,
+                    &runtime.authorization_clock,
+                    principal.clock(),
+                    principal.valid_until(),
+                    WakePolicyEvidence {
+                        registry: &runtime.authorization,
+                        read: &plan.authorization,
+                        governance: &governance,
+                        principal: principal.principal_entity_id(),
+                        scope: self.scope.entity_id(),
+                    },
+                )
+                .map_err(|stop| self.handle_footprint_stop(stop))?;
         }
         self.governance = governance;
         Ok(())

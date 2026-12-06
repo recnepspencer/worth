@@ -18,9 +18,9 @@ use worth_query_execution::facade::{
 
 use crate::application_home::DEFAULT_HOST_EXECUTION_POLICY;
 
-/// Computes the default bounded policy for a new [`WorthQueryHostSession`],
-/// staying within both [`DEFAULT_HOST_EXECUTION_POLICY`] and the Home's
-/// installed execution policy.
+/// Computes the default bounded policy for a new [`WorthQueryHostSession`].
+/// A finite Home work ceiling governs its sessions. The desktop ceiling
+/// supplies the bound when the Home leaves work unbounded.
 pub(crate) fn default_session_policy(
     installed: Option<ExecutionRequestPolicy>,
 ) -> ExecutionRequestPolicy {
@@ -41,15 +41,9 @@ pub(crate) fn default_session_policy(
         (None, Some(b)) => Some(b),
         (None, None) => None,
     };
-    let work = match (
-        default_budget.work_ceiling(),
-        installed_budget.and_then(|b| b.work_ceiling()),
-    ) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    };
+    let work = installed_budget
+        .and_then(|budget| budget.work_ceiling())
+        .or(default_budget.work_ceiling());
     let posture = if installed.posture() == ExecutionPosture::Serial {
         ExecutionPosture::Serial
     } else {
@@ -202,5 +196,37 @@ impl<Schema: ApplicationSchema, Program> super::WorthQueryHostSession<'_, Schema
         let mut session = self.clone().with_policy(default_session_policy(installed));
         session.settings.work_ledger = None;
         session
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application_home::DEFAULT_HOST_EXECUTION_WORK_CEILING;
+    use worth_foundational::facade::DeterminismContract;
+
+    #[test]
+    fn session_work_policy_inherits_finite_installed_work() {
+        let installed = |work| {
+            ExecutionRequestPolicy::new(
+                ExecutionPosture::Serial,
+                DeterminismContract::CanonicalBitwise,
+                ExecutionBudget::new(NonZeroUsize::MIN, Some(1024), work),
+            )
+        };
+        let default = DEFAULT_HOST_EXECUTION_WORK_CEILING;
+        assert_eq!(default_session_policy(None).work_ceiling(), Some(default));
+        assert_eq!(
+            default_session_policy(Some(installed(None))).work_ceiling(),
+            Some(default)
+        );
+        for ceiling in [default / 2, default * 4] {
+            let inherited = default_session_policy(Some(installed(Some(ceiling))));
+            assert_eq!(inherited.work_ceiling(), Some(ceiling));
+            assert_eq!(
+                inherited.accounting().unwrap().charged_memory_bytes(),
+                Some(1024)
+            );
+        }
     }
 }

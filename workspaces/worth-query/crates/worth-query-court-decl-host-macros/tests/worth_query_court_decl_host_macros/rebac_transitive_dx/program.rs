@@ -17,6 +17,7 @@ use worth_query_host::facade::{
 };
 use worth_query_host::InstallableProgram;
 
+use super::live_reachability::{ReadIndexedDocumentBinding, ReadIndexedDocumentQuery};
 use super::schema::*;
 
 worth_query_decl::facade::worth_query_authentication_method!(TransitiveMethod);
@@ -154,6 +155,7 @@ worth_query_application_program! {
         feature: TransitiveFeature => TransitiveDefinition / TransitiveRuntime {
             identity: "rebac.transitive.dx.feature.v1",
             action edit_graph(EditGraphBinding, GraphEdited, EditGraphHandler) as EditAction {};
+            query(ReadIndexedDocumentBinding) { definition: ReadIndexedDocumentQuery::definition(); };
         }
     }
 }

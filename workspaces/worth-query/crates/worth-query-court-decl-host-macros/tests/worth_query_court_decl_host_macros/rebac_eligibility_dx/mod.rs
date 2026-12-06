@@ -21,6 +21,7 @@ mod fork_trace;
 mod forked_home;
 mod frontier_tag_court;
 mod installed_authorization_court;
+mod live_principal;
 mod merge_authority_court;
 mod paging_court;
 mod patch_authority_court;
