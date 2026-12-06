@@ -24,19 +24,20 @@ pub(super) fn observe_material<S: ApplicationSchema, I: ApplicationManagedIndexB
         // The request-local build depends only on admitted inverse membership.
         // Adding a hidden row cannot move the request from shared reuse to a
         // fallible provider build.
-        let loan = runtime
+        let (rows, work) = runtime
             .read_truth()
-            .prepare_managed_index_rebuild(execution, snapshot, program, scope)
-            .map_err(Denial::NativeSource)?;
-        let (rows, work) = PersistentSourceRows::acquire_audience(
-            execution,
-            &loan.rows(*execution),
-            owner,
-            adapter.installed().source_read().query().read_graph(),
-            maximum,
-            audience,
-        )
-        .map_err(|cause| Denial::NativeSource(cause.into_native()))?;
+            .read_managed_index_scope(execution, snapshot, program, scope, |loan| {
+                PersistentSourceRows::acquire_audience(
+                    execution,
+                    &loan,
+                    owner,
+                    adapter.installed().source_read().query().read_graph(),
+                    maximum,
+                    audience,
+                )
+            })
+            .map_err(Denial::NativeSource)?
+            .map_err(|cause| Denial::NativeSource(cause.into_native()))?;
         return Ok((IndexSource::Audience(rows), work));
     }
     let (observation, work) = checkpoint::observe(

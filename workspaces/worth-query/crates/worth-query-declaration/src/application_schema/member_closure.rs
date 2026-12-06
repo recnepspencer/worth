@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use crate::authentication::{
     WorthQueryExternalPrincipalIdentity, WorthQueryPrincipalMappingStatus,
 };
-
 use super::authorization_policy::{
     ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect,
     ApplicationAuthorizationTraversalDirection, ApplicationAuthorizationTraversalMode,

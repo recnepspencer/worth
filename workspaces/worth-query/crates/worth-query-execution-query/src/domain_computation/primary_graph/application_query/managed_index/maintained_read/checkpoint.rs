@@ -107,7 +107,7 @@ pub(super) fn observe<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>
     Ok((observation, observed))
 }
 
-fn no_source_io() -> WorthQueryObservedGraphReadWork {
+pub(super) fn no_source_io() -> WorthQueryObservedGraphReadWork {
     WorthQueryObservedGraphReadWork {
         examined_candidates: 0,
         projected_records: 0,

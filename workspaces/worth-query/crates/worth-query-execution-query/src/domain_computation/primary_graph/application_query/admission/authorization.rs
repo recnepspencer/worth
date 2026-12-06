@@ -52,6 +52,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         parameters: &WorthQueryAdmittedApplicationQueryParameters,
         mut pending_governance: Option<WorthQueryPendingApplicationQueryGovernance>,
         disclosure: FundedDisclosureContract,
+        source_audience: Option<&super::super::managed_index::maintained_read::AudienceSource<'_>>,
     ) -> Result<AdmittedApplicationQueryAuthorities, WorthQueryApplicationQueryAdmissionDenial>
     {
         if let Some(pending) = pending_governance.as_mut() {
@@ -93,7 +94,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 ),
             ))?;
         let (authorization, authorization_work) =
-            self.observe_application_query_access(execution, graph_work, query, access, &security)?;
+            self.observe_application_query_access(execution, graph_work, query, access, &security, source_audience)?;
         let authorization_work = authorization_work.with_capability_authorization(
             governance.authorization(),
             governance.authorization_canonical_work(),

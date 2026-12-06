@@ -22,6 +22,7 @@ use worth_relational::facade::{identity::EntityId, transactions::RelationalExecu
 use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchIncarnation};
 
 pub mod association;
+pub(super) mod audience;
 mod eviction;
 pub use association::ManagedIndexRegistrationKey;
 mod maintained;
@@ -70,6 +71,7 @@ struct Retained<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> {
 }
 enum RetainedIndexImage<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> {
     Completed(Arc<ReadyIndex<S, I>>),
+    Audience(Arc<audience::AudienceIndexImage>),
     // Status owns one observation directly. The funded registration header
     // includes this slot; replacing it creates no accumulating header charge.
     Maintained {
@@ -86,6 +88,7 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> RetainedIndexIm
             }
             // Native backing stays alive until the caller retires it outside the cache gate.
             Self::Maintained { native_custody } => drop(native_custody),
+            Self::Audience(image) => drop(image),
         }
     }
 }

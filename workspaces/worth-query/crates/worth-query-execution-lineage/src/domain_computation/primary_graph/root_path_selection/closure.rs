@@ -8,7 +8,23 @@ use super::super::{
 };
 use super::*;
 use std::{cell::RefCell, sync::Arc};
+use worth_relational::facade::runtime::{PinnedStructuralWalk, PinnedStructuralWalkScope};
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
+
+enum Walk {
+    Complete(Arc<StructuralWalkObservation>),
+    Disclosed(PinnedStructuralWalk),
+}
+
+impl Walk {
+    fn native(&self) -> &PinnedStructuralWalk {
+        match self {
+            Self::Complete(body) => body.native(),
+            Self::Disclosed(body) => body,
+        }
+    }
+}
+
 pub fn advance<E, Phase>(
     basis: &RootPathReadBasis<'_, '_, '_, Phase>,
     layout: &WorthQueryPrimaryRelationLayout,
@@ -16,6 +32,7 @@ pub fn advance<E, Phase>(
     frontier: &mut Frontier,
     ports: &mut RootPathReadPorts<'_, E>,
     selected: &mut RootPathSelectionBuilder,
+    endpoint_filter: Option<&dyn Fn(EntityId) -> bool>,
 ) -> Result<Frontier, RootPathReadDenial<E>> {
     let subject = located.step.relation();
     if layout.from != layout.to {
@@ -53,24 +70,38 @@ pub fn advance<E, Phase>(
                 .map_err(|cause| RootPathReadDenial::native(subject, cause))?;
             roots.push(*root);
         }
-        let observed = StructuralWalkObservation::read_projected(
-            basis.runtime,
-            basis.origin,
-            basis.execution,
-            StructuralWalkQuery {
-                relation: subject,
-                roots: &roots,
-                entity_kind: layout.from,
-                relation_kind: layout.kind,
-                direction: located.direction,
-                maximum_work: None,
-                control: Some(&control),
-            },
-            context,
-        );
+        let observed = if let Some(contains) = endpoint_filter {
+            let scope = PinnedStructuralWalkScope::new(&roots, layout.from, layout.kind, located.direction)
+                .with_control(&control)
+                .with_endpoint_filter(contains);
+            basis.runtime.complete_relation_walk(basis.execution, scope).map(Walk::Disclosed)
+        } else {
+            StructuralWalkObservation::read_projected(
+                basis.runtime,
+                basis.origin,
+                basis.execution,
+                StructuralWalkQuery {
+                    relation: subject,
+                    roots: &roots,
+                    entity_kind: layout.from,
+                    relation_kind: layout.kind,
+                    direction: located.direction,
+                    maximum_work: None,
+                    control: Some(&control),
+                },
+                context,
+            ).map(Walk::Complete)
+        };
         let (reads, units) = match &observed {
             Ok(body) => (body.native().reads(), body.native().work_units()),
             Err(stop) => (stop.reads, stop.work),
+        };
+        let units = if endpoint_filter.is_some() {
+            // Native meters the physical reads. Query evidence describes the
+            // induced walk, including only the admitted edges and endpoints.
+            reads.adjacency_lists.saturating_add(reads.relation_records).saturating_add(reads.entity_records)
+        } else {
+            units
         };
         // Acquired Native work is reported before either the original caller's
         // stop or any later adapter/physical denial can return.
@@ -95,15 +126,19 @@ pub fn advance<E, Phase>(
         let prior = frontier
             .first_key_value()
             .and_then(|(_, source)| source.walks());
-        let dependencies =
-            StructuralWalkDependencies::append(prior, &body, basis.execution, context)
-                .map_err(|cause| RootPathReadDenial::native(subject, cause))?;
-        if let Some(source) = &mut selected.set_source {
-            source
-                .record_walk(&body, basis.execution, context)
-                .map_err(|cause| RootPathReadDenial::native(subject, cause))?;
-            ports.notify(RootPathReadObservation::SourceCopy { units: 1, subject })?;
-        }
+        let dependencies = match &body {
+            Walk::Complete(body) => {
+                if let Some(source) = &mut selected.set_source {
+                    source
+                        .record_walk(body, basis.execution, context)
+                        .map_err(|cause| RootPathReadDenial::native(subject, cause))?;
+                    ports.notify(RootPathReadObservation::SourceCopy { units: 1, subject })?;
+                }
+                Some(StructuralWalkDependencies::append(prior, body, basis.execution, context)
+                    .map_err(|cause| RootPathReadDenial::native(subject, cause))?)
+            }
+            Walk::Disclosed(_) => None,
+        };
         let mut next = BTreeMap::new();
         for visit in body.native().visits() {
             ports.check(subject)?;
@@ -121,7 +156,7 @@ pub fn advance<E, Phase>(
                 return Err(RootPathReadDenial::traversal(subject));
             }
             ports.notify(RootPathReadObservation::SourceCopy {
-                units: predecessor.source_count() + 1,
+                units: predecessor.source_count() + usize::from(dependencies.is_some()),
                 subject,
             })?;
             selected
@@ -133,7 +168,9 @@ pub fn advance<E, Phase>(
             source
                 .observe_entity(basis.execution, visit.entity.entity_id)
                 .map_err(|cause| RootPathReadDenial::native(subject, cause))?;
-            source.set_walks(Arc::clone(&dependencies));
+            if let Some(dependencies) = &dependencies {
+                source.set_walks(Arc::clone(dependencies));
+            }
             next.insert(visit.entity.entity_id, source);
         }
         ports.check(subject)?;

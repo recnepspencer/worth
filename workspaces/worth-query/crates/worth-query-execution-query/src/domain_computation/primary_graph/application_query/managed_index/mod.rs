@@ -20,7 +20,7 @@ pub mod invariant_read;
 pub mod invocation;
 
 pub mod applied_read;
-mod maintained_read;
+pub(super) mod maintained_read;
 pub mod realized_footprint;
 pub use invariant_read::WorthQueryManagedIndexInvariantDenial;
 mod node_backing;

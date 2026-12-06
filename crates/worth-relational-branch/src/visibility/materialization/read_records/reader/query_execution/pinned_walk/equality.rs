@@ -52,6 +52,7 @@ impl PinnedStructuralWalk {
                     maximum_work: None,
                     budget: None,
                     control,
+                    endpoint_filter: None,
                     #[cfg(test)]
                     observer: None,
                 };

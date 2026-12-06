@@ -122,7 +122,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         let absent = match (committed, &scope) {
             (Ok(issued), Ok(scope)) if issued.scope().entity_id() == scope.entity_id() => {
                 return self.with_resolved_plan::<B, R, E>(
-                    execution, &installed, parameters, &principal, &issued, native, consume,
+                    execution, &installed, parameters, &principal, &issued, None, native, consume,
                 )
             }
             (Ok(_), _) => None,

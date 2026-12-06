@@ -9,6 +9,8 @@ use worth_query_declaration::facade::application_query::ApplicationManagedIndexB
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
+mod audience;
+
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     fn open_prepared<'a, B: ApplicationQueryBinding<S>, I: ApplicationManagedIndexBinding<S>>(
         &'a self,
@@ -125,6 +127,11 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         let allocation = SourceFactsAllocation::open(&execution)
             .map_err(|cause| crate::domain_computation::primary_graph::application_query::managed_index::denial::managed_index_denial(ReceiverCause::Execution(cause), None))?;
         let result = (|| {
+            if binding.query().read_graph().requires_row_audience() {
+                return self.ensure_audience_index_ready::<B, I>(
+                    &execution, binding, external, &mut plan, &allocation,
+                );
+            }
             let (index, context) =
                 self.open_prepared::<B, I>(&execution, binding, &mut plan, &allocation, true)?;
             match index

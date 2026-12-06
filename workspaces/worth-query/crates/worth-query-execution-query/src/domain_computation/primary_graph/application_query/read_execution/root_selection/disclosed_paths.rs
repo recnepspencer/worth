@@ -23,6 +23,11 @@ pub(super) fn select(
     spent: Option<&OneShotReadWorkObservation<'_>>,
     interruption: super::super::ReadInterruption<'_>,
 ) -> Result<BoundedRootSelection, WorthQueryApplicationReadExecutionDenial> {
+    if plan.scope_entity == plan.contract.root_entity() && !audience.contains(plan.root) {
+        return Err(super::read_execution_denial(
+            super::WorthQueryApplicationReadExecutionDenialKind::ProjectionUnavailable, plan.name,
+        ));
+    }
     let basis = RootPathReadBasis {
         execution,
         runtime,

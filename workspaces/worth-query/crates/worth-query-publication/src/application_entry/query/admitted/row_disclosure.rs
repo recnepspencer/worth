@@ -6,9 +6,9 @@ use worth_query_execution::facade::primary_graph::{
 };
 use worth_query_installation::facade::WorthQueryInstalledGraphReadContract;
 
-pub(super) fn direct_row_disclosure(graph: &WorthQueryInstalledGraphReadContract) -> bool {
+pub(super) fn disclosed_query_scope(graph: &WorthQueryInstalledGraphReadContract, scope_entity: &str) -> bool {
     graph.requires_row_audience()
-        && graph.root_paths().is_empty()
+        && graph.root_entity() == scope_entity
         && graph.managed_index_selection().is_none()
 }
 

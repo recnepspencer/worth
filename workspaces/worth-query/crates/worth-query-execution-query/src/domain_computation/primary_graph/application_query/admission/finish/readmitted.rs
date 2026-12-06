@@ -80,6 +80,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             parameters,
             controls,
             pending_governance,
+            None,
             |basis, security| {
                 let selected = admit_application_query_permission_basis(execution, self, basis)?;
                 let prepared = ensure_query_truth_and_security_indexes_admitted(
