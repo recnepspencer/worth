@@ -10,6 +10,8 @@ mod allocation_authority;
 mod effect_fate_cleanup;
 #[path = "tests/exact_receipt.rs"]
 mod exact_receipt;
+#[path = "tests/retained_copy_proof.rs"]
+mod retained_copy_proof;
 
 use super::write_progression::CandidateFrameEffectFailure;
 use allocation_authority::{publication_allocation, test_pool};

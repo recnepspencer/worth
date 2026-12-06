@@ -145,12 +145,13 @@ impl CandidateFrameCoordinate {
     }
 }
 
+/// Submitted candidate bytes. Construction computes nothing over them: the
+/// session proves its resident copy against these exact bytes.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::physical_runtime::record_serving) struct CandidateFrame {
     role: CandidateFrameRole,
     coordinate: CandidateFrameCoordinate,
     bytes: Vec<u8>,
-    checksum: u32,
 }
 
 impl CandidateFrame {
@@ -159,12 +160,10 @@ impl CandidateFrame {
         coordinate: CandidateFrameCoordinate,
         bytes: Vec<u8>,
     ) -> Self {
-        let checksum = worth_store_physical_format::durable_artifact_checksum(&bytes);
         Self {
             role,
             coordinate,
             bytes,
-            checksum,
         }
     }
 
@@ -184,10 +183,6 @@ impl CandidateFrame {
 
     pub(in crate::physical_runtime::record_serving) fn into_bytes(self) -> Vec<u8> {
         self.bytes
-    }
-
-    pub(in crate::physical_runtime::record_serving) const fn checksum(&self) -> u32 {
-        self.checksum
     }
 }
 
