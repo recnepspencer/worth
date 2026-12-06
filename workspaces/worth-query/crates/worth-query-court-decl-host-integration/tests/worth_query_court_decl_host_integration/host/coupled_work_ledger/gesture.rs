@@ -268,7 +268,7 @@ fn a_parent_commit_refuses_pinned_adoption_and_preserves_the_preview() {
     });
 }
 
-fn preview(
+pub(super) fn preview(
     gesture: &OwnedWorkspaceGesture<Schema, Program>,
     key: u64,
     value: u64,

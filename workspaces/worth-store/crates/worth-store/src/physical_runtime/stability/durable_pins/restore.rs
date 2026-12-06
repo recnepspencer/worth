@@ -14,6 +14,8 @@ pub(in crate::physical_runtime) struct RootPinJournalDamaged;
 
 /// Replay entries `1..=head` in order through the same kernel transitions
 /// that recorded them. Reader loans are process-local and start at zero.
+/// Every pin still live must find its exact root among `prior_roots` and
+/// `current`; one that cannot is damage, never a pin without its manifest.
 ///
 /// Read one fixed window at a time and apply it oldest first.
 pub(in crate::physical_runtime) fn replay(
@@ -87,6 +89,9 @@ fn apply(
             payload,
         } => {
             let manifest = roots.get(&root).cloned();
+            if manifest.is_none() {
+                missing.insert(pin);
+            }
             core.acquire_exact(
                 pin,
                 root,

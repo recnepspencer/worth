@@ -27,6 +27,17 @@ impl ServingPhysicalRuntime {
             .pin_current_root(parent, policy, payload)
     }
 
+    /// Writes every unpublished WAL-first commit to media before a durable pin
+    /// entry names one of their roots: chain publication writes each root a
+    /// live pin holds. A refused publication refuses the pin.
+    pub(in crate::physical_runtime) fn publish_pinned_roots(&self) -> Result<(), RootPinDenial> {
+        self.parts
+            .publication
+            .publish_committed_chain()
+            .map(drop)
+            .map_err(|_| RootPinDenial::StorageUnavailable)
+    }
+
     /// A protected reader of a pinned, possibly displaced, root.
     pub(in crate::physical_runtime) fn pinned_root_reader(
         &self,
