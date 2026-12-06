@@ -26,7 +26,8 @@ pub enum DurablePublicationPhase {
 }
 
 pub use append::{
-    plan_wal_frame_append, PlannedWalFrameAppend, WalAppendFrontier, WalFramePlanningDenial,
+    plan_assembled_wal_frame_append, plan_wal_frame_append, PlannedWalFrameAppend,
+    WalAppendFrontier, WalFramePlanningDenial,
 };
 pub use artifact_store::{
     inspect_bounded_wal_active_tail_with_evidence, inspect_complete_wal_segment,

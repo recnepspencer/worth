@@ -1,13 +1,14 @@
 use super::*;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use worth_store_physical_format::wal_frame::WAL_FRAME_V1_HEADER_BYTES;
 
 #[test]
 fn member_payload_does_not_survive_failure_or_unwind() {
     let mut scratch = WalFrameScratch::default();
     assert_eq!(scratch.payload.capacity(), INITIAL_CAPACITY);
     let mut group = scratch.group();
-    let refused: Result<(), ()> = group.encode_member(|bytes| {
-        bytes.extend_from_slice(b"refused");
+    let refused: Result<(), ()> = group.encode_member(|mut assembly| {
+        assembly.payload_writer().extend_from_slice(b"refused");
         Err(())
     });
     assert_eq!(refused, Err(()));
@@ -15,8 +16,9 @@ fn member_payload_does_not_survive_failure_or_unwind() {
     assert_eq!(group.scratch.payload.capacity(), INITIAL_CAPACITY);
 
     let unwound = catch_unwind(AssertUnwindSafe(|| {
-        group.encode_member::<()>(|bytes| {
-            assert!(bytes.is_empty());
+        group.encode_member::<()>(|mut assembly| {
+            let bytes = assembly.payload_writer();
+            assert_eq!(bytes.len(), WAL_FRAME_V1_HEADER_BYTES);
             bytes.resize(RETAIN_CEILING + 1, 7);
             panic!("interrupted member encoding");
         });
@@ -24,8 +26,9 @@ fn member_payload_does_not_survive_failure_or_unwind() {
     assert!(unwound.is_err());
     assert!(group.scratch.payload.is_empty());
     assert_eq!(group.scratch.payload.capacity(), 0);
-    group.encode_member(|bytes| {
-        assert!(bytes.is_empty());
+    group.encode_member(|mut assembly| {
+        let bytes = assembly.payload_writer();
+        assert_eq!(bytes.len(), WAL_FRAME_V1_HEADER_BYTES);
         assert_eq!(bytes.capacity(), INITIAL_CAPACITY);
     });
 }

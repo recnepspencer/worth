@@ -3,12 +3,14 @@
 //! This module interprets and constructs bytes. It does not perform file I/O,
 //! establish prefix continuity, bind Store authority, or select recovery policy.
 
+mod assembly;
 mod bounded_decode;
 mod checksum;
 mod encode;
 mod header;
 mod identity;
 
+pub use assembly::{SealedWalFrameV1, WalFrameV1Assembly, WalFrameV1Coordinates};
 pub use checksum::{
     wal_frame_v1_declared_identity_digest, wal_frame_v1_validation_digest,
     WalFrameV1CalculatedChecksums, WalFrameV1ChecksumCalculator,

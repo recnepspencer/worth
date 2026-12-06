@@ -4,6 +4,7 @@ mod claims;
 use self::claims::{contains, AnchorClaimKey};
 use std::collections::BTreeSet;
 
+use worth_store_physical_format::wal_frame::WalFrameV1Assembly;
 use worth_store_physical_format::{RecordAnchorName, MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES};
 
 const INITIAL_CAPACITY: usize = 64 * 1024;
@@ -61,9 +62,11 @@ impl WalGroupScratch<'_> {
         true
     }
 
-    pub fn encode_member<T>(&mut self, encode: impl FnOnce(&mut Vec<u8>) -> T) -> T {
+    /// Lends the scratch as one member frame's assembly buffer; the frame
+    /// is sealed and shared before the lease ends.
+    pub fn encode_member<T>(&mut self, encode: impl FnOnce(WalFrameV1Assembly<'_>) -> T) -> T {
         let mut payload = WalMemberPayload(&mut self.scratch.payload);
-        encode(payload.bytes())
+        encode(WalFrameV1Assembly::begin(payload.bytes()))
     }
 }
 

@@ -26,7 +26,7 @@ struct PlannedMaintenanceFrame {
     payload_digest: [u8; 32],
     frame_identity_digest: [u8; 32],
     frame_payload_digest: [u8; 32],
-    bytes: Vec<u8>,
+    bytes: std::sync::Arc<[u8]>,
     frontier: WalAppendFrontier,
     segment: worth_store_wal::WalSegmentId,
     generation: worth_store_wal::WalSegmentGeneration,

@@ -1,3 +1,5 @@
+use worth_store_physical_format::wal_frame::WalFrameV1Assembly;
+
 use crate::{
     artifact_store::{WalArtifactStoreDenial, WalFrameAppendPlan},
     LogSequenceNumber, WalLsnRange, WalSegmentGeneration, WalSegmentId,
@@ -88,12 +90,7 @@ pub fn plan_wal_frame_append(
     declared_identity: &str,
     payload: &[u8],
 ) -> Result<PlannedWalFrameAppend, WalFramePlanningDenial> {
-    if frontier
-        .last_lsn_end
-        .is_some_and(|last| last != range.start())
-    {
-        return Err(WalFramePlanningDenial::RangeNotContiguous);
-    }
+    require_contiguous(frontier, range)?;
     let frame = crate::artifact_store::encode_wal_frame_at_frontier(
         frontier.segment.get(),
         frontier.generation.get(),
@@ -105,6 +102,54 @@ pub fn plan_wal_frame_append(
         frontier.last_lsn_end.map(LogSequenceNumber::get),
     )
     .map_err(map_frame_denial)?;
+    planned_at(frontier, range, frame)
+}
+
+/// Plans the frame whose payload the writer assembled in place, with the
+/// same bytes, denials and resulting frontier as [`plan_wal_frame_append`]
+/// over that payload. The payload is hashed where it lies and the sealed
+/// frame is copied once into the plan's shared allocation.
+pub fn plan_assembled_wal_frame_append(
+    frontier: WalAppendFrontier,
+    range: WalLsnRange,
+    declared_identity: &str,
+    assembly: WalFrameV1Assembly<'_>,
+) -> Result<PlannedWalFrameAppend, WalFramePlanningDenial> {
+    require_contiguous(frontier, range)?;
+    let frame = crate::artifact_store::seal_wal_frame_at_frontier(
+        [
+            frontier.segment.get(),
+            frontier.generation.get(),
+            range.start().get(),
+            range.end_exclusive().get(),
+        ],
+        declared_identity,
+        assembly,
+        frontier.valid_prefix_bytes,
+        frontier.last_lsn_end.map(LogSequenceNumber::get),
+    )
+    .map_err(map_frame_denial)?;
+    planned_at(frontier, range, frame)
+}
+
+fn require_contiguous(
+    frontier: WalAppendFrontier,
+    range: WalLsnRange,
+) -> Result<(), WalFramePlanningDenial> {
+    if frontier
+        .last_lsn_end
+        .is_some_and(|last| last != range.start())
+    {
+        return Err(WalFramePlanningDenial::RangeNotContiguous);
+    }
+    Ok(())
+}
+
+fn planned_at(
+    frontier: WalAppendFrontier,
+    range: WalLsnRange,
+    frame: WalFrameAppendPlan,
+) -> Result<PlannedWalFrameAppend, WalFramePlanningDenial> {
     let encoded_bytes = u64::try_from(frame.encoded_frame().len())
         .map_err(|_| WalFramePlanningDenial::LengthOverflow)?;
     let next_bytes = frontier
@@ -162,6 +207,82 @@ mod tests {
             first.resulting_frontier().valid_prefix_bytes()
         );
         assert_eq!(second.frame().prefix_bytes_scanned(), 0);
+    }
+
+    fn assembled(
+        frontier: WalAppendFrontier,
+        range: WalLsnRange,
+        payload: &[u8],
+    ) -> Result<PlannedWalFrameAppend, WalFramePlanningDenial> {
+        let mut buffer = Vec::new();
+        let mut assembly = WalFrameV1Assembly::begin(&mut buffer);
+        assembly.payload_writer().extend_from_slice(payload);
+        plan_assembled_wal_frame_append(frontier, range, "member-a", assembly)
+    }
+
+    #[test]
+    fn an_assembled_frame_plans_the_same_bytes_digest_and_frontier() {
+        let segment = WalSegmentId::new(4).unwrap();
+        let generation = WalSegmentGeneration::new(2).unwrap();
+        let range = |start, end| {
+            WalLsnRange::new(LogSequenceNumber::new(start), LogSequenceNumber::new(end)).unwrap()
+        };
+        for (frontier, range, length) in [
+            (
+                WalAppendFrontier::empty(segment, generation),
+                range(1, 2),
+                1,
+            ),
+            (
+                WalAppendFrontier::observed(segment, generation, 9_000, LogSequenceNumber::new(7)),
+                range(7, 9),
+                13_640,
+            ),
+        ] {
+            let payload = vec![0x5a; length];
+            let copied = plan_wal_frame_append(frontier, range, "member-a", &payload).unwrap();
+            let shared = assembled(frontier, range, &payload).unwrap();
+            assert_eq!(
+                shared.frame().encoded_frame(),
+                copied.frame().encoded_frame()
+            );
+            assert_eq!(shared.frame().frame_digest(), copied.frame().frame_digest());
+            assert_eq!(
+                shared.frame().admitted_header(),
+                copied.frame().admitted_header()
+            );
+            assert_eq!(shared.resulting_frontier(), copied.resulting_frontier());
+            assert_eq!(
+                shared.frame().relative_path(),
+                copied.frame().relative_path()
+            );
+            assert_eq!(
+                shared.frame().shared_encoded_frame().as_ptr(),
+                shared.frame().encoded_frame().as_ptr()
+            );
+        }
+    }
+
+    #[test]
+    fn an_assembled_frame_is_refused_where_the_copying_plan_is_refused() {
+        let segment = WalSegmentId::new(1).unwrap();
+        let generation = WalSegmentGeneration::new(1).unwrap();
+        let observed =
+            WalAppendFrontier::observed(segment, generation, 88, LogSequenceNumber::new(9));
+        let gap = WalLsnRange::new(LogSequenceNumber::new(10), LogSequenceNumber::new(11)).unwrap();
+        assert_eq!(
+            assembled(observed, gap, b"redo").err(),
+            Some(WalFramePlanningDenial::RangeNotContiguous)
+        );
+        let next = WalLsnRange::new(LogSequenceNumber::new(9), LogSequenceNumber::new(10)).unwrap();
+        assert_eq!(
+            assembled(observed, next, b"").err(),
+            Some(WalFramePlanningDenial::InvalidFrame)
+        );
+        assert_eq!(
+            plan_wal_frame_append(observed, next, "member-a", b"").err(),
+            Some(WalFramePlanningDenial::InvalidFrame)
+        );
     }
 
     #[test]

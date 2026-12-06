@@ -180,7 +180,7 @@ impl PhysicalWalAppendPort {
 pub(super) fn prepare_wal_frame_command(
     port: &PhysicalWalAppendPort,
     artifact: ArtifactTreeFile,
-    payload: Vec<u8>,
+    payload: std::sync::Arc<[u8]>,
     payload_digest: [u8; 32],
     scope: PhysicalWalAppendScope,
     commit_critical: bool,

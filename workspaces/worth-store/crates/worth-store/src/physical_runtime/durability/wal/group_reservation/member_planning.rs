@@ -5,7 +5,7 @@ use worth_store_physical_format::{
     PersistedPhysicalRecoveryOperation,
 };
 use worth_store_wal::{
-    plan_wal_frame_append, LogSequenceNumber, WalAppendFrontier, WalLsnRange,
+    plan_assembled_wal_frame_append, LogSequenceNumber, WalAppendFrontier, WalLsnRange,
     WalSegmentArtifactIdentity,
 };
 
@@ -105,7 +105,7 @@ pub(super) fn wal_artifact(identity: WalSegmentArtifactIdentity) -> ArtifactTree
     ArtifactTreeDirectory::families()
         .child("wal")
         .expect("the Store-owned WAL directory is portable")
-        .file(&identity.file_name())
+        .file(identity.file_name())
         .expect("canonical WAL artifact names are portable")
 }
 
@@ -231,8 +231,8 @@ fn plan_member(
         binding.mutation_identity(),
         lsn_range,
     );
-    let (binding, redo, frame) = scratch.encode_member(|payload| {
-        let mut prefix = MemberPayloadPrefix::reserve(payload);
+    let (binding, redo, frame) = scratch.encode_member(|mut assembly| {
+        let mut prefix = MemberPayloadPrefix::reserve(assembly.payload_writer());
         let redo = write_redo_member(
             prefix.payload(),
             &data,
@@ -242,9 +242,14 @@ fn plan_member(
             lsn_range,
         );
         let binding = binding.allocate_wal(group, member, &redo);
-        let payload = prefix.seal(&binding, &redo);
+        prefix.seal(&binding, &redo);
         let declared_identity = declared_member_identity(&binding);
-        let frame = plan_wal_frame_append(frontier, lsn_range, declared_identity.as_str(), payload);
+        let frame = plan_assembled_wal_frame_append(
+            frontier,
+            lsn_range,
+            declared_identity.as_str(),
+            assembly,
+        );
         (binding, redo, frame)
     });
     let frame = match frame {
