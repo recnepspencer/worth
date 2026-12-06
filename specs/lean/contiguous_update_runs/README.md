@@ -62,3 +62,10 @@ Expected: `Lean kernel audit PASSED` and `0 changed`.
   counts a monotone index list and refuses a decreasing one.
 
 `planner/leaf_updates/tests.rs` keeps the merge courts on the run inputs.
+
+The free-space successor rewrite
+(`planning/free_space_routing/successor/update_runs.rs`) splits its sorted run
+of free-space updates by the same `assign_updates`; its court
+`runs_equal_the_map_assignment_and_its_comparisons_for_every_small_world`
+covers three layouts under every subset of thirteen keys, and its leaf merge
+is `specs/lean/free_space_update_runs`.

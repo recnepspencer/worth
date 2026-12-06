@@ -14,7 +14,9 @@ use super::super::super::{AdmittedPhysicalRecordFormat, AdmittedRecordAccessPoli
 use super::super::inline_plan_failure::manifest_lookup_failure;
 use super::reader::FreeSpaceReader;
 mod repack;
+mod update_runs;
 pub(in crate::physical_runtime::record_serving) use repack::free_space_repack_bytes;
+use update_runs::{assign_updates, merge_leaf, sorted_updates, KeyedUpdate, MergedLeaf};
 
 #[cfg(test)]
 #[path = "successor/tests.rs"]
@@ -117,20 +119,17 @@ fn plan_with_source<S: FreeSpaceBlockSource>(
         inserted: 0,
         removed: 0,
     };
+    let updates = sorted_updates(&request.updates);
     let mut roots = match current.root() {
         Some(root) if request.node_capacity != current.node_capacity() => planner
-            .rewrite_all(root, &request.updates)
+            .rewrite_all(root, &updates)
             .map_err(manifest_lookup_failure)?,
         Some(root) => planner
-            .rewrite_root(root, &request.updates)
+            .rewrite_root(root, &updates)
             .map_err(manifest_lookup_failure)?,
-        None => {
-            let mut entries = BTreeMap::new();
-            planner.apply_updates(&mut entries, &request.updates);
-            planner
-                .write_leaves(entries.into_values().collect())
-                .map_err(manifest_lookup_failure)?
-        }
+        None => planner
+            .write_merged_leaf(Vec::new(), &updates)
+            .map_err(manifest_lookup_failure)?,
     };
     while roots.len() > 1 {
         roots = planner
@@ -204,7 +203,7 @@ impl<S: FreeSpaceBlockSource> FreeSpacePlanner<'_, S> {
     fn rewrite_root(
         &mut self,
         reference: FreeSpaceBlockReference,
-        updates: &BTreeMap<FreeSpaceKey, FreeSpaceUpdate>,
+        updates: &[KeyedUpdate],
     ) -> Result<Vec<FreeSpaceBlockReference>, ManifestLookupFailure> {
         self.rewrite_inner(reference, updates, true)
     }
@@ -212,22 +211,17 @@ impl<S: FreeSpaceBlockSource> FreeSpacePlanner<'_, S> {
     fn rewrite_all(
         &mut self,
         reference: FreeSpaceBlockReference,
-        updates: &BTreeMap<FreeSpaceKey, FreeSpaceUpdate>,
+        updates: &[KeyedUpdate],
     ) -> Result<Vec<FreeSpaceBlockReference>, ManifestLookupFailure> {
         match self.source.read_block(reference, &mut self.discovery)? {
             PhysicalFreeSpaceMembershipBlock::Leaf { entries, .. } => {
-                let mut merged = entries
-                    .into_iter()
-                    .map(|entry| (FreeSpaceKey::from(entry), entry))
-                    .collect::<BTreeMap<_, _>>();
-                self.apply_updates(&mut merged, updates);
-                self.write_leaves(merged.into_values().collect())
+                self.write_merged_leaf(entries, updates)
             }
             PhysicalFreeSpaceMembershipBlock::Branch { children, .. } => {
-                let assigned = self.assign_updates(&children, updates);
+                let assigned = assign_updates(&children, updates, &mut self.discovery)?;
                 let mut rewritten = Vec::new();
                 for (child, child_updates) in children.into_iter().zip(assigned) {
-                    rewritten.extend(self.rewrite_all(child, &child_updates)?);
+                    rewritten.extend(self.rewrite_all(child, child_updates)?);
                 }
                 self.write_branches(rewritten)
             }
@@ -237,7 +231,7 @@ impl<S: FreeSpaceBlockSource> FreeSpacePlanner<'_, S> {
     fn rewrite(
         &mut self,
         reference: FreeSpaceBlockReference,
-        updates: &BTreeMap<FreeSpaceKey, FreeSpaceUpdate>,
+        updates: &[KeyedUpdate],
     ) -> Result<Vec<FreeSpaceBlockReference>, ManifestLookupFailure> {
         self.rewrite_inner(reference, updates, false)
     }
@@ -245,26 +239,21 @@ impl<S: FreeSpaceBlockSource> FreeSpacePlanner<'_, S> {
     fn rewrite_inner(
         &mut self,
         reference: FreeSpaceBlockReference,
-        updates: &BTreeMap<FreeSpaceKey, FreeSpaceUpdate>,
+        updates: &[KeyedUpdate],
         at_root: bool,
     ) -> Result<Vec<FreeSpaceBlockReference>, ManifestLookupFailure> {
         match self.source.read_block(reference, &mut self.discovery)? {
             PhysicalFreeSpaceMembershipBlock::Leaf { entries, .. } => {
-                let mut merged = entries
-                    .into_iter()
-                    .map(|entry| (FreeSpaceKey::from(entry), entry))
-                    .collect::<BTreeMap<_, _>>();
-                self.apply_updates(&mut merged, updates);
-                self.write_leaves(merged.into_values().collect())
+                self.write_merged_leaf(entries, updates)
             }
             PhysicalFreeSpaceMembershipBlock::Branch { children, .. } => {
-                let assigned = self.assign_updates(&children, updates);
+                let assigned = assign_updates(&children, updates, &mut self.discovery)?;
                 let mut rewritten = Vec::new();
                 for (child, child_updates) in children.into_iter().zip(assigned) {
                     if child_updates.is_empty() {
                         rewritten.push(child);
                     } else {
-                        rewritten.extend(self.rewrite(child, &child_updates)?);
+                        rewritten.extend(self.rewrite(child, child_updates)?);
                     }
                 }
                 if at_root && rewritten.len() == 1 {
@@ -276,74 +265,55 @@ impl<S: FreeSpaceBlockSource> FreeSpacePlanner<'_, S> {
         }
     }
 
-    fn apply_updates(
+    /// Merges a leaf's entries with its run, counts the insertions and
+    /// removals, and writes the merged entries.
+    fn write_merged_leaf(
         &mut self,
-        entries: &mut BTreeMap<FreeSpaceKey, RecordFreeSpaceManifestEntry>,
-        updates: &BTreeMap<FreeSpaceKey, FreeSpaceUpdate>,
-    ) {
-        for (key, update) in updates {
-            match update {
-                FreeSpaceUpdate::Available(entry) => {
-                    if entries.insert(*key, *entry).is_none() {
-                        self.inserted += 1;
-                    }
-                }
-                FreeSpaceUpdate::Exhausted => {
-                    if entries.remove(key).is_some() {
-                        self.removed += 1;
-                    }
-                }
-            }
-        }
-    }
-
-    fn assign_updates(
-        &mut self,
-        children: &[FreeSpaceBlockReference],
-        updates: &BTreeMap<FreeSpaceKey, FreeSpaceUpdate>,
-    ) -> Vec<BTreeMap<FreeSpaceKey, FreeSpaceUpdate>> {
-        let mut assigned = std::iter::repeat_with(BTreeMap::new)
-            .take(children.len())
-            .collect::<Vec<_>>();
-        for (key, update) in updates {
-            let (index, comparisons) =
-                super::super::super::access::counted_search::partition_point(children, |child| {
-                    child.last() < *key
-                });
-            self.discovery.observe_comparisons(comparisons);
-            let index = index.min(children.len().saturating_sub(1));
-            assigned[index].insert(
-                *key,
-                match update {
-                    FreeSpaceUpdate::Available(entry) => FreeSpaceUpdate::Available(*entry),
-                    FreeSpaceUpdate::Exhausted => FreeSpaceUpdate::Exhausted,
-                },
-            );
-        }
-        assigned
+        entries: Vec<RecordFreeSpaceManifestEntry>,
+        updates: &[KeyedUpdate],
+    ) -> Result<Vec<FreeSpaceBlockReference>, ManifestLookupFailure> {
+        let MergedLeaf {
+            entries,
+            inserted,
+            removed,
+        } = merge_leaf(entries, updates);
+        self.inserted += inserted;
+        self.removed += removed;
+        self.write_leaves(entries)
     }
 
     fn write_leaves(
         &mut self,
         entries: Vec<RecordFreeSpaceManifestEntry>,
     ) -> Result<Vec<FreeSpaceBlockReference>, ManifestLookupFailure> {
-        if entries.is_empty() {
-            return Ok(Vec::new());
+        let capacity = usize::from(self.node_capacity);
+        if entries.len() <= capacity {
+            // An unsplit leaf moves its entries into its block.
+            return if entries.is_empty() {
+                Ok(Vec::new())
+            } else {
+                Ok(vec![self.write_leaf(entries)?])
+            };
         }
         entries
-            .chunks(usize::from(self.node_capacity))
-            .map(|chunk| {
-                let block = PhysicalFreeSpaceMembershipBlock::leaf(
-                    self.tree_identity,
-                    self.generation,
-                    self.allocate_block()?,
-                    chunk.to_vec(),
-                    self.node_capacity,
-                )
-                .ok_or(ManifestLookupFailure::Damaged)?;
-                Ok(self.stage(block))
-            })
+            .chunks(capacity)
+            .map(|chunk| self.write_leaf(chunk.to_vec()))
             .collect()
+    }
+
+    fn write_leaf(
+        &mut self,
+        entries: Vec<RecordFreeSpaceManifestEntry>,
+    ) -> Result<FreeSpaceBlockReference, ManifestLookupFailure> {
+        let block = PhysicalFreeSpaceMembershipBlock::leaf(
+            self.tree_identity,
+            self.generation,
+            self.allocate_block()?,
+            entries,
+            self.node_capacity,
+        )
+        .ok_or(ManifestLookupFailure::Damaged)?;
+        Ok(self.stage(block))
     }
 
     fn write_branches(
