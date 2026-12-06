@@ -56,6 +56,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewAdoptDenial {
             Self::Advancement(cause) => cause.user_summary(),
             Self::Adoption(AdoptionDenial::Merge(cause)) => return cause.user_summary(),
             Self::Adoption(_) => BUSY,
+            Self::RetireUnchanged(cause) => cause.user_summary(),
             Self::Authorization(cause) => cause.user_summary(),
             Self::ReadOverlay => {
                 Summary::with_message(Category::Validation, "A read overlay cannot be adopted.")

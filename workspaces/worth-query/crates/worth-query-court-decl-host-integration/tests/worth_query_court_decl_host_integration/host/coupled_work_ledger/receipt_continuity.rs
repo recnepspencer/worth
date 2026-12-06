@@ -5,6 +5,7 @@ use super::{
     *,
 };
 mod foreign_publication;
+mod gesture_replay;
 
 use std::{num::NonZeroUsize, path::Path};
 use worth_foundational::facade::RecordedCommitIdentity;
@@ -236,9 +237,14 @@ fn adopt_from(
         assert_original_receipt(&original, committed.receipt());
         (expected, original)
     });
-    gesture
-        .adopt()
-        .unwrap_or_else(|(_, cause)| panic!("{cause:?}"));
+    let worth_query_host::facade::WorkspaceGestureAdoption::AdoptedWithPin { receipt, snapshot } =
+        gesture
+            .adopt_and_pin()
+            .unwrap_or_else(|(_, cause)| panic!("{cause:?}"))
+    else {
+        panic!("the adopted revision pins");
+    };
+    assert_eq!(snapshot.selected_commit(), &receipt.commit);
     recorded
 }
 

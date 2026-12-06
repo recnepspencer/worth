@@ -55,7 +55,10 @@ pub use historical_cursor::{
     HistoricalCursorStream, MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard,
     RetainedBasisToken, RetainedRevisionReceipt,
 };
-pub(crate) use preview::{fresh_preview_scope, with_default_preview_deadline, DetachedPreviewFork};
+pub(crate) use preview::{
+    fresh_preview_scope, with_default_preview_deadline, DetachedPreviewFork, PreviewAdoption,
+    SettledPreview,
+};
 pub use preview::{
     PreviewMode, WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure,
     WorthQueryPreviewDiscardDenial, WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork,

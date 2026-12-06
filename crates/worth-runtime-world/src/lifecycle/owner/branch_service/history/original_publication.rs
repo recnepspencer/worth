@@ -1,4 +1,4 @@
-//! Exact read custody for one original publication on a workspace mainline.
+//! Exact read custody for an original publication in a workspace lineage.
 use super::*;
 use crate::branch::ProductBranchAncestorSelectionDenial as Denial;
 use crate::history::{AncestorSelectionPath, CompositeAncestorSelectionDenial};

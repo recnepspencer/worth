@@ -2,6 +2,13 @@ module WorkspaceUndoVerify {
   import WorkspaceUndo(MUTANT = "").* from "./WorkspaceUndo"
 }
 
+module AdoptedUnchangedGesture {
+  import WorkspaceUndo(MUTANT = "adopt_unchanged").* from "./WorkspaceUndo"
+
+  run adoptingAnUnchangedGestureFailsTest = init.then(take("gesture_unchanged"))
+    .expect(not(UnchangedGesturePreservesHead))
+}
+
 module DroppedTransactionTap {
   import WorkspaceUndo(MUTANT = "drop_tap").* from "./WorkspaceUndo"
 
