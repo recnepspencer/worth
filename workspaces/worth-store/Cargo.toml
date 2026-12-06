@@ -1,6 +1,6 @@
 [workspace]
 "resolver" = "3"
-"members" = ["crates/worth-store-application", "crates/worth-store", "crates/worth-store-analysis", "crates/worth-store-aspect-native", "crates/worth-store-authority", "crates/worth-store-blob-chunks", "crates/worth-store-branch-deltas", "crates/worth-store-budgets", "crates/worth-store-buffer-pool", "crates/worth-store-bulk", "crates/worth-store-certification", "crates/worth-store-claim-boundaries", "crates/worth-store-contracts", "crates/worth-store-court-aspect-native", "crates/worth-store-court-branch-deltas", "crates/worth-store-court-buffer-pool", "crates/worth-store-court-layout-indexes", "crates/worth-store-court-layout-indexes-replication", "crates/worth-store-court-maintenance-recovery-runtime-replication", "crates/worth-store-court-physical-format", "crates/worth-store-court-physical-integrity", "crates/worth-store-court-physical-isolation", "crates/worth-store-court-recovery-runtime-replication", "crates/worth-store-court-recovery-runtime-replication-phase-eight-process", "crates/worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal", "crates/worth-store-court-recovery-runtime-replication-production-entry-certified-release-serving", "crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving", "crates/worth-store-court-recovery-runtime-replication-store-physical-blob-journeys", "crates/worth-store-court-recovery-runtime-replication-store-physical-record-journeys-durability-admission", "crates/worth-store-court-recovery-runtime-replication-store-physical-record-journeys-record-chunk-views", "crates/worth-store-testkit-application-oracle", "crates/worth-store-court-application", "crates/worth-store-court-application-replication", "crates/worth-store-court-snapshots", "crates/worth-store-court-source", "crates/worth-store-court-store", "crates/worth-store-court-store-replication-physical-blob-journeys", "crates/worth-store-court-store-replication-physical-record-journeys-durability-admission", "crates/worth-store-court-store-replication-physical-record-journeys-physical-work", "crates/worth-store-court-store-replication", "crates/worth-store-extensions", "crates/worth-store-formal-models", "crates/worth-store-io-scheduler", "crates/worth-store-layout-indexes", "crates/worth-store-live-query", "crates/worth-store-lsm-authority", "crates/worth-store-maintenance", "crates/worth-store-modes", "crates/worth-store-offline-integrity-observer", "crates/worth-store-offline-verifier", "crates/worth-store-operations", "crates/worth-store-physical-backend", "crates/worth-store-physical-certification", "crates/worth-store-physical-format", "crates/worth-store-physical-integrity", "crates/worth-store-physical-isolation", "crates/worth-store-readiness", "crates/worth-store-reclaim-policy", "crates/worth-store-recovery-physics", "crates/worth-store-recovery-runtime", "crates/worth-store-relational", "crates/worth-store-replication", "crates/worth-store-retention", "crates/worth-store-schema-lineage", "crates/worth-store-security", "crates/worth-store-snapshots", "crates/worth-store-subscription-support", "crates/worth-store-test-support", "crates/worth-store-testkit-executables", "crates/worth-store-testkit-recovery-runtime", "crates/worth-store-testkit-store", "crates/worth-store-testkit-sweep", "crates/worth-store-tiering", "crates/worth-store-wal", "crates/worth-store-ordered-journal", "crates/worth-store-physical-observations", "tools/store-test-runner"]
+"members" = ["crates/worth-store-application", "crates/worth-store", "crates/worth-store-aspect-native", "crates/worth-store-authority", "crates/worth-store-blob-chunks", "crates/worth-store-budgets", "crates/worth-store-buffer-pool", "crates/worth-store-contracts", "crates/worth-store-court-aspect-native", "crates/worth-store-court-buffer-pool", "crates/worth-store-court-layout-indexes", "crates/worth-store-court-physical-format", "crates/worth-store-court-physical-integrity", "crates/worth-store-court-recovery-runtime-replication", "crates/worth-store-court-recovery-runtime-replication-phase-eight-process", "crates/worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal", "crates/worth-store-court-recovery-runtime-replication-production-entry-certified-release-serving", "crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving", "crates/worth-store-court-recovery-runtime-replication-store-physical-blob-journeys", "crates/worth-store-court-recovery-runtime-replication-store-physical-record-journeys-durability-admission", "crates/worth-store-court-recovery-runtime-replication-store-physical-record-journeys-record-chunk-views", "crates/worth-store-testkit-application-oracle", "crates/worth-store-court-application", "crates/worth-store-court-application-replication", "crates/worth-store-court-source", "crates/worth-store-court-store", "crates/worth-store-court-store-replication-physical-blob-journeys", "crates/worth-store-court-store-replication-physical-record-journeys-durability-admission", "crates/worth-store-court-store-replication-physical-record-journeys-physical-work", "crates/worth-store-court-store-replication", "crates/worth-store-io-scheduler", "crates/worth-store-layout-indexes", "crates/worth-store-lsm-authority", "crates/worth-store-offline-integrity-observer", "crates/worth-store-offline-verifier", "crates/worth-store-physical-backend", "crates/worth-store-physical-format", "crates/worth-store-physical-integrity", "crates/worth-store-physical-isolation", "crates/worth-store-reclaim-policy", "crates/worth-store-recovery-physics", "crates/worth-store-recovery-runtime", "crates/worth-store-relational", "crates/worth-store-retention", "crates/worth-store-security", "crates/worth-store-subscription-support", "crates/worth-store-test-support", "crates/worth-store-testkit-executables", "crates/worth-store-testkit-recovery-runtime", "crates/worth-store-testkit-store", "crates/worth-store-testkit-sweep", "crates/worth-store-tiering", "crates/worth-store-wal", "crates/worth-store-ordered-journal", "crates/worth-store-physical-observations", "tools/store-test-runner"]
 
 
 [workspace.package]
@@ -12,43 +12,27 @@ license = "BUSL-1.1"
 [workspace.dependencies]
 worth-store-application = { path = "crates/worth-store-application" }
 worth-store = { path = "crates/worth-store" }
-worth-store-analysis = { path = "crates/worth-store-analysis" }
 worth-store-aspect-native = { path = "crates/worth-store-aspect-native" }
 worth-store-authority = { path = "crates/worth-store-authority" }
 worth-store-blob-chunks = { path = "crates/worth-store-blob-chunks" }
-worth-store-branch-deltas = { path = "crates/worth-store-branch-deltas" }
-worth-store-bulk = { path = "crates/worth-store-bulk" }
 worth-store-budgets = { path = "crates/worth-store-budgets" }
 worth-store-buffer-pool = { path = "crates/worth-store-buffer-pool" }
-worth-store-certification = { path = "crates/worth-store-certification" }
-worth-store-claim-boundaries = { path = "crates/worth-store-claim-boundaries" }
 worth-store-contracts = { path = "crates/worth-store-contracts" }
-worth-store-extensions = { path = "crates/worth-store-extensions" }
-worth-store-formal-models = { path = "crates/worth-store-formal-models" }
 worth-store-io-scheduler = { path = "crates/worth-store-io-scheduler" }
 worth-store-layout-indexes = { path = "crates/worth-store-layout-indexes" }
-worth-store-live-query = { path = "crates/worth-store-live-query" }
 worth-store-lsm-authority = { path = "crates/worth-store-lsm-authority" }
-worth-store-maintenance = { path = "crates/worth-store-maintenance" }
-worth-store-modes = { path = "crates/worth-store-modes" }
 worth-store-offline-integrity-observer = { path = "crates/worth-store-offline-integrity-observer" }
 worth-store-offline-verifier = { path = "crates/worth-store-offline-verifier" }
-worth-store-operations = { path = "crates/worth-store-operations" }
 worth-store-physical-backend = { path = "crates/worth-store-physical-backend" }
-worth-store-physical-certification = { path = "crates/worth-store-physical-certification" }
 worth-store-physical-format = { path = "crates/worth-store-physical-format" }
 worth-store-physical-integrity = { path = "crates/worth-store-physical-integrity" }
 worth-store-physical-isolation = { path = "crates/worth-store-physical-isolation" }
-worth-store-readiness = { path = "crates/worth-store-readiness" }
 worth-store-reclaim-policy = { path = "crates/worth-store-reclaim-policy" }
 worth-store-recovery-physics = { path = "crates/worth-store-recovery-physics" }
 worth-store-recovery-runtime = { path = "crates/worth-store-recovery-runtime" }
 worth-store-relational = { path = "crates/worth-store-relational" }
-worth-store-replication = { path = "crates/worth-store-replication" }
 worth-store-retention = { path = "crates/worth-store-retention" }
-worth-store-schema-lineage = { path = "crates/worth-store-schema-lineage" }
 worth-store-security = { path = "crates/worth-store-security" }
-worth-store-snapshots = { path = "crates/worth-store-snapshots" }
 worth-store-subscription-support = { path = "crates/worth-store-subscription-support" }
 worth-store-test-support = { path = "crates/worth-store-test-support", default-features = false }
 worth-store-tiering = { path = "crates/worth-store-tiering" }
@@ -100,8 +84,8 @@ worth-signal.opt-level = 0
 worth-store-physical-observations.opt-level = 2
 worth-store-ordered-journal.opt-level = 2
 # Optimize the root path dependencies (overriding [profile.dev.package]'s
-# inherited opt-level = 0 entries), all 42 inner Store production crates, and
-# all 6 Store testkits/support crates in test builds. All 26 court crates and
+# inherited opt-level = 0 entries), all 26 inner Store production crates, and
+# all 6 Store testkits/support crates in test builds. All 21 court crates and
 # store-test-runner stay on [profile.test] opt-level = 0 so editing a court test
 # stays fast and never triggers an optimizing rebuild. Overflow checks remain
 # enforced by workspace [build] rustflags.
@@ -120,44 +104,28 @@ worth-relational-lineage.opt-level = 2
 worth-relational-mutation.opt-level = 2
 worth-signal.opt-level = 2
 worth-store.opt-level = 2
-worth-store-analysis.opt-level = 2
 worth-store-application.opt-level = 2
 worth-store-aspect-native.opt-level = 2
 worth-store-authority.opt-level = 2
 worth-store-blob-chunks.opt-level = 2
-worth-store-branch-deltas.opt-level = 2
 worth-store-budgets.opt-level = 2
 worth-store-buffer-pool.opt-level = 2
-worth-store-bulk.opt-level = 2
-worth-store-certification.opt-level = 2
-worth-store-claim-boundaries.opt-level = 2
 worth-store-contracts.opt-level = 2
-worth-store-extensions.opt-level = 2
-worth-store-formal-models.opt-level = 2
 worth-store-io-scheduler.opt-level = 2
 worth-store-layout-indexes.opt-level = 2
-worth-store-live-query.opt-level = 2
 worth-store-lsm-authority.opt-level = 2
-worth-store-maintenance.opt-level = 2
-worth-store-modes.opt-level = 2
 worth-store-offline-integrity-observer.opt-level = 2
 worth-store-offline-verifier.opt-level = 2
-worth-store-operations.opt-level = 2
 worth-store-physical-backend.opt-level = 2
-worth-store-physical-certification.opt-level = 2
 worth-store-physical-format.opt-level = 2
 worth-store-physical-integrity.opt-level = 2
 worth-store-physical-isolation.opt-level = 2
-worth-store-readiness.opt-level = 2
 worth-store-reclaim-policy.opt-level = 2
 worth-store-recovery-physics.opt-level = 2
 worth-store-recovery-runtime.opt-level = 2
 worth-store-relational.opt-level = 2
-worth-store-replication.opt-level = 2
 worth-store-retention.opt-level = 2
-worth-store-schema-lineage.opt-level = 2
 worth-store-security.opt-level = 2
-worth-store-snapshots.opt-level = 2
 worth-store-subscription-support.opt-level = 2
 worth-store-test-support.opt-level = 2
 worth-store-testkit-application-oracle.opt-level = 2

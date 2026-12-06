@@ -54,14 +54,6 @@
 //! let counters: BlobLifecycleCounterSnapshot = todo!();
 //! requires_lifecycle_receipt(counters);
 //! ```
-//! S.6 placement readiness seeds cannot construct lifecycle receipts:
-//! ```compile_fail
-//! use worth_store_blob_chunks::LifecycleReceipt;
-//! use worth_store_readiness::S6ClosedS7PlacementAdmissionSeed;
-//! fn requires_lifecycle_receipt(_: LifecycleReceipt) {}
-//! let seed: S6ClosedS7PlacementAdmissionSeed = todo!();
-//! requires_lifecycle_receipt(seed);
-//! ```
 //! Scoped chunks cannot be synthesized from raw fields:
 //! ```compile_fail
 //! use worth_store_blob_chunks::ScopedBlobChunk;

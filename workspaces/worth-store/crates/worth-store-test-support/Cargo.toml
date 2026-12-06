@@ -58,13 +58,6 @@ layout-fixtures = [
     "dep:worth-store-layout-indexes",
     "dep:worth-store-lsm-authority",
 ]
-certification-world = [
-    "layout-fixtures",
-    "physical-compaction-fixtures",
-    "scheduling-fixtures",
-    "dep:worth-store-blob-chunks",
-    "dep:worth-store-physical-certification",
-]
 
 [dependencies]
 worth-store-ordered-journal.workspace = true
@@ -80,13 +73,11 @@ worth-proof = { path = "../../../../crates/worth-proof", optional = true }
 worth-store = { workspace = true, optional = true }
 worth-store-aspect-native = { workspace = true, optional = true }
 worth-store-authority = { workspace = true, optional = true }
-worth-store-blob-chunks = { workspace = true, features = ["certification-test-authority"], optional = true }
 worth-store-budgets = { workspace = true, optional = true }
 worth-store-contracts = { workspace = true, optional = true }
 worth-store-io-scheduler = { workspace = true, optional = true }
 worth-store-layout-indexes = { workspace = true, optional = true }
 worth-store-lsm-authority = { workspace = true, optional = true }
-worth-store-physical-certification = { workspace = true, features = ["certification-test-support"], optional = true }
 worth-store-physical-backend = { workspace = true, optional = true }
 worth-store-physical-format = { workspace = true, optional = true }
 worth-store-physical-integrity = { workspace = true, optional = true }

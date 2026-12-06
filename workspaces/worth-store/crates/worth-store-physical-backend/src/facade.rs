@@ -4,18 +4,6 @@ pub use crate::filesystem_media::{
 };
 pub use worth_store_physical_format::PhysicalReference;
 
-pub use crate::access_policy::{
-    AccessPolicyAdmission, AccessPolicyBufferLifecycle, AccessPolicyBufferLifecycleKind,
-    AccessPolicyCounterSnapshot, AccessPolicyCounterStrength, AccessPolicyDenial,
-    AccessPolicyDenialKind, AccessPolicyExecutionObservation, AccessPolicyExecutionReceipt,
-    AccessPolicyExecutionRequest, AccessPolicyExecutionSession, AccessPolicyRequest,
-    AccessPolicySecurityScope, AccessPolicyViolation, AccessPolicyViolationKind,
-    AdmittedAccessPolicy, DirectIoAlignmentRequirement, MixedAccessCoherenceBasis,
-    MixedAccessTransition, MmapFaultHandling, MmapFaultPosture, MmapPunchHolePosture,
-    MmapTruncatePosture, MmapVisibilityPosture, MmapWritebackPosture, PageCachePolicyKind,
-    PageCachePolicyProof, PhysicalStoreAccessPolicyExecutor, StoreAccessMode, StoreAccessOperation,
-    StoreAccessPolicyProofAuthority, StoreOwnedAccessPolicyExecution,
-};
 pub use crate::backup_materialization::{
     observe_physical_backup_artifact, PendingPhysicalBackupMaterializationCleanup,
     PhysicalBackupArtifactDurabilityProgress, PhysicalBackupArtifactObservation,
@@ -148,16 +136,11 @@ pub use crate::io_capability::{
     BackendTargetProfile, CapabilityConfidenceLimits, CapabilityConfidenceScope,
     CapabilityEvidenceClass, CapabilityResidualRisk, PhysicalBackendCapabilityAdmissionAuthority,
 };
-pub use crate::media_topology::{
-    observe_filesystem_failure_domain, FilesystemFailureDomainIdentity,
-};
 pub use crate::offline_media::{
     OfflineMediaClosureEntry, OfflineMediaConsistencyBasis, OfflineMediaConsistencyBasisDenial,
     OfflineMediaFileIdentity, OfflineMediaReadDenial, OfflineMediaReadObservation,
     ReadOnlyOfflineMediaCapability,
 };
-pub use crate::operation::PhysicalStoreBackend;
-pub use crate::operation_boundary::ProductionStorageBoundarySeam;
 pub use crate::operational_control::{
     ControlMediaFault, ControlMediaIdentity, ControlMediaLocation, ControlRecoveryObjectHandle,
     DurableControlRecordBytes, PhysicalControlAppendReceipt, PhysicalControlStoreInspection,
@@ -236,11 +219,4 @@ pub use crate::recovery_staging::{
     NonCurrentStagingLoweringDenial, NonCurrentStagingMutationScope, NonCurrentStagingOwnerEffect,
     NonCurrentStagingOwnerExecutionDenial, NonCurrentStagingPlanBinding,
     NonCurrentStagingPlanRequest, PhysicalRecoveryStagingOwner,
-};
-#[cfg(feature = "certification-test-authority")]
-pub use crate::storage_boundary_control::ProcessCrashStorageBoundaryControl;
-pub use crate::storage_boundary_control::{
-    reach_storage_boundary, ProductionStorageBoundaryControl, ScriptedStorageBoundaryControl,
-    StorageBoundaryExecutionIdentity, StorageBoundaryFault, StorageBoundaryRegion,
-    StorageBoundaryTrace, UninterruptedStorageBoundaryControl,
 };

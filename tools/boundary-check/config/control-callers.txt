@@ -4227,15 +4227,11 @@ workspaces/worth-store/crates/worth-store-relational/ workspaces/worth-store/cra
 workspaces/worth-store/crates/worth-store-relational/ workspaces/worth-store/crates/worth-store-application/src/open/native_source.rs
 workspaces/worth-store/crates/worth-store-relational/ workspaces/worth-store/crates/worth-store-application/src/relational_preparation/attachment.rs
 workspaces/worth-store/crates/worth-store-relational/ workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/controls_for_test.rs
-workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-certification/src/courtroom/protocol_models/replication_admission/scenarios/ordinary_owner_execution.rs
-workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-certification/src/courtroom/protocol_models/replication_admission/scenarios/ordinary_owner_execution/publication_denials.rs
-workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-court-maintenance-recovery-runtime-replication/tests/worth_store_court_maintenance_recovery_runtime_replication/certification/io_scheduling/reclaim_policy/mod.rs
 workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-io-scheduler/src/backend_capability/tests/secure_frame_security_binding.rs
 workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-io-scheduler/src/background_pacing/tests/secure_io_preservation.rs
 workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-io-scheduler/src/queue_execution/grouping_basis_tests.rs
 workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-offline-verifier/src/truth_composition/tests.rs
 workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-reclaim-policy/src/reclaim_policy/tests.rs
-workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-replication/src/tests.rs
 workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-testkit-store/src/physical_record_journeys/physical_work/scheduler/declarations.rs
 workspaces/worth-store/crates/worth-store-security/ workspaces/worth-store/crates/worth-store-tiering/src/cold_tier_posture/certification_test_support.rs
 workspaces/worth-store/crates/worth-store/ workspaces/worth-store/crates/worth-store-application/src/close/start.rs

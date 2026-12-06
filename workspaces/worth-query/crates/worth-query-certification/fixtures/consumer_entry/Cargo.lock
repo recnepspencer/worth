@@ -2042,7 +2042,6 @@ dependencies = [
  "worth-store-contracts",
  "worth-store-io-scheduler",
  "worth-store-layout-indexes",
- "worth-store-lsm-authority",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2192,14 +2191,6 @@ dependencies = [
  "worth-store-recovery-physics",
  "worth-store-security",
  "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-modes"
-version = "0.1.0"
-dependencies = [
- "worth-store-authority",
- "worth-store-contracts",
 ]
 
 [[package]]
@@ -2372,7 +2363,6 @@ dependencies = [
  "sha2",
  "worth-store-authority",
  "worth-store-contracts",
- "worth-store-modes",
  "worth-store-physical-format",
  "worth-store-security",
 ]

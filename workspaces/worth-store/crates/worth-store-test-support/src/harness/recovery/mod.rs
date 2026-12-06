@@ -6,8 +6,6 @@ mod physical_source;
 mod s4_fault_scheduler;
 #[path = "drivers/storage_interposer.rs"]
 mod s4_storage_interposer;
-#[cfg(feature = "certification-world")]
-pub mod wal_durability;
 pub mod wal_tail;
 
 #[cfg(feature = "physical-isolation-fixtures")]

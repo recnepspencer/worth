@@ -88,11 +88,6 @@ forbidden_identifiers = [
 guidance = "The Store layout owner must not restore removed historical compatibility imports or planners; keep current format identity, typed refusal and recovery authority in their existing owners"
 
 [[source_identifier_denials]]
-root = "workspaces/worth-store/crates/worth-store-physical-certification/src"
-forbidden_identifiers = ["PhysicalIsolationEntryIdentity", "RecoveryReadinessBasis", "admit_physical_isolation_entry"]
-guidance = "C.10 removes synthetic readiness admission rather than relocating a report-to-root authority route into certification"
-
-[[source_identifier_denials]]
 root = "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning"
 exclude_paths = [
   "workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/planning/page_observation/historical_drop/media_controls.rs",
@@ -516,24 +511,6 @@ guidance = "Fork custody has no ownership of global rows or their revisions."
 root = "workspaces/worth-store/crates/worth-store-application/src/home_branch_custody"
 forbidden_identifiers = ["SubstrateSeq", "GlobalRelationalWorld", "GlobalSnapshotReader"]
 guidance = "Branch custody has no ownership of global rows or their revisions."
-
-[[dependency_denials]]
-workspace_manifest = "workspaces/worth-store/Cargo.toml"
-sources = [
-  "worth-store-authority",
-  "worth-store-blob-chunks",
-  "worth-store-layout-indexes",
-  "worth-store-offline-verifier",
-  "worth-store-physical-backend",
-  "worth-store-physical-format",
-  "worth-store-physical-integrity",
-  "worth-store-physical-isolation",
-  "worth-store-recovery-physics",
-  "worth-store-replication",
-  "worth-store-security",
-]
-forbidden_targets = ["worth-store-operations", "worth-store-operations-vocabulary"]
-guidance = "lower owner crates expose sealed observations, plans, and receipts; Operations orchestrates downward"
 
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"

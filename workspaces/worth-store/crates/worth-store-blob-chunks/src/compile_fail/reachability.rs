@@ -82,21 +82,3 @@
 //! let published: BlobGenerationPublished = todo!();
 //! let _hold = BlobReachabilityProtectedHold::from_checkpoint_verdict(&verdict, &published);
 //! ```
-//! Export protected holds cannot be minted by pairing custody readiness with
-//! caller-supplied blob publication authority:
-//! ```compile_fail
-//! use worth_store_blob_chunks::{BlobGenerationPublished, BlobReachabilityProtectedHold};
-//! use worth_store_operations::BackupExportCustodyReadiness;
-//! let readiness: BackupExportCustodyReadiness = todo!();
-//! let published: BlobGenerationPublished = todo!();
-//! let _hold = BlobReachabilityProtectedHold::from_export_readiness(&readiness, &published);
-//! ```
-//! Backup protected holds cannot be minted by pairing S.10 handoff with
-//! caller-supplied blob publication authority:
-//! ```compile_fail
-//! use worth_store_blob_chunks::{BlobGenerationPublished, BlobReachabilityProtectedHold};
-//! use worth_store_operations::S10BackupExportCustodyHandoff;
-//! let handoff: S10BackupExportCustodyHandoff = todo!();
-//! let published: BlobGenerationPublished = todo!();
-//! let _hold = BlobReachabilityProtectedHold::from_backup_repair_backup_handoff(&handoff, &published);
-//! ```

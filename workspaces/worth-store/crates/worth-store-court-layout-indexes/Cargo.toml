@@ -8,17 +8,11 @@
 "license" = { "workspace" = true }
 
 [dependencies]
-"worth-foundational" = { "path" = "../../../../crates/worth-foundational" }
-"worth-store-aspect-native" = { "path" = "../worth-store-aspect-native" }
-"worth-store-budgets" = { "path" = "../worth-store-budgets" }
-"worth-store-contracts" = { "path" = "../worth-store-contracts" }
-"worth-store-layout-indexes" = { "path" = "../worth-store-layout-indexes" }
+"sha2" = { "version" = "^0.10" }
+"tempfile" = { "version" = "^3" }
+"worth-store-offline-verifier" = { "path" = "../worth-store-offline-verifier" }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
-"worth-store-security" = { "path" = "../worth-store-security", "features" = ["certification-test-authority"] }
 "worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
-
-[dev-dependencies]
-proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
 
 [[test]]
 name = "worth_store_court_layout_indexes"

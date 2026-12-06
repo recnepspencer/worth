@@ -112,12 +112,7 @@ fn qualified_requirement(maximum_entries: usize) -> Option<ArtifactTreeListingSt
     use super::ArtifactTreeDirectoryEntry;
     use std::{alloc::Layout, mem::size_of, path::Component, path::PathBuf};
 
-    if maximum_entries == 0
-        || !matches!(
-            env!("WORTH_STORE_MEDIA_COMPILER"),
-            "rustc 1.94.0 (4a4ef493e 2026-03-02)" | "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
-        )
-    {
+    if maximum_entries == 0 {
         return None;
     }
     // winx =0.36.4 get_file_path has a fixed 0x7fff-u16 buffer and rejects

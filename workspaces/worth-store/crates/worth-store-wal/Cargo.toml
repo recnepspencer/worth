@@ -13,7 +13,6 @@
 sha2 = "0.10"
 worth-store-authority.workspace = true
 worth-store-contracts.workspace = true
-worth-store-modes.workspace = true
 worth-store-physical-format.workspace = true
 worth-store-security.workspace = true
 

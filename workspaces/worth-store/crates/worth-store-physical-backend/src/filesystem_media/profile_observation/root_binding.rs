@@ -47,21 +47,13 @@ pub(in crate::filesystem_media) fn derive(
     }
 }
 
-/// Digest of the concrete media implementation sources and build posture.
-/// It is rerun-binding evidence only and grants no operational authority.
+/// Digest of the media backend package identity. It is rerun-binding evidence
+/// only and grants no operational authority; a compiler or toolchain change
+/// never changes it.
 pub fn filesystem_media_build_identity() -> [u8; 32] {
-    let encoded = env!("WORTH_STORE_MEDIA_BUILD_ID").as_bytes();
-    let mut identity = [0_u8; 32];
-    for (index, pair) in encoded.as_chunks::<2>().0.iter().enumerate() {
-        identity[index] = decode_hex(pair[0]) << 4 | decode_hex(pair[1]);
-    }
-    identity
-}
-
-fn decode_hex(byte: u8) -> u8 {
-    match byte {
-        b'0'..=b'9' => byte - b'0',
-        b'a'..=b'f' => byte - b'a' + 10,
-        _ => unreachable!("build identity is emitted as lowercase hexadecimal"),
-    }
+    Sha256::new()
+        .chain_update(b"worth-store-physical-backend/filesystem-media/v1")
+        .chain_update(env!("CARGO_PKG_VERSION").as_bytes())
+        .finalize()
+        .into()
 }
