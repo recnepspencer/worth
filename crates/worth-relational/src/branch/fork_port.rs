@@ -1,4 +1,5 @@
 use crate::runtime::state::subsystems::history::canonical_publication_routes::ForkTransitionRoutes;
+use crate::runtime::state::RuntimeIndexDefinitionReadBinding;
 use std::sync::Arc;
 
 use crate::durability::published_medium::RelationalDurableMediumBinding;
@@ -14,7 +15,7 @@ pub struct RelationalForkPort {
     pub(super) owner: RelationalForkOwnerBinding,
     pub(super) transitions: ForkTransitionRoutes,
     pub(super) medium: Option<Arc<RelationalDurableMediumBinding>>,
-    pub(super) indexes: crate::runtime::IndexDefinitionReadBinding,
+    pub(super) indexes: RuntimeIndexDefinitionReadBinding,
     pub(super) publication: crate::runtime::RelationalRuntimePublicationBinding,
     pub(super) lineage_naming: crate::runtime::LineageNamingBasisBinding,
 }
@@ -51,7 +52,7 @@ impl RelationalForkPort {
         transitions: ForkTransitionRoutes,
         medium: Option<Arc<RelationalDurableMediumBinding>>,
         publication: crate::runtime::RelationalRuntimePublicationBinding,
-        indexes: crate::runtime::IndexDefinitionReadBinding,
+        indexes: RuntimeIndexDefinitionReadBinding,
         lineage_naming: crate::runtime::LineageNamingBasisBinding,
     ) -> Self {
         Self {

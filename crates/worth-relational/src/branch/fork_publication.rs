@@ -125,7 +125,7 @@ impl RelationalForkPort {
             .map_err(denied)?;
         prepared.indexes = self
             .indexes
-            .prepare_fork_selection(
+            .prepare_resident_fork_selection(
                 execution,
                 validated.descriptor.source_branch(),
                 prepared.reservation.branch_id(),
