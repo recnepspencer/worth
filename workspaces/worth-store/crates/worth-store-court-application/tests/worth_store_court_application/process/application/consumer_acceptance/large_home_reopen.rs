@@ -3,6 +3,7 @@
 //! automatic upkeep runs under the default maintenance allowance. Automatic
 //! checkpoints land, close writes its own checkpoint, and a fresh open reads
 //! every symbol on every branch.
+mod many_row_capture;
 mod symbols;
 
 use super::fork;
