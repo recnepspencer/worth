@@ -33,7 +33,7 @@ proves the production `checksum` equal to it on every input.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c.rs:84-89 sha256:5a3384ceba4ebfeff17950b2714ed6d575bf65931a4a0d26015b7ac44af8b0ca
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c_zero_extension.rs:14-97 sha256:f1a8a88a2de2e3951f75a17926b3fbc12e4fad57039ddaaa711e1ffb38916912
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/durable_frame.rs:180-240 sha256:e63d374ff07ca1e91b1ab86b9572be0c76dca4487e4f6d3f3cb0ed605abee5a7
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/segment_membership/update_planning.rs:251-258 sha256:c54640bfdd53120d8cb8d1d786204610b03ca98f68a089d8fadcaa41fddf3430
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/segment_membership/update_planning.rs:237-244 sha256:c54640bfdd53120d8cb8d1d786204610b03ca98f68a089d8fadcaa41fddf3430
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/rebased_root/projection.rs:278-281 sha256:7137df2b1df409968bbda75c0ccf97c29df20785214c7c4de7bfab4f9eb75db7
 namespace Crc32cFieldRestamp
 

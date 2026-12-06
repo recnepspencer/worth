@@ -6,6 +6,9 @@ Mirrors (worth-store `record_serving/access/manifest_routing/`)
   route_descent.rs                 `RoutePath::block`      -> `blockAt`
   reader.rs                        `LoadedRouteBlock`      -> `fresh`
   reader/selected_inline_route.rs  `SelectedInlineRoutes`  -> `locateKept`, `runKept`
+                                   (through `locate_along`, which first answers
+                                   from the leaf window of the previous descent:
+                                   `specs/lean/route_leaf_window`)
   (master `1d2ed026e7`)            `selected_inline_metadata_if_routed`
                                    (one `locate` per record) -> `runFresh`
 
@@ -49,10 +52,11 @@ same descent.
     its root reference (admission checks sibling order, not nesting).
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/route_descent.rs:25-101 sha256:6c00048f43a706a147880782df05df28ef73090c0acd6bf4b357afdd5dae29ac
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/route_descent.rs:33-99 sha256:7c456ccc5321d4fe7c33a86f2fb7c42793db9bca4c42ab5d03be238e9ec6bf99
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:97-109 sha256:5553af450aa71128fb68204c918884ade475e17e69d8e691530fce6174d1edea
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:286-307 sha256:10be875cbaf86a40c3e7e1e6d4167c9c707f56fd7c882a326822490e38f6b2f3
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader/selected_inline_route.rs:34-89 sha256:d7dbbb69b8d3bcada8481bf25c3448087e36b281296eed04d82efceaf2c60d88
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader/selected_inline_route.rs:35-70 sha256:ab936f041357f263f0c0c8e9dce3c87b45547916cc976f71961ff8bec5931172
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/route_descent.rs:172-214 sha256:d535713c5ede349bb69f3c7f26539226df9536df5cd372e5f644088194749e05
 
 namespace RoutePathDescent
 

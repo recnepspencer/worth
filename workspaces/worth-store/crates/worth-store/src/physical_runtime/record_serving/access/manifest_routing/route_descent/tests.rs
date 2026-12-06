@@ -8,6 +8,9 @@ use worth_store_physical_format::{
 
 use super::*;
 
+#[path = "tests/window.rs"]
+mod window;
+
 const TREE: u64 = 3;
 const CAPACITY: u16 = 8;
 
