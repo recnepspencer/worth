@@ -44,7 +44,13 @@ fn a_mutation_pin_keeps_its_exact_root_after_an_unclosed_directory_drop() {
         let request = crate::workload::serial_request();
         let execution = ExecutionRequest::serial(&request);
         let pins = home.storage().frontier_pins().unwrap();
-        let page = pins.list(&execution, None, NonZeroUsize::MIN).unwrap();
+        let page = pins
+            .list(&execution, None, NonZeroUsize::new(2).unwrap())
+            .unwrap();
+        assert!(
+            page.next_after().is_none(),
+            "the recovered inventory fits one page"
+        );
         let [pin] = page.pins() else {
             panic!("the acknowledged mutation pin must survive reopen");
         };

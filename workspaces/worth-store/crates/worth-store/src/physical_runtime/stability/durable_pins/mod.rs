@@ -112,7 +112,10 @@ impl<'runtime> PhysicalRootPins<'runtime> {
         let (pin, root) = self
             .serving
             .pin_current_root(parent, policy, payload.clone())?;
-        pins.require_published_root(pin, self.serving.publish_pinned_roots())?;
+        if let Err(denial) = self.serving.publish_pinned_roots() {
+            pins.withdraw(pin);
+            return Err(denial);
+        }
         let event = RootPinEvent::Acquire {
             pin,
             root: root.generation(),

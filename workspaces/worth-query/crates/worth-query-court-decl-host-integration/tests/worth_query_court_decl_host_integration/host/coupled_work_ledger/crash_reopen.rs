@@ -249,18 +249,15 @@ fn adopt(
     gesture: OwnedWorkspaceGesture<super::schema::Schema, Program>,
     expected: [u64; 2],
 ) -> WorkspaceHeadReceipt {
-    match gesture
+    let WorkspaceGestureAdoption::AdoptedWithPin { receipt, snapshot } = gesture
         .adopt_and_pin()
         .unwrap_or_else(|(_, cause)| panic!("{cause:?}"))
-    {
-        WorkspaceGestureAdoption::AdoptedWithPin { receipt, snapshot } => {
-            assert_pinned_outputs(&snapshot, expected);
-            assert_eq!(snapshot.selected_commit(), &receipt.commit);
-            receipt
-        }
-        WorkspaceGestureAdoption::CommittedWithoutPin(receipt) => receipt,
-        WorkspaceGestureAdoption::Unchanged { .. } => panic!("the fork committed previews"),
-    }
+    else {
+        panic!("adopting committed previews must return a pinned snapshot");
+    };
+    assert_pinned_outputs(&snapshot, expected);
+    assert_eq!(snapshot.selected_commit(), &receipt.commit);
+    receipt
 }
 
 fn replay_in_serving_and_gesture(session: &Session<'_, Program>, batch: &Batch) {
@@ -271,21 +268,18 @@ fn replay_in_serving_and_gesture(session: &Session<'_, Program>, batch: &Batch) 
     gesture.with_session(|fork| batch.assert_replay(fork));
     let WorkspaceGestureAdoption::Unchanged {
         receipt,
-        snapshot,
-        pending_cleanup,
+        snapshot: Some(snapshot),
+        pending_cleanup: None,
     } = gesture
         .adopt_and_pin()
         .unwrap_or_else(|(_, cause)| panic!("{cause:?}"))
     else {
-        panic!("a replay-only gesture must settle unchanged");
+        panic!("a replay-only gesture must settle unchanged with a pinned snapshot and no pending cleanup");
     };
     assert_eq!(receipt.branch, session.branch());
     assert_eq!(&receipt.commit, before.head.selected_commit());
-    assert!(pending_cleanup.is_none());
-    if let Some(snapshot) = snapshot {
-        assert_eq!(snapshot.selected_commit(), &receipt.commit);
-        assert_pinned_outputs(&snapshot, outputs(session));
-    }
+    assert_eq!(snapshot.selected_commit(), &receipt.commit);
+    assert_pinned_outputs(&snapshot, outputs(session));
     assert_eq!(session.undo().cursor().unwrap(), before);
     assert!(owner.workspace().unsettled_gestures().unwrap().is_empty());
 }
