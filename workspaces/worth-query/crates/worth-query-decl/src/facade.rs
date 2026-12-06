@@ -127,6 +127,9 @@ pub use worth_query_declaration::{
 #[doc(hidden)]
 pub use worth_query_macros::__worth_query_access_write_markers;
 pub use worth_query_macros::worth_query_actions;
+/// Derives owned heap accounting for a memoized reading's value. The trait is
+/// available through `worth_query_host::facade::MemoFootprint`.
+pub use worth_query_macros::MemoFootprint;
 pub use worth_query_macros::{
     WorthBinaryValue, WorthManagedIndex, WorthQuery, WorthQueryAbilities, WorthQueryAction,
     WorthQueryComponentSet, WorthQueryContext, WorthQueryDerived, WorthQueryDerivedRelation,

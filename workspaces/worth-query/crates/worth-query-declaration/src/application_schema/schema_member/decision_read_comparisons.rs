@@ -91,6 +91,7 @@ enum ReadView<'a> {
     Entity(&'a str),
     Field(&'a str, &'a str, &'a str),
     Relation(&'a str, &'a str, &'a str),
+    RelationField(&'a str, &'a str, &'a str, &'a str, &'a str),
 }
 fn view(target: &ReadTarget) -> ReadView<'_> {
     match target {
@@ -108,6 +109,13 @@ fn view(target: &ReadTarget) -> ReadView<'_> {
             field,
         } => ReadView::Field(entity, aspect, field),
         ReadTarget::Relation { relation, from, to } => ReadView::Relation(relation, from, to),
+        ReadTarget::RelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
+        } => ReadView::RelationField(relation, from, to, aspect, field),
     }
 }
 impl PartialEq for ReadTarget {

@@ -134,6 +134,14 @@ pub enum WorthQueryPortableOperationGraphReadScope {
         from: String,
         to: String,
     },
+    RelationField {
+        schema: String,
+        relation: String,
+        from: String,
+        to: String,
+        aspect: String,
+        field: String,
+    },
 }
 
 impl WorthQueryPortableOperationGraphReadScope {
@@ -143,7 +151,8 @@ impl WorthQueryPortableOperationGraphReadScope {
             Self::Components { schema, .. } | Self::DerivedSource { schema, .. } => schema,
             Self::Entity { schema, .. }
             | Self::NativeProjection { schema, .. }
-            | Self::Relation { schema, .. } => schema,
+            | Self::Relation { schema, .. }
+            | Self::RelationField { schema, .. } => schema,
         }
     }
 }

@@ -1,7 +1,7 @@
 //! `reads(..)`: what a reading's generated operation may observe.
 //!
 //! `reads(Body, Face)` names entities. The grouped form names every kind:
-//! `reads(entities(..), relations(..), derived_relations(..), component_sets(..))`.
+//! `reads(entities(..), relations(..), content_fields(..), ...)`.
 //! A component set is visible from the scope entity itself unless a path says
 //! otherwise: `Set`, `Set = path`, or for projected members `Set: Domain`.
 use crate::facade_paths::declaration;
@@ -18,6 +18,10 @@ const GROUPS: &[&str] = &[
     "relations",
     "derived_relations",
     "component_sets",
+    "authorize",
+    "content_fields",
+    "relation_fields",
+    "scope_path",
 ];
 
 struct ComponentSet {
@@ -47,6 +51,10 @@ pub(super) struct Reads {
     relations: Vec<Type>,
     derived_relations: Vec<Type>,
     component_sets: Vec<ComponentSet>,
+    abilities: Vec<Type>,
+    content_fields: Vec<Expr>,
+    relation_fields: Vec<Expr>,
+    scope_path: Option<Expr>,
 }
 
 impl Parse for Reads {
@@ -66,7 +74,26 @@ impl Parse for Reads {
                         "entities" => reads.entities.extend(list::<Type>(&members)?),
                         "relations" => reads.relations = list(&members)?,
                         "derived_relations" => reads.derived_relations = list(&members)?,
-                        _ => reads.component_sets = list(&members)?,
+                        "component_sets" => reads.component_sets = list(&members)?,
+                        "authorize" => {
+                            reads.abilities = list(&members)?;
+                            if reads.abilities.is_empty() {
+                                return Err(
+                                    members.error("authorize requires at least one ability type")
+                                );
+                            }
+                        }
+                        "content_fields" => {
+                            reads.content_fields = list(&members)?;
+                        }
+                        "relation_fields" => reads.relation_fields = list(&members)?,
+                        "scope_path" => {
+                            reads.scope_path = Some(members.parse()?);
+                            if !members.is_empty() {
+                                return Err(members.error("`scope_path(..)` takes one path"));
+                            }
+                        }
+                        _ => unreachable!("only listed read groups are recognized"),
                     }
                     seen.push(name);
                 }
@@ -75,6 +102,26 @@ impl Parse for Reads {
             if !input.is_empty() {
                 input.parse::<Token![,]>()?;
             }
+        }
+        if reads.abilities.is_empty() && !reads.content_fields.is_empty() {
+            return Err(syn::Error::new_spanned(
+                &reads.content_fields[0],
+                "`content_fields(..)` requires `authorize(..)`",
+            ));
+        }
+        if reads.abilities.is_empty() && !reads.relation_fields.is_empty() {
+            return Err(syn::Error::new_spanned(
+                &reads.relation_fields[0],
+                "`relation_fields(..)` requires `authorize(..)`",
+            ));
+        }
+        if reads.abilities.is_empty()
+            && let Some(path) = &reads.scope_path
+        {
+            return Err(syn::Error::new_spanned(
+                path,
+                "`scope_path(..)` requires `authorize(..)`",
+            ));
         }
         Ok(reads)
     }
@@ -87,6 +134,18 @@ impl Reads {
         content.parse()
     }
 
+    pub(super) fn abilities(&self) -> &[Type] {
+        &self.abilities
+    }
+
+    pub(super) fn scope_registration(&self, schema: &Type, scope: &Type) -> TokenStream {
+        let decl = declaration();
+        self.scope_path.as_ref().map_or_else(TokenStream::new, |path| quote! {
+            let path: #decl::application_query::ApplicationQueryRootPath<#schema, #scope, _> = #path;
+            let schema = schema.operation_reading_scope_path(Self::reference(), path);
+        })
+    }
+
     /// The generated operation's `access { .. }` clauses.
     pub(super) fn access(&self, scope: &Type) -> TokenStream {
         let decl = declaration();
@@ -95,6 +154,9 @@ impl Reads {
             relations,
             derived_relations,
             component_sets,
+            content_fields,
+            relation_fields,
+            ..
         } = self;
         let from_scope = quote! {
             #decl::application_query::ApplicationQueryRootPath::from(
@@ -119,6 +181,10 @@ impl Reads {
             read_derived_relations: [#(#derived_relations),*];
             read_component_sets: [#(#stored),*];
             read_projected_component_sets: [#(#projected),*];
+            read_fields: [
+                #(#decl::application_schema::ApplicationContentFieldRef::field(&(#content_fields))),*
+            ];
+            read_relation_fields: [#(#relation_fields),*];
         }
     }
 }

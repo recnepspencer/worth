@@ -19,16 +19,19 @@ pub fn installed_read_scope_position(
     contract: &WorthQueryOperationGraphReadContract,
     target: &ApplicationOperationDecisionReadTarget,
 ) -> Option<(usize, usize)> {
-    let (role, scope, _) =
-        if let ApplicationOperationDecisionReadTarget::Field { entity, aspect, .. } = target {
-            contract
-                .field_read_scopes(entity, aspect)
-                .find(|(_, _, scope)| read_scope_admits_target(scope, target))?
-        } else {
-            contract
-                .read_scopes_with_positions()
-                .find(|(_, _, scope)| read_scope_admits_target(scope, target))?
-        };
+    let (role, scope, _) = match target {
+        ApplicationOperationDecisionReadTarget::Field { entity, aspect, .. }
+        | ApplicationOperationDecisionReadTarget::RelationField {
+            relation: entity,
+            aspect,
+            ..
+        } => contract
+            .field_read_scopes(entity, aspect)
+            .find(|(_, _, scope)| read_scope_admits_target(scope, target))?,
+        _ => contract
+            .read_scopes_with_positions()
+            .find(|(_, _, scope)| read_scope_admits_target(scope, target))?,
+    };
     Some((role, scope))
 }
 
@@ -45,7 +48,8 @@ pub fn graph_reads_exactly_match_targets(
             .all(|scope| {
                 let count = match scope {
                     WorthQueryOperationGraphReadScope::Entity(_)
-                    | WorthQueryOperationGraphReadScope::Relation(_) => Some(1),
+                    | WorthQueryOperationGraphReadScope::Relation(_)
+                    | WorthQueryOperationGraphReadScope::RelationField(_) => Some(1),
                     WorthQueryOperationGraphReadScope::NativeProjection(scope) => {
                         scope.atomic_field_count()
                     }
@@ -129,6 +133,23 @@ fn read_scope_admits_target(
             WorthQueryOperationGraphReadScope::Relation(scope),
             ApplicationOperationDecisionReadTarget::Relation { relation, from, to },
         ) => scope.relation() == relation && scope.from() == from && scope.to() == to,
+        (
+            WorthQueryOperationGraphReadScope::RelationField(scope),
+            ApplicationOperationDecisionReadTarget::RelationField {
+                relation,
+                from,
+                to,
+                aspect,
+                field,
+            },
+        ) => {
+            let owner = scope.relation();
+            owner.relation() == relation
+                && owner.from() == from
+                && owner.to() == to
+                && scope.aspect().as_str() == aspect
+                && scope.field().as_str() == field
+        }
         _ => false,
     }
 }

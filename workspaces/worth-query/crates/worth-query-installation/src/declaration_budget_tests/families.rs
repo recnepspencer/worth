@@ -59,6 +59,7 @@ declaration_families! {
     Ability => "ability",
     OperationAbility => "operation-ability",
     OperationPrincipalOnly => "operation-principal-only",
+    OperationReadingScopePath => "operation-reading-scope-path",
     AbilityPolicy => "ability-policy",
     AbilityMaterialization => "ability-materialization",
     Unit => "unit",

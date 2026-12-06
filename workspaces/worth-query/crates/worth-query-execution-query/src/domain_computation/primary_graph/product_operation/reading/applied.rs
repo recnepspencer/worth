@@ -11,6 +11,7 @@ use crate::domain_computation::primary_graph::application_contribution::authored
     AuthoredEditStageContext, AuthoredStageImage,
 };
 use crate::domain_computation::primary_graph::ordinary_read::reading_execution::AppliedReadingImage;
+use worth_query_execution_lineage::facade::primary_graph::ordinary_read::resolve_reading_scope;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source;
 
@@ -105,6 +106,7 @@ impl<S: ApplicationSchema> AuthoredEditStageContext<'_, '_, '_, S> {
             OperationScopeObservation::Applied {
                 before: image.before,
                 candidate: image.applied,
+                resolve_reading: Some(resolve_reading_scope),
             },
         )
         .map_err(Denial::Authorization)?;

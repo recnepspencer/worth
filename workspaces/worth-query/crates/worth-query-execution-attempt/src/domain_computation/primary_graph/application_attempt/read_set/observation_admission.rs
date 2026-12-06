@@ -176,6 +176,14 @@ pub(super) fn graph_read_scope_matches_key(
             WorthQueryApplicationFactKey::RelationField(read),
         ) => scope.relation() == read.relation,
         (
+            WorthQueryOperationGraphReadScope::RelationField(scope),
+            WorthQueryApplicationFactKey::RelationField(read),
+        ) => {
+            scope.relation().relation() == read.relation
+                && scope.aspect() == read.locator.aspect().aspect_key()
+                && read.locator.field_path().fields() == std::slice::from_ref(scope.field())
+        }
+        (
             WorthQueryOperationGraphReadScope::Relation(scope),
             WorthQueryApplicationFactKey::Relation { relation, .. }
             | WorthQueryApplicationFactKey::Adjacency { relation, .. },
@@ -206,7 +214,8 @@ pub(super) fn graph_reads_exactly_cover_fact_keys<'key>(
             WorthQueryOperationGraphReadScope::Components(_)
             | WorthQueryOperationGraphReadScope::DerivedSource(_) => actual > 0,
             WorthQueryOperationGraphReadScope::Entity(_)
-            | WorthQueryOperationGraphReadScope::Relation(_) => actual == 1,
+            | WorthQueryOperationGraphReadScope::Relation(_)
+            | WorthQueryOperationGraphReadScope::RelationField(_) => actual == 1,
             WorthQueryOperationGraphReadScope::NativeProjection(scope) => scope
                 .atomic_field_count()
                 .is_some_and(|expected| actual == expected),

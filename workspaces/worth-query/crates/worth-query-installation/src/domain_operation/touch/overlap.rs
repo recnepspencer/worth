@@ -85,6 +85,11 @@ impl WorthQueryOperationReadTouchOverlapIndex {
                 read.schema() == write.schema()
                     && (read.from() == write.entity() || read.to() == write.entity())
             }
+            (Read::RelationField(read), Touch::DeleteEntity(write)) => {
+                let relation = read.relation();
+                relation.schema() == write.schema()
+                    && (relation.from() == write.entity() || relation.to() == write.entity())
+            }
             _ => self.intersects(read, touch),
         }
     }
@@ -133,6 +138,20 @@ fn read_intersects_touch(
                 && read.to() == relation.to()
         }
         (
+            WorthQueryOperationGraphReadScope::RelationField(read),
+            WorthQueryOperationTouchScope::InitializeRelationField(touch)
+            | WorthQueryOperationTouchScope::WriteRelationField(touch),
+        ) => {
+            let declared = read.relation();
+            let written = touch.relation();
+            declared.schema() == written.schema()
+                && declared.relation() == written.relation()
+                && declared.from() == written.from()
+                && declared.to() == written.to()
+                && read.aspect() == touch.contract().key()
+                && touch.field_path().fields() == std::slice::from_ref(read.field())
+        }
+        (
             WorthQueryOperationGraphReadScope::Entity(read),
             WorthQueryOperationTouchScope::CreateEntity(touch)
             | WorthQueryOperationTouchScope::DeleteEntity(touch),
@@ -157,6 +176,17 @@ fn read_intersects_touch(
             WorthQueryOperationTouchScope::LinkRelation(touch)
             | WorthQueryOperationTouchScope::UnlinkRelation(touch),
         ) => {
+            read.schema() == touch.schema()
+                && read.relation() == touch.relation()
+                && read.from() == touch.from()
+                && read.to() == touch.to()
+        }
+        (
+            WorthQueryOperationGraphReadScope::RelationField(read),
+            WorthQueryOperationTouchScope::LinkRelation(touch)
+            | WorthQueryOperationTouchScope::UnlinkRelation(touch),
+        ) => {
+            let read = read.relation();
             read.schema() == touch.schema()
                 && read.relation() == touch.relation()
                 && read.from() == touch.from()

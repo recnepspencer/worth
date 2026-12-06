@@ -78,6 +78,16 @@ pub(super) fn encode_read_scope(
             basis.text(format!("{prefix}.from"), relation.from())?;
             basis.text(format!("{prefix}.to"), relation.to())?;
         }
+        WorthQueryOperationGraphReadScope::RelationField(column) => {
+            let relation = column.relation();
+            basis.text(format!("{prefix}.kind"), "relation-field")?;
+            encode_binding(basis, prefix, relation.schema())?;
+            basis.text(format!("{prefix}.relation"), relation.relation())?;
+            basis.text(format!("{prefix}.from"), relation.from())?;
+            basis.text(format!("{prefix}.to"), relation.to())?;
+            basis.text(format!("{prefix}.aspect"), column.aspect().as_str())?;
+            basis.text(format!("{prefix}.field"), column.field().as_str())?;
+        }
     }
     Ok(())
 }

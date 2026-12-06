@@ -11,6 +11,8 @@ use syn::{DeriveInput, Expr, LitInt, Type};
 
 mod memoize;
 mod reads;
+#[cfg(test)]
+mod tests;
 
 const DERIVE: &str = "WorthQueryReading";
 const KEYS: &[&str] = &[
@@ -77,12 +79,27 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             ))
         }
     };
+    let memo_span = memoize.span();
+    let memoize = memoize.optional();
     let (operation, marker) = if let Some(operation) = operation.optional() {
         (quote!(#operation), TokenStream::new())
     } else {
         let operation = format_ident!("{name}Read");
-        let access = reads.optional().unwrap_or_default().access(&scope);
-        let marker = read_operation::emit(&header, &operation, &schema, &access);
+        let reads = reads.optional().unwrap_or_default();
+        if !reads.abilities().is_empty()
+            && let (Some(memo), Some(at)) = (&memoize, memo_span)
+        {
+            memo.require_principal_scope(at)?;
+        }
+        let access = reads.access(&scope);
+        let marker = read_operation::emit_authorized(
+            &header,
+            &operation,
+            &schema,
+            &access,
+            reads.abilities(),
+            reads.scope_registration(&schema, &scope),
+        );
         (quote!(#operation #arguments), marker)
     };
     let version = version.optional().unwrap_or_else(|| syn::parse_quote!(1));
@@ -93,7 +110,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         .optional()
         .unwrap_or_else(|| syn::parse_quote!(::core::convert::Infallible));
     let host = host();
-    let memo = memoize.optional().map(|memoize| memoize.contract(&schema));
+    let memo = memoize.map(|memoize| memoize.contract(&schema));
     let session = session.map(|((selection, value), context)| {
         quote! {
             impl #parameters #host::primary_graph::WorthQuerySessionReading<#schema>

@@ -31,6 +31,7 @@ use super::handler::StockEditor;
 use super::invariant::{self, NonNegativeStock};
 use super::item_ledger::{self, ItemLedger};
 use super::occurrence_reading_court::{ItemTitle, ItemTitleRead};
+use super::relation_reading_court::{PinReading, PinReadingRead};
 use super::schema::*;
 
 worth_query_decl::facade::worth_query_authentication_method!(StockMethod);
@@ -147,6 +148,7 @@ impl WorthQueryFeatureDefinition<StockSchema> for StockDefinition {
         <Actions as WorthQueryFeatureDefinition<StockSchema>>::configure(runtime, setup)?;
         setup.reading(ItemTitleRead::reference(), ItemTitle)?;
         setup.reading(ItemMovementCensusRead::reference(), ItemMovementCensus)?;
+        setup.reading(PinReadingRead::reference(), PinReading)?;
         invariant::install(setup)?;
         item_ledger::install(setup)
     }
@@ -170,7 +172,7 @@ worth_query_application_program! {
         >,
         contribution: StockContribution {
             identity: "branch-merge.dx.contribution.v1",
-            members: [Records, OwnerBinding, Governance, ItemTitleRead, ItemMovementCensusRead],
+            members: [Records, OwnerBinding, Governance, ItemTitleRead, ItemMovementCensusRead, PinReadingRead],
         },
         feature_definition: StockDefinition,
     }

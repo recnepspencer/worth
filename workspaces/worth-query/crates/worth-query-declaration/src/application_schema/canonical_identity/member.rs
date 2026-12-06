@@ -122,6 +122,7 @@ pub(super) fn append_member(
         ApplicationSchemaMember::Policy { .. }
         | ApplicationSchemaMember::Ability { .. }
         | ApplicationSchemaMember::OperationPrincipalOnly { .. }
+        | ApplicationSchemaMember::OperationReadingScopePath { .. }
         | ApplicationSchemaMember::OperationAbility { .. }
         | ApplicationSchemaMember::AbilityPolicy { .. }
         | ApplicationSchemaMember::AbilityMaterialization { .. } => {

@@ -121,6 +121,13 @@ impl ClosureIndex<'_> {
             ApplicationOperationDecisionReadTarget::Relation { relation, from, to } => self
                 .relations
                 .contains(&(relation.as_str(), from.as_str(), to.as_str())),
+            ApplicationOperationDecisionReadTarget::RelationField { relation, from, to, aspect, field } => {
+                self.members.iter().any(|member| matches!(member,
+                    ApplicationSchemaMember::RelationAspect { definition }
+                        if { let parts = definition.parts(); parts.relation == *relation && parts.from == *from && parts.to == *to && parts.aspect == *aspect
+                            && parts.fields.iter().any(|column| column.field == *field) }
+                ))
+            }
         }
     }
 

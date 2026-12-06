@@ -101,6 +101,12 @@ fn record_decision_read(summary: &mut OperationContractSummary, target: &ReadTar
             entity,
             aspect,
             field,
+        }
+        | ReadTarget::RelationField {
+            relation: entity,
+            aspect,
+            field,
+            ..
         } => {
             summary
                 .read_fields

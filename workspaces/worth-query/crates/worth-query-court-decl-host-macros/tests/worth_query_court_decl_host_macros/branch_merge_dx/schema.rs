@@ -65,7 +65,7 @@ pub struct Mapping;
 #[worth_query(
     entity,
     aspects(ItemFacts),
-    relations(Labelled, Restricted, WithAspects<Pinned, (PinFacts,)>, WithAspects<DependsOn, (DependencyFacts,)>),
+    relations(Labelled, Restricted, ItemOwner, WithAspects<Pinned, (PinFacts,)>, WithAspects<DependsOn, (DependencyFacts,)>),
     reference(StockSchema, Records)
 )]
 pub struct Item;
@@ -87,6 +87,10 @@ pub struct Movement;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Owner, from = Mapping, reference(StockSchema, Records))]
 pub struct MappingOwner;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Owner, from = Item, reference(StockSchema, Records))]
+pub struct ItemOwner;
 
 /// The item a movement moves.
 #[derive(WorthQueryRelation)]

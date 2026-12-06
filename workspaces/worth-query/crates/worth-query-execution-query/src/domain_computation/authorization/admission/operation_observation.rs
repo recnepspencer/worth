@@ -1,5 +1,6 @@
 //! Current operation observation and retained-decision construction.
 
+use super::requirement_observation::OperationScope;
 use super::{
     validation::denial, WorthQueryConventionalAuthorizationObservation,
     WorthQueryObservedConventionalOperation,
@@ -12,9 +13,13 @@ use crate::domain_computation::primary_graph::{
     WorthQueryAuthenticatedPrincipal, WorthQueryPrimaryGraphApplicationRuntime,
     WorthQueryPrincipalResolutionMode,
 };
+use std::sync::Arc;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentityBinding;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_lineage::facade::authorization::reading_scope::{
+    ReadingScopeRequest, ResolveReadingScope,
+};
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
@@ -27,9 +32,11 @@ use worth_relational::facade::runtime::{
 
 pub(crate) enum OperationScopeObservation<'a> {
     Current,
+    Reading(ResolveReadingScope),
     Applied {
         before: &'a RelationalPinnedRead,
         candidate: &'a RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+        resolve_reading: Option<ResolveReadingScope>,
     },
 }
 
@@ -195,15 +202,25 @@ where
                 )
             })?;
             let scope_present = match scope {
-                OperationScopeObservation::Current => entity_resolution
-                    .at_snapshot(
-                        relational,
-                        &snapshot,
-                        WorthQueryPrincipalResolutionMode::Ordinary,
-                    )
-                    .and_then(|truth| truth.validate_entity_freshness(execution, scope_identity)),
-                OperationScopeObservation::Applied { before, candidate } => entity_resolution
-                    .validate_applied_identity(execution, before, candidate, scope_identity),
+                OperationScopeObservation::Current | OperationScopeObservation::Reading(_) => {
+                    entity_resolution
+                        .at_snapshot(
+                            relational,
+                            &snapshot,
+                            WorthQueryPrincipalResolutionMode::Ordinary,
+                        )
+                        .and_then(|truth| {
+                            truth.validate_entity_freshness(execution, scope_identity)
+                        })
+                }
+                OperationScopeObservation::Applied {
+                    before, candidate, ..
+                } => entity_resolution.validate_applied_identity(
+                    execution,
+                    before,
+                    candidate,
+                    scope_identity,
+                ),
             };
             scope_present.map_err(|cause| {
                     match cause.kind() {
@@ -221,6 +238,35 @@ where
                         }
                     }
                 })?;
+            let ability_scope = if let Some(path) = operation.contracts().reading_scope_path() {
+                let (resolve, candidate) = match scope {
+                    OperationScopeObservation::Reading(resolve) => (resolve, None),
+                    OperationScopeObservation::Applied {
+                        candidate,
+                        resolve_reading: Some(resolve),
+                        ..
+                    } => (resolve, Some(candidate)),
+                    _ => {
+                        return Err(WorthQueryOperationAuthorizationDenial::inconsistent(
+                            operation.operation(),
+                        ))
+                    }
+                };
+                let related = resolve(ReadingScopeRequest {
+                    execution,
+                    runtime: relational,
+                    snapshot: &snapshot,
+                    graph: graph.layout(),
+                    path,
+                    root: scope_identity.entity_id(),
+                    root_name: scope_identity.entity_name(),
+                    candidate,
+                })
+                .map_err(|cause| reading_scope_refusal(cause, operation.operation()))?;
+                OperationScope::Related(Arc::new(related))
+            } else {
+                OperationScope::Conventional(principal_layout.principal_kind)
+            };
             self.observe_operation_authorization_requirements(
                 execution,
                 WorthQueryConventionalAuthorizationObservation {
@@ -232,14 +278,38 @@ where
                     binding_identity: operation.binding_identity(),
                     requirements: operation.contracts().ability_requirements(),
                 },
-                principal_layout.principal_kind,
+                ability_scope,
             )
+            .map_err(|cause| {
+                if operation.contracts().reading_scope_path().is_some() {
+                    reading_scope_refusal(cause, operation.operation())
+                } else {
+                    cause
+                }
+            })
         }?;
         Ok(WorthQueryObservedConventionalOperation {
             session_identity,
             principal_currentness,
             decision_facts,
         })
+    }
+}
+
+pub(crate) fn reading_scope_refusal(
+    cause: WorthQueryOperationAuthorizationDenial,
+    operation: &str,
+) -> WorthQueryOperationAuthorizationDenial {
+    match cause.kind() {
+        WorthQueryOperationAuthorizationDenialKind::Refused(
+            AuthorizationRefusal::ScopeMismatch | AuthorizationRefusal::PermissionDenied,
+        ) => denial(
+            WorthQueryOperationAuthorizationDenialKind::Refused(
+                AuthorizationRefusal::PermissionDenied,
+            ),
+            operation,
+        ),
+        _ => cause,
     }
 }
 

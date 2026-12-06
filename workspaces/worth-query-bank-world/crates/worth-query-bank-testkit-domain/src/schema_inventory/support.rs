@@ -181,6 +181,13 @@ pub fn decision_read_target(target: &ApplicationOperationDecisionReadTarget) -> 
         ApplicationOperationDecisionReadTarget::Relation { relation, from, to } => {
             format!("relation:{relation}:{from}->{to}")
         }
+        ApplicationOperationDecisionReadTarget::RelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
+        } => format!("relation-field:{relation}:{from}->{to}/{aspect}/{field}"),
     }
 }
 

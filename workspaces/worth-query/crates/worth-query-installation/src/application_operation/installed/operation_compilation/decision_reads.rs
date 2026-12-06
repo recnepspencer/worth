@@ -31,6 +31,16 @@ pub(super) fn from_installed(
                     to: relation.to().to_owned(),
                 });
             }
+            WorthQueryOperationGraphReadScope::RelationField(column) => {
+                let relation = column.relation();
+                targets.push(ApplicationOperationDecisionReadTarget::RelationField {
+                    relation: relation.relation().to_owned(),
+                    from: relation.from().to_owned(),
+                    to: relation.to().to_owned(),
+                    aspect: column.aspect().as_str().to_owned(),
+                    field: column.field().as_str().to_owned(),
+                });
+            }
         }
     }
     Ok(targets)

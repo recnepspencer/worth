@@ -113,6 +113,26 @@ pub use crate::{
     worth_query_principal_registry, worth_query_remote_codec, worth_query_scope_access,
     worth_query_shared_access,
 };
+/// Import the footprint trait and its derive together for a memoized answer.
+///
+/// ```
+/// use worth_query_host::facade::MemoFootprint;
+///
+/// #[derive(MemoFootprint)]
+/// struct Summary {
+///     title: String,
+///     tags: Vec<String>,
+/// }
+///
+/// let mut tags = Vec::with_capacity(4);
+/// tags.push("reviewed".to_owned());
+/// let title = "Summary".to_owned();
+/// let expected = title.capacity()
+///     + tags.capacity() * size_of::<String>()
+///     + tags[0].capacity();
+/// assert_eq!(Summary { title, tags }.owned_retained_bytes(), expected);
+/// ```
+pub use primary_graph::MemoFootprint;
 /// Read-only observations for facade-only certification; these reports grant no authority.
 pub use worth_query_execution::facade::{
     certification, convergence_epoch, installed, primary_graph, product, runtime,
@@ -133,6 +153,57 @@ pub use worth_query_installation::facade::{
     WorthQueryInstalledApplicationSchemaDenial, WorthQueryInstalledApplicationSchemaDenialKind,
 };
 pub use worth_query_installation::worth_query_conditional_node;
+/// Declares a reading and its optional read-only operation.
+///
+/// ```
+/// use worth_query_decl::facade::{
+///     WorthQuerySchema, application_schema::*, worth_query_ability,
+/// };
+/// use worth_query_host::facade::{MemoFootprint, WorthQueryReading};
+///
+/// #[derive(WorthQuerySchema)]
+/// #[worth_query(schema, owner = "example.items", members(Item))]
+/// struct Items;
+///
+/// #[derive(WorthQuerySchema)]
+/// #[worth_query(entity, aspects())]
+/// struct Item;
+///
+/// worth_query_ability!(ViewItem scoped_to Item, in Items);
+///
+/// #[derive(MemoFootprint)]
+/// struct Summary(String);
+///
+/// #[derive(WorthQueryReading)]
+/// #[worth_query(
+///     schema = Items, identity = "items.summary.v1", scope = Item,
+///     reads(entities(Item), authorize(ViewItem)),
+///     memoize(capacity = 16, bytes = 65_536, disclosure_scope_key = principal),
+/// )]
+/// struct Summarize;
+///
+/// # use worth_query_host::facade::primary_graph::{
+/// #     InspectProjectionReader, WorthQueryInvariantEntityIdentity, WorthQueryReading,
+/// # };
+/// # use worth_query_host::facade::application_contribution::{
+/// #     WorthQueryManagedComputationCheckpoint, WorthQueryManagedComputationDenial,
+/// # };
+/// # impl WorthQueryReading<Items> for Summarize {
+/// #     type Observation = ();
+/// #     type Value = Summary;
+/// #     fn observe(&self, _: &mut InspectProjectionReader<'_, '_, Items, SummarizeRead>,
+/// #         _: &WorthQueryInvariantEntityIdentity<Items, Item>, _: &(),
+/// #     ) -> Result<(), Self::Stopped> { Ok(()) }
+/// #     fn compute(&self, _: (), _: &mut WorthQueryManagedComputationCheckpoint<'_>)
+/// #         -> Result<Summary, WorthQueryManagedComputationDenial<Self::Stopped>>
+/// #     { Ok(Summary("item".to_owned())) }
+/// # }
+/// fn authorizes_item_view<Operation: ApplicationOperationAuthorization<
+///     Items, Mode = RequiresAbilities<(ViewItem,)>
+/// >>() {}
+/// authorizes_item_view::<SummarizeRead>();
+/// ```
+pub use worth_query_macros::WorthQueryReading;
 pub use worth_query_macros::*;
 /// Store-neutral release archive codecs and untrusted package descriptors.
 pub use worth_query_package_archive::facade as packages;

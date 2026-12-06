@@ -17,6 +17,9 @@ use worth_query_host::facade::{
 use super::family::*;
 use super::invariant::{self, Buildable};
 use super::schema::*;
+use super::scope_path_courts::{
+    InspectSource, ScopedParts, ScopedPartsLinks, ScopedShape, ScopedShapeRead, SourceInspection,
+};
 
 worth_query_decl::facade::worth_query_authentication_method!(PartMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(PartAudience);
@@ -62,6 +65,17 @@ impl Registration<PartSchema> for Contracts {
                     ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
                         .allow(Owner::reference()),
                 ],
+            )
+            .policy(SourceInspection::reference())
+            .ability(InspectSource::reference())
+            .ability_policy(
+                InspectSource::reference(),
+                SourceInspection::reference(),
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                        .forward(Inspects::reference())
+                        .allow(Part::reference()),
+                ],
             ))
     }
 }
@@ -77,6 +91,8 @@ impl ApplicationSchemaContribution<PartSchema> for PartContribution {
         PartsLinks,
         PartShapeRead,
         PartProfileRead,
+        ScopedPartsLinks,
+        ScopedShapeRead,
     );
 }
 impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
@@ -94,6 +110,8 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         setup.reading(PartShapeRead::reference(), PartShape)?;
         setup.feature_refresh::<Parts>()?;
         setup.reading(PartProfileRead::reference(), PartProfile)?;
+        setup.reading(ScopedShapeRead::reference(), ScopedShape)?;
+        setup.feature_refresh::<ScopedParts>()?;
         invariant::install(setup)
     }
 }
@@ -171,6 +189,7 @@ fn seed(
     installed: &WorthQueryInstalledApplicationSchema<PartSchema>,
     parts: &[SeededPart],
     links: &[(u64, u64)],
+    inspected: &[u64],
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     let binding = installed
         .principal_binding(OwnerBinding::reference())
@@ -191,6 +210,14 @@ fn seed(
                 .field(PartRow::COL.shape, part.shape),
         )?;
     }
+    for &source in inspected {
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            Inspects::reference(),
+            format!("owner-inspects-{source}"),
+            WorthQueryApplicationEntityKey::new("owner".to_owned()).unwrap(),
+            part_key(source),
+        ))?;
+    }
     for (consumer, source) in links {
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             DependsOn::reference(),
@@ -209,12 +236,15 @@ pub fn open(
     editor: &PartEditor,
     parts: &[SeededPart],
     links: &[(u64, u64)],
+    inspected: &[u64],
 ) -> PartHome {
     let build = ApplicationBuildIdentity::parse("fea7fea7-fea7-4ea7-8ea7-fea7fea7fea7").unwrap();
-    let (parts, links) = (parts.to_vec(), links.to_vec());
+    let (parts, links, inspected) = (parts.to_vec(), links.to_vec(), inspected.to_vec());
     let config = WorthQueryHomeConfig::new(build, (editor.clone(),))
         .with_clock(clock.clone())
-        .with_initial_state(move |_, graph, installed| seed(graph, installed, &parts, &links));
+        .with_initial_state(move |_, graph, installed| {
+            seed(graph, installed, &parts, &links, &inspected)
+        });
     match directory {
         Some(path) => PartHome::open_directory(path, config),
         None => PartHome::open_memory(config),

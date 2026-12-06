@@ -142,6 +142,31 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
         )
     }
 
+    /// Declares the exact payload column this operation can inspect.
+    pub fn operation_read_relation_field<
+        Operation,
+        Input,
+        Field: super::fragment::RelationSelection,
+    >(
+        mut self,
+        operation: ApplicationOperationRef<Schema, Operation, Input>,
+        field: Field,
+    ) -> Self {
+        self.member_provenance
+            .fragments
+            .expect_field(field.expected_recipe());
+        self.decision_read(
+            operation.name(),
+            ApplicationOperationDecisionReadTarget::RelationField {
+                relation: field.entity().to_owned(),
+                from: field.from().to_owned(),
+                to: field.to().to_owned(),
+                aspect: field.aspect().to_owned(),
+                field: field.field().to_owned(),
+            },
+        )
+    }
+
     fn decision_read(
         self,
         operation: &str,

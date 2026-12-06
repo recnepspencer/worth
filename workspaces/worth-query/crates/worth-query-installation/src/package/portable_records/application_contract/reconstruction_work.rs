@@ -274,6 +274,18 @@ fn observe_graph_read(
                 work.observe_text(value);
             }
         }
+        WorthQueryPortableOperationGraphReadScope::RelationField {
+            schema,
+            relation,
+            from,
+            to,
+            aspect,
+            field,
+        } => {
+            for value in [schema, relation, from, to, aspect, field] {
+                work.observe_text(value);
+            }
+        }
     }
 }
 

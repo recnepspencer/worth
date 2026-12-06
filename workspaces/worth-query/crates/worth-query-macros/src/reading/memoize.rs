@@ -73,6 +73,17 @@ impl Memoize {
             }
         }
     }
+
+    pub(super) fn require_principal_scope(&self, span: proc_macro2::Span) -> syn::Result<()> {
+        if self.per_principal {
+            Ok(())
+        } else {
+            Err(syn::Error::new(
+                span,
+                "a governed reading memo requires `disclosure_scope_key = principal`",
+            ))
+        }
+    }
 }
 
 fn positive_limit(limit: &Expr) -> syn::Result<()> {

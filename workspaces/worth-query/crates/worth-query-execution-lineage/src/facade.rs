@@ -7,6 +7,7 @@ pub mod domain_computation {
         product_publication,
     };
 }
+pub use crate::domain_computation::authorization::reading_scope::ResolvedReadingScope;
 pub use crate::domain_computation::{application_aftermath, authorization, primary_graph};
 pub use worth_query_execution_obligations::facade::aftermath::correction_material;
 pub mod ports {

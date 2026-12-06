@@ -16,6 +16,7 @@ use worth_query_host::Home;
 
 use super::read_content_court::*;
 use super::read_only_content_court::*;
+use super::reading_court::{PayloadAccess, PayloadReading};
 use super::schema::*;
 use super::sketch::*;
 
@@ -64,6 +65,7 @@ worth_query_application_program! {
         action inspect(InspectSketchBinding, SketchInspected, SketchHandler) as InspectAction {};
         action inspect_without_outline(InspectWithoutOutlineBinding, SketchInspectedWithoutOutline, SketchHandler) as InspectWithoutOutlineAction {};
         action edit_solve(EditSolveBinding, SketchSolveEdited, SketchHandler) as EditSolveAction {};
+        reading(PayloadReading) { value: PayloadReading; };
     }
 }
 
@@ -73,7 +75,7 @@ worth_query_application_program! {
         rules: ApplicationRuleLeaf,
         contribution: SketchContribution {
             identity: "content-case.dx.contribution.v1",
-            members: [Records, OwnerBinding, SketchBranchGovernance],
+            members: [Records, OwnerBinding, SketchBranchGovernance, PayloadAccess],
         },
         feature_definition: SketchActions,
     }
@@ -101,8 +103,8 @@ impl worth_query_host::InstallableProgram for SketchProgram {
 /// The one seeded drawing every sketch is created under.
 pub const DRAWING: u64 = 1;
 
-fn identity() -> WorthQueryExternalPrincipalIdentity {
-    WorthQueryExternalPrincipalIdentity::new(SketchIssuer, "owner").unwrap()
+fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
+    WorthQueryExternalPrincipalIdentity::new(SketchIssuer, subject).unwrap()
 }
 
 fn seed(
@@ -112,13 +114,15 @@ fn seed(
     let binding = installed
         .principal_binding(OwnerBinding::reference())
         .unwrap();
-    graph.bind_principal(
-        &binding,
-        WorthQueryApplicationPrincipalKey::new("owner").unwrap(),
-        1_u64,
-        identity(),
-        WorthQueryPrincipalMappingStatus::Enabled,
-    )?;
+    for (id, subject) in [(1_u64, "owner"), (2, "reader")] {
+        graph.bind_principal(
+            &binding,
+            WorthQueryApplicationPrincipalKey::new(subject).unwrap(),
+            id,
+            identity(subject),
+            WorthQueryPrincipalMappingStatus::Enabled,
+        )?;
+    }
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(
             Drawing::reference(),
@@ -168,8 +172,12 @@ pub fn open(
 }
 
 pub fn local_owner() -> WorthQueryLocalProcessPrincipal {
+    local_principal("owner")
+}
+
+pub(super) fn local_principal(subject: &str) -> WorthQueryLocalProcessPrincipal {
     WorthQueryLocalProcessPrincipal::new(
-        identity(),
+        identity(subject),
         SketchAudience,
         SketchMethod,
         Duration::from_secs(600),

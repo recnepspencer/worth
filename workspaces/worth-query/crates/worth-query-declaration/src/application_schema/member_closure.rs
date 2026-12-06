@@ -15,11 +15,11 @@ use super::{
 
 mod authorization_conditions;
 mod decision_read_budgets;
-mod member_collections;
-mod principal_binding;
 pub(in crate::application_schema) mod materialized_abilities;
 #[cfg(test)]
 mod materialized_abilities_tests;
+mod member_collections;
+mod principal_binding;
 pub(in crate::application_schema) mod recursive_steps;
 #[cfg(test)]
 mod recursive_steps_tests;
@@ -48,6 +48,7 @@ pub(super) fn validate_member_closure(
     shared_scopes::validate(&index)?;
     for member in members {
         index.validate(member)?;
+        super::root_path_closure::validate_reading_scope(member, members, &index.operations)?;
     }
     recursive_steps::validate(members)?;
     materialized_abilities::validate(members)?;

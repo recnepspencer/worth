@@ -39,6 +39,7 @@ fn field_locus(scope: &Scope) -> Option<(&str, &str)> {
         Scope::NativeProjection(scope) => {
             Some((scope.entity().semantic_key(), scope.aspect().as_str()))
         }
+        Scope::RelationField(scope) => Some((scope.relation().relation(), scope.aspect().as_str())),
         _ => None,
     }
 }

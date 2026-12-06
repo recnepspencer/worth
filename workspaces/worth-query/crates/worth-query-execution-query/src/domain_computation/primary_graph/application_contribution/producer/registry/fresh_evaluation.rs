@@ -253,13 +253,6 @@ fn classify<'r>(
         Read::NativeProjection(read) if upstream(read.entity().semantic_key()) => {
             OutputRead::DeclaredUpstream
         }
-        Read::Relation(read)
-            if (upstream(read.from()) || upstream(read.to()))
-                && (!is_output(read.from()) || upstream(read.from()))
-                && (!is_output(read.to()) || upstream(read.to())) =>
-        {
-            OutputRead::DeclaredUpstream
-        }
         Read::Entity(read) if is_own_output(read.semantic_key()) => OutputRead::Identity,
         Read::NativeProjection(projection) if is_own_output(projection.entity().semantic_key()) => {
             let mask = projection.projection().mask();
@@ -272,10 +265,27 @@ fn classify<'r>(
         Read::NativeProjection(read) if is_output(read.entity().semantic_key()) => {
             OutputRead::Unbounded
         }
-        Read::Relation(read) if is_output(read.from()) || is_output(read.to()) => {
-            OutputRead::Unbounded
-        }
         Read::DerivedSource(_) | Read::Components(_) => OutputRead::Unbounded,
-        Read::Entity(_) | Read::NativeProjection(_) | Read::Relation(_) => OutputRead::Elsewhere,
+        Read::Entity(_) | Read::NativeProjection(_) => OutputRead::Elsewhere,
+        Read::Relation(relation) => classify_relation(relation, is_output, upstream),
+        Read::RelationField(column) => classify_relation(column.relation(), is_output, upstream),
+    }
+}
+
+fn classify_relation(
+    relation: &worth_query_installation::facade::WorthQueryOperationRelationReadScope,
+    is_output: &impl Fn(&str) -> bool,
+    upstream: &impl Fn(&str) -> bool,
+) -> OutputRead<'static, worth_foundational::facade::CanonicalFieldPath> {
+    let (from, to) = (relation.from(), relation.to());
+    if (upstream(from) || upstream(to))
+        && (!is_output(from) || upstream(from))
+        && (!is_output(to) || upstream(to))
+    {
+        OutputRead::DeclaredUpstream
+    } else if is_output(from) || is_output(to) {
+        OutputRead::Unbounded
+    } else {
+        OutputRead::Elsewhere
     }
 }

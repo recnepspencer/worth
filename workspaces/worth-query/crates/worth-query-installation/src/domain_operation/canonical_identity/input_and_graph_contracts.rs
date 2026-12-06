@@ -233,6 +233,16 @@ fn hash_application_read_scope(hasher: &mut impl Sink, scope: &WorthQueryOperati
             hash_text_field(hasher, "graph-read-from", relation.from());
             hash_text_field(hasher, "graph-read-to", relation.to());
         }
+        WorthQueryOperationGraphReadScope::RelationField(column) => {
+            let relation = column.relation();
+            hash_text_field(hasher, "graph-read-scope", "relation-field");
+            hash_binding(hasher, relation.schema());
+            hash_text_field(hasher, "graph-read-relation", relation.relation());
+            hash_text_field(hasher, "graph-read-from", relation.from());
+            hash_text_field(hasher, "graph-read-to", relation.to());
+            hash_text_field(hasher, "graph-read-aspect", column.aspect().as_str());
+            hash_text_field(hasher, "graph-read-field", column.field().as_str());
+        }
     }
 }
 

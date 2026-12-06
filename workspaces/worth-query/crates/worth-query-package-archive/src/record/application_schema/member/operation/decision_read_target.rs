@@ -40,6 +40,18 @@ pub(in crate::record::application_schema::member) fn write_decision_read_target(
             output.u16(3)?;
             write_three_texts(output, relation, from, to)
         }
+        ApplicationOperationDecisionReadTarget::RelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
+        } => {
+            output.u16(6)?;
+            write_three_texts(output, relation, from, to)?;
+            output.text(aspect)?;
+            output.text(field)
+        }
     }
 }
 
@@ -68,6 +80,13 @@ pub(in crate::record::application_schema::member) fn decode_decision_read_target
             relation: input.text()?.to_owned(),
             from: input.text()?.to_owned(),
             to: input.text()?.to_owned(),
+        },
+        6 => ApplicationOperationDecisionReadTarget::RelationField {
+            relation: input.text()?.to_owned(),
+            from: input.text()?.to_owned(),
+            to: input.text()?.to_owned(),
+            aspect: input.text()?.to_owned(),
+            field: input.text()?.to_owned(),
         },
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     })

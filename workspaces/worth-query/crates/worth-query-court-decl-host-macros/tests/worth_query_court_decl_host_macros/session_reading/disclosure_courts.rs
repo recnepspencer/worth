@@ -7,7 +7,7 @@ use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock, WorthQueryReadDenial,
 };
 
-use super::program::{self, AREA, BODY_IDS, DISABLED_OWNER, OWNERS};
+use super::program::{self, AREA, BODY_IDS, DISABLED_OWNER, OUTSIDER, OWNERS};
 use super::readings::{Display, Governed, Probe};
 use super::Studio;
 
@@ -45,6 +45,13 @@ fn a_governed_reading_keeps_each_principal_its_own_answers() {
             assert_eq!(studio.probe.computes(), index + 1);
         }
     }
+    assert!(matches!(
+        studio.session_of(OUTSIDER).read::<Governed>(&body, &()),
+        Err(WorthQueryReadDenial::Reading(
+            WorthQuerySessionReadingDenial::Authorization(_)
+        ))
+    ));
+    assert_eq!(studio.probe.computes(), OWNERS.len());
 }
 
 #[test]
@@ -65,7 +72,9 @@ fn a_governed_memo_without_a_disclosure_scope_is_refused_at_installation() {
         WorthQueryPrimaryGraphInstallationDenialKind::ReadingMemoUndisclosed
     );
     assert!(
-        cause.to_string().contains("disclosure_scope_key = principal"),
+        cause
+            .to_string()
+            .contains("disclosure_scope_key = principal"),
         "{cause}"
     );
 }

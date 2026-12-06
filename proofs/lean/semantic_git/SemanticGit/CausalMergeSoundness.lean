@@ -6,7 +6,7 @@ import SemanticGit.DiffNonInterference
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:15-66 sha256:052a171c685b9138cf8656dc43749cb8474beac5a0ce46da802d18387d55807b
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:113-140 sha256:3f25cf5ebd1138ccc4b51bce102bd61b7a43b8d757b7acd8f5005f04b9aef7e4
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:182-185 sha256:0f3d497de0290a82018a6df2e0e6bf786a8cea2cb48c594c73b030492e8c7d9b
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:245-279 sha256:366781c55d4f5b2e74e0e0b0fc6befaddc142f1753545095032a6039b41bfa27
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:245-291 sha256:f8d78f4e0f75c768c66c20f8f185c0ca3f0b0b45ea5cba8e0e901664669c06a0
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/settled_upstream.rs:17-81 sha256:8e9be5b0fcbfb4bdfb99c83e33c3e849bcf543a71eaf0c907383438281e40ae7
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/coupled_publication/applied_outputs.rs:69-76 sha256:9e6833516e7adc7875b6a5474d41c60ac93fb86a8f5db6d07e625f3f316d4680
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/provider_binding/registration/provider_registration/candidate_read_support/verified_publication.rs:34-59 sha256:4ea1e961cad27788b1aeb8bddd095ee686e52dfe2118ebce5eb19525cdd28648
@@ -308,6 +308,18 @@ inductive OutputRead where
   | fields (whole : Bool) (paths : List Nat)
   | declaredUpstream
   | unbounded
+
+/-- An edge and a specific payload column share their endpoint ownership. -/
+def classifyRelation (fromOutput toOutput fromUpstream toUpstream : Bool) : OutputRead :=
+  if (fromUpstream || toUpstream)
+      && (!fromOutput || fromUpstream) && (!toOutput || toUpstream) then
+    .declaredUpstream
+  else if fromOutput || toOutput then .unbounded
+  else .elsewhere
+
+theorem PriorOutputRelationFieldReadIsUnbounded (toOutput toUpstream : Bool) :
+    classifyRelation true toOutput false toUpstream = .unbounded := by
+  simp [classifyRelation]
 
 /-- Rust `admits_read`. -/
 def admitsRead (written : Nat → Bool) : OutputRead → Bool
