@@ -311,10 +311,18 @@ impl PersistedPhysicalRecoveryProjection {
     }
 }
 
+/// Whether `values` are pairwise distinct. A strictly increasing roster (the
+/// order an append assigns) is distinct without the sorted copy; its storage
+/// is still charged that copy, so a bounded decode admits exactly as before.
+/// O(n) when ordered, otherwise O(n log n) with one n-element scratch.
 fn unique_in_storage<T: Ord, S: PhysicalRecoveryDecodeStorage>(
-    values: impl ExactSizeIterator<Item = T>,
+    values: impl ExactSizeIterator<Item = T> + Clone,
     storage: &mut S,
 ) -> Result<bool, PhysicalRecoveryDecodeFailure<S::Denial>> {
+    if strictly_ordered(values.clone()) {
+        decode_storage::admit_reservation::<T, S>(values.len(), storage)?;
+        return Ok(true);
+    }
     let mut seen = decode_storage::reserve_vec(values.len(), storage)?;
     seen.extend(values);
     seen.sort_unstable();
@@ -333,6 +341,10 @@ fn strictly_ordered<T: Ord>(mut values: impl Iterator<Item = T>) -> bool {
     }
     true
 }
+
+#[cfg(test)]
+#[path = "recovery_projection/roster_uniqueness_tests.rs"]
+mod roster_uniqueness_tests;
 
 #[cfg(test)]
 mod tests {

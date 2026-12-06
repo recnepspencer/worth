@@ -100,14 +100,7 @@ pub(crate) fn reserve_vec<T, S: PhysicalRecoveryDecodeStorage>(
     count: usize,
     storage: &mut S,
 ) -> Result<Vec<T>, PhysicalRecoveryDecodeFailure<S::Denial>> {
-    let bytes = count
-        .checked_mul(std::mem::size_of::<T>())
-        .filter(|bytes| *bytes <= isize::MAX as usize)
-        .and_then(|bytes| u64::try_from(bytes).ok())
-        .ok_or(PhysicalRecoveryDecodeFailure::SizeOverflow)?;
-    storage
-        .admit_allocation(bytes)
-        .map_err(PhysicalRecoveryDecodeFailure::Allocation)?;
+    let bytes = admit_reservation::<T, S>(count, storage)?;
     let mut values = Vec::new();
     values.try_reserve_exact(count).map_err(|cause| {
         PhysicalRecoveryDecodeFailure::AllocationFailed {
@@ -127,6 +120,24 @@ pub(crate) fn reserve_vec<T, S: PhysicalRecoveryDecodeStorage>(
         );
     }
     Ok(values)
+}
+
+/// The storage charge of a `count`-element scratch vector, admitted without
+/// allocating it: a caller that finds it needs no scratch still charges its
+/// storage exactly as `reserve_vec` would.
+pub(crate) fn admit_reservation<T, S: PhysicalRecoveryDecodeStorage>(
+    count: usize,
+    storage: &mut S,
+) -> Result<u64, PhysicalRecoveryDecodeFailure<S::Denial>> {
+    let bytes = count
+        .checked_mul(std::mem::size_of::<T>())
+        .filter(|bytes| *bytes <= isize::MAX as usize)
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or(PhysicalRecoveryDecodeFailure::SizeOverflow)?;
+    storage
+        .admit_allocation(bytes)
+        .map_err(PhysicalRecoveryDecodeFailure::Allocation)?;
+    Ok(bytes)
 }
 
 pub(crate) fn copy_box<S: PhysicalRecoveryDecodeStorage>(

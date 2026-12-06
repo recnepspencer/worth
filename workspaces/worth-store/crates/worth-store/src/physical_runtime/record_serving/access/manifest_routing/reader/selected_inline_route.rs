@@ -1,17 +1,18 @@
 use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_format::{
-    CurrentPhysicalRecordPlacement, ManifestBlockReference, PageGenerationCell,
-    PersistedRecordIdentity, PhysicalRecordSlot, PhysicalRootRoutingBlock,
-    SelectedRecordRouteMetadata,
+    CurrentPhysicalRecordPlacement, PageGenerationCell, PersistedRecordIdentity,
+    PhysicalRecordSlot, SelectedRecordRouteMetadata,
 };
 
-use super::super::route_descent::{locate_through, RouteBlocks, RoutePath};
+use super::super::route_descent::{locate_along, RoutePath};
 use super::{ManifestDiscoveryCounterSnapshot, ManifestLookupFailure, ManifestReader};
 
 /// The selected routes of the records of copied pages, resolved under one
-/// root. Each record descends exactly as `ManifestReader::locate` does, but
-/// through the path of the previous record's descent, so consecutive records
-/// sharing a leaf (the records of a page) load each block of their path once.
+/// root. Each record is answered exactly as `ManifestReader::locate` answers
+/// it, but along the path of the previous descent: a record inside that
+/// descent's window is read from its leaf, and any other descends loading
+/// only the levels whose reference changed. The records of a page, sharing a
+/// leaf, load each block of their path once and descend once.
 pub(in crate::physical_runtime::record_serving) struct SelectedInlineRoutes<'routes, 'media> {
     reader: &'routes ManifestReader<'media>,
     allocation: &'routes OperationAllocationGrant,
@@ -43,13 +44,16 @@ impl SelectedInlineRoutes<'_, '_> {
         payload_bytes: u64,
     ) -> Result<Option<SelectedRecordRouteMetadata>, ManifestLookupFailure> {
         let mut counters = ManifestDiscoveryCounterSnapshot::default();
-        let root = self.reader.root.routing_root();
-        let mut blocks = PathRouteBlocks {
-            reader: self.reader,
-            allocation: self.allocation,
-            path: &mut self.path,
-        };
-        let source = match locate_through(&mut blocks, root, record, &mut counters)? {
+        let (reader, allocation) = (self.reader, self.allocation);
+        let root = reader.root.routing_root();
+        let located = locate_along(
+            &mut self.path,
+            root,
+            record,
+            &mut counters,
+            |reference, counters| reader.read_shared_block(allocation, reference, counters),
+        )?;
+        let source = match located {
             None => return Ok(None),
             Some(CurrentPhysicalRecordPlacement::Inline(source)) => source,
             Some(_) => return Err(ManifestLookupFailure::Damaged),
@@ -62,28 +66,5 @@ impl SelectedInlineRoutes<'_, '_> {
             return Err(ManifestLookupFailure::Damaged);
         }
         Ok(Some(source.route_metadata()))
-    }
-}
-
-/// Levels read from the route path, loaded through the reader when absent.
-struct PathRouteBlocks<'path, 'reader, 'media> {
-    reader: &'reader ManifestReader<'media>,
-    allocation: &'reader OperationAllocationGrant,
-    path: &'path mut RoutePath,
-}
-
-impl RouteBlocks for PathRouteBlocks<'_, '_, '_> {
-    type Failure = ManifestLookupFailure;
-
-    fn block(
-        &mut self,
-        depth: usize,
-        reference: ManifestBlockReference,
-        counters: &mut ManifestDiscoveryCounterSnapshot,
-    ) -> Result<&PhysicalRootRoutingBlock, ManifestLookupFailure> {
-        let (reader, allocation) = (self.reader, self.allocation);
-        self.path.block(depth, reference, || {
-            reader.read_shared_block(allocation, reference, counters)
-        })
     }
 }

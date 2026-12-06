@@ -7,6 +7,10 @@ per-record map assignment it replaces.
 Mirrors (worth-store `record_serving/access/manifest_routing/planner/`)
   assignment.rs   `assign_updates`, `run_lengths`   -> `runs`, `monotoneChecked`
   rewrite.rs      `rewrite_root`, `rewrite_children` -> `runs` (one level)
+and (worth-store `record_serving/access/segment_membership/update_planning/`)
+  update_runs.rs  `assign_updates`                  -> `runs`, `monotoneChecked`
+                  (one sorted run of page updates rather than two slices; its
+                  merge is `specs/lean/segment_membership_runs`)
 
 Model.
 
@@ -30,6 +34,7 @@ Model.
 -/
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/assignment.rs:13-65 sha256:766963802727386edf4dc8ad4642b8eca172da3a00149cc01feb4c9503bdbc05
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:29-80 sha256:8c6e78677d1b8c7cbf6b98f63fcca7df736142f0cc9e363d1da64e0870e736af
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/segment_membership/update_planning/update_runs.rs:46-79 sha256:d30a82c613ce75ab95b4679a477c37f7dcef888850baa79d8c5be918e57319fa
 namespace ContiguousUpdateRuns
 
 /-! ## The child a record belongs to -/

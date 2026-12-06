@@ -7,7 +7,8 @@ Mirrors
                          -> `minGap`, `maxFrame`
                          `elide_zero_gap`                       -> `encode`
                          `restored_gap`                         -> `restoredGap`
-                         `longest_zero_run`, `ZeroRun`          -> `longestZeroRun`
+                         `longest_zero_run`, `ZeroRun`          -> `blockZeroRun`,
+                                                                   `longestZeroRun`
     frame_payload.rs     `write_frame` (zero-gap branch), `read_frame` (`ZeroGap`)
                                                                 -> `Wire`, `decode`
     frame_coordinate.rs  subject kind 4 `INLINE_PAGE_ZERO_GAP`  -> `Wire.gap`
@@ -18,10 +19,18 @@ Mirrors
 A frame is its bytes. An inline page keeps its slot directory at the front and
 its records at the back with zeros between, and a literal frame repeats that
 gap on every append. The encoder finds the leftmost longest zero run
-(`longestZeroRun`, the byte-at-a-time meaning of the Rust word-at-a-time scan),
-checks the run really is zero, and writes the bytes before and after it; the
-decoder restores the run from the coordinate's declared length.
+(`longestZeroRun`, the byte-at-a-time meaning of the Rust scan) and writes the
+bytes before and after it; the decoder restores the run from the coordinate's
+declared length.
 
+  * `scan_run_zero`: the run the scan reports lies inside the frame and holds
+    only zeros, so the encoder does not read it again (`encode_eq_checked`:
+    the encoder equals the master encoder that re-checked the run);
+  * `blockZeroRun_eq`: the Rust scan, which tests a 32-byte block or an
+    8-byte word at once (`scanFrom_zeros` for an all-zero one,
+    `scanFrom_nonzero` for one without a zero byte) and falls back to bytes,
+    equals the byte-at-a-time scan for every split of the frame. The SWAR
+    test `has_zero_byte` is checked exhaustively in `zero_run_scan_tests.rs`;
   * `roundtrip`: decoding restores exactly the encoded frame, for every frame;
   * `gap_restores_only_zeros`: a decoded gap is its head, at least `minGap`
     zero bytes, then its tail: the decoder never fabricates a nonzero byte;
@@ -31,8 +40,9 @@ decoder restores the run from the coordinate's declared length.
   * `gap_saves_run_minus_prefix`: a gapped frame writes exactly `run - 8`
     bytes fewer than the literal frame, and so at least 8 fewer;
   * `encode_steps_bounded`, `decode_steps_bounded`: the encoder reads each
-    frame byte at most twice and the decoder writes each restored byte once,
-    independent of anything outside the frame.
+    frame byte once and the decoder writes each restored byte once,
+    independent of anything outside the frame; `encode_saves_rescan`: the
+    master encoder read the elided run a second time.
 
 The member decoder additionally checks each restored frame against its redo
 target's SHA-256 resulting digest; that unchanged check is not modelled here.
@@ -40,14 +50,14 @@ The compiled codec replays the conformance vectors below in
 `inline_page_gap_tests.rs` (`zero_gap_matches_lean_conformance_vectors`).
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:13-62 sha256:efe87716526cfe294d57a36e1c84ed5c8de03de733958280a6a252f7a7544ff8
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:64-111 sha256:1099cce635a5e3864df09b5d8160b0eefe64171ebead7f07c194385a1c2e4ef7
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:13-64 sha256:e1b2224743ae42b872486a04430b66313a25fedda4255d49636fd8c187705a56
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:66-141 sha256:c7affc234a6331c4c2cd2a28b866eea2c4dea6626d7956fceb9e75705c5d9da6
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-99 sha256:e6b065ee58f2f6aba25ce8cd90e23833a07d96c698d042cefc2f00b9a1d17e41
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:115-163 sha256:4c963ad995862af007b8b91329e3e90cf542bc1d62de696c0a89a0e1e30189ae
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:84-109 sha256:a096299ff07b0ba1341c1320973051aa28d9b0394eae4443bb5a2b191693111e
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:204-226 sha256:f79745a5e46da52ff65011376c79327f2c4980604ad9e98b3b4d6ce0a231e036
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_coordinate.rs:3-20 sha256:ad57387c71477020008f5b833c891967e082d7383dfc9ed0a559da083ba22851
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/decode_storage.rs:139-155 sha256:6daaf98335d2f6c35f50625137846d3e8fa437dccf386be4124bbc6fee552936
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/decode_storage.rs:150-166 sha256:6daaf98335d2f6c35f50625137846d3e8fa437dccf386be4124bbc6fee552936
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:25-46 sha256:097909a4e8f61d645403372ec083b56330fa92016af5e55de2a7bf520174d8bf
 namespace InlinePageZeroGap
 
@@ -73,10 +83,235 @@ def scanFrom : Bytes → Nat → Nat × Nat × Nat → Nat × Nat × Nat
   | [], _, acc => acc
   | b :: rest, index, acc => scanFrom rest (index + 1) (scanStep acc index b)
 
-/-- `longest_zero_run`. -/
+/-- `longest_zero_run`, a byte at a time. -/
 def longestZeroRun (frame : Bytes) : Nat × Nat :=
   let (bs, bl, _) := scanFrom frame 0 (0, 0, 0)
   (bs, bl)
+
+def allZero (xs : Bytes) : Bool := xs.all (· == 0)
+
+/-! ### The reported run holds only zeros -/
+
+theorem allZero_replicate (xs : Bytes) (h : allZero xs = true) :
+    xs = List.replicate xs.length 0 := by
+  induction xs with
+  | nil => rfl
+  | cons x rest ih =>
+    simp only [allZero, List.all_cons, Bool.and_eq_true, beq_iff_eq] at h
+    simp only [List.length_cons, List.replicate_succ, h.1, List.cons.injEq, true_and]
+    exact ih h.2
+
+/-- After scanning `p`: the best run lies in `p` and is zero, and so is
+everything from the current run's start. -/
+def ScanInv (p : Bytes) (acc : Nat × Nat × Nat) : Prop :=
+  acc.1 + acc.2.1 ≤ p.length ∧ (∀ x ∈ (p.drop acc.1).take acc.2.1, x = 0) ∧
+    acc.2.2 ≤ p.length ∧ ∀ x ∈ p.drop acc.2.2, x = 0
+
+theorem take_drop_snoc (p : Bytes) (b s n : Nat) (h : s + n ≤ p.length) :
+    ((p ++ [b]).drop s).take n = (p.drop s).take n := by
+  rw [List.drop_append_of_le_length (by omega)]
+  exact List.take_append_of_le_length (by simp; omega)
+
+theorem scanInv_step (p : Bytes) (acc : Nat × Nat × Nat) (b : Nat) (h : ScanInv p acc) :
+    ScanInv (p ++ [b]) (scanStep acc p.length b) := by
+  obtain ⟨bs, bl, rs⟩ := acc
+  obtain ⟨h1, h2, h3, h4⟩ := h
+  simp only at h1 h2 h3 h4
+  have hrs : (p ++ [b]).drop rs = p.drop rs ++ [b] := List.drop_append_of_le_length h3
+  by_cases hb : b = 0
+  · subst hb
+    by_cases hgt : p.length + 1 - rs > bl
+    · simp only [scanStep, ne_eq, not_true_eq_false, ↓reduceIte, hgt, ScanInv,
+        List.length_append, List.length_singleton, hrs]
+      have hlen : (p.drop rs ++ [0]).length = p.length + 1 - rs := by simp; omega
+      refine ⟨by omega, ?_, by omega, ?_⟩
+      · intro x hx
+        rw [← hlen, List.take_length] at hx
+        simp only [List.mem_append, List.mem_singleton] at hx
+        rcases hx with hx | hx
+        · exact h4 x hx
+        · exact hx
+      · intro x hx
+        simp only [List.mem_append, List.mem_singleton] at hx
+        rcases hx with hx | hx
+        · exact h4 x hx
+        · exact hx
+    · simp only [scanStep, ne_eq, not_true_eq_false, ↓reduceIte, hgt, ScanInv,
+        List.length_append, List.length_singleton, hrs, take_drop_snoc p 0 bs bl h1]
+      refine ⟨by omega, h2, by omega, ?_⟩
+      intro x hx
+      simp only [List.mem_append, List.mem_singleton] at hx
+      rcases hx with hx | hx
+      · exact h4 x hx
+      · exact hx
+  · simp only [scanStep, ne_eq, hb, not_false_eq_true, ↓reduceIte, ScanInv,
+      List.length_append, List.length_singleton, take_drop_snoc p b bs bl h1]
+    refine ⟨by omega, h2, Nat.le_refl _, ?_⟩
+    intro x hx
+    simp at hx
+
+theorem scanInv_scanFrom :
+    ∀ (rest p : Bytes) (acc : Nat × Nat × Nat), ScanInv p acc →
+      ScanInv (p ++ rest) (scanFrom rest p.length acc)
+  | [], p, acc, h => by simpa [scanFrom] using h
+  | b :: rest, p, acc, h => by
+    have h' := scanInv_scanFrom rest (p ++ [b]) _ (scanInv_step p acc b h)
+    simp only [List.length_append, List.length_singleton, List.append_assoc,
+      List.singleton_append] at h'
+    simpa [scanFrom] using h'
+
+/-- The run `longest_zero_run` reports lies in the frame and is all zero. -/
+theorem scan_run_zero (frame : Bytes) :
+    (longestZeroRun frame).1 + (longestZeroRun frame).2 ≤ frame.length ∧
+      allZero ((frame.drop (longestZeroRun frame).1).take (longestZeroRun frame).2) = true := by
+  have h := scanInv_scanFrom frame [] (0, 0, 0) (by simp [ScanInv])
+  simp only [List.nil_append, List.length_nil] at h
+  obtain ⟨h1, h2, _, _⟩ := h
+  refine ⟨by simpa [longestZeroRun] using h1, ?_⟩
+  simp only [allZero, List.all_eq_true, beq_iff_eq]
+  simpa [longestZeroRun] using h2
+
+/-! ### The block scan equals the byte scan -/
+
+/-- `ZeroRun::extend_through`: the current run reaches `stop`. -/
+def extendThrough (acc : Nat × Nat × Nat) (stop : Nat) : Nat × Nat × Nat :=
+  let (bs, bl, rs) := acc
+  if stop - rs > bl then (rs, stop - rs, rs) else (bs, bl, rs)
+
+/-- `ZeroRun::word`, and a block's all-zero test, for a word of any width. -/
+def wordStep (acc : Nat × Nat × Nat) (index : Nat) (word : Bytes) : Nat × Nat × Nat :=
+  if allZero word then extendThrough acc (index + word.length)
+  else if word.all (· != 0) then (acc.1, acc.2.1, index + word.length)
+  else scanFrom word index acc
+
+def wordsFrom : List Bytes → Nat → Nat × Nat × Nat → Nat × Nat × Nat
+  | [], _, acc => acc
+  | w :: ws, index, acc => wordsFrom ws (index + w.length) (wordStep acc index w)
+
+/-- One block of `longest_zero_run`: all zero at once, otherwise word by word. -/
+def blockStep (acc : Nat × Nat × Nat) (index : Nat) (block : List Bytes) : Nat × Nat × Nat :=
+  if allZero block.flatten then extendThrough acc (index + block.flatten.length)
+  else wordsFrom block index acc
+
+def blocksFrom : List (List Bytes) → Nat → Nat × Nat × Nat → Nat × Nat × Nat
+  | [], _, acc => acc
+  | b :: bs, index, acc => blocksFrom bs (index + b.flatten.length) (blockStep acc index b)
+
+/-- `longest_zero_run`: the blocks, then the remainder a byte at a time. -/
+def blockZeroRun (blocks : List (List Bytes)) (rest : Bytes) : Nat × Nat :=
+  let (bs, bl, _) :=
+    scanFrom rest blocks.flatten.flatten.length (blocksFrom blocks 0 (0, 0, 0))
+  (bs, bl)
+
+theorem scanFrom_append :
+    ∀ (xs ys : Bytes) (index : Nat) (acc : Nat × Nat × Nat),
+      scanFrom (xs ++ ys) index acc = scanFrom ys (index + xs.length) (scanFrom xs index acc)
+  | [], _, _, _ => rfl
+  | x :: xs, ys, index, acc => by
+    simp only [List.cons_append, scanFrom, List.length_cons]
+    rw [scanFrom_append xs ys (index + 1)]
+    congr 1; omega
+
+theorem scanStep_zero (acc : Nat × Nat × Nat) (index : Nat) :
+    scanStep acc index 0 = extendThrough acc (index + 1) := by
+  obtain ⟨bs, bl, rs⟩ := acc
+  simp [scanStep, extendThrough]
+
+theorem extend_extend (acc : Nat × Nat × Nat) {e e' : Nat} (h : e ≤ e') :
+    extendThrough (extendThrough acc e) e' = extendThrough acc e' := by
+  obtain ⟨bs, bl, rs⟩ := acc
+  simp only [extendThrough]
+  by_cases h1 : e - rs > bl
+  · by_cases h2 : e' - rs > e - rs
+    · simp [h1, h2, show e' - rs > bl by omega]
+    · have : e' - rs = e - rs := by omega
+      simp [h1, h2, show e' - rs > bl by omega, this]
+  · simp only [h1, ↓reduceIte]
+
+/-- Scanning a nonempty zero word or block extends the run through its end. -/
+theorem scanFrom_zeros :
+    ∀ (k index : Nat) (acc : Nat × Nat × Nat),
+      scanFrom (List.replicate (k + 1) 0) index acc = extendThrough acc (index + k + 1)
+  | 0, index, acc => by simp [scanFrom, scanStep_zero]
+  | k + 1, index, acc => by
+    rw [List.replicate_succ, scanFrom, scanFrom_zeros k (index + 1), scanStep_zero,
+      extend_extend _ (by omega)]
+    congr 1; omega
+
+theorem scanFrom_nonzero_from :
+    ∀ (rest : Bytes) (index bs bl : Nat), (∀ x ∈ rest, x ≠ 0) →
+      scanFrom rest index (bs, bl, index) = (bs, bl, index + rest.length)
+  | [], _, _, _, _ => by simp [scanFrom]
+  | x :: rest, index, bs, bl, hx => by
+    have hx0 : x ≠ 0 := hx x (List.mem_cons_self ..)
+    simp only [scanFrom, scanStep, ne_eq, hx0, not_false_eq_true, ↓reduceIte]
+    rw [scanFrom_nonzero_from rest (index + 1) bs bl (fun z hz => hx z (List.mem_cons_of_mem _ hz))]
+    simp; omega
+
+/-- Scanning a nonempty word without a zero byte restarts the run after it. -/
+theorem scanFrom_nonzero (word : Bytes) (index bs bl rs : Nat) (hne : word ≠ [])
+    (hx : ∀ x ∈ word, x ≠ 0) : scanFrom word index (bs, bl, rs) = (bs, bl, index + word.length) := by
+  match word, hne, hx with
+  | x :: rest, _, hx =>
+    have hx0 : x ≠ 0 := hx x (List.mem_cons_self ..)
+    simp only [scanFrom, scanStep, ne_eq, hx0, not_false_eq_true, ↓reduceIte]
+    rw [scanFrom_nonzero_from rest (index + 1) bs bl (fun z hz => hx z (List.mem_cons_of_mem _ hz))]
+    simp; omega
+
+theorem extend_eq_scanFrom (word : Bytes) (index : Nat) (acc : Nat × Nat × Nat)
+    (hne : word ≠ []) (hz : allZero word = true) :
+    extendThrough acc (index + word.length) = scanFrom word index acc := by
+  have hrep := allZero_replicate word hz
+  obtain ⟨k, hk⟩ : ∃ k, word.length = k + 1 :=
+    ⟨word.length - 1, by have := List.length_pos_iff.mpr hne; omega⟩
+  rw [hrep, hk, scanFrom_zeros, List.length_replicate]
+  congr 1
+
+theorem wordStep_eq (acc : Nat × Nat × Nat) (index : Nat) (word : Bytes) (hne : word ≠ []) :
+    wordStep acc index word = scanFrom word index acc := by
+  unfold wordStep
+  split
+  · exact extend_eq_scanFrom word index acc hne (by assumption)
+  · split
+    · rename_i hn
+      obtain ⟨bs, bl, rs⟩ := acc
+      rw [scanFrom_nonzero word index bs bl rs hne]
+      simpa [List.all_eq_true] using hn
+    · rfl
+
+theorem wordsFrom_eq :
+    ∀ (words : List Bytes) (index : Nat) (acc : Nat × Nat × Nat), (∀ w ∈ words, w ≠ []) →
+      wordsFrom words index acc = scanFrom words.flatten index acc
+  | [], _, _, _ => rfl
+  | w :: ws, index, acc, hne => by
+    simp only [wordsFrom, List.flatten_cons, scanFrom_append]
+    rw [wordStep_eq acc index w (hne w (List.mem_cons_self ..))]
+    exact wordsFrom_eq ws _ _ (fun v hv => hne v (List.mem_cons_of_mem _ hv))
+
+theorem blocksFrom_eq :
+    ∀ (blocks : List (List Bytes)) (index : Nat) (acc : Nat × Nat × Nat),
+      (∀ b ∈ blocks, b.flatten ≠ [] ∧ ∀ w ∈ b, w ≠ []) →
+      blocksFrom blocks index acc = scanFrom blocks.flatten.flatten index acc
+  | [], _, _, _ => rfl
+  | b :: bs, index, acc, hne => by
+    obtain ⟨hb, hw⟩ := hne b (List.mem_cons_self ..)
+    have hstep : blockStep acc index b = scanFrom b.flatten index acc := by
+      unfold blockStep
+      split
+      · exact extend_eq_scanFrom _ index acc hb (by assumption)
+      · exact wordsFrom_eq b index acc hw
+    simp only [blocksFrom, List.flatten_cons, List.flatten_append, scanFrom_append, hstep]
+    exact blocksFrom_eq bs _ _ (fun c hc => hne c (List.mem_cons_of_mem _ hc))
+
+/-- The Rust block scan finds the byte scan's run for every split of the
+frame into nonempty words and blocks, so for its 32-byte blocks of 8-byte
+words and its byte remainder. -/
+theorem blockZeroRun_eq (blocks : List (List Bytes)) (rest : Bytes)
+    (hne : ∀ b ∈ blocks, b.flatten ≠ [] ∧ ∀ w ∈ b, w ≠ []) :
+    blockZeroRun blocks rest = longestZeroRun (blocks.flatten.flatten ++ rest) := by
+  unfold blockZeroRun longestZeroRun
+  rw [blocksFrom_eq blocks 0 _ hne, scanFrom_append]
+  simp
 
 /-! ## Wire, encoder, decoder -/
 
@@ -87,10 +322,17 @@ inductive Wire where
   | gap (head tail : Bytes)
   deriving DecidableEq, Repr
 
-def allZero (xs : Bytes) : Bool := xs.all (· == 0)
-
-/-- `elide_zero_gap` and the `write_frame` branch it drives. -/
+/-- `elide_zero_gap` and the `write_frame` branch it drives. `s + n` beyond
+the frame is the Rust `frame.get(end..)?` refusal, which `scan_run_zero`
+shows never happens. -/
 def encode (frame : Bytes) : Wire :=
+  let (s, n) := longestZeroRun frame
+  if frame.length ≤ maxFrame ∧ minGap ≤ n ∧ s + n ≤ frame.length then
+    .gap (frame.take s) (frame.drop (s + n))
+  else .literal frame
+
+/-- The master encoder, which read the run again to check it was zero. -/
+def encodeChecked (frame : Bytes) : Wire :=
   let (s, n) := longestZeroRun frame
   if frame.length ≤ maxFrame ∧ minGap ≤ n ∧ s + n ≤ frame.length
       ∧ allZero ((frame.drop s).take n) = true then
@@ -117,23 +359,24 @@ def wireBytes : Wire → Nat
 
 /-! ## Theorems -/
 
-theorem allZero_replicate (xs : Bytes) (h : allZero xs = true) :
-    xs = List.replicate xs.length 0 := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih =>
-    simp only [allZero, List.all_cons, Bool.and_eq_true, beq_iff_eq] at h
-    simp only [List.length_cons, List.replicate_succ, h.1, List.cons.injEq, true_and]
-    exact ih h.2
+/-- Dropping the master encoder's second read of the run changes nothing. -/
+theorem encode_eq_checked (frame : Bytes) : encode frame = encodeChecked frame := by
+  have hz := (scan_run_zero frame).2
+  unfold encode encodeChecked
+  generalize longestZeroRun frame = r at hz
+  obtain ⟨s, n⟩ := r
+  simp only at hz ⊢
+  simp only [hz, and_true]
 
 theorem roundtrip (frame : Bytes) : decode frame.length (encode frame) = some frame := by
+  have hzero := (scan_run_zero frame).2
   unfold encode
-  generalize hr : longestZeroRun frame = r
+  generalize hr : longestZeroRun frame = r at hzero
   obtain ⟨s, n⟩ := r
-  simp only
+  simp only at hzero ⊢
   split
   · rename_i hg
-    obtain ⟨hmax, hmin, hfit, hzero⟩ := hg
+    obtain ⟨hmax, hmin, hfit⟩ := hg
     have hmid : (frame.drop s).take n = List.replicate n 0 := by
       have := allZero_replicate _ hzero
       rw [this, List.length_take, List.length_drop]
@@ -187,7 +430,7 @@ theorem gap_saves_run_minus_prefix (frame head tail : Bytes)
   simp only at he
   split at he
   · rename_i hg
-    obtain ⟨_, hmin, hfit, _⟩ := hg
+    obtain ⟨_, hmin, hfit⟩ := hg
     cases he
     simp only [wireBytes, List.length_take, List.length_drop, minGap] at *
     constructor <;> omega
@@ -199,9 +442,13 @@ structure TimeM (α : Type) where
   val : α
   steps : Nat
 
-/-- The encoder scans the frame once and reads the elided run once more. -/
+/-- The encoder scans the frame once. -/
 def encodeM (frame : Bytes) : TimeM Wire :=
-  ⟨encode frame, frame.length + (longestZeroRun frame).2 + 1⟩
+  ⟨encode frame, frame.length + 1⟩
+
+/-- The master encoder scanned the frame and read the elided run once more. -/
+def encodeCheckedM (frame : Bytes) : TimeM Wire :=
+  ⟨encodeChecked frame, frame.length + (longestZeroRun frame).2 + 1⟩
 
 /-- The decoder writes each restored byte once. -/
 def decodeM (length : Nat) (w : Wire) : TimeM (Option Bytes) :=
@@ -238,9 +485,16 @@ theorem longestZeroRun_le_length (frame : Bytes) : (longestZeroRun frame).2 ≤ 
   simpa using this
 
 theorem encode_steps_bounded (frame : Bytes) :
-    (encodeM frame).steps ≤ 2 * frame.length + 1 := by
+    (encodeM frame).steps ≤ frame.length + 1 ∧ (encodeCheckedM frame).steps ≤ 2 * frame.length + 1 := by
   have := longestZeroRun_le_length frame
-  simp only [encodeM]; omega
+  simp only [encodeM, encodeCheckedM]; omega
+
+/-- Both encoders write the same wire; the master one read the run again. -/
+theorem encode_saves_rescan (frame : Bytes) :
+    (encodeM frame).val = (encodeCheckedM frame).val ∧
+      (encodeM frame).steps + (longestZeroRun frame).2 = (encodeCheckedM frame).steps := by
+  simp only [encodeM, encodeCheckedM, encode_eq_checked, true_and]
+  omega
 
 theorem decode_steps_bounded (length : Nat) (head tail : Bytes) (bytes : Bytes)
     (hd : (decodeM length (.gap head tail)).val = some bytes) :
@@ -332,6 +586,35 @@ def decodeGapAtEnd (length : Nat) : Wire → Option Bytes
 records on Vector 1. -/
 theorem mutant_gap_at_end_breaks_roundtrip :
     decodeGapAtEnd vecPage.length (encode vecPage) ≠ some vecPage := by
+  decide
+
+/-- Vector 6: one 32-byte block of 8-byte words (a record word, two zero
+words, a mixed word) and an 8-byte remainder: the block scan finds the byte
+scan's run across the word, block and remainder boundaries. The compiled
+scan is compared with a byte-at-a-time oracle at every alignment in
+`zero_run_scan_tests.rs`. -/
+def vecBlocks : List (List Bytes) :=
+  [[[1, 2, 3, 4, 5, 6, 7, 8], List.replicate 8 0, List.replicate 8 0, [0, 0, 0, 0, 9, 9, 9, 9]]]
+def vecRest : Bytes := [0, 0, 0, 0, 0, 0, 0, 7]
+
+theorem vector_block_scan :
+    blockZeroRun vecBlocks vecRest = (8, 20) ∧
+      longestZeroRun (vecBlocks.flatten.flatten ++ vecRest) = (8, 20) := by
+  decide
+
+/-- Mutant 3: a word without a zero byte restarts the run at the word's
+start instead of after it. -/
+def wordStepRestartAtStart (acc : Nat × Nat × Nat) (index : Nat) (word : Bytes) :
+    Nat × Nat × Nat :=
+  if allZero word then extendThrough acc (index + word.length)
+  else if word.all (· != 0) then (acc.1, acc.2.1, index)
+  else scanFrom word index acc
+
+/-- Concrete mutant kill: a record word followed by a zero block would claim
+the record word as part of the gap. -/
+theorem mutant_restart_at_word_start_is_caught :
+    extendThrough (wordStepRestartAtStart (0, 0, 0) 0 (List.replicate 8 1)) 32 = (0, 32, 0) ∧
+      extendThrough (wordStep (0, 0, 0) 0 (List.replicate 8 1)) 32 = (8, 24, 8) := by
   decide
 
 /-! ## Multi-frame cumulative gap budget (`codec.rs` + `frame_payload.rs`)
