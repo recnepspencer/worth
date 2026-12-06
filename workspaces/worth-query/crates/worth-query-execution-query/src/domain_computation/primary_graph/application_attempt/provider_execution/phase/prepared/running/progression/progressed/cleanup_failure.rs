@@ -76,6 +76,7 @@ pub fn cleanup_failed_outcome(outcome: Progression, receiver: &crate::domain_com
             | Kind::DomainValueRejected
             | Kind::WorkflowSettlementDenied { .. }
             | Kind::ProductBasisStale
+            | Kind::ExpectedHeadMoved
             | Kind::UniqueValueTaken
             | Kind::UniqueIndexUnavailable
             | Kind::ActiveSnapshotCapacityExhausted { .. }

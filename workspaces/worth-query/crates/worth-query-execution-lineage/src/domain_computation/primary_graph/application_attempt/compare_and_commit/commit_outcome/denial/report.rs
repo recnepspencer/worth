@@ -18,7 +18,7 @@ worth_query_admission::query_denial_report!(
         Self::SignedCreationAuthentication { kind: cause } => (from cause),
         Self::IdempotencyPreparationBusy => (Unavailable, Retry(AfterBackoff)),
         Self::StaleIncarnation | Self::ProductBasisStale | Self::ProgramNotActiveOnOccurrence { .. } => (Conflict, Retry(AfterBasisAdvance)),
-        Self::UniqueValueTaken | Self::IdempotencyIntentDrift => (Conflict, CorrectInput),
+        Self::UniqueValueTaken | Self::IdempotencyIntentDrift | Self::ExpectedHeadMoved => (Conflict, CorrectInput),
         Self::OriginalEffectReleased => (Conflict),
         Self::ContentInconsistency | Self::ProviderRejected | Self::UnobservedWrite
         | Self::ExecutionWorkerPanicked { .. } | Self::ExecutionUncheckedCustomKernel { .. }

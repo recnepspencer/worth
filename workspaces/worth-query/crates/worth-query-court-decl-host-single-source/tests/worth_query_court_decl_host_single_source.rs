@@ -2,6 +2,8 @@
 #![recursion_limit = "512"]
 #[path = "worth_query_court_decl_host_single_source/directory.rs"]
 mod directory;
+#[path = "worth_query_court_decl_host_single_source/keyed_expected_head/mod.rs"]
+mod keyed_expected_head;
 #[path = "worth_query_court_decl_host_single_source/managed_index_hard_dx/mod.rs"]
 mod managed_index_hard_dx;
 #[path = "worth_query_court_decl_host_single_source/managed_probe_watch/mod.rs"]

@@ -110,6 +110,7 @@ pub(crate) fn run_denial<D: 'static>(denial: &Run<D>) -> Facts {
         Run::Cancelled | Run::DeadlineExceeded => Facts::new(RUN, Some(Category::Interrupted)),
         Run::AlreadyCommitted(_)
         | Run::RecoveredCommitted(_)
+        | Run::HeadMoved
         | Run::IdempotencyIntentDrift
         | Run::AutoIdempotencyKeysExhausted => Facts::new(RUN, Some(Category::Conflict)),
     }

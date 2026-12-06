@@ -18,6 +18,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
         elevation_currentness: Option<WorthQueryElevationCommitCurrentness>,
         aftermath_causality: Option<WorthQueryPendingAftermathCausality>,
         coordination: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
+        expected_head: Option<&worth_query_execution_contracts::facade::WorthQueryExpectedHead>,
         mode: ApplicationCommitMode,
     ) -> Result<
         super::super::running::completion_storage::PhaseStorage<
@@ -45,10 +46,11 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
             Some(held) => request.under_coordination(held),
             None => request,
         };
-        let prepared = match prepare_application_commit(execution, request) {
-            WorthQueryApplicationCommitPreparation::Ready(prepared) => prepared,
-            WorthQueryApplicationCommitPreparation::Terminal(outcome) => return Err(outcome),
-        };
+        let prepared =
+            match prepare_application_commit(execution, request.at_expected_head(expected_head)) {
+                WorthQueryApplicationCommitPreparation::Ready(prepared) => prepared,
+                WorthQueryApplicationCommitPreparation::Terminal(outcome) => return Err(outcome),
+            };
         let storage = super::super::running::completion_storage::PhaseStorage::prepare(execution)?;
         let running = start_application_commit(phase, application, prepared, mode)?;
         Ok(storage.fill(running))

@@ -210,6 +210,7 @@ where
                 prepare,
                 &mut decision_work,
                 allocation_policy,
+                None,
             )? {
                 super::preparation::CandidatePreparation::Prepared(candidate) => candidate,
                 super::preparation::CandidatePreparation::Settled(outcome) => return Ok(outcome),

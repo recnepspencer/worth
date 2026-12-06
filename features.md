@@ -310,6 +310,10 @@ You can fork an entire multi-product database instantaneously from a live head, 
 
 `SessionBranches::list_environment_forks(after, limit)` pages active forks in name order under the serving branch's read authority. Entries carry the fork's identity, parent fork when nested, exact base commit, lease expiry, and outbound posture.
 
+### Caller-Keyed Mutations at an Expected Head
+
+Use `session.run_with_key_at_head(intent, &key, expected)` to commit a fresh keyed mutation only at the supplied branch head. A stale head leaves the key available for a later attempt. Once the key commits, the same intent recovers the original receipt regardless of the supplied head, including after a Directory Home reopens. A changed intent returns `IdempotencyIntentDrift`.
+
 ### Personal Workspace Undo & Redo
 Use `session.undo()` or `owned_session.undo()` to move a personal workspace backward or forward along its own history without writing a commit. `cursor()` returns an `UndoHeadToken` for compare-and-swap protection. A stale token refuses with `HeadMoved`. `watch()` returns an `UndoWatch` that reports cursor changes so an editor can keep its controls current.
 

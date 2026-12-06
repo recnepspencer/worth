@@ -1,6 +1,10 @@
 use super::super::super::finish_application_commit;
 use super::super::running::progression::progress_application_commit;
 use super::*;
+use worth_query_execution_attempt::facade::ports::{
+    CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
+};
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 impl<Schema: ApplicationSchema, Operation: 'static, Input, Scope>
     CurrentCommitProgram<
@@ -25,29 +29,37 @@ where
         };
         let application = entry.application;
         let phase = entry.phase;
+        let lane = lowered
+            .expected_head
+            .filter(|_| lowered.coordination.is_none())
+            .map(|_| {
+                application.primary_provider.application_branch_commit_lane(
+                    entry.program.read_set().lease().product().observation(),
+                )
+            });
+        let owned_coordination = lane.as_ref().map(|lane| lane.enter());
+        let coordination = lowered.coordination.or(owned_coordination.as_ref());
         let running = match entry.prepare_managed_application_commit(
             execution,
             lowered.idempotency,
             lowered.currentness,
             lowered.pending,
-            lowered.coordination,
+            coordination,
+            lowered.expected_head,
             lowered.mode,
         ) {
             Ok(running) => running,
             Err(outcome) => return outcome,
         };
-        finish_application_commit(
+        let progressed = progress_application_commit(
             execution,
             phase,
             application,
-            progress_application_commit(
-                execution,
-                phase,
-                application,
-                running.consume(),
-                allocation_policy,
-                lowered.coordination,
-            ),
-        )
+            running.consume(),
+            allocation_policy,
+            coordination,
+        );
+        drop(owned_coordination);
+        finish_application_commit(execution, phase, application, progressed)
     }
 }
