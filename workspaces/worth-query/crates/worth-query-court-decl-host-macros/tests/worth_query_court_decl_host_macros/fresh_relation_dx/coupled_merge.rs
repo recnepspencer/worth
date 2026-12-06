@@ -89,7 +89,7 @@ fn merge_coupled_edits(path: Option<&Path>) {
     close(home);
 }
 
-fn coupled_edit(session: &Session<'_>, key: u64, left: bool, value: u64) {
+pub(super) fn coupled_edit(session: &Session<'_>, key: u64, left: bool, value: u64) {
     let head = || {
         session
             .branches()
@@ -118,7 +118,7 @@ fn coupled_edit(session: &Session<'_>, key: u64, left: bool, value: u64) {
     assert_eq!(head().get(), before.get() + 1);
 }
 
-fn merge(session: &Session<'_>, side: BranchName) -> ProductRevision {
+pub(super) fn merge(session: &Session<'_>, side: BranchName) -> ProductRevision {
     let branches = session.branches();
     let main = session.branch();
     let side = branches
@@ -158,7 +158,7 @@ fn merge(session: &Session<'_>, side: BranchName) -> ProductRevision {
     revision
 }
 
-fn assert_inputs(session: &Session<'_>, expected: (u64, u64)) {
+pub(super) fn assert_inputs(session: &Session<'_>, expected: (u64, u64)) {
     let rows = session.query(ReadGraph { graph: 1 }).unwrap();
     let [row] = rows.as_slice() else {
         panic!("expected one authored graph: {rows:?}");
@@ -166,7 +166,10 @@ fn assert_inputs(session: &Session<'_>, expected: (u64, u64)) {
     assert_eq!((row.left, row.right), expected);
 }
 
-fn assert_links(observed: &actions::Observation, mut expected: Vec<(EntityId, EntityId)>) {
+pub(super) fn assert_links(
+    observed: &actions::Observation,
+    mut expected: Vec<(EntityId, EntityId)>,
+) {
     expected.sort_unstable();
     assert_eq!(observed.links, expected);
 }

@@ -166,7 +166,7 @@ pub(super) fn prepare_publication_phase<
                         // Tail replay installs what its durable commit recorded.
                         recorded_output_publication
                             .as_ref()
-                            .map(|recorded| recorded.install(&mut canonical_commit_envelope))
+                            .map(|recorded| recorded.install(execution, &mut canonical_commit_envelope)).transpose()?
                     },
                 )
             },

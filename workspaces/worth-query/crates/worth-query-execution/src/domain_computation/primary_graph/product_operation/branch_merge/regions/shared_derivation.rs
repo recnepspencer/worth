@@ -8,6 +8,34 @@ use worth_relational::facade::{
 
 use super::{Denial, DerivedTouches, TouchedRecord, TouchedRecords, WorthQueryPrimaryGraphLayout};
 
+/// A producer's original request receipt remains with the branch that ran it.
+/// Any other unclaimed creation could carry application state into a merge.
+pub(super) fn has_unclaimed_application_writes(
+    read: &CommitSpanRead<'_>,
+    layout: &WorthQueryPrimaryGraphLayout,
+) -> bool {
+    if read.unclaimed_edit_creations.is_empty() {
+        return false;
+    }
+    use worth_relational::facade::history::RelationalDescriptiveTouch;
+    let receipt_kind = layout.provider_idempotency().entity_kind;
+    let receipts: BTreeSet<_> = read
+        .touches
+        .iter()
+        .filter_map(|touch| match touch {
+            RelationalDescriptiveTouch::EntityLifecycle { entity, kind }
+                if *kind == receipt_kind =>
+            {
+                Some(RecordRef::Entity(*entity))
+            }
+            _ => None,
+        })
+        .collect();
+    read.unclaimed_edit_creations
+        .iter()
+        .any(|record| !receipts.contains(record))
+}
+
 pub(super) enum TouchOrigin<P> {
     Authored,
     Coupled(P),
@@ -180,6 +208,7 @@ mod tests {
             produced: None,
             derived_records: &[output.clone()],
             derived_origins: &[(output.clone(), &meaning)],
+            unclaimed_edit_creations: &[],
         };
 
         let mut derived_record = SharedOrigins::default();

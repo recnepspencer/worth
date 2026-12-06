@@ -50,6 +50,7 @@ pub(super) fn roundtrips() -> Vec<(Vec<u8>, Sources)> {
     for later in [vec![], vec![scope], vec![scope, scope]] {
         values.extend([
             Sources::Edit {
+                output_partition: None,
                 sources: std::iter::once(scope)
                     .chain(later.iter().copied())
                     .collect(),

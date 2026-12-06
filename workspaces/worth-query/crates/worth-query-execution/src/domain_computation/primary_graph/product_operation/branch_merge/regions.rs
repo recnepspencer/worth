@@ -289,6 +289,12 @@ impl TouchReader<'_> {
         let mut shared = BTreeMap::<TouchedRecord, SharedOrigins>::new();
         let feed = self.runtime.publication().commit_touches();
         let read = feed.read_span(self.execution, range, &mut |read| {
+            if self.shown.is_whole()
+                && shared_derivation::has_unclaimed_application_writes(&read, self.layout)
+            {
+                refused.get_or_insert(Denial::DerivedOutputMergeNotYetAdmitted);
+                return;
+            }
             // A caller shown part of the product never learns which commits a
             // producer wrote alone: every output member is set aside alike.
             let members = !self.shown.is_whole() && self.derived.sets_aside_members();

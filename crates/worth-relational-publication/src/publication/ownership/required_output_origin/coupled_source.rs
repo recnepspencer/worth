@@ -116,6 +116,7 @@ pub(super) fn install(
     let custody = &group.binding.owners;
     match &custody.source {
         CoupledSource::Edit(source) => Ok(Sources::Edit {
+            output_partition: None,
             sources: std::iter::once(*source)
                 .chain(group.stages.iter().map(|stage| stage.source))
                 .collect(),

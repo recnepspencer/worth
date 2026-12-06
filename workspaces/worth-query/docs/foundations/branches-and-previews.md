@@ -317,8 +317,11 @@ declare fresh evaluation. A producer that needs history to survive a merge
 models that history as an authored input. History-dependent output can be
 refused with `DerivedOutputDependsOnHistory { family }`. The coupled sheet
 producer is an example: its recut retains whether it settled a draft, so equal
-panel dimensions can still give different sheets. Mixed commits without
-admitted producer attribution can be refused with
+panel dimensions can still give different sheets. Ordinary coupled edits need
+a recorded writer partition that distinguishes authored writes, producer
+outputs, and branch-local request receipts. Producer attribution includes
+links retired from the producer's prior publication. An overlap between
+writers or missing producer attribution can refuse the merge with
 `DerivedOutputMergeNotYetAdmitted`.
 A record that a producer derived and an author also wrote is refused with
 `DerivedOutputAuthored`. A caller shown part of the product sees no output

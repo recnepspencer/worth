@@ -16,6 +16,8 @@ use worth_execution::{ExecutionResourceLease, MapKernelContext};
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::coupled_authored::{CanonicalCoupledAuthoredPublication, CanonicalCoupledParticipant, CanonicalCoupledParticipation};
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 
+mod edit_partition;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn install(
     envelope: &mut CanonicalCommitEnvelopeBody,
@@ -101,6 +103,9 @@ pub(super) fn install(
             context,
         )?;
         let mut participants = Vec::with_capacity(group.parts.len());
+        let mut edit_partition = edit_partition::AppliedEditWriters::capture(
+            execution, &sources, &group, context,
+        )?;
         let settlement_commands = sources
             .settlement_sources()
             .map(|_| {
@@ -118,6 +123,11 @@ pub(super) fn install(
             let meaning = publication
                 .producing_meaning()
                 .expect("owned participant has a route");
+            let prior = match &publication {
+                crate::mvcc::publication::application_publication::RequiredOutputPublication::Preserve { predecessor, .. }
+                    if edit_partition.is_some() => Some(Arc::clone(&predecessor.origin)),
+                _ => None,
+            };
             // A republished later-stage survivor keeps the Required recording
             // every non-edit participant has; only its presence is optional.
             let owners = &group.binding.owners;
@@ -170,12 +180,24 @@ pub(super) fn install(
             let origin = (*envelope.owner_required_output_origin_mut())
                 .take()
                 .expect("Native installed coupled successor");
+            let retirement = (*envelope.owner_producer_cascade_retirement_mut()).take();
+            if let Some(mut writers) = edit_partition.take()
+                && retirement.is_none()
+                && writers.record(participants.len(), part.records, &origin, prior.as_deref(), context)?
+            {
+                edit_partition = Some(writers);
+            }
             live_inputs.insert(Arc::clone(&origin), part.input);
             participants.push(CanonicalCoupledParticipant {
                 origin,
-                retirement: (*envelope.owner_producer_cascade_retirement_mut()).take(),
+                retirement,
                 participation,
             });
+        }
+        if let coupled_authored::CanonicalCoupledAuthoredSources::Edit { output_partition, .. } = &mut sources
+            && let Some(writers) = edit_partition
+        {
+            *output_partition = writers.finish(&participants, &full, context)?;
         }
         if let coupled_authored::CanonicalCoupledAuthoredSources::Settlement {
             sources,

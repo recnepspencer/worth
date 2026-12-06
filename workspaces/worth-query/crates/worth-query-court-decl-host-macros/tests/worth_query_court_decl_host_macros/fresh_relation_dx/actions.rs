@@ -121,12 +121,13 @@ impl OperationHandler<GraphSchema, EditGraphBinding> for OwnerActions {
     schema = GraphSchema, context = Desktop, namespace = GRAPHS, member, program, principal_only,
     input = EditAndDeriveInput, operation = EditAndDeriveOp, binding = EditAndDeriveBinding,
     delivery = GraphEditedAndDerived, result = UnitApplicationValueBinding,
-    decision = ObservedTarget<Graph>,
+    decision = CoupledEditTargets,
     access(
-        read_entities: [Graph];
-        read_fields: [GraphRow::COL.id];
-        reads_records: [GraphFacts];
-        writes: [GraphRow::COL.left, GraphRow::COL.right];
+        read_entities: [Graph, Node];
+        read_fields: [GraphRow::COL.id, NodeRow::COL.key];
+        read_relations: [NodeOf];
+        reads_records: [GraphFacts, NodeFacts];
+        writes: [GraphRow::COL.left, GraphRow::COL.right, NodeRow::COL.note];
     )
 )]
 pub struct EditAndDerive {
@@ -136,25 +137,45 @@ pub struct EditAndDerive {
     pub value: u64,
 }
 
+pub type CoupledEditTargets = (ObservedTarget<Graph>, Option<ObservedTarget<Node>>);
+
+#[derive(WorthQueryEdit)]
+#[worth_query(fragment = Records, entity = Node, aspect = NodeFacts)]
+struct NodeNoteEdit {
+    #[worth_query(column = NodeRow::COL.note)]
+    note: FieldEdit<u64>,
+}
+
 impl OperationHandler<GraphSchema, EditAndDeriveBinding> for OwnerActions {
     fn decide(
         &self,
         input: &EditAndDerive,
         reader: &mut DecisionReader<'_, '_, '_, GraphSchema, EditAndDeriveBinding>,
-    ) -> Result<ObservedTarget<Graph>, Failure> {
+    ) -> Result<CoupledEditTargets, Failure> {
         let mut view = reader.fragment(Records).map_err(execution)?;
         let graph = view
             .resolve(GraphRow::COL.id.checked().map_err(execution)?, input.graph)
             .map_err(execution)?;
         view.read(&graph, GraphFacts, &mut |_, _| Ok(()))
             .map_err(execution)?;
-        view.target(&graph).map_err(execution)
+        let node = if input.left && input.value == EDIT_OUTPUT_NOTE {
+            let node = view
+                .owned_child_by_key(&graph, NodeOf, &1_u64)
+                .map_err(execution)?
+                .expect("the coupled base published node one");
+            view.read(&node, NodeFacts, &mut |_, _| Ok(()))
+                .map_err(execution)?;
+            Some(view.target(&node).map_err(execution)?)
+        } else {
+            None
+        };
+        Ok((view.target(&graph).map_err(execution)?, node))
     }
 
     fn build_candidate(
         &self,
         input: &EditAndDerive,
-        graph: ObservedTarget<Graph>,
+        (graph, node): CoupledEditTargets,
         writer: &mut CandidateWriter<'_, GraphSchema, EditAndDeriveBinding>,
     ) -> Result<(), Failure> {
         let edit = GraphEdit::set(input.left, input.value)
@@ -162,7 +183,18 @@ impl OperationHandler<GraphSchema, EditAndDeriveBinding> for OwnerActions {
             .map_err(execution)?;
         let mut view = writer.fragment(Records).map_err(execution)?;
         let graph = view.target(&graph).map_err(execution)?;
-        view.apply_edit(&graph, GraphFacts, edit).map_err(execution)
+        view.apply_edit(&graph, GraphFacts, edit)
+            .map_err(execution)?;
+        if let Some(node) = node {
+            let node = view.target(&node).map_err(execution)?;
+            let edit = NodeNoteEdit {
+                note: FieldEdit::Set(input.value),
+            }
+            .into_edit()
+            .map_err(execution)?;
+            view.apply_edit(&node, NodeFacts, edit).map_err(execution)?;
+        }
+        Ok(())
     }
 }
 
@@ -171,6 +203,7 @@ pub struct Observation {
     pub nodes: [EntityId; 3],
     pub links: Vec<(EntityId, EntityId)>,
     pub annotation: Vec<AnnotationObservation>,
+    pub node_one_values: (u64, u64),
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -190,7 +223,7 @@ worth_query_structured_value_binding!(pub ObservationBinding for Observation {
     delivery = GraphInspected, result = ObservationBinding, decision = Observation,
     access(
         read_entities: [Graph, Node];
-        read_fields: [GraphRow::COL.id, NodeRow::COL.key];
+        read_fields: [GraphRow::COL.id, NodeRow::COL.key, NodeRow::COL.note, NodeRow::COL.score];
         read_relations: [NodeOf, Link, Annotation];
     )
 )]
@@ -244,10 +277,21 @@ impl OperationHandler<GraphSchema, InspectBinding> for OwnerActions {
             );
         }
         links.sort_unstable();
+        let node_one_values = (
+            reader
+                .field(&nodes[0], NodeRow::COL.note)
+                .map_err(execution)?
+                .unwrap(),
+            reader
+                .field(&nodes[0], NodeRow::COL.score)
+                .map_err(execution)?
+                .unwrap(),
+        );
         Ok(Observation {
             nodes: nodes.map(|node| node.entity_id()),
             links,
             annotation,
+            node_one_values,
         })
     }
 

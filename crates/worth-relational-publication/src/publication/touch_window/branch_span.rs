@@ -180,8 +180,11 @@ impl CommitTouchFeed<'_> {
                 .checkpoint(touches.len() as u64)
                 .map_err(WorkCeilingDenial::Stopped)?;
             let derived_origins: Vec<(RecordRef, &_)> =
-                match envelope.publishes_derived_output() {
-                    true => {
+                match envelope.edit_output_touches() {
+                    Some(writes) => writes
+                        .map(|(record, origin)| (record.clone(), origin))
+                        .collect(),
+                    None if envelope.publishes_derived_output() => {
                         envelope
                             .output_origins()
                             .flat_map(|origin| {
@@ -194,7 +197,7 @@ impl CommitTouchFeed<'_> {
                             })
                             .collect()
                     }
-                    false => Vec::new(),
+                    None => Vec::new(),
                 };
             let derived: Vec<RecordRef> = derived_origins
                 .iter()
@@ -211,6 +214,10 @@ impl CommitTouchFeed<'_> {
                     .map(|origin| &origin.meaning),
                 derived_records: &derived,
                 derived_origins: &derived_origins,
+                unclaimed_edit_creations: &envelope
+                    .unclaimed_edit_creations()
+                    .cloned()
+                    .collect::<Vec<_>>(),
             };
             if visit(context, read)?.is_break() {
                 return Ok(SpanStep::Stopped);

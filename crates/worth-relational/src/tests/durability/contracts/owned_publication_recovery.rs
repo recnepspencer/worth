@@ -303,7 +303,7 @@ fn wal_replay_refuses_a_coupled_edit_whose_source_is_not_live() {
                 .unwrap(),
         )
         .unwrap();
-        let CanonicalCoupledAuthoredSources::Edit { sources } = &mut event.sources else {
+        let CanonicalCoupledAuthoredSources::Edit { sources, .. } = &mut event.sources else {
             panic!("the sealed shape is a non-settlement edit")
         };
         sources
@@ -330,5 +330,22 @@ fn wal_replay_refuses_a_coupled_edit_whose_source_is_not_live() {
                 );
             }),
         ],
+    );
+}
+
+#[test]
+fn wal_replay_refuses_a_coupled_edit_partition_which_omits_a_write() {
+    use crate::history::data::CanonicalCoupledAuthoredSources;
+    SealedOwnedShape::refuses_each(
+        SealedOwnedShape::coupled_edit,
+        &[("coupled edit writer partition differs from replayed writes", |_, body| {
+            let event = Arc::get_mut(body.owner_coupled_authored_publication_mut().as_mut().unwrap()).unwrap();
+            let CanonicalCoupledAuthoredSources::Edit { output_partition, .. } = &mut event.sources else {
+                panic!("the sealed shape is an ordinary coupled edit");
+            };
+            let mut encoded = serde_json::to_value(output_partition.as_ref().unwrap()).unwrap();
+            assert!(encoded["writes"].as_array_mut().unwrap().pop().is_some());
+            *output_partition = Some(serde_json::from_value(encoded).unwrap());
+        })],
     );
 }

@@ -107,6 +107,12 @@ impl CanonicalCommitEnvelopeBody {
                 context,
             )?;
         }
+        if let Some(partition) = event.edit_output_partition() {
+            if self.required_output_materialization.is_some() || self.historical_output_selection.is_some() {
+                return Err("coupled edit writer partition accompanies unrelated provenance".into());
+            }
+            partition.validate_header(&event.participants, context)?;
+        }
         for (index, origin) in event.output_origins().enumerate() {
             for prior in event.output_origins().take(index) {
                 charge(

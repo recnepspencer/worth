@@ -4,14 +4,32 @@ use super::*;
 use crate::{history::data::CodecRetirementClosureStop as Stop, identity::data::RelationId};
 use std::sync::Arc;
 use worth_execution::MapKernelContext;
+use crate::transactions::data::primitives::RecordRef;
 
 impl CanonicalCommitEnvelopeBody {
     /// Whether the commit's producer rosters partition its authored and output touches.
     pub fn partitions_output_touches(&self) -> bool {
-        use coupled_authored::CanonicalCoupledAuthoredSources::{Edit, Settlement};
         self.coupled_authored_publication
             .as_ref()
-            .is_some_and(|entry| matches!(entry.sources, Edit { .. } | Settlement { .. }))
+            .is_some_and(|entry| {
+                entry.edit_output_partition().is_some()
+                    || entry.sources.settlement_sources().is_some()
+            })
+    }
+
+    /// The exact producer writes of an edit with a certified partition.
+    pub fn edit_output_touches(&self) -> Option<impl Iterator<Item = (&RecordRef, &worth_relational_contracts::internal_port::mvcc::publication::application_publication::output_meaning::RequiredOutputPublicationMeaning)>> {
+        let group = self.coupled_authored_publication.as_deref()?;
+        Some(group.edit_output_partition()?.producer_writes().map(|(record, writer)| {
+            (record, &group.participants[writer].origin.meaning)
+        }))
+    }
+
+    /// Producer creations whose kind owner must account for them before merge.
+    pub fn unclaimed_edit_creations(&self) -> impl Iterator<Item = &RecordRef> {
+        self.coupled_authored_publication.iter()
+            .filter_map(|group| group.edit_output_partition())
+            .flat_map(|partition| partition.unclaimed_creations())
     }
 
     /// Every output publication this commit carries.

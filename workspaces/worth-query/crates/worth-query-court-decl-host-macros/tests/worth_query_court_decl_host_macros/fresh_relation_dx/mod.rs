@@ -1,10 +1,12 @@
 //! Fresh settlement replaces a producer's links in the commit that keeps its nodes.
 mod actions;
 mod coupled_merge;
+mod coupled_merge_attribution;
 mod producer;
 mod program;
 mod schema;
 mod standalone;
+mod unowned_output;
 
 use std::path::Path;
 
@@ -95,6 +97,7 @@ fn fresh_settlement_replaces_owned_links_while_keyed_nodes_survive() {
             nodes: initial.nodes,
             links: vec![(a, c)],
             annotation: initial.annotation,
+            node_one_values: (0, 0),
         };
         assert_eq!(
             session.run(Inspect { graph: 1 }).unwrap().into_result(),
