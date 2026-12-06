@@ -5,6 +5,7 @@ mod decision_reads;
 mod external_effect_contract;
 mod invariant_selection;
 mod program_width;
+mod reading_scope_path;
 use capability_demand::{operation_capability_count, progression_support_fact_count};
 use external_effect_contract::install_portable_external_effect;
 
@@ -70,6 +71,7 @@ pub(in crate::application_operation) struct WorthQuerySealedOperationContractCom
         Vec<crate::application_operation::WorthQuerySharedOwnerManagedIndexRead>,
     body: Option<ApplicationOperationBodyProgram>,
     authorization: WorthQueryInstalledApplicationOperationAuthorization,
+    reading_scope_path: Option<crate::application_query::WorthQueryInstalledRootPath>,
     ability_requirements: Vec<WorthQueryInstalledAbilityRequirement>,
     projection_work_budget: Option<usize>,
     additional_authorization_fact_count: usize,
@@ -300,6 +302,7 @@ impl<'a> WorthQueryApplicationOperationCompilation<'a> {
                 .collect(),
             body: self.portable_contract.body().cloned(),
             authorization,
+            reading_scope_path: self.compile_reading_scope_path(&ability_requirements)?,
             ability_requirements,
             projection_work_budget: self.projection_work_budget,
             additional_authorization_fact_count,

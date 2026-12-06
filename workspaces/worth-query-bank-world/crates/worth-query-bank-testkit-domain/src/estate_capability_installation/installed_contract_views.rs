@@ -26,6 +26,13 @@ pub enum InstalledReadTarget {
         from: String,
         to: String,
     },
+    RelationField {
+        relation: String,
+        from: String,
+        to: String,
+        aspect: String,
+        field: String,
+    },
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -117,6 +124,16 @@ pub fn installed_read_targets(
                     relation: scope.relation().to_owned(),
                     from: scope.from().to_owned(),
                     to: scope.to().to_owned(),
+                }]
+            }
+            WorthQueryOperationGraphReadScope::RelationField(scope) => {
+                let relation = scope.relation();
+                vec![InstalledReadTarget::RelationField {
+                    relation: relation.relation().to_owned(),
+                    from: relation.from().to_owned(),
+                    to: relation.to().to_owned(),
+                    aspect: scope.aspect().as_str().to_owned(),
+                    field: scope.field().as_str().to_owned(),
                 }]
             }
         })

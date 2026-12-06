@@ -61,6 +61,20 @@ pub(super) fn write(output: &mut dyn BinaryEncodingSink, scope: &Scope) -> Resul
             output.text(from)?;
             output.text(to)
         }
+        Scope::RelationField {
+            schema,
+            relation,
+            from,
+            to,
+            aspect,
+            field,
+        } => {
+            output.u16(7)?;
+            for value in [schema, relation, from, to, aspect, field] {
+                output.text(value)?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -108,6 +122,14 @@ pub(super) fn decode(
             relation: input.text()?.to_owned(),
             from: input.text()?.to_owned(),
             to: input.text()?.to_owned(),
+        },
+        7 => Scope::RelationField {
+            schema: input.text()?.to_owned(),
+            relation: input.text()?.to_owned(),
+            from: input.text()?.to_owned(),
+            to: input.text()?.to_owned(),
+            aspect: input.text()?.to_owned(),
+            field: input.text()?.to_owned(),
         },
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     })
@@ -194,6 +216,24 @@ pub(super) fn canonical_order(left: &Scope, right: &Scope) -> Ordering {
                 right_from,
                 right_to,
             )),
+            (
+                Scope::RelationField {
+                    schema: ls,
+                    relation: lr,
+                    from: lf,
+                    to: lt,
+                    aspect: la,
+                    field: lc,
+                },
+                Scope::RelationField {
+                    schema: rs,
+                    relation: rr,
+                    from: rf,
+                    to: rt,
+                    aspect: ra,
+                    field: rc,
+                },
+            ) => (ls, lr, lf, lt, la, lc).cmp(&(rs, rr, rf, rt, ra, rc)),
             _ => Ordering::Equal,
         })
 }
@@ -202,11 +242,12 @@ const fn rank(scope: &Scope) -> u8 {
     // The SDK appends shared references before component/derived references.
     // Canonical position is independent of the frozen numeric wire tags.
     match scope {
-        Scope::SharedDecisionRead { .. } => 4,
-        Scope::Components { .. } => 5,
-        Scope::DerivedSource { .. } => 6,
+        Scope::SharedDecisionRead { .. } => 5,
+        Scope::Components { .. } => 6,
+        Scope::DerivedSource { .. } => 7,
         Scope::Entity { .. } => 1,
         Scope::NativeProjection { .. } => 2,
         Scope::Relation { .. } => 3,
+        Scope::RelationField { .. } => 4,
     }
 }

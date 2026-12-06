@@ -607,6 +607,10 @@
       "type": "∀ (valid principal revision resolves sealed : Bool), SemanticGit.ArchiveReadmissionSoundness.admitImport (SemanticGit.ArchiveReadmissionSoundness.bindAudit valid principal revision) resolves sealed = true ↔ valid = true ∧ principal = true ∧ revision = true ∧ resolves = true ∧ sealed = true"
     },
     {
+      "name": "SemanticGit.CausalMergeSoundness.PriorOutputRelationFieldReadIsUnbounded",
+      "type": "∀ (toOutput toUpstream : Bool), SemanticGit.CausalMergeSoundness.classifyRelation true toOutput false toUpstream = SemanticGit.CausalMergeSoundness.OutputRead.unbounded"
+    },
+    {
       "name": "SemanticGit.CausalMergeSoundness.UnifiedCausalStalenessSound",
       "type": "∀ (observed merged : List SemanticGit.CausalMergeSoundness.ReadImage), SemanticGit.CausalMergeSoundness.verifyCurrency observed merged = true ↔ observed = merged"
     },

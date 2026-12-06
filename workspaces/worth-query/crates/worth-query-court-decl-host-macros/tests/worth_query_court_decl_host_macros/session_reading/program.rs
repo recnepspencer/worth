@@ -38,7 +38,15 @@ pub const BODY_WITHOUT_FACES: u64 = 4;
 pub const AREA: u64 = 10;
 
 pub struct GovernedAuthorization;
-impl OperationRequiresAbility<GovernedRead> for GovernedAuthorization {}
+impl GovernedAuthorization {
+    pub fn reference() -> ApplicationAbilityRef<BodySchema, Self, Owner> {
+        ApplicationAbilityRef::from_schema_identifiers(
+            "RunFixtureOperations",
+            Owner::reference().name(),
+        )
+    }
+}
+impl OperationRequiresAbility<UndisclosedRead> for GovernedAuthorization {}
 impl OperationRequiresAbility<BranchDagRead> for GovernedAuthorization {}
 impl Registration<BodySchema> for GovernedAuthorization {
     fn register(
@@ -46,10 +54,7 @@ impl Registration<BodySchema> for GovernedAuthorization {
     ) -> Result<ApplicationSchemaDeclarationBuilder<BodySchema>, ApplicationSchemaDeclarationDenial>
     {
         let owner = Owner::reference();
-        let ability = ApplicationAbilityRef::<BodySchema, Self, Owner>::from_schema_identifiers(
-            "RunFixtureOperations",
-            owner.name(),
-        );
+        let ability = Self::reference();
         let policy =
             ApplicationPolicyRef::<BodySchema, Self>::from_schema_identifier("FixtureOwnerPolicy");
         let grants = OWNERS.map(|id| {
@@ -65,7 +70,7 @@ impl Registration<BodySchema> for GovernedAuthorization {
             .policy(policy)
             .ability(ability)
             .ability_policy(ability, policy, grants)
-            .operation_requires_ability(GovernedRead::reference(), ability)
+            .operation_requires_ability(UndisclosedRead::reference(), ability)
             .operation_requires_ability(BranchDagRead::reference(), ability))
     }
 }
@@ -97,7 +102,7 @@ impl Registration<BodySchema> for Contracts {
         schema: ApplicationSchemaDeclarationBuilder<BodySchema>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<BodySchema>, ApplicationSchemaDeclarationDenial>
     {
-        let governed = GovernedRead::reference().definition();
+        let undisclosed = UndisclosedRead::reference().definition();
         let edit = EditOp::reference().definition();
         Ok(
             Bodies::declare_members(schema)
@@ -122,8 +127,8 @@ impl Registration<BodySchema> for Contracts {
                 .rule_readable_collection::<Bodies, CountCollection, _, _, _>(
                     RelatedBodies::reference(),
                 )
-                .declared_operation::<GovernedRead>(
-                    governed.no_external_effect().no_aftermath().finish(),
+                .declared_operation::<UndisclosedRead>(
+                    undisclosed.no_external_effect().no_aftermath().finish(),
                 )
                 .declared_operation::<BranchDagRead>(
                     BranchDagRead::reference()
@@ -157,6 +162,7 @@ impl ApplicationSchemaContribution<BodySchema> for BodyContribution {
         LiveIntroductions,
         Contracts,
         GovernedAuthorization,
+        GovernedRead,
         DisplayRead,
         FaceAreaRead,
         SurroundingsRead,
@@ -192,7 +198,7 @@ impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
         setup.reading(GovernedRead::reference(), Governed(probe.clone()))?;
         setup.reading(BranchDagRead::reference(), BranchDag(probe.clone()))?;
         if undisclosed {
-            setup.reading(GovernedRead::reference(), Undisclosed(probe))?;
+            setup.reading(UndisclosedRead::reference(), Undisclosed(probe))?;
         }
         Ok(())
     }
@@ -216,13 +222,11 @@ impl worth_query_host::InstallableProgram for BodyProgram {
         };
         let owner = || {
             WorthQueryEligibilityQuestion::new(
-            Desk,
-            ApplicationAbilityRef::<BodySchema, GovernedAuthorization, Owner>::from_schema_identifiers(
-                "RunFixtureOperations", Owner::reference().name(),
-            ),
-            OwnerRow::COL.id,
-            OWNERS[0],
-        )
+                Desk,
+                GovernedAuthorization::reference(),
+                OwnerRow::COL.id,
+                OWNERS[0],
+            )
         };
         Some(
             BranchAuthorization::reading(owner())

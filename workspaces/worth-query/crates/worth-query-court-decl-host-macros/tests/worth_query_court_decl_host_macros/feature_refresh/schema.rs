@@ -43,7 +43,12 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 }
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(OwnerFacts), reference(PartSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(OwnerFacts),
+    relations(Inspects),
+    reference(PartSchema, Records)
+)]
 pub struct Owner;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
@@ -67,6 +72,10 @@ pub struct Part;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Owner, from = Mapping, reference(PartSchema, Records))]
 pub struct MappingOwner;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Part, from = Owner, reference(PartSchema, Records))]
+pub struct Inspects;
 
 /// From a part to one it is built from.
 #[derive(WorthQueryRelation)]
@@ -134,6 +143,10 @@ pub enum Verb {
     Rebuild,
     BuildFrom(u64),
     StopBuildingFrom(u64),
+    ReplaceSource {
+        previous: u64,
+        next: u64,
+    },
     Retire,
 }
 
@@ -176,6 +189,7 @@ pub struct Edited {
     other: Option<Target<PartSchema, Part>>,
     /// The parts built from this one.
     consumers: Vec<Target<PartSchema, Part>>,
+    replaced_source: Option<Target<PartSchema, Part>>,
     shape: u64,
 }
 
@@ -274,7 +288,9 @@ impl OperationHandler<PartSchema, EditBinding> for PartEditor {
             }
         }
         let other = match input.verb {
-            Verb::BuildFrom(other) | Verb::StopBuildingFrom(other) => {
+            Verb::BuildFrom(other)
+            | Verb::StopBuildingFrom(other)
+            | Verb::ReplaceSource { next: other, .. } => {
                 let other = reader
                     .resolve_entity(PartRow::COL.id, other)
                     .map_err(execution)?;
@@ -282,7 +298,16 @@ impl OperationHandler<PartSchema, EditBinding> for PartEditor {
             }
             Verb::SetBase(_) | Verb::Rebuild | Verb::Retire => None,
         };
+        let replaced_source = if let Verb::ReplaceSource { previous, .. } = input.verb {
+            let previous = reader
+                .resolve_entity(PartRow::COL.id, previous)
+                .map_err(execution)?;
+            Some(reader.mutation_target(&previous).map_err(execution)?)
+        } else {
+            None
+        };
         Ok(Edited {
+            replaced_source,
             part: reader.mutation_target(&part).map_err(execution)?,
             other,
             consumers,
@@ -319,6 +344,16 @@ impl OperationHandler<PartSchema, EditBinding> for PartEditor {
             (Verb::StopBuildingFrom(_), Some(source)) => {
                 writer.unlink(DependsOn::reference(), &part, &source)
             }
+            (Verb::ReplaceSource { next, .. }, Some(source)) => {
+                let previous = writer
+                    .projected_entity(edited.replaced_source.as_ref().unwrap())
+                    .map_err(execution)?;
+                writer
+                    .unlink(DependsOn::reference(), &part, &previous)
+                    .map_err(execution)?;
+                let link = format!("depends-{}-{next}", input.part);
+                writer.link(DependsOn::reference(), link, &part, &source)
+            }
             (Verb::Retire, _) => {
                 for consumer in &edited.consumers {
                     let consumer = writer.projected_entity(consumer).map_err(execution)?;
@@ -328,7 +363,7 @@ impl OperationHandler<PartSchema, EditBinding> for PartEditor {
                 }
                 writer.delete_entity(Part::reference(), &part)
             }
-            (Verb::BuildFrom(_) | Verb::StopBuildingFrom(_), None) => {
+            (Verb::BuildFrom(_) | Verb::StopBuildingFrom(_) | Verb::ReplaceSource { .. }, None) => {
                 unreachable!("the decision resolved the other part")
             }
         }

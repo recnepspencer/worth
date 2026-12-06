@@ -1,5 +1,10 @@
 //! A freshly validated portable schema, assembled from real declaration fixtures.
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_declaration::facade::application_query::{
+    ApplicationQueryRootPathMeaning, ApplicationQueryRootPathStep,
+    ApplicationQueryRootPathTraversal, RelationDirection,
+    WorthQueryPortableApplicationQueryRootPathParts,
+};
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::facade::portable_identity::WorthQueryPortableTypeIdentity;
 mod graph;
@@ -23,9 +28,9 @@ pub(crate) fn declaration() -> ErasedApplicationSchemaDeclaration {
     let (relation, from, to) = members
         .iter()
         .find_map(|member| match member {
-            ApplicationSchemaMember::Relation { relation, from, to, .. } => {
-                Some((relation.clone(), from.clone(), to.clone()))
-            }
+            ApplicationSchemaMember::Relation {
+                relation, from, to, ..
+            } => Some((relation.clone(), from.clone(), to.clone())),
             _ => None,
         })
         .expect("the complete fixture declares relations");
@@ -38,8 +43,8 @@ pub(crate) fn declaration() -> ErasedApplicationSchemaDeclaration {
             traversals: vec![ApplicationAuthorizationTraversal::from_untrusted_parts(
                 ARCHIVE_DECODE,
                 WorthQueryPortableApplicationAuthorizationTraversalParts {
-                    relation,
-                    from,
+                    relation: relation.clone(),
+                    from: from.clone(),
                     to: to.clone(),
                     direction: ApplicationAuthorizationTraversalDirection::Forward,
                     mode: ApplicationAuthorizationTraversalMode::Single,
@@ -58,7 +63,7 @@ pub(crate) fn declaration() -> ErasedApplicationSchemaDeclaration {
     });
     members.push(ApplicationSchemaMember::AbilityPolicy {
         ability: "BudgetMaterialized".into(),
-        scope_entity: to,
+        scope_entity: to.clone(),
         policy: "BudgetMaterializedPolicy".into(),
         paths: vec![path],
     });
@@ -67,6 +72,36 @@ pub(crate) fn declaration() -> ErasedApplicationSchemaDeclaration {
         index: "budget_materialization".into(),
         max_pairs: 1_000,
     });
+    members.extend([
+        ApplicationSchemaMember::Operation {
+            operation: "BudgetRelatedRead".into(),
+            input_type: portable("worth.rust.unit"),
+        },
+        ApplicationSchemaMember::OperationAbility {
+            operation: "BudgetRelatedRead".into(),
+            ability: "BudgetMaterialized".into(),
+            scope_entity: to.clone(),
+        },
+        ApplicationSchemaMember::OperationReadingScopePath {
+            operation: "BudgetRelatedRead".into(),
+            path: ApplicationQueryRootPathMeaning::from_untrusted_parts(
+                ARCHIVE_DECODE,
+                WorthQueryPortableApplicationQueryRootPathParts {
+                    start_entity: from.clone(),
+                    terminal_entity: to.clone(),
+                    steps: vec![ApplicationQueryRootPathStep::from_untrusted_fields(
+                        ARCHIVE_DECODE,
+                        relation,
+                        from,
+                        to,
+                        RelationDirection::Forward,
+                        ApplicationQueryRootPathTraversal::OneHop,
+                    )],
+                    guards: Vec::new(),
+                },
+            ),
+        },
+    ]);
     let entity = members
         .iter()
         .find_map(|member| match member {

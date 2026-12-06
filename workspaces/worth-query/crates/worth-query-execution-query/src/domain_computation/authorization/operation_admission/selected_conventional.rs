@@ -157,7 +157,11 @@ where
         SelectedMutationScope::Issued(_) => OperationScopeObservation::Current,
         SelectedMutationScope::Applied {
             before, candidate, ..
-        } => OperationScopeObservation::Applied { before, candidate },
+        } => OperationScopeObservation::Applied {
+            before,
+            candidate,
+            resolve_reading: None,
+        },
     };
     let authorization = runtime
         .observe_operation_authorization_with_scope(

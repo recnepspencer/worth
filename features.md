@@ -155,6 +155,7 @@ Under the hood, WORTH tracks exactly which fields and aspects each derived compu
 
 ### Early Cutoff & Cached Derived Readings
 If a computation re-runs after an input edit and produces an equivalent output (exact match or within a declared tolerance), WORTH stops propagating invalidation further downstream. On-demand read-only **Readings** also cache expensive derived results in an LRU keyed by exact read footprints without changing the database schema revision.
+- Derive `MemoFootprint` on a memoized answer and declare abilities and content access inline with `WorthQueryReading`.
 - **Tie in when:** Caching authorization-sensitive reads or merging branches — governed caches must key by disclosure scope (preventing cross-user leaks), and branch merges/reopens must invalidate stale cached values cleanly.
 
 ### Temporal Rules & Scheduled Wakes (All 6 Combinators)

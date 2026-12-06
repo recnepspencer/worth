@@ -1,3 +1,10 @@
+use crate::domain_computation::authorization::{
+    admission::operation_observation::OperationScopeObservation,
+    operation_admission::conventional,
+    operation_progression::authority_validation::{
+        bind_conventional_preconditions, validate_conventional_operation,
+    },
+};
 use crate::domain_computation::primary_graph::SnapshotLeaseRuntimeExt;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::{
@@ -10,6 +17,7 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_lineage::facade::primary_graph::ordinary_read::resolve_reading_scope;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_installation::facade::{
@@ -68,7 +76,22 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
         WorthQueryOperationAuthorizationDenial,
     > {
-        let mut admission =
+        let mut admission = if operation.contracts().reading_scope_path().is_some() {
+            let validated = validate_conventional_operation(
+                self.application(),
+                self.product(),
+                principal,
+                scope,
+                operation,
+                request,
+            )?;
+            let bound = bind_conventional_preconditions(validated, preconditions)?;
+            conventional::transition_at(
+                execution,
+                bound,
+                OperationScopeObservation::Reading(resolve_reading_scope),
+            )?
+        } else {
             crate::domain_computation::authorization::progress_conventional_operation(
                 execution,
                 self.application(),
@@ -78,7 +101,8 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
                 operation,
                 preconditions,
                 request,
-            )?;
+            )?
+        };
         use crate::domain_computation::provider_session::ManagedGraphWorkSessionPrimaryExt;
         let retained = admission
             .graph_work_mut()

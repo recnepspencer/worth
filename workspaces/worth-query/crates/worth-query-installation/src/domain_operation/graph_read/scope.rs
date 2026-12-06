@@ -9,6 +9,41 @@ pub enum WorthQueryOperationGraphReadScope {
     Entity(WorthQueryOperationEntityReadScope),
     NativeProjection(WorthQueryOperationApplicationProjectionScope),
     Relation(WorthQueryOperationRelationReadScope),
+    RelationField(WorthQueryOperationRelationFieldReadScope),
+}
+
+/// The installed read of one field on a relation's payload.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorthQueryOperationRelationFieldReadScope {
+    relation: WorthQueryOperationRelationReadScope,
+    aspect: worth_foundational::facade::AspectKey,
+    field: worth_foundational::facade::FieldKey,
+}
+
+impl WorthQueryOperationRelationFieldReadScope {
+    pub(crate) fn new(
+        relation: WorthQueryOperationRelationReadScope,
+        aspect: worth_foundational::facade::AspectKey,
+        field: worth_foundational::facade::FieldKey,
+    ) -> Self {
+        Self {
+            relation,
+            aspect,
+            field,
+        }
+    }
+
+    pub const fn relation(&self) -> &WorthQueryOperationRelationReadScope {
+        &self.relation
+    }
+
+    pub const fn aspect(&self) -> &worth_foundational::facade::AspectKey {
+        &self.aspect
+    }
+
+    pub const fn field(&self) -> &worth_foundational::facade::FieldKey {
+        &self.field
+    }
 }
 
 /// Installed entity-read meaning. Only application installation can construct it.

@@ -322,7 +322,8 @@ pub(super) fn validate_member_identifiers(
                 ability,
                 scope_entity,
             } => validate_identifiers([ability, scope_entity])?,
-            ApplicationSchemaMember::OperationPrincipalOnly { operation } => {
+            ApplicationSchemaMember::OperationPrincipalOnly { operation }
+            | ApplicationSchemaMember::OperationReadingScopePath { operation, .. } => {
                 validate_simple_identifier(operation)?;
             }
             ApplicationSchemaMember::OperationAbility {

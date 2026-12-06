@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use worth_query_execution_lineage::facade::ResolvedReadingScope;
 use worth_relational::facade::authorization::{
     RelationalAuthorizationObservationCounters, RelationalAuthorizationObservationEvidence,
     RelationalAuthorizationObservationFreshness,
@@ -30,6 +31,7 @@ pub struct WorthQueryAuthorizationDecisionFact {
     delegation: Option<Arc<WorthQueryDelegationDecisionFact>>,
     delegation_activation: Option<Arc<WorthQueryDelegationActivationDecisionFact>>,
     preparatory_relational_work: RelationalAuthorizationObservationCounters,
+    reading_scope: Option<Arc<ResolvedReadingScope>>,
 }
 
 impl WorthQueryAuthorizationDecisionFact {
@@ -96,6 +98,15 @@ impl WorthQueryAuthorizationDecisionFact {
             && Some(self.relational.snapshot()) == snapshot
     }
 
+    pub fn with_reading_scope(mut self, scope: Arc<ResolvedReadingScope>) -> Self {
+        self.reading_scope = Some(scope);
+        self
+    }
+
+    pub fn resolved_reading_scope(&self) -> Option<&ResolvedReadingScope> {
+        self.reading_scope.as_deref()
+    }
+
     fn mint(
         session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
         relational: RelationalAuthorizationObservationEvidence,
@@ -110,6 +121,7 @@ impl WorthQueryAuthorizationDecisionFact {
             delegation: None,
             delegation_activation: None,
             preparatory_relational_work: RelationalAuthorizationObservationCounters::default(),
+            reading_scope: None,
         }
     }
 

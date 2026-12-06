@@ -15,5 +15,6 @@ pub use native_projection::{
 pub use role::{WorthQueryDomainOperationGraphReadRole, WorthQueryOperationGraphReadRole};
 pub use scope::{
     WorthQueryOperationEntityReadScope, WorthQueryOperationEntityReadScopeRef,
-    WorthQueryOperationGraphReadScope, WorthQueryOperationRelationReadScope,
+    WorthQueryOperationGraphReadScope, WorthQueryOperationRelationFieldReadScope,
+    WorthQueryOperationRelationReadScope,
 };

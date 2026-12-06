@@ -28,6 +28,7 @@ pub struct WorthQueryCompiledApplicationOperationContracts {
     pub(super) signing_lifecycle: super::SigningLifecycleClosure,
     pub(super) body: Option<ApplicationOperationBodyProgram>,
     pub(super) authorization: WorthQueryInstalledApplicationOperationAuthorization,
+    pub(super) reading_scope_path: Option<crate::application_query::WorthQueryInstalledRootPath>,
     pub(super) ability_requirements: Vec<WorthQueryInstalledAbilityRequirement>,
     pub(super) graph_reads: WorthQueryOperationGraphReadContract,
     pub(super) touches: WorthQueryOperationTouchContract,
@@ -108,6 +109,12 @@ impl WorthQueryCompiledApplicationOperationContracts {
 
     pub const fn authorization(&self) -> WorthQueryInstalledApplicationOperationAuthorization {
         self.authorization
+    }
+
+    pub fn reading_scope_path(
+        &self,
+    ) -> Option<&crate::application_query::WorthQueryInstalledRootPath> {
+        self.reading_scope_path.as_ref()
     }
 
     pub fn precondition_canonical_work_budget(&self) -> Option<CanonicalDigestWorkBudget> {

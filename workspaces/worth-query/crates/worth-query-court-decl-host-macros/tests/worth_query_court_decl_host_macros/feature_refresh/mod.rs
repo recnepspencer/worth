@@ -8,6 +8,7 @@ mod program;
 mod refresh_courts;
 mod schedule_courts;
 mod schema;
+mod scope_path_courts;
 
 use std::collections::BTreeMap;
 
@@ -42,6 +43,16 @@ impl Shop {
         links: &[(u64, u64)],
         caps: &[(u64, u64)],
     ) -> Self {
+        Self::open_with_inspection(directory, parts, links, caps, &[])
+    }
+
+    fn open_with_inspection(
+        directory: Option<&std::path::Path>,
+        parts: u64,
+        links: &[(u64, u64)],
+        caps: &[(u64, u64)],
+        inspected: &[u64],
+    ) -> Self {
         let caps: BTreeMap<_, _> = caps.iter().copied().collect();
         let mut shapes = BTreeMap::new();
         let mut seeded = Vec::new();
@@ -55,7 +66,7 @@ impl Shop {
         }
         let clock = WorthQueryAdmissionClock::system();
         let editor = PartEditor::default();
-        let home = program::open(directory, &clock, &editor, &seeded, links);
+        let home = program::open(directory, &clock, &editor, &seeded, links, inspected);
         Self {
             home,
             clock,

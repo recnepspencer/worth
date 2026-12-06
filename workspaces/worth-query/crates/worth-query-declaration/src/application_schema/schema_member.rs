@@ -89,10 +89,21 @@ pub enum ApplicationOperationDecisionReadTarget {
         from: String,
         to: String,
     },
+    RelationField {
+        relation: String,
+        from: String,
+        to: String,
+        aspect: String,
+        field: String,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum ApplicationSchemaMember {
+    OperationReadingScopePath {
+        operation: String,
+        path: crate::application_query::ApplicationQueryRootPathMeaning,
+    },
     DecisionReadScope {
         definition: super::ApplicationDecisionReadScopeMeaning,
     },

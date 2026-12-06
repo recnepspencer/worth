@@ -6,10 +6,12 @@ use super::WorthQueryConventionalAuthorizationObservation;
 use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
 use crate::domain_computation::primary_graph::WorthQueryApplicationQueryAccessContext;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use std::sync::Arc;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_lineage::facade::ResolvedReadingScope;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::WorthQueryInstalledAbilityRequirement;
 use worth_relational::facade::identity::KindId;
@@ -96,15 +98,10 @@ where
             PrincipalIdentity,
             Scope,
         >,
-        principal_kind: KindId,
+        scope: OperationScope,
     ) -> Result<Vec<WorthQueryAuthorizationDecisionFact>, WorthQueryOperationAuthorizationDenial>
     {
-        scan_requirements(
-            execution,
-            self,
-            &observation,
-            AuthorizationMode(OperationScope(principal_kind)),
-        )
+        scan_requirements(execution, self, &observation, AuthorizationMode(scope))
     }
 }
 
@@ -119,9 +116,16 @@ impl AuthorizationMode<ExactScope> {
         Self(ExactScope)
     }
 }
-struct OperationScope(KindId);
+pub(super) enum OperationScope {
+    Conventional(KindId),
+    Related(Arc<ResolvedReadingScope>),
+}
 
 pub(in crate::domain_computation::authorization) trait AbilityScope {
+    fn related_scope(&self) -> Option<&Arc<ResolvedReadingScope>> {
+        None
+    }
+
     fn decide<Schema: ApplicationSchema, Scope>(
         &self,
         subject: &WorthQueryInstalledPolicySubject<'_, Schema, Scope>,
@@ -144,6 +148,13 @@ impl AbilityScope for ExactScope {
 }
 
 impl AbilityScope for OperationScope {
+    fn related_scope(&self) -> Option<&Arc<ResolvedReadingScope>> {
+        match self {
+            Self::Conventional(_) => None,
+            Self::Related(scope) => Some(scope),
+        }
+    }
+
     fn decide<Schema: ApplicationSchema, Scope>(
         &self,
         subject: &WorthQueryInstalledPolicySubject<'_, Schema, Scope>,
@@ -151,7 +162,14 @@ impl AbilityScope for OperationScope {
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         requirement: &WorthQueryInstalledAbilityRequirement,
     ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
-        subject.decide_for_operation(execution, runtime, requirement, self.0)
+        match self {
+            Self::Conventional(kind) => {
+                subject.decide_for_operation(execution, runtime, requirement, *kind)
+            }
+            Self::Related(scope) => {
+                subject.decide_at_related(execution, runtime, requirement, scope)
+            }
+        }
     }
 }
 
@@ -177,6 +195,7 @@ where
         scope_identity: observation.scope_identity,
         binding_identity: observation.binding_identity,
     };
+    let reading_scope = mode.0.related_scope().cloned();
     scan_installed_abilities(
         execution,
         runtime,
@@ -184,7 +203,11 @@ where
         observation.requirements,
         mode,
         |requirement, decision| {
-            mint_decision_fact(observation.session_identity, requirement, decision)
+            let fact = mint_decision_fact(observation.session_identity, requirement, decision)?;
+            Ok(match &reading_scope {
+                Some(scope) => fact.with_reading_scope(Arc::clone(scope)),
+                None => fact,
+            })
         },
     )
 }

@@ -45,6 +45,16 @@ pub(super) fn validate_decision_read_target_identifiers(
         ApplicationOperationDecisionReadTarget::Relation { relation, from, to } => {
             validate_identifiers([relation, from, to])
         }
+        ApplicationOperationDecisionReadTarget::RelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
+        } => {
+            validate_identifiers([from, to])?;
+            validate_field_locus(relation, aspect, field)
+        }
     }
 }
 

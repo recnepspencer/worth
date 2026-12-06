@@ -159,7 +159,16 @@ impl<Schema: 'static, Scope, Input> OperationAdmission<'_, Schema, Scope, Input>
                     && capability_input.is_none()
                     && decisions.iter().zip(contracts.ability_requirements()).all(
                         |(fact, req)| {
-                            let expected_scope = if req.scope_entity() == scope.entity_name() {
+                            let expected_scope = if let Some(path) = contracts.reading_scope_path()
+                            {
+                                let Some(related) = fact.resolved_reading_scope() else {
+                                    return false;
+                                };
+                                if !related.matches(path, scope.entity_id(), lease.snapshot()) {
+                                    return false;
+                                }
+                                related.entity()
+                            } else if req.scope_entity() == scope.entity_name() {
                                 scope.entity_id()
                             } else {
                                 graph_work.principal()

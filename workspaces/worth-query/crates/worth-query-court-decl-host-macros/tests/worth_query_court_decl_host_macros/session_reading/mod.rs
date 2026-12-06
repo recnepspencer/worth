@@ -3,6 +3,7 @@ mod courts;
 mod derived_graph;
 mod disclosure_courts;
 mod live_branch;
+mod memo_footprint;
 mod merge_court;
 mod parallel_snapshot;
 mod performed_snapshot;

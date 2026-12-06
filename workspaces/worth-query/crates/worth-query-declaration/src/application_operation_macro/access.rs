@@ -122,6 +122,10 @@ macro_rules! __worth_query_operation_access {
     (@register read_fields $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_read_field($operation, $Member))*
     };
+    (@capabilities read_relation_fields $Operation:tt [$($Member:expr),* $(,)?]) => {};
+    (@register read_relation_fields $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
+        $schema$(.operation_read_relation_field($operation, $Member))*
+    };
     (@capabilities read_relations $Operation:tt [$($Member:ty),*]) => {
         $crate::__worth_query_operation_access!(@capability $Operation OperationReads [$($Member),*]);
     };

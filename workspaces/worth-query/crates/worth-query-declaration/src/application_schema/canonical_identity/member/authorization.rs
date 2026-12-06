@@ -24,6 +24,15 @@ pub(super) fn append_authorization_member(
             basis.text(format!("{prefix}.kind"), "operation-principal-only");
             basis.text(format!("{prefix}.operation"), operation);
         }
+        ApplicationSchemaMember::OperationReadingScopePath { operation, path } => {
+            basis.text(format!("{prefix}.kind"), "operation-reading-scope-path");
+            basis.text(format!("{prefix}.operation"), operation);
+            let mut ordinal = 0;
+            path.visit_canonical_parts(|part| {
+                basis.text(format!("{prefix}.path[{ordinal}]"), part);
+                ordinal += 1;
+            });
+        }
         ApplicationSchemaMember::OperationAbility {
             operation,
             ability,

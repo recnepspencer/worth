@@ -6,7 +6,7 @@ use crate::domain_operation::{
     WorthQueryOperationGraphAccess, WorthQueryOperationGraphParticipation,
     WorthQueryOperationGraphReadContract, WorthQueryOperationGraphReadRole,
     WorthQueryOperationGraphReadScope, WorthQueryOperationNativeProjectionContract,
-    WorthQueryOperationRelationReadScope,
+    WorthQueryOperationRelationFieldReadScope, WorthQueryOperationRelationReadScope,
 };
 use crate::package::WorthQueryPortableOperationGraphReadScope;
 
@@ -84,6 +84,32 @@ pub(crate) fn install_portable_graph_reads(
                     to.clone(),
                 ),
             ),
+            WorthQueryPortableOperationGraphReadScope::RelationField {
+                relation,
+                from,
+                to,
+                aspect,
+                field,
+                ..
+            } => {
+                let installed = catalog.relation_aspect(relation, aspect).ok_or(())?;
+                let field = installed
+                    .fields()
+                    .find(|candidate| candidate.as_str() == field)
+                    .ok_or(())?;
+                WorthQueryOperationGraphReadScope::RelationField(
+                    WorthQueryOperationRelationFieldReadScope::new(
+                        WorthQueryOperationRelationReadScope::new(
+                            binding.clone(),
+                            relation.clone(),
+                            from.clone(),
+                            to.clone(),
+                        ),
+                        installed.locus().aspect().clone(),
+                        field.clone(),
+                    ),
+                )
+            }
         };
         scopes.push(scope);
     }

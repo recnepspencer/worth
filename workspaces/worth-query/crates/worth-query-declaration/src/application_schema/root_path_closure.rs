@@ -1,9 +1,22 @@
 //! Schema dependency closure of a structurally valid path, without caller policy.
 use super::schema_read_closure::{entity_exists, field_matches, relation_exists};
-use super::ApplicationSchemaMember;
+use super::{ApplicationSchemaDeclarationDenial, ApplicationSchemaMember};
 use crate::application_query::{
     ApplicationQueryRootPathMeaning, ApplicationQueryRootPathSourceKind as SourceKind,
 };
+
+pub(super) fn validate_reading_scope(
+    member: &ApplicationSchemaMember,
+    members: &[ApplicationSchemaMember],
+    operations: &std::collections::BTreeSet<&str>,
+) -> Result<(), ApplicationSchemaDeclarationDenial> {
+    if let ApplicationSchemaMember::OperationReadingScopePath { operation, path } = member
+        && (!operations.contains(operation.as_str()) || !is_closed(path, members))
+    {
+        return Err(ApplicationSchemaDeclarationDenial::MissingAbilityDependency);
+    }
+    Ok(())
+}
 
 pub(super) fn is_closed(
     path: &ApplicationQueryRootPathMeaning,

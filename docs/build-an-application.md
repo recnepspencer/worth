@@ -5322,8 +5322,10 @@ let display = session.read::<Display>(&body_id, &tolerance)?;
 `reads(..)` also accepts `derived_relations(..)` and
 `component_sets(Name = path)`. It declares the read-only operation
 `DisplayRead`, which is the access `observe` has. Generated `{Name}Read`
-operations default to principal-only authorization. For custom abilities,
-declare the operation yourself and use `operation = ..` in place of `reads(..)`.
+operations with the original read groups default to principal-only authorization.
+Add `authorize(Ability, ..)` inside `reads(..)` to require the application's
+installed abilities. Use `operation = ..` in place of `reads(..)` when the
+reading uses an existing operation.
 Use `reading_ref` if the owning contribution already registers that operation.
 A hand-written contribution registers the operation and calls
 `setup.reading(DisplayRead::reference(), Display)?`.
@@ -5334,10 +5336,54 @@ answer is looked up. `observe` runs under a read loan, which ends before
 a `WorthQueryManagedComputationCheckpoint`, which carries cancellation.
 
 A reading with `memoize(capacity = N, bytes = B)` retains up to N answers
-within B bytes for the life of the Home. Its value implements
-`MemoFootprint` to report owned heap backing. Query adds the retained value
+within B bytes for the life of the Home. Derive `MemoFootprint` on the answer
+type to report the owned heap backing of its fields. Query adds the retained value
 allocation, request key, and read footprint to that charge. It keeps the
 most recently used eligible answers and skips answers that exceed the cap.
+The standard collection implementations charge reserved capacity or a bound
+on tree storage, plus heap backing owned by their elements.
+
+A governed reading can declare its content field alongside its ability.
+Pass the same typed field and format to `reader.content(root, ...)` in
+`observe`. Content reads currently use an untracked projection to retain the
+payload, so a reading that fetches content recomputes on each call.
+
+<!-- illustrative -->
+```rust,ignore
+use worth_query_decl::facade::{
+    MemoFootprint, WorthQueryReading, application_schema::content_field,
+};
+
+#[derive(MemoFootprint)]
+pub struct DocumentPreview {
+    pub title: String,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(WorthQueryReading)]
+#[worth_query(
+    schema = DocumentSchema, identity = "documents.preview.v1", scope = Document,
+    root = DocumentRow::COL.id, context = Desktop,
+    reads(
+        entities(Document), authorize(ViewDocument),
+        content_fields(content_field(DocumentRow::COL.body, DocumentBytes)),
+    ),
+    memoize(capacity = 16, bytes = 1_048_576, disclosure_scope_key = principal)
+)]
+pub struct Preview;
+```
+
+Use `scope_path(ApplicationQueryRootPath::from(Document::reference())
+.forward(DocumentCollection::reference()))` inside `reads(..)` when the
+abilities apply to the related collection. The path uses stored forward or
+reverse hops and must reach exactly one scope entity. For a pinned reading,
+the same scope must be reached at the pinned basis.
+
+Declare a relation payload column with `relation_fields(attachment_order())`
+inside `reads(..)`. In `observe`, traverse the declared relation and pass the
+edge and typed column to `reader.relation_field(&edge, attachment_order())`.
+The operation needs both the relation grant for traversal and the exact
+column grant for its payload read.
 
 A memo key includes the reading identity and version, installation, branch,
 and exact root and parameter encodings. A memo can reuse an answer when the
@@ -5368,7 +5414,9 @@ The [session_reading courts](../workspaces/worth-query/crates/worth-query-court-
 compile these declarations and cover a commit during `compute`, exact
 invalidation and unretained history. The
 [disclosure courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/session_reading/disclosure_courts.rs)
-cover governed readings.
+cover governed readings. The
+[content reading court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/content_case_dx/reading_court.rs)
+runs the inline declaration against Memory and Directory Homes.
 
 ### Refresh the features downstream of an edit
 

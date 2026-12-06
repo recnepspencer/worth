@@ -10,6 +10,7 @@ pub(crate) fn compile_reads(
     let mut entities = BTreeSet::new();
     let mut projections = BTreeMap::<(String, String), BTreeSet<String>>::new();
     let mut relations = BTreeSet::new();
+    let mut relation_fields = BTreeSet::new();
     for read in reads {
         match read {
             // The Parent and its Source admit their own reads. The operation's
@@ -31,6 +32,22 @@ pub(crate) fn compile_reads(
             }
             ApplicationOperationDecisionReadTarget::Relation { relation, from, to } => {
                 relations.insert((relation, from, to));
+            }
+            ApplicationOperationDecisionReadTarget::RelationField {
+                relation,
+                from,
+                to,
+                aspect,
+                field,
+            } => {
+                let native =
+                    native_relation_contract(native_contracts, schema, &relation, &aspect)?;
+                if native.field(&field).is_none() {
+                    return Err(
+                        WorthQueryPortableOperationContractSpineDenialKind::MissingNativeField,
+                    );
+                }
+                relation_fields.insert((relation, from, to, aspect, field));
             }
         }
     }
@@ -71,5 +88,19 @@ pub(crate) fn compile_reads(
             to,
         }
     }));
+    scopes.extend(
+        relation_fields
+            .into_iter()
+            .map(|(relation, from, to, aspect, field)| {
+                WorthQueryPortableOperationGraphReadScope::RelationField {
+                    schema: schema.to_owned(),
+                    relation,
+                    from,
+                    to,
+                    aspect,
+                    field,
+                }
+            }),
+    );
     Ok(scopes)
 }

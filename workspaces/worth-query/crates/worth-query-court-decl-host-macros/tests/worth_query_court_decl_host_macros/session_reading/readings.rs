@@ -330,12 +330,12 @@ impl Reading<BodySchema> for ReachableFaceGroups {
 }
 
 worth_query_operation!(
-    pub GovernedRead for BodySchema, input UnitApplicationValueBinding;
+    pub UndisclosedRead for BodySchema, input UnitApplicationValueBinding;
     access { read_entities: [Body]; }
 );
 
 macro_rules! governed_reading {
-    ($(#[$meta:meta])* $name:ident) => {
+    ($(#[$meta:meta])* $name:ident => $operation:ty) => {
         $(#[$meta])*
         pub struct $name(pub Probe);
 
@@ -345,7 +345,7 @@ macro_rules! governed_reading {
 
             fn observe(
                 &self,
-                reader: &mut Reader<'_, '_, GovernedRead>,
+                reader: &mut Reader<'_, '_, $operation>,
                 body: &Identity<BodySchema, Body>,
                 (): &(),
             ) -> Result<u64, String> {
@@ -367,10 +367,11 @@ governed_reading! {
     #[derive(WorthQueryReading)]
     #[worth_query(
         schema = BodySchema, identity = "session-reading.governed.v1", scope = Body,
-        operation = GovernedRead, root = BodyRow::COL.id, context = Desk, stopped = String,
+        root = BodyRow::COL.id, context = Desk, stopped = String,
+        reads(entities(Body), authorize(super::program::GovernedAuthorization)),
         memoize(capacity = 8, bytes = 65_536, disclosure_scope_key = principal)
     )]
-    Governed
+    Governed => GovernedRead
 }
 
 governed_reading! {
@@ -378,8 +379,8 @@ governed_reading! {
     #[derive(WorthQueryReading)]
     #[worth_query(
         schema = BodySchema, identity = "session-reading.undisclosed.v1", scope = Body,
-        operation = GovernedRead, root = BodyRow::COL.id, context = Desk, stopped = String,
+        operation = UndisclosedRead, root = BodyRow::COL.id, context = Desk, stopped = String,
         memoize(capacity = 8, bytes = 65_536)
     )]
-    Undisclosed
+    Undisclosed => UndisclosedRead
 }

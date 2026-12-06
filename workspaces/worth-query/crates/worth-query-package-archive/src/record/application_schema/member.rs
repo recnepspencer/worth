@@ -58,6 +58,7 @@ pub(super) fn require_encoding_contract(
     if matches!(
         member,
         ApplicationSchemaMember::OperationComponentRead { .. }
+            | ApplicationSchemaMember::OperationReadingScopePath { .. }
     ) {
         super::super::operation_component_read::require_nesting_depth(maximum_depth)?;
     }
@@ -126,6 +127,10 @@ pub(super) fn write(
         }
         ApplicationSchemaMember::OperationComponentRead { definition } => {
             super::super::operation_component_read::write(output, definition)
+        }
+        ApplicationSchemaMember::OperationReadingScopePath { operation, path } => {
+            output.text(operation)?;
+            super::super::application_query::write_root_path(output, path)
         }
         ApplicationSchemaMember::ComponentSet { definition } => {
             component_set::write(output, definition)
@@ -205,6 +210,10 @@ pub(super) fn decode(
     budget: &mut RecordDecodeAttempt,
 ) -> Result<ApplicationSchemaMember, Denial> {
     match input.u16()? {
+        68 => Ok(ApplicationSchemaMember::OperationReadingScopePath {
+            operation: input.text()?.to_owned(),
+            path: super::super::application_query::decode_root_path(input, budget)?,
+        }),
         58 => application_naming::decode_group(input, budget),
         57 => application_naming::decode(input, budget),
         tag @ 55..=56 => decision_read_scope::decode(tag, input, budget),
@@ -286,6 +295,7 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::ApplicationHistoryQuery { .. } => 36,
         ApplicationSchemaMember::RelationAspect { definition } => relation_aspect::tag(definition),
         ApplicationSchemaMember::OperationComponentRead { .. } => 40,
+        ApplicationSchemaMember::OperationReadingScopePath { .. } => 68,
         ApplicationSchemaMember::ComponentSet { .. } => 38,
         ApplicationSchemaMember::ApplicationMutation { .. } => 31,
         ApplicationSchemaMember::ApplicationInvariant { maximum_work_units: None, .. } => 34,

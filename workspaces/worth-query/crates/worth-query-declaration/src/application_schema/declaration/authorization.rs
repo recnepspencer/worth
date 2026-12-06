@@ -8,6 +8,18 @@ use super::{
 };
 
 impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
+    /// Selects the related entity at which an operation's reading abilities are evaluated.
+    pub fn operation_reading_scope_path<Operation, Input, Root, Scope>(
+        self,
+        operation: ApplicationOperationRef<Schema, Operation, Input>,
+        path: crate::application_query::ApplicationQueryRootPath<Schema, Root, Scope>,
+    ) -> Self {
+        self.push_member(ApplicationSchemaMember::OperationReadingScopePath {
+            operation: operation.name().to_owned(),
+            path: path.into_meaning(),
+        })
+    }
+
     pub fn policy<Policy>(mut self, policy: ApplicationPolicyRef<Schema, Policy>) -> Self {
         self.members.push(ApplicationSchemaMember::Policy {
             policy: policy.name().to_string(),

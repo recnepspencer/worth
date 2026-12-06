@@ -26,6 +26,7 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationBindingContext, ApplicationOperationMarkerIdentity, ApplicationOperationRef,
     ApplicationSchema, ApplicationStructuredValueBinding, TypedMutationPreconditions,
 };
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
@@ -204,6 +205,30 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     )
                 })
                 .transpose()?;
+            if let (Some(retained), Some(_)) =
+                (&retained, operation.contracts().reading_scope_path())
+            {
+                let inconsistent = || {
+                    Denial::Authorization(WorthQueryOperationAuthorizationDenial::inconsistent(
+                        operation.operation(),
+                    ))
+                };
+                let related = match admission.authorization() {
+                    Some(crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts::Abilities { decisions, .. }) =>
+                        decisions.first().and_then(|decision| decision.resolved_reading_scope()),
+                    _ => None,
+                }.ok_or_else(inconsistent)?;
+                let execution = worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_source(
+                    phase, selected.product().relational_basis().observation().identity().runtime_instance_id(),
+                ).map_err(|_| inconsistent())?;
+                self.mutation_projection
+                    .require_same_reading_scope(&execution, retained, related, scope.entity_name())
+                    .map_err(|cause| Denial::Authorization(
+                        crate::domain_computation::authorization::admission::operation_observation::reading_scope_refusal(
+                            cause, operation.operation(),
+                        )
+                    ))?;
+            }
             Ok((admission, retained))
         }
     }

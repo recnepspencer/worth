@@ -18,6 +18,7 @@ use crate::domain_computation::primary_graph::{
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_lineage::facade::ResolvedReadingScope;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryInstalledAbilityRequirement,
@@ -46,6 +47,11 @@ pub struct WorthQueryInstalledPolicyDecision {
     bridge: BridgeAuthorizationDecisionEvidence,
     /// Inside a fork, whether the fork's ceiling also holds the authority.
     within_ceiling: bool,
+}
+
+enum PolicyScope {
+    Conventional(EntityId),
+    Related(EntityId),
 }
 
 impl WorthQueryInstalledPolicyDecision {
@@ -99,7 +105,7 @@ where
             execution,
             runtime,
             requirement,
-            self.scope_identity.entity_id(),
+            PolicyScope::Conventional(self.scope_identity.entity_id()),
             self.scope_identity.entity_kind(),
         )
     }
@@ -121,8 +127,24 @@ where
             execution,
             runtime,
             requirement,
-            self.principal_entity_id,
+            PolicyScope::Conventional(self.principal_entity_id),
             principal_kind,
+        )
+    }
+
+    pub(super) fn decide_at_related(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        requirement: &WorthQueryInstalledAbilityRequirement,
+        scope: &ResolvedReadingScope,
+    ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
+        self.decide_at(
+            execution,
+            runtime,
+            requirement,
+            PolicyScope::Related(scope.entity()),
+            scope.kind(),
         )
     }
 
@@ -131,16 +153,17 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         requirement: &WorthQueryInstalledAbilityRequirement,
-        scope: EntityId,
+        scope: PolicyScope,
         scope_kind: KindId,
     ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
         let installed = runtime.authorization.policy(requirement)?;
         self.validate_installation(runtime, installed, requirement, scope_kind)?;
         let judge = |snapshot: &SnapshotHandle, principal: EntityId| {
-            let scope = if scope == self.principal_entity_id {
-                principal
-            } else {
-                scope
+            let scope = match scope {
+                PolicyScope::Conventional(entity) if entity == self.principal_entity_id => {
+                    principal
+                }
+                PolicyScope::Conventional(entity) | PolicyScope::Related(entity) => entity,
             };
             self.evaluate(
                 execution,

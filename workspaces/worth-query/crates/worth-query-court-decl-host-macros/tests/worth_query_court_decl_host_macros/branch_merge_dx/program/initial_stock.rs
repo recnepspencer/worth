@@ -79,6 +79,12 @@ fn seed_inventory(
         "bolt-heavy",
         key("bolt"),
         key("heavy"),
+    ))?;
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        ItemOwner::reference(),
+        "bolt-owner",
+        key("bolt"),
+        key("owner"),
     ))
 }
 

@@ -13,10 +13,30 @@ pub(crate) fn emit(
     schema: &Type,
     access: &TokenStream,
 ) -> TokenStream {
+    emit_authorized(header, name, schema, access, &[], TokenStream::new())
+}
+
+/// Declares the read operation with its typed ability requirements, if any.
+pub(crate) fn emit_authorized(
+    header: &Header<'_>,
+    name: &Ident,
+    schema: &Type,
+    access: &TokenStream,
+    abilities: &[Type],
+    scope_registration: TokenStream,
+) -> TokenStream {
     let decl = declaration();
     let model = quote!(#decl::application_schema);
     let marker = header.companion(name);
     let (parameters, arguments, constraints) = header.split();
+    let (mode, authorization) = if abilities.is_empty() {
+        (quote!(#model::PrincipalOnly), quote!(principal_only: [];))
+    } else {
+        (
+            quote!(#model::RequiresAbilities<(#(#abilities,)*)>),
+            quote!(requires_abilities: [#(#abilities),*];),
+        )
+    };
     quote! {
         #marker
         impl #parameters #model::ApplicationOperationMarkerIdentity<#schema>
@@ -28,16 +48,16 @@ pub(crate) fn emit(
         impl #parameters #model::ApplicationOperationAuthorization<#schema>
             for #name #arguments #constraints
         {
-            type Mode = #model::PrincipalOnly;
+            type Mode = #mode;
         }
         impl #parameters #name #arguments #constraints {
             pub const fn reference() -> #model::ApplicationOperationRef<#schema, Self, ()> {
                 #model::ApplicationOperationRef::from_declaration()
             }
         }
-        #decl::worth_query_operation!(@generic_action
+        #decl::worth_query_operation!(@generic_action []
             ([#parameters] [#constraints] [#name #arguments]) [#schema];
-            access { #access principal_only: []; }
+            access { #access #authorization }
         );
         impl #parameters #model::fragment::Registration<#schema>
             for #name #arguments #constraints
@@ -48,6 +68,7 @@ pub(crate) fn emit(
                 #model::ApplicationSchemaDeclarationBuilder<#schema>,
                 #model::ApplicationSchemaDeclarationDenial,
             > {
+                #scope_registration
                 Ok(schema.declared_operation(
                     Self::reference().definition().no_external_effect().no_aftermath().finish(),
                 ))

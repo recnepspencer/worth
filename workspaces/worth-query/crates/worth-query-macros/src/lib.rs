@@ -65,6 +65,7 @@ mod identifier_token;
 mod identity_member;
 mod invariant;
 mod managed_index;
+mod memo_footprint;
 mod name_discriminator;
 mod name_role;
 mod one_of;
@@ -222,11 +223,21 @@ pub fn derive_resource(input: TokenStream) -> TokenStream {
 /// Declares an executable reading and, unless `operation` names one, its
 /// `{Name}Read` operation observing exactly `reads(..)`. With `root` and
 /// `context` a session reads it; `memoize(capacity = N, bytes = B)` keeps its answers.
+/// Use `reads(authorize(Ability), content_fields(content_field(Column, Format)))`
+/// to declare ability requirements and typed content access in that operation.
+/// Use `scope_path(..)` to evaluate those abilities at a related entity, and
+/// `relation_fields(..)` to admit exact relation payload columns.
 /// If the operation is ability-governed, add `disclosure_scope_key = principal`
 /// to the `memoize(...)` attribute.
 #[proc_macro_derive(WorthQueryReading, attributes(worth_query))]
 pub fn derive_reading(input: TokenStream) -> TokenStream {
     expand(input, reading::expand)
+}
+
+/// Sums the owned heap backing of a struct's fields or an enum's active variant.
+#[proc_macro_derive(MemoFootprint)]
+pub fn derive_memo_footprint(input: TokenStream) -> TokenStream {
+    expand(input, memo_footprint::expand)
 }
 
 /// Declares a family of features refreshed in the order of their `acyclic`

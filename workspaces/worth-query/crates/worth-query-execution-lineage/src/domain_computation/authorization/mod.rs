@@ -14,6 +14,7 @@ pub mod decision_facts {
 pub use decision_facts::SourceReadSupportCurrentnessStop;
 pub mod home_incarnation;
 pub mod lowering;
+pub mod reading_scope;
 pub mod subject_reach_cache;
 
 pub use crate::domain_computation::runtime_time::{

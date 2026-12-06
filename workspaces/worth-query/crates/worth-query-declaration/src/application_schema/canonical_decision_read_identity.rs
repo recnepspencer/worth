@@ -47,5 +47,19 @@ pub(super) fn append_decision_read_target(
             basis.text(format!("{prefix}.from"), from);
             basis.text(format!("{prefix}.to"), to);
         }
+        ApplicationOperationDecisionReadTarget::RelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
+        } => {
+            basis.text(format!("{prefix}.kind"), "relation-field");
+            basis.text(format!("{prefix}.relation"), relation);
+            basis.text(format!("{prefix}.from"), from);
+            basis.text(format!("{prefix}.to"), to);
+            basis.text(format!("{prefix}.aspect"), aspect);
+            basis.text(format!("{prefix}.field"), field);
+        }
     }
 }
