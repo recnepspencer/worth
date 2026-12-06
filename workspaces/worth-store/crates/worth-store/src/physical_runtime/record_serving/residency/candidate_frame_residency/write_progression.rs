@@ -135,7 +135,7 @@ impl StoreCandidateFramePublicationSession<'_> {
                 ))
             }
         };
-        if let Err(violation) = verify_retained_frame(resident.as_ref(), expectation) {
+        if let Err(violation) = verify_retained_frame(resident.as_ref(), expectation, &frame) {
             if let Err(denial) = resident.discard() {
                 return Err(residency(
                     denial,
@@ -212,7 +212,6 @@ pub(super) struct RetainedFrameExpectation {
     role: CandidateFrameRole,
     coordinate: CandidateFrameCoordinate,
     frame_bytes: u64,
-    checksum: u32,
 }
 
 impl RetainedFrameExpectation {
@@ -222,7 +221,6 @@ impl RetainedFrameExpectation {
             role: frame.role(),
             coordinate: frame.coordinate(),
             frame_bytes: frame.bytes().len() as u64,
-            checksum: frame.checksum(),
         }
     }
 
@@ -231,9 +229,13 @@ impl RetainedFrameExpectation {
     }
 }
 
+/// Proves the resident copy is the submitted candidate. The submitted frame
+/// is still held, so its exact bytes are the evidence: one comparison, no
+/// checksum pass, and no copy whose checksum merely collides is admitted.
 fn verify_retained_frame(
     resident: &dyn ResidentCandidateFrame,
     expected: RetainedFrameExpectation,
+    submitted: &CandidateFrame,
 ) -> Result<(), CandidateFrameContractViolation> {
     if resident.bytes().len() as u64 != expected.frame_bytes
         || resident.role() != expected.role
@@ -243,8 +245,7 @@ fn verify_retained_frame(
     {
         return Err(CandidateFrameContractViolation::RetainedFrameMismatch);
     }
-    if worth_store_physical_format::durable_artifact_checksum(resident.bytes()) != expected.checksum
-    {
+    if resident.bytes() != submitted.bytes() {
         return Err(CandidateFrameContractViolation::RetainedFrameBytesChanged);
     }
     Ok(())

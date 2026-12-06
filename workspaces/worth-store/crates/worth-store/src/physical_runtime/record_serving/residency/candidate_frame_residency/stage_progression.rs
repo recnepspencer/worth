@@ -14,7 +14,7 @@ use crate::physical_runtime::record_serving::RecordAppendDenial;
 /// One committed frame awaiting checkpoint writeback. Readers already hit its
 /// bytes through the buffer pool; the lease keeps it resident and dirty.
 ///
-/// Staging proves the resident copy against the submitted frame's checksum
+/// Staging proves the resident copy against the submitted frame's exact bytes
 /// and computes no digest: only a data frame's effect settlement consumes
 /// one, and it asks for it (`digest_resident_payload`).
 pub(in crate::physical_runtime) struct StagedCandidateFrame {
