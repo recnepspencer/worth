@@ -8,6 +8,7 @@ pub mod material;
 pub mod owned_members;
 mod predicate_preparation;
 pub mod receipt_closure;
+mod relation_reconciliation;
 use candidate_admission::CandidateInvariantJudgment;
 pub use receipt_closure::ClosedCoupledInvariantReceipts;
 pub mod relational_validation;
@@ -102,6 +103,9 @@ impl WorthQueryPrimaryGraphProvider {
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<(), WorthQueryInvariantExecutionFailure> {
         let mut material = self.prepare_authored_restoration(execution, material)?;
+        if let Some(replacement) = material.fresh_relations.take() {
+            replacement.lower(self, execution, &material.product, &mut material.batch)?;
+        }
 
         let coupling =
             self.native_authored_coupling(execution, session, &mut material, assembly)?;

@@ -351,11 +351,11 @@ canonical bitwise input reuse with no decision-context dependencies. A
 subsequent edit uses the ordinary producer, which can include the fresh
 binding's preserved role in its prior-output lookup.
 
-For a fresh producer in atomic derived settlement, declare the relation kinds
-it replaces in the operation's `unlinks` access list. Declare them in `links`
-when the operation also emits links of those kinds. Emit the complete desired
-set with `writer.link`. The settlement retires the predecessor publication's
-links of those kinds and applies the new links in the same commit as the
+For a fresh producer, declare the relation kinds it replaces in the operation's
+`unlinks` access list. Declare them in `links` when the operation also emits
+links of those kinds. Emit the complete desired set with `writer.link`. Both
+coupled settlement and standalone output publication retire the predecessor's
+links of those kinds and apply the new links in the same commit as the
 producer's entity effects. An empty emission clears the declared set. Links of
 other kinds and links owned by other publications are outside the replacement.
 Use prior output roles to identify existing endpoints. The replacement can

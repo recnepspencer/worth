@@ -7,6 +7,14 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandKey;
 
 impl WorthQueryPrimaryGraphApplicationAttempt {
+    pub(crate) fn fresh_relation_demand(
+        &self,
+    ) -> Option<&crate::domain_computation::primary_graph::RequiredOutputDemandContext> {
+        self.required_output_demand
+            .as_ref()
+            .filter(|context| context.fresh_relation_ownership().is_some())
+    }
+
     pub fn required_output_key(&self) -> Option<std::sync::Arc<WorthQueryOutputDemandKey>> {
         self.required_output_demand
             .as_ref()

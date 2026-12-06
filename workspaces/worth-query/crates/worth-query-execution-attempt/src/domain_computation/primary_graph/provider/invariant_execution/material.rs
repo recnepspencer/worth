@@ -15,6 +15,7 @@ pub(super) struct ApplicationInvariantCandidateMaterial {
     pub(super) authored_restoration: Option<(worth_relational::facade::history::CommitId, worth_relational::facade::identity::EntityId, worth_relational::facade::transactions::CreatedEntityRef, Vec<(worth_relational::facade::identity::EntityId, worth_relational::facade::transactions::CreatedEntityRef)>)>,
     pub(super) restoration_plan: Option<worth_relational::facade::mvcc::RelationalAuthoredRestoration>,
     pub(super) restoration_publication: Option<worth_relational::facade::mvcc::RequiredOutputPublication>,
+    pub(super) fresh_relations: Option<super::relation_reconciliation::FreshRelationReplacement>,
     pub(super) batch: worth_relational::facade::transactions::WorkerIntentBatch,
     /// Declared output names lowered at the attempt's basis; `None` unnamed.
     pub(super) naming_plan: Option<worth_relational::facade::lineage::CommitNamingPlan>,
@@ -61,6 +62,9 @@ impl ApplicationInvariantCandidateMaterial {
             effect_count: staged.expected_step_count(),
             requirements: staged.invariant_requirements().to_vec(),
             producer_required_invariants: staged.producer_required_invariants(),
+            fresh_relations: super::relation_reconciliation::FreshRelationReplacement::of(
+                staged, layout,
+            )?,
             batch: staged.batch().clone(),
             naming_plan: staged
                 .naming_plan()

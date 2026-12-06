@@ -11,10 +11,12 @@ use worth_query_host::facade::primary_graph::*;
 #[worth_query(
     schema = GraphSchema, context = Desktop, namespace = GRAPHS, member, program, principal_only,
     input = EditGraphInput, operation = EditGraphOp, binding = EditGraphBinding,
-    delivery = GraphEdited, result = UnitApplicationValueBinding, decision = ObservedTarget<Graph>,
+    delivery = GraphEdited, result = UnitApplicationValueBinding, decision = EditTargets,
     access(
-        read_entities: [Graph];
-        read_fields: [GraphRow::COL.id];
+        read_entities: [Graph, Node];
+        read_fields: [GraphRow::COL.id, NodeRow::COL.key];
+        read_relations: [NodeOf];
+        links: [Link];
         reads_records: [GraphFacts];
         writes: [GraphRow::COL.left, GraphRow::COL.right];
     )
@@ -23,6 +25,8 @@ pub struct EditGraph {
     #[worth_query(scope = GraphRow::COL.id)]
     pub graph: u64,
     pub left: bool,
+    pub value: u64,
+    pub add_link: bool,
 }
 
 #[derive(WorthQueryEdit)]
@@ -35,44 +39,74 @@ pub struct GraphEdit {
 }
 
 pub struct OwnerActions;
+pub type EditTargets = (
+    ObservedTarget<Graph>,
+    Option<(ObservedTarget<Node>, ObservedTarget<Node>)>,
+);
 
 impl OperationHandler<GraphSchema, EditGraphBinding> for OwnerActions {
     fn decide(
         &self,
         input: &EditGraph,
         reader: &mut DecisionReader<'_, '_, '_, GraphSchema, EditGraphBinding>,
-    ) -> Result<ObservedTarget<Graph>, Failure> {
+    ) -> Result<EditTargets, Failure> {
         let mut view = reader.fragment(Records).map_err(execution)?;
         let graph = view
             .resolve(GraphRow::COL.id.checked().map_err(execution)?, input.graph)
             .map_err(execution)?;
         view.read(&graph, GraphFacts, &mut |_, _| Ok(()))
             .map_err(execution)?;
-        view.target(&graph).map_err(execution)
+        let endpoints = if input.add_link {
+            let c = view
+                .owned_child_by_key(&graph, NodeOf, &3_u64)
+                .map_err(execution)?
+                .unwrap();
+            let external_graph = view
+                .resolve(GraphRow::COL.id.checked().map_err(execution)?, 2_u64)
+                .map_err(execution)?;
+            let external = view
+                .owned_child_by_key(&external_graph, NodeOf, &4_u64)
+                .map_err(execution)?
+                .unwrap();
+            Some((
+                view.target(&c).map_err(execution)?,
+                view.target(&external).map_err(execution)?,
+            ))
+        } else {
+            None
+        };
+        Ok((view.target(&graph).map_err(execution)?, endpoints))
     }
 
     fn build_candidate(
         &self,
         input: &EditGraph,
-        graph: ObservedTarget<Graph>,
+        (graph, endpoints): EditTargets,
         writer: &mut CandidateWriter<'_, GraphSchema, EditGraphBinding>,
     ) -> Result<(), Failure> {
         let edit = if input.left {
             GraphEdit {
-                left: FieldEdit::Set(1),
+                left: FieldEdit::Set(input.value),
                 right: FieldEdit::Keep,
             }
         } else {
             GraphEdit {
                 left: FieldEdit::Keep,
-                right: FieldEdit::Set(1),
+                right: FieldEdit::Set(input.value),
             }
         }
         .into_edit()
         .map_err(execution)?;
         let mut view = writer.fragment(Records).map_err(execution)?;
         let graph = view.target(&graph).map_err(execution)?;
-        view.apply_edit(&graph, GraphFacts, edit).map_err(execution)
+        view.apply_edit(&graph, GraphFacts, edit)
+            .map_err(execution)?;
+        if let Some((from, to)) = endpoints {
+            let from = view.target(&from).map_err(execution)?;
+            let to = view.target(&to).map_err(execution)?;
+            view.link(&from, Link, &to).map_err(execution)?;
+        }
+        Ok(())
     }
 }
 

@@ -3,6 +3,7 @@ mod actions;
 mod producer;
 mod program;
 mod schema;
+mod standalone;
 
 use actions::{EditGraph, Inspect};
 use producer::NodeDemand;
@@ -31,21 +32,7 @@ fn fresh_settlement_replaces_owned_links_while_keyed_nodes_survive() {
         let clock = WorthQueryAdmissionClock::system();
         let home = program::open(path, &clock);
         let session = home.local_session(program::local_owner(), &clock).unwrap();
-        let mut demand = session
-            .request(&session.fresh_scope())
-            .demand(NodeDemand(1))
-            .start_in_program::<GraphProgram, NodeGraph>(home.runtime())
-            .unwrap()
-            .into_continuation();
-        let settled = (0..16).any(|_| {
-            matches!(
-                session.compute().advance_demand(&mut demand).unwrap(),
-                Progress::Settled(_)
-            )
-        });
-        assert!(settled, "the initial producer publishes");
-        demand.close();
-        drop(demand);
+        settle(&home, &session);
         let initial = session.run(Inspect { graph: 1 }).unwrap().into_result();
         let [a, b, c] = initial.nodes;
         assert!(a != b && b != c && a != c);
@@ -68,6 +55,8 @@ fn fresh_settlement_replaces_owned_links_while_keyed_nodes_survive() {
             .run(EditGraph {
                 graph: 1,
                 left: true,
+                value: 1,
+                add_link: false,
             })
             .unwrap();
         session
@@ -76,6 +65,8 @@ fn fresh_settlement_replaces_owned_links_while_keyed_nodes_survive() {
             .run(EditGraph {
                 graph: 1,
                 left: false,
+                value: 1,
+                add_link: false,
             })
             .unwrap();
         let before = head();
@@ -147,4 +138,29 @@ fn fresh_producer_installation_refuses_output_link_reads() {
         "{detail}"
     );
     assert!(detail.contains("fresh-relation.fresh"), "{detail}");
+}
+
+type Session<'home> =
+    worth_query_host::facade::WorthQueryHostSession<'home, schema::GraphSchema, GraphProgram>;
+
+fn settle(home: &program::Home, session: &Session<'_>) {
+    let mut demand = session
+        .request(&session.fresh_scope())
+        .demand(NodeDemand(1))
+        .start_in_program::<GraphProgram, NodeGraph>(home.runtime())
+        .unwrap()
+        .into_continuation();
+    let settled = (0..16).any(|_| {
+        matches!(
+            session.compute().advance_demand(&mut demand).unwrap(),
+            Progress::Settled(_)
+        )
+    });
+    assert!(settled, "the initial producer publishes");
+    demand.close();
+    drop(demand);
+}
+
+fn inspect(session: &Session<'_>) -> actions::Observation {
+    session.run(Inspect { graph: 1 }).unwrap().into_result()
 }

@@ -13,8 +13,6 @@ use contracts::transactions::data::outcomes::transaction_commit_error::Transacti
 use worth_execution::ExecutionRequest;
 use worth_relational_contracts::internal_port as contracts;
 
-mod relation_reconciliation;
-
 /// Untrusted posture selectors with the installed producer's concrete admission.
 /// Native admits these against C before applying any participant commands to D.
 #[derive(Debug)]

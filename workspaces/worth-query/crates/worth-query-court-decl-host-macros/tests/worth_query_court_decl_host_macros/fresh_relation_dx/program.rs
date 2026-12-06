@@ -128,6 +128,7 @@ pub type NodeGraph = ApplicationDemandOutputGraph<
 >;
 
 thread_local! {
+    pub(super) static DEFER_OUTPUT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(super) static DECLARE_OUTPUT_READ: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -236,7 +237,12 @@ impl worth_query_host::InstallableProgram for GraphProgram {
     }
 
     fn merge_recomputation() -> MergeRecomputation<Self> {
-        MergeRecomputation::new().output::<NodeGraph, _, _>(GraphRow::COL.id, NodeDemand)
+        let plan = MergeRecomputation::new();
+        if DEFER_OUTPUT.get() {
+            plan
+        } else {
+            plan.output::<NodeGraph, _, _>(GraphRow::COL.id, NodeDemand)
+        }
     }
 }
 
@@ -273,6 +279,24 @@ fn seed(
         .field(GraphRow::COL.left, 0_u64)
         .field(GraphRow::COL.right, 0_u64),
     )?;
+    let external_graph = || WorthQueryApplicationEntityKey::new("external-graph").unwrap();
+    let external_node = || WorthQueryApplicationEntityKey::new("external-node").unwrap();
+    graph.bind_entity(
+        WorthQueryApplicationEntitySeed::new(Graph::reference(), external_graph())
+            .field(GraphRow::COL.id, 2_u64)
+            .field(GraphRow::COL.left, 0_u64)
+            .field(GraphRow::COL.right, 0_u64),
+    )?;
+    graph.bind_entity(
+        WorthQueryApplicationEntitySeed::new(Node::reference(), external_node())
+            .field(NodeRow::COL.key, 4_u64),
+    )?;
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        NodeOf::reference(),
+        "external-node-of",
+        external_node(),
+        external_graph(),
+    ))?;
     Ok(())
 }
 

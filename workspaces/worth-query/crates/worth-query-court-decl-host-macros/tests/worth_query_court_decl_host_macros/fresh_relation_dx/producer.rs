@@ -2,7 +2,7 @@ use super::{execution, schema::*, Failure};
 use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::{
     application_operation::*,
-    application_schema::{fragment::*, OperationReads, UnitApplicationValueBinding},
+    application_schema::{OperationReads, UnitApplicationValueBinding},
     WorthQueryAction, WorthQueryProducer,
 };
 use worth_query_host::facade::{application_contribution::*, primary_graph::*};
@@ -329,14 +329,11 @@ impl OperationHandler<GraphSchema, ReplaceBinding> for Deriver {
         let a = writer.projected_entity(&a).map_err(execution)?;
         let b = writer.projected_entity(&b).map_err(execution)?;
         let c = writer.projected_entity(&c).map_err(execution)?;
-        assert_eq!(
-            (input.left, input.right),
-            (1, 1),
-            "fresh evaluation sees both branches"
-        );
-        writer
-            .link(Link::reference(), "ac", &a, &c)
-            .map_err(execution)?;
+        if input.left == 1 && input.right == 1 {
+            writer
+                .link(Link::reference(), "ac", &a, &c)
+                .map_err(execution)?;
+        }
         writer.preserve_output::<KeptA>(&a).map_err(execution)?;
         writer.preserve_output::<KeptB>(&b).map_err(execution)?;
         writer.preserve_output::<KeptC>(&c).map_err(execution)

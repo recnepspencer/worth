@@ -200,6 +200,9 @@ where
     let predecessor_reads = super::super::super::observation_reads::ProducerPredecessorReadAccess::<
         Schema,
     >::prepare::<Binding>(&mut required_output, edition);
+    if Binding::FRESH_EVALUATION {
+        required_output.reconcile_fresh_relations(Binding::OWNERSHIP);
+    }
     admission.bind_required_output_demand(required_output);
     let bound_source = prepared_source
         .consume_into(&mut admission)

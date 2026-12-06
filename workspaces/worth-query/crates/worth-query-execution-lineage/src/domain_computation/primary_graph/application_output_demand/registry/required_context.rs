@@ -24,6 +24,7 @@ pub struct RequiredOutputDemandContext {
     ready_backing: Option<PreparedReadyBacking>,
     handler: ProducerHandlerPreparation,
     reuses_live_output_only: bool,
+    fresh_relation_ownership: Option<worth_foundational::facade::ProducerPublicationOwnership>,
 }
 
 /// Both parts are issued together before an installed producer can execute.
@@ -39,6 +40,19 @@ impl RequiredOutputExecution {
 }
 
 impl RequiredOutputDemandContext {
+    pub fn reconcile_fresh_relations(
+        &mut self,
+        ownership: worth_foundational::facade::ProducerPublicationOwnership,
+    ) {
+        self.fresh_relation_ownership = Some(ownership);
+    }
+
+    pub fn fresh_relation_ownership(
+        &self,
+    ) -> Option<worth_foundational::facade::ProducerPublicationOwnership> {
+        self.fresh_relation_ownership
+    }
+
     pub fn native_producer(&self) -> &str {
         &self.key.producer
     }
@@ -207,6 +221,7 @@ impl WorthQueryOutputDemandInterest {
             ready_backing: Some(ready_backing),
             handler: ProducerHandlerPreparation::new(),
             reuses_live_output_only: false,
+            fresh_relation_ownership: None,
         })
     }
 }
