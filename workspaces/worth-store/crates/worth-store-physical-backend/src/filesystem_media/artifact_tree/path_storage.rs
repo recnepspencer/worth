@@ -7,7 +7,6 @@ use super::{
 
 pub(super) fn qualified() -> bool {
     cfg!(any(windows, target_os = "macos", target_os = "linux"))
-        && env!("WORTH_STORE_MEDIA_PATH_PROFILE") == "qualified"
 }
 
 #[cfg(feature = "recovery-runtime-owner")]

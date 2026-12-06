@@ -91,26 +91,6 @@ pub(crate) fn smoke_cases() -> &'static [SmokeCase] {
 
 const SMOKE_CASES: &[SmokeCase] = &[
     smoke(
-        "worth-store-court-maintenance-recovery-runtime-replication",
-        "worth_store_court_maintenance_recovery_runtime_replication",
-        "certification::io_scheduling::access_policy::certification_materializes_successful_execution_receipts",
-    ),
-    smoke(
-        "worth-store-court-maintenance-recovery-runtime-replication",
-        "worth_store_court_maintenance_recovery_runtime_replication",
-        "certification::layout_access::layout_corruption_rebuild::root_manifest_rebuild_reaches_exact_parity_through_production_owners",
-    ),
-    smoke(
-        "worth-store-court-maintenance-recovery-runtime-replication",
-        "worth_store_court_maintenance_recovery_runtime_replication",
-        "certification::operational_security::security_scope_propagation::stable_read_scope_survives_protection_observation_and_decode_entry",
-    ),
-    smoke(
-        "worth-store-court-maintenance-recovery-runtime-replication",
-        "worth_store_court_maintenance_recovery_runtime_replication",
-        "certification::physical_isolation::stable_read_plan_admission::proof_bearing_read_plan_admits_before_execution_handle",
-    ),
-    smoke(
         "worth-store-court-store-replication-physical-blob-journeys",
         "worth_store_court_store_replication_physical_blob_journeys",
         "process::store::physical_record_journeys::baseline_admission::empty_bootstrap_create_and_reopen_converge",

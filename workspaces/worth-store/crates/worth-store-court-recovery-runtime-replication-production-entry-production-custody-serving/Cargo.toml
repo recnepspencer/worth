@@ -21,18 +21,16 @@ worth-store-testkit-sweep = { path = "../worth-store-testkit-sweep" }
 "worth-store-authority" = { "path" = "../worth-store-authority" }
 "worth-store-blob-chunks" = { "path" = "../worth-store-blob-chunks" }
 "worth-store-contracts" = { "path" = "../worth-store-contracts" }
-"worth-store-formal-models" = { "path" = "../worth-store-formal-models" }
 "worth-store-layout-indexes" = { "path" = "../worth-store-layout-indexes" }
 "worth-store-lsm-authority" = { "path" = "../worth-store-lsm-authority" }
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend" }
-"worth-store-physical-certification" = { "path" = "../worth-store-physical-certification" }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
 "worth-store-physical-integrity" = { "path" = "../worth-store-physical-integrity", "features" = ["test-support"] }
 "worth-store-physical-isolation" = { "path" = "../worth-store-physical-isolation" }
 "worth-store-recovery-physics" = { "path" = "../worth-store-recovery-physics", "features" = ["test-support"] }
 "worth-store-recovery-runtime" = { "path" = "../worth-store-recovery-runtime" }
 "worth-store-security" = { "path" = "../worth-store-security" }
-"worth-store-test-support" = { "path" = "../worth-store-test-support", "features" = ["certification-world", "layout-fixtures", "physical-compaction-fixtures", "recovery-runtime-fixtures"] }
+"worth-store-test-support" = { "path" = "../worth-store-test-support", "features" = ["layout-fixtures", "physical-compaction-fixtures", "recovery-runtime-fixtures"] }
 "worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 "worth-store-testkit-recovery-runtime" = { "path" = "../worth-store-testkit-recovery-runtime" }
 

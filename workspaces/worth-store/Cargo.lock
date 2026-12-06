@@ -39,15 +39,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
-name = "bincode"
-version = "1.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad"
-dependencies = [
- "serde",
-]
-
-[[package]]
 name = "bit-set"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2174,7 +2165,6 @@ dependencies = [
  "worth-store-contracts",
  "worth-store-io-scheduler",
  "worth-store-layout-indexes",
- "worth-store-lsm-authority",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2183,14 +2173,6 @@ dependencies = [
  "worth-store-recovery-physics",
  "worth-store-security",
  "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-analysis"
-version = "0.1.0"
-dependencies = [
- "worth-store-contracts",
- "worth-store-extensions",
 ]
 
 [[package]]
@@ -2269,15 +2251,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-branch-deltas"
-version = "0.1.0"
-dependencies = [
- "worth-store-contracts",
- "worth-store-layout-indexes",
- "worth-store-live-query",
-]
-
-[[package]]
 name = "worth-store-budgets"
 version = "0.1.0"
 dependencies = [
@@ -2293,59 +2266,6 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-security",
-]
-
-[[package]]
-name = "worth-store-bulk"
-version = "0.1.0"
-dependencies = [
- "worth-store-authority",
- "worth-store-contracts",
- "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-certification"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-blob-chunks",
- "worth-store-budgets",
- "worth-store-contracts",
- "worth-store-formal-models",
- "worth-store-io-scheduler",
- "worth-store-layout-indexes",
- "worth-store-maintenance",
- "worth-store-offline-verifier",
- "worth-store-operations",
- "worth-store-physical-backend",
- "worth-store-physical-certification",
- "worth-store-physical-format",
- "worth-store-physical-isolation",
- "worth-store-readiness",
- "worth-store-reclaim-policy",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
- "worth-store-replication",
- "worth-store-security",
- "worth-store-test-support",
- "worth-store-tiering",
- "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-claim-boundaries"
-version = "0.1.0"
-dependencies = [
- "worth-store-contracts",
- "worth-store-layout-indexes",
- "worth-store-physical-format",
 ]
 
 [[package]]
@@ -2416,17 +2336,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-court-branch-deltas"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "worth-store-branch-deltas",
- "worth-store-contracts",
- "worth-store-live-query",
- "worth-store-testkit-executables",
-]
-
-[[package]]
 name = "worth-store-court-buffer-pool"
 version = "0.1.0"
 dependencies = [
@@ -2440,56 +2349,11 @@ dependencies = [
 name = "worth-store-court-layout-indexes"
 version = "0.1.0"
 dependencies = [
- "proptest",
- "worth-foundational",
- "worth-store-aspect-native",
- "worth-store-budgets",
- "worth-store-contracts",
- "worth-store-layout-indexes",
- "worth-store-physical-format",
- "worth-store-security",
- "worth-store-testkit-executables",
-]
-
-[[package]]
-name = "worth-store-court-layout-indexes-replication"
-version = "0.1.0"
-dependencies = [
  "sha2",
  "tempfile",
  "worth-store-offline-verifier",
  "worth-store-physical-format",
  "worth-store-testkit-executables",
-]
-
-[[package]]
-name = "worth-store-court-maintenance-recovery-runtime-replication"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "worth-foundational",
- "worth-proof",
- "worth-relational",
- "worth-store",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-blob-chunks",
- "worth-store-budgets",
- "worth-store-certification",
- "worth-store-contracts",
- "worth-store-io-scheduler",
- "worth-store-layout-indexes",
- "worth-store-offline-verifier",
- "worth-store-operations",
- "worth-store-physical-backend",
- "worth-store-physical-certification",
- "worth-store-physical-format",
- "worth-store-physical-isolation",
- "worth-store-reclaim-policy",
- "worth-store-security",
- "worth-store-test-support",
- "worth-store-testkit-executables",
- "worth-store-tiering",
 ]
 
 [[package]]
@@ -2514,14 +2378,6 @@ dependencies = [
  "worth-store-physical-integrity",
  "worth-store-testkit-executables",
  "worth-testkit-compiler",
-]
-
-[[package]]
-name = "worth-store-court-physical-isolation"
-version = "0.1.0"
-dependencies = [
- "worth-store-physical-isolation",
- "worth-store-testkit-executables",
 ]
 
 [[package]]
@@ -2626,12 +2482,10 @@ dependencies = [
  "worth-store-authority",
  "worth-store-blob-chunks",
  "worth-store-contracts",
- "worth-store-formal-models",
  "worth-store-layout-indexes",
  "worth-store-lsm-authority",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
- "worth-store-physical-certification",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-physical-isolation",
@@ -2724,16 +2578,6 @@ dependencies = [
  "worth-store-test-support",
  "worth-store-testkit-executables",
  "worth-store-testkit-store",
-]
-
-[[package]]
-name = "worth-store-court-snapshots"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "worth-store-contracts",
- "worth-store-snapshots",
- "worth-store-testkit-executables",
 ]
 
 [[package]]
@@ -2855,43 +2699,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-extensions"
-version = "0.1.0"
-dependencies = [
- "worth-foundational",
- "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-claim-boundaries",
- "worth-store-contracts",
- "worth-store-layout-indexes",
- "worth-store-security",
-]
-
-[[package]]
-name = "worth-store-formal-models"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-store-contracts",
- "worth-store-layout-indexes",
- "worth-store-lsm-authority",
- "worth-store-offline-verifier",
- "worth-store-operations",
- "worth-store-physical-backend",
- "worth-store-physical-isolation",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
- "worth-store-replication",
- "worth-store-security",
- "worth-store-test-support",
- "worth-store-wal",
-]
-
-[[package]]
 name = "worth-store-io-scheduler"
 version = "0.1.0"
 dependencies = [
@@ -2929,14 +2736,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-live-query"
-version = "0.1.0"
-dependencies = [
- "worth-store-contracts",
- "worth-store-schema-lineage",
-]
-
-[[package]]
 name = "worth-store-lsm-authority"
 version = "0.1.0"
 dependencies = [
@@ -2946,24 +2745,6 @@ dependencies = [
  "worth-store-recovery-physics",
  "worth-store-security",
  "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-maintenance"
-version = "0.1.0"
-dependencies = [
- "worth-store",
- "worth-store-contracts",
- "worth-store-layout-indexes",
- "worth-store-test-support",
-]
-
-[[package]]
-name = "worth-store-modes"
-version = "0.1.0"
-dependencies = [
- "worth-store-authority",
- "worth-store-contracts",
 ]
 
 [[package]]
@@ -2997,36 +2778,7 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-physical-isolation",
- "worth-store-replication",
  "worth-store-security",
- "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-operations"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "sha2",
- "tempfile",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-blob-chunks",
- "worth-store-contracts",
- "worth-store-io-scheduler",
- "worth-store-layout-indexes",
- "worth-store-offline-verifier",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-physical-integrity",
- "worth-store-physical-isolation",
- "worth-store-recovery-physics",
- "worth-store-replication",
- "worth-store-security",
- "worth-store-tiering",
  "worth-store-wal",
 ]
 
@@ -3070,46 +2822,6 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-security",
  "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-physical-certification"
-version = "0.1.0"
-dependencies = [
- "bincode",
- "getrandom",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "worth-execution",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-blob-chunks",
- "worth-store-budgets",
- "worth-store-contracts",
- "worth-store-formal-models",
- "worth-store-io-scheduler",
- "worth-store-layout-indexes",
- "worth-store-offline-verifier",
- "worth-store-operations",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-physical-integrity",
- "worth-store-physical-isolation",
- "worth-store-physical-observations",
- "worth-store-readiness",
- "worth-store-reclaim-policy",
- "worth-store-recovery-physics",
- "worth-store-recovery-runtime",
- "worth-store-replication",
- "worth-store-security",
- "worth-store-test-support",
- "worth-store-tiering",
 ]
 
 [[package]]
@@ -3165,21 +2877,6 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-readiness"
-version = "0.1.0"
-dependencies = [
- "worth-foundational",
- "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-blob-chunks",
- "worth-store-contracts",
- "worth-store-layout-indexes",
- "worth-store-physical-format",
- "worth-store-security",
 ]
 
 [[package]]
@@ -3240,34 +2937,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-replication"
-version = "0.1.0"
-dependencies = [
- "fs4",
- "sha2",
- "tempfile",
- "worth-proof",
- "worth-store-authority",
- "worth-store-physical-backend",
- "worth-store-physical-isolation",
- "worth-store-security",
-]
-
-[[package]]
 name = "worth-store-retention"
 version = "0.1.0"
 dependencies = [
  "worth-store-authority",
  "worth-store-contracts",
  "worth-store-physical-isolation",
-]
-
-[[package]]
-name = "worth-store-schema-lineage"
-version = "0.1.0"
-dependencies = [
- "worth-store-authority",
- "worth-store-contracts",
 ]
 
 [[package]]
@@ -3283,22 +2958,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-snapshots"
-version = "0.1.0"
-dependencies = [
- "worth-store-contracts",
- "worth-store-layout-indexes",
- "worth-store-physical-backend",
-]
-
-[[package]]
 name = "worth-store-subscription-support"
 version = "0.1.0"
 dependencies = [
  "worth-store-contracts",
- "worth-store-maintenance",
- "worth-store-replication",
- "worth-store-retention",
 ]
 
 [[package]]
@@ -3317,7 +2980,6 @@ dependencies = [
  "worth-store",
  "worth-store-aspect-native",
  "worth-store-authority",
- "worth-store-blob-chunks",
  "worth-store-budgets",
  "worth-store-contracts",
  "worth-store-io-scheduler",
@@ -3325,7 +2987,6 @@ dependencies = [
  "worth-store-lsm-authority",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
- "worth-store-physical-certification",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-physical-isolation",
@@ -3438,7 +3099,6 @@ dependencies = [
  "worth-store-aspect-native",
  "worth-store-authority",
  "worth-store-contracts",
- "worth-store-modes",
  "worth-store-physical-format",
  "worth-store-security",
 ]

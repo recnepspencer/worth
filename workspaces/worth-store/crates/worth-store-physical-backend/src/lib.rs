@@ -105,116 +105,8 @@
 //!     );
 //! }
 //! ```
-//! Ordinary callers cannot combine public observations and a backend
-//! implementation into queue completion authority:
-//! ```compile_fail
-//! use worth_store_physical_backend::{
-//!     BackendQueueExecutionObservedCounters, BackendQueueExecutionSession, PhysicalReference,
-//!     PhysicalStoreBackend, StoreOwnedBackendQueueExecution,
-//! };
-//! struct Dummy;
-//! impl PhysicalStoreBackend for Dummy {
-//!     type Error = ();
-//!     fn append_framed_record(&mut self, _: &[u8]) -> Result<PhysicalReference, Self::Error> {
-//!         Err(())
-//!     }
-//!     fn read_framed_record(&self, _: PhysicalReference) -> Result<Vec<u8>, Self::Error> {
-//!         Err(())
-//!     }
-//! }
-//! let mut backend = Dummy;
-//! let observations = BackendQueueExecutionObservedCounters::new();
-//! let authority = StoreOwnedBackendQueueExecution { _private: () };
-//! let mut session = BackendQueueExecutionSession::for_store_backend(&mut backend, authority);
-//! let _ = session.complete_after_append(todo!(), todo!(), todo!(), b"payload", observations);
-//! ```
-//! Production queue execution sessions require Store-owned execution authority;
-//! ordinary backend implementations cannot open a completion-minting session:
-//! ```compile_fail
-//! use worth_store_physical_backend::{
-//!     BackendQueueExecutionSession, PhysicalReference, PhysicalStoreBackend,
-//!     StoreOwnedBackendQueueExecution,
-//! };
-//! struct Dummy;
-//! impl PhysicalStoreBackend for Dummy {
-//!     type Error = ();
-//!     fn append_framed_record(&mut self, _: &[u8]) -> Result<PhysicalReference, Self::Error> {
-//!         Err(())
-//!     }
-//!     fn read_framed_record(&self, _: PhysicalReference) -> Result<Vec<u8>, Self::Error> {
-//!         Err(())
-//!     }
-//! }
-//! let mut backend = Dummy;
-//! let authority = StoreOwnedBackendQueueExecution { _private: () };
-//! let _session = BackendQueueExecutionSession::for_store_backend(&mut backend, authority);
-//! ```
-//! Store access policy admission cannot be forged from public fields:
-//! ```compile_fail
-//! use worth_store_physical_backend::AdmittedAccessPolicy;
-//! let _forged = AdmittedAccessPolicy {
-//!     request: todo!(),
-//!     capability: todo!(),
-//!     counters: todo!(),
-//! };
-//! ```
-//! Store access execution receipts cannot be constructed without an admitted
-//! policy completing through the Store-owned receipt path:
-//! ```compile_fail
-//! use worth_store_physical_backend::AccessPolicyExecutionReceipt;
-//! let _forged = AccessPolicyExecutionReceipt {
-//!     policy: todo!(),
-//!     counters: todo!(),
-//! };
-//! ```
-//! Store access prerequisite proofs cannot be field-forged downstream:
-//! ```compile_fail
-//! use worth_store_physical_backend::{
-//!     AccessPolicyBufferLifecycle, AccessPolicyBufferLifecycleKind,
-//! };
-//! let _forged = AccessPolicyBufferLifecycle {
-//!     kind: AccessPolicyBufferLifecycleKind::PinnedPhysicalLease,
-//! };
-//! ```
-//! ```compile_fail
-//! let _forged = worth_store_physical_backend::AccessPolicyBufferLifecycle { kind: AccessPolicyBufferLifecycleKind::PinnedPhysicalLease };
-//! ```
-//! ```compile_fail
-//! use worth_store_physical_backend::DirectIoAlignmentRequirement;
-//! let _forged = DirectIoAlignmentRequirement {
-//!     page_aligned: true,
-//!     sector_aligned: true,
-//!     buffer_lifetime_stable: true,
-//! };
-//! ```
-//! ```compile_fail
-//! use worth_store_physical_backend::MmapFaultPosture;
-//! let _forged = MmapFaultPosture {
-//!     fault: todo!(),
-//!     writeback: todo!(),
-//!     visibility: todo!(),
-//!     truncate: todo!(),
-//!     punch_hole: todo!(),
-//! };
-//! ```
-//! ```compile_fail
-//! use worth_store_physical_backend::MixedAccessCoherenceBasis;
-//! let _forged = MixedAccessCoherenceBasis {
-//!     transition: todo!(),
-//!     reference: todo!(),
-//!     security_scope: todo!(),
-//!     invalidation: todo!(),
-//!     writeback: todo!(),
-//! };
-//! ```
-//! Store access execution authority cannot be opened without Store authority:
-//! ```compile_fail
-//! use worth_store_physical_backend::StoreOwnedAccessPolicyExecution;
-//! let _forged = StoreOwnedAccessPolicyExecution { _private: () };
-//! ```
 extern crate self as worth_store_physical_backend;
 
-mod access_policy;
 mod backup_materialization;
 mod directory_durability;
 mod durability_profile;
@@ -224,10 +116,7 @@ mod facade;
 mod filesystem_media;
 mod heavy_fixture;
 mod io_capability;
-mod media_topology;
 mod offline_media;
-mod operation;
-mod operation_boundary;
 mod operational_control;
 #[cfg(not(feature = "certification-test-authority"))]
 pub mod ordinary_authority_compile_fail;
@@ -238,6 +127,5 @@ mod recovery_media;
 #[cfg(feature = "recovery-runtime-owner")]
 pub mod recovery_read_compile_fail;
 mod recovery_staging;
-mod storage_boundary_control;
 pub(crate) use execution::queue::BackendQueueExecutionAuthority;
 pub use facade::*;

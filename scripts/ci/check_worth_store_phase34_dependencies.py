@@ -23,7 +23,6 @@ PHYSICAL_OWNERS = {
     "worth-store-wal",
 }
 UPWARD_CRATES = {
-    "worth-store-certification",
     "worth-store-layout-indexes",
     "worth-store-test-support",
 }
@@ -31,21 +30,7 @@ LAYOUT_LOWER_OWNERS = {
     "worth-store-blob-chunks",
     "worth-store-tiering",
 }
-LAYOUT_OBSERVATION_CONSUMERS = {
-    "worth-store-maintenance": {"observation"},
-    # S.10: layout indexes "own rebuild, quarantine, and repair behavior for
-    # their artifact families" and operations owns "canonical owner-plan DAG
-    # scheduling", so operations schedules the layout repair consequence owner.
-    "worth-store-operations": {
-        "access_planning",
-        "bootstrap",
-        "declarations",
-        "integrity",
-        "materialization",
-        "observation",
-        "operational_repair",
-    },
-}
+LAYOUT_OBSERVATION_CONSUMERS: dict[str, set[str]] = {}
 LAYOUT_PACKAGE = "worth-store-layout-indexes"
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\*")
 NON_CODE = re.compile(
@@ -213,7 +198,6 @@ def main() -> int:
             violations.append(f"{owner} must not depend on {dependency}")
 
     layout_forbidden = crate_dependencies.get("worth-store-layout-indexes", set()) & {
-        "worth-store-certification",
         "worth-store-test-support",
     }
     for dependency in sorted(layout_forbidden):

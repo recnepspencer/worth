@@ -5,8 +5,6 @@
 //! synthetic courtroom-only witnesses and shortcut attempts that exist only to
 //! falsify production topology.
 
-#[cfg(feature = "certification-world")]
-mod blob;
 #[cfg(feature = "boundary-fixtures")]
 pub mod fixtures;
 #[cfg(feature = "layout-fixtures")]
@@ -20,10 +18,6 @@ pub mod physical_isolation;
 pub mod physical_reference;
 #[cfg(feature = "physical-residency-fixtures")]
 pub mod physical_residency;
-#[cfg(feature = "certification-world")]
-pub mod physical_simulation;
-#[cfg(feature = "certification-world")]
-mod pressure;
 #[cfg(feature = "boundary-fixtures")]
 pub mod production_facade;
 #[cfg(feature = "physical-isolation-fixtures")]

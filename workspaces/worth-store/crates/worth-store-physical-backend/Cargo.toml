@@ -47,9 +47,6 @@ worth-execution = { path = "../../../../crates/worth-execution" }
 "worth-store-security" = { "workspace" = true, "features" = ["certification-test-authority"] }
 
 
-[build-dependencies]
-sha2 = "0.10"
-
 [features]
 store-runtime-owner = []
 # Mints observation limits for other crates' tests. No production dependency

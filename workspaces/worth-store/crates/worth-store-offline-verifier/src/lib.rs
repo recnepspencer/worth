@@ -10,17 +10,6 @@
 //! let _forged = OfflineFileTruthEvidence::new("authority.manifest")
 //!     .with_authenticity(OfflineSecurityEvidencePosture::Confirmed);
 //! ```
-//!
-//! A producer-side materialization receipt cannot skip independent manifest reopen:
-//!
-//! ```compile_fail
-//! use worth_store_offline_verifier::verify_disaster_recovery_bundle;
-//! use worth_store_replication::MaterializedDisasterRecoveryBundle;
-//!
-//! let producer_receipt: MaterializedDisasterRecoveryBundle = todo!();
-//! let policy = todo!();
-//! let _ = verify_disaster_recovery_bundle(producer_receipt, 4096, policy);
-//! ```
 
 mod backup_verification;
 mod blob_corruption_observation;
@@ -31,7 +20,6 @@ mod c8_recovery_observation;
 mod custody_capsule_observation;
 #[cfg(test)]
 mod custody_capsule_observation_tests;
-mod disaster_recovery_verification;
 mod durable_record_manifest;
 mod export_bundle_observation;
 mod forensic_acquisition;
@@ -43,7 +31,6 @@ mod record_topology_canonical_basis;
 mod repair_blast_radius_observation;
 #[cfg(test)]
 mod repair_blast_radius_observation_tests;
-mod replica_target_verification;
 mod scan;
 mod staged_recovery_verification;
 mod truth_composition;
@@ -79,14 +66,6 @@ pub use c8_recovery_observation::{
 };
 pub use custody_capsule_observation::{
     OfflineCustodyCapsuleObservation, OfflineCustodyCapsuleObservationDenial,
-};
-pub use disaster_recovery_verification::{
-    open_disaster_recovery_bundle, verify_disaster_recovery_bundle,
-    BootstrapSourceCutResolutionDenial, DisasterRecoveryClosureDenial,
-    DisasterRecoveryIndependentOpenDenial, DisasterRecoveryVerificationCounters,
-    DisasterRecoveryVerificationDenial, DisasterRecoveryVerificationPolicy,
-    DisasterRecoveryVerificationPolicyDenial, IndependentlyOpenedDisasterRecoveryBundle,
-    IndependentlyVerifiedDisasterRecoveryBundle,
 };
 pub use durable_record_manifest::{
     walk_current_durable_record_manifest, walk_non_current_durable_record_manifest,
@@ -136,11 +115,6 @@ pub use record_topology_canonical_basis::{
 pub use repair_blast_radius_observation::{
     OfflineRepairBlastRadiusObservation, OfflineRepairBlastRadiusObservationDenial,
     OfflineRepairEvidenceKind,
-};
-pub use replica_target_verification::{
-    verify_replica_bootstrap_target, verify_replica_promotion_target,
-    IndependentlyVerifiedReplicaTarget, ReplicaTargetVerificationBudget,
-    ReplicaTargetVerificationDenial,
 };
 pub use scan::{
     offline_repair_scan_background_pressure_shape,

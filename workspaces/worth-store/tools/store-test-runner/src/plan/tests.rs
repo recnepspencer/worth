@@ -176,26 +176,6 @@ fn smoke_plan_uses_exact_real_test_selectors() {
     let plan = TestPlan::build(&TestProduct::Smoke, workspace_root()).unwrap();
     let cases = [
         (
-            "worth-store-court-maintenance-recovery-runtime-replication",
-            "worth_store_court_maintenance_recovery_runtime_replication",
-            "certification::io_scheduling::access_policy::certification_materializes_successful_execution_receipts",
-        ),
-        (
-            "worth-store-court-maintenance-recovery-runtime-replication",
-            "worth_store_court_maintenance_recovery_runtime_replication",
-            "certification::layout_access::layout_corruption_rebuild::root_manifest_rebuild_reaches_exact_parity_through_production_owners",
-        ),
-        (
-            "worth-store-court-maintenance-recovery-runtime-replication",
-            "worth_store_court_maintenance_recovery_runtime_replication",
-            "certification::operational_security::security_scope_propagation::stable_read_scope_survives_protection_observation_and_decode_entry",
-        ),
-        (
-            "worth-store-court-maintenance-recovery-runtime-replication",
-            "worth_store_court_maintenance_recovery_runtime_replication",
-            "certification::physical_isolation::stable_read_plan_admission::proof_bearing_read_plan_admits_before_execution_handle",
-        ),
-        (
             "worth-store-court-store-replication-physical-blob-journeys",
             "worth_store_court_store_replication_physical_blob_journeys",
             "process::store::physical_record_journeys::baseline_admission::empty_bootstrap_create_and_reopen_converge",
@@ -254,7 +234,7 @@ fn smoke_plan_uses_exact_real_test_selectors() {
 
     assert_eq!(observed.len(), cases.len());
     assert_eq!(observed.into_iter().collect::<BTreeSet<_>>(), expected);
-    assert_eq!(plan.units().len(), 5);
+    assert_eq!(plan.units().len(), 4);
     for unit in plan.units() {
         let package = unit.identity().strip_prefix("smoke::").unwrap();
         let target = cases.iter().find(|case| case.0 == package).unwrap().1;
