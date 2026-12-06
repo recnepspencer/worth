@@ -5,6 +5,7 @@ use worth_store_physical_format::{
     PersistedRecordIdentity, PhysicalRootRoutingBlock, RecordArtifactFile,
 };
 
+use super::leaf_updates::{DropRun, UpdateRun};
 use super::{
     assignment, leaf_updates, ManifestDiscoveryCounterSnapshot, ManifestLookupFailure,
     ManifestReader,
@@ -25,16 +26,29 @@ pub(super) struct UpdatePlanner<'reader> {
 }
 
 impl UpdatePlanner<'_> {
-    pub(super) fn rewrite(
+    /// Rewrites the tree under `reference` with the commit's placement map
+    /// and drop set, borrowed once as sorted runs that every level slices.
+    pub(super) fn rewrite_root(
         &mut self,
         reference: ManifestBlockReference,
         updates: &BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
         drops: &BTreeSet<PersistedRecordIdentity>,
     ) -> Result<Vec<ManifestBlockReference>, ManifestLookupFailure> {
-        let block = self
-            .reader
-            .read_block(self.allocation, reference, &mut self.discovery)?;
-        match block {
+        let updates = updates.iter().collect::<Vec<_>>();
+        let drops = drops.iter().collect::<Vec<_>>();
+        self.rewrite(reference, &updates, &drops)
+    }
+
+    fn rewrite(
+        &mut self,
+        reference: ManifestBlockReference,
+        updates: &UpdateRun<'_>,
+        drops: &DropRun<'_>,
+    ) -> Result<Vec<ManifestBlockReference>, ManifestLookupFailure> {
+        let block =
+            self.reader
+                .read_shared_block(self.allocation, reference, &mut self.discovery)?;
+        match &*block {
             PhysicalRootRoutingBlock::Leaf { entries, .. } => {
                 let merged = leaf_updates::merge_leaf(entries, updates, drops);
                 self.inserted += merged.inserted;
@@ -49,17 +63,17 @@ impl UpdatePlanner<'_> {
 
     fn rewrite_children(
         &mut self,
-        children: Vec<ManifestBlockReference>,
-        updates: &BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
-        drops: &BTreeSet<PersistedRecordIdentity>,
+        children: &[ManifestBlockReference],
+        updates: &UpdateRun<'_>,
+        drops: &DropRun<'_>,
     ) -> Result<Vec<ManifestBlockReference>, ManifestLookupFailure> {
-        let assigned = assignment::assign_updates(&children, updates, drops, &mut self.discovery);
+        let assigned = assignment::assign_updates(children, updates, drops, &mut self.discovery)?;
         let mut rewritten = Vec::new();
-        for (child, (child_updates, child_drops)) in children.into_iter().zip(assigned) {
+        for (child, (child_updates, child_drops)) in children.iter().copied().zip(assigned) {
             if child_updates.is_empty() && child_drops.is_empty() {
                 rewritten.push(child);
             } else {
-                rewritten.extend(self.rewrite(child, &child_updates, &child_drops)?);
+                rewritten.extend(self.rewrite(child, child_updates, child_drops)?);
             }
         }
         self.write_branch_level(rewritten)
@@ -70,15 +84,21 @@ impl UpdatePlanner<'_> {
         entries: Vec<CurrentPhysicalRecordPlacement>,
     ) -> Result<Vec<ManifestBlockReference>, ManifestLookupFailure> {
         let capacity = usize::from(self.successor_capacity);
-        entries
-            .chunks(capacity)
+        // A leaf's worth of entries moves into its block; only a split copies.
+        let chunks = if (1..=capacity).contains(&entries.len()) {
+            vec![entries]
+        } else {
+            entries.chunks(capacity).map(<[_]>::to_vec).collect()
+        };
+        chunks
+            .into_iter()
             .map(|chunk| {
                 let block_id = self.allocate_block()?;
                 let block = PhysicalRootRoutingBlock::leaf(
                     self.current.tree_identity(),
                     self.successor_generation,
                     block_id,
-                    chunk.to_vec(),
+                    chunk,
                     self.successor_capacity,
                 )
                 .ok_or(ManifestLookupFailure::Damaged)?;

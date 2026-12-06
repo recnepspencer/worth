@@ -1,147 +1,23 @@
 //! A routing, segment-membership or free-space membership block carried from the frame a commit staged
 //! admits exactly what fresh resident admission of the same bytes admits,
-//! for one CRC32C pass instead of three and one decode however often the
+//! for no CRC32C pass instead of three and one decode however often the
 //! commit reads it, and refuses every other frame, scope and incarnation.
 use worth_store_physical_format::{
-    certification_crc32c_invocations, durable_artifact_checksum, CurrentPhysicalRecordPlacement,
-    DurableExtentRecordPlacement, ExtentArenaId, ExtentArenaRange, ManifestBlockReference,
-    PersistedRecordIdentity, PhysicalExtentId, PhysicalGeneration, PhysicalGenerationAuthority,
-    PhysicalPageId, PhysicalRootRoutingBlock, PhysicalSegmentId, PhysicalSegmentMembershipBlock,
-    PhysicalTreeIdentity, RecordArtifactFile, RecordFrameCoordinate,
-    RecordSegmentPageManifestEntry, RootRoutingBlockScopeIdentity, SegmentManifestBlockReference,
-    SegmentMembershipBlockScopeIdentity,
+    durable_artifact_checksum, ManifestBlockReference, PhysicalTreeIdentity, RecordArtifactFile,
+    RecordFrameCoordinate,
 };
 use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use super::super::carried_manifest::{CarriedManifestFrames, MAX_CARRIED_MANIFEST_BYTES};
 use super::super::free_space::admit_resident_free_space_membership_block;
 use super::super::load::ResidentAdmissionContext;
-use super::super::root_tree::{
-    admit_resident_root_routing_block, admit_resident_segment_membership_block,
-};
+use super::carried_manifest_fixture::*;
 use super::support::*;
 use crate::physical_runtime::lifecycle::LifecycleCoordinator;
 use crate::physical_runtime::ResidentAdmissionCounterCells;
 
-const TREE: u64 = 71;
-const GENERATION: u64 = 5;
-const CAPACITY: u16 = 8;
-
-fn id(ordinal: u64) -> PersistedRecordIdentity {
-    PersistedRecordIdentity::new([7; 16], ordinal).unwrap()
-}
-
-fn route(ordinal: u64) -> CurrentPhysicalRecordPlacement {
-    let extent = PhysicalGenerationAuthority::for_canonical_physical_format()
-        .record_extent_cell(PhysicalExtentId::from_raw(ordinal).unwrap())
-        .with_extent_generation(PhysicalGeneration::from_raw(1).unwrap());
-    let range =
-        ExtentArenaRange::new(ExtentArenaId::new(1).unwrap(), ordinal * 4096, 4096).unwrap();
-    CurrentPhysicalRecordPlacement::Extent(
-        DurableExtentRecordPlacement::legacy_unknown(id(ordinal), extent, 32, range).unwrap(),
-    )
-}
-
-/// An encoded routing leaf, its parent's reference to it and its artifact.
-fn routing(block: u64) -> (Vec<u8>, ManifestBlockReference, RecordArtifactFile) {
-    let first = block * 10;
-    let entries = (first..first + 4).map(route).collect();
-    let leaf = PhysicalRootRoutingBlock::leaf(TREE, GENERATION, block, entries, CAPACITY).unwrap();
-    let bytes = leaf.encode(format());
-    let reference = leaf.reference(durable_artifact_checksum(&bytes));
-    let artifact = RecordArtifactFile::RootRoutingBlock {
-        generation: GENERATION,
-        block,
-    };
-    (bytes, reference, artifact)
-}
-
-fn membership(block: u64) -> (Vec<u8>, SegmentManifestBlockReference, RecordArtifactFile) {
-    let authority = PhysicalGenerationAuthority::for_canonical_physical_format();
-    let segment = PhysicalSegmentId::from_raw(4).unwrap();
-    let generation = PhysicalGeneration::from_raw(2).unwrap();
-    let entries = (1..=3)
-        .map(|page| {
-            let page = authority
-                .page_cell(segment, PhysicalPageId::from_raw(page).unwrap())
-                .with_page_generation(generation);
-            let data = authority
-                .segment_cell(segment)
-                .with_segment_generation(generation);
-            RecordSegmentPageManifestEntry::new(page, data, 1, 0).unwrap()
-        })
-        .collect();
-    let leaf =
-        PhysicalSegmentMembershipBlock::leaf(TREE, GENERATION, block, entries, CAPACITY).unwrap();
-    let bytes = leaf.encode(format());
-    let reference = leaf.reference(durable_artifact_checksum(&bytes));
-    let artifact = RecordArtifactFile::SegmentMembershipBlock {
-        generation: GENERATION,
-        block,
-    };
-    (bytes, reference, artifact)
-}
-
-fn crc_passes<T>(run: impl FnOnce() -> T) -> (T, u64) {
-    let before = certification_crc32c_invocations();
-    let value = run();
-    (value, certification_crc32c_invocations() - before)
-}
-
-/// Production fresh admission of `bytes` loaded cold, then its projection.
-fn fresh_routing(
-    lifecycle: &LifecycleCoordinator,
-    bytes: &[u8],
-    artifact: RecordArtifactFile,
-    reference: ManifestBlockReference,
-) -> Option<PhysicalRootRoutingBlock> {
-    let store = store(91);
-    let coordinate = RecordFrameCoordinate::new(artifact, 0, bytes.len() as u32).unwrap();
-    let (_pool, _allocation, lease) = loaded_frame(store, coordinate, bytes);
-    let scope = PhysicalArtifactScope::root_routing_block(
-        store,
-        format(),
-        RootRoutingBlockScopeIdentity::new(PhysicalTreeIdentity::new(TREE).unwrap(), reference),
-        PhysicalByteRange::new(0, bytes.len() as u64).unwrap(),
-    );
-    let counters = ResidentAdmissionCounterCells::default();
-    let context = ResidentAdmissionContext::new(lifecycle.observation_state(), &counters);
-    let admitted = admit_resident_root_routing_block(&lease, scope, context.clone()).ok()?;
-    admitted
-        .with_owner_decoder(context, |view| view.project_block(CAPACITY))
-        .ok()?
-        .ok()
-}
-
-fn fresh_membership(
-    lifecycle: &LifecycleCoordinator,
-    bytes: &[u8],
-    artifact: RecordArtifactFile,
-    reference: SegmentManifestBlockReference,
-) -> Option<PhysicalSegmentMembershipBlock> {
-    let store = store(92);
-    let coordinate = RecordFrameCoordinate::new(artifact, 0, bytes.len() as u32).unwrap();
-    let (_pool, _allocation, lease) = loaded_frame(store, coordinate, bytes);
-    let scope = PhysicalArtifactScope::segment_membership_block(
-        store,
-        format(),
-        SegmentMembershipBlockScopeIdentity::new(
-            PhysicalTreeIdentity::new(TREE).unwrap(),
-            reference,
-        ),
-        PhysicalByteRange::new(0, bytes.len() as u64).unwrap(),
-    );
-    let counters = ResidentAdmissionCounterCells::default();
-    let context = ResidentAdmissionContext::new(lifecycle.observation_state(), &counters);
-    let admitted = admit_resident_segment_membership_block(&lease, scope, context.clone()).ok()?;
-    admitted
-        .with_owner_decoder(context, |view| view.project_block(CAPACITY))
-        .ok()?
-        .ok()
-}
-
 #[test]
-fn carried_blocks_equal_fresh_admission_for_one_checksum_pass_and_one_decode() {
+fn carried_blocks_equal_fresh_admission_for_no_checksum_pass_and_one_decode() {
     let lifecycle = lifecycle();
     let counters = ResidentAdmissionCounterCells::default();
     let context = ResidentAdmissionContext::new(lifecycle.observation_state(), &counters);
@@ -163,10 +39,10 @@ fn carried_blocks_equal_fresh_admission_for_one_checksum_pass_and_one_decode() {
     let (member, member_cost) = crc_passes(|| {
         carried.admit_membership_block(&context, &member_bytes, TREE, member_ref, CAPACITY)
     });
-    assert_eq!(route, Some(fresh_route.unwrap()));
+    assert_eq!(route.as_deref(), Some(&fresh_route.unwrap()));
     assert_eq!(member, Some(fresh_member.unwrap()));
     assert_eq!((fresh_route_cost, fresh_member_cost), (3, 3));
-    assert_eq!((route_cost, member_cost), (1, 1));
+    assert_eq!((route_cost, member_cost), (0, 0));
 
     // Later reads in the commit reuse the decoded block; a narrower declared
     // capacity is a different scope and is projected and bound again.
@@ -179,7 +55,7 @@ fn carried_blocks_equal_fresh_admission_for_one_checksum_pass_and_one_decode() {
     let (wider, cost) = crc_passes(|| {
         carried.admit_routing_block(&context, &route_bytes, TREE, route_ref, CAPACITY * 2)
     });
-    assert_eq!((wider, cost), (route.clone(), 1));
+    assert_eq!((wider, cost), (route.clone(), 0));
     assert_eq!(
         carried.admit_routing_block(&context, &route_bytes, TREE, route_ref, 2),
         None,
@@ -266,7 +142,7 @@ fn carries_hold_only_manifest_blocks_within_the_byte_bound() {
 }
 
 #[test]
-fn carried_cost_is_one_pass_per_block_at_one_and_ten_times_the_blocks_and_reads() {
+fn carried_cost_is_no_pass_per_block_at_one_and_ten_times_the_blocks_and_reads() {
     let lifecycle = lifecycle();
     let counters = ResidentAdmissionCounterCells::default();
     let context = ResidentAdmissionContext::new(lifecycle.observation_state(), &counters);
@@ -289,10 +165,7 @@ fn carried_cost_is_one_pass_per_block_at_one_and_ten_times_the_blocks_and_reads(
                 }
             }
         });
-        assert_eq!(
-            cost, scale,
-            "one pass per carried block, whatever the reads"
-        );
+        assert_eq!(cost, 0, "no pass per carried block, whatever the reads");
         let ((), fresh) = crc_passes(|| {
             for (bytes, reference, artifact) in &blocks {
                 assert!(fresh_routing(&lifecycle, bytes, *artifact, *reference).is_some());
@@ -347,7 +220,7 @@ fn a_carried_free_space_block_equals_fresh_admission_and_refuses_changed_bytes()
         crc_passes(|| carried.admit_free_space_block(&context, &bytes, TREE, reference, CAPACITY));
     assert_eq!(admitted, Some(expected.unwrap()));
     assert_eq!(admitted, Some(block));
-    assert_eq!((fresh_cost, cost), (3, 1));
+    assert_eq!((fresh_cost, cost), (3, 0));
 
     let mut flipped = bytes.clone();
     *flipped.last_mut().unwrap() ^= 1;

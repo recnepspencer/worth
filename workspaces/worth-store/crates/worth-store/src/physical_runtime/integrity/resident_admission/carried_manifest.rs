@@ -12,16 +12,20 @@
 //! carried bytes, and only when the scope predicate fresh validation applies
 //! holds: the whole-frame checksum equals the reader's reference checksum, and
 //! the decoded block's tree identity and reference (generation, block, level,
-//! first and last key) are the reader's. The checksum and decode run once per
-//! carried block; later reads of the same reference in the commit reuse the
-//! decoded block. Anything else, including a cold reload that differs in any
-//! byte, takes ordinary fresh admission unchanged
+//! first and last key) are the reader's. The carried bytes are the encoder's
+//! sealed output, so their whole-frame checksum follows from the stored frame
+//! checksum in the 48 header bytes (`sealed_frame_artifact_checksum`) without
+//! a pass over the payload; a frame failing its own check gets a different
+//! checksum and is refused as fresh validation refuses it. The decode runs
+//! once per carried block; later reads of the same reference in the commit
+//! reuse the decoded block. Anything else, including a cold reload that
+//! differs in any byte, takes ordinary fresh admission unchanged
 //! (`specs/lean/carried_manifest_admission`).
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use worth_store_physical_format::{
-    durable_artifact_checksum, FreeSpaceBlockReference, FreeSpaceMembershipBlockDecodeLimits,
+    sealed_frame_artifact_checksum, FreeSpaceBlockReference, FreeSpaceMembershipBlockDecodeLimits,
     ManifestBlockReference, PhysicalFreeSpaceMembershipBlock, PhysicalRootRoutingBlock,
     PhysicalSegmentMembershipBlock, RecordArtifactFile, RootRoutingBlockDecodeLimits,
     SegmentManifestBlockReference, SegmentMembershipBlockDecodeLimits, DURABLE_FRAME_HEADER_BYTES,
@@ -55,7 +59,7 @@ struct Admitted<Family: CarriedBlockFamily> {
     tree: u64,
     reference: Family::Reference,
     capacity: u16,
-    block: Family::Block,
+    block: Arc<Family::Block>,
 }
 
 impl CarriedManifestFrames {
@@ -91,7 +95,7 @@ impl CarriedManifestFrames {
 
     /// The routing block `reference` names under tree `tree`, when `resident`
     /// is exactly its carried frame; `None` sends the reader to fresh
-    /// admission.
+    /// admission. Every read of the same scope shares the one decoded block.
     pub(in crate::physical_runtime) fn admit_routing_block(
         &self,
         context: &ResidentAdmissionContext<'_>,
@@ -99,7 +103,7 @@ impl CarriedManifestFrames {
         tree: u64,
         reference: ManifestBlockReference,
         capacity: u16,
-    ) -> Option<PhysicalRootRoutingBlock> {
+    ) -> Option<Arc<PhysicalRootRoutingBlock>> {
         self.admit::<RoutingBlocks>(context, resident, tree, reference, capacity)
     }
 
@@ -113,6 +117,7 @@ impl CarriedManifestFrames {
         capacity: u16,
     ) -> Option<PhysicalSegmentMembershipBlock> {
         self.admit::<MembershipBlocks>(context, resident, tree, reference, capacity)
+            .map(Arc::unwrap_or_clone)
     }
 
     /// The free-space membership block `reference` names, as for routing
@@ -126,6 +131,7 @@ impl CarriedManifestFrames {
         capacity: u16,
     ) -> Option<PhysicalFreeSpaceMembershipBlock> {
         self.admit::<FreeSpaceBlocks>(context, resident, tree, reference, capacity)
+            .map(Arc::unwrap_or_clone)
     }
 
     fn admit<Family: CarriedBlockFamily>(
@@ -135,7 +141,7 @@ impl CarriedManifestFrames {
         tree: u64,
         reference: Family::Reference,
         capacity: u16,
-    ) -> Option<Family::Block> {
+    ) -> Option<Arc<Family::Block>> {
         let artifact = Family::artifact(reference);
         let frame = self
             .frames
@@ -154,18 +160,19 @@ impl CarriedManifestFrames {
             && held.reference == reference
             && held.capacity == capacity
         {
-            return Some(held.block.clone());
+            return Some(Arc::clone(&held.block));
         }
         let block = Family::project(&frame.bytes, reference, capacity)?;
-        let checksum = durable_artifact_checksum(&frame.bytes);
+        let checksum = sealed_frame_artifact_checksum(&frame.bytes)?;
         if !Family::binds(&block, tree, reference, checksum) {
             return None;
         }
+        let block = Arc::new(block);
         *admitted = Some(Family::hold(Admitted {
             tree,
             reference,
             capacity,
-            block: block.clone(),
+            block: Arc::clone(&block),
         }));
         Some(block)
     }

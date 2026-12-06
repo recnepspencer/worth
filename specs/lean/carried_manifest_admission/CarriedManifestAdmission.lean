@@ -36,6 +36,13 @@ Model.
   reference's checksum (`refCk`), the block's tree identity is `t`, and the
   block's reference under that checksum is `ref` (generation, block, level,
   first and last key). Nothing is assumed about any oracle function.
+* Derived checksum. A carried admission binds the scope with the whole-frame
+  checksum derived from the 48 header bytes (`derived`,
+  `sealed_frame_artifact_checksum`) instead of a pass over every byte.
+  `DerivedLaw` states the relation `specs/lean/crc32c_field_restamp` proves
+  (`sealed_artifact_eq_artifact_checksum`): on a sealed frame the derived
+  checksum is the whole-frame checksum. It is a hypothesis of the theorems,
+  not an axiom.
 * Proof carriage. A carry holds a frame's artifact name and the exact bytes
   staging retained (staging proved the resident copy equal to them,
   `RetainedCopyProof`). Those bytes are what the format encoder produced, and
@@ -61,16 +68,17 @@ Model.
   nothing when their bytes exceed the cap (`fromStaged_bounded`).
 * Cost. Reading one block `n ≥ 1` times in a commit costs fresh validation
   three CRC32C passes and `n` projections (`freshRun`); a carried block costs
-  one CRC32C pass and one projection (`carriedRun`), whatever `n`
-  (`carried_saves`).
+  no CRC32C pass and one projection (`carriedRun`), whatever `n`
+  (`carried_saves`). The full-checksum carry it replaces paid one pass
+  (`fullRun`, `derived_saves_one_pass`).
 -/
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:62-90 sha256:47eac1e99b1b2c873090d7f9c57b999406da81cf4043d5a197373137762e68c1
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:131-171 sha256:5f6602d142e57b141b91e80240b077e23d685cc4978900f08d00d942c5f61fcd
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:222-231 sha256:0c0372d3aaa4351f693b76fdc89c6f39c41db9bd5450c401d1dc19a32fb163f4
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:273-282 sha256:67ccdbd6442ed9753ec4c9037b0113f06668af146b6c8dbc366099b183d8f2d4
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:324-333 sha256:42dc0b90da52ca01fd37e6ecc0e32b3da5693b5005f882f9769cd84fb63a449b
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:126-128 sha256:24e944596a651d7885c0a2acbd3502bdb8bb3d8956a9510374830ce7a47413f5
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:186-200 sha256:fb9b445722eae6a2cc23f7ada45a25d7497405f5ff4b9479b4e86fa5b2126782
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:66-94 sha256:47eac1e99b1b2c873090d7f9c57b999406da81cf4043d5a197373137762e68c1
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:137-178 sha256:fb0b1370f6e55476f86f1559b081eb18e7fcac45469098c8cda6e3d78d5848aa
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:229-238 sha256:0c0372d3aaa4351f693b76fdc89c6f39c41db9bd5450c401d1dc19a32fb163f4
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:280-289 sha256:67ccdbd6442ed9753ec4c9037b0113f06668af146b6c8dbc366099b183d8f2d4
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:331-340 sha256:42dc0b90da52ca01fd37e6ecc0e32b3da5693b5005f882f9769cd84fb63a449b
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:150-152 sha256:24e944596a651d7885c0a2acbd3502bdb8bb3d8956a9510374830ce7a47413f5
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:210-224 sha256:963eac79e42115e57c9de30c6d9558c42ce47179bf4581fbffb9b632ad388f09
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/segment_membership.rs:156-166 sha256:3f75e926dd72dc81ed0530a23a597a84c926492615388d8f0613ac8b1b8174e2
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/free_space_routing/reader.rs:262-272 sha256:de940608255c794d5451131b95fe4829de3f071c4aac7a7da8ac694526f8208c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/carried_manifest_slot.rs:1-28 sha256:f19db7f582aaf80bf080220037cb84b918989f167a65e40c2449401c854ff11d
@@ -82,6 +90,7 @@ namespace CarriedManifestAdmission
 structure Oracle (Bytes Ref Ck Tree Blk : Type) where
   sealed   : Bytes → Bool
   checksum : Bytes → Ck
+  derived  : Bytes → Ck
   project  : Bytes → Ref → Option Blk
   refCk    : Ref → Ck
   tree     : Blk → Tree
@@ -90,10 +99,20 @@ structure Oracle (Bytes Ref Ck Tree Blk : Type) where
 variable {Art Bytes Ref Ck Tree Blk : Type}
   [DecidableEq Art] [DecidableEq Bytes] [DecidableEq Ref] [DecidableEq Ck] [DecidableEq Tree]
 
+/-- The scope binding under a whole-frame checksum `ck`. -/
+def bindsCk (o : Oracle Bytes Ref Ck Tree Blk) (ck : Ck) (t : Tree) (ref : Ref) (b : Blk) :
+    Bool :=
+  decide (ck = o.refCk ref ∧ o.tree b = t ∧ o.refOf b ck = ref)
+
 /-- The scope binding fresh validation checks after the frame seal. -/
 def binds (o : Oracle Bytes Ref Ck Tree Blk) (r : Bytes) (t : Tree) (ref : Ref) (b : Blk) :
     Bool :=
-  decide (o.checksum r = o.refCk ref ∧ o.tree b = t ∧ o.refOf b (o.checksum r) = ref)
+  bindsCk o (o.checksum r) t ref b
+
+/-- On a sealed frame the header-derived checksum is the checksum of every
+byte (`crc32c_field_restamp.sealed_artifact_eq_artifact_checksum`). -/
+def DerivedLaw (o : Oracle Bytes Ref Ck Tree Blk) : Prop :=
+  ∀ r, o.sealed r = true → o.derived r = o.checksum r
 
 /-- Fresh resident validation, then the block projection. -/
 def fresh (o : Oracle Bytes Ref Ck Tree Blk) (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) :
@@ -114,8 +133,19 @@ def Carry.Encoded (o : Oracle Bytes Ref Ck Tree Blk) (k : Carry Art Bytes) : Pro
   o.sealed k.bytes = true
 
 /-- `admitCarried`: same artifact, every byte equal, live incarnation, then the
-carried bytes' projection under the scope binding. -/
+carried bytes' projection under the scope binding, bound with the
+header-derived checksum. -/
 def admitCarried (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art) (k : Carry Art Bytes)
+    (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) : Option Blk :=
+  if artOf ref = k.artifact ∧ k.bytes = r ∧ live = true then
+    match o.project k.bytes ref with
+    | some b => if bindsCk o (o.derived k.bytes) t ref b = true then some b else none
+    | none => none
+  else none
+
+/-- The carried admission this one replaces: the same gates, bound with a
+pass over every carried byte. -/
+def admitFull (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art) (k : Carry Art Bytes)
     (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) : Option Blk :=
   if artOf ref = k.artifact ∧ k.bytes = r ∧ live = true then
     match o.project k.bytes ref with
@@ -136,10 +166,20 @@ def read (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
   | some b => some b
   | none => fresh o live r t ref
 
-theorem admit_sound (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
+/-- On an encoded carry the derived binding is the full-checksum binding:
+the carried admission equals the one it replaces, input for input. -/
+theorem admit_eq_full (o : Oracle Bytes Ref Ck Tree Blk) (hd : DerivedLaw o)
+    (artOf : Ref → Art) (k : Carry Art Bytes) (hk : k.Encoded o)
+    (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) :
+    admitCarried o artOf k live r t ref = admitFull o artOf k live r t ref := by
+  unfold admitCarried admitFull binds
+  rw [hd k.bytes hk]
+
+theorem admit_sound (o : Oracle Bytes Ref Ck Tree Blk) (hd : DerivedLaw o) (artOf : Ref → Art)
     (k : Carry Art Bytes) (hk : k.Encoded o) {live : Bool} {r : Bytes} {t : Tree} {ref : Ref}
     {b : Blk} (h : admitCarried o artOf k live r t ref = some b) : fresh o live r t ref = some b := by
-  unfold admitCarried at h
+  rw [admit_eq_full o hd artOf k hk] at h
+  unfold admitFull at h
   split at h
   · rename_i heq
     obtain ⟨_, hb, hl⟩ := heq
@@ -147,6 +187,29 @@ theorem admit_sound (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
     unfold Carry.Encoded at hk
     simpa [fresh, hk] using h
   · cases h
+
+/-- A carry whose bytes fail their own frame check (the derived checksum is
+not the checksum of every byte, `sealed_artifact_eq_iff_verified`) is refused
+under the reference naming those bytes, as fresh validation refuses it; the
+full-checksum carry admitted it whenever the projection bound. -/
+theorem refuses_unverified_carry (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
+    (k : Carry Art Bytes) (live : Bool) (r : Bytes) (t : Tree) (ref : Ref)
+    (hv : o.derived k.bytes ≠ o.checksum k.bytes) (href : o.refCk ref = o.checksum k.bytes) :
+    admitCarried o artOf k live r t ref = none := by
+  unfold admitCarried
+  split
+  · split
+    · simp [bindsCk, href, hv]
+    · rfl
+  · rfl
+
+theorem full_admitted_unverified_carry (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
+    (k : Carry Art Bytes) (t : Tree) (ref : Ref) (b : Blk)
+    (hart : artOf ref = k.artifact) (hp : o.project k.bytes ref = some b)
+    (href : o.refCk ref = o.checksum k.bytes) (ht : o.tree b = t)
+    (hr : o.refOf b (o.checksum k.bytes) = ref) :
+    admitFull o artOf k true k.bytes t ref = some b := by
+  simp [admitFull, hart, hp, binds, bindsCk, href, ht, hr]
 
 theorem refuses_other_bytes (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
     (k : Carry Art Bytes) (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) (h : k.bytes ≠ r) :
@@ -166,10 +229,10 @@ theorem refuses_dead_incarnation (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref
 /-- A reference whose checksum is not the carried bytes' is refused. -/
 theorem refuses_other_checksum (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
     (k : Carry Art Bytes) (live : Bool) (r : Bytes) (t : Tree) (ref : Ref)
-    (h : o.checksum k.bytes ≠ o.refCk ref) : admitCarried o artOf k live r t ref = none := by
+    (h : o.derived k.bytes ≠ o.refCk ref) : admitCarried o artOf k live r t ref = none := by
   unfold admitCarried
   split
-  · split <;> simp_all [binds]
+  · split <;> simp_all [bindsCk]
   · rfl
 
 /-- A block of another tree, or one whose generation, number, level or key
@@ -177,13 +240,13 @@ range is not the reference's, is refused. -/
 theorem refuses_other_scope (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
     (k : Carry Art Bytes) (live : Bool) (r : Bytes) (t : Tree) (ref : Ref)
     (h : ∀ b, o.project k.bytes ref = some b →
-      o.tree b ≠ t ∨ o.refOf b (o.checksum k.bytes) ≠ ref) :
+      o.tree b ≠ t ∨ o.refOf b (o.derived k.bytes) ≠ ref) :
     admitCarried o artOf k live r t ref = none := by
   unfold admitCarried
   split
   · split
     · rename_i b hb
-      rcases h b hb with h' | h' <;> simp [binds, h']
+      rcases h b hb with h' | h' <;> simp [bindsCk, h']
     · rfl
   · rfl
 
@@ -203,8 +266,8 @@ def SlotEncoded (o : Oracle Bytes Ref Ck Tree Blk) (slot : Option (List (Carry A
     Prop :=
   ∀ ks, slot = some ks → ∀ k ∈ ks, k.Encoded o
 
-theorem read_eq_fresh (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
-    (slot : Option (List (Carry Art Bytes))) (hslot : SlotEncoded o slot)
+theorem read_eq_fresh (o : Oracle Bytes Ref Ck Tree Blk) (hd : DerivedLaw o)
+    (artOf : Ref → Art) (slot : Option (List (Carry Art Bytes))) (hslot : SlotEncoded o slot)
     (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) :
     read o artOf slot live r t ref = fresh o live r t ref := by
   unfold read
@@ -218,21 +281,21 @@ theorem read_eq_fresh (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
       | none => simp [Option.bind, hf, ha]
       | some b =>
         simp only [Option.bind, hf, ha]
-        exact (admit_sound o artOf k (hslot ks rfl k (find_mem artOf ref ks hf)) ha).symm
+        exact (admit_sound o hd artOf k (hslot ks rfl k (find_mem artOf ref ks hf)) ha).symm
 
 /-- A damaged or unsealed frame fresh validation refuses stays refused. -/
-theorem unsealed_refused (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
-    (slot : Option (List (Carry Art Bytes))) (hslot : SlotEncoded o slot)
+theorem unsealed_refused (o : Oracle Bytes Ref Ck Tree Blk) (hd : DerivedLaw o)
+    (artOf : Ref → Art) (slot : Option (List (Carry Art Bytes))) (hslot : SlotEncoded o slot)
     (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) (hs : o.sealed r = false) :
     read o artOf slot live r t ref = none := by
-  rw [read_eq_fresh o artOf slot hslot]
+  rw [read_eq_fresh o hd artOf slot hslot]
   simp [fresh, hs]
 
-theorem stale_carry_harmless (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
-    (s s' : Option (List (Carry Art Bytes))) (hs : SlotEncoded o s) (hs' : SlotEncoded o s')
-    (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) :
+theorem stale_carry_harmless (o : Oracle Bytes Ref Ck Tree Blk) (hd : DerivedLaw o)
+    (artOf : Ref → Art) (s s' : Option (List (Carry Art Bytes))) (hs : SlotEncoded o s)
+    (hs' : SlotEncoded o s') (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) :
     read o artOf s live r t ref = read o artOf s' live r t ref := by
-  rw [read_eq_fresh o artOf s hs, read_eq_fresh o artOf s' hs']
+  rw [read_eq_fresh o hd artOf s hs, read_eq_fresh o hd artOf s' hs']
 
 /-! ## Decoded reuse (the held block) -/
 
@@ -348,11 +411,12 @@ theorem slot_encoded {o : Oracle Bytes Ref Ck Tree Blk} (size : Bytes → Nat) (
   | [], _, hs => hs
   | c :: cs, _, _ => slot_encoded size cap cs _ (fromStaged_encoded size cap c)
 
-theorem every_read_fresh (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
-    (size : Bytes → Nat) (cap : Nat) (commits : List (List (Staged o Art)))
+theorem every_read_fresh (o : Oracle Bytes Ref Ck Tree Blk) (hd : DerivedLaw o)
+    (artOf : Ref → Art) (size : Bytes → Nat) (cap : Nat) (commits : List (List (Staged o Art)))
     (live : Bool) (r : Bytes) (t : Tree) (ref : Ref) :
     read o artOf (Slot.run size cap commits none) live r t ref = fresh o live r t ref :=
-  read_eq_fresh o artOf _ (slot_encoded size cap commits none (fun _ h => by cases h)) live r t ref
+  read_eq_fresh o hd artOf _ (slot_encoded size cap commits none (fun _ h => by cases h))
+    live r t ref
 
 /-! ## Cost -/
 
@@ -365,19 +429,28 @@ deriving DecidableEq, Repr
 projection); each later read reuses the memo and projects again. -/
 def freshRun (n : Nat) : Cost := ⟨3, n⟩
 
-/-- Carried: the first read pays the checksum and one projection; later
-reads return the held block. -/
-def carriedRun (_n : Nat) : Cost := ⟨1, 1⟩
+/-- Carried: the first read derives the checksum from the header (no pass)
+and projects once; later reads return the held block. -/
+def carriedRun (_n : Nat) : Cost := ⟨0, 1⟩
+
+/-- The full-checksum carry this replaces: one pass over every byte. -/
+def fullRun (_n : Nat) : Cost := ⟨1, 1⟩
 
 theorem carried_saves (n : Nat) (hn : 1 ≤ n) :
-    (carriedRun n).crc + 2 = (freshRun n).crc ∧
+    (carriedRun n).crc + 3 = (freshRun n).crc ∧
       (carriedRun n).projects + (n - 1) = (freshRun n).projects := by
   simp [carriedRun, freshRun]; omega
 
-/-- A commit reads the root and tail leaf of both trees: twelve CRC32C passes
-fresh against four carried, however many records it appends. -/
+theorem derived_saves_one_pass (n : Nat) :
+    (carriedRun n).crc + 1 = (fullRun n).crc ∧ (carriedRun n).projects = (fullRun n).projects := by
+  simp [carriedRun, fullRun]
+
+/-- A commit reads the root and tail leaf of its trees: three CRC32C passes per
+block fresh, none carried, however many blocks or reads; the full-checksum
+carry paid one per block. -/
 theorem commit_crc_saving (blocks reads : Nat) :
-    blocks * (freshRun reads).crc = blocks * (carriedRun reads).crc + 2 * blocks := by
-  simp [freshRun, carriedRun]; omega
+    blocks * (freshRun reads).crc = blocks * (carriedRun reads).crc + 3 * blocks ∧
+      blocks * (fullRun reads).crc = blocks * (carriedRun reads).crc + blocks := by
+  simp [freshRun, carriedRun, fullRun, Nat.mul_comm]
 
 end CarriedManifestAdmission

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use worth_store_physical_backend::ArtifactTreeFailure;
 use worth_store_physical_backend::QualifiedFilesystemMedia;
 use worth_store_physical_format::{
@@ -122,6 +124,28 @@ impl<'media> ManifestReader<'media> {
         reference: ManifestBlockReference,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<(PhysicalRootRoutingBlock, u64), ManifestLookupFailure> {
+        self.read_shared_block_with_len(allocation, reference, counters)
+            .map(|(block, len)| (Arc::unwrap_or_clone(block), len))
+    }
+
+    /// The decoded block as `read_block` returns it, shared rather than
+    /// copied: a carried block is the one every read of its scope holds.
+    pub(in crate::physical_runtime::record_serving) fn read_shared_block(
+        &self,
+        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        reference: ManifestBlockReference,
+        counters: &mut ManifestDiscoveryCounterSnapshot,
+    ) -> Result<Arc<PhysicalRootRoutingBlock>, ManifestLookupFailure> {
+        self.read_shared_block_with_len(allocation, reference, counters)
+            .map(|(block, _)| block)
+    }
+
+    fn read_shared_block_with_len(
+        &self,
+        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        reference: ManifestBlockReference,
+        counters: &mut ManifestDiscoveryCounterSnapshot,
+    ) -> Result<(Arc<PhysicalRootRoutingBlock>, u64), ManifestLookupFailure> {
         let (bytes, scope) = self.load_root_route(allocation, reference, counters)?;
         if let Some(block) = self.carried_block(&bytes, reference) {
             return Ok((block, bytes.len() as u64));
@@ -134,7 +158,7 @@ impl<'media> ManifestReader<'media> {
             })
         });
         match decoded {
-            Ok(Ok(block)) => Ok((block, bytes.len() as u64)),
+            Ok(Ok(block)) => Ok((Arc::new(block), bytes.len() as u64)),
             Ok(Err(_)) => {
                 bytes.reject_projection_failure();
                 Err(ManifestLookupFailure::Damaged)
@@ -189,7 +213,7 @@ impl<'media> ManifestReader<'media> {
         &self,
         frame: &LoadedPhysicalFrame,
         reference: ManifestBlockReference,
-    ) -> Option<PhysicalRootRoutingBlock> {
+    ) -> Option<Arc<PhysicalRootRoutingBlock>> {
         self.carried.as_ref()?.admit_routing_block(
             &self.admission,
             frame,
@@ -263,7 +287,7 @@ impl<'media> ManifestReader<'media> {
 struct LoadedRouteBlock<'reader, 'media> {
     reader: &'reader ManifestReader<'media>,
     allocation: &'reader worth_store_buffer_pool::OperationAllocationGrant,
-    current: Option<PhysicalRootRoutingBlock>,
+    current: Option<Arc<PhysicalRootRoutingBlock>>,
 }
 
 impl RouteBlocks for LoadedRouteBlock<'_, '_> {
@@ -277,7 +301,7 @@ impl RouteBlocks for LoadedRouteBlock<'_, '_> {
     ) -> Result<&PhysicalRootRoutingBlock, ManifestLookupFailure> {
         let block = self
             .reader
-            .read_block(self.allocation, reference, counters)?;
+            .read_shared_block(self.allocation, reference, counters)?;
         Ok(self.current.insert(block))
     }
 }

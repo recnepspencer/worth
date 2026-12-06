@@ -15,6 +15,8 @@ use worth_store_physical_integrity::{
 
 mod bootstrap_catalog;
 mod carried_manifest_admission;
+mod carried_manifest_derived_checksum;
+mod carried_manifest_fixture;
 mod counter_semantics;
 mod free_space_checksum_cost;
 mod support;

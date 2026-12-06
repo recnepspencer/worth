@@ -49,10 +49,10 @@ same descent.
     its root reference (admission checks sibling order, not nesting).
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/route_descent.rs:22-98 sha256:68daedc417d74de69c378c759c8016998ac1f3edb27317391d976dd93c28418c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:95-107 sha256:5553af450aa71128fb68204c918884ade475e17e69d8e691530fce6174d1edea
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:262-283 sha256:e296192ff6673e06f5597abe2ce573909aa69dfdca76bb965c304b2f89f50f61
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader/selected_inline_route.rs:34-89 sha256:12a72408681ef9efefdc75dc405fe9f73fc8c4ae6723303586fa5ed8f1ebe019
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/route_descent.rs:25-101 sha256:6c00048f43a706a147880782df05df28ef73090c0acd6bf4b357afdd5dae29ac
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:97-109 sha256:5553af450aa71128fb68204c918884ade475e17e69d8e691530fce6174d1edea
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:286-307 sha256:10be875cbaf86a40c3e7e1e6d4167c9c707f56fd7c882a326822490e38f6b2f3
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader/selected_inline_route.rs:34-89 sha256:d7dbbb69b8d3bcada8481bf25c3448087e36b281296eed04d82efceaf2c60d88
 
 namespace RoutePathDescent
 
