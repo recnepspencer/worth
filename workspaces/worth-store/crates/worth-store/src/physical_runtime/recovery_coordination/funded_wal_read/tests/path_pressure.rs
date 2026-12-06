@@ -12,10 +12,13 @@ fn directory_address_denies_before_listing_and_retries_after_pressure_release() 
 #[test]
 fn directory_open_denies_after_funded_address_before_listing_and_retries() {
     // Independent physical census of the actual empty-root -> WAL address.
+    // The address is built in a one-slot Vec and moved into the shared path
+    // slice it retains, so both slot arrays coexist at its admitted peak.
     // No provider/open scratch formula is duplicated in the oracle.
     let directory = ArtifactTreeDirectory::families().child("wal").unwrap();
-    let path_bytes = directory.owned_heap_bytes().unwrap();
-    assert!(path_bytes > 0);
+    let builder_slots = size_of::<String>() as u64;
+    let path_bytes = directory.owned_heap_bytes().unwrap() + builder_slots;
+    assert!(path_bytes > builder_slots);
     deny_initial_path(Boundary::DirectoryOpen, path_bytes);
 }
 

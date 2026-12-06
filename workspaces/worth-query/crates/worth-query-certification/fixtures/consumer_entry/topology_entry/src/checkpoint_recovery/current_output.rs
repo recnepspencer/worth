@@ -10,11 +10,13 @@ mod serial {
         DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
     };
     const EXPECTATIONS: usize = 8_193;
+    /// A finite share below what one expectation is metered: its installed
+    /// field-binding lookup plus its observed entity, output and field reads.
+    /// The grant funds request setup and a real prefix of the repeated reader,
+    /// but never the whole verification.
+    const REFUSED_WORK_PER_EXPECTATION: u64 = 96;
 
-    fn restore(
-        contacts: &crate::producer::ProviderContacts,
-        work: u64,
-    ) -> support::DirApplication {
+    fn restore(contacts: &crate::producer::ProviderContacts, work: u64) -> support::DirApplication {
         let application = support::observed::open_directory(None, contacts);
         let (scope, principal) = authenticate(&application);
         let request = application.request(&principal, &scope);
@@ -60,7 +62,7 @@ mod serial {
         let _guard = checkpoint_recovery_test_guard();
         let provider_observation = crate::producer::ProviderContacts::default();
         // Fund all 8193 reads, including their record and lineage metadata.
-        // The original finite 8M grant is tested separately below.
+        // A finite grant below that cost is tested separately below.
         let restored = restore(&provider_observation, 32_000_000);
         let (scope, principal) = authenticate(&restored);
         let request = restored.request(&principal, &scope);
@@ -199,7 +201,10 @@ mod serial {
         };
         let _guard = checkpoint_recovery_test_guard();
         let contacts = crate::producer::ProviderContacts::default();
-        let restored = restore(&contacts, 8_000_000);
+        let restored = restore(
+            &contacts,
+            EXPECTATIONS as u64 * REFUSED_WORK_PER_EXPECTATION,
+        );
         let basis = || {
             restored
                 .with_host_advancement(|phase| {

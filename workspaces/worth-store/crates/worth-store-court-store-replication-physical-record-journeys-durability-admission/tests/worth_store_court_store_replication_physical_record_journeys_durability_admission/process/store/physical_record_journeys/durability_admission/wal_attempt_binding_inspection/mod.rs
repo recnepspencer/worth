@@ -91,7 +91,9 @@ fn real_wal_attempt_binding_is_independently_decoded_and_substitution_hostile() 
         })
         .collect::<Vec<_>>();
     assert_eq!(targets[0], targets[1]);
-    let projection = independent_recovery_projection(reserved.redo().encoded())
+    let (_, reserved_redo) =
+        split_member_payload(independent_frame_payload(reserved.encoded_frame()).unwrap()).unwrap();
+    let projection = independent_recovery_projection(reserved_redo)
         .expect("the independent oracle must admit the mandatory recovery projection");
     let expected_redo = independent_canonical_redo(
         &source_redo,
@@ -120,7 +122,8 @@ fn real_wal_attempt_binding_is_independently_decoded_and_substitution_hostile() 
         lsn_end: member.lsn_range().end_exclusive().get(),
         redo_digest: sha2::Sha256::digest(&expected_redo).into(),
     };
-    assert_eq!(reserved.redo().encoded(), expected_redo);
+    assert_eq!(reserved_redo, expected_redo);
+    assert_eq!(reserved.redo().digest(), expected.redo_digest);
     assert_eq!(reserved.bound_redo_digest(), expected.redo_digest);
     assert_ne!(
         independent_canonical_redo(

@@ -179,7 +179,8 @@ fn sufficient_resident_space_retains_exact_canonical_root_bytes() {
     discovery.finish();
 }
 
-/// The successor of `selected` probed under a budget with `left` entries.
+/// The successor root at `GENERATION` probed under a budget with `left`
+/// entries.
 fn probe(
     fixture: &Fixture,
     left: u64,
@@ -191,15 +192,12 @@ fn probe(
         .unwrap()
         .admit_persisted_store()
         .unwrap();
-    let selected = DurablePhysicalRootManifest::builder(GENERATION - 1, 11, 4, 19)
-        .admit()
-        .unwrap();
     let mut budget = ManifestEntryBudget::for_test(8, 8 - left);
     let mut trace = crate::integrity_ingress::RecoveryIntegrityIngressTrace::default();
     let mut resident = PlanningResidentAllowance::new(0, 1 << 20).unwrap();
     let (_media, attempt) = super::super::attempt::observe(
         media,
-        &selected,
+        GENERATION,
         format(),
         None,
         &mut budget,
