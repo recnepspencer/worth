@@ -11,7 +11,7 @@ Mirrors
     node.rs       `ColumnNode::{get, detach, set}`
                                         -> `get`, `set` (one step per detached node)
   crates/worth-relational-storage/src/storage/substrate/shared_column.rs
-                  `SharedColumn::push_using` growth test
+                  `SharedColumn::push_in` growth test
                                         -> `pushHeight`, `grow`
                   `SharedColumn::set_shared_in` (root install + one path)
                                         -> `set`
@@ -26,8 +26,8 @@ code with the replaced 2-way geometry.
 
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/fanout.rs:9-39 sha256:6de16d77fe8be0be1df4be253514c882b48bb6ed050b117b6d73ee3dc5a08451
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/node.rs:111-212 sha256:b5a7b7f4ae108fe4a155c7047b5c879d6a76a6a543f5818315a89516daee8888
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:200-216 sha256:1c2a6a06e6c2d6d929c20fd9d594a7faaf1aa4ac6a54d934e4969687a67e2a87
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:268-285 sha256:1ae9fc745263c84051bd36ec8a9aa19503fc86be96cb50c6ddf08205796c6a55
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:201-235 sha256:566c0afb4719e95781540a39040a5a19b9885b9c3c147c7683211199354b653c
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:287-304 sha256:1ae9fc745263c84051bd36ec8a9aa19503fc86be96cb50c6ddf08205796c6a55
 
 namespace SharedColumnFanout
 
@@ -218,7 +218,7 @@ theorem get_grow (g : Geometry) (hP : 0 < g.pageLen) {h j : Nat} (hj : j < g.spa
     rw [branchIndex_eq_digit, Nat.div_eq_of_lt hdj, Nat.zero_mod]
   simp [get, grow, update, hzero]
 
-/-- `push_using`'s height for appending at `len`. -/
+/-- `push_in`'s height for appending at `len`. -/
 def pushHeight (g : Geometry) (len h : Nat) : Nat :=
   if len / g.pageLen = g.pagesBelow h then h + 1 else h
 

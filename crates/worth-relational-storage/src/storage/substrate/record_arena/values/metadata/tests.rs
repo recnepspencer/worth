@@ -256,3 +256,145 @@ fn metadata_footer_preserves_legacy_named_and_compact_wire() {
     drop((entity, relation));
     assert_eq!(budget.charged_memory_bytes(), 0);
 }
+
+// A record birth's row columns share their node checkpoints (`node_memory::shared`).
+/// `node_memory::checkpointed` scopes of one fresh or shared-overlay birth:
+/// two for the slot directory (`logical_by_physical` and `physical_by_logical`),
+/// one for each run of row columns either side of the history column, and one
+/// for the presence bitset (`2 + 2 + 1 = 5`; standalone history admissions do
+/// not use `node_memory::checkpointed`). Before `node_memory::shared`, the
+/// twelve row columns took 12 instead of 2 (`2 + 12 + 1 = 15`).
+const BIRTH_CHECKPOINTS: usize = 5;
+/// Unique-owner birth into a populated non-full page: `logical_by_physical` and
+/// `live_bitset` need no nodes, leaving `physical_by_logical` plus both shared
+/// runs (`1 + 2 = 3`).
+const UNIQUE_POPULATED_BIRTH_CHECKPOINTS: usize = 3;
+fn populated(rows: usize) -> EntityArena {
+    let mut arena = EntityArena::with_capacity(rows);
+    for slot in 0..rows {
+        arena.write_reserved_slot(init(1), slot, 1).unwrap();
+    }
+    arena
+}
+fn funded_birth(arena: &mut EntityArena, slot: usize) -> (usize, SerialMemoryBudget) {
+    use crate::storage::substrate::node_memory::CHECKPOINTS;
+    let budget = SerialMemoryBudget::new(Some(1 << 20));
+    let host = SerialRequest::from_memory(budget.clone(), CancellationSource::new().token(), None);
+    let before = CHECKPOINTS.get();
+    arena
+        .write_reserved_slot_for_request(&ExecutionRequest::serial(&host), init(2), slot, 1)
+        .unwrap();
+    (CHECKPOINTS.get() - before, budget)
+}
+fn digest(arena: &EntityArena) -> [u8; 32] {
+    use crate::config::data::{AdjacencyBackend, AdjacencyPolicy};
+    crate::storage::overlay::PartitionState {
+        partition_id: PartitionId::main(),
+        adjacency_policy: AdjacencyPolicy {
+            backend: AdjacencyBackend::InlineSmallDegreeAdjacency,
+            small_degree_inline_capacity: 4,
+        },
+        relation_overlay_is_sparse: false,
+        entity_arena: arena.clone(),
+        relation_arena: crate::storage::substrate::RelationArena::with_capacity(0),
+        adjacency: Default::default(),
+        reverse_adjacency: Default::default(),
+    }
+    .authoritative_content_digest(&crate::symbols::data::StringInterner::default())
+    .unwrap()
+}
+#[test]
+fn record_birth_checkpoints_stay_constant_from_one_to_ten_times_the_population() {
+    // A fresh partition allocates every column root; a shared overlay of a
+    // populated arena detaches every column path. Both are one birth.
+    assert_eq!(
+        funded_birth(&mut EntityArena::with_capacity(0), 0).0,
+        BIRTH_CHECKPOINTS
+    );
+    assert_eq!(
+        funded_birth(&mut populated(33), 33).0,
+        UNIQUE_POPULATED_BIRTH_CHECKPOINTS
+    );
+    for rows in [33, 330] {
+        let base = populated(rows);
+        let mut overlay = base.clone();
+        assert_eq!(
+            funded_birth(&mut overlay, rows).0,
+            BIRTH_CHECKPOINTS,
+            "{rows} rows"
+        );
+        assert_eq!((base.slot_count(), overlay.slot_count()), (rows, rows + 1));
+    }
+}
+#[test]
+fn funded_birth_writes_the_ordinary_row_and_refunds_every_node_on_drop() {
+    for rows in [0, 33, 330] {
+        let base = populated(rows);
+        let base_digest = digest(&base);
+        let mut ordinary = base.clone();
+        ordinary.write_reserved_slot(init(2), rows, 1).unwrap();
+        let mut funded = base.clone();
+        let (_, budget) = funded_birth(&mut funded, rows);
+        assert!(budget.charged_memory_bytes() > 0);
+        assert_eq!(funded.slot_count(), ordinary.slot_count());
+        assert_eq!(digest(&funded), digest(&ordinary), "{rows} rows");
+        assert_eq!(digest(&base), base_digest, "{rows} rows");
+        drop(funded);
+        assert_eq!(budget.charged_memory_bytes(), 0);
+    }
+}
+#[test]
+fn cancelled_birth_refuses_before_any_column_and_charges_nothing() {
+    let budget = SerialMemoryBudget::new(Some(1 << 20));
+    let cancel = CancellationSource::new();
+    let host = SerialRequest::from_memory(budget.clone(), cancel.token(), None);
+    let mut arena = populated(33);
+    let before = digest(&arena);
+    cancel.cancel();
+    assert!(matches!(
+        arena.write_reserved_slot_for_request(&ExecutionRequest::serial(&host), init(2), 33, 1),
+        Err(MetadataWriteDenial::Request(Cause::Cancelled))
+    ));
+    assert_eq!((arena.slot_count(), digest(&arena)), (33, before));
+    assert_eq!(budget.charged_memory_bytes(), 0);
+}
+#[test]
+fn starved_birth_keeps_its_typed_memory_cause_and_leaks_no_charge() {
+    let base = populated(33);
+    let base_digest = digest(&base);
+    let unique_needed = funded_birth(&mut populated(33), 33)
+        .1
+        .charged_memory_bytes();
+    let overlay_needed = funded_birth(&mut base.clone(), 33).1.charged_memory_bytes();
+    // A cloned overlay detaches all twelve column paths inside `shared`.
+    assert!(overlay_needed > unique_needed * 2);
+    for limit in [
+        0,
+        overlay_needed / 3,
+        (overlay_needed * 2) / 3,
+        overlay_needed,
+    ] {
+        let budget = SerialMemoryBudget::new(Some(limit));
+        let host =
+            SerialRequest::from_memory(budget.clone(), CancellationSource::new().token(), None);
+        let mut arena = base.clone();
+        let refused =
+            arena.write_reserved_slot_for_request(&ExecutionRequest::serial(&host), init(2), 33, 1);
+        assert!(
+            matches!(
+                refused,
+                Err(MetadataWriteDenial::Request(
+                    Cause::PolicyMemoryExhausted { .. }
+                ))
+            ),
+            "{limit}: {refused:?}"
+        );
+        drop(arena);
+        assert_eq!(budget.charged_memory_bytes(), 0, "{limit}");
+        assert_eq!(
+            (base.slot_count(), digest(&base)),
+            (33, base_digest),
+            "{limit}"
+        );
+    }
+}

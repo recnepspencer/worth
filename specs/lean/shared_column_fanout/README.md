@@ -46,7 +46,7 @@ Expected: `Lean kernel audit PASSED`, with no `sorry` and no axiom outside
 | `get_set` | a write is visible only at the carriers its root cannot tell apart from the written index; every other carrier reads as before |
 | `set_is_flat_update` | functional equivalence: inside the span, `set` is the flat-sequence update `xs[i] := a` |
 | `get_grow` | growing the root (old root becomes child 0) preserves every carrier in the old span |
-| `push_target_addressable` | fail-closed growth: `push_using`'s growth test always makes the appended index addressable |
+| `push_target_addressable` | fail-closed growth: `push_in`'s growth test always makes the appended index addressable |
 | `mutant_no_grow_aliases` | mutant: appending at `span h` without growing aliases index 0 and overwrites it |
 | `heightFrom_le_add`, `heightFrom_le`, `heightForPages_le` | `height_for_pages` never goes past the least height that addresses the pages |
 | `path_copy_at_most_three` | up to 1,024 pages (32,768 rows), every first write detaches at most three nodes |
@@ -56,7 +56,7 @@ Expected: `Lean kernel audit PASSED`, with no `sorry` and no axiom outside
 ## Conformance
 
 The `proof-mirror:` pins cover the geometry in `fanout.rs`, `ColumnNode::{get,
-detach, set}` in `node.rs`, and the growth test in `SharedColumn::push_using`.
+detach, set}` in `node.rs`, and the growth test in `SharedColumn::push_in`.
 
 `geometry_reproduces_the_lean_model_vectors` replays the height vectors, the
 binary mutant's path lengths and the digit form of `branch_index` against the

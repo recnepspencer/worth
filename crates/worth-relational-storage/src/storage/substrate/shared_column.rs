@@ -190,6 +190,7 @@ impl<T: StoredValue> SharedColumn<T> {
         request.consult()?;
         self.push_using(T::from_value(value), Some(request))
     }
+    #[cfg(test)]
     pub(in crate::internal_port::storage) fn push_shared_for_request(
         &mut self,
         value: T,
@@ -202,15 +203,33 @@ impl<T: StoredValue> SharedColumn<T> {
         value: T,
         request: Option<&ExecutionRequest<'_, '_>>,
     ) -> Result<u64, Cause> {
-        let next = self.len.checked_add(1).ok_or(Cause::ChargedBytesOverflow)?;
         let mut value = Some(value);
-        let copied = super::node_memory::scoped(request, |scope| {
-            if self.len / PAGE_LEN == fanout::pages_below(self.height) {
-                self.root = Some(ColumnNode::allocated_branch(self.root.clone(), scope)?);
-                self.height += 1;
-            }
-            self.set_shared_in(self.len, &mut value, scope)
-        })?;
+        super::node_memory::scoped(request, |scope| self.push_in(&mut value, scope))
+    }
+    /// `push_value_using` inside an enclosing write's node scope
+    /// (`node_memory::shared`): it consults, then appends in that scope.
+    pub(in crate::internal_port::storage::substrate) fn push_value_in(
+        &mut self,
+        value: T::Value,
+        scope: Option<super::node_memory::NodeScope<'_>>,
+    ) -> Result<u64, Cause> {
+        if let Some(scope) = scope {
+            scope.consult()?;
+        }
+        self.push_in(&mut Some(T::from_value(value)), scope)
+    }
+    /// Append inside an enclosing write's node scope (`node_memory::shared`).
+    pub(in crate::internal_port::storage::substrate) fn push_in(
+        &mut self,
+        value: &mut Option<T>,
+        scope: Option<super::node_memory::NodeScope<'_>>,
+    ) -> Result<u64, Cause> {
+        let next = self.len.checked_add(1).ok_or(Cause::ChargedBytesOverflow)?;
+        if self.len / PAGE_LEN == fanout::pages_below(self.height) {
+            self.root = Some(ColumnNode::allocated_branch(self.root.clone(), scope)?);
+            self.height += 1;
+        }
+        let copied = self.set_shared_in(self.len, value, scope)?;
         self.len = next;
         Ok(copied)
     }
