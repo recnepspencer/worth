@@ -17,7 +17,7 @@ use super::{
 use crate::physical_runtime::record_serving::DurableRecordAppendFailure;
 use crate::physical_runtime::{AdmittedRecordPlacementPolicy, PhysicalMutationDeadline};
 
-mod admission;
+pub(super) mod admission;
 mod batch_capacity;
 pub(in crate::physical_runtime) use batch_capacity::WAL_SEGMENT_SHARE_DIVISOR;
 mod current;
@@ -41,6 +41,8 @@ pub struct AnchoredRecordPublication {
     placement: AdmittedRecordPlacementPolicy,
     deadline: PhysicalMutationDeadline,
     payload_memory: Option<worth_execution::ExecutionMemoryReservation>,
+    /// Set only by the staging door; see `staging`.
+    staging: Option<super::staging::StagingRole>,
 }
 
 impl AnchoredRecordPublication {
@@ -60,6 +62,7 @@ impl AnchoredRecordPublication {
             placement,
             deadline,
             payload_memory: None,
+            staging: None,
         }
     }
 
@@ -84,12 +87,26 @@ impl AnchoredRecordPublication {
             placement,
             deadline,
             payload_memory,
+            staging: None,
         })
     }
 
     /// The value's members, in the order the value lists them.
     pub fn with_members(mut self, members: Vec<AnchoredRecordMember>) -> Self {
         self.members = members;
+        self
+    }
+
+    pub(super) const fn name(&self) -> AnchoredRecordName {
+        self.name
+    }
+
+    pub(super) const fn expected_generation(&self) -> u64 {
+        self.expected_generation
+    }
+
+    pub(super) fn with_staging_role(mut self, role: super::staging::StagingRole) -> Self {
+        self.staging = Some(role);
         self
     }
 }
@@ -126,20 +143,32 @@ impl AnchoredRecords<'_> {
         &self,
         publication: AnchoredRecordPublication,
     ) -> Result<AnchoredRecordPublished, Failure> {
-        use operation::{
-            AnchoredRecordOperationFailure as Cause, AnchoredRecordPublicationStart as Start,
-            AnchoredRecordPublicationStep as Step,
-        };
-        let mut operation = match self.admit_publication(publication, None) {
+        self.publish_observing(publication, None)
+    }
+
+    /// `publish`, observing the caller's interruption at every phase.
+    pub(super) fn publish_observing(
+        &self,
+        publication: AnchoredRecordPublication,
+        interruption: Option<std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
+    ) -> Result<AnchoredRecordPublished, Failure> {
+        use operation::AnchoredRecordPublicationStart as Start;
+        let operation = match self.admit_publication(publication, interruption) {
             Start::Ready {
                 operation,
                 recovery: _recovery,
             } => operation,
             Start::AlreadyPublished(receipt) => return Ok(receipt),
-            Start::Refused(Cause::Publication(failure)) => return Err(failure),
-            Start::Refused(Cause::Busy) => return Err(Failure::PublicationBusy),
-            Start::Refused(_) => return Err(Failure::Unresolved),
+            Start::Refused(cause) => return Err(refusal_to_publication_failure(cause)),
         };
+        self.drive_to_completion(operation)
+    }
+
+    pub(super) fn drive_to_completion(
+        &self,
+        mut operation: operation::AnchoredRecordPublicationOperation,
+    ) -> Result<AnchoredRecordPublished, Failure> {
+        use operation::AnchoredRecordPublicationStep as Step;
         loop {
             match operation.drive(self, None) {
                 Step::Pending(pending) => {
@@ -154,6 +183,18 @@ impl AnchoredRecords<'_> {
                 Step::Failed(failure) => return Err(failure.into_publication_failure()),
             }
         }
+    }
+}
+
+pub(super) fn refusal_to_publication_failure(
+    cause: operation::AnchoredRecordOperationFailure,
+) -> Failure {
+    use operation::AnchoredRecordOperationFailure as Cause;
+    match cause {
+        Cause::Publication(failure) => failure,
+        Cause::Busy => Failure::PublicationBusy,
+        Cause::OriginalRequestStopped(stop) => Failure::Interrupted(stop),
+        _ => Failure::Unresolved,
     }
 }
 

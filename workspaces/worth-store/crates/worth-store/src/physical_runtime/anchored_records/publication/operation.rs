@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use worth_proof::{LinearResource, TerminalState};
 
 mod admission;
+mod anchor_step;
 mod failure;
 mod progression;
 mod recovery;
@@ -108,6 +109,7 @@ pub(super) struct PublicationState {
     pub(super) stopped: bool,
     pub(super) live: bool,
     pub(super) interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+    pub(super) staging_open: Option<super::super::staging::OpenStaging>,
     returned_custody: Option<PublicationResource>,
 }
 impl PublicationShared {

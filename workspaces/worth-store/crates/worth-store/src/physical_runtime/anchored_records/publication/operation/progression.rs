@@ -1,9 +1,8 @@
 //! A caller performs one preparation or observes one accepted physical step.
 use super::super::super::membership::SelectedRecord;
 use super::*;
-use crate::physical_runtime::record_serving::{AnchoredRecordAppend, PreparedDurableRecordAppend};
+use crate::physical_runtime::record_serving::PreparedDurableRecordAppend;
 use crate::physical_runtime::{PhysicalMutationOutcome, PhysicalRecordId};
-use sha2::{Digest, Sha256};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 impl AnchoredRecordPublicationOperation {
@@ -101,33 +100,7 @@ fn submit_next(
         )
     } else {
         let prefix = shared.state().prefix.clone();
-        plan.locators = plan.resolution.resolve(&prefix);
-        let record = plan.header.encode_record(&plan.locators, &plan.payload);
-        plan.record_sha256 = Sha256::digest(&record).into();
-        let append = AnchoredRecordAppend::single(
-            record,
-            plan.name.anchor(),
-            plan.expected_generation,
-            plan.released.clone(),
-            super::super::material(
-                plan.name,
-                shared.identity.generation,
-                plan.record_sha256,
-                shared.identity.runtime.get(),
-            ),
-            plan.placement,
-            plan.deadline,
-        )
-        .into_durable_append()
-        .map_err(super::super::door_failure)?;
-        let selection = super::admission::FinalSelection {
-            name: plan.name,
-            membership: super::super::super::membership::PreparedValueMembership::new(
-                plan.header,
-                plan.locators,
-            ),
-            record_sha256: plan.record_sha256,
-        };
+        let (append, selection) = super::anchor_step::prepare(&mut plan, shared.identity, &prefix)?;
         (
             append,
             Vec::new(),
@@ -160,11 +133,21 @@ fn submit_next(
             PhysicalMutationOutcome::Indeterminate(fate) => fate.mutation_identity(),
         },
     };
+    let companion = {
+        let state = shared.state();
+        state
+            .final_selection
+            .as_ref()
+            .filter(|_| kind == AnchoredRecordStepKind::Anchor)
+            .and_then(|selection| selection.ledger.as_ref())
+            .map(|_| super::super::super::staging::ledger_name().anchor())
+    };
     let step = AcceptedStep::new(
         shared.identity,
         kind,
         identity,
         index,
+        companion,
         shared.owner.clone(),
         Arc::downgrade(shared),
     );
@@ -267,7 +250,9 @@ pub(super) fn settle_accepted(
                     fate.clone(),
                 ),
             );
-            retire_failed(&mut state);
+            let staging_open = retire_failed(&mut state);
+            drop(state);
+            drop(staging_open);
             return Err(failure.into());
         }
         PhysicalMutationOutcome::Indeterminate(fate) => {
@@ -277,14 +262,23 @@ pub(super) fn settle_accepted(
                     fate.clone(),
                 ),
             );
-            retire_failed(&mut state);
+            let staging_open = retire_failed(&mut state);
+            drop(state);
+            drop(staging_open);
             return Err(failure.into());
         }
     };
     match state.kind {
         AnchoredRecordStepKind::Members { .. } => {
             if completed.persisted_records().len() != state.contents.len() {
-                return Err(append_failure_locked(&state, crate::physical_runtime::record_serving::DurableRecordAppendFailure::CompletedWithoutRecords).into());
+                let failure = append_failure_locked(
+                    &state,
+                    crate::physical_runtime::record_serving::DurableRecordAppendFailure::CompletedWithoutRecords,
+                );
+                let staging_open = retire_failed(&mut state);
+                drop(state);
+                drop(staging_open);
+                return Err(failure.into());
             }
             let contents = std::mem::take(&mut state.contents);
             state
@@ -302,17 +296,34 @@ pub(super) fn settle_accepted(
             state.accepted = None;
         }
         AnchoredRecordStepKind::Anchor => {
-            let [record] = completed.persisted_records() else {
-                return Err(AnchoredRecordPublicationFailure::CompletedWithoutRecord.into());
-            };
-            let plan = state
+            let ledger = state
                 .final_selection
-                .take()
-                .ok_or(AnchoredRecordOperationFailure::Stopped)?;
+                .as_ref()
+                .is_some_and(|plan| plan.ledger.is_some());
+            let selected = completed.persisted_records();
+            if selected.len() != super::anchor_step::anchor_records(ledger) {
+                let staging_open = retire_failed(&mut state);
+                drop(state);
+                drop(staging_open);
+                return Err(AnchoredRecordPublicationFailure::CompletedWithoutRecord.into());
+            }
+            let Some(plan) = state.final_selection.take() else {
+                let staging_open = retire_failed(&mut state);
+                drop(state);
+                drop(staging_open);
+                return Err(AnchoredRecordOperationFailure::Stopped);
+            };
             let membership = plan.membership.bind_selected(SelectedRecord {
-                record: *record,
+                record: selected[0],
                 record_sha256: plan.record_sha256,
                 generation: shared.identity.generation,
+            });
+            let emptied_ledger = plan.ledger.map(|ledger| {
+                ledger.membership.bind_selected(SelectedRecord {
+                    record: selected[1],
+                    record_sha256: ledger.record_sha256,
+                    generation: ledger.generation,
+                })
             });
             let receipt = AnchoredRecordPublished::Published(membership.described(plan.name));
             // Save the actual selected identity before cache insertion or any subsequent work.
@@ -320,8 +331,13 @@ pub(super) fn settle_accepted(
             state.live = false;
             state.interruption = None;
             state.accepted = None;
+            let staging_open = state.staging_open.take();
             drop(state);
+            drop(staging_open);
             records.remember(plan.name, membership);
+            if let Some(ledger) = emptied_ledger {
+                records.remember(super::super::super::staging::ledger_name(), ledger);
+            }
             if let Some(cause) = terminal.settlement_failure() {
                 return Err(AnchoredRecordOperationFailure::StepSettlement(cause));
             }
@@ -329,7 +345,9 @@ pub(super) fn settle_accepted(
         }
     }
     if let Some(cause) = terminal.settlement_failure() {
-        retire_failed(&mut state);
+        let staging_open = retire_failed(&mut state);
+        drop(state);
+        drop(staging_open);
         return Err(AnchoredRecordOperationFailure::StepSettlement(cause));
     }
     Ok(true)
@@ -353,10 +371,13 @@ fn append_failure_locked(
     }
 }
 
-fn retire_failed(state: &mut PublicationState) {
+fn retire_failed(
+    state: &mut PublicationState,
+) -> Option<super::super::super::staging::OpenStaging> {
     state.stopped = true;
     state.live = false;
     state.interruption = None;
     state.plan = None;
     state.accepted = None;
+    state.staging_open.take()
 }

@@ -88,12 +88,14 @@ impl AnchoredRecordStoppedPublication {
         match progression::settle_accepted(&self.shared, records) {
             Ok(false) => AnchoredRecordStoppedPoll::Pending(self),
             Ok(true) => {
-                {
+                let staging_open = {
                     let mut state = self.shared.state();
                     state.plan = None;
                     state.live = false;
                     state.interruption = None;
-                }
+                    state.staging_open.take()
+                };
+                drop(staging_open);
                 if let Some(custody) = self.custody.take() {
                     let _receipt = custody.terminate(PublicationDisposition::Stopped);
                 }

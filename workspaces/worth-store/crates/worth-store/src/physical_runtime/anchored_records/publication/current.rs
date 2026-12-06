@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 use worth_store_physical_format::{PersistedRecordIdentity, RecordAnchor, MAXIMUM_RECORD_ANCHORS};
 
+use super::super::staging::{LedgerAdvance, StagingRole};
 use super::super::{
     AnchoredRecordMembership, AnchoredRecordName, AnchoredRecordPublicationFailure, AnchoredRecords,
 };
@@ -24,6 +25,8 @@ pub(super) enum CurrentDecision {
     Replace {
         target: u64,
         released: Vec<PersistedRecordIdentity>,
+        /// The staging ledger advance a session's final value makes.
+        ledger: Option<LedgerAdvance>,
     },
 }
 
@@ -45,6 +48,7 @@ impl AnchoredRecords<'_> {
         expected_generation: u64,
         payload: RequestedPayload,
         members: &AdmittedMembers,
+        role: Option<&StagingRole>,
     ) -> Result<CurrentDecision, Failure> {
         let reader = self.reader().map_err(Failure::Read)?;
         let anchors = reader.selected_record_anchors();
@@ -65,6 +69,11 @@ impl AnchoredRecords<'_> {
             },
             None => None,
         };
+        let adoption = match role {
+            Some(StagingRole::Adopt(adoption)) => Some(adoption),
+            Some(StagingRole::Ledger) | None => None,
+        };
+        let ledger = self.decide_adoption(&reader, adoption, members)?;
         if let Some(value) = current_value.as_ref().filter(|value| {
             value.selected.generation == target
                 && value.holds_content(payload.sha256, payload.bytes, members.contents())
@@ -79,12 +88,20 @@ impl AnchoredRecords<'_> {
         if current.is_none() && anchors.iter().count() == MAXIMUM_RECORD_ANCHORS {
             return Err(Failure::AnchorTableFull);
         }
-        members.require_carried_current(current_value.as_deref())?;
+        let frame = match (role, self.ledger(&reader)) {
+            (Some(StagingRole::Ledger), Ok(Some(ledger))) => Some(ledger.frame()),
+            _ => None,
+        };
+        members.require_carried_current(current_value.as_deref(), frame)?;
         let released = match (current, current_value.as_deref()) {
             (Some(anchor), Some(value)) => released_records(anchor, value, members),
             _ => Vec::new(),
         };
-        Ok(CurrentDecision::Replace { target, released })
+        Ok(CurrentDecision::Replace {
+            target,
+            released,
+            ledger,
+        })
     }
 }
 

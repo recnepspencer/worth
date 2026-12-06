@@ -6,15 +6,15 @@ use sha2::{Digest, Sha256};
 
 use super::super::membership::ValueMembership;
 use super::super::{
-    AnchoredRecordMember, AnchoredRecordName, AnchoredRecordPublicationFailure,
-    MAXIMUM_ANCHORED_RECORD_MEMBERS,
+    AnchoredRecordMember, AnchoredRecordMemberLocator, AnchoredRecordName,
+    AnchoredRecordPublicationFailure, MAXIMUM_ANCHORED_RECORD_MEMBERS,
 };
 use super::batch_capacity::BatchCapacity;
 
 type Failure = AnchoredRecordPublicationFailure;
 
 /// A member set whose new members hash to their keys and each fit one batch.
-pub(super) struct AdmittedMembers {
+pub(in crate::physical_runtime::anchored_records) struct AdmittedMembers {
     members: Vec<AnchoredRecordMember>,
 }
 
@@ -62,17 +62,28 @@ impl AdmittedMembers {
             .any(|member| matches!(member, AnchoredRecordMember::Carried { .. }))
     }
 
-    /// The records of the carried members.
+    /// The records of the carried and staged members: every member the
+    /// value keeps without writing it.
     pub(super) fn carried_records(
         &self,
     ) -> impl Iterator<Item = worth_store_physical_format::PersistedRecordIdentity> + '_ {
-        self.members.iter().filter_map(|member| match member {
-            AnchoredRecordMember::Carried { locator } => Some(locator.record().persisted()),
-            AnchoredRecordMember::New { .. }
-            | AnchoredRecordMember::NewIsolated { .. }
-            | AnchoredRecordMember::Shared { .. }
-            | AnchoredRecordMember::SharedIsolated { .. } => None,
-        })
+        self.members
+            .iter()
+            .filter_map(AnchoredRecordMember::kept)
+            .map(|locator| locator.record().persisted())
+    }
+
+    /// Each staged member with its index, in order.
+    pub(in crate::physical_runtime::anchored_records) fn staged(
+        &self,
+    ) -> impl Iterator<Item = (usize, &super::super::AnchoredRecordStagedMember)> + '_ {
+        self.members
+            .iter()
+            .enumerate()
+            .filter_map(|(index, member)| match member {
+                AnchoredRecordMember::Staged { member } => Some((index, member)),
+                _ => None,
+            })
     }
 
     /// Each member's content key and length, in order.
@@ -81,16 +92,18 @@ impl AdmittedMembers {
     }
 
     /// Refuses the first carried member the current value does not list.
-    /// With no current value, no member can be carried.
+    /// With no current value, no member can be carried. `frame` is the
+    /// current value's own record, which only a staging ledger step carries.
     pub(super) fn require_carried_current(
         &self,
         current: Option<&ValueMembership>,
+        frame: Option<AnchoredRecordMemberLocator>,
     ) -> Result<(), Failure> {
         for (index, member) in self.members.iter().enumerate() {
             let AnchoredRecordMember::Carried { locator } = member else {
                 continue;
             };
-            if !current.is_some_and(|value| value.lists(locator)) {
+            if frame != Some(*locator) && !current.is_some_and(|value| value.lists(locator)) {
                 return Err(Failure::CarriedMemberNotCurrent { index });
             }
         }
@@ -115,7 +128,8 @@ impl AdmittedMembers {
         sha.update((self.members.len() as u64).to_le_bytes());
         for member in &self.members {
             let (key, length) = member.content();
-            // Custody is not content: owned and shared members hash alike.
+            // Custody is not content: owned and shared members hash alike,
+            // and a staged member is kept exactly as a carried one is.
             let kind = match member.written() {
                 Some(written) if !written.isolated => 0,
                 None => 1,

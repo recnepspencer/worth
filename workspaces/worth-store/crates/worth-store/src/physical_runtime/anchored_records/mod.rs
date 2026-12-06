@@ -31,6 +31,13 @@
 //! back only an unselected pending append. A member of a current value was
 //! selected in a generation before its anchor's, so it stays reachable.
 //!
+//! Staging. A value too large to hold in memory at once is published through
+//! an `AnchoredRecordStagingSession` (see `staging`): each chunk is made
+//! durable and recorded in a Store-owned ledger before the caller serializes
+//! the next, and the final value adopts the staged chunks in the same root
+//! step that empties the ledger. The anchor advance stays the single commit
+//! point; an aborted or abandoned session's ledgered records are released.
+//!
 //! The ordered journals are also anchored, but they keep their own door:
 //! every ordered-journal name is reserved and cannot be named here, so the
 //! two doors share the anchor table but never an anchor.
@@ -60,6 +67,11 @@ pub use protected_membership::AnchoredRecordProtectedMembership;
 mod membership;
 pub(in crate::physical_runtime) mod publication;
 mod read;
+mod staging;
+pub use staging::{
+    AnchoredRecordStagedMember, AnchoredRecordStagingReclamation, AnchoredRecordStagingRefusal,
+    AnchoredRecordStagingSession,
+};
 mod value;
 mod verified_value;
 
@@ -112,6 +124,10 @@ impl AnchoredRecordName {
 pub(in crate::physical_runtime) struct AnchoredRecordState {
     unresolved: BTreeSet<RecordAnchorName>,
     admitting: bool,
+    /// Whether a staging session of this runtime is open.
+    staging_open: bool,
+    /// Sessions this runtime incarnation opened; each session's ordinal.
+    staging_sessions: u64,
     active: Option<std::sync::Weak<publication::operation::PublicationShared>>,
 }
 

@@ -8,7 +8,8 @@ Mirrors
                    the 16 KiB chunked copy and its table-plus-payload bill
                    this file replaced -> `copyChunked`, `copyingBill`
   workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/
-    member.rs                  `written`, `content` -> `written`, `content`
+    member.rs                  `written`, `content`, `kept` -> `written`, `content`;
+                               a staged member keys and digests as a carried one
     publication/admission.rs   `admit` key check -> `admits`,
                                `content_digest` kind byte -> `kind`
     publication/member_payload.rs
@@ -28,11 +29,11 @@ between the two bills admits only the shared transport (`red_to_green`). A
 member whose key does not hash its bytes is refused in either custody
 (`corrupted_refused`).
 -/
--- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:45-78 sha256:66df6238d306bd976b1a4aec742506fec6dd7f97d84b781e44938422c9c744e4
--- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:128-149 sha256:ec06ef5e5c824591755a5cef8fae8aee651c4dd148da9900c1a862a6499b09d2
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/member.rs:102-140 sha256:3547188553e9bef3fcba68b7d49ebe2ac1684fd402761ddaf49cf1da869aa49c
+-- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:55-91 sha256:f0fc119e6601f53882344727ea778f4e8c7d4eafbdf343fad225e839f24cc56a
+-- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:147-168 sha256:e6cba2e10b4fca9cdd1e49b34bb116ffda9a191c421ca208f8a598254dfe7456
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/member.rs:108-152 sha256:e8c1d806847ab5018e65ea750e606295da809ca083b03527571dd14eedd7a280
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/admission.rs:32-52 sha256:e783812e24346f4bb65c3e0b9d71c50e2e8d1663e0460ab8f191e092dd6e39b5
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/admission.rs:117-125 sha256:75df1e613b0a919a12b038ef83c10ab66e3dd3e5a746487b95407fe714ec9048
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/admission.rs:130-139 sha256:42bb387cc7cdcc84ecc7747c3f802c37b692802fa3ceff7a94039ffb2f284519
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/member_payload.rs:47-59 sha256:12429fb188b6c261c745a71ffbca1ec8a7fc15b107d268db08260d150f3c0810
 import Std
 
@@ -94,17 +95,22 @@ inductive Custody
 inductive Member
   | new (custody : Custody) (key : Nat) (bytes : List Nat) (isolated : Bool)
   | carried (key length : Nat)
+  /-- Made durable by a staging session and adopted without a rewrite; see
+  `specs/lean/anchored_staged_members`. Kept exactly as a carried member. -/
+  | staged (key length : Nat)
 
 /-- `content_digest`'s kind byte. -/
 def kind : Member → Nat
   | .new _ _ _ false => 0
   | .carried _ _ => 1
+  | .staged _ _ => 1
   | .new _ _ _ true => 2
 
 /-- `content`: the key and length a retry is compared by. -/
 def content : Member → Nat × Nat
   | .new _ key bytes _ => (key, bytes.length)
   | .carried key length => (key, length)
+  | .staged key length => (key, length)
 
 /-- Every input `content_digest` hashes for one member, in order. -/
 def entry (member : Member) : Nat × Nat × Nat :=
@@ -113,12 +119,14 @@ def entry (member : Member) : Nat × Nat × Nat :=
 def withCustody (custody : Custody) : Member → Member
   | .new _ key bytes isolated => .new custody key bytes isolated
   | .carried key length => .carried key length
+  | .staged key length => .staged key length
 
 theorem entry_custody_independent (custody : Custody) (member : Member) :
     entry (withCustody custody member) = entry member := by
   cases member with
   | new _ key bytes isolated => cases isolated <;> rfl
   | carried => rfl
+  | staged => rfl
 
 theorem content_digest_unchanged (digest : List (Nat × Nat × Nat) → δ)
     (custody : Custody) (members : List Member) :
@@ -135,6 +143,7 @@ theorem content_digest_unchanged (digest : List (Nat × Nat × Nat) → δ)
 def admits (hash : List Nat → Nat) : Member → Bool
   | .new _ key bytes _ => hash bytes == key
   | .carried _ _ => true
+  | .staged _ _ => true
 
 theorem admits_custody_independent (hash : List Nat → Nat) (custody : Custody)
     (member : Member) : admits hash (withCustody custody member) = admits hash member := by

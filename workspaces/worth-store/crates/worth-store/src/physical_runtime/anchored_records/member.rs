@@ -97,6 +97,12 @@ pub enum AnchoredRecordMember {
     Carried {
         locator: AnchoredRecordMemberLocator,
     },
+    /// A member an `AnchoredRecordStagingSession` already made durable,
+    /// adopted without rewriting. Admitted only by the publication that same
+    /// session finalizes; every other publication refuses it.
+    Staged {
+        member: super::AnchoredRecordStagedMember,
+    },
 }
 
 impl AnchoredRecordMember {
@@ -110,18 +116,32 @@ impl AnchoredRecordMember {
                 (*key, bytes.len() as u64)
             }
             Self::Carried { locator } => (locator.sha256, locator.length),
+            Self::Staged { member } => (member.locator().sha256, member.locator().length),
+        }
+    }
+
+    /// The record a carried or staged member keeps without writing it;
+    /// `None` for a member the publication writes.
+    pub(super) fn kept(&self) -> Option<AnchoredRecordMemberLocator> {
+        match self {
+            Self::Carried { locator } => Some(*locator),
+            Self::Staged { member } => Some(member.locator()),
+            Self::New { .. }
+            | Self::NewIsolated { .. }
+            | Self::Shared { .. }
+            | Self::SharedIsolated { .. } => None,
         }
     }
 
     /// The content a new member writes, whatever its custody; `None` for a
-    /// carried member.
+    /// carried or staged member.
     pub(super) fn written(&self) -> Option<WrittenMemberContent<'_>> {
         let (key, bytes, isolated): (_, &[u8], _) = match self {
             Self::New { key, bytes } => (key, bytes, false),
             Self::NewIsolated { key, bytes } => (key, bytes, true),
             Self::Shared { key, bytes } => (key, bytes, false),
             Self::SharedIsolated { key, bytes } => (key, bytes, true),
-            Self::Carried { .. } => return None,
+            Self::Carried { .. } | Self::Staged { .. } => return None,
         };
         Some(WrittenMemberContent {
             key: *key,
@@ -144,6 +164,9 @@ impl std::fmt::Debug for AnchoredRecordMember {
         let name = match self {
             Self::Carried { locator } => {
                 return f.debug_struct("Carried").field("locator", locator).finish();
+            }
+            Self::Staged { member } => {
+                return f.debug_struct("Staged").field("member", member).finish();
             }
             Self::New { .. } => "New",
             Self::NewIsolated { .. } => "NewIsolated",

@@ -12,11 +12,13 @@ mod home_capture;
 mod members;
 mod publication;
 mod selection_custody;
+mod staging;
 pub use complete::{
     PreparedCompleteRelationalSection, RelationalSectionCompleteCheckpointPreparation,
 };
 pub use home_capture::CapturedHomeRelationalSection;
 use publication::SectionPublication;
+pub use staging::{RelationalCheckpointStaging, RelationalCheckpointStagingDenial};
 
 #[derive(Debug)]
 pub enum RelationalSectionCheckpointDenial {
@@ -178,8 +180,29 @@ impl PreparedRelationalSection {
         ),
         RelationalSectionCheckpointDenial,
     > {
+        self.publication.prepare_members(
+            &self.checkpoint,
+            previous,
+            &members::StagedChunks::new(),
+            execution,
+        )
+    }
+    /// `prepare_members`, adopting the chunks `staging` made durable instead
+    /// of writing them; unchanged chunks are still carried from `previous`.
+    pub fn prepare_staged_members(
+        &self,
+        previous: &[AnchoredRecordMemberLocator],
+        staging: &RelationalCheckpointStaging,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<
+        (
+            Vec<AnchoredRecordMember>,
+            Option<ExecutionMemoryReservation>,
+        ),
+        RelationalSectionCheckpointDenial,
+    > {
         self.publication
-            .prepare_members(&self.checkpoint, previous, execution)
+            .prepare_members(&self.checkpoint, previous, staging.chunks(), execution)
     }
     pub fn publication_subject(
         &self,

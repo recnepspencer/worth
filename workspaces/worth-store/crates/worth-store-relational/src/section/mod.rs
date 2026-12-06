@@ -22,7 +22,8 @@ pub use selection::RelationalCheckpointSelectionSource;
 pub use attachment::RelationalStoreSection;
 pub use checkpoint::{
     CapturedHomeRelationalSection, PreparedCompleteRelationalSection, PreparedRelationalSection,
-    RelationalCheckpointSelectionProtection, RelationalSectionCheckpointDenial,
+    RelationalCheckpointSelectionProtection, RelationalCheckpointStaging,
+    RelationalCheckpointStagingDenial, RelationalSectionCheckpointDenial,
     RelationalSectionCompleteCheckpointPreparation,
 };
 pub use close::{

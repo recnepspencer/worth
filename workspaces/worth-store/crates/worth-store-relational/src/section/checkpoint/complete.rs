@@ -114,8 +114,33 @@ impl PreparedCompleteRelationalSection {
         ),
         Denial,
     > {
-        self.publication
-            .prepare_members(self.complete.checkpoint(), previous, execution)
+        self.publication.prepare_members(
+            self.complete.checkpoint(),
+            previous,
+            &super::members::StagedChunks::new(),
+            execution,
+        )
+    }
+    /// `prepare_members`, adopting the chunks `staging` made durable instead
+    /// of writing them; unchanged chunks are still carried from `previous`.
+    pub fn prepare_staged_members(
+        &self,
+        previous: &[AnchoredRecordMemberLocator],
+        staging: &super::RelationalCheckpointStaging,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<
+        (
+            Vec<AnchoredRecordMember>,
+            Option<ExecutionMemoryReservation>,
+        ),
+        Denial,
+    > {
+        self.publication.prepare_members(
+            self.complete.checkpoint(),
+            previous,
+            staging.chunks(),
+            execution,
+        )
     }
     pub fn publication_subject(
         &self,

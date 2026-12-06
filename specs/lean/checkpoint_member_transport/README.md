@@ -41,7 +41,7 @@ The proof shows:
 |---|---|
 | `worth-store-relational/.../section/checkpoint/members.rs` `bill` | `sharedBill` |
 | `members.rs` `unfunded_payload` | `unfunded` |
-| `worth-store/.../anchored_records/member.rs` `content`, `written` | `content`, `entry` |
+| `worth-store/.../anchored_records/member.rs` `content`, `written`, `kept` | `content`, `entry` (a staged member as a carried one) |
 | `publication/admission.rs` key check | `admits` |
 | `publication/admission.rs` `content_digest` kind byte | `kind` |
 | `publication/member_payload.rs` `SharedMemberSource::read_next` | `streamed` |
