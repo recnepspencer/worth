@@ -244,21 +244,31 @@ impl IndexingSubsystem {
         self.state.read().generations.latest(index, branch)
     }
 
-    pub fn exact_generation(
+    pub fn select_exact_generation(
         &self,
         index: DerivedIndexId,
         branch: Option<&BranchId>,
         version: VersionId,
         schema: SchemaVersionId,
-    ) -> Option<Arc<DerivedIndexGeneration>> {
+    ) -> crate::indexes::access::selected_index::PinnedIndexSelection {
+        use crate::indexes::access::selected_index::PinnedIndexSelection as Selection;
+
         let state = self.state.read();
-        if let Some(basis) = state.bases.get(branch, version) {
+        let generation = if let Some(basis) = state.bases.get(branch, version) {
             state.generations.note_payload_selection();
-            return (basis.schema == schema)
-                .then(|| basis.generation(index))
-                .flatten();
-        }
-        state.generations.exact(index, branch, version, schema)
+            if basis.schema != schema {
+                return Selection::Unavailable;
+            }
+            match basis.generation(index) {
+                None if basis.generation_is_empty(index) => return Selection::Empty,
+                generation => generation,
+            }
+        } else {
+            state.generations.exact(index, branch, version, schema)
+        };
+        generation.map_or(Selection::Unavailable, |generation| {
+            Selection::Materialized(generation.into())
+        })
     }
 
     pub fn published_generation_for_commit(

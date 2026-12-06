@@ -1,14 +1,18 @@
 //! A key scoped to its owner is rechecked at the exact head it commits to.
 use super::*;
 use worth_relational::facade::indexes::{
-    DerivedIndexDefinition, DerivedIndexId, DerivedIndexKind, RelatedEntityEndpoint,
-    RelatedEntityOrderingDirection, RelatedEntityOrderingField,
+    DerivedIndexDefinition, DerivedIndexDiscardRequest, DerivedIndexId, DerivedIndexKind,
+    RelatedEntityEndpoint, RelatedEntityOrderingDirection, RelatedEntityOrderingField,
 };
 use worth_relational::facade::mvcc::{
     BranchBoundRelationalTransaction, RelationalPublicationDenial, RelationalPublicationOutcome,
 };
+use worth_relational::facade::read::RelationalOwnedChildLookup;
+use worth_relational::facade::transactions::RelationalExecutionDenialCause;
 use worth_testkit_relational::aspect_storage::{
-    aspect_field_locator, publications::string_aspect_field_patch, AspectSchemaFixture,
+    aspect_field_locator,
+    publications::{string_aspect_field_patch, string_aspect_value},
+    AspectSchemaFixture,
 };
 
 const CHILD: KindId = KindId(1);
@@ -18,8 +22,7 @@ fn owned_by() -> KindId {
 }
 
 /// Every live edge's source is keyed by `summary.title` under its target.
-fn owning_runtime() -> RelationalRuntime {
-    let runtime = summary_runtime_with_kinds(None, false);
+fn install_owned_key(runtime: &RelationalRuntime) -> DerivedIndexId {
     runtime
         .index_authority()
         .register(DerivedIndexDefinition {
@@ -37,8 +40,8 @@ fn owning_runtime() -> RelationalRuntime {
             branch_scoped: false,
             unique_entity_kind: Some(CHILD),
         })
-        .unwrap();
-    runtime
+        .unwrap()
+        .index_id
 }
 
 fn owner(request: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime, key: &str) -> EntityId {
@@ -83,7 +86,8 @@ fn stage_child(
 fn independently_validated_children_meet_on_their_owners_key_at_the_commit_head() {
     let host = serial_request();
     let request = &ExecutionRequest::serial(&host);
-    let runtime = owning_runtime();
+    let runtime = summary_runtime_with_kinds(None, false);
+    install_owned_key(&runtime);
     let held = owner(request, &runtime, "held");
     let other = owner(request, &runtime, "other");
 
@@ -135,5 +139,62 @@ fn independently_validated_children_meet_on_their_owners_key_at_the_commit_head(
     runtime
         .snapshots()
         .release_snapshot(&first.snapshot)
+        .unwrap();
+}
+
+#[test]
+fn a_committed_pin_distinguishes_an_empty_owned_key_index_from_a_discarded_one() {
+    let host = serial_request();
+    let request = &ExecutionRequest::serial(&host);
+    let runtime = summary_runtime_with_kinds(None, true);
+    let index = install_owned_key(&runtime);
+    // Creating an owner of the other kind leaves the installed child index
+    // authoritatively empty at the first commit.
+    let other_kind = KindId(17);
+    let result = stage_summary(&runtime, other_kind, "owner", "owner", "open")
+        .commit(request, &runtime)
+        .unwrap();
+    let owner = result
+        .created_entity(&CreatedEntityRef {
+            partition_id: PartitionId::main(),
+            kind_id: other_kind,
+            client_key: ClientKey::raw("owner"),
+        })
+        .unwrap();
+    let lookup = RelationalOwnedChildLookup {
+        index,
+        relation_kind: owned_by(),
+        child_kind: CHILD,
+        locator: &aspect_field_locator(aspect_key("summary"), field_key("title")),
+        owner,
+        key: &string_aspect_value("absent"),
+    };
+    let pin = || {
+        runtime
+            .read_truth()
+            .pin_read_capability(&result.snapshot, &[index], request)
+            .unwrap()
+    };
+    let empty = pin();
+    assert_eq!(
+        empty.lookup_owned_child(request, lookup).unwrap().child(),
+        None
+    );
+
+    runtime
+        .index_authority()
+        .discard_generations(DerivedIndexDiscardRequest::all_bases(index))
+        .unwrap();
+    assert_eq!(
+        pin().lookup_owned_child(request, lookup),
+        Err(RelationalExecutionDenialCause::EquivalenceContractUnavailable)
+    );
+    assert_eq!(
+        empty.lookup_owned_child(request, lookup).unwrap().child(),
+        None
+    );
+    runtime
+        .snapshots()
+        .release_snapshot(&result.snapshot)
         .unwrap();
 }

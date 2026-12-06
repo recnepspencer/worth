@@ -72,24 +72,22 @@ fn pinned_read_shares_native_custody_and_outlives_the_runtime() {
             .as_ref(),
         runtime.indexes.definition(index).unwrap().as_ref()
     ));
-    let generation = runtime
-        .indexes
-        .exact_generation(
-            index,
-            None,
-            basis.version_id(),
-            read.query_context().schema_version,
-        )
-        .unwrap();
+    let selection = runtime.indexes.select_exact_generation(
+        index,
+        None,
+        basis.version_id(),
+        read.query_context().schema_version,
+    );
+    let generation = selection.materialized().unwrap();
     assert!(std::ptr::eq(
         &**read
             .indexes_for_test()
             .get(&index)
             .unwrap()
-            .generation
-            .as_ref()
+            .selection
+            .materialized()
             .unwrap(),
-        &*generation
+        &**generation
     ));
     let old_symbol = read.symbols().symbol("name");
     let projection = read.project_read();
