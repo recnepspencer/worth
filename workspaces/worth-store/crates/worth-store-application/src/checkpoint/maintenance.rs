@@ -124,7 +124,7 @@ impl CheckpointMaintenance {
         self.health()
     }
     /// Abnormal Home drop: the in-flight cycle is cancelled, never drained,
-    /// and its attempt stays for reopen recovery. The thread is still joined.
+    /// and its attempt stays for reopen recovery. Both threads are still joined.
     fn retire_upkeep_for_drop(&self) {
         self.retire(true);
     }
@@ -182,7 +182,7 @@ impl super::owner::HomeCheckpointOwner {
 }
 
 /// Declared first in its Home so it drops before every other Home part: a
-/// Home dropped without close cancels and joins its upkeep thread here,
+/// Home dropped without close cancels and joins its upkeep threads here,
 /// even while an in-flight cycle holds its own checkpoint-owner reference.
 pub(crate) struct HomeUpkeepDropGuard(Arc<super::owner::HomeCheckpointOwner>);
 impl HomeUpkeepDropGuard {

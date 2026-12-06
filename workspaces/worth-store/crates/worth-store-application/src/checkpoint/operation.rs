@@ -6,7 +6,7 @@ use super::{
     ApplicationHomeCheckpointDenial as Denial, ApplicationHomeCheckpointLimits,
 };
 use std::sync::Arc;
-pub(super) use upkeep_source::UpkeepSource;
+pub(super) use upkeep_source::{BacklogSource, UpkeepSource};
 use worth_execution::ExecutionRequest;
 use worth_runtime_world::facade::WorldCheckpointPort;
 use worth_store::physical_runtime::ServingPhysicalRuntime;
@@ -71,11 +71,14 @@ impl ApplicationHomeCheckpointOperation {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Option<Summary>, Denial> {
         let upkeep = self.owner.maintenance.upkeep();
-        // Background upkeep also publishes the WAL-first committed backlog:
-        // a backlog at the soft bound wakes it even when no checkpoint is due.
-        let backlog = upkeep.is_some() && self.serving.committed_backlog_drain_due();
-        if !backlog
-            && !self.owner.maintenance.is_active()
+        // The Home's backlog drainer publishes the WAL-first committed
+        // backlog at the soft bound, beside any checkpoint upkeep runs.
+        if let Some(upkeep) = upkeep.as_ref()
+            && self.serving.committed_backlog_drain_due()
+        {
+            upkeep.request_drain()?;
+        }
+        if !self.owner.maintenance.is_active()
             && self.native.cold_storage_reads().is_some()
             && self
                 .owner
@@ -99,8 +102,8 @@ impl ApplicationHomeCheckpointOperation {
     ) -> Option<worth_store::physical_runtime::CommittedBacklogDrainLease> {
         self.serving.delegate_committed_backlog_drain()
     }
-    /// Each upkeep cycle first publishes a WAL-first backlog at the soft bound,
-    /// beside commits.
+    /// Each upkeep cycle first publishes a WAL-first backlog still at the soft
+    /// bound, beside commits, so its stop is terminal for upkeep too.
     pub(in crate::checkpoint) fn publish_committed_backlog(&self) -> Result<(), Denial> {
         // Below the soft bound the checkpoint, if one is due, publishes the
         // chain itself; a drain would only add a root publication per cycle.

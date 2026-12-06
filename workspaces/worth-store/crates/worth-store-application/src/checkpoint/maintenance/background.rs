@@ -1,9 +1,12 @@
 //! One persistent Home-owned upkeep thread runs due checkpoints off the commit path.
 //!
-//! It also owns the Store's WAL-first committed backlog: a commit whose
-//! backlog reaches the soft bound wakes the thread, and a cycle that finds it
-//! there publishes it beside commits first. A commit publishes the backlog
-//! itself only at the hard bound, when writers outrun the drain.
+//! Its sibling, the backlog drainer (`backlog_drain`), owns the Store's
+//! WAL-first committed backlog: a commit whose backlog reaches the soft bound
+//! wakes the drainer, which publishes it beside commits and beside an upkeep
+//! checkpoint in flight. A cycle that finds the backlog due still publishes
+//! it before its checkpoint, so a stopped publication is terminal whichever
+//! thread meets it. A commit publishes the backlog itself only at the hard
+//! bound, when writers outrun the drain.
 //!
 //! A commit that may have made a checkpoint due only raises `requested` and
 //! signals the thread: one lock, one notify, no allocation. Commits keep
@@ -19,8 +22,12 @@
 //! leave the debt unrelieved. One such cycle may be a commit that raced
 //! capture; the next cycle runs while this writer is parked. The hard bound
 //! is the one installed with the thread, never a caller's.
-//! Retirement stops and joins the thread; a panicked cycle is kept as health
-//! and refuses every later wake and the close capture.
+//! Retirement stops and joins both threads; a panicked cycle or drain turn is
+//! kept as health and refuses every later wake and the close capture.
+mod backlog_drain;
+#[cfg(test)]
+mod cycle_controls;
+
 use super::worker::{MaintenanceWorker, WORKER_STACK_BYTES};
 use super::{panic_boundary::contain, UpkeepFailure};
 use crate::checkpoint::operation::UpkeepSource;
@@ -46,6 +53,11 @@ struct UpkeepState {
     completed_cycles: u64,
     /// The last completed cycle published a checkpoint.
     last_cycle_relieved: bool,
+    /// A commit found the backlog at the soft bound since the drainer's last turn.
+    drain_requested: bool,
+    /// The upkeep thread is leaving: the drainer exits before it does.
+    upkeep_exiting: bool,
+    drain_exited: bool,
     #[cfg(test)]
     panic_next_cycle: bool,
     #[cfg(test)]
@@ -54,22 +66,24 @@ struct UpkeepState {
     holding: bool,
 }
 
-/// The commit-facing half: wake, backpressure and worker health.
+/// The commit-facing half: wakes, backpressure and worker health.
 #[derive(Debug)]
 pub(in crate::checkpoint) struct UpkeepSignal {
     state: Mutex<UpkeepState>,
     wake: Condvar,
+    drain_wake: Condvar,
     completed: Condvar,
     /// Uncovered WAL bytes at which a commit waits: the installed limit.
     hard: u64,
 }
 
-/// The Home-owned half: the only handle that can stop and join the thread.
+/// The Home-owned half: the only handle that can stop and join the threads.
 #[derive(Debug)]
 pub(super) struct BackgroundUpkeep {
     signal: Arc<UpkeepSignal>,
     worker: Arc<MaintenanceWorker>,
     thread: std::thread::JoinHandle<()>,
+    drainer: std::thread::JoinHandle<()>,
 }
 
 impl UpkeepSignal {
@@ -137,6 +151,15 @@ impl UpkeepSignal {
         Ok(Some(state.completed_cycles))
     }
 
+    /// Retirement: every thread and parked writer observes `stopping`.
+    fn stop(&self) {
+        let mut state = self.lock();
+        state.stopping = true;
+        self.wake.notify_all();
+        self.drain_wake.notify_all();
+        self.completed.notify_all();
+    }
+
     pub(in crate::checkpoint) fn check_health(&self) -> Result<(), Denial> {
         self.lock()
             .failure
@@ -150,24 +173,6 @@ impl UpkeepSignal {
         }
         Ok(!state.stopping && !state.exited)
     }
-
-    #[cfg(test)]
-    pub(in crate::checkpoint) fn panic_next_cycle(&self) {
-        self.lock().panic_next_cycle = true;
-    }
-
-    /// The next cycle holds its Home parts until the worker is cancelled.
-    /// The probe reports whether it is holding and whether the thread exited.
-    #[cfg(test)]
-    pub(in crate::checkpoint) fn hold_next_cycle(
-        self: Arc<Self>,
-    ) -> impl Fn() -> (bool, bool) + use<> {
-        self.lock().hold_next_cycle = true;
-        move || {
-            let state = self.lock();
-            (state.holding, state.exited)
-        }
-    }
 }
 
 impl BackgroundUpkeep {
@@ -177,12 +182,8 @@ impl BackgroundUpkeep {
             .extend(std::alloc::Layout::new::<UpkeepSignal>())
             .ok()?
             .0;
-        let task = std::alloc::Layout::new::<(
-            Arc<UpkeepSignal>,
-            Arc<MaintenanceWorker>,
-            UpkeepSource,
-            CommittedBacklogDrainLease,
-        )>();
+        let task =
+            std::alloc::Layout::new::<(Arc<UpkeepSignal>, Arc<MaintenanceWorker>, UpkeepSource)>();
         let handle = std::alloc::Layout::new::<std::thread::JoinHandle<()>>();
         Some(
             signal
@@ -192,17 +193,15 @@ impl BackgroundUpkeep {
                 .extend(handle)
                 .ok()?
                 .0
+                .extend(backlog_drain::control_layout()?)
+                .ok()?
+                .0
                 .pad_to_align(),
         )
     }
 
-    // Sanctioned category: Home automatic checkpoint isolation. Source item:
-    // BackgroundUpkeep::start. Exactly one persistent thread per installed
-    // Home; retirement joins it before the close capture.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Home upkeep: one persistent Host-funded worker runs due checkpoints off the commit path and is joined at retirement"
-    )]
+    /// Starts the drainer, then the upkeep thread; a drainer left without
+    /// its upkeep thread is stopped and joined before the refusal.
     pub(super) fn start(
         worker: Arc<MaintenanceWorker>,
         source: UpkeepSource,
@@ -212,52 +211,81 @@ impl BackgroundUpkeep {
         let signal = Arc::new(UpkeepSignal {
             state: Mutex::default(),
             wake: Condvar::new(),
+            drain_wake: Condvar::new(),
             completed: Condvar::new(),
             hard,
         });
-        let thread = std::thread::Builder::new()
-            .stack_size(WORKER_STACK_BYTES)
-            .spawn({
-                let signal = signal.clone();
-                let worker = worker.clone();
-                move || serve(&signal, &worker, &source, drain)
-            })
-            .map_err(|cause| Denial::Maintenance(Maintenance::WorkerCreation(cause.kind())))?;
+        let drainer = backlog_drain::start(&signal, source.backlog(), drain)?;
+        let thread = match Self::start_upkeep(&signal, &worker, source) {
+            Ok(thread) => thread,
+            Err(refused) => {
+                signal.stop();
+                let _ = drainer.join();
+                return Err(refused);
+            }
+        };
         Ok(Self {
             signal,
             worker,
             thread,
+            drainer,
         })
+    }
+
+    // Sanctioned category: Home automatic checkpoint isolation. Source item:
+    // BackgroundUpkeep::start_upkeep. Exactly one persistent thread per
+    // installed Home; retirement joins it before the close capture.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Home upkeep: one persistent Host-funded worker runs due checkpoints off the commit path and is joined at retirement"
+    )]
+    fn start_upkeep(
+        signal: &Arc<UpkeepSignal>,
+        worker: &Arc<MaintenanceWorker>,
+        source: UpkeepSource,
+    ) -> Result<std::thread::JoinHandle<()>, Denial> {
+        std::thread::Builder::new()
+            .stack_size(WORKER_STACK_BYTES)
+            .spawn({
+                let signal = signal.clone();
+                let worker = worker.clone();
+                move || serve(&signal, &worker, &source)
+            })
+            .map_err(|cause| Denial::Maintenance(Maintenance::WorkerCreation(cause.kind())))
     }
 
     pub(super) fn signal(&self) -> Arc<UpkeepSignal> {
         self.signal.clone()
     }
 
-    /// Stop and join. Clean retirement drains the in-flight cycle; `cancel`
-    /// (abnormal drop) stops it at its next poll instead.
+    /// Stop and join both threads. Clean retirement drains the in-flight
+    /// cycle and drain turn; `cancel` (abnormal drop) stops the cycle at its
+    /// next poll instead. A drain turn is a bounded publication and finishes.
     pub(super) fn retire(self, cancel: bool) -> Option<UpkeepFailure> {
         let Self {
             signal,
             worker,
             thread,
+            drainer,
         } = self;
-        {
-            let mut state = signal.lock();
-            state.stopping = true;
-            signal.wake.notify_all();
-            signal.completed.notify_all();
-        }
+        signal.stop();
         if cancel {
             worker.cancel();
         }
-        // The upkeep thread itself released the last Home owner: it is past
-        // its final cycle and exits without touching the Home again.
-        if thread.thread().id() == std::thread::current().id() {
+        // One of the threads itself released the last Home owner: both are
+        // past their final turn and exit without touching the Home again.
+        let current = std::thread::current().id();
+        if thread.thread().id() == current || drainer.thread().id() == current {
             return None;
         }
-        if let Err(payload) = thread.join() {
-            contain(move || drop(payload));
+        let mut panicked = false;
+        for joined in [thread.join(), drainer.join()] {
+            if let Err(payload) = joined {
+                contain(move || drop(payload));
+                panicked = true;
+            }
+        }
+        if panicked {
             return Some(UpkeepFailure::WorkerPanicked);
         }
         signal.lock().failure
@@ -266,48 +294,51 @@ impl BackgroundUpkeep {
 
 /// Publishes the thread's exit however `serve` leaves, unwinding included,
 /// so a parked writer never waits on a thread that is gone. Soft-bound
-/// backlog publication belongs to the thread until then: the drain lease is
-/// released first, so whoever observes the exit finds commits publishing
-/// the backlog inline again.
+/// backlog publication belongs to the drainer until then: it is stopped and
+/// has released the drain lease first, so whoever observes the exit finds
+/// commits publishing the backlog inline again.
 struct ExitNotice<'a> {
     signal: &'a UpkeepSignal,
-    drain: Option<CommittedBacklogDrainLease>,
     failure: Option<UpkeepFailure>,
 }
 impl Drop for ExitNotice<'_> {
     fn drop(&mut self) {
-        drop(self.drain.take());
         let mut state = self.signal.lock();
+        state.upkeep_exiting = true;
+        self.signal.drain_wake.notify_all();
+        while !state.drain_exited {
+            state = self
+                .signal
+                .completed
+                .wait(state)
+                .unwrap_or_else(|error| error.into_inner());
+        }
         state.exited = true;
-        state.failure = if std::thread::panicking() {
+        let failure = if std::thread::panicking() {
             Some(UpkeepFailure::WorkerPanicked)
         } else {
             self.failure
         };
+        state.failure = state.failure.or(failure);
         self.signal.completed.notify_all();
     }
 }
 
-fn serve(
-    signal: &UpkeepSignal,
-    worker: &MaintenanceWorker,
-    source: &UpkeepSource,
-    drain: CommittedBacklogDrainLease,
-) {
+fn serve(signal: &UpkeepSignal, worker: &MaintenanceWorker, source: &UpkeepSource) {
     let mut exit = ExitNotice {
         signal,
-        drain: Some(drain),
         failure: None,
     };
     loop {
         let mut state = signal.lock();
-        while !state.requested && !state.stopping {
+        // A terminal failure the drainer recorded ends upkeep too.
+        while !state.requested && !state.stopping && state.failure.is_none() {
             state = signal
                 .wake
                 .wait(state)
                 .unwrap_or_else(|error| error.into_inner());
         }
-        if state.stopping {
+        if state.stopping || state.failure.is_some() {
             break;
         }
         state.requested = false;

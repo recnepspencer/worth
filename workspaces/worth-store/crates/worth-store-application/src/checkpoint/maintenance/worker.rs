@@ -43,11 +43,13 @@ impl MaintenanceWorker {
             .0
             .pad_to_align();
         // The persistent upkeep thread replaces, never coexists with, the
-        // joined worker: its stack is the same bill; its control adds here.
+        // joined worker: its stack is the same bill; its control adds here,
+        // and so does the stack of the backlog drainer that runs beside it.
         let upkeep =
             super::background::BackgroundUpkeep::control_layout().ok_or(Denial::SizeLimit)?;
-        let backing = WORKER_STACK_BYTES
-            .checked_add(WORKER_STACK_ROUNDING_BYTES)
+        let stack = WORKER_STACK_BYTES + WORKER_STACK_ROUNDING_BYTES;
+        let backing = stack
+            .checked_add(stack)
             .and_then(|bytes| bytes.checked_add(task.size()))
             .and_then(|bytes| bytes.checked_add(handle.size()))
             .and_then(|bytes| bytes.checked_add(owner.size()))
