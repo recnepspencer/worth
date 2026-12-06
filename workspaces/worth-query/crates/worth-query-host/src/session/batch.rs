@@ -18,12 +18,13 @@ use worth_query_publication::facade::application_entry::{
 use super::WorthQueryHostSession;
 use crate::application_home::branch_catalog::HomeUndoStepLabel;
 
-use super::UndoDenial;
+use super::{UndoDenial, UndoHeadToken};
 
 pub struct SessionBatch<'call, 'home, Schema: ApplicationSchema, Program> {
     session: &'call WorthQueryHostSession<'home, Schema, Program>,
     label: Option<HomeUndoStepLabel>,
     ordered: bool,
+    expected_head: Option<UndoHeadToken>,
 }
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
@@ -32,6 +33,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
             session: self,
             label: None,
             ordered: false,
+            expected_head: None,
         }
     }
 }
@@ -43,6 +45,17 @@ impl<Schema: ApplicationSchema, Program> SessionBatch<'_, '_, Schema, Program> {
     /// ordinary effect conflict rules still apply to overlapping writes.
     pub fn ordered(mut self) -> Self {
         self.ordered = true;
+        self
+    }
+
+    /// Requires a fresh batch to start at this branch head.
+    ///
+    /// Take the token from a serving-head snapshot or the undo cursor. A
+    /// stale head yields an uncommitted `ExpectedHeadMoved` denial and leaves
+    /// the caller key unused. The same key and intent recover the original
+    /// receipt first, including after reopening a Directory Home.
+    pub fn at_head(mut self, expected: UndoHeadToken) -> Self {
+        self.expected_head = Some(expected);
         self
     }
 
@@ -86,6 +99,7 @@ where
     {
         let runtime = self.session.home.runtime();
         let ordered = self.ordered;
+        let expected = self.expected_head.map(UndoHeadToken::for_comparison);
         self.execute(|draft, phase| {
             let mut stages = if ordered {
                 draft.ordered().idempotency(key).runtime_stages(runtime)
@@ -93,7 +107,10 @@ where
                 draft.idempotency(key).runtime_stages(runtime)
             };
             match author(&mut stages) {
-                Ok(()) => stages.execute_performed_in_advancement(phase).map(Ok),
+                Ok(()) => stages
+                    .at_expected_head(expected)
+                    .execute_performed_in_advancement(phase)
+                    .map(Ok),
                 Err(refusal) => Ok(Err(refusal)),
             }
         })

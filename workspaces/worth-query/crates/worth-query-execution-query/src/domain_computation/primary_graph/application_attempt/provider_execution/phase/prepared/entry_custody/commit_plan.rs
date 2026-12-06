@@ -181,11 +181,15 @@ impl<'a, Schema> CommitPlan<'a, Schema> {
         unseen: &'a UnseenAuthoredEnvelope<'a>,
         application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     ) -> Self {
-        self.with_lane(PublicationLane::EditEnvelope {
+        let plan = self.with_lane(PublicationLane::EditEnvelope {
             presented,
             unseen,
             application,
-        })
+        });
+        match unseen.expected_head.as_ref() {
+            Some(expected) => plan.at_expected_head(expected),
+            None => plan,
+        }
     }
 
     pub fn for_conditional_operation(self) -> Self {

@@ -318,6 +318,8 @@ You can fork an entire multi-product database instantaneously from a live head, 
 
 Use `session.run_with_key_at_head(intent, &key, expected)` to commit a fresh keyed mutation only at the supplied branch head. A stale head leaves the key available for a later attempt. Once the key commits, the same intent recovers the original receipt regardless of the supplied head, including after a Directory Home reopens. A changed intent returns `IdempotencyIntentDrift`.
 
+Use `session.batch().ordered().at_head(expected).run(key, author)` to apply the same branch-head precondition to a keyed edit envelope. A successful envelope commits its authored stages and required coupled outputs together. A stale fresh key yields the typed `ExpectedHeadMoved` denial and remains available for retry. A committed key still recovers the original envelope receipt for the same intent, including after a Directory Home reopens.
+
 ### Personal Workspace Undo & Redo
 Use `session.undo()` or `owned_session.undo()` to move a personal workspace backward or forward along its own history without writing a commit. `cursor()` returns an `UndoHeadToken` for compare-and-swap protection. A stale token refuses with `HeadMoved`. `watch()` returns an `UndoWatch` that reports cursor changes so an editor can keep its controls current.
 

@@ -351,7 +351,7 @@ impl<S> CapturedAuthoredEditStage<S> {
         self.executor.bind_correction(intent);
         self
     }
-    pub fn same_admitted_basis(&self, other: &Self) -> bool {
+    pub(super) fn same_admitted_basis(&self, other: &Self) -> bool {
         self.before == other.before
     }
     pub fn subject(&self) -> super::dag::DeclaredEditStage {

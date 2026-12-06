@@ -15,6 +15,7 @@ pub struct WorthQueryEditEnvelope<'a, S, Stages> {
 pub struct WorthQueryKeyedEditEnvelope<'a, S, Stages, Key> {
     pub(super) envelope: WorthQueryEditEnvelope<'a, S, Stages>,
     pub(super) key: Key,
+    pub(super) expected_head: Option<WorthQueryExpectedHead>,
 }
 impl<'a, S: ApplicationSchema> WorthQueryApplicationRequest<'a, 'a, 'a, S> {
     pub fn edit_envelope(&self) -> WorthQueryEditEnvelope<'a, S, NoEditStages> {
@@ -116,6 +117,7 @@ impl<'a, S: ApplicationSchema, Stages> WorthQueryEditEnvelope<'a, S, Stages> {
         WorthQueryKeyedEditEnvelope {
             envelope: self,
             key,
+            expected_head: None,
         }
     }
 }

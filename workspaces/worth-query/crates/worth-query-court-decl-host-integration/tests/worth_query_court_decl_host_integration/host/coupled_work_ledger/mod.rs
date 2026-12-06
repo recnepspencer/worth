@@ -1,4 +1,5 @@
 //! Coupled outputs report exactly the producer evaluations an authored batch causes.
+mod expected_head;
 mod operations;
 mod program;
 mod schema;
@@ -8,7 +9,7 @@ use std::convert::Infallible;
 use worth_query_host::{
     facade::{
         admission::authenticated_principal::WorthQueryAdmissionClock,
-        application_entry::WorthQueryEditEnvelopeOutcome, WorthQueryHomeCloseOptions,
+        application_entry::WorthQueryEditEnvelopeOutcome, SessionBatch, WorthQueryHomeCloseOptions,
     },
     Home, Session,
 };
@@ -33,7 +34,7 @@ fn coupled_producer_counts_follow_input_changes_after_cold_reopen() {
     let session = home.local_session(local_principal(), &clock).unwrap();
     let (outcome, ledger) = session
         .with_work_ledger()
-        .record(|session| publish(session, 1, (SHARED, Some(11)), Some(101)));
+        .record(|session| publish(session.batch(), 1, (SHARED, Some(11)), Some(101)));
     assert!(
         matches!(
             outcome,
@@ -57,7 +58,7 @@ fn close(home: Home<Program>) {
 
 fn seed_publications(home: &Home<Program>, clock: &WorthQueryAdmissionClock) {
     let session = home.local_session(local_principal(), clock).unwrap();
-    let outcome = publish(&session, 1, (SHARED, Some(11)), Some(101));
+    let outcome = publish(session.batch(), 1, (SHARED, Some(11)), Some(101));
     assert!(
         matches!(outcome, WorthQueryEditEnvelopeOutcome::Committed(_)),
         "{outcome:?}"
@@ -74,7 +75,7 @@ fn assert_changes(home: &Home<Program>, clock: &WorthQueryAdmissionClock) {
         let session = home.local_session(local_principal(), clock).unwrap();
         let (outcome, ledger) = session
             .with_work_ledger()
-            .record(|session| publish(session, key, input, override_value));
+            .record(|session| publish(session.batch(), key, input, override_value));
         assert!(
             matches!(outcome, WorthQueryEditEnvelopeOutcome::Committed(_)),
             "{outcome:?}"
@@ -85,13 +86,12 @@ fn assert_changes(home: &Home<Program>, clock: &WorthQueryAdmissionClock) {
 }
 
 fn publish(
-    session: &Session<'_, Program>,
+    batch: SessionBatch<'_, '_, schema::Schema, Program>,
     key: u64,
     (input, value): (u64, Option<u64>),
     override_value: Option<u64>,
 ) -> WorthQueryEditEnvelopeOutcome {
-    session
-        .batch()
+    batch
         .ordered()
         .run(key, |batch| {
             batch.push_stage::<Root, _>(SetInput {

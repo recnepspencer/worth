@@ -1,4 +1,5 @@
 //! Admission, idempotency resolution, and settlement of a keyed edit envelope.
+use super::AuthoredEnvelopeResolution as Resolution;
 use super::*;
 
 impl<S, Stages: EditStageList<S>, Key> WorthQueryKeyedEditEnvelope<'_, S, Stages, Key>
@@ -145,41 +146,43 @@ where
                 ),
             )
         })?;
-        let mut captured = Vec::new();
-        for (ordinal, entry) in entries.iter().enumerate() {
-            captured.push(entry.secondary(context, program, phase, &key, ordinal)?);
-        }
-        if let Some(stage) = captured
-            .iter()
-            .skip(1)
-            .find(|stage| !stage.same_admitted_basis(&captured[0]))
-        {
-            return Ok(WorthQueryEditEnvelopeOutcome::AdmissionBasisChanged(
-                stage.subject(),
-            ));
-        }
-        if let Some(discovery) = self.envelope.stages.discovery(&key) {
-            if stage_count != 1
-                || !matches!(context.order, ApplicationEditEnvelopeOrder::OrderedAuthored)
-            {
-                return Err(WorthQueryEditEnvelopeExecutionDenial::envelope(
-                    Program::IDENTITY.as_str(),
-                    WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired,
+        let capture = || {
+            let mut captured = Vec::new();
+            for (ordinal, entry) in entries.iter().enumerate() {
+                captured.push(entry.secondary(context, program, phase, &key, ordinal)?);
+            }
+            if let Some(discovery) = self.envelope.stages.discovery(&key) {
+                if stage_count != 1
+                    || !matches!(context.order, ApplicationEditEnvelopeOrder::OrderedAuthored)
+                {
+                    return Err(WorthQueryEditEnvelopeExecutionDenial::envelope(
+                        Program::IDENTITY.as_str(),
+                        WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired,
+                    ));
+                }
+                let prefix = captured.pop().expect("one authored prefix");
+                captured.push(prefix.with_discovery(
+                    &worth_query_execution::publication_boundary::program_publication_access(),
+                    discovery,
                 ));
             }
-            let prefix = captured.pop().expect("one authored prefix");
-            captured.push(prefix.with_discovery(
-                &worth_query_execution::publication_boundary::program_publication_access(),
-                discovery,
-            ));
-        }
-        let admissions = captured.clone();
-        let continue_after_resolution = |resolution: AuthoredEnvelopeResolution<'_>| {
+            Ok(captured)
+        };
+        let expected_head = self.expected_head;
+        let continue_after_resolution = |mut captured: Vec<_>, resolution: Resolution<'_>| {
             let unseen = match resolution {
-                AuthoredEnvelopeResolution::Recorded(resolution) => {
+                Resolution::Recorded(resolution) => {
                     return super::replay::recorded(resolution).map_err(envelope_failure);
                 }
-                AuthoredEnvelopeResolution::Unseen(unseen) => unseen,
+                Resolution::Refused(cause) => {
+                    return Ok(WorthQueryEditEnvelopeOutcome::Uncommitted(
+                        WorthQueryApplicationUncommitted::Denied(cause),
+                    ));
+                }
+                Resolution::AdmissionBasisChanged(stage) => {
+                    return Ok(WorthQueryEditEnvelopeOutcome::AdmissionBasisChanged(stage));
+                }
+                Resolution::Unseen(unseen) => unseen,
             };
             if purpose == AuthoredEnvelopeResolutionPurpose::ResolveOnly {
                 return Ok(WorthQueryEditEnvelopeOutcome::Unseen);
@@ -256,6 +259,13 @@ where
                     receipt.stage_count = receipt.stage_count.max(stage_count);
                     Ok(WorthQueryEditEnvelopeOutcome::Committed(receipt))
                 }
+                WorthQueryEditEnvelopeOutcome::Uncommitted(
+                    WorthQueryApplicationUncommitted::ProductStale(_),
+                ) if expected_head.is_some() => Ok(WorthQueryEditEnvelopeOutcome::Uncommitted(
+                    WorthQueryApplicationUncommitted::Denied(
+                        WorthQueryApplicationCommitDenial::expected_head_moved(),
+                    ),
+                )),
                 WorthQueryEditEnvelopeOutcome::Uncommitted(mut outcome) => {
                     for (ordinal, entry) in entries.iter().enumerate() {
                         if let Some(cause) = entry.take_admission_denial() {
@@ -280,9 +290,11 @@ where
             &worth_query_execution::publication_boundary::program_publication_access(),
             phase,
             application,
-            &admissions,
+            context.branch,
             intent,
             purpose,
+            expected_head,
+            capture,
             continue_after_resolution,
         )
         .map_err(|cause| {
