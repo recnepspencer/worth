@@ -1,8 +1,12 @@
 //! Whole-envelope inspection stays governed by every real nominal admission.
-use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::ports::{
+    ProductBranchInternalPort as _, ProductBranchLeaseInternalPort as _,
+    ProductPublicationBindingInternalPort as _,
+};
 use super::*;
+use crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
-use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
+use worth_query_execution_contracts::facade::{WorthQueryAdvancementDenial, WorthQueryExpectedHead};
 use crate::domain_computation::primary_graph::application_attempt::idempotency::envelope_candidates::EnvelopeCandidates;
 use crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination;
 use worth_query_declaration::facade::application_operation::ApplicationEditIntentIdentity;
@@ -16,6 +20,7 @@ pub struct UnseenAuthoredEnvelope<'a> {
     pub(super) intent: ApplicationEditIntentIdentity,
     pub(in crate::domain_computation::primary_graph) coordination:
         &'a WorthQueryApplicationBranchCommitCoordination<'a>,
+    pub(in crate::domain_computation::primary_graph) expected_head: Option<WorthQueryExpectedHead>,
     bindings: &'a [WorthQueryApplicationIdempotencyBinding],
 }
 impl UnseenAuthoredEnvelope<'_> {
@@ -32,6 +37,8 @@ impl UnseenAuthoredEnvelope<'_> {
 pub enum AuthoredEnvelopeResolution<'a> {
     Unseen(UnseenAuthoredEnvelope<'a>),
     Recorded(crate::domain_computation::primary_graph::WorthQueryApplicationIdempotencyResolution),
+    Refused(WorthQueryApplicationCommitDenial),
+    AdmissionBasisChanged(super::DeclaredEditStage),
 }
 
 /// Resolution-only admission must not resume another pending publication.
@@ -65,22 +72,51 @@ worth_query_admission::query_denial_report!(
 );
 
 /// The callback cannot retain a coordination grant after the owning lane closes.
-pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
+#[allow(clippy::too_many_arguments)]
+pub fn with_resolved_edit_envelope<S: ApplicationSchema, R, E>(
     _access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
     phase: &WorthQueryAdvancementPhase<'_>,
     application: &dyn crate::ports::ApplicationRuntimeRef<S>,
-    stages: &[CapturedAuthoredEditStage<S>],
+    target: crate::basis::WorthQueryProductBranch,
     intent: ApplicationEditIntentIdentity,
     purpose: AuthoredEnvelopeResolutionPurpose,
-    proceed: impl FnOnce(AuthoredEnvelopeResolution<'_>) -> R,
-) -> Result<R, AuthoredEnvelopeResolutionDenial> {
+    expected_head: Option<WorthQueryExpectedHead>,
+    capture: impl FnOnce() -> Result<Vec<CapturedAuthoredEditStage<S>>, E>,
+    proceed: impl FnOnce(
+        Vec<CapturedAuthoredEditStage<S>>,
+        AuthoredEnvelopeResolution<'_>,
+    ) -> Result<R, E>,
+) -> Result<Result<R, E>, AuthoredEnvelopeResolutionDenial> {
     let application = application.runtime_inner();
+    let execution = phase
+        .checked_execution_request_for(application.product_runtime())
+        .map_err(AuthoredEnvelopeResolutionDenial::Request)?;
+    let lane = application
+        .primary_provider
+        .application_branch_commit_lane_for_occurrence(target.occurrence());
+    // An exact-head envelope must capture all nominal admissions under one
+    // writer, so a racing commit cannot split the basis before key resolution.
+    let coordination = expected_head.map(|_| lane.enter());
+    let stages = match capture() {
+        Ok(stages) => stages,
+        Err(denial) => return Ok(Err(denial)),
+    };
     let first = stages.first().ok_or_else(Denial::foreign_admission)?;
+    if let Some(stage) = stages
+        .iter()
+        .skip(1)
+        .find(|stage| !stage.same_admitted_basis(first))
+    {
+        let subject = stage.subject();
+        return Ok(proceed(
+            stages,
+            AuthoredEnvelopeResolution::AdmissionBasisChanged(subject),
+        ));
+    }
     if stages.iter().enumerate().any(|(index, stage)| {
-        !stage.same_admitted_basis(first)
-            || stages[..index]
-                .iter()
-                .any(|earlier| earlier.identity == stage.identity)
+        stages[..index]
+            .iter()
+            .any(|earlier| earlier.identity == stage.identity)
     }) {
         return Err(Denial::foreign_admission().into());
     }
@@ -89,13 +125,10 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
     if product.observation() != &first.before {
         return Err(Denial::foreign_admission().into());
     }
-    let execution = phase
-        .checked_execution_request_for(application.product_runtime())
-        .map_err(AuthoredEnvelopeResolutionDenial::Request)?;
-    let lane = application
-        .primary_provider
-        .application_branch_commit_lane(product.observation());
-    let coordination = lane.enter();
+    let coordination = coordination.unwrap_or_else(|| lane.enter());
+    if !coordination.admits(product.observation()) {
+        return Err(Denial::foreign_admission().into());
+    }
     let capacity = || {
         Denial::from_provider(worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolutionDenial::RetentionCapacityExhausted)
     };
@@ -115,8 +148,9 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
     if bindings.capacity() != stages.len() {
         return Err(capacity().into());
     }
+    let publication = product.publication_binding();
     let resolution = govern(
-        stages,
+        &stages,
         &context,
         &coordination,
         intent,
@@ -129,7 +163,7 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
                     .resolve_envelope_idempotency_at_product(
                         &execution,
                         &candidates,
-                        &product.publication_binding(),
+                        &publication,
                         purpose,
                         retired,
                     )
@@ -138,16 +172,53 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
         },
     )?;
     if matches!(resolution, Resolution::Absent) {
-        return Ok(proceed(AuthoredEnvelopeResolution::Unseen(
-            UnseenAuthoredEnvelope {
+        // Key resolution may finish pending publication. Check the exact head
+        // now, with branch coordination held through candidate publication.
+        if purpose == AuthoredEnvelopeResolutionPurpose::Execute
+            && let Some(expected) = expected_head
+            && !matches_expected_head(&publication, expected)
+        {
+            return Ok(proceed(
+                stages,
+                AuthoredEnvelopeResolution::Refused(
+                    WorthQueryApplicationCommitDenial::expected_head_moved(),
+                ),
+            ));
+        }
+        return Ok(proceed(
+            stages,
+            AuthoredEnvelopeResolution::Unseen(UnseenAuthoredEnvelope {
                 intent,
                 coordination: &coordination,
+                expected_head,
                 bindings: &bindings,
-            },
-        )));
+            }),
+        ));
     }
-    let resolution = application.envelope_resolution(resolution, &product.publication_binding())?;
-    Ok(proceed(AuthoredEnvelopeResolution::Recorded(resolution)))
+    let resolution = application.envelope_resolution(resolution, &publication)?;
+    Ok(proceed(
+        stages,
+        AuthoredEnvelopeResolution::Recorded(resolution),
+    ))
+}
+
+fn matches_expected_head(
+    publication: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding,
+    expected: WorthQueryExpectedHead,
+) -> bool {
+    let matches = |head: &worth_runtime_world::facade::ProductBranchObservation| {
+        expected.matches(
+            head.lifecycle_incarnation(),
+            head.selected_commit(),
+            head.reference_generation().get(),
+        )
+    };
+    let retained = publication.observation();
+    matches(retained)
+        && publication
+            .observation_port()
+            .observe_product_branch_occurrence(retained.lifecycle_incarnation())
+            .is_ok_and(|head| matches(&head))
 }
 
 fn govern<S: ApplicationSchema>(

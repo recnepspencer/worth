@@ -33,6 +33,7 @@ impl<'a, S: ApplicationSchema, K, Order>
             program,
             envelope: WorthQueryKeyedEditEnvelope {
                 key: self.key,
+                expected_head: self.expected_head,
                 envelope: WorthQueryEditEnvelope {
                     context: self.envelope.context,
                     brand: self.envelope.brand,
@@ -51,6 +52,12 @@ where
     S: ApplicationSchema,
     P: ApplicationProgramDefinition<S>,
 {
+    /// Requires an exact head when executing a fresh keyed envelope.
+    pub fn at_expected_head(mut self, expected: Option<WorthQueryExpectedHead>) -> Self {
+        self.envelope.expected_head = expected;
+        self
+    }
+
     pub fn push_stage<R, I>(
         &mut self,
         intent: I,

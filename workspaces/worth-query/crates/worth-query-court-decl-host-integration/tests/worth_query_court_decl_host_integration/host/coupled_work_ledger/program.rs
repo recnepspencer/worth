@@ -2,15 +2,16 @@ use super::{operations::*, schema::*};
 use std::{path::Path, time::Duration};
 use worth_query_decl::facade::{
     application_program::*,
-    application_schema::{fragment::Registration, *},
+    application_schema::{fragment::*, *},
     authentication::*,
     WorthQueryFeature, WorthQueryProgram,
 };
 use worth_query_host::{
     facade::{
         admission::authenticated_principal::*, application_contribution::*,
-        application_installation::ApplicationBuildIdentity,
-        domain::WorthQueryInstalledApplicationSchema, primary_graph::*, WorthQueryHomeConfig,
+        application_installation::ApplicationBuildIdentity, branches::BranchAuthorization,
+        domain::WorthQueryInstalledApplicationSchema, eligibility::WorthQueryEligibilityQuestion,
+        primary_graph::*, WorthQueryHomeConfig,
     },
     Home, InstallableProgram,
 };
@@ -108,13 +109,25 @@ pub type Root = ApplicationOutputGraph<
     ApplicationOutputLeaf,
 >;
 
+fn branch_access() -> ApplicationAbilityRef<Schema, Contracts, Principal> {
+    ApplicationAbilityRef::from_schema_identifiers("AccessBranches", "Principal")
+}
+
 pub struct Contracts;
 impl Registration<Schema> for Contracts {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<Schema>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
     {
+        let principal = Principal::reference();
+        let branch_access = branch_access();
+        let policy =
+            ApplicationPolicyRef::<Schema, Contracts>::from_schema_identifier("BranchAccess");
+        let path = ApplicationAuthorizationPathBuilder::from_principal(principal).allow(principal);
         Ok(Derived::declare_members(Authored::declare_members(schema))
+            .policy(policy)
+            .ability(branch_access)
+            .ability_policy(branch_access, policy, [path])
             .declared_operation::<SetInputOp>(
                 SetInputOp::reference()
                     .definition()
@@ -222,7 +235,10 @@ fn seed(
 
 pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock) -> Home<Program> {
     let build = ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap();
+    let access =
+        || WorthQueryEligibilityQuestion::new(Context, branch_access(), PrincipalRow::COL.id, 1);
     let config = WorthQueryHomeConfig::new(build, ((),))
+        .with_branch_authorization(BranchAuthorization::reading(access()).creating(access()))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed));
     match path {

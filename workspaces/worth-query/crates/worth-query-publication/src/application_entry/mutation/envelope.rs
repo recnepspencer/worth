@@ -29,11 +29,12 @@ use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::{
-        HandlerExecutionDenial, MutationHandlerExecutionDenial, WorthQueryApplicationCommitReceipt,
-        WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationProjection,
-        WorthQueryApplicationUncommitted, WorthQueryPrimaryGraphApplicationRuntime,
-        WorthQueryRecoveredApplicationCommitReceipt,
+        HandlerExecutionDenial, MutationHandlerExecutionDenial, WorthQueryApplicationCommitDenial,
+        WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding,
+        WorthQueryApplicationProjection, WorthQueryApplicationUncommitted,
+        WorthQueryPrimaryGraphApplicationRuntime, WorthQueryRecoveredApplicationCommitReceipt,
     },
+    product::WorthQueryExpectedHead,
     runtime::ExecutionAllocationPolicy,
 };
 use worth_query_execution::publication_boundary::authored_edit::{
