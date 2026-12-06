@@ -8,6 +8,7 @@ use worth_execution::{
 
 mod bill;
 mod publication;
+mod staged;
 
 const MIB: usize = 1 << 20;
 
@@ -86,7 +87,14 @@ fn transport_new(
     managed_index: Option<Key>,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<Transport, Denial> {
-    transport(members, managed_index, std::iter::empty(), &[], execution)
+    let staged = StagedChunks::new();
+    transport(
+        members,
+        managed_index,
+        std::iter::empty(),
+        (&[], &staged),
+        execution,
+    )
 }
 
 /// Every transported member shares its checkpoint member's allocation and

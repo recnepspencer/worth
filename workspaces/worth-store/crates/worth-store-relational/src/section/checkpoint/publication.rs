@@ -143,10 +143,13 @@ impl SectionPublication {
         Ok(())
     }
 
+    /// The next value's members: carried from `previous`, adopted from
+    /// `staged`, new otherwise.
     pub(super) fn prepare_members(
         &self,
         checkpoint: &RelationalNativeCheckpoint,
         previous: &[AnchoredRecordMemberLocator],
+        staged: &members::StagedChunks,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<
         (
@@ -155,7 +158,13 @@ impl SectionPublication {
         ),
         RelationalSectionCheckpointDenial,
     > {
-        members::prepare(checkpoint, &self.custody.retained, previous, execution)
+        members::prepare(
+            checkpoint,
+            &self.custody.retained,
+            previous,
+            staged,
+            execution,
+        )
     }
     pub(super) fn selection_protection(&self) -> RelationalCheckpointSelectionProtection {
         RelationalCheckpointSelectionProtection {

@@ -69,6 +69,10 @@ pub enum AnchoredRecordPublicationFailure {
     /// images historical drops only from a durable Store checkpoint taken
     /// before the release. That checkpoint did not complete. No effect; retry.
     ReleaseBasisUnavailable,
+    /// The staged-member door refused before any effect.
+    Staging(super::AnchoredRecordStagingRefusal),
+    /// The caller's request stopped before admission. No effect.
+    Interrupted(worth_execution::MapKernelStop),
 }
 
 impl AnchoredRecordPublicationFailure {
@@ -92,7 +96,9 @@ impl AnchoredRecordPublicationFailure {
             | Self::Preparation(_)
             | Self::ProvenNoEffect(_)
             | Self::Read(_)
-            | Self::ReleaseBasisUnavailable) => Fate::ProvenNoEffect { detail: failure },
+            | Self::ReleaseBasisUnavailable
+            | Self::Staging(_)
+            | Self::Interrupted(_)) => Fate::ProvenNoEffect { detail: failure },
             failure @ (Self::Indeterminate(_)
             | Self::CompletedWithoutRecord
             | Self::OwnedPublication(_)
@@ -165,6 +171,8 @@ impl std::fmt::Debug for AnchoredRecordPublicationFailure {
                 .finish(),
             Self::Read(failure) => f.debug_tuple("Read").field(failure).finish(),
             Self::ReleaseBasisUnavailable => f.write_str("ReleaseBasisUnavailable"),
+            Self::Staging(refusal) => f.debug_tuple("Staging").field(refusal).finish(),
+            Self::Interrupted(stop) => f.debug_tuple("Interrupted").field(stop).finish(),
         }
     }
 }

@@ -135,6 +135,8 @@ impl AnchoredRecordStepTerminal {
 pub(in crate::physical_runtime) struct AcceptedStep {
     publication: AnchoredRecordPublicationIdentity,
     kind: AnchoredRecordStepKind,
+    /// The staging ledger an anchor step also advances, if any.
+    companion: Option<worth_store_physical_format::RecordAnchorName>,
     mutation: PhysicalMutationIdentity,
     completed_batches: usize,
     state: Mutex<AcceptedStepState>,
@@ -166,12 +168,14 @@ impl AcceptedStep {
         kind: AnchoredRecordStepKind,
         mutation: PhysicalMutationIdentity,
         completed_batches: usize,
+        companion: Option<worth_store_physical_format::RecordAnchorName>,
         owner: Weak<Mutex<super::super::AnchoredRecordState>>,
         publication_owner: Weak<super::operation::PublicationShared>,
     ) -> Arc<Self> {
         Arc::new(Self {
             publication,
             kind,
+            companion,
             mutation,
             completed_batches,
             publication_owner,
@@ -235,14 +239,13 @@ impl AcceptedStep {
                     terminal.outcome(),
                     PhysicalMutationOutcome::Indeterminate(_)
                 )
-                || matches!(terminal.outcome(), PhysicalMutationOutcome::Completed(done) if done.persisted_records().len() != 1));
+                || matches!(terminal.outcome(), PhysicalMutationOutcome::Completed(done)
+                    if done.persisted_records().len() != 1 + usize::from(self.companion.is_some())));
         let owner = self.state().owner.upgrade();
         if uncertain_anchor && let Some(owner) = owner {
-            owner
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .unresolved
-                .insert(self.publication.name.anchor());
+            let mut owner = owner.lock().unwrap_or_else(|p| p.into_inner());
+            owner.unresolved.insert(self.publication.name.anchor());
+            owner.unresolved.extend(self.companion);
         }
         let mut settlement_failure = failure;
         if let Some(retention) = retention {

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use worth_proof::{LinearResource, TerminalState};
 
 mod admission;
+mod anchor_step;
 mod failure;
 mod progression;
 mod recovery;

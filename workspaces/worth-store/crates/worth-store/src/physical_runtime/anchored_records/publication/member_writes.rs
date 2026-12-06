@@ -107,8 +107,8 @@ impl MemberWritePlan {
             .collect::<BTreeSet<_>>();
         for member in members {
             let (key, bytes) = match member {
-                AnchoredRecordMember::Carried { locator } => {
-                    sources.push(MemberSource::Carried(locator));
+                AnchoredRecordMember::Carried { .. } | AnchoredRecordMember::Staged { .. } => {
+                    sources.extend(member.kept().map(MemberSource::Carried));
                     continue;
                 }
                 AnchoredRecordMember::New { key, bytes }
