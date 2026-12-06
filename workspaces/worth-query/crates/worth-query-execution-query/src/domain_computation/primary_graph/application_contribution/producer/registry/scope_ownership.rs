@@ -44,6 +44,12 @@ where
 }
 
 impl<S: ApplicationSchema> WorthQueryInstalledApplicationProducerRegistry<S> {
+    pub fn is_source_scope_owned(&self, producer: &str) -> bool {
+        self.entries
+            .get(producer)
+            .is_some_and(|entry| entry.declaration.owned_scope_entity.is_some())
+    }
+
     pub fn source_scope_owned_producers(&self) -> impl Iterator<Item = (&str, &str)> {
         self.entries.values().filter_map(|entry| {
             entry

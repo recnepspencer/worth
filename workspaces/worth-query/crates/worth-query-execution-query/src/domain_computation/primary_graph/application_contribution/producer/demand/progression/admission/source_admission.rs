@@ -96,7 +96,7 @@ where
                     "exact retained output has no idempotency identity",
                 )
             })?;
-            let output_binding = selected.retained_output_binding.ok_or_else(|| {
+            let output_binding = selected.retained_output_binding.as_ref().ok_or_else(|| {
                 denial(
                     WorthQueryOutputDemandDenialKind::IncompleteDependencyCoverage,
                     "exact retained output has no output binding",

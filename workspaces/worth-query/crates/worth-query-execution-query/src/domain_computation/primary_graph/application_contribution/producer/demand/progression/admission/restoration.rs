@@ -7,10 +7,11 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::ports::RelationalSourceOwnerInternalPort as _;
 mod verification_denial;
-use crate::equality_type_id::EqualityTypeId as TypeId;
+use super::super::super::RetainedOutputBinding;
 use worth_query_installation::facade::ApplicationSchema;
 
 mod fact_denial;
+mod navigated;
 mod source_basis;
 
 use super::denial;
@@ -27,7 +28,7 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         producer: &str,
-        output_binding: TypeId,
+        output: &RetainedOutputBinding,
         expected_idempotency_key: [u8; 32],
         observed_source: &WorthQueryObservedSource<Query>,
         source_epoch: crate::domain_computation::primary_graph::application_query::WorthQueryObservedSourceEpoch,
@@ -35,19 +36,37 @@ where
         owner_retained_program_basis: bool,
     ) -> Result<Option<ReadmittedOutput>, WorthQueryOutputDemandDenial> {
         let checkpoint_source = source_epoch.checkpoint_identity();
-        let Some(readmitted) = self
+        let matches_output = |readmitted: &crate::domain_computation::primary_graph::application_output_demand::WorthQueryReadmittedAcceptedOutput| {
+            self.installed_producers
+                .implementation_matches(producer, readmitted.checkpoint.implementation)
+                && readmitted.checkpoint.producer.as_str() == producer
+                && readmitted.checkpoint.source == checkpoint_source.bytes()
+                && readmitted.checkpoint.idempotency_key == expected_idempotency_key
+                && readmitted.correspondence.binding_type() == Some(output.binding)
+                && readmitted.observation.as_ref().is_none_or(|observation| {
+                    Some(observation.lifecycle_incarnation()) == observed_source.selected_product_occurrence()
+                })
+        };
+        let recovered = self
             .outputs
             .recovered_outputs
             .matching_source_partition(source_scope, observed_source.partition_identity())
-            .find(|readmitted| {
-                self.installed_producers
-                    .implementation_matches(producer, readmitted.checkpoint.implementation)
-                    && readmitted.checkpoint.producer.as_str() == producer
-                    && readmitted.checkpoint.source == checkpoint_source.bytes()
-                    && readmitted.checkpoint.idempotency_key == expected_idempotency_key
-                    && readmitted.correspondence.binding_type() == Some(output_binding)
-            })
-        else {
+            .find(|readmitted| matches_output(readmitted));
+        let navigated = if recovered.is_none()
+            && self.installed_producers.is_source_scope_owned(producer)
+            && let Some(settlement) = &output.settlement
+        {
+            navigated::capture(
+                &self.product_runtime.owner_ref().observation_port(),
+                self.primary_provider.graph_ref().output_lineage_ref(),
+                observed_source,
+                settlement,
+            )?
+            .filter(matches_output)
+        } else {
+            None
+        };
+        let Some(readmitted) = recovered.or(navigated.as_ref()) else {
             return Ok(None);
         };
         let observation = readmitted
@@ -70,24 +89,6 @@ where
         {
             return Ok(None);
         }
-        // A restored row posts the settlement candidate selection recorded.
-        let Some(settlement) = self
-            .primary_provider
-            .graph_ref()
-            .output_lineage_ref()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .restored_settlement_identity(
-                output_binding,
-                self.authority_identity().as_u64(),
-                self.installed_schema.binding_identity(),
-                source_scope,
-                observation,
-                readmitted.checkpoint.source_partition,
-            )
-        else {
-            return Ok(None);
-        };
         let Some(fact_bytes) = readmitted.checkpoint.producer_facts.as_deref() else {
             return Ok(None);
         };
@@ -184,6 +185,37 @@ where
         if !current.map_err(verification_denial::from_stop)? {
             return Ok(None);
         }
+        let mut lineage = self
+            .primary_provider
+            .graph_ref()
+            .output_lineage_ref()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A warm capture has no row at its moved head. Publish its verified
+        // correspondence at that address before giving the registry its identity.
+        let settlement = if navigated.is_some() {
+            lineage.record_restoration(
+                output.binding, self.authority_identity().as_u64(), self.installed_schema.binding_identity(),
+                source_scope, observation, std::sync::Arc::clone(&readmitted.correspondence),
+                crate::domain_computation::primary_graph::output_lineage::RecordedSourceIdentity::Checkpoint(checkpoint_source),
+                readmitted.checkpoint.source_partition, readmitted.checkpoint.producer_dependency,
+                readmitted.checkpoint.idempotency_key, computation_source.retain_facts(observed_source_facts.clone()),
+                Some(std::sync::Arc::clone(&witness)), Some(readmitted.checkpoint.clone()), None,
+            ).map(|record| record.identity)
+        } else {
+            lineage.restored_settlement_identity(
+                output.binding,
+                self.authority_identity().as_u64(),
+                self.installed_schema.binding_identity(),
+                source_scope,
+                observation,
+                readmitted.checkpoint.source_partition,
+            )
+        };
+        let Some(settlement) = settlement else {
+            return Ok(None);
+        };
+        drop(lineage);
         Ok(Some(ReadmittedOutput {
             computation_source,
             restored: crate::domain_computation::primary_graph::application_output_demand::WorthQueryRestoredAcceptedOutput {

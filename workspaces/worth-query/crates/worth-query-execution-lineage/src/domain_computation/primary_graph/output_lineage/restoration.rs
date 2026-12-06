@@ -155,7 +155,11 @@ impl WorthQueryApplicationOutputLineage {
                 original.or_else(|| checkpoint.map(|checkpoint| checkpoint.implementation))
             }
         };
-        self.invalidate_source_publication_coverage();
+        // A verified navigation readmission records an already tracked
+        // publication. Loading an unverified checkpoint can leave gaps.
+        if !observation.is_workspace_navigation() || verified_witness.is_none() {
+            self.invalidate_source_publication_coverage();
+        }
         let observed_source_facts = observed_source_facts.into();
         let source = self.restoration_source(output_binding, runtime_authority, schema, scope)?;
         let occurrence = observation.lifecycle_incarnation();

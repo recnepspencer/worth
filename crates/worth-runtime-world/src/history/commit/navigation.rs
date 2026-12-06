@@ -23,6 +23,10 @@ impl CompositeRuntimeWorldCommit {
         })
     }
 
+    pub(crate) const fn is_navigated(&self) -> bool {
+        self.navigated
+    }
+
     pub(crate) fn matches_navigated_entry(&self, entry: &Self) -> bool {
         self.navigated
             && self.identity == entry.identity

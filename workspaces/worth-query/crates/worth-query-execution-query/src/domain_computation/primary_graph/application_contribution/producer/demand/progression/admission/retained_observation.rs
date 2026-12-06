@@ -277,7 +277,7 @@ where
             .select_exact::<Family>(output.binding)?;
 
         selected.retained_idempotency_key = Some(output.stable.idempotency_key_identity());
-        selected.retained_output_binding = Some(output.binding);
+        selected.retained_output_binding = Some(output.binding.into());
         let installed_entry = Arc::clone(entry);
         let settlement = WorthQueryOutputDemandSettlement::from_stable(
             execution,

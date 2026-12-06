@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::{
     application_checkpoint::{self as checkpoint, facts},
     application_output_demand::{
         WorthQueryAcceptedOutputCheckpointIdentity as Identity,
-        WorthQueryAcceptedOutputCheckpointPosture as Posture,
+        WorthQueryAcceptedOutputCheckpointPosture as Posture, WorthQueryReadmittedAcceptedOutput,
     },
     WorthQueryOutputDemandDenial as Denial, WorthQueryOutputDemandDenialKind as Kind,
 };
@@ -13,6 +13,14 @@ impl WorthQueryApplicationOutputLineage {
         &self,
         identity: &RecordedSettlementIdentity,
     ) -> Result<Option<Identity>, Denial> {
+        self.checkpoint_output(identity)
+            .map(|output| output.map(|output| output.checkpoint))
+    }
+
+    pub fn checkpoint_output(
+        &self,
+        identity: &RecordedSettlementIdentity,
+    ) -> Result<Option<WorthQueryReadmittedAcceptedOutput>, Denial> {
         let coordinate = identity.coordinate();
         let record = self
             .by_source
@@ -70,7 +78,11 @@ impl WorthQueryApplicationOutputLineage {
             retained.producer_facts = Some(std::sync::Arc::new(bytes));
             retained.producer_fact_wire_version = facts::WIRE_VERSION;
         }
-        Ok(Some(retained))
+        Ok(Some(WorthQueryReadmittedAcceptedOutput {
+            observation: None,
+            checkpoint: retained,
+            correspondence: Arc::clone(&record.correspondence),
+        }))
     }
     pub fn encode_checkpoint_prerequisite(
         &self,
