@@ -1,3 +1,4 @@
+mod admitted_frame;
 mod dispatch_outcome;
 mod frame_identity;
 mod page_wal_basis;
@@ -8,6 +9,7 @@ mod source_copy_observation;
 mod writeback_join;
 pub use source_copy_observation::PhysicalExtentCopySettlementObservation;
 
+use admitted_frame::AdmittedDataFrame;
 pub use dispatch_outcome::{
     IndeterminatePhysicalDataDispatch, PhysicalDataDispatchFailureCause,
     PhysicalDataDispatchOutcome, SuspendedPhysicalDataDispatch,

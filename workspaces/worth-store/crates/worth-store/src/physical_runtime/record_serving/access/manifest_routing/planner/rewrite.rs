@@ -136,9 +136,12 @@ impl UpdatePlanner<'_> {
 
     fn stage(&mut self, block: PhysicalRootRoutingBlock) -> ManifestBlockReference {
         let bytes = block.encode(self.reader.format_declaration());
-        let reference = block.reference(worth_store_physical_format::durable_artifact_checksum(
-            &bytes,
-        ));
+        // The block was just sealed, so the checksum of every byte follows
+        // from its stored frame checksum without a second pass.
+        let reference = block.reference(
+            worth_store_physical_format::sealed_frame_artifact_checksum(&bytes)
+                .expect("an encoded routing block is a sealed frame"),
+        );
         self.blocks.push((
             RecordArtifactFile::RootRoutingBlock {
                 generation: self.successor_generation,

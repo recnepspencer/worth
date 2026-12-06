@@ -1,28 +1,29 @@
-//! Stamping a frame with its WAL basis carries the basis a decode of the
-//! stamped bytes would find, so the stamped frame is never decoded again;
-//! untrusted bytes are still verified by the stamp and refused.
+//! Stamping an admitted frame with its WAL basis writes the bytes the
+//! verifying codec stamp writes and carries the basis a decode of them would
+//! find, without a checksum pass; untrusted bytes are refused at admission
+//! and so never reach the stamp.
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
     certification_crc32c_invocations, decode_data_frame_page_lsn, encode_data_frame_page_lsn,
-    DurableFrameKind, PhysicalPageLsn,
+    DurableFrameKind, PhysicalPageLsn, PhysicalRecordFormatDeclaration,
 };
 
-use super::causal_extension_tests::{delta, encoded_target, materialized_prior};
-use super::{PageWalBasis, PageWalStampDenial};
+use super::causal_extension_tests::{admitted_target, delta, encoded_target, materialized_prior};
+use super::{AdmittedDataFrame, PageWalBasis};
 
 #[test]
-fn stamp_carries_the_basis_a_decode_of_the_stamped_frame_would_find() {
+fn stamp_writes_the_codec_stamp_bytes_and_carries_the_basis_they_decode_to() {
     let (target, prior) = materialized_prior(10);
     for entries in [
         &[(0, 11)][..],
         &[(0, 11), (1, 12)][..],
         &[(3, 40), (7, 99)][..],
+        &[(0, 11), (1, u64::MAX)][..],
     ] {
-        let submitted = encoded_target(target, 10);
-        let mut stamped = submitted.clone();
-        let basis = PageWalBasis::stamp_frame(target, prior, delta(entries), &mut stamped)
+        let mut frame = admitted_target(target, 10);
+        let basis = PageWalBasis::stamp_frame(prior, delta(entries), &mut frame)
             .expect("a strict causal extension is stamped");
-        let mut separately_encoded = submitted;
+        let mut separately_encoded = encoded_target(target, 10);
         encode_data_frame_page_lsn(
             &mut separately_encoded,
             DurableFrameKind::InlinePage,
@@ -30,70 +31,78 @@ fn stamp_carries_the_basis_a_decode_of_the_stamped_frame_would_find() {
         )
         .expect("the codec stamps the same frame");
         assert_eq!(
-            stamped, separately_encoded,
+            frame.bytes(),
+            separately_encoded.as_slice(),
             "stamped bytes are bit-identical"
         );
         assert_eq!(
-            decode_data_frame_page_lsn(&stamped, DurableFrameKind::InlinePage),
+            decode_data_frame_page_lsn(frame.bytes(), DurableFrameKind::InlinePage),
             Ok(basis.resulting_page_lsn()),
             "the carried pageLSN is the decoded pageLSN"
         );
+        assert_eq!(frame.page_lsn(), basis.resulting_page_lsn());
         let last = entries.last().expect("nonempty entries").1;
         assert_eq!(basis.resulting_page_lsn(), PhysicalPageLsn::new(last));
         assert_eq!(
             basis.resulting_payload_digest(),
-            <[u8; 32]>::from(Sha256::digest(&stamped)),
+            <[u8; 32]>::from(Sha256::digest(frame.bytes())),
             "the carried digest is the digest of the stamped bytes"
         );
     }
 }
 
 #[test]
-fn stamp_runs_no_checksum_beyond_the_codec_stamp_itself() {
+fn stamp_of_an_admitted_frame_runs_no_checksum_pass() {
     let (target, prior) = materialized_prior(10);
-    let submitted = encoded_target(target, 10);
     let lsn = PhysicalPageLsn::new(12);
 
-    let mut codec_only = submitted.clone();
+    let mut codec_only = encoded_target(target, 10);
     let before = certification_crc32c_invocations();
     encode_data_frame_page_lsn(&mut codec_only, DurableFrameKind::InlinePage, lsn).unwrap();
     let codec_stamp = certification_crc32c_invocations() - before;
 
+    let mut frame = admitted_target(target, 10);
     let before = certification_crc32c_invocations();
-    decode_data_frame_page_lsn(&codec_only, DurableFrameKind::InlinePage).unwrap();
-    let redecode = certification_crc32c_invocations() - before;
-
-    let mut stamped = submitted;
-    let before = certification_crc32c_invocations();
-    PageWalBasis::stamp_frame(target, prior, delta(&[(0, 11), (1, 12)]), &mut stamped).unwrap();
+    PageWalBasis::stamp_frame(prior, delta(&[(0, 11), (1, 12)]), &mut frame).unwrap();
     let basis_stamp = certification_crc32c_invocations() - before;
 
-    assert!(redecode > 0, "a decode verifies the whole frame");
+    assert_eq!(codec_stamp, 2, "the codec stamp verifies, then reseals");
     assert_eq!(
-        basis_stamp, codec_stamp,
-        "the basis adds no checksum pass to the stamp"
+        basis_stamp, 0,
+        "the admitted frame is restamped, not re-verified"
     );
+    assert_eq!(frame.bytes(), codec_only.as_slice());
 }
 
 #[test]
-fn stamp_refuses_untrusted_frames_and_leaves_their_bytes_unchanged() {
-    let (target, prior) = materialized_prior(10);
+fn untrusted_frames_are_refused_at_admission_and_never_reach_the_stamp() {
+    let (target, _) = materialized_prior(10);
+    let format = PhysicalRecordFormatDeclaration::builder()
+        .admit()
+        .expect("test format");
     let submitted = encoded_target(target, 10);
     let mut corrupted_payload = submitted.clone();
     let middle = corrupted_payload.len() / 2;
     corrupted_payload[middle] ^= 0x40;
     let mut corrupted_checksum = submitted.clone();
     corrupted_checksum[44] ^= 0x01;
+    let mut corrupted_page_lsn = submitted.clone();
+    corrupted_page_lsn[36] ^= 0x01;
     let truncated = submitted[..submitted.len() - 1].to_vec();
-    let mut wrong_kind = submitted;
+    let mut wrong_kind = submitted.clone();
     wrong_kind[8] = DurableFrameKind::Extent as u8;
 
-    for untrusted in [corrupted_payload, corrupted_checksum, truncated, wrong_kind] {
-        let mut bytes = untrusted.clone();
-        assert_eq!(
-            PageWalBasis::stamp_frame(target, prior, delta(&[(0, 11)]), &mut bytes),
-            Err(PageWalStampDenial::InvalidFrame)
+    assert!(AdmittedDataFrame::admit(target, format, submitted).is_some());
+    for untrusted in [
+        corrupted_payload,
+        corrupted_checksum,
+        corrupted_page_lsn,
+        truncated,
+        wrong_kind,
+    ] {
+        assert!(
+            AdmittedDataFrame::admit(target, format, untrusted).is_none(),
+            "only verified frames are admitted"
         );
-        assert_eq!(bytes, untrusted, "a refused stamp writes nothing");
     }
 }

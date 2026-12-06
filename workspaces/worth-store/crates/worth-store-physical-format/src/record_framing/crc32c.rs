@@ -22,7 +22,7 @@ const REVERSED_CASTAGNOLI_POLYNOMIAL: u32 = 0x82f6_3b78;
 
 /// One bit of the reflected CRC register: the definition every table entry
 /// is derived from.
-const fn bit_step(crc: u32) -> u32 {
+pub(super) const fn bit_step(crc: u32) -> u32 {
     (crc >> 1) ^ (REVERSED_CASTAGNOLI_POLYNOMIAL & 0_u32.wrapping_sub(crc & 1))
 }
 
@@ -82,21 +82,18 @@ fn word_round(crc: u32, word: &[u8; 8]) -> u32 {
 }
 
 /// Consumes one byte: eight bit steps of `crc ^ byte`.
-fn byte_round(crc: u32, byte: u8) -> u32 {
+pub(super) fn byte_round(crc: u32, byte: u8) -> u32 {
     #[cfg(test)]
     ROUNDS.with(|rounds| rounds.set((rounds.get().0, rounds.get().1 + 1)));
     (crc >> 8) ^ TABLES[0][usize::from((crc as u8) ^ byte)]
 }
 
 fn update(mut crc: u32, bytes: &[u8]) -> u32 {
-    let mut words = bytes.chunks_exact(8);
-    for word in &mut words {
-        crc = word_round(
-            crc,
-            word.try_into().expect("chunks_exact yields eight bytes"),
-        );
+    let (words, remainder) = bytes.as_chunks::<8>();
+    for word in words {
+        crc = word_round(crc, word);
     }
-    for byte in words.remainder() {
+    for byte in remainder {
         crc = byte_round(crc, *byte);
     }
     crc
