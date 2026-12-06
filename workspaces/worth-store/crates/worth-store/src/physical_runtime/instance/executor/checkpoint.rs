@@ -329,7 +329,7 @@ fn checkpoint_artifacts(
 ) -> (ArtifactTreeFile, ArtifactTreeFile, ArtifactTreeDirectory) {
     let namespace = ArtifactTreeDirectory::families();
     let candidate = ArtifactTreeDirectory::staging()
-        .file(&format!(
+        .file(format!(
             "checkpoint-{:016x}.candidate",
             identity.sequence().get()
         ))

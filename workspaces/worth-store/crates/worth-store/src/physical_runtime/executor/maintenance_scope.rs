@@ -99,10 +99,10 @@ impl<'a> MaintenanceScope<'a> {
             return Err(ExecutorRefusal::ShuttingDown);
         }
         self.work.check_before_effects()?;
-        if let Some(max) = self.budget.max_steps {
-            if self.steps >= max.get() {
-                return Err(ExecutorRefusal::BudgetExhausted);
-            }
+        if let Some(max) = self.budget.max_steps
+            && self.steps >= max.get()
+        {
+            return Err(ExecutorRefusal::BudgetExhausted);
         }
         self.steps += 1;
         Ok(())

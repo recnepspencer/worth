@@ -339,9 +339,9 @@ pub(super) fn fresh_material(domain: &[u8; 8]) -> [u8; 32] {
     let mut material = [0u8; 32];
     material[..8].copy_from_slice(domain);
     material[8..16].copy_from_slice(&ATTEMPT.fetch_add(1, Ordering::Relaxed).to_le_bytes());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
+    let nanos = worth_execution::time::system_time_sampler()
+        .wall()
+        .map_or(0, |wall| u128::from(wall.unix_nanos()));
     material[16..32].copy_from_slice(&nanos.to_le_bytes());
     material
 }

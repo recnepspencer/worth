@@ -97,6 +97,6 @@ fn wal_artifact(
     ArtifactTreeDirectory::families()
         .child("wal")
         .expect("the Store-owned WAL directory is portable")
-        .file(&scope.segment().file_name())
+        .file(scope.segment().file_name())
         .expect("canonical WAL artifact names are portable")
 }
