@@ -16,6 +16,7 @@ pub(in crate::conditional_execution) enum BranchSlot {
     },
     ReadmissionRequired(SignalBranchAdvanceIdentity),
 }
+
 pub(crate) struct BranchRegistry {
     pub(super) signals: Mutex<
         BTreeMap<worth_signal::facade::branch::SignalBranchIdentity, DurableSignalBranchIdentity>,
@@ -57,13 +58,12 @@ impl BranchRegistry {
         let refusal = || Denial::AuthoredBranchUnavailable {
             signal_graph_instance_id: graph,
         };
-        let branch = self
-            .signals
-            .try_lock()
-            .map_err(|_| refusal())?
-            .get(signal_branch)
-            .copied()
-            .ok_or_else(refusal)?;
+        let branch = {
+            // Fork cutover holds slots while inserting the Signal identity.
+            // Release this index before looking up the projection in slots.
+            let signals = self.signals.lock().map_err(|_| refusal())?;
+            signals.get(signal_branch).copied().ok_or_else(refusal)?
+        };
         let projection = self.projection(branch).map_err(|_| refusal())?;
         let serving = projection
             .installed_for_correspondence(branch)
@@ -87,5 +87,47 @@ impl BranchRegistry {
             }),
             None => Err(D::UnknownBranch { branch }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    use worth_foundational::facade::{
+        DurableSignalOwnerIdentity, HomeIdentity, SignalOwnerSlotIdentity,
+    };
+
+    #[test]
+    fn poisoned_authored_indices_refuse_lookup_without_panicking() {
+        let registry = BranchRegistry::new(BTreeMap::new());
+        let owner = DurableSignalOwnerIdentity::from_recorded(
+            HomeIdentity::from_observed_bytes([1; 16]).unwrap(),
+            SignalOwnerSlotIdentity::from_recorded(0),
+        );
+        let branch = DurableSignalBranchIdentity::from_recorded(owner, 0);
+        let signal = worth_signal::facade::branch::signal_branch_identity("1", 0, "main").unwrap();
+
+        assert!(catch_unwind(AssertUnwindSafe(|| {
+            let _signals = registry.signals.lock().unwrap();
+            panic!("poison Signal index");
+        }))
+        .is_err());
+        assert!(matches!(
+            registry.with_branch_registry(1, &signal, |_| panic!("no admitted registry")),
+            Err(crate::facade::RuntimeWorldCorrespondenceAdmissionDenial::AuthoredBranchUnavailable {
+                signal_graph_instance_id: 1
+            })
+        ));
+
+        assert!(catch_unwind(AssertUnwindSafe(|| {
+            let _slots = registry.slots.lock().unwrap();
+            panic!("poison branch slots");
+        }))
+        .is_err());
+        assert!(matches!(
+            registry.projection(branch),
+            Err(D::Poisoned { branch: refused }) if refused == branch
+        ));
     }
 }

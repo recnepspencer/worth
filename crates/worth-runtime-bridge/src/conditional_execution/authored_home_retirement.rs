@@ -57,6 +57,7 @@ impl BridgeReadmittedAuthoredAssembly {
                     match state.posture {
                         BranchPosture::Serving => {}
                         BranchPosture::Stopped
+                        | BranchPosture::Retiring
                         | BranchPosture::ForkPreparing { .. }
                         | BranchPosture::Preparing { .. }
                         | BranchPosture::Pending { .. }

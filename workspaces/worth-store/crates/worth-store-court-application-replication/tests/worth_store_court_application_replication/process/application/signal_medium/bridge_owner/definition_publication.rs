@@ -34,12 +34,13 @@ fn conditional_definition_publication_resumes_its_original_and_reopens_only_the_
     let port = owner.signal_owner().source_port();
     let descriptor = port.observe(branch).unwrap();
     let basis = port.readmit_descriptor(&descriptor).unwrap();
-    let original = owner.with_authored_branch(branch, |view| {
-        let original = view.with_conditional_definitions(|items| items.next().unwrap());
-        assert!(matches!(owner.begin_conditional_definition_publication(&execution, &basis, &original, successor(&original)),
-            Err(BridgeDurableDefinitionPublicationDenial::Branch(BridgeAuthoredBranchDenial::ProjectionContactHeld { branch: held })) if held == branch));
-        original
-    }).unwrap();
+    let original = owner
+        .with_authored_branch(branch, |view| {
+            // Inspection callbacks may reenter authored reads on this branch.
+            owner.conditional_execution(branch).unwrap();
+            view.with_conditional_definitions(|items| items.next().unwrap())
+        })
+        .unwrap();
     let task = owner
         .begin_conditional_definition_publication(
             &execution,

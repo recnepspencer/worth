@@ -8,6 +8,7 @@ impl BranchPosture {
     ) -> Result<(), BridgeAuthoredBranchDenial> {
         match self {
             Self::Serving | Self::Preparing { .. } => Ok(()),
+            Self::Retiring => Err(BridgeAuthoredBranchDenial::Retiring { branch }),
             Self::Stopped => Err(BridgeAuthoredBranchDenial::Stopped { branch }),
             Self::ForkPreparing { target } => Err(BridgeAuthoredBranchDenial::ForkPreparing {
                 branch,

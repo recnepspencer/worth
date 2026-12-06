@@ -28,21 +28,36 @@ impl BridgeReadmittedAuthoredAssembly {
             .projection(branch)
             .map_err(Denial::Projection)?;
         let mut current = projection.serving(branch).map_err(Denial::Projection)?;
-        self.signal
-            .mutation_port()
-            .retire_composite_branch(request, expected, grant, || {
-                let lowerings = current
-                    .lowerings
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                for lowering in lowerings.values() {
-                    lowering.release_signal_port();
-                }
-            })
-            .map_err(|cause| Denial::Signal(Box::new(cause)))?;
-        current.posture = BranchPosture::Stopped;
+        let lowerings = std::sync::Arc::clone(&current.lowerings);
         let signal = current.signal_branch.clone();
+        current.posture = BranchPosture::Retiring;
         drop(current);
+
+        // Signal may call the durable medium. Publish outside the projection
+        // contact and use the announced posture to exclude other changes.
+        let retired =
+            self.signal
+                .mutation_port()
+                .retire_composite_branch(request, expected, grant, || {
+                    let lowerings = lowerings
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    for lowering in lowerings.values() {
+                        lowering.release_signal_port();
+                    }
+                });
+        {
+            let mut current = projection
+                .state
+                .lock()
+                .map_err(|_| Denial::Projection(BridgeAuthoredBranchDenial::Poisoned { branch }))?;
+            current.posture = if retired.is_ok() {
+                BranchPosture::Stopped
+            } else {
+                BranchPosture::Serving
+            };
+        }
+        retired.map_err(|cause| Denial::Signal(Box::new(cause)))?;
 
         self.branches
             .signals
