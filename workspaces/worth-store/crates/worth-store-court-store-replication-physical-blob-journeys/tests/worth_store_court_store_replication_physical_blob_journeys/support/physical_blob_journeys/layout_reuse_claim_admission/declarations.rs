@@ -3,7 +3,7 @@ pub(crate) use std::num::NonZeroU64;
 pub(crate) use {sha2::Digest, sha2::Sha256};
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,
     worth_store::physical_runtime::BlobIngestDeclaration,

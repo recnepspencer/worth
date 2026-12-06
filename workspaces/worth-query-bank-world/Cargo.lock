@@ -4498,16 +4498,13 @@ dependencies = [
  "worth-signal",
  "worth-store-aspect-native",
  "worth-store-authority",
- "worth-store-blob-chunks",
  "worth-store-buffer-pool",
  "worth-store-contracts",
  "worth-store-io-scheduler",
- "worth-store-layout-indexes",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
- "worth-store-physical-isolation",
  "worth-store-recovery-physics",
  "worth-store-security",
  "worth-store-wal",
@@ -4555,32 +4552,7 @@ name = "worth-store-authority"
 version = "0.1.0"
 dependencies = [
  "sha2",
- "worth-proof",
  "worth-store-aspect-native",
- "worth-store-contracts",
-]
-
-[[package]]
-name = "worth-store-blob-chunks"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-budgets",
- "worth-store-contracts",
- "worth-store-io-scheduler",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-physical-isolation",
- "worth-store-reclaim-policy",
- "worth-store-retention",
- "worth-store-security",
- "worth-store-tiering",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -4617,39 +4589,6 @@ dependencies = [
  "worth-store-buffer-pool",
  "worth-store-contracts",
  "worth-store-physical-backend",
- "worth-store-security",
- "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-layout-indexes"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-foundational",
- "worth-proof",
- "worth-store-authority",
- "worth-store-blob-chunks",
- "worth-store-budgets",
- "worth-store-contracts",
- "worth-store-io-scheduler",
- "worth-store-lsm-authority",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-physical-isolation",
- "worth-store-recovery-physics",
- "worth-store-security",
- "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-lsm-authority"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-store-authority",
- "worth-store-physical-isolation",
- "worth-store-recovery-physics",
  "worth-store-security",
  "worth-store-wal",
 ]
@@ -4716,35 +4655,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-physical-isolation"
-version = "0.1.0"
-dependencies = [
- "fs4",
- "sha2",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store-authority",
- "worth-store-budgets",
- "worth-store-contracts",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-physical-integrity",
- "worth-store-security",
- "worth-store-wal",
-]
-
-[[package]]
-name = "worth-store-reclaim-policy"
-version = "0.1.0"
-dependencies = [
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-physical-isolation",
- "worth-store-security",
-]
-
-[[package]]
 name = "worth-store-recovery-physics"
 version = "0.1.0"
 dependencies = [
@@ -4786,15 +4696,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-retention"
-version = "0.1.0"
-dependencies = [
- "worth-store-authority",
- "worth-store-contracts",
- "worth-store-physical-isolation",
-]
-
-[[package]]
 name = "worth-store-security"
 version = "0.1.0"
 dependencies = [
@@ -4804,17 +4705,6 @@ dependencies = [
  "worth-store-aspect-native",
  "worth-store-authority",
  "worth-store-contracts",
-]
-
-[[package]]
-name = "worth-store-tiering"
-version = "0.1.0"
-dependencies = [
- "worth-store-contracts",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-reclaim-policy",
- "worth-store-security",
 ]
 
 [[package]]

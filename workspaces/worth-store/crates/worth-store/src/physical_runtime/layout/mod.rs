@@ -1,3 +1,4 @@
+mod blob_catalog_key;
 mod btree;
 mod facade;
 mod maintenance;
@@ -6,6 +7,7 @@ mod point_key;
 mod rebuild;
 mod scan_request;
 
+pub use blob_catalog_key::BlobCatalogPointKeyDenial;
 pub use btree::{
     PhysicalBTreeIndex, PhysicalBTreePointObservation, PhysicalBTreeRangeCursor,
     PhysicalBTreeRangeEntry, PhysicalBTreeReadCounters,

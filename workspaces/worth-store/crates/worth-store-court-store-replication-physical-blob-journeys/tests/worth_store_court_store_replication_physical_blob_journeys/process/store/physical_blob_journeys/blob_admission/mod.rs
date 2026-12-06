@@ -26,7 +26,7 @@ fn source_window_and_frames_are_denied_before_chunk_effects() {
     let declaration = || {
         worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
             (2 * CHUNK) as u64,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

@@ -1,6 +1,6 @@
 use super::*;
 use crate::physical_runtime::instance::RebuildReadAdmission;
-use worth_store_layout_indexes::AccessLaneClassification;
+use crate::physical_runtime::record_serving::AccessLaneClassification;
 
 impl PhysicalSchedulerDemand {
     pub(in crate::physical_runtime) fn rebuild_read(

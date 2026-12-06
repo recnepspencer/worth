@@ -4,22 +4,7 @@ use std::time::UNIX_EPOCH;
 
 use sha2::{Digest, Sha256};
 
-use super::{
-    OfflineMediaFileIdentity, OfflineMediaReadDenial, ReadOnlyOfflineMediaCapability,
-    StableReadOnlyFile,
-};
-use crate::OfflineMediaConsistencyBasis;
-
-pub(crate) fn physical_file_identity(path: &Path) -> Result<[u8; 32], OfflineMediaReadDenial> {
-    let capability = ReadOnlyOfflineMediaCapability::open(
-        [path.to_path_buf()],
-        OfflineMediaConsistencyBasis::single_artifact_mutation_detection(),
-    )?;
-    capability
-        .file(0)
-        .map(OfflineMediaFileIdentity::physical_key_fingerprint)
-        .ok_or(OfflineMediaReadDenial::InvalidFileIndex)
-}
+use super::{OfflineMediaFileIdentity, OfflineMediaReadDenial, StableReadOnlyFile};
 
 pub(super) fn identity(
     path: PathBuf,

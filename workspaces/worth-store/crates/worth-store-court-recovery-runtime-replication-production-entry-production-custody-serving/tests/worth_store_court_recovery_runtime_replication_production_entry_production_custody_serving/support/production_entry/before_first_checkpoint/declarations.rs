@@ -27,6 +27,7 @@ pub(crate) use {
 pub(crate) use {
     std::num::NonZeroU64, worth_proof::TransitionOutcome,
     worth_store::physical_runtime::BlobCheckpointLimit,
+    worth_store::physical_runtime::BlobChunkSize,
     worth_store::physical_runtime::BlobIngestDeclaration,
     worth_store::physical_runtime::BlobIngestFailure,
     worth_store::physical_runtime::BlobReadLimits,
@@ -35,7 +36,6 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalCheckpointOutcome,
     worth_store::physical_runtime::PhysicalCheckpointRequest,
     worth_store::physical_runtime::PhysicalMutationDeadline,
-    worth_store_blob_chunks::BlobChunkSize,
     worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld,
     worth_store_testkit_recovery_runtime::production_entry::blob_scope_admission::admitted_blob_scope,
     worth_store_testkit_recovery_runtime::production_entry::certified_release_serving,
@@ -325,7 +325,7 @@ pub(crate) fn publish_blob(world: &PhysicalResidencyStoreWorld) -> Vec<u8> {
     let bytes = blob_bytes();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         bytes.len() as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

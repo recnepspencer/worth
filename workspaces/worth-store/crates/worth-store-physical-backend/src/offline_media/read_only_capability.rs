@@ -350,5 +350,3 @@ impl ReadOnlyOfflineMediaCapability {
         Ok(())
     }
 }
-
-pub(crate) use file_identity::physical_file_identity;

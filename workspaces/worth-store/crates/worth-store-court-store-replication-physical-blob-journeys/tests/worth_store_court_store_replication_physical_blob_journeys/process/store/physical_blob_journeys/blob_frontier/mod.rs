@@ -25,7 +25,7 @@ fn explicit_frontier_persists_only_completed_prefix_and_selected_custody() {
     let object = blobs.issue_object_id(limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (CHUNK * 2) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -135,7 +135,7 @@ fn sixty_fourth_chunk_auto_publishes_one_frontier_not_one_per_chunk() {
     let object = blobs.issue_object_id(limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (66 * CHUNK) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

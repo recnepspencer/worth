@@ -16,7 +16,7 @@ fn crash_gap_before_quarantine_leaves_reclaimable_orphan_and_original_reuse() {
     let first_object = blobs.issue_object_id(limits).unwrap();
     let first = worth_store::physical_runtime::BlobIngestDeclaration::new(
         first_object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
         CHUNK_BYTES as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -43,7 +43,7 @@ fn crash_gap_before_quarantine_leaves_reclaimable_orphan_and_original_reuse() {
     let conflicting_object = blobs.issue_object_id(limits).unwrap();
     let conflicting = worth_store::physical_runtime::BlobIngestDeclaration::new(
         conflicting_object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
         CHUNK_BYTES as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -96,7 +96,7 @@ fn crash_gap_before_quarantine_leaves_reclaimable_orphan_and_original_reuse() {
     let third_object = blobs.issue_object_id(limits).unwrap();
     let third = worth_store::physical_runtime::BlobIngestDeclaration::new(
         third_object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
         CHUNK_BYTES as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

@@ -24,7 +24,6 @@ pub enum OfflineMediaConsistencyBasisDenial {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum OfflineMediaConsistencyKind {
     ContentAddressedClosure(Vec<OfflineMediaClosureEntry>),
-    SingleArtifactMutationDetection,
 }
 
 impl OfflineMediaClosureEntry {
@@ -100,13 +99,6 @@ impl OfflineMediaConsistencyBasis {
         })
     }
 
-    pub(crate) fn single_artifact_mutation_detection() -> Self {
-        Self {
-            identity: "single-artifact-mutation-detection".to_owned(),
-            kind: OfflineMediaConsistencyKind::SingleArtifactMutationDetection,
-        }
-    }
-
     pub fn identity(&self) -> &str {
         &self.identity
     }
@@ -129,7 +121,6 @@ impl OfflineMediaConsistencyBasis {
     pub(crate) fn closure_entries(&self) -> Option<&[OfflineMediaClosureEntry]> {
         match &self.kind {
             OfflineMediaConsistencyKind::ContentAddressedClosure(entries) => Some(entries),
-            OfflineMediaConsistencyKind::SingleArtifactMutationDetection => None,
         }
     }
 
@@ -147,7 +138,6 @@ impl OfflineMediaConsistencyBasis {
                     total.checked_add(entry.owned_allocation_bytes()?)
                 })?
             }
-            OfflineMediaConsistencyKind::SingleArtifactMutationDetection => 0,
         };
         identity.checked_add(closure)
     }

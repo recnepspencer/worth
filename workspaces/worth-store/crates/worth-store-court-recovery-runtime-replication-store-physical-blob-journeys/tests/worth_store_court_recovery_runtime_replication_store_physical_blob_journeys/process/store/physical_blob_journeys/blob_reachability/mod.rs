@@ -87,7 +87,7 @@ fn published_tree_is_reachable_without_classification_granting_release() {
     let object = blobs.issue_object_id(read_limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(64 << 10).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(64 << 10).unwrap(),
         64 << 10,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -139,7 +139,7 @@ fn held_root_keeps_displaced_catalog_node_held_only() {
         let object = blobs.issue_object_id(read_limits).unwrap();
         let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
             CHUNK as u64,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -200,7 +200,7 @@ fn released_indexed_publication_defers_current_residue_to_recovery_hold() {
     let object = blobs.issue_object_id(read_limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (2 * CHUNK) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -314,7 +314,7 @@ fn released_indexed_publication_defers_current_residue_to_recovery_hold() {
     let object = blobs.issue_object_id(read_limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         CHUNK as u64,
         &unrelated,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

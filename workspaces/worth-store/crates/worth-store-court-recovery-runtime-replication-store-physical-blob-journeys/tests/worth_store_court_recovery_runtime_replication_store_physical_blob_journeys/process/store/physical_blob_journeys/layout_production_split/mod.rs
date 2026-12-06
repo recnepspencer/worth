@@ -27,7 +27,7 @@ fn production_catalog_split_answers_point_range_prefix_from_selected_pages() {
         let object = blobs.issue_object_id(limits).unwrap();
         let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(64 * 1024).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(64 * 1024).unwrap(),
             2,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

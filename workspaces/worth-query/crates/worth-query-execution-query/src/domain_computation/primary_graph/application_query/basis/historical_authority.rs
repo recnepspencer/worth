@@ -36,7 +36,7 @@ impl WorthQueryApplicationHistoricalRead {
         }
     }
 
-    pub fn into_source(self) -> WorthQueryApplicationHistoricalReadSource {
+    pub(crate) fn into_source(self) -> WorthQueryApplicationHistoricalReadSource {
         self.source
     }
 }

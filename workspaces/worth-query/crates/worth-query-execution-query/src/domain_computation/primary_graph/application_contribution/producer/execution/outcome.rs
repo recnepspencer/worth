@@ -39,7 +39,7 @@ pub struct ProducerCommitReceipt {
 }
 
 impl ProducerCommitReceipt {
-    pub fn record_publication(self, record: impl FnOnce()) -> Self {
+    pub(crate) fn record_publication(self, record: impl FnOnce()) -> Self {
         record();
         self
     }

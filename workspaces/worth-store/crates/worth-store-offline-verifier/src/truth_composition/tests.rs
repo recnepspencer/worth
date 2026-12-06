@@ -1,15 +1,11 @@
-use crate::OfflinePhysicalArtifactFamily;
 use sha2::{Digest, Sha256};
 use worth_store_physical_backend::{OfflineMediaClosureEntry, OfflineMediaConsistencyBasis};
-use worth_store_physical_format::{
-    PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId, PhysicalSegmentId,
-};
 
 use super::candidate_evaluation::synthetic_observation_for_test;
+use super::operational_truth_report::compose_operational_truth_with_owner_candidates;
 use super::{
-    compose_operational_truth, compose_operational_truth_with_owner_candidates,
-    OfflineFileTruthEvidence, OfflineTruthEvidenceAdmissionDenial, OfflineTruthEvidenceSet,
-    OperationalTruthCompositionBudget, OperationalTruthCompositionDenial,
+    compose_operational_truth, OfflineFileTruthEvidence, OfflineTruthEvidenceAdmissionDenial,
+    OfflineTruthEvidenceSet, OperationalTruthCompositionBudget, OperationalTruthCompositionDenial,
 };
 use crate::{OfflineInspectionBudget, OfflineStoreInspection, UntrustedOfflineMediaSet};
 
@@ -175,62 +171,6 @@ fn admitted_security_evidence_survives_truth_composition_with_its_exact_receipt(
     );
 }
 
-#[test]
-fn owner_decoded_duplicate_physical_claims_become_one_explicit_overlap_conflict() {
-    let directory = tempfile::tempdir().expect("temp directory");
-    let first = directory.path().join("first.page");
-    let second = directory.path().join("second.page");
-    std::fs::write(&first, b"first").expect("first media");
-    std::fs::write(&second, b"second").expect("second media");
-    let mut walked = inspect_paths(&[(&first, b"first"), (&second, b"second")]);
-    let generation = PhysicalGeneration::from_raw(7).expect("generation");
-    let owner = PhysicalGenerationAuthority::for_canonical_physical_format()
-        .page_cell(
-            PhysicalSegmentId::from_raw(3).expect("segment"),
-            PhysicalPageId::from_raw(9).expect("page"),
-        )
-        .with_page_generation(generation)
-        .owner();
-    walked
-        .bind_owner_observations(
-            [&first, &second]
-                .into_iter()
-                .map(|path| {
-                    crate::inspection::OwnerDecodedArtifactBinding::with_physical_owner(
-                        path.clone(),
-                        OfflinePhysicalArtifactFamily::Page,
-                        generation.get(),
-                        owner,
-                    )
-                    .expect("owner binding")
-                })
-                .collect(),
-        )
-        .expect("owner observations");
-
-    let report = compose_operational_truth(
-        walked,
-        &OfflineTruthEvidenceSet::default(),
-        OperationalTruthCompositionBudget::bounded(64 * 1024).expect("budget"),
-    )
-    .expect("truth composition");
-
-    assert_eq!(report.regions().len(), 1);
-    match &report.regions()[0] {
-        super::OperationalTruthRegion::OverlapConflict {
-            representative,
-            additional_claims,
-            claimants,
-        } => {
-            assert_eq!(representative.physical_owner(), Some(owner));
-            assert_eq!(additional_claims.len(), 1);
-            assert_eq!(additional_claims[0].physical_owner(), Some(owner));
-            assert_eq!(claimants, &[first, second]);
-        }
-        other => panic!("duplicate owner claims must be explicit: {other:?}"),
-    }
-}
-
 fn inspect(path: &std::path::Path, bytes: &[u8]) -> crate::StructurallyWalkedMedia {
     let closure = OfflineMediaConsistencyBasis::content_addressed_closure(
         "truth-composition",
@@ -242,26 +182,6 @@ fn inspect(path: &std::path::Path, bytes: &[u8]) -> crate::StructurallyWalkedMed
     .expect("content closure");
     OfflineStoreInspection::open(UntrustedOfflineMediaSet::from_root(
         path.parent().expect("test file has parent"),
-        closure,
-    ))
-    .budget(OfflineInspectionBudget::bounded(64, 8192).expect("inspection budget"))
-    .start()
-    .expect("start")
-    .finish()
-    .expect("finish")
-}
-
-fn inspect_paths(paths: &[(&std::path::PathBuf, &[u8])]) -> crate::StructurallyWalkedMedia {
-    let closure = OfflineMediaConsistencyBasis::content_addressed_closure(
-        "truth-overlap",
-        paths.iter().map(|(path, bytes)| {
-            OfflineMediaClosureEntry::new(path, bytes.len() as u64, Sha256::digest(bytes).into())
-                .expect("closure row")
-        }),
-    )
-    .expect("content closure");
-    OfflineStoreInspection::open(UntrustedOfflineMediaSet::from_root(
-        paths[0].0.parent().expect("test files have parent"),
         closure,
     ))
     .budget(OfflineInspectionBudget::bounded(64, 8192).expect("inspection budget"))

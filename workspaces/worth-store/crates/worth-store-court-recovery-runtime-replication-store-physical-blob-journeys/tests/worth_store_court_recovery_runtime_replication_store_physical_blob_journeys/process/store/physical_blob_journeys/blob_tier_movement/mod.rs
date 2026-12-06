@@ -28,7 +28,7 @@ fn selected_chunk_crosses_hot_and_cold_arenas_without_half_moved_reads() {
         .collect::<Vec<_>>();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         CHUNK as u64 + 1,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

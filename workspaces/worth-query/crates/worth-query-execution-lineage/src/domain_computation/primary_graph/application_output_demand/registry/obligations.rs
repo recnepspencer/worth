@@ -25,7 +25,7 @@ impl DemandRecord {
             source.complete_durable();
         }
     }
-    pub fn release_obligations(&mut self) {
+    pub(crate) fn release_obligations(&mut self) {
         if self.framework_required_count == 0
             && !(matches!(self.state, DemandState::Failed(_)) && !self.source_commits.is_empty())
             && let Some(source) = &self.readmission_source

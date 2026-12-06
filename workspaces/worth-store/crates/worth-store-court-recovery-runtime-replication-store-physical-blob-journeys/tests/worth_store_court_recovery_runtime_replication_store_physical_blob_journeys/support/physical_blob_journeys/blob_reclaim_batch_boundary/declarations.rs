@@ -1,7 +1,7 @@
 pub(crate) use {std::num::NonZeroU16, std::num::NonZeroU32, std::num::NonZeroU64};
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedRecordPlacementPolicy,
     worth_store::physical_runtime::BlobCheckpointLimit,
@@ -83,7 +83,7 @@ pub(crate) fn abandoned_1025_chunk_ingest(
     let object = blobs.issue_object_id(limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
         (CHUNKS * CHUNK_BYTES) as u64,
         scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(1024).unwrap(),

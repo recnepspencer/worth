@@ -4,17 +4,6 @@ pub use crate::filesystem_media::{
 };
 pub use worth_store_physical_format::PhysicalReference;
 
-pub use crate::backup_materialization::{
-    observe_physical_backup_artifact, PendingPhysicalBackupMaterializationCleanup,
-    PhysicalBackupArtifactDurabilityProgress, PhysicalBackupArtifactObservation,
-    PhysicalBackupArtifactObservationDenial, PhysicalBackupCopyProgress,
-    PhysicalBackupMaterializationAbandonment, PhysicalBackupMaterializationAbandonmentDenial,
-    PhysicalBackupMaterializationCancellation, PhysicalBackupMaterializationCounterScope,
-    PhysicalBackupMaterializationCounters, PhysicalBackupMaterializationDenial,
-    PhysicalBackupMaterializationProgress, PhysicalBackupMaterializationSession,
-    PhysicalBackupPublicationProgress, PhysicalBackupPublicationSession, PhysicalBackupSource,
-    PhysicalMaterializedBackupBundle,
-};
 #[cfg(feature = "certification-test-authority")]
 pub use crate::durability_profile::{
     AdversarialLostFlushAuthority, AdversarialReorderedFlushAuthority,
@@ -141,39 +130,6 @@ pub use crate::offline_media::{
     OfflineMediaFileIdentity, OfflineMediaReadDenial, OfflineMediaReadObservation,
     ReadOnlyOfflineMediaCapability,
 };
-pub use crate::operational_control::{
-    ControlMediaFault, ControlMediaIdentity, ControlMediaLocation, ControlRecoveryObjectHandle,
-    DurableControlRecordBytes, PhysicalControlAppendReceipt, PhysicalControlStoreInspection,
-    PhysicalControlStoreSummary, PhysicalOperationalControlStore,
-    MAX_OPERATIONAL_CONTROL_PAYLOAD_BYTES,
-};
-pub use crate::placement_observation::{
-    BlobBackendChunkWriteObservation, BlobBackendChunkWriteObservationKind,
-    BlobBackendChunkWriteSession, BlobBackendResidueObservation, BlobBackendResidueObservationKind,
-    BlobBackendResidueScanObservation, BlobBackendResidueScanRequest,
-    BlobBackendResidueScanSession, BlobPhysicalManifestObservation,
-    BlobPhysicalManifestObservationDenial, BlobPhysicalManifestTraversalObservation,
-    BlobPhysicalManifestTraversalRequest, BlobPhysicalManifestTraversalSession,
-    BlobPhysicalManifestValidation, ExternalPlacementCleanupExecutionError,
-    ExternalPlacementCleanupObservation, ExternalPlacementCleanupReceipt,
-    ExternalPlacementCleanupRequest, ExternalPlacementCleanupSession,
-    ExternalPlacementMissingDenial, ExternalPlacementOrphanScanReceipt,
-    ExternalPlacementRecoverabilityDenial, ExternalPlacementRecoveryProbe,
-    ExternalPlacementRecoveryProbeExecutionError, ExternalPlacementRecoveryProbeObservation,
-    ExternalPlacementRecoveryProbeRequest, ExternalPlacementRecoveryProbeSession,
-    PhysicalStoreBlobManifestTraverser, PhysicalStoreBlobResidueScanner,
-    PhysicalStoreExternalPlacementCleanupExecutor, PhysicalStoreExternalPlacementRecoveryProber,
-    StoreExternalPlacementRecoverabilityEvidence, StoreOwnedBlobBackendResidueScan,
-    StoreOwnedBlobPhysicalManifestTraversal, StoreOwnedExternalPlacementCleanup,
-    StoreOwnedExternalPlacementRecoveryProbe,
-};
-#[cfg(feature = "certification-test-authority")]
-pub use crate::recovery_durability::wal_recovery_basis::WalAppendFailureObservation;
-pub use crate::recovery_durability::wal_recovery_basis::{
-    WalAppendObservationScope, WalAppendReceipt, WalDurabilityObservation,
-    WalDurabilityObservationBasis, WalDurabilityObservationDenial,
-    WalDurabilityObservationDenialKind, WalFrameDigest,
-};
 #[cfg(all(feature = "recovery-runtime-owner", feature = "test-support"))]
 pub use crate::recovery_media::filesystem_observation_limit_for_test;
 #[cfg(all(feature = "recovery-runtime-owner", feature = "store-runtime-owner"))]
@@ -210,13 +166,4 @@ pub use crate::recovery_media::{
     RecoveryWalListingAllocationMode, RecoveryWalObservationIdentity, RecoveryWalReadSelection,
     RecoveryWalReadStorage, RecoveryWalSelectionMismatch, StreamArtifact, Uncharged, UnchargedRead,
     UnchargedReadAuthority, WalInventoryOutcome,
-};
-pub use crate::recovery_staging::{
-    ClosedNonCurrentStagingMedia, ClosedStagingArtifactVerificationDenial,
-    ClosedStagingArtifactVerificationReceipt, ClosedStagingArtifactVerificationRequest,
-    LoweredNonCurrentStagingPlan, NonCurrentStagingArtifact, NonCurrentStagingBoundary,
-    NonCurrentStagingExecutionDenial, NonCurrentStagingExecutionReceipt,
-    NonCurrentStagingLoweringDenial, NonCurrentStagingMutationScope, NonCurrentStagingOwnerEffect,
-    NonCurrentStagingOwnerExecutionDenial, NonCurrentStagingPlanBinding,
-    NonCurrentStagingPlanRequest, PhysicalRecoveryStagingOwner,
 };

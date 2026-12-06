@@ -35,7 +35,7 @@ fn released_control_arena_window_denies_before_effect_and_completes_when_admitte
         let object = blobs.issue_object_id(limits).unwrap();
         let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(64 << 10).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(64 << 10).unwrap(),
             64 << 10,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

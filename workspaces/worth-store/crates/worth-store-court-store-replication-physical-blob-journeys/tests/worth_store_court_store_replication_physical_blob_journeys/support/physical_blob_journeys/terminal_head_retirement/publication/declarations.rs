@@ -4,7 +4,7 @@
 pub(crate) use std::num::NonZeroU64;
 
 pub(crate) use worth_proof::AdmittedBlobReleaseProof;
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,
     worth_store::physical_runtime::BlobIngestDeclaration,
@@ -47,7 +47,7 @@ pub(crate) fn begin(
     let scope = admitted_blob_scope(SCOPE);
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (chunks * CHUNK) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(horizon).unwrap(),

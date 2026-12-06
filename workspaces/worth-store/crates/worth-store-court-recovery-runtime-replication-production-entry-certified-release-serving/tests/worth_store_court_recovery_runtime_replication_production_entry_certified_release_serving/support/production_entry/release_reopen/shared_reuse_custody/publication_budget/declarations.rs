@@ -2,7 +2,7 @@
 
 pub(crate) use std::num::NonZeroU64;
 
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedBlobScope,

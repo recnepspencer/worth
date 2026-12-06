@@ -4,6 +4,7 @@ pub(crate) use worth_store::physical_runtime::BlobTerminalLimits;
 pub(crate) use {
     std::num::NonZeroU16, std::num::NonZeroU64, std::path::Path, worth_proof::TransitionOutcome,
     worth_store::physical_runtime::BlobCheckpointLimit,
+    worth_store::physical_runtime::BlobChunkSize,
     worth_store::physical_runtime::BlobIngestDeclaration,
     worth_store::physical_runtime::BlobReadLimits,
     worth_store::physical_runtime::BlobReclaimDisposition,
@@ -14,7 +15,6 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalCheckpointOutcome,
     worth_store::physical_runtime::PhysicalCheckpointRequest,
     worth_store::physical_runtime::PhysicalMutationDeadline,
-    worth_store_blob_chunks::BlobChunkSize,
     worth_store_testkit_recovery_runtime::production_entry::blob_scope_admission::admitted_blob_scope,
     worth_store_testkit_recovery_runtime::production_entry::certified_release_serving,
     worth_store_testkit_recovery_runtime::production_entry::initialized_recovery_world,
@@ -49,7 +49,7 @@ pub(crate) fn exercise(tier: bool, mutate_after_seal: bool) {
     let object = blobs.issue_object_id(limits).expect("object identity");
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (2 * CHUNK) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

@@ -5,9 +5,6 @@ pub(crate) mod c11_arena_append_crash;
 #[path = "worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/mod.rs"]
 pub(crate) mod compile_fail;
 #[allow(dead_code, unused_imports)]
-#[path = "worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/support/compile_fail_support/mod.rs"]
-pub(crate) mod compile_fail_support;
-#[allow(dead_code, unused_imports)]
 #[path = "worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/support/harness_authority_compile_fail/mod.rs"]
 pub(crate) mod harness_authority_compile_fail;
 #[allow(dead_code, unused_imports)]

@@ -4,7 +4,7 @@
 pub use {std::num::NonZeroU16, std::num::NonZeroU64, std::path::Path};
 
 pub use worth_proof::AdmittedBlobReleaseProof;
-pub use worth_store_blob_chunks::BlobChunkSize;
+pub use worth_store::physical_runtime::BlobChunkSize;
 pub use {
     worth_store::physical_runtime::BlobCheckpointLimit,
     worth_store::physical_runtime::BlobIngestDeclaration,
@@ -96,7 +96,7 @@ pub fn distinct_child(root: &Path, marker: &Path) {
     let object = blobs.issue_object_id(read).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(64 << 10).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(64 << 10).unwrap(),
         128 << 10,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

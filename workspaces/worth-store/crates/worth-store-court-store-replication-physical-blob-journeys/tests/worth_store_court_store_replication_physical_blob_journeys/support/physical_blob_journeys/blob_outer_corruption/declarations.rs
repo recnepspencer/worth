@@ -1,6 +1,6 @@
 pub(crate) use {std::fs, std::num::NonZeroU64, std::path::Path, std::path::PathBuf};
 
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use worth_store_physical_format::PersistedRecordIdentity;
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,

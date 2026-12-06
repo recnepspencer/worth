@@ -2,7 +2,7 @@ pub(crate) use {std::num::NonZeroU16, std::num::NonZeroU64};
 
 pub(crate) use worth_proof::AdmittedBlobReleaseProof;
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedBlobScope,
     worth_store::physical_runtime::AdmittedPhysicalRecordFormat,
@@ -54,7 +54,7 @@ pub(crate) fn publish_one(
     let object = blobs.issue_object_id(limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(SHARED_CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(SHARED_CHUNK as u64).unwrap(),
         payload.len() as u64,
         scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

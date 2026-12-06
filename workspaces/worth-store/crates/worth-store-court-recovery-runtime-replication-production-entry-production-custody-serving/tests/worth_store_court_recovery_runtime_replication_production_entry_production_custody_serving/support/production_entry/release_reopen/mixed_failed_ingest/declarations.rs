@@ -5,6 +5,7 @@ pub(crate) use worth_store::physical_runtime::BlobTerminalLimits;
 pub(crate) use {
     std::num::NonZeroU16, std::num::NonZeroU64, worth_proof::AdmittedBlobReleaseProof,
     worth_proof::TransitionOutcome, worth_store::physical_runtime::BlobCheckpointLimit,
+    worth_store::physical_runtime::BlobChunkSize,
     worth_store::physical_runtime::BlobIngestDeclaration,
     worth_store::physical_runtime::BlobIngestFailure,
     worth_store::physical_runtime::BlobReadLimits,
@@ -20,7 +21,7 @@ pub(crate) use {
     worth_store::physical_runtime::RecordCountLimit,
     worth_store::physical_runtime::RecordScanOutcome,
     worth_store::physical_runtime::RecordScanRequest,
-    worth_store::physical_runtime::ServingPhysicalRuntime, worth_store_blob_chunks::BlobChunkSize,
+    worth_store::physical_runtime::ServingPhysicalRuntime,
     worth_store_physical_format::decode_blob_record,
     worth_store_physical_format::BlobReclaimSourceKind, worth_store_physical_format::BlobRecordV1,
     worth_store_physical_format::PersistedRecordIdentity,
@@ -52,7 +53,7 @@ pub(crate) fn world() -> PhysicalResidencyStoreWorld {
     let failed_object = blobs.issue_object_id(read_limits).expect("failed object");
     let failed_declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         failed_object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (2 * CHUNK) as u64,
         &failed_scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -116,7 +117,7 @@ pub(crate) fn world() -> PhysicalResidencyStoreWorld {
     let object = blobs.issue_object_id(read_limits).expect("released object");
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (2 * CHUNK) as u64,
         &released_scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

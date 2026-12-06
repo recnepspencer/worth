@@ -1,16 +1,6 @@
 # Deterministic simulation support belongs in court dev-dependencies.
 dev_only_dependencies = ["worth-dst"]
 
-[[dependency_denials]]
-workspace_manifest = "workspaces/worth-store/Cargo.toml"
-sources = [
-  "worth-store-blob-chunks",
-  "worth-store-layout-indexes",
-  "worth-store-lsm-authority",
-]
-forbidden_targets = ["worth-store"]
-guidance = "C.11 mechanism crates depend downward; only Store composes Blob, Layout, and LSM owners"
-
 [[source_dependency_allowlists]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = ["worth-store-ordered-journal"]
@@ -65,19 +55,8 @@ version_requirement = "=0.2.21"
 uses_default_features = true
 features = []
 
-[[dependency_denials]]
-workspace_manifest = "workspaces/worth-store/Cargo.toml"
-sources = ["worth-store-physical-isolation"]
-forbidden_targets = ["worth-store", "worth-store-recovery-physics", "worth-store-recovery-runtime"]
-guidance = "Isolation owns lower physical plans and local completion; Store owns live byte execution and Recovery owns reconstructed-product selection, never ordinary read authority"
-
 [[source_identifier_denials]]
-root = "workspaces/worth-store/crates/worth-store-physical-isolation/src"
-forbidden_identifiers = ["PhysicalIsolationEntryIdentity", "RecoveryReadinessBasis", "admit_physical_isolation_entry"]
-guidance = "C.10 retires report-derived isolation entry authority; root correlation must consume an already-issued physical root"
-
-[[source_identifier_denials]]
-root = "workspaces/worth-store/crates/worth-store-layout-indexes/src"
+root = "workspaces/worth-store/crates/worth-store/src/physical_runtime/layout"
 forbidden_identifiers = [
   "worth_store_compatibility",
   "ArtifactCompatibilityWindow",
@@ -102,27 +81,6 @@ exclude_paths = [
 ]
 forbidden_identifiers = ["PageAddress", "ArtifactCeiling"]
 guidance = "C.11 K3: a manifest page is read only by a wrapper that takes the walk's charge token, or admits its point lookup, before the read; another planning module calls that wrapper instead of addressing a page"
-
-[[source_dependency_allowlists]]
-workspace_manifest = "workspaces/worth-store/Cargo.toml"
-sources = ["worth-store-physical-isolation"]
-allowed_targets = [
-  "fs4",
-  "sha2",
-  "tempfile",
-  "worth-foundational",
-  "worth-foundational-identities",
-  "worth-proof",
-  "worth-store-authority",
-  "worth-store-budgets",
-  "worth-store-contracts",
-  "worth-store-physical-backend",
-  "worth-store-physical-format",
-  "worth-store-physical-integrity",
-  "worth-store-security",
-  "worth-store-wal",
-]
-guidance = "C.10: isolation owns lower protection, conflict and plan-completion mechanisms; it may depend only downward on format, integrity, backend, WAL, security and foundational law, never on Store, recovery, scheduler or certification owners"
 
 [[source_identifier_denials]]
 root = "workspaces/worth-store/crates/worth-store/src/physical_runtime"
@@ -516,14 +474,11 @@ guidance = "Branch custody has no ownership of global rows or their revisions."
 workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = [
   "worth-store-aspect-native",
-  "worth-store-blob-chunks",
   "worth-store-buffer-pool",
   "worth-store-io-scheduler",
-  "worth-store-layout-indexes",
   "worth-store-physical-backend",
   "worth-store-physical-format",
   "worth-store-physical-integrity",
-  "worth-store-physical-isolation",
   "worth-store-recovery-physics",
   "worth-store-wal",
 ]

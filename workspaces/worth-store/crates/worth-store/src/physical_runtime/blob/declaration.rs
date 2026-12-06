@@ -1,36 +1,10 @@
-use worth_store_blob_chunks::{
-    AdmittedBlobChunkSecurity, BlobChunkSecurityScope, BlobChunkSecurityScopeDenial, BlobChunkSize,
-    BlobChunkingRuleAdmission,
-};
-use worth_store_security::StoreAdmittedSecurityScope;
-
 use crate::physical_runtime::PhysicalMutationDeadline;
 
-use super::BlobObjectId;
+use super::{AdmittedBlobScope, BlobChunkSize, BlobObjectId};
 
 const MIN_CHUNK_BYTES: u64 = 64 * 1024;
 const MAX_CHUNK_BYTES: u64 = 256 * 1024;
 const MAX_CHECKPOINT_HORIZON: u64 = u16::MAX as u64;
-
-/// Store-admitted blob custody scope. Neither a raw fingerprint nor an
-/// identity-provider claim can construct this value.
-#[derive(Debug, PartialEq, Eq)]
-pub struct AdmittedBlobScope(BlobChunkSecurityScope);
-
-impl AdmittedBlobScope {
-    pub fn from_store_security(
-        admitted: StoreAdmittedSecurityScope,
-    ) -> Result<Self, BlobChunkSecurityScopeDenial> {
-        let handoff = AdmittedBlobChunkSecurity::from_admitted_security_scope(admitted)?;
-        Ok(Self(BlobChunkSecurityScope::from_admitted_blob_security(
-            handoff,
-        )))
-    }
-
-    pub(super) fn fingerprint(&self) -> [u8; 32] {
-        self.0.identity().stable_fingerprint()
-    }
-}
 
 /// Relative checkpoint horizon. Store adds this to selected durable
 /// checkpoint truth at declaration time; callers cannot declare an absolute
@@ -56,12 +30,11 @@ impl BlobCheckpointLimit {
 pub enum BlobDeclarationDenial {
     EmptyObject,
     ChunkSizeOutOfRange,
-    UnsupportedChunkingRule,
 }
 
 pub struct BlobIngestDeclaration {
     object: BlobObjectId,
-    rule: BlobChunkingRuleAdmission,
+    chunk_size: BlobChunkSize,
     total_bytes: u64,
     scope_fingerprint: [u8; 32],
     checkpoint_limit: BlobCheckpointLimit,
@@ -83,11 +56,9 @@ impl BlobIngestDeclaration {
         if !(MIN_CHUNK_BYTES..=MAX_CHUNK_BYTES).contains(&chunk_size.bytes()) {
             return Err(BlobDeclarationDenial::ChunkSizeOutOfRange);
         }
-        let rule = BlobChunkingRuleAdmission::fixed_size(chunk_size)
-            .map_err(|_| BlobDeclarationDenial::UnsupportedChunkingRule)?;
         Ok(Self {
             object,
-            rule,
+            chunk_size,
             total_bytes,
             scope_fingerprint: scope.fingerprint(),
             checkpoint_limit,
@@ -100,7 +71,7 @@ impl BlobIngestDeclaration {
     }
 
     pub const fn chunk_size(&self) -> BlobChunkSize {
-        self.rule.chunk_size()
+        self.chunk_size
     }
 
     pub const fn total_bytes(&self) -> u64 {

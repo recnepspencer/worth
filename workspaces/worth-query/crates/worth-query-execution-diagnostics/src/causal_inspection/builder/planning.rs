@@ -128,10 +128,6 @@ impl CausalInspectionPlan {
         self.redaction_policy
     }
 
-    pub fn materialization_policy(&self) -> CausalInspectionMaterializationPolicy {
-        self.materialization_policy
-    }
-
     pub fn requested_richness(&self) -> CausalInspectionRichness {
         self.request.requested_richness()
     }

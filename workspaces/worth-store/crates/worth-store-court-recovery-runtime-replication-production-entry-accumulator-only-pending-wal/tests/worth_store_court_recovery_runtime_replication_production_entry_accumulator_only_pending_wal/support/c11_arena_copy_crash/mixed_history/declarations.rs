@@ -1,5 +1,5 @@
 pub(crate) use std::num::NonZeroU64;
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use worth_store_contracts::DurableArtifactFamilyId;
 pub(crate) use {
     crate::c11_arena_copy_crash::kill_after_final_wal, crate::c11_arena_copy_crash::load_identity,

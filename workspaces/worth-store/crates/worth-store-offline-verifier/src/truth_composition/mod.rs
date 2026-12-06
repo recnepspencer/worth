@@ -15,7 +15,6 @@ pub use candidate_evaluation::{
     RecoveryCandidateSet,
 };
 pub use integrity_posture::{OfflineIntegrityObservation, OfflineIntegrityPosture};
-pub(crate) use operational_truth_report::compose_operational_truth_with_owner_candidates;
 pub use operational_truth_report::{
     compose_operational_truth, CanonicalPhysicalCoverageProof, OperationalTruthCompositionBudget,
     OperationalTruthCompositionDenial, OperationalTruthReport,

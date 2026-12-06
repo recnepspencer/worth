@@ -21,7 +21,7 @@ fn resealed_valid_wrong_catalog_cell_width_is_damaged_to_store_and_offline_scrub
         let object = blobs.issue_object_id(limits).unwrap();
         let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(64 << 10).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(64 << 10).unwrap(),
             2,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
