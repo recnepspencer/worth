@@ -7,6 +7,7 @@ Mirrors (worth-store `physical_runtime/record_serving/`)
                                       (successor generation)                 -> `successor`
   access/manifest_routing/planner/rewrite.rs     `UpdatePlanner::rewrite`,
                                       `write_leaves`, `write_branch_level`   -> `rewrite`
+  access/manifest_routing/planner/rewrite.rs     `level_blocks`              -> `levelBlocks`
   access/manifest_routing/planner/assignment.rs  `assign_updates`            -> `route`, `splice`
   access/manifest_routing/planner/leaf_updates.rs `merge_leaf`               -> `merge`
   access/manifest_routing/planner.rs  `incremental_when_packed` (root loop,
@@ -45,6 +46,11 @@ commit only appends at the right edge of the tree.
     window of `k` consecutive keys (the newest records, including those a
     tail-page copy-forward re-places) lies in at most `ceil(k / c) + 1`
     leaves, independent of the record count;
+  * `levelBlocks_eq_chunks`: `level_blocks`, which moves a level that fits
+    one block into it whole instead of copying it, writes exactly the
+    capacity runs `chunks` models, and
+    `mutant_moving_empty_level_writes_empty_block` shows the empty level must
+    stay excluded;
   * `vector_*`: the byte vectors of the Rust identity tests;
   * `mutant_little_endian_prefix_breaks_order`: a little-endian generation
     prefix orders generation 256 before generation 255;
@@ -59,10 +65,11 @@ existing keys, which is what ordinary commits do to the record tree.
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/identity.rs:31-87 sha256:a133d296e2c4f74d62e2952874159c9f68def5e2c39881b90ff1d761412b2e86
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:29-146 sha256:7f5c5ff90cf67e4b9371ac95270fe3b542889fc58d8c68468b9827fa2f2152dd
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:57-172 sha256:dfb018cfb3e75ac8831be4a50de019002146b8c5564e69f1902997bb075bf2ba
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:202-211 sha256:0a582611c68ed0462fa688089f72ab772b1509052b2fc80b70dc74b7b5bb88ae
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/assignment.rs:13-65 sha256:766963802727386edf4dc8ad4642b8eca172da3a00149cc01feb4c9503bdbc05
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/leaf_updates.rs:28-67 sha256:1059c949b5244d9a1e12b4dde30db3d0bdc1c51322fea69d397a8c1c824bdc01
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner.rs:263-288 sha256:67d00ea490df863e4c226105d8b731417db17527e3bb5e912379f387052d439b
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/leaf_updates.rs:25-104 sha256:d4839f88f02daf763ec38b2ec30d379a54e0f9f963102c90f85bc3487dd62f53
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner.rs:195-220 sha256:67d00ea490df863e4c226105d8b731417db17527e3bb5e912379f387052d439b
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/manifest/routing_tree_height.rs:1-13 sha256:e440e60336576c5d92bef8f52e260473a1f4aa651ec1b9026afb718ad85f57b4
 
 namespace GenerationOrderedRecordIdentity
@@ -908,5 +915,32 @@ theorem mutant_random_position_insert_raises_root :
     ((commit 2 none [10, 20]).bind (fun t => commit 2 (some t) [30])).map (keepsIncremental 2) = some true ∧
     (((commit 2 none [10, 20]).bind (fun t => commit 2 (some t) [30])).bind
       (fun t => commit 2 (some t) [15])).map (keepsIncremental 2) = some false := by decide +kernel
+
+/-! ## Moving an unsplit level -/
+
+/-- `level_blocks`: a level of one to `c` items moves into one block; any
+other level is copied out as `chunks`. -/
+def levelBlocks {β : Type} (c : Nat) (xs : List β) : List (List β) :=
+  if 1 ≤ xs.length ∧ xs.length ≤ c then [xs] else chunks c xs
+
+theorem levelBlocks_eq_chunks {β : Type} (c : Nat) (xs : List β) :
+    levelBlocks c xs = chunks c xs := by
+  unfold levelBlocks
+  split
+  · rename_i h
+    obtain ⟨h1, hc⟩ := h
+    cases xs with
+    | nil => simp at h1
+    | cons x rest =>
+      simp only [chunks, List.length_cons, chunksF, reduceCtorEq, ↓reduceIte,
+        List.take_of_length_le hc, List.drop_of_length_le hc]
+      cases rest.length <;> simp [chunksF]
+  · rfl
+
+/-- Moving the empty level too (`0..=capacity`) would write one empty block
+where `chunks` writes none. -/
+theorem mutant_moving_empty_level_writes_empty_block :
+    (if 0 ≤ ([] : List Nat).length ∧ ([] : List Nat).length ≤ 4 then [([] : List Nat)]
+      else chunks 4 []) ≠ chunks 4 [] := by decide
 
 end GenerationOrderedRecordIdentity

@@ -12,9 +12,10 @@ mod assignment;
 mod latest_publication;
 mod leaf_updates;
 mod rewrite;
+mod successor_root;
 
-use latest_publication::{surviving_directory_binding, surviving_latest_publication};
 use rewrite::UpdatePlanner;
+use successor_root::{successor_root, SuccessorRouting};
 
 pub(in crate::physical_runtime::record_serving) struct ManifestPublicationPlan {
     pub(in crate::physical_runtime::record_serving) root: DurablePhysicalRootManifest,
@@ -140,34 +141,21 @@ impl ManifestUpdatePlanning<'_, '_, '_> {
             current,
             request,
         } = self;
-        let RootManifestUpdateRequest {
-            derived_updates,
-            release_head_effect,
-            successor_generation,
-            successor_capacity,
-            free_space_checksum,
-            free_space_root,
-            segment_root,
-            next_segment_block,
-            placements: updates,
-            drops,
-            last_inline_record,
-            last_inline_segment,
-        } = request;
         let rebuilt = super::capacity_rebuild::rebuild_capacity(
             reader,
             allocation,
             super::capacity_rebuild::CapacityRebuildRequest {
                 current_root,
                 tree_identity: current.tree_identity(),
-                successor_generation,
-                successor_capacity,
+                successor_generation: request.successor_generation,
+                successor_capacity: request.successor_capacity,
                 next_block: current.next_block(),
-                updates: updates
+                updates: request
+                    .placements
                     .iter()
                     .map(|(record, placement)| (*record, *placement))
                     .collect(),
-                drops: drops.clone(),
+                drops: request.drops.clone(),
             },
         )?;
         let record_count = current
@@ -175,55 +163,15 @@ impl ManifestUpdatePlanning<'_, '_, '_> {
             .checked_add(rebuilt.inserted)
             .and_then(|count| count.checked_sub(rebuilt.removed))
             .ok_or(ManifestLookupFailure::Damaged)?;
-        let anchors = derived_updates.successor_record_anchors(current.record_anchors());
-        let root = DurablePhysicalRootManifest::builder(
-            successor_generation,
-            current.tree_identity(),
-            successor_capacity,
-            free_space_checksum,
-        )
-        .record_count(record_count)
-        .next_block(rebuilt.next_block)
-        .next_segment_block(next_segment_block)
-        .next_release_custody_head_block(
-            release_head_effect.map_or(current.next_release_custody_head_block(), |transition| {
-                transition.result_next_block()
-            }),
-        )
-        .routing_root(rebuilt.root)
-        .release_custody_head_root(
-            release_head_effect.map_or(current.release_custody_head_root(), |transition| {
-                Some(transition.result_root())
-            }),
-        )
-        .segment_root(segment_root)
-        .free_space_root(free_space_root)
-        .tier_epoch_anchor(current.tier_epoch_anchor())
-        .latest_blob_publication(surviving_latest_publication(
-            current.latest_blob_publication(),
-            derived_updates.latest_blob_publication,
-            drops,
-        ))
-        .latest_blob_quarantine(
-            derived_updates
-                .latest_blob_quarantine
-                .or(current.latest_blob_quarantine()),
-        )
-        .derived_family_directory(surviving_directory_binding(
-            current.derived_family_directory(),
-            derived_updates.directory,
-            drops,
-        ))
-        .last_inline_record(last_inline_record)
-        .last_inline_segment(last_inline_segment)
-        .record_anchors(anchors.ok_or(ManifestLookupFailure::Damaged)?)
-        .admit()
-        .ok_or(ManifestLookupFailure::Damaged)?;
-        let root = if current.requires_maintenance_protocol() {
-            root.with_maintenance_protocol()
-        } else {
-            root
-        };
+        let root = successor_root(
+            current,
+            &request,
+            SuccessorRouting {
+                routing_root: rebuilt.root,
+                record_count,
+                next_block: rebuilt.next_block,
+            },
+        )?;
         Ok(ManifestPublicationPlan {
             root,
             blocks: rebuilt.blocks,
@@ -234,32 +182,16 @@ impl ManifestUpdatePlanning<'_, '_, '_> {
     fn incremental_when_packed(
         &self,
     ) -> Result<Option<ManifestPublicationPlan>, ManifestLookupFailure> {
-        let RootManifestUpdateRequest {
-            derived_updates,
-            release_head_effect,
-            successor_generation,
+        let updates = self.request.placements;
+        let drops = self.request.drops;
+        let successor_capacity = self.request.successor_capacity;
+        let mut planner = UpdatePlanner::new(
+            self.allocation,
+            self.reader,
+            self.current,
+            self.request.successor_generation,
             successor_capacity,
-            free_space_checksum,
-            free_space_root,
-            segment_root,
-            next_segment_block,
-            placements: updates,
-            drops,
-            last_inline_record,
-            last_inline_segment,
-        } = self.request;
-        let mut planner = UpdatePlanner {
-            allocation: self.allocation,
-            reader: self.reader,
-            current: self.current,
-            successor_generation,
-            successor_capacity,
-            next_block: self.current.next_block(),
-            blocks: Vec::new(),
-            discovery: ManifestDiscoveryCounterSnapshot::default(),
-            inserted: 0,
-            removed: 0,
-        };
+        );
         let mut roots = match self.current.routing_root() {
             Some(root) => planner.rewrite_root(root, updates, drops)?,
             None => {
@@ -286,54 +218,15 @@ impl ManifestUpdatePlanning<'_, '_, '_> {
         if routing_root.map(ManifestBlockReference::level) != packed_level {
             return Ok(None);
         }
-        let anchors = derived_updates.successor_record_anchors(self.current.record_anchors());
-        let root = DurablePhysicalRootManifest::builder(
-            successor_generation,
-            self.current.tree_identity(),
-            successor_capacity,
-            free_space_checksum,
-        )
-        .record_count(record_count)
-        .next_block(planner.next_block)
-        .next_segment_block(next_segment_block)
-        .next_release_custody_head_block(release_head_effect.map_or(
-            self.current.next_release_custody_head_block(),
-            |transition| transition.result_next_block(),
-        ))
-        .routing_root(routing_root)
-        .release_custody_head_root(
-            release_head_effect.map_or(self.current.release_custody_head_root(), |transition| {
-                Some(transition.result_root())
-            }),
-        )
-        .segment_root(segment_root)
-        .free_space_root(free_space_root)
-        .tier_epoch_anchor(self.current.tier_epoch_anchor())
-        .latest_blob_publication(surviving_latest_publication(
-            self.current.latest_blob_publication(),
-            derived_updates.latest_blob_publication,
-            drops,
-        ))
-        .latest_blob_quarantine(
-            derived_updates
-                .latest_blob_quarantine
-                .or(self.current.latest_blob_quarantine()),
-        )
-        .derived_family_directory(surviving_directory_binding(
-            self.current.derived_family_directory(),
-            derived_updates.directory,
-            drops,
-        ))
-        .last_inline_record(last_inline_record)
-        .last_inline_segment(last_inline_segment)
-        .record_anchors(anchors.ok_or(ManifestLookupFailure::Damaged)?)
-        .admit()
-        .ok_or(ManifestLookupFailure::Damaged)?;
-        let root = if self.current.requires_maintenance_protocol() {
-            root.with_maintenance_protocol()
-        } else {
-            root
-        };
+        let root = successor_root(
+            self.current,
+            &self.request,
+            SuccessorRouting {
+                routing_root,
+                record_count,
+                next_block: planner.next_block,
+            },
+        )?;
         Ok(Some(ManifestPublicationPlan {
             root,
             blocks: planner.blocks,

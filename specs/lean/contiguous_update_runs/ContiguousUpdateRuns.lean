@@ -33,7 +33,7 @@ Model.
   none (`copy_saving`).
 -/
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/assignment.rs:13-65 sha256:766963802727386edf4dc8ad4642b8eca172da3a00149cc01feb4c9503bdbc05
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:29-80 sha256:8c6e78677d1b8c7cbf6b98f63fcca7df736142f0cc9e363d1da64e0870e736af
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/planner/rewrite.rs:57-108 sha256:4163aa366cc3537a8dac230be45b59f6e6a7db7243f9d0496395aee5c2968906
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/segment_membership/update_planning/update_runs.rs:46-79 sha256:d30a82c613ce75ab95b4679a477c37f7dcef888850baa79d8c5be918e57319fa
 namespace ContiguousUpdateRuns
 
