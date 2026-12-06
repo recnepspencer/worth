@@ -127,7 +127,8 @@ fn generations(image: &CompleteRelationalNativeCheckpoint) -> Vec<Vec<u8>> {
         .iter()
         .find_map(|member| match member {
             RelationalCheckpointMember::New { bytes, .. } => bytes.bytes().strip_prefix(prefix),
-            RelationalCheckpointMember::Carried { .. } => None,
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => None,
         })
         .expect("the actual Complete contains its derived-index member");
     // The member is (full-cache slot, checkpoint payload, format). The Complete

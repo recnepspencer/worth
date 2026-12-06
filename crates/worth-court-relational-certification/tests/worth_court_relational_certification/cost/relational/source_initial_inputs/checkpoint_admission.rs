@@ -142,9 +142,9 @@ fn recapture_after_overwrite(bytes: usize) -> (usize, usize, u64, usize) {
             {
                 Some(bytes.len())
             }
-            RelationalCheckpointMember::New { .. } | RelationalCheckpointMember::Carried { .. } => {
-                None
-            }
+            RelationalCheckpointMember::New { .. }
+            | RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => None,
         })
         .sum::<usize>();
     let selected_state_bytes = first.source_artifact().as_bytes().len()
@@ -159,7 +159,8 @@ fn recapture_after_overwrite(bytes: usize) -> (usize, usize, u64, usize) {
                     Some(bytes.len())
                 }
                 RelationalCheckpointMember::New { .. }
-                | RelationalCheckpointMember::Carried { .. } => None,
+                | RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => None,
             })
             .sum::<usize>();
     let mut members =
@@ -204,7 +205,8 @@ fn recapture_after_overwrite(bytes: usize) -> (usize, usize, u64, usize) {
         .iter()
         .filter_map(|member| match member {
             RelationalCheckpointMember::New { bytes, .. } => Some(bytes.len()),
-            RelationalCheckpointMember::Carried { .. } => None,
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => None,
         })
         .sum();
     (

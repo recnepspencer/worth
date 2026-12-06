@@ -21,7 +21,7 @@ pub(in crate::internal_port::durability::authority::checkpoint_complete) struct 
     pub(in crate::internal_port::durability::authority::checkpoint_complete) derived_indexes:
         RelationalDurableMemberLocator,
     pub(in crate::internal_port::durability::authority::checkpoint_complete) managed_indexes:
-        Option<RelationalDurableMemberLocator>,
+        Vec<RelationalManagedIndexCheckpointEntry>,
     pub(in crate::internal_port::durability::authority::checkpoint_complete) members:
         ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
 }
@@ -29,7 +29,6 @@ pub(in crate::internal_port::durability::authority::checkpoint_complete) fn capt
     dictionary: &OriginalSymbolDictionary<'_>,
     lineage: &OriginalCheckpointLineage<'_>,
     indexes: &OriginalCheckpointIndexes,
-    managed: &[worth_relational_branch::internal_port::validation::candidate_source::image::checkpoint::ManagedIndexCheckpointArtifact],
     issued: &dyn Fn(
         &worth_relational_contracts::internal_port::history::data::coordinates::BranchId,
     ) -> bool,
@@ -46,22 +45,13 @@ pub(in crate::internal_port::durability::authority::checkpoint_complete) fn capt
         encode_indexes(indexes, issued, retained, request).map_err(stop)?,
         request,
     )?;
-    let managed_indexes = if managed.is_empty() {
-        None
-    } else {
-        use crate::durability::log::native_checkpoint_codec::member_frame;
-        use worth_relational_storage::internal_port::storage::data::member_frame::MemberKind;
-
-        let encoded = member_frame::encode_for_request(MemberKind::DerivedIndex, &managed, request)?;
-        Some(add(&mut members, encoded, request)?)
-    };
     Ok(CheckpointMetadataMembers {
         symbols,
         symbol_buckets,
         lineage: nodes,
         lineage_events: events,
         derived_indexes,
-        managed_indexes,
+        managed_indexes: Vec::new(),
         members,
     })
 }

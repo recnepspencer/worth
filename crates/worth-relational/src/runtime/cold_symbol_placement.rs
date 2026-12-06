@@ -96,7 +96,8 @@ impl super::RelationalRuntime {
                 RelationalCheckpointMember::New { locator, bytes } => {
                     (*locator, Arc::<[u8]>::from(bytes.bytes()))
                 }
-                RelationalCheckpointMember::Carried { .. } => {
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => {
                     panic!("placement starts from a fully resident certification runtime")
                 }
             })

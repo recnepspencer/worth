@@ -61,7 +61,7 @@ pub(super) fn manifest_with_symbols(
         )),
         naming: Default::default(),
         derived_indexes: member_frame::locator(b"derived-indexes"),
-        managed_indexes: None,
+        managed_indexes: Vec::new(),
         allocations: Default::default(),
     }
     .seal_ordinary()
@@ -317,6 +317,7 @@ fn decode_symbol_member(
             .get(locator)
             .expect("carried member exists in prior store")
             .as_slice(),
+        RelationalCheckpointMember::Placed { .. } => panic!("metadata members are never placed"),
     };
     let payload = member_frame::decode(raw, locator, MemberKind::Symbols).unwrap();
     rmp_serde::from_slice(payload).unwrap()

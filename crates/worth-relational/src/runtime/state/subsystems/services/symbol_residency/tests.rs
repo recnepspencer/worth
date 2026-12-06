@@ -310,7 +310,8 @@ fn checkpoint_dictionary(
                 .iter()
                 .map(|member| match member {
                     RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-                    RelationalCheckpointMember::Carried { .. } => {
+                    RelationalCheckpointMember::Carried { .. }
+                    | RelationalCheckpointMember::Placed { .. } => {
                         panic!("unpublished memory source has inline member bytes")
                     }
                 })

@@ -29,7 +29,8 @@ fn complete_refuses_recovered_empty_without_original_birth_authority() {
             RelationalCheckpointArtifactPolicy::ExternalMembers {
                 current_members: &[],
                 source: None
-            }
+            },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained
         ),
         Err(Denial::OriginalAuthorityUnavailable)
     ));
@@ -109,6 +110,7 @@ fn complete_empty_archive_and_initial_installation_preserve_unused_original_sche
                 current_members: &[],
                 source: None,
             },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
         )
         .unwrap();
     let held = budget.charged_memory_bytes();
@@ -152,7 +154,7 @@ fn complete_empty_archive_and_initial_installation_preserve_unused_original_sche
     let decoded: Captured = rmp_serde::from_slice(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK31\n")
+            .strip_prefix(b"WORTH-REL-CHK32\n")
             .unwrap(),
     )
     .unwrap();

@@ -19,6 +19,7 @@ pub fn prepare(
     medium: Option<Arc<RelationalDurableMediumBinding>>,
     execution: &ExecutionRequest<'_, '_>,
     placement: RelationalCheckpointArtifactPolicy<'_>,
+    mut isolated: RelationalIsolatedMemberPlacement<'_>,
 ) -> Result<CompleteRelationalNativeCheckpoint, Denial> {
     let commits = frozen.original.read_canonical(execution, 1 << 30)?;
     let dictionary =
@@ -46,24 +47,26 @@ pub fn prepare(
         execution,
     )?;
     let issued = super::metadata::issued_branch(&frozen.branches);
-    let base = frozen.original.base.as_ref().map(|base| base.directory.as_ref());
-    let managed_indexes = super::managed_indexes::capture(
-        &frozen.components, base, &placement, execution,
-    )?;
+    let base = frozen
+        .original
+        .base
+        .as_ref()
+        .map(|base| base.directory.as_ref());
     let mut metadata = super::metadata::capture_metadata_members(
         &dictionary,
         &lineage,
         &frozen.indexes,
-        &managed_indexes,
         &issued,
         &super::metadata::retained_selection(&roots, &issued),
         base.map(|directory| &directory.manifest),
         execution,
     )?;
-    super::managed_indexes::carry_if_unopened(
-        &mut metadata,
+    metadata.managed_indexes = super::managed_indexes::capture(
+        &frozen.components,
         base.map(|directory| &directory.manifest),
         &placement,
+        &mut isolated,
+        &mut metadata.members,
         execution,
     )?;
     let canonical = CanonicalOutput::prepare(
@@ -176,7 +179,12 @@ pub fn prepare(
             .with_complete_component_holds(holds, region_custody.cells, original_read, execution)?
             .with_canonical_publication(Some(canonical_publication))
             .with_captured_members(members)
-            .with_managed_index_member(manifest.managed_indexes);
+            .with_isolated_members(
+                manifest
+                    .managed_indexes
+                    .iter()
+                    .flat_map(|entry| entry.chunks.iter().copied()),
+            );
     if publication.is_some() {
         checkpoint = checkpoint.with_complete_region_publications(
             region_custody.publications.len(),

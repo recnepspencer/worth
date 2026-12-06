@@ -38,7 +38,8 @@ fn content_cold_ingress_preserves_physical_refusals_and_uses_exact_funded_limit(
             RelationalCheckpointMember::New { locator, bytes } => {
                 bytes.starts_with(b"WRTHCONT").then_some(*locator)
             }
-            RelationalCheckpointMember::Carried { .. } => panic!("first capture owns bytes"),
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => panic!("first capture owns bytes"),
         })
         .unwrap();
     assert_eq!(content.length, 75);

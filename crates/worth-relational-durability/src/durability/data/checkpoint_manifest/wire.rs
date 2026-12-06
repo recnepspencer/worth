@@ -34,7 +34,7 @@ struct ManifestView<'a> {
     lineage_basis: &'a super::CheckpointLineageBasis,
     naming: &'a worth_relational_lineage::internal_port::lineage::naming_pages::CheckpointNamingState,
     derived_indexes: &'a RelationalDurableMemberLocator,
-    managed_indexes: &'a Option<RelationalDurableMemberLocator>,
+    managed_indexes: &'a [super::super::RelationalManagedIndexCheckpointEntry],
 }
 
 #[derive(Deserialize)]
@@ -68,7 +68,7 @@ struct ManifestWire {
         contracts::lineage::data::artifacts::checkpoint_artifact::LineageCheckpointDigestBasis,
     naming: worth_relational_lineage::internal_port::lineage::naming_pages::CheckpointNamingState,
     derived_indexes: RelationalDurableMemberLocator,
-    managed_indexes: Option<RelationalDurableMemberLocator>,
+    managed_indexes: Vec<super::super::RelationalManagedIndexCheckpointEntry>,
 }
 
 impl Serialize for RelationalCheckpointManifestDraft {

@@ -56,8 +56,8 @@ fn shared_checkpoint_members_reopen_with_identical_locators_and_bytes() {
     // inline member, as a Home checkpoint emits them.
     let members = [(1, MIB + 17), (2, 2 * MIB), (3, 64 << 10), (4, 97)]
         .map(|(seed, length)| funded(*execution, seed, length));
-    let managed = Some(members[2].locator());
-    let (transported, memory) = transport_new(&members, managed, execution).unwrap();
+    let managed = [members[2].locator()];
+    let (transported, memory) = transport_new(&members, &managed, execution).unwrap();
     let published = publish(&serving, 0, transported).unwrap();
     drop(memory);
     let mut expected = members
@@ -112,7 +112,7 @@ fn shared_member_whose_key_does_not_hash_its_bytes_is_refused_before_any_effect(
         bytes: source_bytes(&damaged).clone(),
     };
     let members = [funded(*execution, 7, 4096), corrupted];
-    let (transported, _memory) = transport_new(&members, None, execution).unwrap();
+    let (transported, _memory) = transport_new(&members, &[], execution).unwrap();
     let index = transported
         .iter()
         .position(|member| {

@@ -4,7 +4,8 @@
 //! no member byte is copied here. Members the previous value holds are
 //! carried, and members a staging session already made durable are adopted:
 //! neither is written again. The transport bills what it adds: its member
-//! table, and only those payload bytes no owner has funded yet.
+//! table, and only those payload bytes no owner has funded yet. A member the
+//! capture placed through a staging session is adopted from that session.
 use super::RelationalSectionCheckpointDenial as Denial;
 use worth_execution::{
     ExecutionImmutableBytes, ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionRequest,
@@ -44,7 +45,7 @@ pub(super) fn prepare(
 ) -> Result<Transport, Denial> {
     transport(
         checkpoint.members(),
-        checkpoint.managed_index_member(),
+        checkpoint.isolated_members(),
         retained.member_locators(),
         (previous, staged),
         execution,
@@ -54,7 +55,7 @@ pub(super) fn prepare(
 /// Plans the canonical member order, admits its bill, then emits each member.
 fn transport(
     members: &[RelationalCheckpointMember],
-    managed_index: Option<Key>,
+    isolated: &[Key],
     retained: impl Iterator<Item = Key>,
     (previous, staged): (&[AnchoredRecordMemberLocator], &StagedChunks),
     execution: &ExecutionRequest<'_, '_>,
@@ -79,7 +80,7 @@ fn transport(
             TransportMember::New(index) => {
                 let (locator, bytes) = new_member(members, *index)?;
                 let (key, bytes) = (locator.sha256, bytes.clone());
-                if managed_index == Some(locator) {
+                if isolated.binary_search(&locator).is_ok() {
                     AnchoredRecordMember::SharedIsolated { key, bytes }
                 } else {
                     AnchoredRecordMember::Shared { key, bytes }
@@ -123,6 +124,9 @@ fn plan(
                 RelationalCheckpointMember::New { .. } => TransportMember::New(index),
                 RelationalCheckpointMember::Carried { .. } => {
                     return Err(Denial::MissingCarriedMember)
+                }
+                RelationalCheckpointMember::Placed { .. } => {
+                    return Err(Denial::MissingStagedMember)
                 }
             }
         };
@@ -173,7 +177,9 @@ fn new_member(
 ) -> Result<(Key, &ExecutionImmutableBytes), Denial> {
     match &members[index] {
         RelationalCheckpointMember::New { locator, bytes } => Ok((*locator, bytes)),
-        RelationalCheckpointMember::Carried { .. } => Err(Denial::MissingCarriedMember),
+        RelationalCheckpointMember::Carried { .. } | RelationalCheckpointMember::Placed { .. } => {
+            Err(Denial::MissingCarriedMember)
+        }
     }
 }
 

@@ -39,7 +39,8 @@ pub use crate::durability::data::{
     RecoveryFailureClass, RecoveryOutcome, RecoveryPlan, RecoveryVerificationMode,
     RecoveryVerificationOutcome, RecoveryVerificationPlan, RelationIntegrityContractFamily,
     RelationalCheckpointArtifactPolicy, RelationalCheckpointComponentRoster,
-    RelationalCheckpointMember, RelationalNativeCheckpoint,
+    RelationalCheckpointMember, RelationalIsolatedMemberPlacement, RelationalIsolatedMemberRefusal,
+    RelationalIsolatedMemberSink, RelationalNativeCheckpoint,
     RelationalNativeCheckpointCaptureDenial, RelationalRecoveryStop,
 };
 pub use crate::durability::medium::home_write_denial::RelationalHomeProgramWriteDenial;

@@ -13,6 +13,10 @@ pub enum MemberKind {
     Lineage = 1,
     DerivedIndex = 2,
     LineageEvents = 3,
+    /// One bounded continuation of a managed-index checkpoint artifact's
+    /// encoding. The frame's payload is raw bytes; only the artifact's ordered
+    /// chunk list decodes.
+    ManagedIndexChunk = 4,
 }
 
 pub fn encode(
@@ -102,14 +106,17 @@ pub fn decode_for_request<'a>(
     let actual = locator_for_request(execution, bytes)
         .map_err(crate::durability::data::recovery_stop::RelationalRecoveryStop::Request)?;
     if actual != expected {
-        return Err(crate::storage::data::storage_unavailable::RelationalStorageUnavailable {
-            subject,
-            cause: Cause::IntegrityMismatch,
-        }
-        .into());
+        return Err(
+            crate::storage::data::storage_unavailable::RelationalStorageUnavailable {
+                subject,
+                cause: Cause::IntegrityMismatch,
+            }
+            .into(),
+        );
     }
     decode_verified_header(bytes, kind).map_err(|cause| {
-        crate::storage::data::storage_unavailable::RelationalStorageUnavailable { subject, cause }.into()
+        crate::storage::data::storage_unavailable::RelationalStorageUnavailable { subject, cause }
+            .into()
     })
 }
 

@@ -120,15 +120,15 @@ fn sixteen_chunks_stage_one_at_a_time_under_a_ceiling_below_three_chunks() {
     }
     assert!(16 * CHUNK as u64 > 3 * ceiling);
 
-    // Work's capture lists staged chunks as members it does not hold.
+    // Work's capture lists staged chunks as placed members it does not hold.
     let mut members = chunks
         .iter()
-        .map(|locator| RelationalCheckpointMember::Carried { locator: *locator })
+        .map(|locator| RelationalCheckpointMember::Placed { locator: *locator })
         .collect::<Vec<_>>();
     members.extend([funded(*execution, 40, 97), funded(*execution, 41, 64 << 10)]);
     let (transported, memory) = transport(
         &members,
-        None,
+        &[],
         std::iter::empty(),
         (&[], staging.chunks()),
         execution,
@@ -192,12 +192,12 @@ fn a_later_checkpoint_carries_unchanged_chunks_and_adopts_only_restaged_ones() {
     let ordinary = funded(*execution, 9, 97);
     let mut members = chunks
         .iter()
-        .map(|locator| RelationalCheckpointMember::Carried { locator: *locator })
+        .map(|locator| RelationalCheckpointMember::Placed { locator: *locator })
         .collect::<Vec<_>>();
     members.push(ordinary.clone());
     let (transported, _memory) = transport(
         &members,
-        None,
+        &[],
         std::iter::empty(),
         (&[], first.chunks()),
         execution,
@@ -219,12 +219,15 @@ fn a_later_checkpoint_carries_unchanged_chunks_and_adopts_only_restaged_ones() {
     let charged = budget.charged_memory_bytes();
     let next = [chunks[0], dirty, chunks[2], chunks[3]]
         .into_iter()
-        .map(|locator| RelationalCheckpointMember::Carried { locator })
+        .map(|locator| match locator == dirty {
+            true => RelationalCheckpointMember::Placed { locator },
+            false => RelationalCheckpointMember::Carried { locator },
+        })
         .chain([ordinary])
         .collect::<Vec<_>>();
     let (transported, memory) = transport(
         &next,
-        None,
+        &[],
         std::iter::empty(),
         (&previous, second.chunks()),
         execution,

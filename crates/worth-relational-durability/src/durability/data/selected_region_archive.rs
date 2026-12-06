@@ -52,7 +52,7 @@ pub(crate) fn selected_region_manifest(
         )),
         naming: Default::default(),
         derived_indexes,
-        managed_indexes: None,
+        managed_indexes: Vec::new(),
         allocations: Default::default(),
     }
     .seal_ordinary()

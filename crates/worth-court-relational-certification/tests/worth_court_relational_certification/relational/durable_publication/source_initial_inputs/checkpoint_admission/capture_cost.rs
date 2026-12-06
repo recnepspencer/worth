@@ -35,7 +35,8 @@ fn selected_checkpoint_without_captured_original_base_refuses_without_body_deman
             RelationalCheckpointArtifactPolicy::ExternalMembers {
                 current_members: &[],
                 source: Some(medium.clone()),
-            }
+            },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained
         ),
         Err(RelationalNativeCheckpointCaptureDenial::OriginalAuthorityUnavailable)
     ));
@@ -150,7 +151,14 @@ fn complete_original_request_denial_and_cancel_preserve_original_empty_source() 
     );
     let execution = ExecutionRequest::serial(&host);
     assert!(matches!(
-        service.prepare(&execution, RelationalCheckpointArtifactPolicy::ExternalMembers { current_members: &[], source: None }),
+        service.prepare(
+            &execution,
+            RelationalCheckpointArtifactPolicy::ExternalMembers {
+                current_members: &[],
+                source: None
+            },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
+        ),
         Err(RelationalNativeCheckpointCaptureDenial::Request(_))
     ));
     assert_eq!(budget.charged_memory_bytes(), 0);
@@ -164,7 +172,11 @@ fn complete_original_request_denial_and_cancel_preserve_original_empty_source() 
     assert!(matches!(
         service.prepare(
             &ExecutionRequest::serial(&stopped),
-            RelationalCheckpointArtifactPolicy::ExternalMembers { current_members: &[], source: None }
+            RelationalCheckpointArtifactPolicy::ExternalMembers {
+                current_members: &[],
+                source: None
+            },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
         ),
         Err(RelationalNativeCheckpointCaptureDenial::Request(_))
     ));
@@ -181,7 +193,11 @@ fn complete_original_request_denial_and_cancel_preserve_original_empty_source() 
     let result = service
         .prepare(
             &ExecutionRequest::serial(&retry),
-            RelationalCheckpointArtifactPolicy::ExternalMembers { current_members: &[], source: None },
+            RelationalCheckpointArtifactPolicy::ExternalMembers {
+                current_members: &[],
+                source: None,
+            },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
         )
         .unwrap();
     assert!(result.checkpoint().captured_sections().unwrap().total > 0);

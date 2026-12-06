@@ -235,7 +235,8 @@ fn captured_members(checkpoint: &RelationalNativeCheckpoint) -> MemberBytes {
             RelationalCheckpointMember::New { locator, bytes } => {
                 members.insert(locator.sha256, locator.length, bytes.clone());
             }
-            RelationalCheckpointMember::Carried { .. } => {
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => {
                 panic!("initial capture owns its actual member bytes");
             }
         }

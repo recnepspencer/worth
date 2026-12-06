@@ -1,3 +1,4 @@
+mod abandoned_staging;
 mod copied_directory;
 mod descriptor_accounting;
 mod descriptor_admission;

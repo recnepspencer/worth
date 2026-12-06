@@ -25,6 +25,7 @@ fn a_late_capture_cannot_regress_the_selected_transition_frontier_or_membership(
                 current_members: &[],
                 source: None,
             },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
         )
         .unwrap();
     let (_, source) = home

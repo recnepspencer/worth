@@ -46,7 +46,7 @@ parameter here.
     inspection answers not due across a payload crossing.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/operation.rs:255-297 sha256:7dc9d4e665161e7cd3d9de51e43c8ad9d59b44129d2abbcaa413ec1ea6140738
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/operation.rs:271-313 sha256:7dc9d4e665161e7cd3d9de51e43c8ad9d59b44129d2abbcaa413ec1ea6140738
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/cadence.rs:25-108 sha256:3cd88d6967cf6509017a0fd8f4d25bf6a8b26deed8b05d31db2d471283acb94d
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/cadence/memo.rs:21-82 sha256:350050e455e788acb9a49032dfd2fe5d06d59ff58261290f19f8daff3003e0b4
 

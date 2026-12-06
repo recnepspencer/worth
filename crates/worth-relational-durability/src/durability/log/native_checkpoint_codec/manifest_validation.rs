@@ -28,6 +28,7 @@ pub(super) fn validate(
     if manifest.index_generation_frontier == 0 {
         return Err(corrupt("checkpoint index generation frontier is zero"));
     }
+    super::managed_index_chunks::validate_entries(&manifest.managed_indexes).map_err(corrupt)?;
     // G7: the commit index is validated from its descriptor alone; pages
     // are checked against it when a lookup first faults them.
     manifest.commits.validate().map_err(corrupt)?;

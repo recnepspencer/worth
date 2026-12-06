@@ -91,10 +91,19 @@ fn home2_with_real_complete_native(
     // The Home image requires its actual original Native admission image and
     // the companion from this same World capture (D12 clean cutover).
     let (identity, through, digest) = world_image.home_admission_coordinates(request).unwrap();
+    let records = home.context.serving.anchored_records().unwrap();
+    let mut staging = worth_store_relational::RelationalCheckpointStaging::begin(
+        &records,
+        AnchoredRecordName::new(crate::registry::CHECKPOINT_ANCHOR).unwrap(),
+        0,
+        crate::open::physical_admission::placement(),
+        PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
+    )
+    .unwrap();
     let captured = home
         .relational
         .complete_checkpoint_preparation()
-        .prepare_home(identity, through, digest, request)
+        .prepare_home(identity, through, digest, &mut staging, &records, request)
         .unwrap();
     let companion = world_image
         .capture_home_admission_companion(captured.admission_image(), request)
@@ -102,7 +111,9 @@ fn home2_with_real_complete_native(
     let ordinary_native = captured
         .bind_home_admission_section(companion.bytes(), request)
         .unwrap();
-    let (members, member_funding) = ordinary_native.prepare_members(&[], request).unwrap();
+    let (members, member_funding) = ordinary_native
+        .prepare_staged_members(&[], &staging, request)
+        .unwrap();
     // Both sections come from their real strong producers; framing alone
     // neither constructs Native Complete authority nor certifies selection.
     let signal_image = signal.capture_authored_home_image(request).unwrap();
@@ -138,12 +149,9 @@ fn home2_with_real_complete_native(
     bytes.extend_from_slice(world_image.bytes());
     bytes.extend_from_slice(signal_image.as_bytes());
     bytes.extend_from_slice(&query);
-    let published = home
-        .context
-        .serving
-        .anchored_records()
-        .unwrap()
-        .publish(
+    let published = staging
+        .finalize(
+            &records,
             AnchoredRecordPublication::new(
                 AnchoredRecordName::new(crate::registry::CHECKPOINT_ANCHOR).unwrap(),
                 0,
@@ -155,7 +163,13 @@ fn home2_with_real_complete_native(
         )
         .unwrap();
     let members = published.members().to_vec();
-    drop((ordinary_native, world_image, member_funding));
+    drop((
+        ordinary_native,
+        world_image,
+        member_funding,
+        staging,
+        records,
+    ));
     signal.prepare_home_stop(request).unwrap().commit();
     let report = world.lifecycle_port().close(request, &world).unwrap();
     assert!(report.retained_records().is_empty());

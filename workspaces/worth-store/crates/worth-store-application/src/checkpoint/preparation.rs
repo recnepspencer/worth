@@ -1,9 +1,11 @@
 //! Capture and frame preparation under one original request scope, before effect.
 use super::ApplicationHomeCheckpointDenial;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
-use worth_store::physical_runtime::{AnchoredRecordMember, ServingPhysicalRuntime};
+use worth_store::physical_runtime::{
+    AnchoredRecordMember, AnchoredRecords, ServingPhysicalRuntime,
+};
 use worth_store_relational::{
-    CapturedHomeRelationalSection, PreparedCompleteRelationalSection,
+    CapturedHomeRelationalSection, PreparedCompleteRelationalSection, RelationalCheckpointStaging,
     RelationalSectionCheckpointDenial,
 };
 
@@ -19,6 +21,7 @@ pub(super) struct PreparedHomeCheckpoint {
 }
 
 pub(super) struct PreparedHomeInput {
+    pub(super) staging: RelationalCheckpointStaging,
     pub(super) payload: crate::frame_encoding::EncodedHomeFrame,
     pub(super) members: Vec<AnchoredRecordMember>,
     pub(super) member_memory: Option<ExecutionMemoryReservation>,
@@ -30,6 +33,7 @@ pub(super) struct PreparedHomeInput {
 impl PreparedHomeCheckpoint {
     pub(super) fn into_parts(
         self,
+        staging: RelationalCheckpointStaging,
     ) -> (
         PreparedCompleteRelationalSection,
         worth_runtime_world::facade::PreparedWorldCheckpoint,
@@ -39,6 +43,7 @@ impl PreparedHomeCheckpoint {
             self.native,
             self.world,
             PreparedHomeInput {
+                staging,
                 payload: self.payload,
                 members: self.members,
                 member_memory: self.member_memory,
@@ -60,6 +65,8 @@ pub(super) fn prepare_attempt(
         worth_foundational::facade::HomeIdentity,
         [u64; 3],
         [u8; 32],
+        &mut RelationalCheckpointStaging,
+        &AnchoredRecords<'_>,
     ) -> Result<CapturedHomeRelationalSection, RelationalSectionCheckpointDenial>,
 ) -> Result<
     (
@@ -74,25 +81,37 @@ pub(super) fn prepare_attempt(
     // Native/World owners are large; copying their possible result through
     // each carrier consumed the default thread stack before source admission.
     let mut captured = None;
-    execution
-        .prepare_native(|_| {
-            captured = Some(capture_in_scope(
-                serving, owner, execution, world, signal, native,
-            ));
-            // Execution still sees domain refusal as refusal. Its carrier need
-            // not copy the retained physical failure or prepared owner.
-            match captured.as_ref().expect("capture just completed") {
-                Ok(_) => Ok(()),
-                Err(_) => Err(CaptureRefused),
+    let scope = execution.prepare_native(|_| {
+        captured = Some(capture_in_scope(
+            serving, owner, execution, world, signal, native,
+        ));
+        // Execution still sees domain refusal as refusal. Its carrier need
+        // not copy the retained physical failure or prepared owner.
+        match captured.as_ref().expect("capture just completed") {
+            Ok(_) => Ok(()),
+            Err(_) => Err(CaptureRefused),
+        }
+    });
+    // A capture the scope then refuses still staged chunks: release them.
+    if let Err(cause) = scope {
+        return Err(match captured {
+            Some(Ok((_, staging))) => {
+                super::chunk_staging::release_from(serving, staging, Denial::Execution(cause))
             }
-        })
-        .map_err(Denial::Execution)?
-        .unwrap_or(());
-    let (native, world, input) = captured
-        .expect("completed preparation retained its original capture")?
-        .into_parts();
-    let (attempt, driver) = owner.install(native, world, execution)?;
-    Ok((attempt, driver, input))
+            _ => Denial::Execution(cause),
+        });
+    }
+    let (prepared, staging) =
+        captured.expect("completed preparation retained its original capture")?;
+    let (native, world, input) = prepared.into_parts(staging);
+    match owner.install(native, world, execution) {
+        Ok((attempt, driver)) => Ok((attempt, driver, input)),
+        Err(refusal) => Err(super::chunk_staging::release_from(
+            serving,
+            input.staging,
+            refusal,
+        )),
+    }
 }
 
 struct CaptureRefused;
@@ -107,8 +126,11 @@ fn capture_in_scope(
         worth_foundational::facade::HomeIdentity,
         [u64; 3],
         [u8; 32],
+        &mut RelationalCheckpointStaging,
+        &AnchoredRecords<'_>,
     ) -> Result<CapturedHomeRelationalSection, RelationalSectionCheckpointDenial>,
-) -> Result<PreparedHomeCheckpoint, ApplicationHomeCheckpointDenial> {
+) -> Result<(PreparedHomeCheckpoint, RelationalCheckpointStaging), ApplicationHomeCheckpointDenial>
+{
     use ApplicationHomeCheckpointDenial as Denial;
     let world = world
         .prepare_home_checkpoint(execution)
@@ -143,7 +165,43 @@ fn capture_in_scope(
     )
 }
 
+/// Opens the attempt's staging session, captures into it, and releases it
+/// if the attempt is refused before publication.
 fn capture_after_world(
+    serving: &ServingPhysicalRuntime,
+    execution: &ExecutionRequest<'_, '_>,
+    world: worth_runtime_world::facade::PreparedWorldCheckpoint,
+    sections: (
+        worth_signal::facade::durability::SignalAuthoredHomeImage,
+        (&[u8], &[u8]),
+    ),
+    native: impl FnOnce(
+        worth_foundational::facade::HomeIdentity,
+        [u64; 3],
+        [u8; 32],
+        &mut RelationalCheckpointStaging,
+        &AnchoredRecords<'_>,
+    ) -> Result<CapturedHomeRelationalSection, RelationalSectionCheckpointDenial>,
+) -> Result<(PreparedHomeCheckpoint, RelationalCheckpointStaging), ApplicationHomeCheckpointDenial>
+{
+    let records = serving
+        .anchored_records()
+        .map_err(ApplicationHomeCheckpointDenial::Unavailable)?;
+    let mut staging = super::chunk_staging::begin(serving, &records, execution)?;
+    match capture_staged(
+        serving,
+        execution,
+        world,
+        sections,
+        native,
+        (&mut staging, &records),
+    ) {
+        Ok(prepared) => Ok((prepared, staging)),
+        Err(refusal) => Err(super::chunk_staging::release(staging, &records, refusal)),
+    }
+}
+
+fn capture_staged(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
     world: worth_runtime_world::facade::PreparedWorldCheckpoint,
@@ -155,7 +213,10 @@ fn capture_after_world(
         worth_foundational::facade::HomeIdentity,
         [u64; 3],
         [u8; 32],
+        &mut RelationalCheckpointStaging,
+        &AnchoredRecords<'_>,
     ) -> Result<CapturedHomeRelationalSection, RelationalSectionCheckpointDenial>,
+    (staging, records): (&mut RelationalCheckpointStaging, &AnchoredRecords<'_>),
 ) -> Result<PreparedHomeCheckpoint, ApplicationHomeCheckpointDenial> {
     use ApplicationHomeCheckpointDenial as Denial;
     let image_denial =
@@ -163,7 +224,7 @@ fn capture_after_world(
     let (home, through, world_digest) = world
         .home_admission_coordinates(execution)
         .map_err(image_denial)?;
-    let native = native(home, through, world_digest).map_err(Denial::Native)?;
+    let native = native(home, through, world_digest, staging, records).map_err(Denial::Native)?;
     let image = native.admission_image();
     let companion = world
         .capture_home_admission_companion(image, execution)
@@ -173,12 +234,13 @@ fn capture_after_world(
         .map_err(Denial::Native)?;
     // Native owns the actual read-custody fence BEFORE reading the anchor.
     let (previous, anchor_generation) = super::read_with_anchor_generation(serving, execution)?;
+    super::chunk_staging::require_generation(staging, anchor_generation)?;
     validate_previous(&native, &world, previous.as_ref(), execution)?;
     frame(
         native,
         world,
         (&signal, query),
-        previous.as_ref(),
+        (previous.as_ref(), staging),
         anchor_generation,
         serving.ordered_journal_batch_bytes(),
         execution,
@@ -210,15 +272,19 @@ fn frame(
         &worth_signal::facade::durability::SignalAuthoredHomeImage,
         (&[u8], &[u8]),
     ),
-    previous: Option<&super::SelectedHomeManifest>,
+    (previous, staging): (
+        Option<&super::SelectedHomeManifest>,
+        &RelationalCheckpointStaging,
+    ),
     generation: u64,
     maximum_inline_bytes: u64,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<PreparedHomeCheckpoint, ApplicationHomeCheckpointDenial> {
     use ApplicationHomeCheckpointDenial as Denial;
     let (mut members, member_memory) = native
-        .prepare_members(
+        .prepare_staged_members(
             previous.map_or(&[], |manifest| manifest.members()),
+            staging,
             execution,
         )
         .map_err(Denial::Native)?;

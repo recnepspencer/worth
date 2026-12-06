@@ -175,7 +175,8 @@ pub fn members_source(
             .iter()
             .map(|member| match member {
                 RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-                RelationalCheckpointMember::Carried { .. } => {
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => {
                     panic!("standalone external capture owns all of its members")
                 }
             })
@@ -279,7 +280,8 @@ pub fn immutable_source(
             .iter()
             .map(|member| match member {
                 RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-                RelationalCheckpointMember::Carried { .. } => panic!("first capture owns members"),
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => panic!("first capture owns members"),
             })
             .collect(),
         commits: artifacts

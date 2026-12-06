@@ -95,9 +95,9 @@ fn content_cold_envelope_preserves_a_literal_version_refusal_without_poisoning_h
             {
                 Some((*locator, bytes.to_vec()))
             }
-            RelationalCheckpointMember::New { .. } | RelationalCheckpointMember::Carried { .. } => {
-                None
-            }
+            RelationalCheckpointMember::New { .. }
+            | RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => None,
         })
         .expect("the actual checkpoint owns the older canonical member");
     assert_eq!(old_member.sha256, <[u8; 32]>::from(Sha256::digest(&bytes)));
@@ -313,7 +313,8 @@ fn resealed_index_page(
                 let at = bytes.windows(old.len()).position(|word| word == old)?;
                 Some((*locator, bytes.to_vec(), at))
             }
-            RelationalCheckpointMember::Carried { .. } => None,
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => None,
         })
         .collect();
     let [(locator, page, at)] = pages.as_slice() else {

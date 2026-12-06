@@ -329,7 +329,8 @@ fn selected_branch_views_preserve_cold_probe_and_demand() {
         .iter()
         .map(|member| match member {
             RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-            RelationalCheckpointMember::Carried { .. } => unreachable!(),
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => unreachable!(),
         })
         .collect();
     let source = Arc::new(CountedColdSource(members, AtomicUsize::new(0)));

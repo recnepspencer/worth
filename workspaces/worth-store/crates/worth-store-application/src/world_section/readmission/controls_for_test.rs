@@ -41,7 +41,8 @@ where
             Some(&world),
             Some(&self.signal_checkpoint),
             execution,
-            |home, through, digest| {
+            // A supplied capture already retains its chunks: nothing is staged.
+            |home, through, digest, _staging, _records| {
                 self.home
                     .relational()
                     .prepare_captured_complete_checkpoint_for_test(

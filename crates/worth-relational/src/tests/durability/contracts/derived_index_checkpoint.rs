@@ -136,7 +136,8 @@ fn reopen_cold_index_members(
         .iter()
         .map(|m| match m {
             RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-            RelationalCheckpointMember::Carried { .. } => unreachable!(),
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => unreachable!(),
         })
         .collect();
     let source = std::sync::Arc::new(IndexColdSource(members, Default::default()));

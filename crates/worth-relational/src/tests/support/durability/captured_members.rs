@@ -38,7 +38,8 @@ pub(crate) fn captured_members_source_with_fallback(
             RelationalCheckpointMember::New { locator, bytes } => {
                 members.insert(*locator, bytes.clone());
             }
-            RelationalCheckpointMember::Carried { .. } => {
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => {
                 assert!(
                     fallback.is_some(),
                     "standalone external capture owns all of its members"

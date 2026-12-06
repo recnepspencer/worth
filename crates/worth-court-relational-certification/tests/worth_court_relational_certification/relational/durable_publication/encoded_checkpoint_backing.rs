@@ -116,7 +116,8 @@ fn native_checkpoint_admits_exact_backing_retains_clones_and_restores_editable_t
             worth_relational::facade::durability::RelationalCheckpointMember::New {
                 bytes, ..
             } => bytes.charged_payload_bytes(),
-            RelationalCheckpointMember::Carried { .. } => {
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => {
                 panic!("embedded capture resolves every member")
             }
         })

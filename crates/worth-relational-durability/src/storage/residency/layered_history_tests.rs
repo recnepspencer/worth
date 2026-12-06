@@ -267,6 +267,9 @@ pub(super) fn place(
         .map(|member| match member {
             RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.to_vec()),
             RelationalCheckpointMember::Carried { locator } => (*locator, prior[locator].clone()),
+            RelationalCheckpointMember::Placed { .. } => {
+                unreachable!("these captures retain their isolated members")
+            }
         })
         .collect()
 }
