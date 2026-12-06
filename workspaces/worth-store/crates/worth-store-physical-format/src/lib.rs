@@ -192,12 +192,13 @@ pub use derived_family_root_directory::{
     ValidatedDerivedFamilyRootDirectoryHeader, MAX_DERIVED_FAMILY_ROOTS,
 };
 pub use extent_record::{
-    decode_extent_chunk, encode_extent_chunk, extent_payload_digest, prepare_extent_chunk,
-    prepare_extent_chunk_reusing, ExtentBackedRecordPlacement, ExtentBackedRecordView,
-    ExtentChunkCoordinate, ExtentFrameDenial, ExtentMembership, ExtentPayloadDigestCalculator,
-    ExtentRecordAppendReport, ExtentRecordAppendRequest, ExtentRecordCounterSnapshot,
-    ExtentRecordDenial, ExtentRecordDenialKind, ExtentRecordLocateReport,
-    PhysicalExtentRecordAuthority, DURABLE_EXTENT_FRAME_HEADER_BYTES, EXTENT_CHUNK_METADATA_BYTES,
+    decode_extent_chunk, decode_extent_chunk_with_page_lsn, encode_extent_chunk,
+    extent_payload_digest, prepare_extent_chunk, prepare_extent_chunk_reusing,
+    ExtentBackedRecordPlacement, ExtentBackedRecordView, ExtentChunkCoordinate, ExtentFrameDenial,
+    ExtentMembership, ExtentPayloadDigestCalculator, ExtentRecordAppendReport,
+    ExtentRecordAppendRequest, ExtentRecordCounterSnapshot, ExtentRecordDenial,
+    ExtentRecordDenialKind, ExtentRecordLocateReport, PhysicalExtentRecordAuthority,
+    DURABLE_EXTENT_FRAME_HEADER_BYTES, EXTENT_CHUNK_METADATA_BYTES,
 };
 pub use format_identity::{
     PhysicalEpoch, PhysicalExtentId, PhysicalFormatMagic, PhysicalFormatVersion,

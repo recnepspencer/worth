@@ -1,14 +1,19 @@
 use worth_proof::CanonicalVec;
 use worth_store_physical_format::{
-    encode_data_frame_page_lsn, DurableFrameKind, PhysicalPageLsn, PhysicalRecordFormatDeclaration,
+    encode_data_frame_page_lsn, DurableFrameKind, PhysicalRecordFormatDeclaration,
     PhysicalRewriteRedo,
 };
 use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
+use super::page_wal_basis::PageWalStampDenial;
 use super::{
     CertifiedPriorPageBasis, PageWalBasis, PhysicalDataFrameIdentity, PhysicalDataFrameKind,
     PhysicalRedoLsn, PhysicalRedoTargetClaim,
 };
+
+#[cfg(test)]
+#[path = "prepared_frames/hot_path_proof_tests.rs"]
+mod hot_path_proof_tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalDataPlanBindingDenial {
@@ -46,6 +51,10 @@ pub(in crate::physical_runtime) struct WalBoundFrameDataPlan {
 }
 
 impl PreparedPhysicalDataFrame {
+    /// Admits one candidate data frame with a single decode: `admits_bytes`
+    /// verifies framing, CRC32C, kind, format, length, and the target's page
+    /// or chunk identity, and returns the verified embedded page LSN so this
+    /// check ties the frame bytes to `prior.page_lsn()` without decoding twice.
     pub(in crate::physical_runtime) fn new(
         target: PhysicalDataFrameIdentity,
         prior: CertifiedPriorPageBasis,
@@ -53,11 +62,8 @@ impl PreparedPhysicalDataFrame {
         bytes: Vec<u8>,
         format: PhysicalRecordFormatDeclaration,
     ) -> Result<Self, PhysicalDataPlanBindingDenial> {
-        let kind = durable_kind(target.kind());
         if !prior.admits_target(target)
-            || !target.admits_bytes(format, &bytes)
-            || worth_store_physical_format::decode_data_frame_page_lsn(&bytes, kind)
-                != Ok(prior.page_lsn())
+            || target.admits_bytes(format, &bytes) != Some(prior.page_lsn())
         {
             return Err(PhysicalDataPlanBindingDenial::InvalidFrame);
         }
@@ -240,38 +246,23 @@ fn bind_frames(
             Ok(delta) => delta,
             Err(denial) => return Err((restore(bound, frame, remaining), denial)),
         };
-        let resulting_lsn = delta
-            .as_slice()
-            .last()
-            .expect("prepared frames have a nonempty redo delta")
-            .lsn();
-        let kind = durable_kind(frame.target.kind());
-        if encode_data_frame_page_lsn(
-            &mut frame.bytes,
-            kind,
-            PhysicalPageLsn::new(resulting_lsn.get()),
-        )
-        .is_err()
-        {
-            return Err((
-                restore(bound, frame, remaining),
-                PhysicalDataPlanBindingDenial::InvalidFrame,
-            ));
-        }
-        let basis = match PageWalBasis::from_encoded_frame(
-            frame.target,
-            frame.prior,
-            delta,
-            &frame.bytes,
-        ) {
-            Some(basis) => basis,
-            None => {
-                return Err((
-                    restore(bound, frame, remaining),
-                    PhysicalDataPlanBindingDenial::InvalidWalBasis,
-                ))
-            }
-        };
+        // The stamp leaves the bytes unchanged when it refuses, so the
+        // restored frame is exactly the frame that was admitted.
+        let basis =
+            match PageWalBasis::stamp_frame(frame.target, frame.prior, delta, &mut frame.bytes) {
+                Ok(basis) => basis,
+                Err(denial) => {
+                    let denial = match denial {
+                        PageWalStampDenial::NotCausalExtension => {
+                            PhysicalDataPlanBindingDenial::InvalidWalBasis
+                        }
+                        PageWalStampDenial::InvalidFrame => {
+                            PhysicalDataPlanBindingDenial::InvalidFrame
+                        }
+                    };
+                    return Err((restore(bound, frame, remaining), denial));
+                }
+            };
         let claim = PhysicalRedoTargetClaim::new(frame.target, basis.resulting_payload_digest());
         for ordinal in frame.redo_ordinals.as_slice() {
             targets[*ordinal as usize].push(claim);

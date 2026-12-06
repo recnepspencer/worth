@@ -2,13 +2,9 @@
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::PhysicalPageLsn;
 #[cfg(test)]
-use worth_store_physical_format::{
-    decode_data_frame_page_lsn, DurableFrameKind, PhysicalRecordFormatDeclaration,
-};
+use worth_store_physical_format::PhysicalRecordFormatDeclaration;
 
 use super::PhysicalDataFrameIdentity;
-#[cfg(test)]
-use super::PhysicalDataFrameKind;
 use crate::physical_runtime::integrity::IntegrityAdmittedResidentPageBasis;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,10 +40,7 @@ impl CertifiedPriorPageBasis {
         format: PhysicalRecordFormatDeclaration,
         bytes: &[u8],
     ) -> Option<Self> {
-        if !source.admits_bytes(format, bytes) {
-            return None;
-        }
-        let page_lsn = decode_data_frame_page_lsn(bytes, durable_kind(source.kind())).ok()?;
+        let page_lsn = source.admits_bytes(format, bytes)?;
         Some(Self {
             image: CertifiedPriorPageImage::MaterializedSource(source),
             page_lsn,
@@ -106,13 +99,5 @@ impl CertifiedPriorPageImage {
 
     pub const fn is_materialized(self) -> bool {
         matches!(self, Self::MaterializedSource(_))
-    }
-}
-
-#[cfg(test)]
-const fn durable_kind(kind: PhysicalDataFrameKind) -> DurableFrameKind {
-    match kind {
-        PhysicalDataFrameKind::InlinePage => DurableFrameKind::InlinePage,
-        PhysicalDataFrameKind::ExtentChunk => DurableFrameKind::Extent,
     }
 }
