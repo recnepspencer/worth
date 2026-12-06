@@ -26,3 +26,5 @@ Expected: `Lean kernel audit PASSED` and `0 changed`.
 | `exact_refuses_every_changed_copy` | every differing copy is refused |
 | `checksum_bytes_per_frame`, `commit_checksum_bytes` | CRC32C bytes per proved frame drop from `2 n` to `0` |
 | `compare_steps_bounded` | the comparison visits at most `n` positions |
+| `basis_digest_is_resident_digest`, `carried_digest_matches_prior` | a staged data frame's WAL basis digest is its resident payload's digest, so staging carries it instead of hashing again |
+| `staging_digest_bytes` | bytes hashed while staging data frames drop from their total to `0` |

@@ -34,6 +34,8 @@ pub(in crate::physical_runtime::record_serving) struct ManifestReader<'media> {
         crate::physical_runtime::integrity::resident_admission::load::ResidentAdmissionContext<
             'media,
         >,
+    /// The routing blocks the last commit staged; a serving reader only.
+    carried: Option<std::sync::Arc<crate::physical_runtime::integrity::CarriedManifestFrames>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +68,7 @@ impl<'media> ManifestReader<'media> {
             root: root.clone(),
             store: media.store_identity(),
             admission: crate::physical_runtime::integrity::resident_admission::load::ResidentAdmissionContext::new(lifecycle, counters),
+            carried: None,
         }
     }
 
@@ -77,6 +80,7 @@ impl<'media> ManifestReader<'media> {
     ) -> ManifestReader<'static> {
         let admission = residency.resident_admission_context();
         let store = residency.store_identity();
+        let carried = residency.carried_manifest_frames();
         ManifestReader {
             artifacts: RecordFrameReader::serving(residency),
             format,
@@ -84,6 +88,7 @@ impl<'media> ManifestReader<'media> {
             root,
             store,
             admission,
+            carried,
         }
     }
 
@@ -118,6 +123,9 @@ impl<'media> ManifestReader<'media> {
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<(PhysicalRootRoutingBlock, u64), ManifestLookupFailure> {
         let (bytes, scope) = self.load_root_route(allocation, reference, counters)?;
+        if let Some(block) = self.carried_block(&bytes, reference) {
+            return Ok((block, bytes.len() as u64));
+        }
         let admitted =
             admit_resident_root_routing_block(bytes.lease(), scope, self.admission.clone());
         let decoded = admitted.and_then(|admitted| {
@@ -173,6 +181,22 @@ impl<'media> ManifestReader<'media> {
                 Err(ManifestLookupFailure::Residency(denial))
             }
         }
+    }
+
+    /// The block the last commit staged at `reference`, when the resident
+    /// frame is exactly its carried bytes under this reader's root.
+    fn carried_block(
+        &self,
+        frame: &LoadedPhysicalFrame,
+        reference: ManifestBlockReference,
+    ) -> Option<PhysicalRootRoutingBlock> {
+        self.carried.as_ref()?.admit_routing_block(
+            &self.admission,
+            frame,
+            self.root.tree_identity(),
+            reference,
+            self.root.node_capacity(),
+        )
     }
 
     fn load_root_route(
