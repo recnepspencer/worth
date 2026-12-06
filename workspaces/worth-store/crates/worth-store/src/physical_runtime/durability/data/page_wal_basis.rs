@@ -1,6 +1,6 @@
 use sha2::{Digest, Sha256};
 use worth_proof::CanonicalVec;
-use worth_store_physical_format::{decode_data_frame_page_lsn, DurableFrameKind, PhysicalPageLsn};
+use worth_store_physical_format::{encode_data_frame_page_lsn, DurableFrameKind, PhysicalPageLsn};
 use worth_store_wal::LogSequenceNumber;
 
 use super::{CertifiedPriorPageBasis, PhysicalDataFrameIdentity};
@@ -8,6 +8,9 @@ use super::{CertifiedPriorPageBasis, PhysicalDataFrameIdentity};
 #[cfg(test)]
 #[path = "page_wal_basis/causal_extension_tests.rs"]
 mod causal_extension_tests;
+#[cfg(test)]
+#[path = "page_wal_basis/stamp_proof_tests.rs"]
+mod stamp_proof_tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PhysicalRedoLsn {
@@ -64,29 +67,44 @@ impl PhysicalRedoTargetClaim {
     }
 }
 
+/// Why a frame could not be stamped with its WAL basis. Either way the frame
+/// bytes are unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::physical_runtime) enum PageWalStampDenial {
+    /// The delta is not a strict causal extension of the certified prior, or
+    /// the prior does not certify this target.
+    NotCausalExtension,
+    /// The submitted bytes are not a valid durable data frame of the
+    /// target's kind; the stamp verified them and refused.
+    InvalidFrame,
+}
+
 impl PageWalBasis {
-    pub(in crate::physical_runtime) fn from_encoded_frame(
+    /// Stamps `frame` with the page LSN its delta reaches and returns that
+    /// basis. The basis is decided before the bytes change; the stamp
+    /// verifies the submitted frame (framing and CRC32C) and reseals it, and
+    /// a successful stamp is the proof that the frame now decodes to exactly
+    /// `resulting_page_lsn`, so the stamped bytes are never decoded again.
+    pub(in crate::physical_runtime) fn stamp_frame(
         target: PhysicalDataFrameIdentity,
         prior: CertifiedPriorPageBasis,
         delta: CanonicalVec<PhysicalRedoLsn>,
-        encoded_frame: &[u8],
-    ) -> Option<Self> {
+        frame: &mut [u8],
+    ) -> Result<Self, PageWalStampDenial> {
         if !prior.admits_target(target) {
-            return None;
+            return Err(PageWalStampDenial::NotCausalExtension);
         }
-        let resulting = strictly_advancing_result(prior.page_lsn(), delta.as_slice())?;
+        let resulting = strictly_advancing_result(prior.page_lsn(), delta.as_slice())
+            .ok_or(PageWalStampDenial::NotCausalExtension)?;
         let resulting_page_lsn = PhysicalPageLsn::new(resulting.get());
-        if decode_data_frame_page_lsn(encoded_frame, durable_kind(target.kind()))
-            != Ok(resulting_page_lsn)
-        {
-            return None;
-        }
-        Some(Self {
+        encode_data_frame_page_lsn(frame, durable_kind(target.kind()), resulting_page_lsn)
+            .map_err(|_| PageWalStampDenial::InvalidFrame)?;
+        Ok(Self {
             target,
             prior,
             delta,
             resulting_page_lsn,
-            resulting_payload_digest: Sha256::digest(encoded_frame).into(),
+            resulting_payload_digest: Sha256::digest(&*frame).into(),
         })
     }
 

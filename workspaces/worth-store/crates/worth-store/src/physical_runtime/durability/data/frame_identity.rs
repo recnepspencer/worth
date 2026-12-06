@@ -1,7 +1,7 @@
 use worth_store_physical_format::{
-    decode_extent_chunk, inspect_inline_page, ExtentChunkCoordinate, PageGenerationCell,
-    PersistedPhysicalDataFrameSubject, PhysicalRecordFormatDeclaration, RecordArtifactFile,
-    RecordFrameCoordinate,
+    decode_extent_chunk_with_page_lsn, inspect_inline_page, ExtentChunkCoordinate,
+    InlinePageGeometry, PageGenerationCell, PersistedPhysicalDataFrameSubject, PhysicalPageLsn,
+    PhysicalRecordFormatDeclaration, RecordArtifactFile, RecordFrameCoordinate,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -77,15 +77,21 @@ impl PhysicalDataFrameIdentity {
         self,
         format: PhysicalRecordFormatDeclaration,
         bytes: &[u8],
-    ) -> bool {
+    ) -> Option<PhysicalPageLsn> {
         if bytes.len() != self.coordinate.length() as usize {
-            return false;
+            return None;
         }
         match self.subject {
             PhysicalDataFrameSubject::InlinePage(page) => inspect_inline_page(format, bytes)
-                .is_ok_and(|geometry| geometry.page_cell() == page),
-            PhysicalDataFrameSubject::ExtentChunk(chunk) => decode_extent_chunk(bytes, chunk)
-                .is_ok_and(|(_, found_format)| found_format == format),
+                .ok()
+                .filter(|geometry| geometry.page_cell() == page)
+                .map(InlinePageGeometry::page_lsn),
+            PhysicalDataFrameSubject::ExtentChunk(chunk) => {
+                decode_extent_chunk_with_page_lsn(bytes, chunk)
+                    .ok()
+                    .filter(|(_, found_format, _)| *found_format == format)
+                    .map(|(_, _, page_lsn)| page_lsn)
+            }
         }
     }
 

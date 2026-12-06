@@ -144,6 +144,20 @@ pub fn decode_extent_chunk(
     bytes: &[u8],
     expected: ExtentChunkCoordinate,
 ) -> Result<(&[u8], PhysicalRecordFormatDeclaration), ExtentFrameDenial> {
+    decode_extent_chunk_with_page_lsn(bytes, expected).map(|(payload, format, _)| (payload, format))
+}
+
+pub fn decode_extent_chunk_with_page_lsn(
+    bytes: &[u8],
+    expected: ExtentChunkCoordinate,
+) -> Result<
+    (
+        &[u8],
+        PhysicalRecordFormatDeclaration,
+        crate::PhysicalPageLsn,
+    ),
+    ExtentFrameDenial,
+> {
     let (format, frame) =
         decode_durable_frame(bytes, DurableFrameKind::Extent).map_err(ExtentFrameDenial::Frame)?;
     if frame.identity != u64::from(expected.ordinal)
@@ -176,7 +190,11 @@ pub fn decode_extent_chunk(
     if length == 0 || frame.payload.len() != EXTENT_CHUNK_METADATA_BYTES + length {
         return Err(ExtentFrameDenial::MalformedLength);
     }
-    Ok((&frame.payload[EXTENT_CHUNK_METADATA_BYTES..], format))
+    Ok((
+        &frame.payload[EXTENT_CHUNK_METADATA_BYTES..],
+        format,
+        frame.page_lsn,
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

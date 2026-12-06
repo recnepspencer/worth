@@ -7,7 +7,7 @@ use crate::record_framing::{
 };
 use crate::{
     DurableFrameDenial, DurableFrameKind, PageGenerationCell, PersistedRecordIdentity,
-    PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId,
+    PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId, PhysicalPageLsn,
     PhysicalRecordFormatDeclaration, PhysicalRecordSlot, PhysicalSegmentId, SlotGenerationCell,
 };
 
@@ -48,6 +48,7 @@ pub struct AppendedInlineRecord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InlinePageGeometry {
     page: PageGenerationCell,
+    page_lsn: PhysicalPageLsn,
     slot_count: u16,
     free_bytes: u32,
 }
@@ -55,6 +56,9 @@ pub struct InlinePageGeometry {
 impl InlinePageGeometry {
     pub const fn page_cell(self) -> PageGenerationCell {
         self.page
+    }
+    pub const fn page_lsn(self) -> PhysicalPageLsn {
+        self.page_lsn
     }
     pub const fn segment(self) -> PhysicalSegmentId {
         self.page.segment_id()
@@ -113,6 +117,7 @@ pub fn inspect_inline_page(
         page: PhysicalGenerationAuthority::for_canonical_physical_format()
             .page_cell(segment, page)
             .with_page_generation(generation),
+        page_lsn: frame.page_lsn,
         slot_count: count,
         free_bytes: u32::try_from(data_start - directory_end)
             .map_err(|_| InlinePageDenial::InvalidGeometry)?,
