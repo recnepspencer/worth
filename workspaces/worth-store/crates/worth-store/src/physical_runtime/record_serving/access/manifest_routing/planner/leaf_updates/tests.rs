@@ -1,3 +1,5 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::*;
 use worth_store_physical_format::{
     DurableExtentRecordPlacement, ExtentArenaId, ExtentArenaRange, ManifestBlockReference,
@@ -24,12 +26,23 @@ fn route(ordinal: u64) -> CurrentPhysicalRecordPlacement {
     )
 }
 
+/// The commit's map borrowed as the sorted run the rewrite slices.
+fn runs(
+    updates: &BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
+) -> Vec<(&PersistedRecordIdentity, &CurrentPhysicalRecordPlacement)> {
+    updates.iter().collect()
+}
+
+fn drop_runs(drops: &BTreeSet<PersistedRecordIdentity>) -> Vec<&PersistedRecordIdentity> {
+    drops.iter().collect()
+}
+
 #[test]
 fn leaf_removal_preserves_other_route_and_counts_one_descriptor_insert() {
     let original = vec![route(1), route(2)];
     let updates = BTreeMap::from([(id(3), route(3))]);
     let drops = BTreeSet::from([id(2)]);
-    let merged = merge_leaf(original, &updates, &drops);
+    let merged = merge_leaf(&original, &runs(&updates), &drop_runs(&drops));
     assert_eq!(merged.entries, vec![route(1), route(3)]);
     assert_eq!((merged.inserted, merged.removed), (1, 1));
     assert_eq!(require_complete_drop(merged.removed, drops.len()), Ok(()));
@@ -38,7 +51,7 @@ fn leaf_removal_preserves_other_route_and_counts_one_descriptor_insert() {
 #[test]
 fn absent_drop_is_denied_and_complete_leaf_removal_has_empty_result() {
     let missing = BTreeSet::from([id(9)]);
-    let unchanged = merge_leaf(vec![route(1)], &BTreeMap::new(), &missing);
+    let unchanged = merge_leaf(&[route(1)], &[], &drop_runs(&missing));
     assert_eq!(unchanged.entries, vec![route(1)]);
     assert_eq!(unchanged.removed, 0);
     assert_eq!(
@@ -47,7 +60,7 @@ fn absent_drop_is_denied_and_complete_leaf_removal_has_empty_result() {
     );
 
     let all = BTreeSet::from([id(1), id(2)]);
-    let empty = merge_leaf(vec![route(1), route(2)], &BTreeMap::new(), &all);
+    let empty = merge_leaf(&[route(1), route(2)], &[], &drop_runs(&all));
     assert!(empty.entries.is_empty());
     assert_eq!(empty.removed, 2);
     assert_eq!(require_complete_drop(empty.removed, all.len()), Ok(()));
@@ -61,15 +74,13 @@ fn multileaf_drop_targets_only_its_child_and_preserves_untouched_child() {
     ];
     let drops = BTreeSet::from([id(2)]);
     let mut discovery = super::super::super::ManifestDiscoveryCounterSnapshot::default();
-    let assigned = super::super::assignment::assign_updates(
-        &children,
-        &BTreeMap::new(),
-        &drops,
-        &mut discovery,
-    );
-    assert_eq!(assigned[0].1, drops);
+    let drop_run = drop_runs(&drops);
+    let assigned =
+        super::super::assignment::assign_updates(&children, &[], &drop_run, &mut discovery)
+            .unwrap();
+    assert_eq!(assigned[0].1, drop_run.as_slice());
     assert!(assigned[1].0.is_empty() && assigned[1].1.is_empty());
-    let left = merge_leaf(vec![route(1), route(2)], &assigned[0].0, &assigned[0].1);
+    let left = merge_leaf(&[route(1), route(2)], assigned[0].0, assigned[0].1);
     assert_eq!(left.entries, vec![route(1)]);
     // rewrite_children carries an unassigned authenticated child reference
     // unchanged rather than rewriting or dropping its routes.
@@ -125,7 +136,7 @@ fn one_pass_merge_equals_the_map_merge_for_every_leaf_over_five_records() {
                 .collect();
             for dropped in 0..32 {
                 let drops: BTreeSet<_> = members(dropped).map(id).collect();
-                let merged = merge_leaf(entries.clone(), &updates, &drops);
+                let merged = merge_leaf(&entries, &runs(&updates), &drop_runs(&drops));
                 assert_eq!(
                     (merged.entries, merged.inserted, merged.removed),
                     map_merge(&entries, &updates, &drops),

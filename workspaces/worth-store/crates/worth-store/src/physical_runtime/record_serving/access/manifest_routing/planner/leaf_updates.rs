@@ -1,8 +1,16 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use worth_store_physical_format::{CurrentPhysicalRecordPlacement, PersistedRecordIdentity};
 
 use super::super::ManifestLookupFailure;
+
+/// Updates in strictly increasing record order: a borrowed run of the
+/// commit's placement map.
+pub(super) type UpdateRun<'u> = [(
+    &'u PersistedRecordIdentity,
+    &'u CurrentPhysicalRecordPlacement,
+)];
+
+/// Drops in strictly increasing record order.
+pub(super) type DropRun<'u> = [&'u PersistedRecordIdentity];
 
 pub(super) struct LeafMerge {
     pub(super) entries: Vec<CurrentPhysicalRecordPlacement>,
@@ -18,17 +26,17 @@ pub(super) struct LeafMerge {
 /// sorted inputs merge in one pass: an update replaces or inserts the route
 /// of its record, and a drop then removes whatever route the record has.
 pub(super) fn merge_leaf(
-    entries: Vec<CurrentPhysicalRecordPlacement>,
-    updates: &BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
-    drops: &BTreeSet<PersistedRecordIdentity>,
+    entries: &[CurrentPhysicalRecordPlacement],
+    updates: &UpdateRun<'_>,
+    drops: &DropRun<'_>,
 ) -> LeafMerge {
     debug_assert!(entries
         .windows(2)
         .all(|pair| pair[0].record() < pair[1].record()));
     let mut merged = Vec::with_capacity(entries.len() + updates.len());
-    let mut entries = entries.into_iter().peekable();
-    let mut updates = updates.iter().peekable();
-    let mut drops = drops.iter().peekable();
+    let mut entries = entries.iter().copied().peekable();
+    let mut updates = updates.iter().copied().peekable();
+    let mut drops = drops.iter().copied().peekable();
     let (mut inserted, mut removed) = (0, 0);
     while let Some(record) = [
         entries.peek().map(|entry| entry.record()),

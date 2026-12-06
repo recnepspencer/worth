@@ -28,7 +28,11 @@ frame checksum only by the checksum field's own contribution, so
 `sealed_frame_artifact_checksum` derives it from the 48 header bytes. It
 equals the full checksum exactly when the stored checksum verifies the
 frame, so a reference built from it never vouches for bytes that fail their
-own frame check.
+own frame check. The segment-membership planner (`update_planning.rs`
+`stage`) and the free-space header reference of the successor root
+(`projection.rs`) now derive their checksums the same way, and the carried
+manifest admission compares the derived checksum of a carried frame with its
+reference (`specs/lean/carried_manifest_admission`).
 
 ## Mirrors
 
@@ -45,6 +49,8 @@ own frame check.
 | `crc32c_zero_extension.rs` `checksum_with_field_inserted` | `sealedArtifact` |
 | `durable_frame.rs` `restamp_data_frame_page_lsn` | `restamp` |
 | `durable_frame.rs` `sealed_frame_artifact_checksum` | `sealedArtifact` |
+| `physical_runtime/record_serving/access/segment_membership/update_planning.rs` `stage` | `sealedArtifact` |
+| `physical_runtime/record_serving/planning/rebased_root/projection.rs` `free_space_checksum` | `sealedArtifact` |
 
 ## Theorems
 

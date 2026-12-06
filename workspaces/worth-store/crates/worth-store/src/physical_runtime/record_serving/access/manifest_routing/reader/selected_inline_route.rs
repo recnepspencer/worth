@@ -83,7 +83,7 @@ impl RouteBlocks for PathRouteBlocks<'_, '_, '_> {
     ) -> Result<&PhysicalRootRoutingBlock, ManifestLookupFailure> {
         let (reader, allocation) = (self.reader, self.allocation);
         self.path.block(depth, reference, || {
-            reader.read_block(allocation, reference, counters)
+            reader.read_shared_block(allocation, reference, counters)
         })
     }
 }

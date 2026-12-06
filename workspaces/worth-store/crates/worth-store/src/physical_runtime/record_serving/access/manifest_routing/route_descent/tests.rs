@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use worth_store_physical_format::{
     DurableExtentRecordPlacement, ExtentArenaId, ExtentArenaRange, PhysicalExtentId,
@@ -127,7 +128,8 @@ impl RouteBlocks for Kept<'_, '_> {
         _counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<&PhysicalRootRoutingBlock, u64> {
         let tree = &mut *self.tree;
-        self.path.block(depth, reference, || tree.load(reference))
+        self.path
+            .block(depth, reference, || tree.load(reference).map(Arc::new))
     }
 }
 
@@ -239,10 +241,9 @@ fn replacing_a_mid_level_branch_truncates_deeper_levels_across_load_failure() {
     let (l2_ref, l2) = leaf(5, &[4, 5]);
     let (l3_ref, l3) = leaf(6, &[10, 11]);
     blocks.extend([(4, l1), (5, l2), (6, l3)]);
-    let b1 = PhysicalRootRoutingBlock::branch(TREE, 1, 2, 1, vec![l1_ref, l2_ref], CAPACITY)
-        .unwrap();
-    let b2 =
-        PhysicalRootRoutingBlock::branch(TREE, 1, 3, 1, vec![l3_ref], CAPACITY).unwrap();
+    let b1 =
+        PhysicalRootRoutingBlock::branch(TREE, 1, 2, 1, vec![l1_ref, l2_ref], CAPACITY).unwrap();
+    let b2 = PhysicalRootRoutingBlock::branch(TREE, 1, 3, 1, vec![l3_ref], CAPACITY).unwrap();
     let b1_ref = ManifestBlockReference::new(1, 2, 1, 0, id(1), id(5)).unwrap();
     let b2_ref = ManifestBlockReference::new(1, 3, 1, 0, id(10), id(11)).unwrap();
     let root_block =
@@ -259,7 +260,11 @@ fn replacing_a_mid_level_branch_truncates_deeper_levels_across_load_failure() {
     assert_eq!(path.levels.len(), 3);
     tree.failing = Some(6);
     assert_eq!(tree.through(&mut path, 10), Err(6));
-    assert_eq!(path.levels.len(), 2, "mid-level replacement truncated depth 2");
+    assert_eq!(
+        path.levels.len(),
+        2,
+        "mid-level replacement truncated depth 2"
+    );
     tree.failing = None;
     assert_eq!(tree.through(&mut path, 10), Ok(Some(route(10))));
     assert_eq!(path.levels.len(), 3);

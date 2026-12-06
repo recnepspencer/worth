@@ -261,7 +261,7 @@ impl ManifestUpdatePlanning<'_, '_, '_> {
             removed: 0,
         };
         let mut roots = match self.current.routing_root() {
-            Some(root) => planner.rewrite(root, updates, drops)?,
+            Some(root) => planner.rewrite_root(root, updates, drops)?,
             None => {
                 if !drops.is_empty() {
                     return Err(ManifestLookupFailure::Damaged);

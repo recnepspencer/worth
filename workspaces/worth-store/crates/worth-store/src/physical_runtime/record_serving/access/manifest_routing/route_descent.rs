@@ -8,7 +8,10 @@
 //! down. The descent is identical in both cases, so a path never changes an
 //! answer, for any admitted tree. It only removes reloads: consecutive
 //! records under one leaf load each block of their path once instead of once
-//! per record.
+//! per record. A level holds the shared decoded block the reader returned,
+//! so keeping it copies nothing.
+
+use std::sync::Arc;
 
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, ManifestBlockReference, PersistedRecordIdentity,
@@ -71,7 +74,7 @@ pub(super) fn locate_through<Blocks: RouteBlocks>(
 /// The decoded blocks of the last descent, one per level from the root.
 #[derive(Default)]
 pub(super) struct RoutePath {
-    levels: Vec<(ManifestBlockReference, PhysicalRootRoutingBlock)>,
+    levels: Vec<(ManifestBlockReference, Arc<PhysicalRootRoutingBlock>)>,
 }
 
 impl RoutePath {
@@ -81,7 +84,7 @@ impl RoutePath {
         &mut self,
         depth: usize,
         reference: ManifestBlockReference,
-        load: impl FnOnce() -> Result<PhysicalRootRoutingBlock, Failure>,
+        load: impl FnOnce() -> Result<Arc<PhysicalRootRoutingBlock>, Failure>,
     ) -> Result<&PhysicalRootRoutingBlock, Failure> {
         debug_assert!(depth <= self.levels.len());
         let held = self
