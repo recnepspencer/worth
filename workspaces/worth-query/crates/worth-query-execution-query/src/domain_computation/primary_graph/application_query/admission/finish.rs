@@ -93,6 +93,7 @@ where
         parameters: WorthQueryAdmittedApplicationQueryParameters,
         controls: WorthQueryApplicationQueryControls<'a, Schema>,
         pending_governance: Option<WorthQueryPendingApplicationQueryGovernance>,
+        source_audience: Option<&super::super::managed_index::maintained_read::AudienceSource<'_>>,
         admit_basis: AdmitBasis,
     ) -> Result<
         WorthQueryAdmittedApplicationQueryPlan<
@@ -157,6 +158,7 @@ where
             &parameters,
             pending_governance,
             prepared.disclosure,
+            source_audience,
         )?;
         Ok(WorthQueryAdmittedApplicationQueryPlan {
             history_metadata: None,

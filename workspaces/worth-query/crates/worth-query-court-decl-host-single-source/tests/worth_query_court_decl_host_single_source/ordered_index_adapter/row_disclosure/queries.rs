@@ -29,6 +29,13 @@ impl SearchDisclosedTasks {
             term: "term".into(),
         }
     }
+
+    pub(super) fn top_three(term: &str) -> Self {
+        Self {
+            term: format!("top-three:{term}"),
+            ..Self::term()
+        }
+    }
 }
 
 worth_query_application_query!(pub Listing for DaymarkSchema,
@@ -67,7 +74,7 @@ worth_query_query_binding!(pub SearchBinding for SearchDisclosedTasks, schema Da
     result TaskRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"),
-    value search_workspace, limits results 1);
+    value search_workspace, limits results 3);
 
 fn listing_workspace(input: ReadDisclosedTasks) -> String {
     input.0

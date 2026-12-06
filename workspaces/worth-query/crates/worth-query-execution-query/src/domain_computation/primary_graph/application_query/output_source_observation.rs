@@ -176,7 +176,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             )
             .map_err(|stop| self.record_control_refusal(Stop::Scope(stop)))?;
         self.with_resolved_plan::<Binding, _, _>(
-            execution, &installed, parameters, &principal, &scope, native, consume,
+            execution, &installed, parameters, &principal, &scope, None, native, consume,
         )
     }
 }

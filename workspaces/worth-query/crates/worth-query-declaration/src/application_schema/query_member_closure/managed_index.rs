@@ -145,6 +145,8 @@ fn validate_source(
         return Err(Cause::ForeignSourceBinding);
     }
     let disclosure = source.disclosure();
+    // The Source's direct-call ability and its public field contract are
+    // independent. A row-disclosed Parent bounds the native corpus itself.
     if disclosure.posture() != ApplicationQueryDisclosurePosture::Public
         || matches!(
             source.authorization(),

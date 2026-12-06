@@ -48,6 +48,7 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
         parent_context.principal(),
         allocation,
         Some((before, loan.candidate_pin())),
+        None,
         native,
         |plan, native| {
             if !adapter.installed().admits_source(plan.query)

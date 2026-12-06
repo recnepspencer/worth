@@ -67,6 +67,24 @@ pub(crate) struct GovernedReach {
 }
 
 impl GovernedReach {
+    pub(crate) fn shares_scope_facts(&self, other: &Self) -> bool {
+        self.principal == other.principal
+            && Arc::ptr_eq(&self.base, &other.base)
+            && self.ceilings.len() == other.ceilings.len()
+            && self.ceilings.iter().zip(&other.ceilings).all(
+                |((left, scopes), (right, other_scopes))| {
+                    left == right && Arc::ptr_eq(scopes, other_scopes)
+                },
+            )
+    }
+
+    pub(crate) fn retained_ceiling_bytes(&self) -> Option<u64> {
+        self.ceilings
+            .len()
+            .checked_mul(size_of::<(EntityId, Arc<BTreeSet<EntityId>>)>())
+            .and_then(|bytes| u64::try_from(bytes).ok())
+    }
+
     pub(crate) fn scopes(&self) -> impl Iterator<Item = EntityId> + '_ {
         self.base
             .iter()

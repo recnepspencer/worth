@@ -62,6 +62,14 @@ pub struct RootPathReadPorts<'a, E> {
     pub read_guard_with_sources: &'a mut RootPathGuardRead<'a, E>,
     pub observation: &'a mut dyn FnMut(RootPathReadObservation<'_>) -> Result<(), E>,
 }
+
+/// A consuming Query can narrow visits to its admitted rows of this entity kind.
+#[derive(Clone, Copy)]
+pub struct RootPathAudience<'a> {
+    pub entity: &'a str,
+    pub contains: &'a dyn Fn(EntityId) -> bool,
+}
+
 impl<E> RootPathReadPorts<'_, E> {
     pub fn check(&self, subject: &str) -> Result<(), RootPathReadDenial<E>> {
         (self.checkpoint)(subject).map_err(RootPathReadDenial::Adapter)

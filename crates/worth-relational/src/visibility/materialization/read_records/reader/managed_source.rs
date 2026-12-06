@@ -125,6 +125,42 @@ impl VisibilityReadContext<'_> {
         })
     }
 
+    /// Lend rows at the selected program and scope without placing or refilling
+    /// an image. The caller owns the audience and must restrict occurrence reads.
+    pub fn read_managed_index_scope<R>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        handle: &SnapshotHandle,
+        program: &ManagedIndexSourceProgram,
+        scope: EntityId,
+        read: impl FnOnce(crate::facade::runtime::ManagedIndexSourceRows<'_>) -> R,
+    ) -> Result<R, Denial> {
+        use worth_relational_branch::internal_port::validation::candidate_source::image::ManagedIndexBranchImage;
+        let (selected, _memory) = self.managed_source_position(execution, handle)?;
+        let projection = self
+            .project_snapshot_in_request(handle, execution)
+            .map_err(|cause| Denial::Source(
+                crate::derived_relation::read_denial::DerivedRelationReadDenial::Request(cause),
+            ))?
+            .ok_or(Denial::RootUnavailable)?;
+        let basis = crate::visibility::snapshot_states::resolution::resolve_snapshot_basis(
+            self.runtime, handle,
+        ).ok_or(Denial::RootUnavailable)?;
+        let root = basis.root();
+        let configuration = self.runtime.configuration_binding().snapshot();
+        let root_contracts = crate::runtime::home_program_transition::retain_root_execution_contracts(root);
+        let contracts = root_contracts.as_deref().map_or(
+            &configuration.schema_contract_runtime, |binding| &binding.contracts,
+        );
+        cold_source::admit(contracts, execution, root, &projection, program, scope)?;
+        let revision = selected.commit_id().ok_or(Denial::RootUnavailable)?;
+        let expected = ManagedIndexBranchImage::plan_cold_source(execution, program, scope, revision)
+            .map_err(Denial::Publication)?;
+        Ok(read(worth_relational_mutation::internal_port::validation::candidate_source::projection::access::selected_rows(
+            &projection, &expected, *execution,
+        )))
+    }
+
     /// Capture exact selected Source custody. Query separately admits Source READ.
     pub fn prepare_managed_index_rebuild(
         &self,

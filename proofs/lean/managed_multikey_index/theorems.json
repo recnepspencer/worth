@@ -149,6 +149,26 @@
       "type": "∀ {Page : Type} {loanPinId : Nat} {s0 sN : ManagedMultikeyIndex.PinnedSnapshot.ManagedIndexState Page} {rootId : ManagedMultikeyIndex.PinnedSnapshot.RootId} {img : ManagedMultikeyIndex.PinnedSnapshot.MemRoot Page}, ManagedMultikeyIndex.PinnedSnapshot.StateWellFormed s0 → ManagedMultikeyIndex.PinnedSnapshot.HasActiveLoan s0 loanPinId rootId → s0.durableStore rootId = some img → ManagedMultikeyIndex.PinnedSnapshot.HeldLoanSteps loanPinId s0 sN → ManagedMultikeyIndex.PinnedSnapshot.HasActiveLoan sN loanPinId rootId ∧ sN.durableStore rootId = some img"
     },
     {
+      "name": "ManagedMultikeyIndex.PinnedSnapshot.parent_audience_preserves_direct_source_refusal",
+      "type": "forall (parentAudience : Bool), ManagedMultikeyIndex.PinnedSnapshot.admitsSource ManagedMultikeyIndex.PinnedSnapshot.SourceUse.direct false parentAudience = false"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PinnedSnapshot.admitted_parent_can_prepare_private_input",
+      "type": "ManagedMultikeyIndex.PinnedSnapshot.admitsSource ManagedMultikeyIndex.PinnedSnapshot.SourceUse.parentInput false true = true"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PinnedSnapshot.ready_audience_material_at_exact_bases",
+      "type": "forall {Row : Type} (truth current reach : ManagedMultikeyIndex.PinnedSnapshot.Basis) (rows : List Row), ManagedMultikeyIndex.PinnedSnapshot.reuseAudienceMaterial truth current reach truth current reach rows = some rows"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PinnedSnapshot.changed_security_cannot_reuse_audience_material",
+      "type": "forall {Row : Type} (truth current oldSecurity reach : ManagedMultikeyIndex.PinnedSnapshot.Basis) (rows : List Row), Ne current oldSecurity -> ManagedMultikeyIndex.PinnedSnapshot.reuseAudienceMaterial truth current reach truth oldSecurity reach rows = none"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PinnedSnapshot.changed_ceiling_cannot_reuse_audience_material",
+      "type": "forall {Row : Type} (truth current reach oldReach : ManagedMultikeyIndex.PinnedSnapshot.Basis) (rows : List Row), Ne reach oldReach -> ManagedMultikeyIndex.PinnedSnapshot.reuseAudienceMaterial truth current reach truth current oldReach rows = none"
+    },
+    {
       "name": "ManagedMultikeyIndex.PinnedSnapshot.revoked_row_outside_pinned_audience",
       "type": "∀ (atTruth atHead : ManagedMultikeyIndex.PinnedSnapshot.RootId → Bool) (row : ManagedMultikeyIndex.PinnedSnapshot.RootId), atHead row = false → ManagedMultikeyIndex.PinnedSnapshot.rowAudience atTruth atHead row = false"
     },

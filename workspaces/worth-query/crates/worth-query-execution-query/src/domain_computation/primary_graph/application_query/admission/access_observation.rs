@@ -39,6 +39,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Scope,
         >,
         security: &crate::domain_computation::primary_graph::product_operation::WorthQueryProductSecurityBasis<'_>,
+        source_audience: Option<&super::super::managed_index::maintained_read::AudienceSource<'_>>,
     ) -> Result<
         (
             WorthQueryRetainedAuthorizationDecisionFacts,
@@ -115,6 +116,21 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         .map_err(|cause| {
                             denial(freshness_denial::entity(cause.kind()), query.name())
                         })?;
+                }
+                if let Some(audience) = source_audience {
+                    if !audience.admits(query.identity(), snapshot) {
+                        use worth_query_execution_contracts::facade::{
+                            WorthQueryOperationAuthorizationDenialKind as Kind,
+                            WorthQueryOperationAuthorizationRefusalKind as Refusal,
+                        };
+                        return Err(denial(
+                            WorthQueryApplicationQueryAdmissionDenialKind::Authorization(
+                                Kind::Refused(Refusal::StaleAuthorization),
+                            ),
+                            query.name(),
+                        ));
+                    }
+                    return Ok(Vec::new());
                 }
                 self.observe_query_authorization(
                     execution,

@@ -12,6 +12,7 @@ pub fn advance<E, Phase>(
     frontier: &mut Frontier,
     ports: &mut RootPathReadPorts<'_, E>,
     selected: &mut RootPathSelectionBuilder,
+    endpoint_filter: Option<&dyn Fn(EntityId) -> bool>,
 ) -> Result<Frontier, RootPathReadDenial<E>> {
     let subject = located.step.relation();
     selected
@@ -59,20 +60,27 @@ pub fn advance<E, Phase>(
         ),
     }
     .map_err(|stop| RootPathReadDenial::frontier(subject, stop))?;
+    let lists = read.adjacency_lists_read();
+    let mut examined = read.relation_records_examined();
+    let (mut records, _reservation) = read.into_records_with_reservation();
+    if let Some(contains) = endpoint_filter {
+        records.retain(|record| contains(match located.direction {
+            RelationDirection::Forward => record.target,
+            RelationDirection::Reverse => record.source,
+        }));
+        examined = records.len();
+    }
     ports.notify(RootPathReadObservation::Adjacency {
-        lists: read.adjacency_lists_read(),
-        records: read.relation_records_examined(),
-        endpoints: read.endpoint_records_reserved(),
+        lists,
+        records: examined,
+        endpoints: records.len(),
         subject,
     })?;
     let mut reads = WorthQueryInvariantProjectionWork::default();
-    reads.record_adjacencies(
-        read.adjacency_lists_read(),
-        read.relation_records_examined(),
-    );
+    reads.record_adjacencies(lists, examined);
     ports.notify(located.completed(reads))?;
     let mut next = BTreeMap::new();
-    for record in read.into_records() {
+    for record in records {
         ports.check(subject)?;
         let (anchor, endpoint) = match located.direction {
             RelationDirection::Forward => (record.source, record.target),

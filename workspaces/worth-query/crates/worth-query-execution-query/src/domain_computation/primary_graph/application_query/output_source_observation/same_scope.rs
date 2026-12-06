@@ -1,12 +1,13 @@
 //! SameAdmittedScope resolves the Source's own selector and fresh READ audience.
 use super::*;
+use super::super::managed_index::maintained_read::AudienceSource;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryParameterSet, ApplicationQueryScopeResolutionMode,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 
 impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
-    pub fn with_same_scope_plan<B, R, E>(
+    pub(in crate::domain_computation::primary_graph::application_query) fn with_same_scope_plan<B, R, E>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         selector: &WorthQueryObservedScopeSelector,
@@ -14,6 +15,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
         allocation: &Arc<
             crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation,
         >,
+        audience: Option<&AudienceSource<'_>>,
         native: &mut ApplicationQueryNativeAccess<'_>,
         consume: impl for<'plan> FnOnce(
             SourceReadPlan<'plan, Schema, B>,
@@ -31,12 +33,13 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             parent_principal,
             allocation,
             None,
+            audience,
             native,
             consume,
         )
     }
 
-    pub fn with_same_scope_plan_on<B, R, E>(
+    pub(in crate::domain_computation::primary_graph::application_query) fn with_same_scope_plan_on<B, R, E>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         selector: &WorthQueryObservedScopeSelector,
@@ -50,6 +53,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
                 worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
             >,
         )>,
+        audience: Option<&AudienceSource<'_>>,
         native: &mut ApplicationQueryNativeAccess<'_>,
         consume: impl for<'plan> FnOnce(
             SourceReadPlan<'plan, Schema, B>,
@@ -176,6 +180,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             ApplicationQueryParameterSet::new(),
             &principal,
             &scope,
+            audience,
             native,
             consume,
         )

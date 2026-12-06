@@ -17,6 +17,31 @@ fn typed_root_path_preserves_forward_and_reverse_endpoint_meaning() {
 }
 
 #[test]
+fn row_disclosure_accepts_a_stored_self_relation() {
+    struct LinksTo;
+    struct ReadRow;
+    let entity = ApplicationEntityRef::<Schema, Entity>::from_schema_identifier("Entity");
+    let relation =
+        ApplicationRelationRef::<Schema, LinksTo, Entity, Entity>::from_schema_identifiers(
+            "LinksTo",
+            "Entity",
+            "Entity",
+            ApplicationRelationIntegrity::same_context_unbounded_retain_dangling(),
+        );
+    let ability = ApplicationAbilityRef::<Schema, ReadRow, Entity>::from_schema_identifiers(
+        "ReadRow", "Entity",
+    );
+    assert_eq!(
+        typed_query(ApplicationQueryDisclosureContract::public())
+            .disclose_rows_by(ability)
+            .root_path(ApplicationQueryRootPath::from(entity).forward(relation))
+            .build()
+            .map(|_| ()),
+        Ok(()),
+    );
+}
+
+#[test]
 fn portable_root_path_metadata_cannot_replace_actual_first_or_last_endpoints() {
     let path = typed_path();
     for index in [0, 1] {
