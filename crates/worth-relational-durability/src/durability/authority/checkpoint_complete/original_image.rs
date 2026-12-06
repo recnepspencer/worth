@@ -1,6 +1,4 @@
 //! Borrow the frozen original prefix; serialization never reads a live owner.
-use worth_relational_contracts::internal_port as contracts;
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeOwnerPort as _;
 use super::source::OriginalCanonicalCommit;
 use crate::durability::source_initial_inputs::normalized::{
     CanonicalOriginalRecord, NormalizedOriginalInputsRef,
@@ -10,6 +8,8 @@ use serde::ser::SerializeSeq;
 use serde::{Serialize, Serializer};
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
 use worth_relational_branch::internal_port::branch::transition::positioned::PositionedBranchTransitionOwnerPort as _;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeOwnerPort as _;
+use worth_relational_contracts::internal_port as contracts;
 
 pub(super) fn emit(
     source: &super::source::FrozenOriginalInputs,
@@ -18,22 +18,7 @@ pub(super) fn emit(
 ) -> Result<ExecutionImmutableBytes, contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial>{
     let original = &source.branches;
     let prior = source.base.as_ref().map(|base| base.state.normalized());
-    let mut leaves =
-        worth_execution::ExecutionRequestArrayBuilder::allocate(*request, commits.len()).map_err(
-            contracts::durability::data::native_checkpoint_capture_denial::array_capture_stop,
-        )?;
-    for commit in commits {
-        let leaf = crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact::canonical_leaf_from_verified_frame(
-            commit.original_frame.bytes(), request,
-        ).map_err(contracts::durability::data::native_checkpoint_capture_denial::capture_stop)?;
-        leaves.push(leaf).map_err(
-            contracts::durability::data::native_checkpoint_capture_denial::array_capture_stop,
-        )?;
-    }
-    let leaves = leaves.seal().map_err(
-        contracts::durability::data::native_checkpoint_capture_denial::array_capture_stop,
-    )?;
-    let canonical = Canonical(commits, &leaves, prior);
+    let canonical = Canonical(commits, prior);
     for entry in original.transitions() {
         let schema = entry
             .schema
@@ -57,20 +42,19 @@ pub(super) fn emit(
 
 struct Canonical<'a>(
     &'a [OriginalCanonicalCommit],
-    &'a [[u8; 32]],
     Option<&'a crate::durability::source_initial_inputs::normalized::NormalizedOriginalInputs>,
 );
 impl Serialize for Canonical<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut rows = serializer.serialize_seq(Some(
-            self.0.len() + self.2.map_or(0, |prior| prior.canonical.len()),
+            self.0.len() + self.1.map_or(0, |prior| prior.canonical.len()),
         ))?;
-        if let Some(prior) = self.2 {
+        if let Some(prior) = self.1 {
             for row in &prior.canonical {
                 rows.serialize_element(row)?;
             }
         }
-        for (original, leaf) in self.0.iter().zip(self.1) {
+        for original in self.0 {
             let inputs = original
                 .envelope
                 .recorded_original_inputs()
@@ -81,7 +65,7 @@ impl Serialize for Canonical<'_> {
                 position: original.position,
                 commit: original.envelope.commit.commit_id,
                 payload_digest: original.original_payload_digest,
-                envelope_leaf: *leaf,
+                envelope_leaf: original.canonical_leaf,
                 prestate_schema: inputs.prestate_schema,
                 result_schema: inputs.result_schema,
                 mutation: inputs.mutation.clone(),

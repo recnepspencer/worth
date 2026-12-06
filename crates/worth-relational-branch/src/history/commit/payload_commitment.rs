@@ -60,6 +60,33 @@ pub fn digest_envelope_in_context(
     envelope: &CanonicalCommitEnvelope,
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<[u8; 32], Stop> {
+    Ok(payload_commitment_in_context(position, envelope, context)?.digest)
+}
+
+/// A positioned payload commitment together with its authoritative envelope
+/// leaf: the SHA-256 of the canonical field a frame's logical payload carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PositionedPayloadCommitment {
+    pub digest: [u8; 32],
+    pub envelope_leaf: [u8; 32],
+}
+
+pub fn payload_commitment_for_request(
+    position: PatchStreamPosition,
+    envelope: &CanonicalCommitEnvelope,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<PositionedPayloadCommitment, Stop> {
+    writer::in_context(request, |context| {
+        payload_commitment_in_context(position, envelope, context)
+    })
+}
+
+/// One serialization pass per leaf; O(encoded envelope) work.
+pub fn payload_commitment_in_context(
+    position: PatchStreamPosition,
+    envelope: &CanonicalCommitEnvelope,
+    context: &mut MapKernelContext<'_, '_>,
+) -> Result<PositionedPayloadCommitment, Stop> {
     use writer::write_commitment;
     let position_leaf = write_commitment(Sha256::new(), context, |sink| sink.value(&position))?
         .finalize()
@@ -74,7 +101,7 @@ pub fn digest_envelope_in_context(
     })?
     .finalize()
     .into();
-    Ok(*Digest::from_leaves_for_request(
+    let digest = *Digest::from_leaves_for_request(
         position.0,
         envelope.commit.commit_id.0,
         position_leaf,
@@ -83,5 +110,9 @@ pub fn digest_envelope_in_context(
         context,
     )
     .map_err(Stop::Request)?
-    .as_bytes())
+    .as_bytes();
+    Ok(PositionedPayloadCommitment {
+        digest,
+        envelope_leaf,
+    })
 }
