@@ -1,5 +1,6 @@
 use super::allocation;
-use std::{collections::BTreeMap, path::Path, time::Instant};
+use std::{collections::BTreeMap, path::Path};
+use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
 
 #[derive(Default)]
 pub(super) struct DirectorySize(BTreeMap<String, u64>);
@@ -40,12 +41,17 @@ impl DirectorySize {
     }
 }
 
-pub(super) fn stage<T>(label: &str, path: &Path, operation: impl FnOnce() -> T) -> T {
+pub(super) fn stage<T>(
+    label: &str,
+    path: &Path,
+    clock: &WorthQueryAdmissionClock,
+    operation: impl FnOnce() -> T,
+) -> T {
     allocation::start_stage();
-    let started = Instant::now();
+    let started = clock.now();
     let output = operation();
     let (live, peak) = allocation::sample();
-    let elapsed = started.elapsed();
+    let elapsed = clock.now().duration_since(started);
     let (rss, peak_rss) = working_set();
     let disk = DirectorySize::read(path);
     println!(

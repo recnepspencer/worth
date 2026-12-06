@@ -43,10 +43,10 @@ fn exercise(count: u64, edits: u64, cycles: u64) {
     let directory = ProfileDirectory::open_fresh();
     let path = directory.path();
     let clock = WorthQueryAdmissionClock::system();
-    let home = stage("open empty", path, || open(path, &clock));
+    let home = stage("open empty", path, &clock, || open(path, &clock));
     {
         let session = home.local_session(local_owner(), &clock).unwrap();
-        stage("ingest", path, || {
+        stage("ingest", path, &clock, || {
             session
                 .run(IngestDocuments {
                     collection: COLLECTION.into(),
@@ -55,7 +55,7 @@ fn exercise(count: u64, edits: u64, cycles: u64) {
                 })
                 .unwrap();
         });
-        let _trigrams = stage("warm trigrams", path, || {
+        let _trigrams = stage("warm trigrams", path, &clock, || {
             let index = session.ensure_index_ready(trigram("sentinel")).unwrap();
             assert_eq!(
                 session.query(trigram("sentinel")).unwrap()[0].body,
@@ -63,12 +63,12 @@ fn exercise(count: u64, edits: u64, cycles: u64) {
             );
             index
         });
-        let _terms = stage("warm terms", path, || {
+        let _terms = stage("warm terms", path, &clock, || {
             let index = session.ensure_index_ready(term("sentinel")).unwrap();
             assert_eq!(session.query(term("sentinel")).unwrap()[0].id, 1);
             index
         });
-        measure_cycles(&session, path, edits, cycles);
+        measure_cycles(&session, path, &clock, edits, cycles);
         if std::env::var_os("WORTH_PROFILE_CENSUS").is_some() {
             println!(
                 "Native owner census: {:?}",
@@ -83,7 +83,7 @@ fn exercise(count: u64, edits: u64, cycles: u64) {
             session.query(term(key)).unwrap(),
         );
     }
-    stage("close", path, || {
+    stage("close", path, &clock, || {
         let closed = home
             .close_with(WorthQueryHomeCloseOptions::DEFAULT)
             .unwrap();
@@ -96,8 +96,8 @@ fn exercise(count: u64, edits: u64, cycles: u64) {
         println!("close checkpoint: {:?}", checkpoint.as_ref().err());
         closed.reclaim();
     });
-    let home = stage("reopen", path, || open(path, &clock));
-    stage("read after reopen", path, || {
+    let home = stage("reopen", path, &clock, || open(path, &clock));
+    stage("read after reopen", path, &clock, || {
         let session = home.local_session(local_owner(), &clock).unwrap();
         let key = expected_probe(cycles);
         assert_reads(
@@ -111,9 +111,15 @@ fn exercise(count: u64, edits: u64, cycles: u64) {
         .reclaim();
 }
 
-fn measure_cycles(session: &Session<'_>, path: &Path, edits: u64, cycles: u64) {
+fn measure_cycles(
+    session: &Session<'_>,
+    path: &Path,
+    clock: &WorthQueryAdmissionClock,
+    edits: u64,
+    cycles: u64,
+) {
     let before = DirectorySize::read(path);
-    stage("fork, edit, merge and delete", path, || {
+    stage("fork, edit, merge and delete", path, clock, || {
         for revision in 1..=cycles {
             edit_from_branch(session, edits, revision, (revision == 1).then_some(path));
         }

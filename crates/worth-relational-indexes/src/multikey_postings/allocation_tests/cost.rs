@@ -6,7 +6,7 @@ use crate::multikey_postings::{
 use worth_execution::MonotonicClock;
 
 #[test]
-fn retained_posting_leaves_keep_capacity_close_to_the_payload() {
+fn retained_posting_leaves_reserve_exactly_their_entries() {
     const POSTINGS: [(u32, u64); 2] = [(1, 4), (2, 1)];
     for documents in [1_000_u64, 10_000] {
         let mut index = MultikeyPostingIndex::rebuild(
@@ -34,8 +34,8 @@ fn assert_posting_leaf_capacity(index: &MultikeyPostingIndex<u32, u64>, rows_per
                     )
                 });
         assert_eq!(entries, rows_per_key);
-        assert!(
-            capacity <= entries + entries / 8,
+        assert_eq!(
+            capacity, entries,
             "posting leaves hold {entries} entries but reserve space for {capacity}",
         );
     }
