@@ -183,7 +183,7 @@ impl<'counter> ResidentAdmissionContext<'counter> {
         Ok(result)
     }
 
-    fn require_live(&self) -> Result<(), ResidentIntegrityAdmissionDenial> {
+    pub(super) fn require_live(&self) -> Result<(), ResidentIntegrityAdmissionDenial> {
         if self.lifecycle.snapshot() == self.snapshot
             && matches!(
                 self.snapshot.phase,

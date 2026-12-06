@@ -81,50 +81,12 @@ impl IntegrityAdmittedResidentPageView<'_> {
     pub(in crate::physical_runtime) fn project_page(
         &self,
     ) -> Result<ResidentInlinePageProjection, InlineRecordProjectionDenial> {
-        let bytes = &self.lease[..];
-        let header = worth_store_physical_format::DURABLE_FRAME_HEADER_BYTES;
-        let prefix = worth_store_physical_format::DURABLE_INLINE_PAGE_PREFIX_BYTES;
-        let slot_bytes = worth_store_physical_format::DURABLE_INLINE_SLOT_BYTES;
-        let count = read_u16(bytes, header + 16)
-            .ok_or(InlineRecordProjectionDenial::SlotIdentityMismatch)?;
-        let directory_end = prefix + usize::from(count) * slot_bytes;
-        let payload_len = bytes
-            .len()
-            .checked_sub(header)
-            .ok_or(InlineRecordProjectionDenial::PayloadLengthMismatch)?;
-        let data_start = if count == 0 {
-            payload_len
-        } else {
-            let last = header + prefix + (usize::from(count) - 1) * slot_bytes;
-            read_u32(bytes, last + 24).ok_or(InlineRecordProjectionDenial::PayloadLengthMismatch)?
-                as usize
-        };
-        let free_bytes = data_start
-            .checked_sub(directory_end)
-            .and_then(|value| u32::try_from(value).ok())
-            .ok_or(InlineRecordProjectionDenial::PayloadLengthMismatch)?;
-        let records = (0..count)
-            .map(|index| project_record_descriptor(bytes, index))
-            .collect::<Result<Vec<_>, _>>()?;
-        let page = self
-            .scope
-            .page_identity()
-            .ok_or(InlineRecordProjectionDenial::PageIdentityMismatch)?;
-        let page_lsn =
-            admitted_page_lsn(bytes).ok_or(InlineRecordProjectionDenial::PayloadLengthMismatch)?;
-        let encoded_digest = Sha256::digest(bytes).into();
-        Ok(ResidentInlinePageProjection {
-            page,
-            slot_count: count,
-            free_bytes,
-            records,
-            prior_basis: IntegrityAdmittedResidentPageBasis {
-                page,
-                coordinate: self.lease.key().coordinate(),
-                page_lsn,
-                encoded_digest,
-            },
-        })
+        project_inline_page(
+            &self.lease[..],
+            self.scope.page_identity(),
+            self.lease.key().coordinate(),
+            |bytes| Sha256::digest(bytes).into(),
+        )
     }
 
     pub(in crate::physical_runtime) fn project_record(
@@ -171,6 +133,57 @@ impl IntegrityAdmittedResidentPageView<'_> {
             payload: start..end,
         })
     }
+}
+
+/// Projects the bytes of an admitted inline page. `encoded_digest` yields the
+/// SHA-256 of exactly `bytes`. Only page admission calls it: fresh resident
+/// validation, or a carried admission whose bytes the resident frame equals.
+pub(super) fn project_inline_page(
+    bytes: &[u8],
+    page: Option<worth_store_physical_format::PageGenerationCell>,
+    coordinate: RecordFrameCoordinate,
+    encoded_digest: impl FnOnce(&[u8]) -> [u8; 32],
+) -> Result<ResidentInlinePageProjection, InlineRecordProjectionDenial> {
+    let header = worth_store_physical_format::DURABLE_FRAME_HEADER_BYTES;
+    let prefix = worth_store_physical_format::DURABLE_INLINE_PAGE_PREFIX_BYTES;
+    let slot_bytes = worth_store_physical_format::DURABLE_INLINE_SLOT_BYTES;
+    let count =
+        read_u16(bytes, header + 16).ok_or(InlineRecordProjectionDenial::SlotIdentityMismatch)?;
+    let directory_end = prefix + usize::from(count) * slot_bytes;
+    let payload_len = bytes
+        .len()
+        .checked_sub(header)
+        .ok_or(InlineRecordProjectionDenial::PayloadLengthMismatch)?;
+    let data_start = if count == 0 {
+        payload_len
+    } else {
+        let last = header + prefix + (usize::from(count) - 1) * slot_bytes;
+        read_u32(bytes, last + 24).ok_or(InlineRecordProjectionDenial::PayloadLengthMismatch)?
+            as usize
+    };
+    let free_bytes = data_start
+        .checked_sub(directory_end)
+        .and_then(|value| u32::try_from(value).ok())
+        .ok_or(InlineRecordProjectionDenial::PayloadLengthMismatch)?;
+    let records = (0..count)
+        .map(|index| project_record_descriptor(bytes, index))
+        .collect::<Result<Vec<_>, _>>()?;
+    let page = page.ok_or(InlineRecordProjectionDenial::PageIdentityMismatch)?;
+    let page_lsn =
+        admitted_page_lsn(bytes).ok_or(InlineRecordProjectionDenial::PayloadLengthMismatch)?;
+    let encoded_digest = encoded_digest(bytes);
+    Ok(ResidentInlinePageProjection {
+        page,
+        slot_count: count,
+        free_bytes,
+        records,
+        prior_basis: IntegrityAdmittedResidentPageBasis {
+            page,
+            coordinate,
+            page_lsn,
+            encoded_digest,
+        },
+    })
 }
 
 pub(in crate::physical_runtime) struct ResidentInlineRecordProjection {

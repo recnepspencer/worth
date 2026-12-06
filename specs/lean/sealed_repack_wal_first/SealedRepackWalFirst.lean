@@ -23,7 +23,7 @@ Mirrors (worth-store)
                                   maintenance checkpoints retained as witnesses
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/durable_preparation/prepared/wal_first.rs:22-98 sha256:87658ba0c78e3a23340ab571261db4f980deea033c61a03d4385c80c9e9efe43
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:79-89 sha256:197fb7f756748b7a5596253bd576dd8845fe5e33fa4d1582ef0ffeb691af3aa5
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:80-90 sha256:197fb7f756748b7a5596253bd576dd8845fe5e33fa4d1582ef0ffeb691af3aa5
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/pending.rs:93-120 sha256:50737bb9619c28dace3ae84a68dffb02232835aa4f5ce62f5fa72cf4e65ddb02
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/materialization.rs:138-143 sha256:bbfc7fa6538d755bb960a6947ef27ec3b7b9a28e924274a43820182d8bfb45ef
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/materialization.rs:173-185 sha256:2094da9720e2b07427e25df61d9f40eba00fc23ce5574ff0efa56bb860a9efa8

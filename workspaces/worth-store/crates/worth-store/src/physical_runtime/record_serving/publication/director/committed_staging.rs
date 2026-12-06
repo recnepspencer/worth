@@ -12,6 +12,7 @@ use worth_store_physical_format::RecordArtifactFile;
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::PhysicalDataEffectSettlement;
+use crate::physical_runtime::integrity::CarriedInlinePageAdmission;
 use crate::physical_runtime::record_serving::publication::{
     RootSelectionTail, StagedRootPublicationCandidate,
 };
@@ -134,8 +135,16 @@ impl RecordPublicationDirector {
             return Err(discard(frames, StagingFailure::Data));
         }
         drop(residency);
+        let carried = durable
+            .data_frames()
+            .and_then(CarriedInlinePageAdmission::from_last_inline_page);
         match DataDispatchedPhysicalMutation::new(durable, effects).settle_exact_effects() {
-            PhysicalDataSettlementOutcome::Settled(settled) => Ok((settled, frames)),
+            PhysicalDataSettlementOutcome::Settled(settled) => {
+                if let Some(carried) = carried {
+                    self.residency.carry_inline_page(carried);
+                }
+                Ok((settled, frames))
+            }
             PhysicalDataSettlementOutcome::InspectionRequired { .. } => {
                 Err(discard(frames, StagingFailure::Data))
             }

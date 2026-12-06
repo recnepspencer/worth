@@ -44,6 +44,15 @@ impl<'media> RecordFrameReader<'media> {
         }
     }
 
+    pub(in crate::physical_runtime::record_serving) fn take_carried_inline_page(
+        &self,
+    ) -> Option<crate::physical_runtime::integrity::CarriedInlinePageAdmission> {
+        match &self.route {
+            RecordFrameReadRoute::Serving(residency) => residency.take_carried_inline_page(),
+            RecordFrameReadRoute::Bootstrap { .. } => None,
+        }
+    }
+
     pub(in crate::physical_runtime::record_serving) const fn serving(
         residency: PhysicalResidencyWorkPort,
     ) -> RecordFrameReader<'static> {

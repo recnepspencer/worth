@@ -13,7 +13,8 @@ use worth_store_physical_integrity::{
 use super::super::residency::frame_loading::LoadedPhysicalFrame;
 use crate::physical_runtime::integrity::{
     admit_resident_extent_chunk, admit_resident_extent_manifest, admit_resident_page,
-    IntegrityAdmittedResidentPageBasis, ResidentAdmissionContext, ResidentIntegrityAdmissionDenial,
+    CarriedInlinePageAdmission, CarriedInlinePageProjection, IntegrityAdmittedResidentPageBasis,
+    ResidentAdmissionContext, ResidentIntegrityAdmissionDenial,
 };
 
 #[path = "integrity_admission/denial_projection.rs"]
@@ -84,7 +85,27 @@ pub(in crate::physical_runtime::record_serving) fn admit_inline_page(
         .with_owner_decoder(context, |view| view.project_page())
         .map_err(classify_inline_integrity)?
         .map_err(classify_inline_projection)?;
-    Ok(AdmittedCleanInlinePage {
+    Ok(admitted_clean_page(projection))
+}
+
+/// Admits the tail page a carried admission names when `frame` is exactly its
+/// bytes, and returns those bytes for the copied-forward image. `None` leaves
+/// the frame to [`admit_inline_page`].
+pub(in crate::physical_runtime::record_serving) fn admit_carried_inline_page(
+    carried: CarriedInlinePageAdmission,
+    context: &ResidentAdmissionContext<'_>,
+    frame: &LoadedPhysicalFrame,
+    page: worth_store_physical_format::PageGenerationCell,
+) -> Option<(AdmittedCleanInlinePage, Vec<u8>)> {
+    let CarriedInlinePageProjection { projection, bytes } =
+        carried.admit_exact(context, frame, page, frame.coordinate())?;
+    Some((admitted_clean_page(projection), bytes))
+}
+
+fn admitted_clean_page(
+    projection: crate::physical_runtime::integrity::resident_admission::page::ResidentInlinePageProjection,
+) -> AdmittedCleanInlinePage {
+    AdmittedCleanInlinePage {
         page: projection.page,
         slot_count: projection.slot_count,
         free_bytes: projection.free_bytes,
@@ -99,7 +120,7 @@ pub(in crate::physical_runtime::record_serving) fn admit_inline_page(
             })
             .collect(),
         prior_basis: projection.prior_basis,
-    })
+    }
 }
 
 pub(in crate::physical_runtime::record_serving) struct AdmittedCleanExtentManifest {

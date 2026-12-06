@@ -26,6 +26,7 @@ struct PhysicalResidencyWorkAccess {
     frame_ports: RecordFramePorts,
     writeback: FrameWritebackPort,
     lifecycle: Arc<crate::physical_runtime::lifecycle::LifecycleState>,
+    carried_inline_page: super::carried_inline_page_slot::CarriedInlinePageSlot,
 }
 
 const _: () =
@@ -91,6 +92,7 @@ impl PhysicalResidencyWorkPort {
                 frame_ports,
                 writeback,
                 lifecycle,
+                carried_inline_page: Default::default(),
             }),
             source,
         }
@@ -107,6 +109,20 @@ impl PhysicalResidencyWorkPort {
                 .frame_ports
                 .resident_integrity_counter_owner(),
         )
+    }
+
+    /// Carries a committed member's staged tail page to the next tail load.
+    pub(in crate::physical_runtime::record_serving) fn carry_inline_page(
+        &self,
+        carried: crate::physical_runtime::integrity::CarriedInlinePageAdmission,
+    ) {
+        self.access.carried_inline_page.replace(carried);
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn take_carried_inline_page(
+        &self,
+    ) -> Option<crate::physical_runtime::integrity::CarriedInlinePageAdmission> {
+        self.access.carried_inline_page.take()
     }
 
     pub(in crate::physical_runtime::record_serving) fn for_scan(mut self) -> Self {
