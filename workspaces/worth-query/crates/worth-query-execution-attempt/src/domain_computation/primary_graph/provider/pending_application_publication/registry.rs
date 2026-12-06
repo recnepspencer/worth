@@ -88,18 +88,21 @@ impl super::WorthQueryPrimaryGraphProvider {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .correction_slot(key)?;
-        match slot.inspect_idempotency()? {
-            WorthQueryPendingApplicationIdempotency::Pending(binding) => Some(binding),
-            WorthQueryPendingApplicationIdempotency::Reserved => None,
-        }
+        slot.inspect_idempotency()?.binding()
     }
 }
 
 pub enum WorthQueryPendingApplicationIdempotency {
-    Reserved,
-    Pending(
-        crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding,
-    ),
+    Reserved(Option<WorthQueryApplicationIdempotencyBinding>),
+    Pending(Option<WorthQueryApplicationIdempotencyBinding>),
+}
+
+impl WorthQueryPendingApplicationIdempotency {
+    pub fn binding(&self) -> Option<WorthQueryApplicationIdempotencyBinding> {
+        match self {
+            Self::Reserved(binding) | Self::Pending(binding) => *binding,
+        }
+    }
 }
 
 impl WorthQueryPendingApplicationPublicationRegistry {
@@ -235,15 +238,15 @@ impl WorthQueryApplicationPublicationRecoverySlot {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match &*state {
-            WorthQueryApplicationPublicationRecoveryState::Reserved => Some(match self.binding {
-                Some(binding) => WorthQueryPendingApplicationIdempotency::Pending(binding),
-                None => WorthQueryPendingApplicationIdempotency::Reserved,
-            }),
+            WorthQueryApplicationPublicationRecoveryState::Reserved => {
+                Some(WorthQueryPendingApplicationIdempotency::Reserved(
+                    self.binding,
+                ))
+            }
             WorthQueryApplicationPublicationRecoveryState::Pending(pending) => {
-                Some(match pending.idempotency() {
-                    Some(binding) => WorthQueryPendingApplicationIdempotency::Pending(binding),
-                    None => WorthQueryPendingApplicationIdempotency::Reserved,
-                })
+                Some(WorthQueryPendingApplicationIdempotency::Pending(
+                    pending.idempotency(),
+                ))
             }
             WorthQueryApplicationPublicationRecoveryState::Complete => None,
         }

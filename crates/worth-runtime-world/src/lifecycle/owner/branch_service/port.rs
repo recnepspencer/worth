@@ -210,7 +210,7 @@ where
             .state
             .publication_capacity
             .reserve()
-            .map_err(|_| Denial::OutputCapacityExhausted)?;
+            .map_err(|_| Denial::Busy)?;
         let update = self.state.recovery.take_record_for_update(handle)?;
         let mut custody = update.reactivate_creation(operation, capacity)?;
         custody.begin_owner_execution();

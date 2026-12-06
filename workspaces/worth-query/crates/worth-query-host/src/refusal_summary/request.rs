@@ -1,8 +1,10 @@
 //! Request-level refusals shared by actions, queries and corrections.
+use worth_execution::report::{Disposition, Reportable, RetryHint};
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementDenial,
     primary_graph::{
         MutationHandlerExecutionDenial, WorthQueryApplicationCommitDenialKind as CommitDenialKind,
+        WorthQueryApplicationIdempotencyResolutionDenialKind as KeyDenial,
         WorthQueryApplicationUncommitted, WorthQueryKeyedEntityOutcome,
         WorthQueryKeyedEntityRefusal, WorthQueryOperationBodyDenial,
         WorthQueryOwnedRelationRefusal, WorthQueryProductUnpublishedApplication,
@@ -126,6 +128,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationRequestMutationDenial 
             Self::WorkflowCapturedInput(_) => BAD_INPUT,
             Self::Handler(cause) => cause.user_summary(),
             Self::SourceExpectation(_) | Self::WorkflowTransitionCurrentness(_) => STALE,
+            Self::Idempotency(denial) if denial.kind() == KeyDenial::PreparationBusy => BUSY,
             Self::Idempotency(_) => ALREADY_DONE,
             Self::ProductSelection(_) => BUSY,
             Self::ApplicationProgramRequired
@@ -192,6 +195,9 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationUncommitted {
             Self::ProductStale(_) | Self::Stale(_) => STALE,
             Self::Cancelled => CANCELLED,
             Self::TimedOut => TIMED_OUT,
+            Self::Denied(denial) if denial.kind() == CommitDenialKind::IdempotencyPreparationBusy => {
+                BUSY
+            }
             Self::Denied(denial) if denial.kind() == CommitDenialKind::UniqueValueTaken => {
                 ALREADY_EXISTS
             }
@@ -208,6 +214,9 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationUncommitted {
                 .map_or(RULE_REFUSED, Summary::domain),
             Self::NoEffect(no_effect) => match no_effect.cause() {
                 NoEffectCause::DurablePublicationRefused(stop) => durable_medium(&stop),
+                NoEffectCause::RelationalDeferred(
+                    worth_relational::facade::mvcc::RelationalPublicationDeferred::PatchPositionReservationContended,
+                ) => BUSY,
                 _ => RULE_REFUSED,
             },
             Self::Aborted => RULE_REFUSED,
@@ -217,6 +226,11 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationUncommitted {
             | Self::ProductPreparationPending(_)
             | Self::Deferred(_)
             | Self::Indeterminate(_) => STILL_SAVING,
+            Self::ProductPreparationRefused(refused)
+                if refused.reason().disposition() == Disposition::Retry(RetryHint::AfterBackoff) =>
+            {
+                BUSY
+            }
             Self::ProductPreparationRefused(_) => STORAGE,
         }
         .with_report(self)
@@ -231,5 +245,21 @@ impl WorthQueryUserFacingRefusal for WorthQueryKeyedEntityRefusal {
             WorthQueryKeyedEntityOutcome::AlreadyExists => ALREADY_EXISTS,
         }
         .with_report(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitDenial;
+
+    #[test]
+    fn publication_reservation_contention_tells_the_user_to_retry() {
+        let refusal = WorthQueryApplicationUncommitted::Denied(
+            WorthQueryApplicationCommitDenial::idempotency_preparation_busy(),
+        )
+        .user_summary();
+        assert_eq!(refusal.category(), Category::Unavailable);
+        assert_eq!(refusal.retry_hint(), Some(RetryHint::AfterBackoff));
     }
 }

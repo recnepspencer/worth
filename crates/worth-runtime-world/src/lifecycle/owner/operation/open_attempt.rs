@@ -72,9 +72,7 @@ where
                 intent,
                 crate::publication::CompositeComponentIntent::RelationalOnly(_)
             );
-        let current = self
-            .admit_publication_source(&expected)
-            .map_err(Refusal::Reservation)?;
+        let current = self.admit_durable_publication_source(&expected)?;
         let binding = self
             .state
             .durable

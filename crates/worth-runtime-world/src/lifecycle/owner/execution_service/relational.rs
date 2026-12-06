@@ -136,12 +136,12 @@ fn deferred_no_effect(deferred: RelationalPublicationDeferred) -> NoEffectCause 
     match deferred {
         RelationalPublicationDeferred::CompanionRegistrationPending
         | RelationalPublicationDeferred::CompanionRebindRequired
+        | RelationalPublicationDeferred::PatchPositionReservationContended
         | RelationalPublicationDeferred::CompanionPreflight(_) => {
             NoEffectCause::RelationalDeferred(deferred)
         }
         RelationalPublicationDeferred::RetentionBackpressure => NoEffectCause::CapacityExhausted,
-        RelationalPublicationDeferred::PatchPositionReservationContended
-        | RelationalPublicationDeferred::CandidateCapacityExhausted { .. }
+        RelationalPublicationDeferred::CandidateCapacityExhausted { .. }
         | RelationalPublicationDeferred::PublishedSnapshotCapacityExhausted { .. } => {
             NoEffectCause::PreEffectFailure
         }
@@ -180,14 +180,15 @@ mod tests {
     }
 
     #[test]
-    fn native_retention_backpressure_is_world_capacity_exhaustion() {
+    fn native_backpressure_keeps_its_retry_condition() {
         assert_eq!(
             deferred_no_effect(RelationalPublicationDeferred::RetentionBackpressure),
             NoEffectCause::CapacityExhausted
         );
+        let contention = RelationalPublicationDeferred::PatchPositionReservationContended;
         assert_eq!(
-            deferred_no_effect(RelationalPublicationDeferred::PatchPositionReservationContended),
-            NoEffectCause::PreEffectFailure
+            deferred_no_effect(contention),
+            NoEffectCause::RelationalDeferred(contention)
         );
     }
 

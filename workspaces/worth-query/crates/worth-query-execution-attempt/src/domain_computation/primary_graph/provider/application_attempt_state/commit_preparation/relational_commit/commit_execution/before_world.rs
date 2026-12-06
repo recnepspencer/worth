@@ -38,7 +38,8 @@ impl BeforeWorldPreparation {
             .reserve_successor_observations(execution, provider)
     }
     pub(super) fn refuse(mut self) -> QueryPreparingApplicationCommit {
-        let query = self.query.take().expect("same original Query preparation");
+        let mut query = self.query.take().expect("same original Query preparation");
+        query.attempt.release_successor_observation_reservations();
         drop(self.reservation.take());
         query
     }

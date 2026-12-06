@@ -126,8 +126,61 @@ fn fresh_directory_home_journey() {
 pub(crate) mod pending_support;
 
 #[test]
+fn directory_publication_refusal_after_preparation_leaves_the_branch_writable() {
+    use worth_query_host::facade::{
+        primary_graph::WorthQueryApplicationUncommitted as Uncommitted,
+        product::WorthQueryApplicationNoEffectCause,
+        WorthQuerySessionRunAndPinDenial as PinDenial, WorthQuerySessionRunDenial as RunDenial,
+    };
+
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
+    let home = pending_support::open(execution, Arc::default());
+    let (_, scope) = pending_support::scope();
+    let graph = home.runtime().runtime();
+    let session = home.session(identity::inspection_authentication::authenticate(
+        graph.installed_schema(),
+        &scope,
+    ));
+    let action = fixture::native_mutation::SetAccountBalance {
+        account: "account-001".to_owned(),
+        balance: 8,
+    };
+    // This control disables the bundled occurrence path. A required pin then
+    // refuses publication after preparing Native and before any owner effect.
+    let compare = graph
+        .world_operation_control_for_test()
+        .pause_before_product_compare_for_test(std::num::NonZeroUsize::MIN);
+    let cause = match session.run_and_pin(action.clone()) {
+        Err(PinDenial::Mutation(RunDenial::Uncommitted(cause))) => cause,
+        _ => panic!("a required pin without a bundled occurrence must refuse"),
+    };
+    assert!(
+        matches!(cause.as_ref(), Uncommitted::NoEffect(no_effect)
+            if no_effect.cause() == WorthQueryApplicationNoEffectCause::OwnerDeniedBeforeEffect),
+        "{cause:?}"
+    );
+    drop(compare);
+    assert_eq!(pending_support::balance(home.runtime(), &scope), 7);
+    assert_eq!(
+        *session.run(action).expect("a fresh write can commit").result(),
+        8
+    );
+    drop(cause);
+    drop(session);
+    home.close(&execution)
+        .expect("close after refusal and retry")
+        .reclaim();
+}
+
+#[test]
 fn directory_pre_effect_pending_retains_key_through_handoff_and_reopen_requirement() {
     use pending_support::*;
+    use worth_query_host::facade::{
+        application_entry::WorthQueryApplicationRequestMutationDenial,
+        primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind,
+        WorthQueryUserFacingRefusal,
+    };
     let lease = checkpoint_capture::lease(128 * 1024 * 1024);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let contacts = Arc::new(AtomicUsize::new(0));
@@ -160,6 +213,19 @@ fn directory_pre_effect_pending_retains_key_through_handoff_and_reopen_requireme
         1,
         "a live original key cannot replay the supplier"
     );
+    let contending = set(runtime, &live, 0x903, 9)
+        .expect_err("a distinct key waits while this branch retains its original preparation");
+    assert!(
+        matches!(&contending, WorthQueryApplicationRequestMutationDenial::Idempotency(cause)
+            if cause.kind() == WorthQueryApplicationIdempotencyResolutionDenialKind::PreparationBusy),
+        "{contending:?}"
+    );
+    let summary = contending.user_summary();
+    assert_eq!(
+        summary.retry_hint(),
+        Some(worth_execution::report::RetryHint::AfterBackoff)
+    );
+    assert_eq!(contacts.load(Ordering::SeqCst), 1, "the new supplier did not run");
     let duplicate = match duplicate.try_into_recovery() {
         Ok(_) => panic!("the observation cannot steal the original checked-out owner"),
         Err(duplicate) => duplicate,
@@ -267,6 +333,7 @@ mod recovered_custody;
 
 mod bulk_seed;
 mod close_admission;
+mod concurrent_publication;
 mod handler_retirement;
 mod request_controls;
 mod seed_scale;

@@ -63,6 +63,13 @@ pub fn fork_home_retained_branch<S: ApplicationSchema>(
             )),
         ));
     }
+    // Retained forks still reserve their source cell. Share the current-head
+    // fork's turn before either owner can stage a durable write on this source.
+    let lane = application
+        .inner
+        .primary_provider
+        .application_branch_commit_lane(source);
+    let _turn = lane.enter();
     execution.consult().map_err(|stop| {
         Denial::Admission(RuntimeWorldRetainedBranchAdmissionDenial::Request(stop))
     })?;

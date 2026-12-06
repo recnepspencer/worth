@@ -10,7 +10,7 @@ use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolu
 pub enum WorthQueryApplicationIdempotencyResolutionDenialKind {
     /// The original owner effect was released; this retry did not execute.
     OriginalEffectReleased,
-    /// The same subject is being prepared before an authentic World handle exists.
+    /// A preparation holds the key or the branch's publication reservation.
     PreparationBusy,
     /// Execution refused to finish the pending publication used by this read.
     ExecutionDenied(

@@ -62,10 +62,10 @@ impl WorthQueryPrimaryGraphProvider {
         if let Some(binding) = self.inspect_pending_correction_idempotency(key) {
             return CorrectionIdempotencyObservation::Pending(Some(binding));
         }
-        if let Some(binding) =
+        if let Some(pending) =
             self.inspect_pending_application_idempotency(product.lifecycle_incarnation())
         {
-            return CorrectionIdempotencyObservation::Pending(binding);
+            return CorrectionIdempotencyObservation::Pending(pending.binding());
         }
         CorrectionIdempotencyObservation::Unseen
     }
