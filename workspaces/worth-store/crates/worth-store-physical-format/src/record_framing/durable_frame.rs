@@ -1,4 +1,4 @@
-use super::crc32c;
+use super::{crc32c, crc32c_zero_extension};
 use crate::{PhysicalRecordFormatDeclaration, PhysicalRecordFormatDenial};
 
 pub const FRAME_HEADER_BYTES: usize = 48;
@@ -169,6 +169,74 @@ pub fn encode_data_frame_page_lsn(
     write_page_lsn(bytes, page_lsn);
     refresh_checksum(bytes);
     Ok(())
+}
+
+/// Writes a data frame's page LSN and carries its stored checksum by the
+/// field's own change, reading no payload byte. It does not verify: the
+/// restamped frame verifies exactly when the submitted frame did
+/// (`specs/lean/crc32c_field_restamp`), so only the holder of bytes it
+/// admitted may treat the result as verified. Untrusted bytes are stamped
+/// through `encode_data_frame_page_lsn`, which verifies them.
+pub fn restamp_data_frame_page_lsn(
+    bytes: &mut [u8],
+    expected_kind: DurableFrameKind,
+    page_lsn: PhysicalPageLsn,
+) -> Result<(), DurableFrameDenial> {
+    require_data_kind(expected_kind)?;
+    let trailing = checksummed_bytes_after_page_lsn(bytes, expected_kind)?;
+    let stored = u32::from_le_bytes(
+        bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES]
+            .try_into()
+            .expect("checked frame header"),
+    );
+    let old = bytes[PAGE_LSN_OFFSET..CHECKSUM_OFFSET]
+        .try_into()
+        .expect("checked frame header");
+    let delta =
+        crc32c_zero_extension::field_replacement_delta(old, page_lsn.get().to_le_bytes(), trailing);
+    write_page_lsn(bytes, page_lsn);
+    bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES].copy_from_slice(&(stored ^ delta).to_le_bytes());
+    Ok(())
+}
+
+/// The envelope facts a restamp needs, in constant time: magic, kind and a
+/// length that matches the declared payload, which is every checksummed byte
+/// after the page LSN.
+fn checksummed_bytes_after_page_lsn(
+    bytes: &[u8],
+    expected_kind: DurableFrameKind,
+) -> Result<u32, DurableFrameDenial> {
+    if bytes.len() < FRAME_HEADER_BYTES {
+        return Err(DurableFrameDenial::Truncated);
+    }
+    if bytes[..8] != FRAME_MAGIC {
+        return Err(DurableFrameDenial::WrongMagic);
+    }
+    if bytes[8] != expected_kind as u8 {
+        return Err(DurableFrameDenial::IllegalKind(bytes[8]));
+    }
+    let payload_len = u32::from_le_bytes(bytes[24..28].try_into().expect("fixed field"));
+    if bytes.len() - FRAME_HEADER_BYTES != payload_len as usize {
+        return Err(DurableFrameDenial::LengthMismatch);
+    }
+    Ok(payload_len)
+}
+
+/// The checksum of every byte of a sealed frame (`durable_artifact_checksum`),
+/// derived from its stored frame checksum without reading the payload. It is
+/// `durable_artifact_checksum(bytes)` exactly when the stored checksum
+/// verifies the frame (`specs/lean/crc32c_field_restamp`), so a reference
+/// built from it never vouches for bytes that fail their own frame check.
+/// `None` when `bytes` cannot hold a frame header and a `u32` payload.
+pub fn sealed_frame_artifact_checksum(bytes: &[u8]) -> Option<u32> {
+    let trailing = u32::try_from(bytes.len().checked_sub(FRAME_HEADER_BYTES)?).ok()?;
+    let stored = u32::from_le_bytes(bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES].try_into().ok()?);
+    Some(crc32c_zero_extension::checksum_with_field_inserted(
+        &bytes[..CHECKSUM_OFFSET],
+        &bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES],
+        trailing,
+        stored,
+    ))
 }
 
 pub fn decode_data_frame_page_lsn(

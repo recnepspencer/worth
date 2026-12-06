@@ -1,6 +1,7 @@
 //! A candidate data frame is admitted with one decode and bound to its WAL
-//! range with one codec stamp: the bound bytes and basis are exactly what the
-//! stamp produced, and nothing re-decodes them.
+//! range by a restamp that reads no payload byte: the bound bytes are the
+//! codec stamp's bytes, the basis is what they decode to, and nothing
+//! re-decodes them.
 use worth_store_physical_format::{
     certification_crc32c_invocations, decode_data_frame_page_lsn, encode_data_frame_page_lsn,
     encode_inline_page, DurableFrameKind, PhysicalGeneration, PhysicalGenerationAuthority,
@@ -130,7 +131,7 @@ fn prepared_frame_admission_refuses_mismatched_incoming_page_lsn_in_one_decode()
 }
 
 #[test]
-fn bind_costs_one_codec_stamp_per_frame_and_restores_the_frames_it_refuses() {
+fn bind_runs_no_checksum_pass_and_restores_the_frames_it_refuses() {
     let (first, format) = inline_target(1);
     let (second, _) = inline_target(2);
     let frames = || {
@@ -153,27 +154,29 @@ fn bind_costs_one_codec_stamp_per_frame_and_restores_the_frames_it_refuses() {
             .unwrap_or_else(|_| panic!("admitted")),
         ]
     };
-    let mut codec = genesis_frame(first, format);
-    let before = certification_crc32c_invocations();
-    encode_data_frame_page_lsn(
-        &mut codec,
-        DurableFrameKind::InlinePage,
-        PhysicalPageLsn::new(5),
-    )
-    .unwrap();
-    let codec_stamp = certification_crc32c_invocations() - before;
-
     let plan = PreparedFrameDataPlan::new(frames(), 2).unwrap_or_else(|_| panic!("plan"));
     let before = certification_crc32c_invocations();
     let bound = plan
         .bind(lsn_range(5, 7))
         .unwrap_or_else(|_| panic!("the range covers both frames"));
-    assert_eq!(certification_crc32c_invocations() - before, 2 * codec_stamp);
-    for frame in bound.frames() {
+    assert_eq!(certification_crc32c_invocations() - before, 0);
+    for (frame, (target, lsn)) in bound.frames().iter().zip([(first, 5), (second, 6)]) {
+        let mut codec = genesis_frame(target, format);
+        encode_data_frame_page_lsn(
+            &mut codec,
+            DurableFrameKind::InlinePage,
+            PhysicalPageLsn::new(lsn),
+        )
+        .unwrap();
+        assert_eq!(frame.bytes(), codec.as_slice(), "the codec stamp's bytes");
         assert_eq!(
             decode_data_frame_page_lsn(frame.bytes(), DurableFrameKind::InlinePage),
             Ok(frame.basis().resulting_page_lsn())
         );
+    }
+    let restored = bound.into_prepared();
+    for (frame, target) in restored.frames.iter().zip([first, second]) {
+        assert_eq!(frame.frame.bytes(), genesis_frame(target, format));
     }
 
     let plan = PreparedFrameDataPlan::new(frames(), 2).unwrap_or_else(|_| panic!("plan"));
@@ -182,7 +185,7 @@ fn bind_costs_one_codec_stamp_per_frame_and_restores_the_frames_it_refuses() {
     };
     assert_eq!(denial, PhysicalDataPlanBindingDenial::RedoOrdinalOutOfRange);
     for (frame, target) in restored.frames.iter().zip([first, second]) {
-        assert_eq!(frame.bytes, genesis_frame(target, format));
+        assert_eq!(frame.frame.bytes(), genesis_frame(target, format));
     }
 }
 
