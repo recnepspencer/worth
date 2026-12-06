@@ -69,8 +69,8 @@ pub(in crate::http::server) fn commit_denial(
             BankHttpDenialKind::Stale,
             BankHttpNextAction::CorrectRequest,
         ),
-        // The key's earlier commit took effect; reading current state shows it.
-        Denial::IdempotencyForeignAffinity => {
+        // Refresh to see the current head or the key's earlier commit.
+        Denial::ExpectedHeadMoved | Denial::IdempotencyForeignAffinity => {
             BankHttpDenial::new(BankHttpDenialKind::Stale, BankHttpNextAction::Refresh)
         }
         Denial::UniqueValueTaken
