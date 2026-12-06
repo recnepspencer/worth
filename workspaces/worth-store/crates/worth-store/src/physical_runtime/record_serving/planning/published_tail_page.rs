@@ -2,6 +2,7 @@ use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, DurableInlineRecordPlacement, RecordArtifactFile,
 };
 
+use super::super::work_semantics::integrity_admission;
 use super::super::{
     planning::inline_plan_failure::layout_failure, planning::inline_segment_plan::PlanningSegment,
     residency::serving_artifacts::ServingRecordArtifacts, AdmittedPhysicalRecordFormat,
@@ -100,21 +101,31 @@ fn materialize_admitted_tail(
         .ok_or(RecordAppendError::Denied(
             RecordAppendDenial::PublishedLayoutDamaged,
         ))?;
-    let admitted = super::super::work_semantics::integrity_admission::admit_inline_page(
-        &resident,
-        context,
-        store,
-        format.declaration(),
-        last.page_cell(),
-    );
-    let admitted = match admitted {
-        Ok(admitted) => admitted,
-        Err(_) => {
-            resident.reject_projection_failure();
-            return Err(RecordAppendError::Denied(
-                RecordAppendDenial::PublishedLayoutDamaged,
-            ));
-        }
+    let carried = artifacts.take_carried_inline_page().and_then(|carried| {
+        integrity_admission::admit_carried_inline_page(
+            carried,
+            &context,
+            &resident,
+            last.page_cell(),
+        )
+    });
+    let (admitted, carried_bytes) = match carried {
+        Some((admitted, bytes)) => (admitted, Some(bytes)),
+        None => match integrity_admission::admit_inline_page(
+            &resident,
+            context,
+            store,
+            format.declaration(),
+            last.page_cell(),
+        ) {
+            Ok(admitted) => (admitted, None),
+            Err(_) => {
+                resident.reject_projection_failure();
+                return Err(RecordAppendError::Denied(
+                    RecordAppendDenial::PublishedLayoutDamaged,
+                ));
+            }
+        },
     };
     let geometry = PublishedTailPageGeometry {
         page: admitted.page,
@@ -127,13 +138,16 @@ fn materialize_admitted_tail(
             RecordAppendDenial::PublishedLayoutDamaged,
         ));
     }
-    let image = super::super::publication::ExistingDataFrameImage::new(
-        copy_resident_page(&resident)?,
-        admitted.prior_basis,
-    )
-    .ok_or(RecordAppendError::Denied(
-        RecordAppendDenial::PublishedLayoutDamaged,
-    ))?;
+    // Carried bytes equal the resident frame, so they are the image itself.
+    let image_bytes = match carried_bytes {
+        Some(bytes) => bytes,
+        None => copy_resident_page(&resident)?,
+    };
+    let image =
+        super::super::publication::ExistingDataFrameImage::new(image_bytes, admitted.prior_basis)
+            .ok_or(RecordAppendError::Denied(
+            RecordAppendDenial::PublishedLayoutDamaged,
+        ))?;
     Ok(LoadedPublishedTailPage {
         image,
         geometry,

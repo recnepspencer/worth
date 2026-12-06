@@ -1,3 +1,4 @@
+pub(in crate::physical_runtime) mod carried_page;
 pub(in crate::physical_runtime) mod denial;
 pub(in crate::physical_runtime) mod extent;
 pub(in crate::physical_runtime) mod free_space;

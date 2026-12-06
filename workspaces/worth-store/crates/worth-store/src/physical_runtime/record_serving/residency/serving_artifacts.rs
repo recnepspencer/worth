@@ -21,6 +21,12 @@ impl<'media> ServingRecordArtifacts<'media> {
         self.reader.resident_admission_context()
     }
 
+    pub(in crate::physical_runtime::record_serving) fn take_carried_inline_page(
+        &self,
+    ) -> Option<crate::physical_runtime::integrity::CarriedInlinePageAdmission> {
+        self.reader.take_carried_inline_page()
+    }
+
     pub(in crate::physical_runtime::record_serving) fn new(
         media: &'media QualifiedFilesystemMedia,
         loader: &'media (dyn FrameLoadPort + Send + Sync),
