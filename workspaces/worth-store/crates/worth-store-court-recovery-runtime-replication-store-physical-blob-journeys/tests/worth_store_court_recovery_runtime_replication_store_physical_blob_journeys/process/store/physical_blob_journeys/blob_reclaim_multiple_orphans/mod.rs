@@ -64,14 +64,12 @@ fn two_terminal_orphans_clean_in_two_bounded_reclaims() {
                 if !arrives(&drop_gate) {
                     return "drop";
                 }
-                serving
-                    .certification_advance_physical_signal_clock(
-                        worth_signal::facade::ClockAdvanceRequest::new(
-                            worth_signal::facade::ClockDomain::MonotonicExecution,
-                            worth_signal::facade::ClockTick::new((iteration + 1) * 5_000),
-                        ),
+                serving.certification_elapse_next_mutation_deadline(
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(
+                        (iteration + 1) * 5_000,
                     )
-                    .unwrap();
+                    .unwrap(),
+                );
                 drop_gate.release();
                 "complete"
             });

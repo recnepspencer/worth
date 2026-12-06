@@ -19,11 +19,23 @@ impl ServingPhysicalRuntime {
         &self,
         budget: crate::physical_runtime::PhysicalReclaimBudget,
     ) -> crate::physical_runtime::PhysicalReclaimPass {
+        use crate::physical_runtime::executor::{AdmissibleWork, IoLane, MaintenanceBudget};
         let mut pass = empty_reclaim_pass();
-        match self.reclaim_checked(budget, &mut pass, || Ok::<_, std::convert::Infallible>(())) {
-            Ok(()) => pass,
-            Err(stop) => match stop {},
+        let cancel = worth_execution::CancellationToken::new();
+        let work = AdmissibleWork::new(IoLane::BackgroundMaintenance, &cancel);
+        match self
+            .parts
+            .scheduler_admission
+            .executor()
+            .enter_maintenance(work, MaintenanceBudget::unbounded())
+        {
+            // An unfunded scope admits every step, so the pass never stops.
+            Ok(mut scope) => {
+                let _ = self.reclaim_checked(budget, &mut pass, &mut scope);
+            }
+            Err(_refusal) => pass.end = refused_reclaim(),
         }
+        pass
     }
 
     /// Fund every retirement step through the caller's execution. An
@@ -39,30 +51,29 @@ impl ServingPhysicalRuntime {
             worth_execution::WorkCeilingDenial,
         ),
     > {
-        use worth_execution::WorkCeilingDenial;
         let mut pass = empty_reclaim_pass();
-        let stepped = request
-            .run_native_with_checkpoint(|context| {
-                self.reclaim_checked(budget, &mut pass, || {
-                    if context.has_accounting() {
-                        context.checkpoint(1)
-                    } else {
-                        context.poll()
-                    }
-                    .map_err(WorkCeilingDenial::Stopped)
-                })
+        let stepped = self
+            .run_maintenance(request, |scope| {
+                self.reclaim_checked(budget, &mut pass, scope)
             })
             .map_err(|stop| (pass, stop))?;
-        stepped.0.map_err(|stop| (pass, stop))?;
-        Ok(pass)
+        match stepped {
+            Ok(Ok(())) => Ok(pass),
+            Ok(Err(stop)) => Err((pass, stop)),
+            Err(_refusal) => {
+                pass.end = refused_reclaim();
+                Ok(pass)
+            }
+        }
     }
 
-    fn reclaim_checked<Stop>(
+    fn reclaim_checked(
         &self,
         budget: crate::physical_runtime::PhysicalReclaimBudget,
         pass: &mut crate::physical_runtime::PhysicalReclaimPass,
-        mut admit: impl FnMut() -> Result<(), Stop>,
-    ) -> Result<(), Stop> {
+        scope: &mut crate::physical_runtime::executor::MaintenanceScope<'_>,
+    ) -> Result<(), worth_execution::WorkCeilingDenial> {
+        let mut admit = || scope.admit();
         admit()?;
         // Reclaim changes only a root on media: publish the WAL-first commits
         // first, as every root-changing publication does. Until they are on
@@ -141,4 +152,12 @@ fn empty_reclaim_pass() -> crate::physical_runtime::PhysicalReclaimPass {
         discovered_superseded: 0,
         end: crate::physical_runtime::PhysicalReclaimPassEnd::Drained,
     }
+}
+
+/// A pass the executor refused before any step: retirement waits for the
+/// next maintenance pass.
+const fn refused_reclaim() -> crate::physical_runtime::PhysicalReclaimPassEnd {
+    crate::physical_runtime::PhysicalReclaimPassEnd::Denied(
+        crate::physical_runtime::PhysicalRetirementDenial::Waiting,
+    )
 }

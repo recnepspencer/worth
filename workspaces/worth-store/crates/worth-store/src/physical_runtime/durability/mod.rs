@@ -2,6 +2,7 @@ mod admission;
 mod checkpoint;
 mod closeout;
 mod data;
+mod deadline_span;
 mod evidence_projection;
 mod grouping;
 mod lifecycle;
@@ -37,6 +38,8 @@ pub(in crate::physical_runtime) use retention::{
 pub use retention::{PhysicalReclaimBudget, PhysicalReclaimPass, PhysicalReclaimPassEnd};
 mod settlement;
 mod wal;
+
+pub use deadline_span::PhysicalDeadlineSpan;
 pub(in crate::physical_runtime) use wal::DurableMaintenanceReceipt;
 
 pub use admission::{

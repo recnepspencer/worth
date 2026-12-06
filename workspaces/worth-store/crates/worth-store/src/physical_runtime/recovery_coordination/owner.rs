@@ -5,7 +5,6 @@ mod certification;
 #[cfg(feature = "certification-test-authority")]
 mod certification_faults;
 mod resident_admission;
-mod signal_binding;
 pub use resident_admission::PhysicalRecoveryRejoinResidentAdmissionDenial;
 use resident_admission::RecoveryRejoinResidentState;
 
@@ -16,9 +15,9 @@ use crate::physical_runtime::work::{
     PhysicalWorkAdmissionAuthority, PhysicalWorkSubmissionFoundation, PhysicalWorkSubmissionOwner,
 };
 use crate::physical_runtime::{
-    instance::{PhysicalSchedulerAdmissionOwner, PhysicalWorkSignalOwner},
+    instance::{PhysicalSchedulerAdmissionOwner, PhysicalWorkReadinessOwner},
     AdmittedRecoveryFilesystemMedia, LifecycleGeneration,
-    PhysicalRecoveryRegisteredSessionAuthority, PhysicalSignalShutdownOutcome, RuntimeIdentity,
+    PhysicalRecoveryRegisteredSessionAuthority, RuntimeIdentity,
 };
 
 use super::{semantics, PhysicalRecoveryCoordinationCapacity};
@@ -28,8 +27,6 @@ pub enum PhysicalRecoveryCoordinationAdmissionError {
     Residency(worth_store_buffer_pool::PhysicalResidencyDenial),
     ServingCustodyBacking(crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial),
     FreshnessMediaMismatch,
-    SignalUnavailable,
-    SignalBindingMismatch,
     SchedulerUnavailable,
     DiscoveryReservationDenied,
     RuntimeIdentityUnavailable,
@@ -40,7 +37,7 @@ pub struct PhysicalRecoveryCoordination {
     pub(super) store: worth_store_physical_format::store_namespace::StableStoreIdentity,
     pub(super) media_generation: worth_store_physical_backend::PhysicalRecoveryMediaGeneration,
     _registered_session: PhysicalRecoveryRegisteredSessionAuthority,
-    pub(super) signal: PhysicalWorkSignalOwner,
+    pub(super) readiness: PhysicalWorkReadinessOwner,
     pub(super) submission: PhysicalWorkSubmissionOwner,
     pub(super) admission: PhysicalWorkAdmissionAuthority,
     pub(super) scheduler: PhysicalSchedulerAdmissionOwner,
@@ -65,9 +62,6 @@ pub struct PhysicalRecoveryCoordination {
 pub struct PhysicalRecoveryQuiescenceObservation {
     live_commands: u64,
     live_scheduler_reservations: u64,
-    pending_signal_reconciliations: u64,
-    signal_reconciliation_overflow: u64,
-    signal_available: bool,
 }
 
 impl PhysicalRecoveryCoordination {
@@ -128,15 +122,7 @@ impl PhysicalRecoveryCoordination {
         );
         let runtime = RuntimeIdentity::generate()
             .ok_or(PhysicalRecoveryCoordinationAdmissionError::RuntimeIdentityUnavailable)?;
-        let signal = PhysicalWorkSignalOwner::build_foundation(lifecycle, semantics.profile)
-            .map_err(|_| PhysicalRecoveryCoordinationAdmissionError::SignalUnavailable)?;
-        if !signal_binding::bindings_match(
-            &signal,
-            media.store_identity(),
-            session.session_identity_bytes(),
-        ) {
-            return Err(PhysicalRecoveryCoordinationAdmissionError::SignalBindingMismatch);
-        }
+        let readiness = PhysicalWorkReadinessOwner::install(semantics.profile);
         let scheduler = PhysicalSchedulerAdmissionOwner::new_recovery(media, capacity)
             .map_err(|_| PhysicalRecoveryCoordinationAdmissionError::SchedulerUnavailable)?;
         let (reservation, _) = scheduler
@@ -151,10 +137,8 @@ impl PhysicalRecoveryCoordination {
                 lifecycle,
             ),
             lifecycle_phase: crate::physical_runtime::lifecycle::ObservedLifecyclePhase::MediaOwned,
-            signal_profile: signal.profile(),
-            bindings: signal.bindings(),
-            signal_admission: signal.admission_status(),
-            abandonment: signal.abandonment_publisher(),
+            signal_profile: readiness.profile(),
+            bindings: readiness.bindings(),
         });
         let admission =
             PhysicalWorkAdmissionAuthority::from_recovery_media(media, runtime, lifecycle);
@@ -163,7 +147,7 @@ impl PhysicalRecoveryCoordination {
             store: media.store_identity(),
             media_generation: media.media_generation(),
             _registered_session: session,
-            signal,
+            readiness,
             submission,
             admission,
             scheduler,
@@ -189,11 +173,8 @@ impl PhysicalRecoveryCoordination {
     pub fn is_ready(&self) -> bool {
         let observation = self.quiescence_observation();
         let capacity = self.scheduler.capacity_snapshot();
-        observation.signal_available
-            && observation.live_commands == 0
+        observation.live_commands == 0
             && observation.live_scheduler_reservations == 0
-            && observation.pending_signal_reconciliations == 0
-            && observation.signal_reconciliation_overflow == 0
             && capacity.admitted_reservations() >= 1
             && capacity.admitted_reservations() == capacity.released_reservations()
             && capacity.denied_reservations() == 0
@@ -234,26 +215,10 @@ impl PhysicalRecoveryCoordination {
         .into_iter()
         .map(|stage| work.total(stage))
         .sum();
-        let (pending, overflow) = self.signal.reconciliation_counts();
         PhysicalRecoveryQuiescenceObservation::quiescence(
             live_commands,
             self.scheduler.capacity_snapshot().active_reservations(),
-            pending as u64,
-            overflow,
-            self.signal.admission_status().is_available(),
         )
-    }
-
-    pub(in crate::physical_runtime) fn reconcile_signal_settlements(&self) -> u64 {
-        self.signal
-            .reconcile_settlements()
-            .into_iter()
-            .map(|(identity, outcome)| {
-                self.submission
-                    .record_reconciled_derived_completion(identity, outcome);
-                1_u64
-            })
-            .sum()
     }
 
     pub fn shutdown_is_quiescent(self) -> bool {
@@ -278,8 +243,6 @@ impl PhysicalRecoveryCoordination {
         super::selected_checkpoint::RecoveryCheckpointSelection,
         Option<crate::physical_runtime::record_serving::PreparedRecoveredCustodyBacking>,
     )> {
-        self.submission.await_abandonment_idle();
-        let _ = self.reconcile_signal_settlements();
         if !self.is_ready() {
             return None;
         }
@@ -293,7 +256,6 @@ impl PhysicalRecoveryCoordination {
             && work.queued() == 0
             && work.dispatched() == 0
             && work.settling() == 0
-            && self.signal.dispose() == PhysicalSignalShutdownOutcome::Disposed
             && self.scheduler.capacity_snapshot().active_reservations() == 0;
         quiescent.then_some((
             self.residency,
@@ -334,19 +296,10 @@ impl PhysicalRecoveryCoordination {
 }
 
 impl PhysicalRecoveryQuiescenceObservation {
-    const fn quiescence(
-        live_commands: u64,
-        live_scheduler_reservations: u64,
-        pending_signal_reconciliations: u64,
-        signal_reconciliation_overflow: u64,
-        signal_available: bool,
-    ) -> Self {
+    const fn quiescence(live_commands: u64, live_scheduler_reservations: u64) -> Self {
         Self {
             live_commands,
             live_scheduler_reservations,
-            pending_signal_reconciliations,
-            signal_reconciliation_overflow,
-            signal_available,
         }
     }
     pub const fn live_commands(self) -> u64 {
@@ -354,15 +307,6 @@ impl PhysicalRecoveryQuiescenceObservation {
     }
     pub const fn live_scheduler_reservations(self) -> u64 {
         self.live_scheduler_reservations
-    }
-    pub const fn pending_signal_reconciliations(self) -> u64 {
-        self.pending_signal_reconciliations
-    }
-    pub const fn signal_reconciliation_overflow(self) -> u64 {
-        self.signal_reconciliation_overflow
-    }
-    pub const fn signal_available(self) -> bool {
-        self.signal_available
     }
 }
 

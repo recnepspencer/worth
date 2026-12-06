@@ -75,7 +75,6 @@ pub(in crate::physical_runtime) enum PhysicalExecutorOutcome {
     InspectionDenied(worth_store_physical_backend::ArtifactTreeFailure),
     DeniedBeforeEffect {
         failure: ArtifactTreeFailure,
-        retry: super::PhysicalRetryPayload,
     },
     MetadataCompleted {
         physical: CompletedArtifactMetadataRead,

@@ -49,7 +49,6 @@ pub enum PhysicalRecordMutationFailureCause {
     InvalidCoordinate,
     SubmissionRejected,
     PreEffect(PhysicalWorkPreEffectDenial),
-    DependencyBlocked,
     SchedulerReservationDenied(
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
     ),
@@ -152,24 +151,17 @@ impl CanonicalRecordMutationFailure {
         )
     }
 
-    pub(in crate::physical_runtime) fn dependency_blocked(identity: PhysicalWorkIdentity) -> Self {
-        Self::identified(
-            identity,
-            PhysicalRecordMutationFailureCause::DependencyBlocked,
-        )
-    }
-
     pub(in crate::physical_runtime) fn scheduler_reservation(
         identity: PhysicalWorkIdentity,
         failure: RecordSchedulerReservationDenial,
     ) -> Self {
         let denial = match failure {
             RecordSchedulerReservationDenial::Admission(denial) => denial,
-            RecordSchedulerReservationDenial::OwedBackgroundTurn => {
+            RecordSchedulerReservationDenial::Executor(refusal) => {
                 return Self::identified(
                     identity,
                     PhysicalRecordMutationFailureCause::Scheduler(
-                        crate::physical_runtime::PhysicalSchedulerDenial::OwedBackgroundTurn,
+                        crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
                     ),
                 );
             }

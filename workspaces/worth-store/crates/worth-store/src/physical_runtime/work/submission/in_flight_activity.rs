@@ -27,9 +27,6 @@ impl PhysicalSubmissionState {
         if !self.accepting.load(Ordering::Acquire) {
             return Err(PhysicalWorkSubmissionStale::AdmissionStopped);
         }
-        if !self.signal_admission.is_available() {
-            return Err(PhysicalWorkSubmissionStale::SignalOwnerUnavailable);
-        }
         Ok(())
     }
 

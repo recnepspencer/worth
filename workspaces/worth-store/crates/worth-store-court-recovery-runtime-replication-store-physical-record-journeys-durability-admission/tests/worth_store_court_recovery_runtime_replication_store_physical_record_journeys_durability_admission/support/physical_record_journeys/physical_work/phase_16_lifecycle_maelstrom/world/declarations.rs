@@ -26,7 +26,6 @@ pub(crate) fn open() -> MaelstromWorld {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     let fixture = crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::fixture::maelstrom_fixture();
-    assert!(fixture.read_delta.is_partitioned());
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile(
         &root,
         fixture.profile.clone(),

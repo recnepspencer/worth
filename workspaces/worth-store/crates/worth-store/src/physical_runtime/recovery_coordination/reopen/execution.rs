@@ -69,8 +69,6 @@ pub(super) fn execute(
             root.physical,
             selector.work,
             root.work,
-            selector.signal,
-            root.signal,
         ));
     PhysicalRecoveryFreshReopenOutcome::Completed(CompletedPhysicalRecoveryFreshReopen::new(
         root.observed,

@@ -11,8 +11,8 @@ use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
 use worth_store_physical_format::RecordFrameCoordinate;
 
 use crate::physical_runtime::{
-    instance::RecordSchedulerReservationDenial, PhysicalRetryCommand, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkScheduler, ReadyPhysicalWork, ResourceAdmittedPhysicalWork,
+    instance::RecordSchedulerReservationDenial, PhysicalSchedulerDemand, PhysicalWorkAdmission,
+    PhysicalWorkScheduler, ReadyPhysicalWork, ResourceAdmittedPhysicalWork,
 };
 
 use super::{
@@ -20,7 +20,6 @@ use super::{
     AdmittedPhysicalWriteback, FrameWritebackPort, ReadyPhysicalWriteback,
 };
 use crate::physical_runtime::record_serving::record_queue_policy::admit_record_queue_policy;
-use crate::physical_runtime::record_serving::residency::scheduled_writeback::PhysicalScheduledWritebackAdmissionDenial;
 
 #[derive(Clone, Copy)]
 struct WritebackSchedulerBasis {
@@ -35,23 +34,20 @@ impl FrameWritebackPort {
     pub(in crate::physical_runtime::record_serving) fn admit(
         &self,
         ready: ReadyPhysicalWriteback,
-        retry: Option<PhysicalRetryCommand>,
     ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
-        self.admit_with(ready, retry, false)
+        self.admit_with(ready, false)
     }
 
     pub(in crate::physical_runtime::record_serving) fn admit_commit_critical(
         &self,
         ready: ReadyPhysicalWriteback,
-        retry: Option<PhysicalRetryCommand>,
     ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
-        self.admit_with(ready, retry, true)
+        self.admit_with(ready, true)
     }
 
     fn admit_with(
         &self,
         ready: ReadyPhysicalWriteback,
-        retry: Option<PhysicalRetryCommand>,
         commit_critical: bool,
     ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
         let ReadyPhysicalWriteback {
@@ -62,7 +58,7 @@ impl FrameWritebackPort {
         } = ready;
         let identity = ready.intent().identity();
         let basis = WritebackSchedulerBasis::new(&ready, dirty.coordinate(), durability);
-        let work = match self.admit_ready_work(ready, &claim, basis, retry, commit_critical) {
+        let work = match self.admit_ready_work(ready, &claim, basis, commit_critical) {
             Ok(work) => work,
             Err(cause) => return Err(PhysicalWritebackTransitionFailure::new(cause, dirty)),
         };
@@ -75,7 +71,6 @@ impl FrameWritebackPort {
         ready: ReadyPhysicalWork,
         claim: &worth_store_buffer_pool::PhysicalWritebackClaim,
         basis: WritebackSchedulerBasis,
-        retry: Option<PhysicalRetryCommand>,
         commit_critical: bool,
     ) -> Result<ResourceAdmittedPhysicalWork, PhysicalWritebackFailureCause> {
         let runtime = self
@@ -86,9 +81,7 @@ impl FrameWritebackPort {
             .map_err(PhysicalWritebackFailureCause::PreEffect)?;
         let (demand, backend) =
             self.lower_scheduler_demand(ready, claim, basis, commit_critical)?;
-        let work = admit_scheduler_demand(self.scheduler.effects(), demand, &backend)?;
-        admit_retry(retry, &work)?;
-        Ok(work)
+        admit_scheduler_demand(self.scheduler.effects(), demand, &backend)
     }
 
     fn lower_scheduler_demand(
@@ -184,9 +177,9 @@ impl FrameWritebackPort {
             RecordSchedulerReservationDenial::Admission(denial) => {
                 PhysicalWritebackFailureCause::SchedulerReservation(denial)
             }
-            RecordSchedulerReservationDenial::OwedBackgroundTurn => {
+            RecordSchedulerReservationDenial::Executor(refusal) => {
                 PhysicalWritebackFailureCause::Scheduler(
-                    crate::physical_runtime::PhysicalSchedulerDenial::OwedBackgroundTurn,
+                    crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
                 )
             }
         })
@@ -217,21 +210,4 @@ fn admit_scheduler_demand(
     let policy = admit_record_queue_policy(demand.queue_work());
     PhysicalWorkScheduler::admit(effects, demand, backend, policy)
         .map_err(PhysicalWritebackFailureCause::Scheduler)
-}
-
-fn admit_retry(
-    retry: Option<PhysicalRetryCommand>,
-    work: &ResourceAdmittedPhysicalWork,
-) -> Result<(), PhysicalWritebackFailureCause> {
-    let Some(retry) = retry else {
-        return Ok(());
-    };
-    retry
-        .admit_residency_retry(work)
-        .map_err(|denial| {
-            PhysicalWritebackFailureCause::WritebackAdmission(
-                PhysicalScheduledWritebackAdmissionDenial::Retry(denial),
-            )
-        })
-        .map(|_| ())
 }

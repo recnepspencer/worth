@@ -58,11 +58,6 @@ impl PhysicalRecoveryStagingCommandIndeterminate {
                 synchronization,
                 ..
             }
-            | Self::Signal {
-                materialization,
-                synchronization,
-                ..
-            }
             | Self::Yieldpoint {
                 materialization,
                 synchronization,

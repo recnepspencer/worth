@@ -2,7 +2,7 @@ use worth_proof::TransitionOutcome;
 
 use crate::physical_runtime::{
     PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalWorkAdmission,
-    PhysicalWorkConsumerHandle, PhysicalWorkReadiness, PhysicalWorkScheduler, PhysicalWorkScope,
+    PhysicalWorkConsumerHandle, PhysicalWorkScheduler, PhysicalWorkScope,
     ResourceAdmittedPhysicalWork,
 };
 
@@ -38,15 +38,8 @@ pub(super) fn admit(
         &coordination.admission,
     )
     .map_err(|denial| pre_effect(stage, denial))?;
-    let ready = match coordination.signal.request(admitted) {
-        Ok(PhysicalWorkReadiness::Ready(ready)) => ready,
-        Ok(PhysicalWorkReadiness::Blocked(blocked)) => {
-            cancel_blocked(coordination, blocked);
-            return Err(pre_effect(
-                stage,
-                crate::physical_runtime::PhysicalWorkPreEffectDenial::DependencyBlocked,
-            ));
-        }
+    let ready = match coordination.readiness.request(admitted) {
+        Ok(ready) => ready,
         Err(denial) => return Err(pre_effect(stage, denial)),
     };
     let consumer = ready.consumer_handle();
@@ -105,20 +98,6 @@ pub(super) fn admit(
     }
 }
 
-fn cancel_blocked(
-    coordination: &PhysicalRecoveryCoordination,
-    blocked: crate::physical_runtime::BlockedPhysicalWork,
-) {
-    let identity = blocked.intent().identity();
-    let route = blocked.authority().binding();
-    if let Some((_, request)) = blocked.into_revalidation_parts() {
-        cancel_consumer(
-            coordination,
-            PhysicalWorkConsumerHandle::new(identity, request, route),
-        );
-    }
-}
-
 fn cancel_consumer(
     coordination: &PhysicalRecoveryCoordination,
     consumer: PhysicalWorkConsumerHandle,
@@ -126,7 +105,6 @@ fn cancel_consumer(
     let _ = coordination
         .submission
         .cancel_before_dispatch(consumer.identity());
-    let _ = coordination.signal.cancel(consumer);
 }
 
 fn submission_denial(

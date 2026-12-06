@@ -110,12 +110,6 @@ impl PhysicalRecoveryPublicationCommandIndeterminate {
                 root_protocol,
                 ..
             }
-            | Self::Signal {
-                physical,
-                candidates,
-                root_protocol,
-                ..
-            }
             | Self::Yieldpoint {
                 physical,
                 candidates,

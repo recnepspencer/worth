@@ -10,7 +10,7 @@ use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::work::{
     CompletedPhysicalCheckpointAction, IndeterminatePhysicalCheckpointAction,
     PhysicalCheckpointCommandPayload, PhysicalCheckpointExecutorCommand,
-    PhysicalCheckpointRecoveryAction, PhysicalCheckpointWorkAction, PhysicalRetryPayload,
+    PhysicalCheckpointRecoveryAction, PhysicalCheckpointWorkAction,
 };
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
@@ -115,9 +115,7 @@ fn create_candidate(
                 physical.completed_bytes(),
             )
         }
-        ScheduledArtifactNewWriteOutcome::DeniedBeforeEffect(failure) => {
-            denied_checkpoint(failure, Some(payload))
-        }
+        ScheduledArtifactNewWriteOutcome::DeniedBeforeEffect(failure) => denied_checkpoint(failure),
         ScheduledArtifactNewWriteOutcome::Indeterminate(physical) => {
             let role = if physical.write_operation().is_some() {
                 MediaOperationRole::PositionedWrite
@@ -168,9 +166,7 @@ fn append_candidate(
                 physical.range().byte_count(),
             )
         }
-        ScheduledArtifactAppendOutcome::DeniedBeforeEffect(failure) => {
-            denied_checkpoint(failure, Some(payload))
-        }
+        ScheduledArtifactAppendOutcome::DeniedBeforeEffect(failure) => denied_checkpoint(failure),
         ScheduledArtifactAppendOutcome::Indeterminate(physical) => indeterminate_checkpoint(
             action,
             physical.operation(),
@@ -266,7 +262,7 @@ fn publication_effect(
             completed_checkpoint(plan, completed.queue(), action, operation, role, 0)
         }
         ScheduledArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure) => {
-            denied_checkpoint(failure, None)
+            denied_checkpoint(failure)
         }
         ScheduledArtifactTreePublicationEffectOutcome::Indeterminate(physical) => {
             indeterminate_checkpoint(action, physical.operation(), role, 0, physical.failure())
@@ -300,13 +296,9 @@ fn completed_checkpoint(
 
 fn denied_checkpoint(
     failure: worth_store_physical_backend::ArtifactTreeFailure,
-    payload: Option<PhysicalCheckpointCommandPayload>,
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
     (
-        PhysicalExecutorOutcome::DeniedBeforeEffect {
-            failure,
-            retry: PhysicalRetryPayload::Checkpoint { payload },
-        },
+        PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
         PhysicalEffectRecoveryObligation::Cleared,
     )
 }

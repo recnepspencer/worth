@@ -1,7 +1,6 @@
-use worth_signal::facade::PartitionSubscription;
 use worth_store_aspect_native::StoreAspectContractAdmission;
 
-use super::PhysicalWorkSignalFamilySet;
+use super::{PhysicalAspectPartition, PhysicalWorkSignalFamilySet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalSignalAspectRole {
@@ -15,7 +14,7 @@ pub struct PhysicalSignalAspectDeclaration {
     contract: StoreAspectContractAdmission,
     role: PhysicalSignalAspectRole,
     families: PhysicalWorkSignalFamilySet,
-    partition: Option<PartitionSubscription>,
+    partition: Option<PhysicalAspectPartition>,
 }
 
 impl PhysicalSignalAspectDeclaration {
@@ -28,7 +27,7 @@ impl PhysicalSignalAspectDeclaration {
         }
     }
 
-    pub fn with_partition(mut self, partition: PartitionSubscription) -> Self {
+    pub fn with_partition(mut self, partition: PhysicalAspectPartition) -> Self {
         self.partition = Some(partition);
         self
     }
@@ -50,7 +49,7 @@ impl PhysicalSignalAspectDeclaration {
         self.families
     }
 
-    pub const fn partition(&self) -> Option<&PartitionSubscription> {
+    pub const fn partition(&self) -> Option<&PhysicalAspectPartition> {
         self.partition.as_ref()
     }
 
@@ -69,7 +68,7 @@ impl PhysicalSignalAspectDeclaration {
         StoreAspectContractAdmission,
         PhysicalSignalAspectRole,
         PhysicalWorkSignalFamilySet,
-        Option<PartitionSubscription>,
+        Option<PhysicalAspectPartition>,
     ) {
         (self.contract, self.role, self.families, self.partition)
     }

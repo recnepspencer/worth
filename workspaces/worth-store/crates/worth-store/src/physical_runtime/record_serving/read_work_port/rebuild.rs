@@ -4,7 +4,7 @@ use worth_proof::TransitionOutcome;
 use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 use super::{
-    scheduler_preparation::{admit_ready, prepare_admitted_command, require_projection_failure},
+    scheduler_preparation::{admit_ready, prepare_admitted_command},
     CanonicalRecordReadFailure as Failure, CanonicalRecordReadFailureEvidence as Evidence,
     CanonicalRecordReadPort, PreparedCanonicalMetadataRead, PreparedCanonicalRecordRead,
     RecordReadPartition,
@@ -76,19 +76,18 @@ impl CanonicalRecordReadPort {
         let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
         let admitted = PhysicalSchedulerDemand::rebuild_read(ready, admission)
             .map_err(|denial| Evidence::during_work(Failure::Scheduler(denial), identity))?;
-        let prepared = prepare_admitted_command(
+        let command = prepare_admitted_command(
             &runtime,
             self.scheduler.effects(),
             identity,
             admitted,
             PhysicalExecutorCommand::read,
         )?;
-        let (command, projection_failure) = require_projection_failure(prepared, identity)?;
         Ok(PreparedCanonicalRecordRead::new(
             self.execution.clone(),
             command,
             identity,
-            self.execution.bind_projection_failure(projection_failure),
+            self.execution.bind_projection_failure(),
         ))
     }
 
@@ -119,19 +118,18 @@ impl CanonicalRecordReadPort {
         let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
         let admitted = PhysicalSchedulerDemand::rebuild_read(ready, admission)
             .map_err(|denial| Evidence::during_work(Failure::Scheduler(denial), identity))?;
-        let prepared = prepare_admitted_command(
+        let command = prepare_admitted_command(
             &runtime,
             self.scheduler.effects(),
             identity,
             admitted,
             PhysicalExecutorCommand::metadata,
         )?;
-        let (command, projection_failure) = require_projection_failure(prepared, identity)?;
         Ok(PreparedCanonicalMetadataRead::new(
             self.execution.clone(),
             command,
             identity,
-            self.execution.bind_projection_failure(projection_failure),
+            self.execution.bind_projection_failure(),
         ))
     }
 }

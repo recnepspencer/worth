@@ -6,8 +6,13 @@ impl RecordPublicationDirector {
         self.root_owner.charged_growth_bytes()
     }
 
-    pub(in crate::physical_runtime) fn certification_owe_before_maintenance_barrier(&self) {
-        self.wal.certification_owe_before_maintenance_barrier();
+    /// The next pre-seal mutation deadline check observes `span` elapsed.
+    pub(in crate::physical_runtime) fn certification_elapse_next_mutation_deadline(
+        &self,
+        span: crate::physical_runtime::PhysicalDeadlineSpan,
+    ) {
+        self.elapsed_deadline_span
+            .store(span.get(), std::sync::atomic::Ordering::Release);
     }
 
     pub(in crate::physical_runtime) fn certification_stop_before_retirement_delete(&self) {

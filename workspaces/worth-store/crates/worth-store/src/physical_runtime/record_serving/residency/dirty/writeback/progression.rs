@@ -2,7 +2,7 @@ use worth_proof::TransitionOutcome;
 use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
 
 use crate::physical_runtime::{
-    PhysicalMutationWorkRequest, PhysicalWorkAdmission, PhysicalWorkReadiness, PhysicalWorkScope,
+    PhysicalMutationWorkRequest, PhysicalWorkAdmission, PhysicalWorkScope,
 };
 #[cfg(feature = "certification-test-authority")]
 use crate::physical_runtime::{PhysicalWorkDurabilityRequirement, ReadyPhysicalWork};
@@ -96,24 +96,15 @@ impl FrameWritebackPort {
                 ))
             }
         };
-        let readiness = match runtime.signal.request(admitted) {
-            Ok(readiness) => readiness,
-            Err(denial) => {
-                return Err(PhysicalWritebackTransitionFailure::new(
-                    PhysicalWritebackFailureCause::PreEffect(denial),
-                    dirty,
-                ))
-            }
-        };
-        match readiness {
-            PhysicalWorkReadiness::Ready(ready) => Ok(ReadyPhysicalWriteback {
+        match runtime.readiness.request(admitted) {
+            Ok(ready) => Ok(ReadyPhysicalWriteback {
                 ready,
                 claim,
                 dirty,
                 durability,
             }),
-            PhysicalWorkReadiness::Blocked(_) => Err(PhysicalWritebackTransitionFailure::new(
-                PhysicalWritebackFailureCause::DependencyBlocked,
+            Err(denial) => Err(PhysicalWritebackTransitionFailure::new(
+                PhysicalWritebackFailureCause::PreEffect(denial),
                 dirty,
             )),
         }

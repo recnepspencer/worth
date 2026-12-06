@@ -1,13 +1,10 @@
 use std::sync::{Arc, Weak};
 
 use crate::physical_runtime::{
-    work::PhysicalWorkAdmissionAuthority, AdmittedPhysicalWork, BlockedPhysicalWork,
-    PhysicalEffectObligation, PhysicalMutationSubmission, PhysicalReadSubmission,
-    PhysicalWorkAdmission, PhysicalWorkCancellationFailure, PhysicalWorkCancellationJoin,
-    PhysicalWorkConsumerHandle, PhysicalWorkObservation, PhysicalWorkPreEffectDenial,
-    PhysicalWorkReadiness, PhysicalWorkRetryAdmission, PhysicalWorkRetryFailure,
-    PhysicalWorkRetrySchedule, PhysicalWorkRetryScheduleOutcome, PhysicalWorkSubmissionReceipt,
-    PhysicalWorkTimeoutJoin, ReadyPhysicalWork, SettledPhysicalWork,
+    work::PhysicalWorkAdmissionAuthority, AdmittedPhysicalWork, PhysicalEffectObligation,
+    PhysicalMutationSubmission, PhysicalReadSubmission, PhysicalWorkAdmission,
+    PhysicalWorkCancellationFailure, PhysicalWorkConsumerHandle, PhysicalWorkObservation,
+    PhysicalWorkPreEffectDenial, PhysicalWorkSubmissionReceipt, ReadyPhysicalWork,
 };
 
 use super::PhysicalStoreWorkRuntime;
@@ -64,153 +61,41 @@ impl PhysicalWorkLifecycle {
         )
     }
 
+    /// Mints readiness for admitted work synchronously. Readiness is never
+    /// blocked: work is either ready now or refused before any effect.
     pub(in crate::physical_runtime) fn request(
         &self,
         admitted: AdmittedPhysicalWork,
-    ) -> Result<PhysicalWorkReadiness, PhysicalWorkPreEffectDenial> {
+    ) -> Result<ReadyPhysicalWork, PhysicalWorkPreEffectDenial> {
         let runtime = self.runtime()?;
         PhysicalWorkAdmission::require_current(
             &runtime.submission,
             admitted.intent(),
             &runtime.health,
         )?;
-        runtime.signal.request(admitted)
+        runtime.readiness.request(admitted)
     }
 
-    pub(in crate::physical_runtime) fn revalidate_ready(
-        &self,
-        ready: ReadyPhysicalWork,
-    ) -> Result<PhysicalWorkReadiness, PhysicalWorkPreEffectDenial> {
-        let runtime = self.runtime()?;
-        PhysicalWorkAdmission::require_current(
-            &runtime.submission,
-            ready.intent(),
-            &runtime.health,
-        )?;
-        runtime.signal.revalidate(ready)
-    }
-
-    pub(in crate::physical_runtime) fn revalidate_blocked(
-        &self,
-        blocked: BlockedPhysicalWork,
-    ) -> Result<PhysicalWorkReadiness, PhysicalWorkPreEffectDenial> {
-        let runtime = self.runtime()?;
-        PhysicalWorkAdmission::require_current(
-            &runtime.submission,
-            blocked.intent(),
-            &runtime.health,
-        )?;
-        runtime.signal.revalidate_blocked(blocked)
-    }
-
+    /// Cancels the consumer's work. Undispatched work is withdrawn before
+    /// effects; dispatched work still owes its settlement.
     pub(in crate::physical_runtime) fn cancel(
         &self,
         consumer: PhysicalWorkConsumerHandle,
-    ) -> Result<PhysicalWorkCancellationJoin, PhysicalWorkCancellationFailure> {
+    ) -> Result<PhysicalEffectObligation, PhysicalWorkCancellationFailure> {
         let runtime = self
             .runtime
             .upgrade()
-            .ok_or(PhysicalWorkCancellationFailure::DerivedStateUnavailable)?;
-        let cancelled_before_dispatch = runtime
+            .ok_or(PhysicalWorkCancellationFailure::RuntimeReleased)?;
+        if runtime
             .submission
-            .cancel_before_dispatch(consumer.identity());
-        if !cancelled_before_dispatch {
-            let _ = runtime
-                .submission
-                .mark_consumer_cancelled(consumer.identity());
+            .cancel_before_dispatch(consumer.identity())
+        {
+            return Ok(PhysicalEffectObligation::NotDispatched);
         }
-        let report = runtime
-            .signal
-            .cancel(consumer)
-            .map_err(|_| PhysicalWorkCancellationFailure::DerivedStateUnavailable)?;
-        let obligation = if cancelled_before_dispatch {
-            PhysicalEffectObligation::NotDispatched
-        } else {
-            PhysicalEffectObligation::SettlementContinues
-        };
-        Ok(PhysicalWorkCancellationJoin::new(report, obligation))
-    }
-
-    pub(in crate::physical_runtime) fn schedule_retry(
-        &self,
-        settled: &SettledPhysicalWork,
-    ) -> Result<PhysicalWorkRetryScheduleOutcome, PhysicalWorkRetryFailure> {
-        if !settled.retry_is_physically_safe() {
-            return Err(PhysicalWorkRetryFailure::EffectNotProvenSafe);
-        }
-        self.runtime()
-            .map_err(|_| PhysicalWorkRetryFailure::DerivedStateUnavailable)?
-            .signal
-            .schedule_retry(settled)
-            .map_err(|_| PhysicalWorkRetryFailure::DerivedStateUnavailable)
-    }
-
-    pub(in crate::physical_runtime) fn advance_clock(
-        &self,
-        consumer: PhysicalWorkConsumerHandle,
-        request: worth_signal::facade::ClockAdvanceRequest,
-    ) -> Result<worth_signal::facade::ValidatedClockAdvance, PhysicalWorkRetryFailure> {
-        self.runtime()
-            .map_err(|_| PhysicalWorkRetryFailure::DerivedStateUnavailable)?
-            .signal
-            .advance_clock(consumer.route(), request)
-            .map_err(|_| PhysicalWorkRetryFailure::DerivedStateUnavailable)
-    }
-
-    pub(in crate::physical_runtime) fn admit_retry(
-        &self,
-        retry: &PhysicalWorkRetrySchedule,
-        settled: SettledPhysicalWork,
-    ) -> Result<PhysicalWorkRetryAdmission, PhysicalWorkRetryFailure> {
-        if retry.identity() != settled.intent().identity() || !settled.retry_is_physically_safe() {
-            return Err(PhysicalWorkRetryFailure::EffectNotProvenSafe);
-        }
-        let report = self
-            .runtime()
-            .map_err(|_| PhysicalWorkRetryFailure::DerivedStateUnavailable)?
-            .signal
-            .admit_retry(retry)
-            .map_err(|_| PhysicalWorkRetryFailure::RetryWakeNotReady)?;
-        let Some(admitted_retry) = report.admitted_retry().cloned() else {
-            return Err(PhysicalWorkRetryFailure::SignalDenied);
-        };
-        let Some((ready, command)) = settled.into_retry_parts(admitted_retry) else {
-            return Err(PhysicalWorkRetryFailure::EffectNotProvenSafe);
-        };
-        Ok(PhysicalWorkRetryAdmission::new(
-            retry.identity(),
-            retry.route(),
-            report,
-            ready,
-            command,
-        ))
-    }
-
-    pub(in crate::physical_runtime) fn timeout(
-        &self,
-        consumer: PhysicalWorkConsumerHandle,
-    ) -> Result<PhysicalWorkTimeoutJoin, PhysicalWorkCancellationFailure> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .ok_or(PhysicalWorkCancellationFailure::DerivedStateUnavailable)?;
-        let report = runtime
-            .signal
-            .timeout(consumer)
-            .map_err(|_| PhysicalWorkCancellationFailure::DerivedStateUnavailable)?;
-        let cancelled_before_dispatch = report.timed_out_request().is_some()
-            && runtime
-                .submission
-                .cancel_before_dispatch(consumer.identity());
-        let obligation = if cancelled_before_dispatch {
-            PhysicalEffectObligation::NotDispatched
-        } else {
-            let _ = runtime
-                .submission
-                .mark_consumer_cancelled(consumer.identity());
-            PhysicalEffectObligation::SettlementContinues
-        };
-        Ok(PhysicalWorkTimeoutJoin::new(report, obligation))
+        let _ = runtime
+            .submission
+            .mark_consumer_cancelled(consumer.identity());
+        Ok(PhysicalEffectObligation::SettlementContinues)
     }
 
     fn runtime(&self) -> Result<Arc<PhysicalStoreWorkRuntime>, PhysicalWorkPreEffectDenial> {

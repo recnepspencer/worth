@@ -84,11 +84,9 @@ impl PhysicalWorkExecutor {
                 self.dispatch_publication_write(command)
             }
             PhysicalExecutorCommand::NewArtifact(command) => self.dispatch_new_artifact(command),
-            PhysicalExecutorCommand::PublicationEffect(command) => {
-                self.dispatch_publication_effect(command, false)
-            }
-            PhysicalExecutorCommand::RootPublicationEffect(command) => {
-                self.dispatch_publication_effect(command, true)
+            PhysicalExecutorCommand::PublicationEffect(command)
+            | PhysicalExecutorCommand::RootPublicationEffect(command) => {
+                self.dispatch_publication_effect(command)
             }
             PhysicalExecutorCommand::ResidencyWriteback(command) => {
                 self.dispatch_residency_writeback(command)

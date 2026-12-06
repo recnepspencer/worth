@@ -1,4 +1,3 @@
-use worth_signal::facade::{ResourceAttemptId, ResourceRequestHandle};
 use worth_store_physical_backend::{
     ArtifactTreePublicationEffect, BackendQueueExecutionPlanBinding, CompletedArtifactAppend,
     CompletedArtifactMetadataRead, CompletedArtifactNewWrite, CompletedArtifactRangeRead,
@@ -7,7 +6,7 @@ use worth_store_physical_backend::{
 };
 use worth_store_physical_format::RecordFrameCoordinate;
 
-use super::super::{AdmittedPhysicalWork, PhysicalSignalReadinessEvidence};
+use super::super::{AdmittedPhysicalWork, PhysicalWorkReadinessEvidence, PhysicalWorkTicket};
 use crate::physical_runtime::work::{
     PhysicalPublicationEffect, PhysicalRootPublicationWorkAction, PhysicalWorkOperationFamily,
 };
@@ -20,7 +19,7 @@ pub struct DispatchedPhysicalWork {
     pub(in crate::physical_runtime::work::progression) inspection_source:
         Option<worth_store_physical_backend::ArtifactTreeFile>,
     pub(in crate::physical_runtime::work::progression) admitted: AdmittedPhysicalWork,
-    pub(in crate::physical_runtime::work::progression) signal: PhysicalSignalReadinessEvidence,
+    pub(in crate::physical_runtime::work::progression) readiness: PhysicalWorkReadinessEvidence,
     pub(in crate::physical_runtime::work::progression) effect_activity:
         Option<crate::physical_runtime::work::submission::PhysicalEffectActivity>,
     pub(in crate::physical_runtime::work::progression) scheduler_capacity: Option<
@@ -51,18 +50,12 @@ impl DispatchedPhysicalWork {
         self.admitted.intent()
     }
 
-    pub const fn signal_request(&self) -> ResourceRequestHandle {
-        self.signal.signal_request
+    pub const fn authority(&self) -> &crate::physical_runtime::AdmittedPhysicalWorkAuthority {
+        self.admitted.authority()
     }
 
-    pub const fn request_attempt(&self) -> ResourceAttemptId {
-        self.signal.attempt
-    }
-
-    pub(in crate::physical_runtime) const fn signal_evidence(
-        &self,
-    ) -> &PhysicalSignalReadinessEvidence {
-        &self.signal
+    pub const fn ticket(&self) -> PhysicalWorkTicket {
+        self.readiness.ticket
     }
 
     pub const fn scheduler_binding(&self) -> BackendQueueExecutionPlanBinding {

@@ -6,9 +6,8 @@ use std::{
 use super::{PhysicalWorkIdentity, PhysicalWorkIntent, PhysicalWorkTerminalStage};
 
 mod release;
-mod signal_registration;
+mod ticket_binding;
 pub(super) use release::PhysicalCommandRelease;
-pub(super) use signal_registration::PhysicalCommandSignalRegistration;
 
 const COMMAND_SHARDS: usize = 32;
 
@@ -25,11 +24,9 @@ struct PhysicalCommandEntry {
     pressure: super::PhysicalWorkPressureClass,
     intent: Option<PhysicalWorkIntent>,
     consumer: Option<super::PhysicalWorkConsumerHandle>,
-    signal_route: Option<super::PhysicalSignalAspectBindingDigest>,
     scope_members: usize,
     semantic_bytes: usize,
     stage: PhysicalWorkTerminalStage,
-    retry_pending: bool,
     release: Arc<PhysicalCommandRelease>,
 }
 
@@ -46,7 +43,6 @@ pub(super) struct ReleasedPhysicalCommand {
     pub(super) stage: PhysicalWorkTerminalStage,
     pub(super) consumer_cancelled: bool,
     pub(super) consumer: Option<super::PhysicalWorkConsumerHandle>,
-    pub(super) retry_pending: bool,
 }
 
 pub(super) struct DrainedPhysicalCommand {
@@ -98,11 +94,9 @@ impl PhysicalCommandArena {
                 pressure: super::PhysicalWorkPressureClass::Unscheduled,
                 intent: Some(intent),
                 consumer: None,
-                signal_route: None,
                 scope_members,
                 semantic_bytes,
                 stage: PhysicalWorkTerminalStage::Declared,
-                retry_pending: false,
                 release: Arc::new(PhysicalCommandRelease::new()),
             },
         );
@@ -151,19 +145,7 @@ impl PhysicalCommandArena {
             return false;
         }
         entry.stage = PhysicalWorkTerminalStage::Dispatched;
-        entry.retry_pending = false;
         true
-    }
-
-    pub(super) fn mark_retry_pending(&self, identity: PhysicalWorkIdentity) {
-        let shard = identity.operation().get() as usize % self.declared.len();
-        let mut declared = self.declared[shard]
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(entry) = declared.get_mut(&identity) {
-            entry.stage = PhysicalWorkTerminalStage::Settling;
-            entry.retry_pending = true;
-        }
     }
 
     pub(super) fn mark_pressure(
@@ -205,7 +187,6 @@ impl PhysicalCommandArena {
             stage: entry.stage,
             consumer_cancelled: entry.release.consumer_cancelled(),
             consumer: entry.consumer,
-            retry_pending: entry.retry_pending,
         })
     }
 
@@ -242,7 +223,6 @@ impl PhysicalCommandArena {
             stage: entry.stage,
             consumer_cancelled: true,
             consumer: entry.consumer,
-            retry_pending: entry.retry_pending,
         })
     }
 
@@ -291,12 +271,10 @@ impl PhysicalCommandArena {
             let identities = entries
                 .iter()
                 .filter_map(|(identity, entry)| {
-                    (entry.retry_pending
-                        || !matches!(
-                            entry.stage,
-                            PhysicalWorkTerminalStage::Dispatched
-                                | PhysicalWorkTerminalStage::Settling
-                        ))
+                    (!matches!(
+                        entry.stage,
+                        PhysicalWorkTerminalStage::Dispatched | PhysicalWorkTerminalStage::Settling
+                    ))
                     .then_some(*identity)
                 })
                 .collect::<Vec<_>>();

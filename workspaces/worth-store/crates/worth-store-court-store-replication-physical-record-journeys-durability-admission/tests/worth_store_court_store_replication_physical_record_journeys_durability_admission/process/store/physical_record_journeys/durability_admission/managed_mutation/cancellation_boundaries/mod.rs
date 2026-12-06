@@ -56,14 +56,9 @@ fn deadline_elapsed_after_group_seal_cannot_rewrite_effectful_fate() {
     let handle =
         prepare_with_deadline(&serving, placement, [210; 32], b"post-effect-deadline", 7).start();
     assert!(gate.await_arrival());
-    serving
-        .certification_advance_physical_signal_clock(
-            worth_signal::facade::ClockAdvanceRequest::new(
-                worth_signal::facade::ClockDomain::MonotonicExecution,
-                worth_signal::facade::ClockTick::new(7),
-            ),
-        )
-        .unwrap();
+    serving.certification_elapse_next_mutation_deadline(
+        worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(7).unwrap(),
+    );
     gate.release();
     completed(handle.wait());
     let shutdown = serving.close().mutations();

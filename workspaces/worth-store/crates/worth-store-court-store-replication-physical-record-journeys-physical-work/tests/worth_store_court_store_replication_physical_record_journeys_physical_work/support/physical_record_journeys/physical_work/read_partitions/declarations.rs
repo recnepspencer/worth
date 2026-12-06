@@ -40,7 +40,7 @@ pub(crate) fn read_binding_partitions(
         .map(|binding| {
             binding
                 .partition()
-                .map(|partition| partition.path().segments()[0].clone())
+                .map(|partition| partition.name().to_owned())
                 .unwrap_or_else(|| "<unpartitioned>".to_owned())
         })
         .collect::<Vec<_>>();
@@ -59,7 +59,7 @@ pub(crate) fn causal_partitions(
                 .iter()
                 .find(|binding| binding.digest() == record.signal_binding())
                 .and_then(|binding| binding.partition())
-                .map(|partition| partition.path().segments()[0].clone())
+                .map(|partition| partition.name().to_owned())
                 .expect("settled read work must identify one installed partitioned binding")
         })
         .collect()

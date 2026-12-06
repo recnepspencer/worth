@@ -35,33 +35,20 @@ pub(super) fn prepare_wal_barrier_command(
         &runtime.health,
     )
     .map_err(|_| MaintenanceBarrierDenial::Failed)?;
-    let ready = match runtime
-        .signal
+    let ready = runtime
+        .readiness
         .request(admitted)
-        .map_err(|_| MaintenanceBarrierDenial::Failed)?
-    {
-        PhysicalWorkReadiness::Ready(ready) => ready,
-        PhysicalWorkReadiness::Blocked(_) => return Err(MaintenanceBarrierDenial::Failed),
-    };
-    #[cfg(feature = "certification-test-authority")]
-    if port
-        .owe_before_maintenance_barrier
-        .swap(false, std::sync::atomic::Ordering::Relaxed)
-    {
-        port.scheduler.certification_owe_background_turn();
-    }
+        .map_err(|_| MaintenanceBarrierDenial::Failed)?;
     let (reservation, backend) = port
         .scheduler
         .wal_durability_barrier(port.record.scheduler_security())
         .map_err(|denial| match denial {
-            RecordSchedulerReservationDenial::OwedBackgroundTurn => {
-                MaintenanceBarrierDenial::Waiting
-            }
+            RecordSchedulerReservationDenial::Executor(_) => MaintenanceBarrierDenial::Waiting,
             RecordSchedulerReservationDenial::Admission(_) => MaintenanceBarrierDenial::Failed,
         })?;
     let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None).map_err(
         |denial| match denial {
-            PhysicalSchedulerDenial::OwedBackgroundTurn
+            PhysicalSchedulerDenial::Executor(_)
             | PhysicalSchedulerDenial::EffectConflict
             | PhysicalSchedulerDenial::EffectSlotsExhausted => MaintenanceBarrierDenial::Waiting,
             _ => MaintenanceBarrierDenial::Failed,
@@ -73,7 +60,7 @@ pub(super) fn prepare_wal_barrier_command(
         crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
     let work = PhysicalWorkScheduler::admit(port.scheduler.effects(), demand, &backend, policy)
         .map_err(|denial| match denial {
-            PhysicalSchedulerDenial::OwedBackgroundTurn
+            PhysicalSchedulerDenial::Executor(_)
             | PhysicalSchedulerDenial::EffectConflict
             | PhysicalSchedulerDenial::EffectSlotsExhausted => MaintenanceBarrierDenial::Waiting,
             _ => MaintenanceBarrierDenial::Failed,

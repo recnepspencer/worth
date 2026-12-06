@@ -42,12 +42,12 @@ fn consuming_failure_preserves_cause_and_phase_observation() {
     assert!(failure.actual_outcome().is_none());
     assert_eq!(failure.observation().unwrap().latest_phase(), None);
     // Drive only the descriptive owner; no physical shutdown is claimed.
-    progress.record(PhysicalStoreClosePhase::SignalDisposed);
+    progress.record(PhysicalStoreClosePhase::SafeCancellationComplete);
     let (cause, actual, observation) = failure.into_parts();
     assert_eq!(cause, Cause::WorkerPanicked);
     assert!(actual.is_none());
     assert_eq!(
         observation.unwrap().latest_phase(),
-        Some(PhysicalStoreClosePhase::SignalDisposed)
+        Some(PhysicalStoreClosePhase::SafeCancellationComplete)
     );
 }

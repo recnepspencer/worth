@@ -1,5 +1,5 @@
-pub use worth_signal::facade::TemporalDuration;
 pub use worth_store::physical_runtime::certification::CertificationPhysicalRecordSubmission;
+pub use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub use {worth_proof::NonEmpty, worth_proof::TransitionOutcome};
 pub use {
     worth_store::physical_runtime::AdmittedRecordPlacementPolicy,
@@ -56,7 +56,7 @@ pub fn prepare_single(
         worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
             key,
             worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                worth_signal::facade::TemporalDuration::temporal_duration(1_000)
+                worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000)
                     .expect("the fixed test deadline is nonzero"),
             ),
         ),

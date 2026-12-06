@@ -68,12 +68,7 @@ impl PhysicalWorkExecutor {
                 )
             }
             ScheduledArtifactNewWriteOutcome::DeniedBeforeEffect(failure) => (
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: crate::physical_runtime::work::PhysicalRetryPayload::NewArtifact(
-                        payload,
-                    ),
-                },
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
                 PhysicalEffectRecoveryObligation::Cleared,
             ),
             ScheduledArtifactNewWriteOutcome::Indeterminate(physical) => (
@@ -91,7 +86,6 @@ impl PhysicalWorkExecutor {
     pub(super) fn dispatch_publication_effect(
         &self,
         command: PhysicalPublicationExecutorCommand,
-        root_publication: bool,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
         let PhysicalPublicationExecutorCommand {
@@ -151,7 +145,7 @@ impl PhysicalWorkExecutor {
             );
         }
         let (outcome, physical_recovery) =
-            classify_publication_effect(plan, physical, artifact, effect, root_publication);
+            classify_publication_effect(plan, physical, artifact, effect);
         let recovery = self.finish_effect_recovery(prepared, physical_recovery);
         Ok(PhysicalExecutorDispatch::new(dispatched, outcome, recovery))
     }
@@ -175,7 +169,6 @@ fn classify_publication_effect(
     physical: ScheduledArtifactTreePublicationEffectOutcome,
     artifact: worth_store_physical_format::RecordArtifactFile,
     effect: PhysicalPublicationEffect,
-    root_publication: bool,
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
     match physical {
         ScheduledArtifactTreePublicationEffectOutcome::Completed(completed) => {
@@ -194,14 +187,7 @@ fn classify_publication_effect(
             )
         }
         ScheduledArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure) => (
-            PhysicalExecutorOutcome::DeniedBeforeEffect {
-                failure,
-                retry: if root_publication {
-                    crate::physical_runtime::work::PhysicalRetryPayload::RootPublicationEffect
-                } else {
-                    crate::physical_runtime::work::PhysicalRetryPayload::PublicationEffect(effect)
-                },
-            },
+            PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
             PhysicalEffectRecoveryObligation::Cleared,
         ),
         ScheduledArtifactTreePublicationEffectOutcome::Indeterminate(failure) => (

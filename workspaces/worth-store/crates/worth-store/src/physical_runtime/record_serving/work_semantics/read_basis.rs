@@ -1,4 +1,3 @@
-use worth_signal::facade::PartitionSubscription;
 use worth_store_aspect_native::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StorePhysicalBoundaryWitness,
 };
@@ -175,7 +174,9 @@ fn read_semantics(
             .for_families(PhysicalWorkSignalFamilySet::only(
                 PhysicalWorkSignalFamily::ReadFault,
             ))
-            .with_partition(PartitionSubscription::whole_partition(partition));
+            .with_partition(
+                crate::physical_runtime::PhysicalAspectPartition::whole_partition(partition),
+            );
     ReadSemantics { basis, declaration }
 }
 
@@ -208,7 +209,7 @@ mod tests {
             let subscription = declaration
                 .partition()
                 .expect("read dependency is partitioned");
-            assert_eq!(subscription.path().segments(), [*partition_name]);
+            assert_eq!(subscription.name(), *partition_name);
         }
         for (index, (partition, _, _)) in expected.iter().enumerate() {
             let basis = installed.bases.for_partition(*partition);

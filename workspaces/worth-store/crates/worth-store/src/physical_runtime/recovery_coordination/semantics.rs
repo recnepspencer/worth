@@ -3,7 +3,6 @@ use worth_foundational::{
     MutationMask, ProjectionMask, ScalarAspectType,
 };
 use worth_proof::TransitionOutcome;
-use worth_signal::facade::PartitionSubscription;
 use worth_store_aspect_native::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StoreAspectContractAdmission,
     StoreAspectIdentity, StoreAspectPatchAuthorityInput, StoreAspectPatchBoundaryFact,
@@ -150,7 +149,9 @@ fn install_contract(
     };
     let declaration = PhysicalSignalAspectDeclaration::new(admission, role)
         .for_families(families)
-        .with_partition(PartitionSubscription::whole_partition(partition));
+        .with_partition(
+            crate::physical_runtime::PhysicalAspectPartition::whole_partition(partition),
+        );
     InstalledContract { basis, declaration }
 }
 

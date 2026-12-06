@@ -1,7 +1,7 @@
 pub use std::path::Path;
 pub use {std::time::Duration, std::time::Instant};
 
-pub use worth_signal::facade::TemporalDuration;
+pub use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub use {worth_proof::NonEmpty, worth_proof::TransitionOutcome};
 pub use {
     worth_store::physical_runtime::certification::CertificationPhysicalExecutionCheckpoint,
@@ -136,7 +136,7 @@ pub fn checkpoint_request(key: u8) -> PhysicalCheckpointRequest {
     worth_store::physical_runtime::PhysicalCheckpointRequest::fuzzy(
         worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey::new([key; 32]),
         worth_store::physical_runtime::PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(1_000)
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000)
                 .expect("deadline is positive"),
         ),
     )

@@ -1,4 +1,3 @@
-use worth_signal::facade::{ResourceAttemptId, ResourceRequestHandle};
 use worth_store_physical_backend::BackendQueueExecutionPlanBinding;
 
 use super::DispatchedPhysicalWork;
@@ -79,12 +78,12 @@ impl SettledPhysicalWork {
         ))
     }
 
-    pub const fn signal_request(&self) -> ResourceRequestHandle {
-        self.dispatched.signal_request()
+    pub const fn authority(&self) -> &crate::physical_runtime::AdmittedPhysicalWorkAuthority {
+        self.dispatched.authority()
     }
 
-    pub const fn request_attempt(&self) -> ResourceAttemptId {
-        self.dispatched.request_attempt()
+    pub const fn ticket(&self) -> super::super::PhysicalWorkTicket {
+        self.dispatched.ticket()
     }
 
     pub const fn scheduler_binding(&self) -> BackendQueueExecutionPlanBinding {
@@ -93,18 +92,6 @@ impl SettledPhysicalWork {
 
     pub const fn recovery_disposition(&self) -> PhysicalWorkRecoveryDisposition {
         self.recovery
-    }
-
-    pub(in crate::physical_runtime) const fn signal_binding(
-        &self,
-    ) -> crate::physical_runtime::work::PhysicalSignalAspectBindingDigest {
-        self.dispatched.admitted.authority().binding()
-    }
-
-    pub(in crate::physical_runtime) const fn signal_family(
-        &self,
-    ) -> crate::physical_runtime::work::PhysicalWorkSignalFamily {
-        self.dispatched.admitted.authority().signal_family()
     }
 
     pub(in crate::physical_runtime) fn retry_is_physically_safe(&self) -> bool {
@@ -125,12 +112,6 @@ impl SettledPhysicalWork {
         )
     }
 
-    pub(in crate::physical_runtime) const fn signal_evidence(
-        &self,
-    ) -> &super::super::PhysicalSignalReadinessEvidence {
-        self.dispatched.signal_evidence()
-    }
-
     pub(in crate::physical_runtime) fn from_settlement(
         mut dispatched: DispatchedPhysicalWork,
         evidence: PhysicalWorkSettlementEvidence,
@@ -145,15 +126,9 @@ impl SettledPhysicalWork {
         } else {
             evidence.recovery_disposition(dispatched.intent().recovery())
         };
-        if !recovery_obligation.is_retained()
-            && retry_is_physically_safe(dispatched.intent(), &evidence)
-        {
-            dispatched.admitted.mark_retry_pending();
-        } else {
-            dispatched
-                .admitted
-                .release_settled(evidence.fate(), recovery);
-        }
+        dispatched
+            .admitted
+            .release_settled(evidence.fate(), recovery);
         Self {
             dispatched,
             evidence,
@@ -161,45 +136,4 @@ impl SettledPhysicalWork {
             recovery_obligation,
         }
     }
-
-    pub(in crate::physical_runtime) fn into_retry_parts(
-        self,
-        admitted: worth_signal::facade::AdmittedResourceRetry,
-    ) -> Option<(
-        super::super::ReadyPhysicalWork,
-        crate::physical_runtime::work::PhysicalRetryCommand,
-    )> {
-        if !self.retry_is_physically_safe() {
-            return None;
-        }
-        let identity = self.intent().identity();
-        let signal = self.dispatched.signal.for_retry(admitted);
-        let retry = match self.evidence {
-            PhysicalWorkSettlementEvidence::NoEffect(evidence) => evidence.retry,
-            _ => return None,
-        };
-        Some((
-            super::super::ReadyPhysicalWork::new(self.dispatched.admitted, signal),
-            crate::physical_runtime::work::PhysicalRetryCommand::new(identity, retry),
-        ))
-    }
-}
-
-fn retry_is_physically_safe(
-    intent: &crate::physical_runtime::work::PhysicalWorkIntent,
-    evidence: &PhysicalWorkSettlementEvidence,
-) -> bool {
-    if evidence.fate() != PhysicalWorkEffectFate::ProvenNoEffect {
-        return false;
-    }
-    matches!(
-        (intent.effect(), intent.recovery()),
-        (
-            PhysicalWorkEffectClass::ReadOnly,
-            PhysicalWorkRecoveryDisposition::NoEffect,
-        ) | (
-            PhysicalWorkEffectClass::IdempotentExactWrite,
-            PhysicalWorkRecoveryDisposition::RetryExact,
-        )
-    )
 }

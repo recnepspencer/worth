@@ -97,20 +97,6 @@ fn synchronization_indeterminacy_retains_materialization_and_barrier_occurrence(
 }
 
 #[test]
-fn materialization_signal_derivation_failure_cannot_close_staging() {
-    assert_signal_derivation_failure(
-        worth_store::physical_runtime::PhysicalRecoveryStagingCommandStage::Materialization,
-    );
-}
-
-#[test]
-fn synchronization_signal_derivation_failure_cannot_close_staging() {
-    assert_signal_derivation_failure(
-        worth_store::physical_runtime::PhysicalRecoveryStagingCommandStage::Synchronization,
-    );
-}
-
-#[test]
 fn ambiguous_effect_wins_over_the_next_cancellation_safe_point() {
     let (parent, root) = ordinary_persisted_world("cancel-after-ambiguous-effect");
     let schedule = recovery_fault_schedule(

@@ -4,8 +4,8 @@ use sha2::{Digest, Sha256};
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_store::physical_runtime::{
     AdmittedPhysicalDurabilityPolicy, MediaOwnedPhysicalRuntime, OwnershipReleaseOutcome,
-    PhysicalDurabilityStateReopenFailure, PhysicalSignalConstructionFailure,
-    PhysicalWalOpenFailure, RecordBootstrapFailure, RecordServingRebindReason,
+    PhysicalDurabilityStateReopenFailure, PhysicalWalOpenFailure,
+    PhysicalWorkRuntimeConstructionFailure, RecordBootstrapFailure, RecordServingRebindReason,
     RecordServingStaleReason,
 };
 use worth_store_physical_format::{BootstrapCatalog, RecordArtifactFile};
@@ -71,8 +71,8 @@ fn serving_open_preserves_rejection_of_a_tampered_wal_member() {
     assert_refusal(
         media,
         policy,
-        Cause::Failed(RecordBootstrapFailure::SignalConstruction(
-            PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+        Cause::Failed(RecordBootstrapFailure::WorkRuntimeConstruction(
+            PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                 PhysicalDurabilityStateReopenFailure::Wal(
                     PhysicalWalOpenFailure::MemberPayloadRejected,
                 ),

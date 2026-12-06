@@ -26,6 +26,7 @@ pub(crate) use {
 };
 
 pub(crate) use worth_store_testkit_store::durable_publication;
+pub(crate) use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
 pub(crate) use {
     worth_store_testkit_store::physical_record_journeys::configuration,
     worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
@@ -62,7 +63,7 @@ pub(crate) fn open_faulted(
 pub(crate) fn fail_first_continuation(
     serving: &ServingPhysicalRuntime,
     calibration: ScanCalibration,
-) -> (MediaCounterSnapshot, u64, usize) {
+) -> (MediaCounterSnapshot, usize) {
     let mut scan = serving
         .records()
         .expect("read protection admission")
@@ -77,7 +78,6 @@ pub(crate) fn fail_first_continuation(
         "scan admission crossed the scheduled continuation fault"
     );
     let before = serving.media_counters();
-    let invalidations_before = signal(serving).aspect_invalidation_count();
     let causal_start = serving.physical_work_observer().causal().records().len();
     let mut scratch = vec![0_u8; PAYLOAD.len()];
     let error = match scan.read_next_into(&mut scratch) {
@@ -95,14 +95,10 @@ pub(crate) fn fail_first_continuation(
         "scan denial must retain the failed canonical work identity"
     );
     drop(scan);
-    (before, invalidations_before, causal_start)
+    (before, causal_start)
 }
 
-pub(crate) fn assert_failed_effect(
-    serving: &ServingPhysicalRuntime,
-    before: MediaCounterSnapshot,
-    invalidations_before: u64,
-) {
+pub(crate) fn assert_failed_effect(serving: &ServingPhysicalRuntime, before: MediaCounterSnapshot) {
     let role = worth_store_physical_backend::MediaOperationRole::PositionedRead;
     let after = serving.media_counters();
     assert_eq!(after.fault_matches(), before.fault_matches() + 1);
@@ -124,10 +120,6 @@ pub(crate) fn assert_failed_effect(
     assert_eq!(
         after.completed_bytes_for(role) - before.completed_bytes_for(role),
         3
-    );
-    assert_eq!(
-        signal(serving).aspect_invalidation_count(),
-        invalidations_before + 1
     );
 }
 
@@ -207,7 +199,7 @@ pub(crate) fn calibrate() -> ScanCalibration {
         "scan continuation must cross at least one positioned-read boundary"
     );
     drop(scan);
-    await_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     assert!(!serving.close_plan().execute().requires_inspection());
     ScanCalibration {
         after_open,
@@ -236,14 +228,6 @@ pub(crate) fn identified_reads(serving: &ServingPhysicalRuntime) -> u64 {
     )
 }
 
-pub(crate) fn signal(
-    serving: &ServingPhysicalRuntime,
-) -> worth_store::physical_runtime::PhysicalSignalObservation {
-    serving
-        .physical_signal_observation()
-        .expect("serving runtime owns Signal")
-}
-
 pub(crate) fn partition_for(
     digest: PhysicalSignalAspectBindingDigest,
     serving: &ServingPhysicalRuntime,
@@ -254,24 +238,6 @@ pub(crate) fn partition_for(
         .find(|binding: &&PhysicalSignalAspectBindingObservation| binding.digest() == digest)
         .and_then(|binding| binding.partition())
         .expect("failed scan work must identify one installed partition")
-        .path()
-        .segments()[0]
-        .clone()
-}
-
-pub(crate) fn await_signal_cleanup(serving: &ServingPhysicalRuntime) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    loop {
-        let observation = signal(serving);
-        if observation.active_locality_count() == 0 && observation.active_in_flight_count() == 0 {
-            return;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "damaged scan retained Signal state: locality={}, in_flight={}",
-            observation.active_locality_count(),
-            observation.active_in_flight_count(),
-        );
-        std::thread::yield_now();
-    }
+        .name()
+        .to_owned()
 }

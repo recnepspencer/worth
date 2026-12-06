@@ -4,7 +4,7 @@ use worth_store_physical_format::RecordFrameCoordinate;
 
 use crate::physical_runtime::{
     PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkReadiness, PhysicalWorkScope, RecordPublicationStage,
+    PhysicalWorkAdmission, PhysicalWorkScope, RecordPublicationStage,
 };
 
 use super::{
@@ -113,16 +113,10 @@ impl CanonicalRecordMutationPort {
             &runtime.health,
         )
         .map_err(|failure| CanonicalRecordMutationFailure::pre_effect(identity, failure))?;
-        match runtime
-            .signal
+        runtime
+            .readiness
             .request(admitted)
-            .map_err(|failure| CanonicalRecordMutationFailure::pre_effect(identity, failure))?
-        {
-            PhysicalWorkReadiness::Ready(ready) => Ok(ready),
-            PhysicalWorkReadiness::Blocked(_) => {
-                Err(CanonicalRecordMutationFailure::dependency_blocked(identity))
-            }
-        }
+            .map_err(|failure| CanonicalRecordMutationFailure::pre_effect(identity, failure))
     }
 
     fn admit_scheduler(

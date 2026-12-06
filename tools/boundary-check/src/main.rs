@@ -11,6 +11,7 @@ mod inputs;
 mod lexical;
 mod runtime_courts;
 mod seal_rules;
+mod store_executor_rules;
 mod text_rules;
 use config::{diagnostic, Code, Diagnostic};
 use inputs::Inputs;
@@ -101,7 +102,7 @@ fn main() {
     }
     let outcome = match result {
         Ok(input) => thread::scope(|s| {
-            let rules: [fn(&Inputs) -> Vec<Diagnostic>; 9] = [
+            let rules: [fn(&Inputs) -> Vec<Diagnostic>; 10] = [
                 graph_rules::check,
                 host_refusals::check,
                 clock_rules::check,
@@ -111,6 +112,7 @@ fn main() {
                 seal_rules::check,
                 runtime_courts::check,
                 domain_values::check,
+                store_executor_rules::check,
             ];
             let handles: Vec<_> = rules
                 .into_iter()

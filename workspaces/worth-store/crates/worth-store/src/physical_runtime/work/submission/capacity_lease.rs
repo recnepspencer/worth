@@ -66,28 +66,14 @@ impl PhysicalWorkCapacityLease {
         Ok(())
     }
 
-    pub(in crate::physical_runtime::work) fn bind_signal(
+    pub(in crate::physical_runtime::work) fn bind_ticket(
         &self,
-        signal_request: worth_signal::facade::ResourceRequestHandle,
-        route: crate::physical_runtime::PhysicalSignalAspectBindingDigest,
-        superseded: Option<worth_signal::facade::ResourceRequestHandle>,
-    ) -> bool {
-        self.state.upgrade().is_some_and(|state| {
-            state
-                .commands
-                .bind_signal(self.identity, signal_request, route, superseded)
-        })
-    }
-
-    pub(in crate::physical_runtime::work) fn register_signal_locality(
-        &self,
+        ticket: crate::physical_runtime::PhysicalWorkTicket,
         route: crate::physical_runtime::PhysicalSignalAspectBindingDigest,
     ) -> bool {
-        self.state.upgrade().is_some_and(|state| {
-            state
-                .commands
-                .register_signal_locality(self.identity, route)
-        })
+        self.state
+            .upgrade()
+            .is_some_and(|state| state.commands.bind_ticket(self.identity, ticket, route))
     }
 
     pub(in crate::physical_runtime::work) fn release_settled(
@@ -117,12 +103,6 @@ impl PhysicalWorkCapacityLease {
         }
     }
 
-    pub(in crate::physical_runtime::work) fn mark_retry_pending(&self) {
-        if let Some(state) = self.state.upgrade() {
-            state.commands.mark_retry_pending(self.identity);
-        }
-    }
-
     pub(in crate::physical_runtime::work) fn is_cancelled(&self) -> bool {
         self.release.is_cancelled()
     }
@@ -133,22 +113,10 @@ impl Drop for PhysicalWorkCapacityLease {
         let Some(state) = self.state.upgrade() else {
             return;
         };
-        let Some(registration) = state.commands.signal_registration(self.identity) else {
-            if self.release.claim_release() {
-                state.release_abandoned(self.identity, false);
-            }
-            return;
-        };
-        if !self.release.claim_abandonment() {
-            return;
-        }
-        if !state.abandonment.publish(
-            &state,
-            self.identity,
-            registration,
-            Arc::clone(&self.release),
-        ) {
-            state.signal_admission.revoke();
+        // Readiness is synchronous and owns nothing to join, so an
+        // abandoned command releases its capacity on the dropping thread.
+        if self.release.claim_release() {
+            state.release_abandoned(self.identity);
         }
     }
 }

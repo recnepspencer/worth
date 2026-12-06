@@ -134,7 +134,7 @@ fn ordinary_genesis_reopen_checkpoints_under_its_own_custody() {
     let request = worth_store::physical_runtime::PhysicalCheckpointRequest::fuzzy(
         worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey::new([0x7b; 32]),
         worth_store::physical_runtime::PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(10_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(10_000).unwrap(),
         ),
     );
     // No checkpoint was ever selected and no drop was released, so the
@@ -172,7 +172,8 @@ fn completed_but_unobserved_identity_survives_into_operation_fates() {
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key,
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(1_000_000).unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000_000)
+                        .unwrap(),
                 ),
             ),
         )
@@ -262,7 +263,8 @@ fn unstarted_preparation_remains_an_exact_bounded_unresolved_handoff_fact() {
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key,
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(1_000_000).unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000_000)
+                        .unwrap(),
                 ),
             ),
         )

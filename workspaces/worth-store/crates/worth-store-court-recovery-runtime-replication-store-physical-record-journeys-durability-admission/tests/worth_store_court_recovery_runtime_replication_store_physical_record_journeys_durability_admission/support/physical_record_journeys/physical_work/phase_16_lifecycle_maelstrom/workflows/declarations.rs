@@ -8,11 +8,8 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalReadWorkRequest,
     worth_store::physical_runtime::PhysicalSchedulerDemand,
     worth_store::physical_runtime::PhysicalSchedulerDenial,
-    worth_store::physical_runtime::PhysicalSignalSettlementOutcome,
     worth_store::physical_runtime::PhysicalWorkEffectFate,
-    worth_store::physical_runtime::PhysicalWorkReadiness,
     worth_store::physical_runtime::PhysicalWorkRecoveryDisposition,
-    worth_store::physical_runtime::PhysicalWorkRetryScheduleOutcome,
     worth_store::physical_runtime::PhysicalWritebackExecution,
     worth_store::physical_runtime::ReadyPhysicalWork,
     worth_store::physical_runtime::ResourceAdmittedPhysicalWork,
@@ -36,7 +33,7 @@ pub(crate) fn ready_read(
         outcome => panic!("Phase 16 read submission should succeed: {outcome:?}"),
     };
     let admitted = serving.admit_physical_work(receipt).unwrap();
-    expect_ready(serving.request_physical_work(admitted).unwrap())
+    serving.request_physical_work(admitted).unwrap()
 }
 
 pub(crate) fn ready_write(
@@ -52,7 +49,7 @@ pub(crate) fn ready_write(
         outcome => panic!("Phase 16 write submission should succeed: {outcome:?}"),
     };
     let admitted = serving.admit_physical_work(receipt).unwrap();
-    expect_ready(serving.request_physical_work(admitted).unwrap())
+    serving.request_physical_work(admitted).unwrap()
 }
 
 pub(crate) fn admit_read(
@@ -119,14 +116,16 @@ pub(crate) fn deny_scheduler_breadth(
     identity
 }
 
-pub(crate) fn retry_write_after_clock_wake(
+/// A pre-effect backend failure settles the first write as proven no-effect;
+/// a fresh submission of the same request then completes exactly once.
+pub(crate) fn resubmit_write_after_pre_effect_failure(
     serving: &ServingPhysicalRuntime,
     ready: ReadyPhysicalWork,
+    request: PhysicalMutationWorkRequest,
     payload: &[u8],
 ) -> worth_store::physical_runtime::PhysicalWorkIdentity {
     let admitted = admit_write(serving, ready);
-    let consumer = admitted.consumer_handle();
-    let identity = admitted.intent().identity();
+    let failed_identity = admitted.intent().identity();
     let command =
         worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(admitted, payload)
             .unwrap();
@@ -135,38 +134,13 @@ pub(crate) fn retry_write_after_clock_wake(
         outcome.settled().evidence().fate(),
         worth_store::physical_runtime::PhysicalWorkEffectFate::ProvenNoEffect
     );
-    serving
-        .advance_physical_signal_clock(
-            consumer,
-            worth_signal::facade::ClockAdvanceRequest::new(
-                worth_signal::facade::ClockDomain::MonotonicExecution,
-                worth_signal::facade::ClockTick::new(1_000),
-            ),
-        )
-        .unwrap();
-    serving.timeout_physical_work(consumer).unwrap();
-    let settled = outcome.into_settled();
-    let retry = match serving.schedule_physical_work_retry(&settled).unwrap() {
-        worth_store::physical_runtime::PhysicalWorkRetryScheduleOutcome::Scheduled(retry) => retry,
-        worth_store::physical_runtime::PhysicalWorkRetryScheduleOutcome::Denied(report) => {
-            panic!("Phase 16 pre-effect retry should schedule: {report:?}")
-        }
-    };
-    serving
-        .advance_physical_signal_clock(
-            consumer,
-            worth_signal::facade::ClockAdvanceRequest::new(
-                worth_signal::facade::ClockDomain::MonotonicExecution,
-                worth_signal::facade::ClockTick::new(1_001),
-            ),
-        )
-        .unwrap();
-    let retry = serving.admit_physical_work_retry(&retry, settled).unwrap();
-    let (ready, command, _) = retry.into_parts();
-    let admitted = admit_write(serving, ready);
-    let outcome = serving
-        .execute_physical_work(command.bind(admitted).unwrap())
-        .unwrap();
+    let admitted = admit_write(serving, ready_write(serving, request));
+    let identity = admitted.intent().identity();
+    assert_ne!(identity, failed_identity);
+    let command =
+        worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(admitted, payload)
+            .unwrap();
+    let outcome = serving.execute_physical_work(command).unwrap();
     assert_eq!(
         outcome.settled().evidence().fate(),
         worth_store::physical_runtime::PhysicalWorkEffectFate::WriteCompleted
@@ -218,10 +192,6 @@ pub(crate) fn execute_exact_writeback(
         outcome.recovery(),
         worth_store::physical_runtime::PhysicalWorkRecoveryDisposition::ContinueSettlement
     );
-    assert_eq!(
-        outcome.signal(),
-        worth_store::physical_runtime::PhysicalSignalSettlementOutcome::Committed
-    );
     assert_eq!(residency.counters().dirty_frames(), 0);
     identity
 }
@@ -250,16 +220,4 @@ pub(crate) fn admit_write(
             ),
         )
         .unwrap()
-}
-
-pub(crate) fn expect_ready(readiness: PhysicalWorkReadiness) -> ReadyPhysicalWork {
-    match readiness {
-        worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => ready,
-        worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(blocked) => {
-            panic!(
-                "Phase 16 work unexpectedly blocked: {:?}",
-                blocked.condition()
-            )
-        }
-    }
 }

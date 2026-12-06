@@ -7,23 +7,23 @@ use super::{
 use crate::physical_runtime::{
     instance::PhysicalStoreInstanceParts,
     record_serving::{RecordServingTerminalPosture, ServingShutdownOutcome},
-    AbortedRuntime, ClosedRuntime, PhysicalSignalShutdownOutcome,
+    AbortedRuntime, ClosedRuntime,
 };
 
 pub enum PhysicalStoreCloseOutcome {
     Closed {
         shutdown: ServingShutdownOutcome<ClosedRuntime>,
-        phases: [PhysicalStoreClosePhase; 7],
+        phases: [PhysicalStoreClosePhase; 6],
     },
     InspectionRequired {
         shutdown: ServingShutdownOutcome<ClosedRuntime>,
-        phases: [PhysicalStoreClosePhase; 7],
+        phases: [PhysicalStoreClosePhase; 6],
     },
 }
 
 pub struct PhysicalStoreAbortOutcome {
     shutdown: ServingShutdownOutcome<AbortedRuntime>,
-    phases: [PhysicalStoreClosePhase; 7],
+    phases: [PhysicalStoreClosePhase; 6],
 }
 
 impl PhysicalStoreCloseOutcome {
@@ -41,7 +41,7 @@ impl PhysicalStoreCloseOutcome {
         }
     }
 
-    pub const fn phases(&self) -> &[PhysicalStoreClosePhase; 7] {
+    pub const fn phases(&self) -> &[PhysicalStoreClosePhase; 6] {
         match self {
             Self::Closed { phases, .. } | Self::InspectionRequired { phases, .. } => phases,
         }
@@ -87,7 +87,7 @@ impl PhysicalStoreAbortOutcome {
         }
     }
 
-    pub const fn phases(&self) -> &[PhysicalStoreClosePhase; 7] {
+    pub const fn phases(&self) -> &[PhysicalStoreClosePhase; 6] {
         &self.phases
     }
 
@@ -109,11 +109,6 @@ fn shutdown_requires_inspection<Terminal>(shutdown: &ServingShutdownOutcome<Term
         || shutdown.checkpoint().requires_inspection()
         || shutdown.residency().requires_inspection()
         || shutdown.work().drain().requires_inspection()
-        || shutdown.signal() != PhysicalSignalShutdownOutcome::Disposed
-        || shutdown.signal_cancellation_failures() != 0
         || shutdown.durability_closeout().requires_inspection()
-        || shutdown
-            .signal_summary()
-            .is_none_or(|summary| summary.active_in_flight_node_count() != 0)
         || shutdown.media().release() != OwnershipReleaseOutcome::Released
 }

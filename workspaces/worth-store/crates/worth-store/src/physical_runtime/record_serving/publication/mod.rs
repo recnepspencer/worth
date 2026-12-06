@@ -30,6 +30,8 @@ pub(in crate::physical_runtime) use completion_projection::PreparedRecordComplet
 pub(in crate::physical_runtime::record_serving) use data_image::ExistingDataFrameImage;
 #[cfg(feature = "certification-test-authority")]
 pub use director::CertificationPhysicalRecordSubmission;
+#[cfg(feature = "certification-test-authority")]
+pub(in crate::physical_runtime) use director::RetirementLaneClaim;
 pub(in crate::physical_runtime) use director::{
     checkpoint_pin_scan_bytes, AdmittedPublicationRetention, RecordPublicationDirector,
     RecordPublicationFoundation, SelectedBlobManifestPins,

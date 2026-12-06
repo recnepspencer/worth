@@ -1,8 +1,5 @@
 pub(crate) use worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint;
-pub(crate) use {
-    worth_signal::facade::ClockAdvanceRequest, worth_signal::facade::ClockDomain,
-    worth_signal::facade::ClockTick, worth_signal::facade::TemporalDuration,
-};
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use {
     worth_store::physical_runtime::PhysicalMutationCancellationOutcome,
     worth_store::physical_runtime::PhysicalMutationDeadline,
@@ -47,8 +44,10 @@ pub(crate) fn prepare_with_deadline(
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key,
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(deadline_tick)
-                        .unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(
+                        deadline_tick,
+                    )
+                    .unwrap(),
                 ),
             ),
         )
@@ -78,7 +77,8 @@ pub(crate) fn execute_rewrite(
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key,
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000)
+                        .unwrap(),
                 ),
             ),
         )

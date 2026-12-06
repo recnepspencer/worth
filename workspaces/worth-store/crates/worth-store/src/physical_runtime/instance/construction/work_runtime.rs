@@ -12,8 +12,8 @@ use crate::physical_runtime::{
 };
 
 use super::super::{
-    PhysicalSchedulerAdmissionOwner, PhysicalSignalConstructionFailure, PhysicalStoreWorkRuntime,
-    PhysicalWorkExecutor, PhysicalWorkSignalOwner,
+    PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, PhysicalWorkExecutor,
+    PhysicalWorkReadinessOwner, PhysicalWorkRuntimeConstructionFailure,
 };
 
 pub(super) struct PreparedPhysicalWorkRuntime {
@@ -22,7 +22,7 @@ pub(super) struct PreparedPhysicalWorkRuntime {
     scheduler: PhysicalSchedulerAdmissionOwner,
     admission: PhysicalWorkAdmissionAuthority,
     submission: PhysicalWorkSubmissionOwner,
-    signal: PhysicalWorkSignalOwner,
+    readiness: PhysicalWorkReadinessOwner,
     health: ServingHealth,
     recovery: crate::physical_runtime::work::PhysicalEffectRecoveryInventory,
 }
@@ -39,27 +39,25 @@ pub(super) fn prepare_work_runtime(
     core: &PhysicalRuntimeCore,
     work_profile: PhysicalWorkProfileDeclaration,
     durability: PhysicalDurabilityObservation,
-) -> Result<PreparedPhysicalWorkRuntime, PhysicalSignalConstructionFailure> {
+) -> Result<PreparedPhysicalWorkRuntime, PhysicalWorkRuntimeConstructionFailure> {
     let (record_work, work_profile) = RecordWorkAdmission::install(work_profile, durability)
-        .map_err(PhysicalSignalConstructionFailure::ProfileRejected)?;
+        .map_err(PhysicalWorkRuntimeConstructionFailure::ProfileRejected)?;
     let work_capacity = work_profile.capacity();
     let recovery = PhysicalWorkExecutor::inspect_recovery(media, work_capacity.commands());
     let health = ServingHealth::new(recovery.requires_inspection());
     let lifecycle = core.lifecycle_generation();
-    let signal = PhysicalWorkSignalOwner::build_foundation(lifecycle, work_profile)?;
+    let readiness = PhysicalWorkReadinessOwner::install(work_profile);
     let submission = PhysicalWorkSubmissionOwner::new(PhysicalWorkSubmissionFoundation {
         store: media.store_identity(),
         runtime: core.runtime_identity(),
         generation: lifecycle,
         lifecycle: core.lifecycle_state(),
         lifecycle_phase: crate::physical_runtime::lifecycle::ObservedLifecyclePhase::RecordServing,
-        signal_profile: signal.profile(),
-        bindings: signal.bindings(),
-        signal_admission: signal.admission_status(),
-        abandonment: signal.abandonment_publisher(),
+        signal_profile: readiness.profile(),
+        bindings: readiness.bindings(),
     });
     let scheduler = PhysicalSchedulerAdmissionOwner::new(media, work_capacity)
-        .map_err(PhysicalSignalConstructionFailure::SchedulerCapabilityRejected)?;
+        .map_err(PhysicalWorkRuntimeConstructionFailure::SchedulerCapabilityRejected)?;
     let admission = PhysicalWorkAdmissionAuthority::from_qualified_instance(
         media,
         core.runtime_identity(),
@@ -71,7 +69,7 @@ pub(super) fn prepare_work_runtime(
         scheduler,
         admission,
         submission,
-        signal,
+        readiness,
         health,
         recovery,
     })
@@ -90,7 +88,7 @@ impl PreparedPhysicalWorkRuntime {
         }
     }
     pub(super) fn signal_profile(&self) -> PhysicalSignalProfileIdentity {
-        self.signal.profile()
+        self.readiness.profile()
     }
 
     pub(super) fn install(self, media: QualifiedFilesystemMedia) -> InstalledPhysicalWorkRuntime {
@@ -98,7 +96,7 @@ impl PreparedPhysicalWorkRuntime {
             runtime: PhysicalStoreWorkRuntime::new(
                 self.clock,
                 self.submission,
-                self.signal,
+                self.readiness,
                 PhysicalWorkExecutor::new(media),
                 self.health,
                 self.recovery,

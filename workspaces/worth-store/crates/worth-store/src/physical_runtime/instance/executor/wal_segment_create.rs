@@ -4,9 +4,7 @@ use worth_store_physical_backend::{
 };
 
 use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
-use crate::physical_runtime::work::{
-    PhysicalRetryPayload, PhysicalWalSegmentCreateExecutorCommand,
-};
+use crate::physical_runtime::work::PhysicalWalSegmentCreateExecutorCommand;
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
@@ -59,14 +57,7 @@ impl PhysicalWorkExecutor {
                 )
             }
             ScheduledArtifactNewWriteOutcome::DeniedBeforeEffect(failure) => (
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: PhysicalRetryPayload::WalSegmentCreate {
-                        artifact,
-                        range,
-                        frame,
-                    },
-                },
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
                 PhysicalEffectRecoveryObligation::Cleared,
             ),
             ScheduledArtifactNewWriteOutcome::Indeterminate(failure) => (

@@ -2,7 +2,7 @@ pub(crate) use std::path::Path;
 pub(crate) use {std::num::NonZeroU32, std::num::NonZeroU64};
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_signal::facade::TemporalDuration;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use {
     worth_store::physical_runtime::PhysicalCheckpointDeadline,
     worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey,
@@ -65,7 +65,7 @@ pub(crate) fn checkpoint(serving: &ServingPhysicalRuntime) {
     let request = worth_store::physical_runtime::PhysicalCheckpointRequest::fuzzy(
         worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey::new([41; 32]),
         worth_store::physical_runtime::PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(30_000)
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(30_000)
                 .expect("deadline is positive"),
         ),
     );

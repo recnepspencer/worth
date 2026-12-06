@@ -12,14 +12,14 @@ use crate::physical_runtime::{
     artifact_family::PhysicalArtifactFamilyRegistry,
     durability::ServingCheckpointCustody,
     record_serving::{
-        RecordAllocationFrontier, RecordServingOwner, RecordServingState, checkpoint_pin_scan_bytes,
+        checkpoint_pin_scan_bytes, RecordAllocationFrontier, RecordServingOwner, RecordServingState,
     },
     runtime::PhysicalRuntimeCore,
 };
 
 use super::{
-    PhysicalResidencyOwner, PhysicalSignalConstructionFailure, PhysicalStoreInstanceParts,
-    reopen_durability_basis,
+    reopen_durability_basis, PhysicalResidencyOwner, PhysicalStoreInstanceParts,
+    PhysicalWorkRuntimeConstructionFailure,
 };
 
 pub(in crate::physical_runtime) struct PhysicalStoreInstanceFoundation {
@@ -46,7 +46,7 @@ pub(in crate::physical_runtime) struct PhysicalStoreInstanceConstructionFailure 
     core: PhysicalRuntimeCore,
     residency: PhysicalResidencyOwner,
     durability: crate::physical_runtime::durability::PhysicalDurabilityRuntimeOwner,
-    cause: PhysicalSignalConstructionFailure,
+    cause: PhysicalWorkRuntimeConstructionFailure,
 }
 
 impl PhysicalStoreInstanceParts {
@@ -104,7 +104,7 @@ impl PhysicalStoreInstanceParts {
                     core,
                     residency,
                     durability,
-                    cause: PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+                    cause: PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                         super::PhysicalDurabilityStateReopenFailure::Wal(
                             crate::physical_runtime::PhysicalWalOpenFailure::ReopenAllocationRejected,
                         ),
@@ -130,7 +130,7 @@ impl PhysicalStoreInstanceParts {
                     core,
                     residency,
                     durability,
-                    cause: PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+                    cause: PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                         failure,
                     ),
                 });
@@ -159,7 +159,7 @@ impl PhysicalStoreInstanceParts {
                     core,
                     residency,
                     durability,
-                    cause: PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+                    cause: PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                         super::PhysicalDurabilityStateReopenFailure::PublicationRetentionRejected,
                     ),
                 });
@@ -171,31 +171,30 @@ impl PhysicalStoreInstanceParts {
         // Recovered Serving carries the original Store-issued ceiling, while
         // this owner's pool independently enforces the current tighter limit.
         let selected_recovery_allocation = residency.recovery_allocation_admission();
-        let serving_custody =
-            match ServingCheckpointCustody::reserve(
-                durability_reopen.checkpoint_custody_origin(),
-                checkpoint_custody.recovered,
-                frame_ports.clone(),
-                selected_recovery_allocation,
-                runtime_identity,
-                lifecycle_generation,
-                core.lifecycle_state(),
-                checkpoint_pin_scan_bytes(durability.observation(), bootstrap.format),
-            ) {
-                Ok(custody) => custody,
-                Err(cause) => return Err(PhysicalStoreInstanceConstructionFailure {
-                    termination,
-                    read_protection,
-                    media,
-                    core,
-                    residency,
-                    durability,
-                    cause:
-                        PhysicalSignalConstructionFailure::ServingCaptureCustodyReservationRejected(
-                            cause,
-                        ),
-                }),
-            };
+        let serving_custody = match ServingCheckpointCustody::reserve(
+            durability_reopen.checkpoint_custody_origin(),
+            checkpoint_custody.recovered,
+            frame_ports.clone(),
+            selected_recovery_allocation,
+            runtime_identity,
+            lifecycle_generation,
+            core.lifecycle_state(),
+            checkpoint_pin_scan_bytes(durability.observation(), bootstrap.format),
+        ) {
+            Ok(custody) => custody,
+            Err(cause) => return Err(PhysicalStoreInstanceConstructionFailure {
+                termination,
+                read_protection,
+                media,
+                core,
+                residency,
+                durability,
+                cause:
+                    PhysicalWorkRuntimeConstructionFailure::ServingCaptureCustodyReservationRejected(
+                        cause,
+                    ),
+            }),
+        };
         let reopened = durability_reopen.install(durability);
         // Seed from the reopened durable WAL frontier, with or without a
         // recent checkpoint, so no post-reopen generation ever rewinds below
@@ -258,7 +257,7 @@ impl PhysicalStoreInstanceConstructionFailure {
     ) -> (
         crate::physical_runtime::RuntimeIdentity,
         crate::physical_runtime::MediaShutdownOutcome<crate::physical_runtime::AbortedRuntime>,
-        PhysicalSignalConstructionFailure,
+        PhysicalWorkRuntimeConstructionFailure,
     ) {
         let identity = self.core.runtime_identity();
         let _read_protection = self.read_protection.close();

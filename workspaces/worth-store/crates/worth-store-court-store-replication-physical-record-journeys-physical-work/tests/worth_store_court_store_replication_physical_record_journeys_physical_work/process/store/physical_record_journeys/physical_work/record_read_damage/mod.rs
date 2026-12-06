@@ -2,7 +2,7 @@
 use crate::physical_record_journeys::physical_work::record_read_damage::*;
 
 use worth_store_testkit_store::physical_record_journeys::serving_from_open;
-use worth_store_testkit_store::physical_work::record_read_signal_cleanup::await_read_signal_cleanup;
+use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
     worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
@@ -41,10 +41,6 @@ fn partial_backend_read_is_denied_at_the_public_read_boundary_and_revokes_health
         worth_store::physical_runtime::RecordByteLimit::new(PAYLOAD.len() as u32).unwrap(),
     );
     let before = serving.media_counters();
-    let invalidations_before = serving
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
     let failure = match serving
         .records()
         .expect("read protection admission")
@@ -58,17 +54,8 @@ fn partial_backend_read_is_denied_at_the_public_read_boundary_and_revokes_health
         worth_store::physical_runtime::RecordReadDenial::ArtifactDamaged
     );
     assert!(failure.observation().physical_work_count() > 0);
-    await_read_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     let after = serving.media_counters();
-    let invalidations_after = serving
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
-    assert_eq!(
-        invalidations_after,
-        invalidations_before + 1,
-        "the admitted failing read must emit exactly one dependency invalidation"
-    );
     let failed_identity = failure
         .observation()
         .last_physical_work()
@@ -84,10 +71,7 @@ fn partial_backend_read_is_denied_at_the_public_read_boundary_and_revokes_health
         .find(|binding| binding.digest() == failed.signal_binding())
         .and_then(|binding| binding.partition())
         .expect("the failing read binding is partitioned");
-    assert_eq!(
-        partition.path().segments()[0],
-        "store.physical.record.frame"
-    );
+    assert_eq!(partition.name(), "store.physical.record.frame");
     assert_eq!(
         failed.effect_fate(),
         worth_store::physical_runtime::PhysicalWorkEffectFate::ReadIncomplete
@@ -150,10 +134,6 @@ fn truncated_segment_is_structural_damage_before_range_dispatch_and_revokes_heal
         worth_store::physical_runtime::RecordByteLimit::new(PAYLOAD.len() as u32).unwrap(),
     );
     let media_before = serving.media_counters();
-    let invalidations_before = serving
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
     let failure = match serving
         .records()
         .expect("read protection admission")
@@ -166,7 +146,7 @@ fn truncated_segment_is_structural_damage_before_range_dispatch_and_revokes_heal
         failure.denial(),
         worth_store::physical_runtime::RecordReadDenial::ArtifactDamaged
     );
-    await_read_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
 
     let failed_identity = failure
         .observation()
@@ -193,13 +173,6 @@ fn truncated_segment_is_structural_damage_before_range_dispatch_and_revokes_heal
     assert!(
         failed.backend_operation().is_some(),
         "the contradictory file length comes from a real metadata effect"
-    );
-    assert_eq!(
-        serving
-            .physical_signal_observation()
-            .unwrap()
-            .aspect_invalidation_count(),
-        invalidations_before + 1
     );
     assert_eq!(
         serving

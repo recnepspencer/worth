@@ -61,12 +61,11 @@ fn close_safely_cancels_predispatch_work_and_reconciles_signal() {
             worth_store::physical_runtime::PhysicalStoreClosePhase::AdmissionStopped,
             worth_store::physical_runtime::PhysicalStoreClosePhase::SafeCancellationComplete,
             worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete,
-            worth_store::physical_runtime::PhysicalStoreClosePhase::SignalDisposed,
             worth_store::physical_runtime::PhysicalStoreClosePhase::ResidencyClosed,
             worth_store::physical_runtime::PhysicalStoreClosePhase::MediaReleased,
         ]
     );
-    assert_eq!(progress.completed_phase_count(), 7);
+    assert_eq!(progress.completed_phase_count(), 6);
     assert_eq!(
         progress.latest_phase(),
         Some(worth_store::physical_runtime::PhysicalStoreClosePhase::MediaReleased)
@@ -84,14 +83,6 @@ fn close_safely_cancels_predispatch_work_and_reconciles_signal() {
         ]
     );
     assert!(drain.residual().is_empty());
-    assert_eq!(
-        closed
-            .shutdown()
-            .signal_summary()
-            .unwrap()
-            .active_in_flight_node_count(),
-        0
-    );
     assert!(matches!(
         retained_submission.submit(shared).into_raw(),
         worth_proof::TransitionOutcome::Stale(
@@ -126,20 +117,20 @@ fn abort_returns_a_distinct_terminal_outcome() {
 }
 
 #[test]
-fn certification_close_gate_holds_lifecycle_after_signal_disposal() {
+fn certification_close_gate_holds_lifecycle_after_dispatch_settlement() {
     let root = tempdir().unwrap();
     let serving = serving_from_initialization_with_work_profile(root.path(), work_fixture().0);
     let plan = serving.close_plan();
     let progress = plan.observation();
     let gate = plan.certification_pause_at(
-        worth_store::physical_runtime::PhysicalStoreClosePhase::SignalDisposed,
+        worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete,
     );
     let closing = std::thread::spawn(move || plan.execute());
 
     assert!(gate.await_arrival());
-    assert!(
-        progress.reached(worth_store::physical_runtime::PhysicalStoreClosePhase::SignalDisposed)
-    );
+    assert!(progress.reached(
+        worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete
+    ));
     assert!(
         !progress.reached(worth_store::physical_runtime::PhysicalStoreClosePhase::ResidencyClosed)
     );
@@ -163,7 +154,6 @@ fn every_close_phase_survives_process_death_without_signal_replay_input() {
         worth_store::physical_runtime::PhysicalStoreClosePhase::AdmissionStopped,
         worth_store::physical_runtime::PhysicalStoreClosePhase::SafeCancellationComplete,
         worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete,
-        worth_store::physical_runtime::PhysicalStoreClosePhase::SignalDisposed,
         worth_store::physical_runtime::PhysicalStoreClosePhase::ResidencyClosed,
         worth_store::physical_runtime::PhysicalStoreClosePhase::MediaReleased,
     ];

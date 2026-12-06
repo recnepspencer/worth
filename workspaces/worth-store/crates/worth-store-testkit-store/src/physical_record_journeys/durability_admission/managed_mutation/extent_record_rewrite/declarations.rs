@@ -1,6 +1,6 @@
 pub use std::path::Path;
 
-pub use worth_signal::facade::TemporalDuration;
+pub use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub use worth_store_physical_backend::MediaOperationRole;
 pub use {
     worth_store::physical_runtime::PhysicalMutationDeadline,
@@ -52,7 +52,7 @@ pub fn request(
     worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
         key,
         worth_store::physical_runtime::PhysicalMutationDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000).unwrap(),
         ),
     )
 }

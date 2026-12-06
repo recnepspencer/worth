@@ -43,10 +43,7 @@ impl PhysicalWorkExecutor {
                 }
             }
             ScheduledArtifactRangeReadOutcome::DeniedBeforeEffect(failure) => {
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: crate::physical_runtime::work::PhysicalRetryPayload::Read,
-                }
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure }
             }
         };
         Ok(PhysicalExecutorDispatch::new(

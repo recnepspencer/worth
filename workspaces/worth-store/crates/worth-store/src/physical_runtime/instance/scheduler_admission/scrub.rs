@@ -8,6 +8,8 @@ pub(in crate::physical_runtime) enum PhysicalScrubSchedulerAdmissionDenial {
     Capacity(PhysicalInstanceForegroundAdmissionDenial),
     Pacing(BackgroundPacingDenial),
     Deferred,
+    /// The instance permit gate refused the turn before any effect.
+    Executor(crate::physical_runtime::executor::ExecutorRefusal),
 }
 
 impl PhysicalSchedulerAdmissionOwner {
@@ -24,6 +26,9 @@ impl PhysicalSchedulerAdmissionOwner {
         ),
         PhysicalScrubSchedulerAdmissionDenial,
     > {
+        let _turn = self
+            .turn(crate::physical_runtime::executor::IoLane::BackgroundMaintenance)
+            .map_err(PhysicalScrubSchedulerAdmissionDenial::Executor)?;
         let lane = match bytes {
             Some(_) => ForegroundLaneDeclaration::buffered_file_internal_foreground_read()
                 .expect("Store-owned buffered inspection"),
@@ -63,7 +68,6 @@ impl PhysicalSchedulerAdmissionOwner {
         .map_err(PhysicalScrubSchedulerAdmissionDenial::Pacing)?;
         match admit_background_pacing(BackgroundIdleCapacityLeaseRequest::new(admission)) {
             BackgroundPacingOutcome::AdmittedWithDebt(admitted) => {
-                self.dispatch.commit_background_quantum();
                 Ok((admitted.into_lease(), capacity, self.buffered_file, policy))
             }
             _ => Err(PhysicalScrubSchedulerAdmissionDenial::Deferred),

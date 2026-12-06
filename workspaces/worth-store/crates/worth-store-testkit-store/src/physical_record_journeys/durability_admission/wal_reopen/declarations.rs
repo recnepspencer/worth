@@ -9,10 +9,10 @@ pub use {
     worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial,
     worth_store::physical_runtime::PhysicalRecordInitialization,
     worth_store::physical_runtime::PhysicalRecordOpen,
-    worth_store::physical_runtime::PhysicalSignalConstructionFailure,
     worth_store::physical_runtime::PhysicalWalGroupAppendOutcome,
     worth_store::physical_runtime::PhysicalWalOpenFailure,
     worth_store::physical_runtime::PhysicalWalPolicy,
+    worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure,
     worth_store::physical_runtime::RecordBootstrapFailure,
     worth_store::physical_runtime::WalSegmentByteLimit,
     worth_store::physical_runtime::WalSegmentInventoryLimit,
@@ -232,8 +232,8 @@ pub fn open_failure_from_media(
 ) -> PhysicalWalOpenFailure {
     match media.open_record_store(request).into_raw() {
         worth_proof::TransitionOutcome::Failed(inspection) => match inspection.cause() {
-            worth_store::physical_runtime::RecordBootstrapFailure::SignalConstruction(
-                worth_store::physical_runtime::PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+            worth_store::physical_runtime::RecordBootstrapFailure::WorkRuntimeConstruction(
+                worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                     worth_store::physical_runtime::PhysicalDurabilityStateReopenFailure::Wal(failure),
                 ),
             ) => failure,

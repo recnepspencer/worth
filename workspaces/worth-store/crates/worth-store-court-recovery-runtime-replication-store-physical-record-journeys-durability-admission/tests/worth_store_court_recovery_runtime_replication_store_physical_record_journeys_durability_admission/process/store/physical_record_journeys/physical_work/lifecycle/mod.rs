@@ -17,10 +17,6 @@ fn retained_submission_handles_stale_and_shutdown_classifies_every_identity() {
     let (profile, read_request, mutation_request) = work_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile.clone());
     let first_runtime = serving.runtime_identity();
-    let first_signal = serving.physical_signal_runtime_identity();
-    let clock = serving.physical_signal_clock_observation().unwrap();
-    assert_eq!(clock.current_tick(), 0);
-    assert_eq!(clock.last_advance_ordinal(), 0);
     let read = serving.physical_read_submission();
     let mutation = serving.physical_mutation_submission();
     let read_receipt = success(read.submit(read_request.clone()));
@@ -51,10 +47,6 @@ fn retained_submission_handles_stale_and_shutdown_classifies_every_identity() {
             worth_store::physical_runtime::PhysicalWorkTerminalDisposition::ClosedBeforeReadiness
         );
     }
-    assert_eq!(
-        closed.signal(),
-        worth_store::physical_runtime::PhysicalSignalShutdownOutcome::Disposed
-    );
     assert!(matches!(
         read.submit(read_request.clone()).into_raw(),
         worth_proof::TransitionOutcome::Stale(
@@ -75,7 +67,6 @@ fn retained_submission_handles_stale_and_shutdown_classifies_every_identity() {
         reopened_receipt.signal_profile(),
         read_receipt.signal_profile()
     );
-    assert_ne!(reopened.physical_signal_runtime_identity(), first_signal);
     reopened.close();
 }
 

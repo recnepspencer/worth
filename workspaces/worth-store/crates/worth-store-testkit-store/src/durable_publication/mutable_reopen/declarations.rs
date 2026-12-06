@@ -1,5 +1,5 @@
 pub use worth_proof::TransitionOutcome;
-pub use worth_signal::facade::TemporalDuration;
+pub use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub use {sha2::Digest, sha2::Sha256};
 pub use {
     worth_store::physical_runtime::CompletedPhysicalCheckpoint,
@@ -22,7 +22,7 @@ pub fn checkpoint_for_mutable_reopen(
             digest.finalize().into(),
         ),
         worth_store::physical_runtime::PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(10_000)
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(10_000)
                 .expect("the integration checkpoint deadline is nonzero"),
         ),
     );

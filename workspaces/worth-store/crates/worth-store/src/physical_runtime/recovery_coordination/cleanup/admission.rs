@@ -4,8 +4,8 @@ use worth_store_io_scheduler::BackgroundPacingOutcome;
 use crate::physical_runtime::work::PhysicalWalReclamationScope;
 use crate::physical_runtime::{
     PhysicalMutationWorkRequest, PhysicalReadWorkRequest, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkConsumerHandle, PhysicalWorkReadiness,
-    PhysicalWorkScheduler, PhysicalWorkScope, ResourceAdmittedPhysicalWork,
+    PhysicalWorkAdmission, PhysicalWorkConsumerHandle, PhysicalWorkScheduler, PhysicalWorkScope,
+    ResourceAdmittedPhysicalWork,
 };
 
 use super::super::PhysicalRecoveryCoordination;
@@ -81,12 +81,14 @@ fn admit_foreground_read(
             let kind = match denial {
                 crate::physical_runtime::instance::RecordSchedulerReservationDenial::Admission(
                     denial,
-                ) => PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerForegroundCapacity(denial),
-                crate::physical_runtime::instance::RecordSchedulerReservationDenial::OwedBackgroundTurn => {
-                    PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(
-                        crate::physical_runtime::PhysicalSchedulerDenial::OwedBackgroundTurn,
-                    )
+                ) => {
+                    PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerForegroundCapacity(denial)
                 }
+                crate::physical_runtime::instance::RecordSchedulerReservationDenial::Executor(
+                    refusal,
+                ) => PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(
+                    crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
+                ),
             };
             after_cancel(coordination, consumer, kind)
         })?;
@@ -175,7 +177,7 @@ fn admit_background_removal(
         .map_err(|denial| {
             let kind = match denial {
                 crate::physical_runtime::instance::PhysicalWalReclamationSchedulerAdmissionDenial::Foreground(denial) => PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerForegroundCapacity(denial),
-                crate::physical_runtime::instance::PhysicalWalReclamationSchedulerAdmissionDenial::OwedBackgroundTurn => PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(crate::physical_runtime::PhysicalSchedulerDenial::OwedBackgroundTurn),
+                crate::physical_runtime::instance::PhysicalWalReclamationSchedulerAdmissionDenial::Executor(refusal) => PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal)),
                 crate::physical_runtime::instance::PhysicalWalReclamationSchedulerAdmissionDenial::Background(denial) => PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerBackgroundCapacity(denial),
             };
             after_cancel(coordination, consumer, kind)
@@ -184,14 +186,6 @@ fn admit_background_removal(
         BackgroundPacingOutcome::AdmittedWithDebt(admitted) => admitted.into_lease(),
         other => {
             drop(capacity);
-            if matches!(
-                other,
-                BackgroundPacingOutcome::Denied(_) | BackgroundPacingOutcome::Violation(_)
-            ) {
-                coordination
-                    .scheduler
-                    .cancel_wal_reclamation_background_head();
-            }
             return Err(after_cancel(
                 coordination,
                 consumer,
@@ -241,25 +235,8 @@ fn ready(
             true,
         )
     })?;
-    match coordination.signal.request(admitted) {
-        Ok(PhysicalWorkReadiness::Ready(ready)) => Ok(ready),
-        Ok(PhysicalWorkReadiness::Blocked(blocked)) => {
-            let identity = blocked.intent().identity();
-            let route = blocked.authority().binding();
-            let cancelled = match blocked.into_revalidation_parts() {
-                Some((_, request)) => cancel(
-                    coordination,
-                    PhysicalWorkConsumerHandle::new(identity, request, route),
-                ),
-                _ => coordination.submission.cancel_before_dispatch(identity),
-            };
-            Err(PhysicalRecoveryCleanupAdmissionDenial::after_submission(
-                PhysicalRecoveryCleanupAdmissionDenialKind::PreEffect(
-                    crate::physical_runtime::PhysicalWorkPreEffectDenial::DependencyBlocked,
-                ),
-                cancelled,
-            ))
-        }
+    match coordination.readiness.request(admitted) {
+        Ok(ready) => Ok(ready),
         Err(denial) => {
             let cancelled = coordination.submission.cancel_before_dispatch(identity);
             Err(PhysicalRecoveryCleanupAdmissionDenial::after_submission(
@@ -277,7 +254,6 @@ fn cancel(
     let cancelled = coordination
         .submission
         .cancel_before_dispatch(consumer.identity());
-    let _ = coordination.signal.cancel(consumer);
     cancelled
 }
 

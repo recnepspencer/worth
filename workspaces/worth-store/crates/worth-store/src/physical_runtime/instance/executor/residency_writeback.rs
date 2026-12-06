@@ -76,10 +76,7 @@ fn classify_residency_writeback(
 ) {
     match physical {
         PhysicalScheduledWritebackOutcome::RetryableBeforeEffect(failure) => (
-            PhysicalExecutorOutcome::DeniedBeforeEffect {
-                failure,
-                retry: crate::physical_runtime::work::PhysicalRetryPayload::ResidencyWriteback,
-            },
+            PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
             PhysicalEffectRecoveryObligation::Cleared,
             None,
         ),

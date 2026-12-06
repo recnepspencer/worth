@@ -1,8 +1,8 @@
 pub(crate) use {std::fs, std::num::NonZeroU64, std::path::Path};
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_signal::facade::TemporalDuration;
 pub(crate) use worth_store::physical_runtime::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use {
     worth_store::physical_runtime::production::PhysicalCheckpointStep,
     worth_store::physical_runtime::AdmittedBlobScope,
@@ -125,7 +125,7 @@ pub(crate) fn start_checkpoint(
     let request = worth_store::physical_runtime::PhysicalCheckpointRequest::fuzzy(
         worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey::new([key; 32]),
         worth_store::physical_runtime::PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(10_000)
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(10_000)
                 .expect("positive deadline"),
         ),
     );

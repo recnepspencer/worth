@@ -3,7 +3,6 @@ pub(crate) use {
     worth_store::physical_runtime::AdmittedDirtyFrame,
     worth_store::physical_runtime::PhysicalEffectObligation,
     worth_store::physical_runtime::PhysicalResidencyCertification,
-    worth_store::physical_runtime::PhysicalSignalSettlementOutcome,
     worth_store::physical_runtime::PhysicalWorkEffectFate,
     worth_store::physical_runtime::PhysicalWorkPreEffectDenial,
     worth_store::physical_runtime::PhysicalWorkRecoveryDisposition,
@@ -52,11 +51,4 @@ pub(crate) fn artifact_range(root: &std::path::Path, coordinate: RecordFrameCoor
     let bytes = std::fs::read(root.join("families/records/bootstrap.catalog")).unwrap();
     let start = coordinate.offset() as usize;
     bytes[start..start + coordinate.length() as usize].to_vec()
-}
-
-pub(crate) fn clock_advance(tick: u64) -> worth_signal::facade::ClockAdvanceRequest {
-    worth_signal::facade::ClockAdvanceRequest::new(
-        worth_signal::facade::ClockDomain::MonotonicExecution,
-        worth_signal::facade::ClockTick::new(tick),
-    )
 }

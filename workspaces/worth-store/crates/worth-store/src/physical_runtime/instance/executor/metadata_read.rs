@@ -32,10 +32,7 @@ impl PhysicalWorkExecutor {
                 }
             }
             ScheduledArtifactMetadataReadOutcome::DeniedBeforeEffect(failure) => {
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: crate::physical_runtime::work::PhysicalRetryPayload::Metadata,
-                }
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure }
             }
         };
         Ok(PhysicalExecutorDispatch::new(

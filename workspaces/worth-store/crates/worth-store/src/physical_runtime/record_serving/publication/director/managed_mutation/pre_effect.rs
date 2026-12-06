@@ -29,14 +29,21 @@ impl RecordPublicationDirector {
         }
     }
 
+    /// A mutation deadline is a nonzero span measured from the group queue's
+    /// origin tick, at which every member is admitted, so it has not elapsed
+    /// before the group seals; only a released runtime refuses here.
+    /// Certification may elapse a span for the next check to reach expiry.
     pub(super) fn deadline_elapsed(&self, attempt: &PhysicalMutationAttempt) -> Result<bool, ()> {
+        let origin = crate::physical_runtime::PhysicalGroupQueueAdmissionTick::ORIGIN.get();
+        #[cfg(feature = "certification-test-authority")]
+        let origin = origin.saturating_add(
+            self.elapsed_deadline_span
+                .swap(0, std::sync::atomic::Ordering::AcqRel),
+        );
         self.runtime
             .upgrade()
-            .ok_or(())?
-            .signal
-            .clock_observation()
-            .map(|clock| attempt.deadline().signal_deadline().get() <= clock.current_tick())
-            .map_err(|_| ())
+            .map(|_| attempt.deadline().signal_deadline().get() <= origin)
+            .ok_or(())
     }
 
     pub(super) fn pre_effect_terminal(

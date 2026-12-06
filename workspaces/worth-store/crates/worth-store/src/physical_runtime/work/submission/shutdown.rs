@@ -23,7 +23,6 @@ impl PhysicalWorkSubmissionOwner {
         kind: PhysicalWorkStopKind,
     ) -> PhysicalWorkSafeCancellation {
         self.shared.await_submissions();
-        self.shared.abandonment.await_idle();
         let disposition = disposition(kind);
         let completed_before_cancellation = self.shared.accounting.terminal();
         let drained = self.shared.commands.drain_before_dispatch();
@@ -49,7 +48,6 @@ impl PhysicalWorkSubmissionOwner {
         &self,
         cancellation: PhysicalWorkSafeCancellation,
     ) -> PhysicalWorkShutdownObservation {
-        self.shared.abandonment.await_idle();
         self.shared.await_idle();
         let residual = self.shared.commands.active_stages();
         let observation = PhysicalWorkShutdownObservation::from_active(
@@ -97,14 +95,6 @@ impl PhysicalWorkSubmissionOwner {
                     command.identity,
                 ));
         }
-    }
-}
-
-impl PhysicalWorkSafeCancellation {
-    pub(in crate::physical_runtime) const fn cancellation_candidates(
-        &self,
-    ) -> &[crate::physical_runtime::PhysicalWorkConsumerHandle] {
-        &self.candidates
     }
 }
 

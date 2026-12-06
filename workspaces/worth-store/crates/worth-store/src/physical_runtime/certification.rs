@@ -13,7 +13,7 @@ pub use super::durability::{
 };
 pub use super::instance::{
     CertificationPhysicalClosePauseGate, CertificationPhysicalExecutionCheckpoint,
-    CertificationPhysicalExecutionPauseGate, CertificationPhysicalSignalPauseGate,
+    CertificationPhysicalExecutionPauseGate,
 };
 pub use super::media_evidence::{
     lower_media_operation_summary, MediaEvidenceLoweringDenial, MediaOperationSummary,
@@ -22,9 +22,7 @@ pub use super::media_evidence::{
 pub use super::record_serving::{
     CertificationPhysicalRecordSubmission, CertificationRetirementPause,
 };
-pub use super::work::{
-    CertificationPhysicalAbandonmentWaitObserver, CertificationPhysicalSubmissionPauseGate,
-};
+pub use super::work::CertificationPhysicalSubmissionPauseGate;
 pub use worth_store_physical_backend::{
     ArtifactRangeWriteDurabilityRequirement, CertificationMediaFaultActivation,
     CertificationMediaFaultAuthority, MediaFaultDirective, MediaFaultRule, MediaFaultSchedule,

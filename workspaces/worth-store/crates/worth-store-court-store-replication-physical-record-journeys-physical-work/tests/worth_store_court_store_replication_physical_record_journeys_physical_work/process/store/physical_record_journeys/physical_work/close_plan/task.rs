@@ -72,7 +72,7 @@ fn pending_task_keeps_its_identity_and_lease_then_returns_the_actual_close() {
     };
     assert_eq!(task.runtime_identity(), identity);
     let progress = task.observation().unwrap().clone();
-    assert!(progress.reached(PhysicalStoreClosePhase::SignalDisposed));
+    assert!(progress.reached(PhysicalStoreClosePhase::DispatchSettlementComplete));
     assert!(!progress.reached(PhysicalStoreClosePhase::ResidencyClosed));
     assert!(!progress.reached(PhysicalStoreClosePhase::MediaReleased));
     assert_os_contended(root.path());
@@ -83,7 +83,7 @@ fn pending_task_keeps_its_identity_and_lease_then_returns_the_actual_close() {
         actual.shutdown().work().drain().cancelled_before_dispatch(),
         &[receipt.identity()]
     );
-    assert_eq!(actual.phases().len(), 7);
+    assert_eq!(actual.phases().len(), 6);
     assert!(progress.reached(PhysicalStoreClosePhase::MediaReleased));
     let reopened = serving_from_open_with_work_profile(root.path(), work_fixture().0);
     assert_ne!(reopened.runtime_identity(), identity);
@@ -132,7 +132,7 @@ fn paused_close(
 ) -> (PhysicalStoreCloseTask, HeldCloseGate) {
     let (sender, receiver) = mpsc::sync_channel(1);
     let task = PhysicalStoreCloseTask::start_with_plan_observer_for_test(serving, move |plan| {
-        let gate = plan.certification_pause_at(PhysicalStoreClosePhase::SignalDisposed);
+        let gate = plan.certification_pause_at(PhysicalStoreClosePhase::DispatchSettlementComplete);
         sender.send(gate).unwrap();
     })
     .unwrap_or_else(|refused| panic!("termination task start refused: {}", refused.error()));

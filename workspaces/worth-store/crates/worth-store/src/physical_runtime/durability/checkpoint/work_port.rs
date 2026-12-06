@@ -17,7 +17,7 @@ use crate::physical_runtime::work::{
 };
 use crate::physical_runtime::{
     PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkReadiness, PhysicalWorkScheduler,
+    PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkScheduler,
     PhysicalWorkSettlementEvidence,
 };
 
@@ -28,7 +28,6 @@ pub(in crate::physical_runtime) enum PhysicalCheckpointActionFailure {
     SubmissionStale,
     SubmissionFailed,
     PreEffect,
-    DependencyBlocked,
     SchedulerCapacityUnavailable,
     BackgroundYielded,
     BackgroundDeferred,
@@ -75,13 +74,8 @@ impl PhysicalCheckpointWorkPort {
         }
     }
 
-    pub(in crate::physical_runtime) fn release_background_selection(&self) {
-        self.scheduler.cancel_checkpoint_background_head();
-        self.scheduler.cancel_wal_reclamation_background_head();
-    }
-
     #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn fail_next_admission_after_noting_head(&self) {
+    pub(in crate::physical_runtime) fn fail_next_admission(&self) {
         self.fail_next_capacity
             .store(true, std::sync::atomic::Ordering::Release);
     }
@@ -157,22 +151,15 @@ impl PhysicalCheckpointWorkPort {
             &runtime.health,
         )
         .map_err(|_denial| PhysicalCheckpointActionFailure::PreEffect)?;
-        let ready = match runtime
-            .signal
+        let ready = runtime
+            .readiness
             .request(admitted)
-            .map_err(|_denial| PhysicalCheckpointActionFailure::PreEffect)?
-        {
-            PhysicalWorkReadiness::Ready(ready) => ready,
-            PhysicalWorkReadiness::Blocked(_) => {
-                return Err(PhysicalCheckpointActionFailure::DependencyBlocked)
-            }
-        };
+            .map_err(|_denial| PhysicalCheckpointActionFailure::PreEffect)?;
         #[cfg(feature = "certification-test-authority")]
         if self
             .fail_next_capacity
             .swap(false, std::sync::atomic::Ordering::AcqRel)
         {
-            self.scheduler.note_checkpoint_background_head();
             return Err(PhysicalCheckpointActionFailure::SchedulerCapacityUnavailable);
         }
         let (pacing, backend, policy, capacity) = self

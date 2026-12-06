@@ -5,10 +5,7 @@ use std::sync::{
 
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
-use crate::physical_runtime::{
-    instance::PhysicalSignalAdmissionStatus, lifecycle::LifecycleState, LifecycleGeneration,
-    RuntimeIdentity,
-};
+use crate::physical_runtime::{lifecycle::LifecycleState, LifecycleGeneration, RuntimeIdentity};
 
 use super::{
     command_storage::PhysicalCommandArena,
@@ -18,7 +15,7 @@ use super::{
     PhysicalWorkObservation,
 };
 
-mod abandonment;
+mod abandoned_release;
 mod capacity_lease;
 mod effect_activity;
 mod in_flight_activity;
@@ -30,12 +27,6 @@ mod shutdown;
 #[cfg(feature = "certification-test-authority")]
 mod yieldpoint;
 
-#[cfg(feature = "certification-test-authority")]
-pub use abandonment::CertificationPhysicalAbandonmentWaitObserver;
-pub(in crate::physical_runtime) use abandonment::{
-    physical_work_abandonment_channel, PhysicalWorkAbandonmentInbox,
-    PhysicalWorkAbandonmentPublisher, PhysicalWorkAbandonmentWake,
-};
 pub(super) use capacity_lease::PhysicalWorkCapacityLease;
 pub(in crate::physical_runtime) use effect_activity::PhysicalEffectActivity;
 pub(in crate::physical_runtime) use mutation_identity::PhysicalMutationIdentityReservationError;
@@ -61,8 +52,6 @@ pub(in crate::physical_runtime) struct PhysicalWorkSubmissionFoundation {
         crate::physical_runtime::lifecycle::ObservedLifecyclePhase,
     pub(in crate::physical_runtime) signal_profile: PhysicalSignalProfileIdentity,
     pub(in crate::physical_runtime) bindings: Arc<PhysicalSignalAspectBindingSet>,
-    pub(in crate::physical_runtime) signal_admission: PhysicalSignalAdmissionStatus,
-    pub(in crate::physical_runtime) abandonment: PhysicalWorkAbandonmentPublisher,
 }
 
 #[derive(Clone, Copy)]
@@ -80,7 +69,6 @@ pub(super) struct PhysicalSubmissionState {
     generation: LifecycleGeneration,
     lifecycle: Arc<LifecycleState>,
     lifecycle_phase: crate::physical_runtime::lifecycle::ObservedLifecyclePhase,
-    signal_admission: PhysicalSignalAdmissionStatus,
     signal_profile: PhysicalSignalProfileIdentity,
     bindings: Arc<PhysicalSignalAspectBindingSet>,
     capacity: PhysicalWorkCapacity,
@@ -95,7 +83,6 @@ pub(super) struct PhysicalSubmissionState {
     commands: PhysicalCommandArena,
     accounting: PhysicalWorkAccounting,
     terminal_ledger: super::PhysicalWorkTerminalLedger,
-    abandonment: PhysicalWorkAbandonmentPublisher,
 }
 
 impl PhysicalWorkSubmissionOwner {
@@ -118,7 +105,6 @@ impl PhysicalWorkSubmissionOwner {
                 generation: foundation.generation,
                 lifecycle: foundation.lifecycle,
                 lifecycle_phase: foundation.lifecycle_phase,
-                signal_admission: foundation.signal_admission,
                 signal_profile: foundation.signal_profile,
                 bindings: foundation.bindings,
                 capacity,
@@ -135,7 +121,6 @@ impl PhysicalWorkSubmissionOwner {
                 terminal_ledger: super::PhysicalWorkTerminalLedger::bounded(
                     capacity.terminal_evidence(),
                 ),
-                abandonment: foundation.abandonment,
             }),
             observation: PhysicalWorkObservationOwner::new(capacity.terminal_evidence()),
         }
@@ -194,15 +179,6 @@ impl PhysicalWorkSubmissionOwner {
         self.shared.commands.mark_consumer_cancelled(identity)
     }
 
-    pub(in crate::physical_runtime) fn record_derived_reconciliation_deferred(
-        &self,
-        identity: PhysicalWorkIdentity,
-    ) {
-        self.shared
-            .terminal_ledger
-            .record(super::PhysicalWorkTerminalEvent::DerivedReconciliationDeferred(identity));
-    }
-
     pub(in crate::physical_runtime) fn record_settled_causality(
         &self,
         settled: &super::SettledPhysicalWork,
@@ -210,38 +186,6 @@ impl PhysicalWorkSubmissionOwner {
         self.observation
             .causal()
             .record_settlement(settled, self.counters());
-    }
-
-    pub(in crate::physical_runtime) fn record_derived_completion_causality(
-        &self,
-        identity: PhysicalWorkIdentity,
-        outcome: crate::physical_runtime::PhysicalSignalSettlementOutcome,
-    ) {
-        self.observation
-            .causal()
-            .record_derived_completion(identity, outcome);
-    }
-
-    pub(in crate::physical_runtime) fn record_reconciled_derived_completion(
-        &self,
-        identity: PhysicalWorkIdentity,
-        outcome: crate::physical_runtime::PhysicalSignalSettlementOutcome,
-    ) {
-        self.record_derived_completion_causality(identity, outcome);
-        self.shared
-            .terminal_ledger
-            .resolve_derived_reconciliation(identity);
-    }
-
-    pub(in crate::physical_runtime) fn await_abandonment_idle(&self) {
-        self.shared.abandonment.await_idle();
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn abandonment_wait_observer_for_certification(
-        &self,
-    ) -> CertificationPhysicalAbandonmentWaitObserver {
-        self.shared.abandonment.wait_observer()
     }
 
     pub(super) fn state(&self) -> &Arc<PhysicalSubmissionState> {
@@ -289,10 +233,6 @@ impl PhysicalSubmissionState {
 
     pub(super) const fn signal_profile(&self) -> PhysicalSignalProfileIdentity {
         self.signal_profile
-    }
-
-    pub(super) fn signal_available(&self) -> bool {
-        self.signal_admission.is_available()
     }
 
     pub(super) fn bindings(&self) -> &PhysicalSignalAspectBindingSet {

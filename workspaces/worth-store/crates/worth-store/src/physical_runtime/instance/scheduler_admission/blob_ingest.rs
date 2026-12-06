@@ -40,7 +40,9 @@ impl PhysicalSchedulerAdmissionOwner {
         if bytes == 0 {
             return Err(Denial::BlobIngestAdmissionMismatch);
         }
-        let dispatch_attempt = self.dispatch.begin_background();
+        let _turn = self
+            .turn(crate::physical_runtime::executor::IoLane::BackgroundMaintenance)
+            .map_err(Denial::Executor)?;
         let held = super::foreground_budget::write_budget(bytes, true, true);
         let lane = ForegroundLaneDeclaration::ordinary_page_write()
             .with_latency_envelope(ForegroundLatencyEnvelope::bounded_interference(
@@ -90,17 +92,14 @@ impl PhysicalSchedulerAdmissionOwner {
                 .with_foreground_pressure_events(foreground_pressure_events),
         );
         match pacing {
-            BackgroundPacingOutcome::AdmittedWithDebt(admitted) => {
-                dispatch_attempt.commit();
-                Ok(BlobIngestFrameAdmission {
-                    bytes,
-                    lease: admitted.into_lease(),
-                    capacity,
-                    backend: self.buffered_file,
-                    policy,
-                })
-            }
-            _ => Err(Denial::OwedBackgroundTurn),
+            BackgroundPacingOutcome::AdmittedWithDebt(admitted) => Ok(BlobIngestFrameAdmission {
+                bytes,
+                lease: admitted.into_lease(),
+                capacity,
+                backend: self.buffered_file,
+                policy,
+            }),
+            _ => Err(Denial::BackgroundPacingDeferred),
         }
     }
 }

@@ -9,9 +9,9 @@ use crate::physical_runtime::{
         PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
     },
     work::PhysicalWorkAdmissionAuthority,
-    PhysicalExecutorCommand, PhysicalExecutorCommandDenial, PhysicalMetadataReadWorkRequest,
-    PhysicalReadSubmission, PhysicalReadWorkRequest, PhysicalSchedulerDenial,
-    PhysicalWorkExecution, PhysicalWorkIdentity, PhysicalWorkPreEffectDenial, PhysicalWorkScope,
+    PhysicalExecutorCommandDenial, PhysicalMetadataReadWorkRequest, PhysicalReadSubmission,
+    PhysicalReadWorkRequest, PhysicalSchedulerDenial, PhysicalWorkExecution, PhysicalWorkIdentity,
+    PhysicalWorkPreEffectDenial, PhysicalWorkScope,
 };
 
 use super::{
@@ -25,7 +25,7 @@ mod rebuild;
 mod scheduler_preparation;
 pub use inspection::PhysicalIntegrityScrubReadDeferral;
 
-use scheduler_preparation::{admit_ready, require_projection_failure, RangeSchedulerRoute};
+use scheduler_preparation::{admit_ready, RangeSchedulerRoute};
 
 #[derive(Clone)]
 pub(in crate::physical_runtime) struct CanonicalRecordReadPort {
@@ -39,18 +39,12 @@ pub(in crate::physical_runtime) struct CanonicalRecordReadPort {
     diagnostic_scrub: bool,
 }
 
-struct PreparedPhysicalCommand {
-    command: PhysicalExecutorCommand,
-    projection_failure: Option<crate::physical_runtime::PhysicalWorkAspectDelta>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum CanonicalRecordReadFailure {
     RuntimeReleased,
     InvalidCoordinate,
     SubmissionRejected,
     PreEffect(PhysicalWorkPreEffectDenial),
-    DependencyBlocked,
     SchedulerReservation(RecordSchedulerReservationDenial),
     #[cfg(feature = "certification-test-authority")]
     SecureIo(worth_store_io_scheduler::SecureIoPreservationDenial),
@@ -60,7 +54,6 @@ pub(in crate::physical_runtime) enum CanonicalRecordReadFailure {
     Terminal(crate::physical_runtime::PhysicalWorkTerminalCause),
     SchedulerSettlementRejected,
     SettlementMismatch,
-    ProjectionFailureUnavailable,
 }
 
 impl CanonicalRecordReadFailure {
@@ -72,7 +65,6 @@ impl CanonicalRecordReadFailure {
             Self::InvalidCoordinate => super::RecordReadWorkDenial::InvalidCoordinate,
             Self::SubmissionRejected => super::RecordReadWorkDenial::SubmissionRejected,
             Self::PreEffect(_) => super::RecordReadWorkDenial::AdmissionRejected,
-            Self::DependencyBlocked => super::RecordReadWorkDenial::DependencyBlocked,
             Self::SchedulerReservation(_) => {
                 super::RecordReadWorkDenial::SchedulerReservationRejected
             }
@@ -85,7 +77,6 @@ impl CanonicalRecordReadFailure {
                 super::RecordReadWorkDenial::SchedulerSettlementRejected
             }
             Self::SettlementMismatch => super::RecordReadWorkDenial::SettlementMismatch,
-            Self::ProjectionFailureUnavailable => super::RecordReadWorkDenial::AdmissionRejected,
         };
         Some(denial)
     }
@@ -142,14 +133,6 @@ impl CanonicalRecordReadPort {
             rebuild: None,
             diagnostic_scrub: false,
         }
-    }
-
-    pub(in crate::physical_runtime) fn note_ready_background(&self) {
-        self.scheduler.note_ready_background();
-    }
-
-    pub(in crate::physical_runtime) fn release_ready_background(&self) {
-        self.scheduler.release_ready_background();
     }
 
     pub(in crate::physical_runtime) fn prepare(
@@ -218,14 +201,13 @@ impl CanonicalRecordReadPort {
             }
         };
         let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
-        let prepared = self.prepare_range_command(&runtime, ready, identity, coordinate, route)?;
-        let (command, projection_failure) = require_projection_failure(prepared, identity)?;
+        let command = self.prepare_range_command(&runtime, ready, identity, coordinate, route)?;
         drop(runtime);
         Ok(PreparedCanonicalRecordRead::new(
             self.execution.clone(),
             command,
             identity,
-            self.execution.bind_projection_failure(projection_failure),
+            self.execution.bind_projection_failure(),
         ))
     }
 
@@ -275,13 +257,12 @@ impl CanonicalRecordReadPort {
             }
         };
         let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
-        let prepared = self.prepare_metadata_command(&runtime, ready, identity)?;
-        let (command, projection_failure) = require_projection_failure(prepared, identity)?;
+        let command = self.prepare_metadata_command(&runtime, ready, identity)?;
         Ok(PreparedCanonicalMetadataRead::new(
             self.execution.clone(),
             command,
             identity,
-            self.execution.bind_projection_failure(projection_failure),
+            self.execution.bind_projection_failure(),
         ))
     }
 }

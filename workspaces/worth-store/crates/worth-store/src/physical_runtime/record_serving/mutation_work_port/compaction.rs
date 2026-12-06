@@ -62,10 +62,6 @@ impl CanonicalRecordMutationPort {
         ))
     }
 
-    pub(in crate::physical_runtime::record_serving) fn cancel_compaction_background(&self) {
-        self.scheduler.cancel_compaction_background_head();
-    }
-
     pub(in crate::physical_runtime::record_serving) fn admit_compaction_frame(
         &self,
         bytes: u64,

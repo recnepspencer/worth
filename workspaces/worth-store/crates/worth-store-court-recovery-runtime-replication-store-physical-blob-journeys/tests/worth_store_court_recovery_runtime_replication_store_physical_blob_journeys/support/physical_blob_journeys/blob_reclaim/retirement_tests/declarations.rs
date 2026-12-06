@@ -54,7 +54,9 @@ pub(crate) fn waiting_receipt(
 ) -> BlobReclaimReceipt {
     establish_recovery_frontier(serving);
     let token = abandoned_prefix(serving, scope);
-    serving.certification_owe_before_retirement_barrier();
+    let _retirement_pause = serving
+        .certification_try_pause_retirement()
+        .expect("no retirement is in flight");
     let receipt = serving
         .blobs()
         .unwrap()

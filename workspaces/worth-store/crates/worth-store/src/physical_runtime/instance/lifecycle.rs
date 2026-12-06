@@ -13,25 +13,23 @@ use crate::physical_runtime::{
     },
     runtime::PhysicalRuntimeCore,
     work::{PhysicalWorkSafeCancellation, PhysicalWorkShutdownObservation, PhysicalWorkStopKind},
-    AbortedRuntime, ClosedRuntime, MediaShutdownOutcome, PhysicalSignalShutdownOutcome,
+    AbortedRuntime, ClosedRuntime, MediaShutdownOutcome,
 };
 
 use super::{
     PhysicalResidencyOwner, PhysicalStoreCloseProgressOwner, PhysicalStoreInstanceParts,
-    PhysicalStoreWorkRuntime, PhysicalWorkExecutor, PhysicalWorkSignalOwner,
+    PhysicalStoreWorkRuntime, PhysicalWorkExecutor,
 };
 
 struct CheckpointDrained;
 struct AdmissionStopped;
 struct SafeCancellationComplete;
 struct DispatchSettlementComplete;
-struct SignalDisposed;
 struct ResidencyClosed;
 
 struct ShutdownProtocol<State, Terminate> {
     read_protection: crate::physical_runtime::PhysicalReadProtectionShutdown,
     termination: LifecycleTerminationGuard,
-    signal_owner: Option<PhysicalWorkSignalOwner>,
     executor: Option<PhysicalWorkExecutor>,
     core: PhysicalRuntimeCore,
     record_owner: RecordServingOwner,
@@ -54,9 +52,6 @@ struct ShutdownProtocol<State, Terminate> {
     work_cancellation: Option<PhysicalWorkSafeCancellation>,
     work: Option<PhysicalWorkShutdownObservation>,
     stop: PhysicalWorkStopKind,
-    signal_cancellation_failures: u64,
-    signal_summary: Option<worth_signal::facade::ResourceRuntimeSummary>,
-    signal: Option<PhysicalSignalShutdownOutcome>,
     residency: Option<worth_store_buffer_pool::PhysicalResidencyShutdown>,
     terminate_core: Option<Terminate>,
     progress: PhysicalStoreCloseProgressOwner,
@@ -91,7 +86,6 @@ impl PhysicalStoreInstanceParts {
             .stop_admission()
             .cancel_safe_work()
             .classify_dispatch_settlement()
-            .dispose_signal()
             .close_residency()
             .release_media()
     }
@@ -131,7 +125,6 @@ impl<Terminate> ShutdownProtocol<CheckpointDrained, Terminate> {
         let protocol = Self {
             termination,
             read_protection,
-            signal_owner: None,
             executor: None,
             core,
             record_owner,
@@ -153,9 +146,6 @@ impl<Terminate> ShutdownProtocol<CheckpointDrained, Terminate> {
             work_cancellation: None,
             work: None,
             stop,
-            signal_cancellation_failures: 0,
-            signal_summary: None,
-            signal: None,
             residency: None,
             terminate_core: Some(terminate_core),
             progress,
@@ -183,13 +173,6 @@ impl<Terminate> ShutdownProtocol<AdmissionStopped, Terminate> {
         let work_runtime = self.work_runtime.as_ref().expect("phase owns work runtime");
         work_runtime.await_execution_calls();
         let cancellation = work_runtime.submission.cancel_safe_work(self.stop);
-        let signal_owner = &work_runtime.signal;
-        for consumer in cancellation.cancellation_candidates().iter().copied() {
-            if signal_owner.cancel(consumer).is_err() {
-                self.signal_cancellation_failures =
-                    self.signal_cancellation_failures.saturating_add(1);
-            }
-        }
         self.work_cancellation = Some(cancellation);
         self.progress
             .record(super::PhysicalStoreClosePhase::SafeCancellationComplete);
@@ -202,7 +185,6 @@ impl<Terminate> ShutdownProtocol<SafeCancellationComplete, Terminate> {
         mut self,
     ) -> ShutdownProtocol<DispatchSettlementComplete, Terminate> {
         let work_runtime = self.work_runtime.take().expect("phase owns work runtime");
-        work_runtime.reconcile_signal_derivation();
         self.work = Some(
             work_runtime.submission.settle_dispatches(
                 self.work_cancellation
@@ -214,15 +196,12 @@ impl<Terminate> ShutdownProtocol<SafeCancellationComplete, Terminate> {
             .unwrap_or_else(|_| unreachable!("execution gate excludes remaining strong owners"));
         let PhysicalStoreWorkRuntime {
             submission,
-            signal,
             executor,
             health,
             recovery: _recovery,
             ..
         } = runtime;
-        self.signal_summary = signal.runtime_summary().ok();
         drop(submission);
-        self.signal_owner = Some(signal);
         self.executor = Some(executor);
         self.health = Some(health);
         self.progress
@@ -232,20 +211,6 @@ impl<Terminate> ShutdownProtocol<SafeCancellationComplete, Terminate> {
 }
 
 impl<Terminate> ShutdownProtocol<DispatchSettlementComplete, Terminate> {
-    fn dispose_signal(mut self) -> ShutdownProtocol<SignalDisposed, Terminate> {
-        self.signal = Some(
-            self.signal_owner
-                .take()
-                .expect("phase owns Signal")
-                .dispose(),
-        );
-        self.progress
-            .record(super::PhysicalStoreClosePhase::SignalDisposed);
-        self.transition()
-    }
-}
-
-impl<Terminate> ShutdownProtocol<SignalDisposed, Terminate> {
     fn close_residency(mut self) -> ShutdownProtocol<ResidencyClosed, Terminate> {
         self.residency = Some(
             self.residency_owner
@@ -349,9 +314,6 @@ impl<Terminate> ShutdownProtocol<ResidencyClosed, Terminate> {
             checkpoint: self.checkpoint,
             residency,
             work: self.work.expect("dispatch settlement phase completed"),
-            signal: self.signal.expect("Signal phase completed"),
-            signal_summary: self.signal_summary,
-            signal_cancellation_failures: self.signal_cancellation_failures,
             durability_closeout,
             performance,
         }
@@ -363,7 +325,6 @@ impl<State, Terminate> ShutdownProtocol<State, Terminate> {
         ShutdownProtocol {
             termination: self.termination,
             read_protection: self.read_protection,
-            signal_owner: self.signal_owner,
             executor: self.executor,
             core: self.core,
             record_owner: self.record_owner,
@@ -385,9 +346,6 @@ impl<State, Terminate> ShutdownProtocol<State, Terminate> {
             work_cancellation: self.work_cancellation,
             work: self.work,
             stop: self.stop,
-            signal_cancellation_failures: self.signal_cancellation_failures,
-            signal_summary: self.signal_summary,
-            signal: self.signal,
             residency: self.residency,
             terminate_core: self.terminate_core,
             progress: self.progress,

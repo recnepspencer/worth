@@ -2,61 +2,9 @@
 use crate::physical_record_journeys::physical_work::background_retention::*;
 use tempfile::tempdir;
 use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::mutation_pair::foreground_saturation_fixture,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
 };
-
-#[test]
-fn yielded_checkpoint_and_reclamation_heads_block_foreground_until_admit_or_cancel() {
-    let root = tempdir().unwrap();
-    let (profile, writes) = foreground_saturation_fixture();
-    let serving = serving_from_initialization_with_work_profile(root.path(), profile);
-    let [first, second, third, fourth] = writes;
-    for (request, bytes) in [first, second, third].into_iter().zip([
-        b"write-01".as_slice(),
-        b"write-02".as_slice(),
-        b"write-03".as_slice(),
-    ]) {
-        let command = worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
-            admitted_write(&serving, request),
-            bytes,
-        )
-        .unwrap();
-        serving.execute_physical_work(command).unwrap();
-    }
-
-    assert!(serving.certification_checkpoint_work_yields_for_foreground_pressure());
-    assert!(matches!(
-        serving.reserve_physical_scheduler_foreground(page_write_lane()),
-        Err(worth_store::physical_runtime::RecordSchedulerReservationDenial::OwedBackgroundTurn)
-    ));
-    serving.certification_cancel_checkpoint_background_head();
-    serving
-        .reserve_physical_scheduler_foreground(page_write_lane())
-        .expect("cancelling the checkpoint head releases the owed turn");
-
-    assert!(serving.certification_reclamation_work_yields_for_foreground_pressure());
-    assert!(matches!(
-        serving.reserve_physical_scheduler_foreground(page_write_lane()),
-        Err(worth_store::physical_runtime::RecordSchedulerReservationDenial::OwedBackgroundTurn)
-    ));
-    assert!(serving.certification_reclamation_work_admits_when_foreground_is_idle());
-    serving
-        .reserve_physical_scheduler_foreground(page_write_lane())
-        .expect("an admitted reclamation quantum releases the owed turn");
-
-    let command = worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
-        admitted_write(&serving, fourth),
-        b"write-04".as_slice(),
-    )
-    .unwrap();
-    serving.execute_physical_work(command).unwrap();
-    assert!(matches!(
-        serving.close_plan().execute(),
-        worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
-    ));
-}
 
 #[test]
 fn denied_synchronous_blob_quantum_releases_its_fairness_head() {
@@ -67,7 +15,7 @@ fn denied_synchronous_blob_quantum_releases_its_fairness_head() {
     for _ in 0..4 {
         serving
             .reserve_physical_scheduler_foreground(page_write_lane())
-            .expect("a denied blob attempt must not retain an owed background turn");
+            .expect("a denied blob attempt must not retain its fairness head");
     }
     assert!(matches!(
         serving.close_plan().execute(),
@@ -84,7 +32,7 @@ fn denied_synchronous_blob_reclaim_quantum_releases_its_fairness_head() {
     for _ in 0..4 {
         serving
             .reserve_physical_scheduler_foreground(page_write_lane())
-            .expect("a denied reclaim attempt must not retain an owed background turn");
+            .expect("a denied reclaim attempt must not retain its fairness head");
     }
     assert!(matches!(
         serving.close_plan().execute(),
@@ -152,7 +100,7 @@ fn denied_synchronous_rebuild_quantum_releases_its_fairness_head() {
     for _ in 0..4 {
         serving
             .reserve_physical_scheduler_foreground(page_write_lane())
-            .expect("a denied Rebuild attempt must not retain an owed background turn");
+            .expect("a denied Rebuild attempt must not retain its fairness head");
     }
     assert!(matches!(
         serving.close_plan().execute(),
@@ -160,30 +108,8 @@ fn denied_synchronous_rebuild_quantum_releases_its_fairness_head() {
     ));
 }
 
-/// Holds a never-served background head until ordinary foreground is refused
-/// its turn, proving a background turn is owed.
-fn owe_background_turn(serving: &worth_store::physical_runtime::ServingPhysicalRuntime) {
-    serving.certification_note_reclamation_background_head();
-    for _ in 0..3 {
-        if serving
-            .reserve_physical_scheduler_foreground(page_write_lane())
-            .is_err()
-        {
-            break;
-        }
-    }
-    assert_owed(serving);
-}
-
-fn assert_owed(serving: &worth_store::physical_runtime::ServingPhysicalRuntime) {
-    assert!(matches!(
-        serving.reserve_physical_scheduler_foreground(page_write_lane()),
-        Err(worth_store::physical_runtime::RecordSchedulerReservationDenial::OwedBackgroundTurn)
-    ));
-}
-
 #[test]
-fn an_owed_background_turn_refuses_no_sealed_commit_wal_step_nor_root_publication() {
+fn sealed_commit_wal_step_and_multi_page_root_publication_complete_while_serving() {
     use worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::{
         completed, extent_record_rewrite::read_record, prepare, prepare_records,
     };
@@ -192,12 +118,10 @@ fn an_owed_background_turn_refuses_no_sealed_commit_wal_step_nor_root_publicatio
         &root.path().join("store"),
     );
     let (_, placement, _) = worth_store_testkit_store::physical_record_journeys::configuration();
-    owe_background_turn(&serving);
 
-    // The WAL append and barrier follow the group seal: refusing either for
-    // the owed turn would leave the sealed commit unresolved.
-    let committed = completed(prepare(&serving, placement, [93; 32], b"owed-turn").execute());
-    assert_owed(&serving);
+    // The WAL append and barrier follow the group seal: refusing either
+    // would leave the sealed commit unresolved.
+    let committed = completed(prepare(&serving, placement, [93; 32], b"sealed-commit").execute());
     // Append four inline records (< 8 KiB each) in ONE batch so they span at
     // least two 16 KiB pages inside one Segment artifact, forcing root
     // publication to run BOTH offset == 0 (`admit_range`) and offset > 0
@@ -210,17 +134,15 @@ fn an_owed_background_turn_refuses_no_sealed_commit_wal_step_nor_root_publicatio
             .record_ids()
             .collect();
     assert_eq!(multi_page_records.len(), multi_page_payloads.len());
-    assert_owed(&serving);
-    // Root publication is the drain the owed turn waits for: refusing either
-    // its new-artifact writes or its multi-page writebacks would park the
-    // taken chain and revoke serving.
+    // Refusing either root publication's new-artifact writes or its
+    // multi-page writebacks would park the taken chain and revoke serving.
     let before_writebacks = serving
         .certification_physical_residency()
         .counters()
         .writebacks();
     assert!(
         serving.certification_publish_committed_root(),
-        "the WAL-first commit's multi-page root publishes while the turn is owed"
+        "the WAL-first commit's multi-page root publishes"
     );
     assert!(
         serving
@@ -228,18 +150,13 @@ fn an_owed_background_turn_refuses_no_sealed_commit_wal_step_nor_root_publicatio
             .counters()
             .writebacks()
             > before_writebacks,
-        "multi-page Segment publication must execute offset > 0 frame writeback under OwedBackgroundTurn"
+        "multi-page Segment publication must execute offset > 0 frame writeback"
     );
-    assert_owed(&serving);
 
-    serving.certification_cancel_wal_reclamation_background_head();
-    serving
-        .reserve_physical_scheduler_foreground(page_write_lane())
-        .expect("cancelling the head releases the owed turn");
     let record = committed.into_acknowledgment().record_ids().next().unwrap();
     let after = completed(prepare(&serving, placement, [94; 32], b"still-serving").execute());
     assert_eq!(after.persisted_records().len(), 1);
-    assert_eq!(read_record(&serving, record), b"owed-turn");
+    assert_eq!(read_record(&serving, record), b"sealed-commit");
     for (record_id, expected) in multi_page_records.into_iter().zip(multi_page_payloads) {
         assert_eq!(read_record(&serving, record_id), expected);
     }

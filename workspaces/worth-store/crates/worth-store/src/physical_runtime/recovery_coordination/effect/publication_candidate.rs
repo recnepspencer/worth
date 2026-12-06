@@ -18,7 +18,6 @@ impl RecoveryPublicationCandidateOccurrence {
         ordinal: u64,
         work: crate::physical_runtime::PhysicalWorkIdentity,
         scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
-        signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
     ) -> Self {
         Self {
             session,
@@ -29,7 +28,6 @@ impl RecoveryPublicationCandidateOccurrence {
             ordinal,
             work,
             scheduler,
-            signal,
         }
     }
 

@@ -22,29 +22,6 @@ impl PhysicalRecoveryCoordination {
         )
     }
 
-    pub fn certification_fail_signal_settlement_at(
-        &self,
-        stage: super::super::PhysicalRecoveryStagingCommandStage,
-    ) {
-        self.certification_faults.fail_signal_settlement_at(stage);
-    }
-
-    pub fn certification_fail_publication_signal_settlement_at(
-        &self,
-        stage: super::super::PhysicalRecoveryPublicationCommandStage,
-    ) {
-        self.certification_faults
-            .fail_publication_signal_settlement_at(stage);
-    }
-
-    pub fn certification_fail_reopen_signal_settlement_at(
-        &self,
-        stage: super::super::PhysicalRecoveryFreshReopenStage,
-    ) {
-        self.certification_faults
-            .fail_reopen_signal_settlement_at(stage);
-    }
-
     pub fn certification_fail_reopen_scheduler_settlement_at(
         &self,
         stage: super::super::PhysicalRecoveryFreshReopenStage,
@@ -72,11 +49,6 @@ impl PhysicalRecoveryCoordination {
     pub fn certification_fail_cleanup_eligibility_after_read(&self) {
         self.certification_faults
             .fail_cleanup_eligibility_after_read();
-    }
-
-    pub fn certification_fail_cleanup_freshness_signal_settlement(&self) {
-        self.certification_faults
-            .fail_cleanup_freshness_signal_settlement();
     }
 
     pub fn certification_fail_cleanup_scheduler_settlement_at(
@@ -114,13 +86,6 @@ impl PhysicalRecoveryCoordination {
         &self,
     ) -> bool {
         self.certification_faults.take_cleanup_eligibility_failure()
-    }
-
-    pub(in crate::physical_runtime::recovery_coordination) fn take_certification_signal_failure(
-        &self,
-        stage: super::super::settlement::PhysicalRecoverySettlementCertificationStage,
-    ) -> bool {
-        self.certification_faults.take_signal_failure(stage)
     }
 
     pub(in crate::physical_runtime::recovery_coordination) fn take_certification_reopen_scheduler_failure(
@@ -162,19 +127,5 @@ impl PhysicalRecoveryCoordination {
 
     pub fn take_certification_cleanup_media_handle_leak(&self) -> bool {
         self.certification_faults.take_cleanup_media_handle_leak()
-    }
-
-    pub fn certification_pause_abandonment_after_dequeue(
-        &self,
-    ) -> crate::physical_runtime::certification::CertificationPhysicalSignalPauseGate {
-        self.signal
-            .pause_abandonment_after_dequeue_for_certification()
-    }
-
-    pub fn certification_abandonment_wait_observer(
-        &self,
-    ) -> crate::physical_runtime::certification::CertificationPhysicalAbandonmentWaitObserver {
-        self.submission
-            .abandonment_wait_observer_for_certification()
     }
 }

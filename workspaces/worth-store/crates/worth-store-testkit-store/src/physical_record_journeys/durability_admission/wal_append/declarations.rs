@@ -1,7 +1,7 @@
 pub use {std::fs, std::num::NonZeroU32, std::path::Path};
 
-pub use worth_signal::facade::TemporalDuration;
 pub use worth_store::physical_runtime::certification::MediaFaultDirective;
+pub use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub use {sha2::Digest, sha2::Sha256};
 pub use {worth_proof::NonEmpty, worth_proof::TransitionOutcome};
 pub use {
@@ -50,7 +50,8 @@ pub fn prepared(
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key,
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000)
+                        .unwrap(),
                 ),
             ),
         )

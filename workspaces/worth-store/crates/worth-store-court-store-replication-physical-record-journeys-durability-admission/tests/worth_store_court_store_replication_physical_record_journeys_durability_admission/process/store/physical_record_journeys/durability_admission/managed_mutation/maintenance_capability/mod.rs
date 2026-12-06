@@ -50,7 +50,7 @@ fn a_rewrite_publishes_maintenance_protocol_metadata() {
 }
 
 #[test]
-fn a_terminal_checkpoint_releases_its_background_head() {
+fn a_terminal_checkpoint_leaves_foreground_admission_available() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     let serving = serving_from_initialization(&root);
@@ -70,31 +70,7 @@ fn a_terminal_checkpoint_releases_its_background_head() {
         ),
         other => panic!("the armed admission failure must end the checkpoint: {other:?}"),
     }
-    assert!(
-        !serving.certification_foreground_is_blocked_by_background(),
-        "a finished checkpoint must release the background head"
-    );
-}
-
-#[test]
-fn a_finished_checkpoint_releases_a_deferred_reclamation_head() {
-    let parent = tempfile::tempdir().unwrap();
-    let root = parent.path().join("store");
-    let serving = serving_from_initialization(&root);
-    let (_, placement, _) = configuration();
-    completed(prepare(&serving, placement, [65; 32], b"reclamation-head").execute());
-    serving.certification_note_reclamation_background_head();
-    assert!(
-        serving.certification_foreground_is_blocked_by_background(),
-        "the reclamation head must block foreground while it is retained"
-    );
-    let handle = match serving.checkpoints().start(checkpoint_request()).into_raw() {
-        worth_proof::TransitionOutcome::Success(handle) => handle,
-        _ => panic!("checkpoint admission did not produce a handle"),
-    };
-    let _terminal = handle.wait();
-    assert!(
-        !serving.certification_foreground_is_blocked_by_background(),
-        "a finished checkpoint must release a deferred reclamation head"
-    );
+    // A checkpoint that ended before its candidate retains no turn that a
+    // later foreground commit would have to wait behind.
+    completed(prepare(&serving, placement, [65; 32], b"after-checkpoint").execute());
 }

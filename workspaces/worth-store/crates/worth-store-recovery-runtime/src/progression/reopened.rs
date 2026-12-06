@@ -183,14 +183,6 @@ impl ReopenedPhysicalRecovery {
     }
 
     #[cfg(feature = "certification-test-authority")]
-    pub fn certification_fail_cleanup_freshness_signal_settlement(&self) {
-        self.payload()
-            .state
-            .coordination
-            .fail_cleanup_freshness_signal_settlement_for_certification();
-    }
-
-    #[cfg(feature = "certification-test-authority")]
     pub fn certification_fail_cleanup_scheduler_settlement_at(
         &self,
         stage: worth_store::physical_runtime::PhysicalRecoveryCleanupCommandStage,

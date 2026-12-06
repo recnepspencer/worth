@@ -71,7 +71,7 @@ fn retirement_intent_survives_reopen_before_delete() {
 }
 
 #[test]
-fn retirement_waits_for_the_scheduler_before_any_wal_byte() {
+fn retirement_waits_for_its_owner_before_any_wal_byte() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("store");
     let serving = serving_from_initialization(&root);
@@ -79,14 +79,16 @@ fn retirement_waits_for_the_scheduler_before_any_wal_byte() {
     completed(prepare(&serving, placement, [92; 32], b"scheduler-source").execute());
     completed(prepare_rewrite(&serving, placement, [93; 32]).execute());
     let before = segment_names(&root);
-    serving.certification_owe_background_turn();
+    let retirement_pause = serving
+        .certification_try_pause_retirement()
+        .expect("no retirement is in flight");
     assert_eq!(
         serving.retire_displaced_segment(),
         Err(worth_store::physical_runtime::PhysicalRetirementDenial::Waiting)
     );
     assert_eq!(segment_names(&root), before);
     assert!(produced_retirement_payloads(&root).is_empty());
-    serving.certification_release_owed_background_turn();
+    drop(retirement_pause);
     serving.retire_displaced_segment().unwrap();
     assert!(before
         .iter()
@@ -274,33 +276,6 @@ fn observed_source_stays_protected_when_rewrite_waits_on_capture() {
             .iter()
             .any(|name| !segment_names(&root).contains(name)));
     });
-    serving.close();
-}
-
-#[test]
-fn retirement_barrier_waits_after_the_frame_is_written() {
-    let parent = tempfile::tempdir().unwrap();
-    let root = parent.path().join("store");
-    let serving = serving_from_initialization(&root);
-    let (_, placement, _) = configuration();
-    completed(prepare(&serving, placement, [96; 32], b"barrier-source").execute());
-    completed(prepare_rewrite(&serving, placement, [97; 32]).execute());
-    let before = segment_names(&root);
-    serving.certification_owe_before_retirement_barrier();
-    assert_eq!(
-        serving.retire_displaced_segment(),
-        Err(worth_store::physical_runtime::PhysicalRetirementDenial::Waiting)
-    );
-    assert_eq!(segment_names(&root), before);
-    assert_eq!(
-        retirement_actions(&root),
-        [worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementAction::Intent]
-    );
-    serving.certification_release_owed_background_turn();
-    serving.retire_displaced_segment().unwrap();
-    assert!(before
-        .iter()
-        .any(|name| !segment_names(&root).contains(name)));
     serving.close();
 }
 

@@ -58,7 +58,8 @@ fn bounded_work_deferral_returns_exact_cause_and_preparation_for_retry() {
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key,
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000)
+                        .unwrap(),
                 ),
             ),
         )
@@ -98,17 +99,12 @@ fn bounded_work_deferral_returns_exact_cause_and_preparation_for_retry() {
     assert_eq!(submission.wal_observation().unwrap().appended_frames(), 0);
 
     let admitted = serving.admit_physical_work(occupied).unwrap();
-    let ready = match serving.request_physical_work(admitted).unwrap() {
-        worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => ready,
-        worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(_) => {
-            panic!("the fixture dependency must be ready")
-        }
-    };
+    let ready = serving.request_physical_work(admitted).unwrap();
     let cancellation = serving
         .cancel_physical_work(ready.consumer_handle())
         .unwrap();
     assert_eq!(
-        cancellation.obligation(),
+        cancellation,
         worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched
     );
     drop(ready);

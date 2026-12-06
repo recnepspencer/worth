@@ -4,17 +4,15 @@ pub enum PhysicalStoreClosePhase {
     AdmissionStopped,
     SafeCancellationComplete,
     DispatchSettlementComplete,
-    SignalDisposed,
     ResidencyClosed,
     MediaReleased,
 }
 
-pub(super) const CLOSE_PHASES: [PhysicalStoreClosePhase; 7] = [
+pub(super) const CLOSE_PHASES: [PhysicalStoreClosePhase; 6] = [
     PhysicalStoreClosePhase::CheckpointDrained,
     PhysicalStoreClosePhase::AdmissionStopped,
     PhysicalStoreClosePhase::SafeCancellationComplete,
     PhysicalStoreClosePhase::DispatchSettlementComplete,
-    PhysicalStoreClosePhase::SignalDisposed,
     PhysicalStoreClosePhase::ResidencyClosed,
     PhysicalStoreClosePhase::MediaReleased,
 ];
@@ -26,9 +24,8 @@ impl PhysicalStoreClosePhase {
             Self::AdmissionStopped => 2,
             Self::SafeCancellationComplete => 3,
             Self::DispatchSettlementComplete => 4,
-            Self::SignalDisposed => 5,
-            Self::ResidencyClosed => 6,
-            Self::MediaReleased => 7,
+            Self::ResidencyClosed => 5,
+            Self::MediaReleased => 6,
         }
     }
 }

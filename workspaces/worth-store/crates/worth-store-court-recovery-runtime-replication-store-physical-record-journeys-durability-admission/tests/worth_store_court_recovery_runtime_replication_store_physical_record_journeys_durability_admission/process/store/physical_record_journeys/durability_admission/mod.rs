@@ -31,7 +31,7 @@ fn admitted_limits_and_identity_are_observable_without_exposing_policy_authority
     assert_eq!(observed.runtime_identity(), serving.runtime_identity());
     assert_eq!(observed.policy_identity(), ordinary_identity);
     assert_eq!(observed.group_commit_limit().get().get(), 32);
-    assert_eq!(observed.group_commit_delay().signal_duration().get(), 1);
+    assert_eq!(observed.group_commit_delay().span().get(), 1);
     assert_eq!(observed.idempotency_policy().retention().get().get(), 4,);
     assert_eq!(
         observed

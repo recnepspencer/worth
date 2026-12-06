@@ -60,8 +60,8 @@ fn conflicting_complete_groups_reject_reopen_before_owner_installation() {
     match result {
         worth_proof::TransitionOutcome::Failed(failure) => assert!(matches!(
             failure.cause(),
-            worth_store::physical_runtime::RecordBootstrapFailure::SignalConstruction(
-                worth_store::physical_runtime::PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+            worth_store::physical_runtime::RecordBootstrapFailure::WorkRuntimeConstruction(
+                worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                     worth_store::physical_runtime::PhysicalDurabilityStateReopenFailure::PublicationRetentionRejected
                 )
             )

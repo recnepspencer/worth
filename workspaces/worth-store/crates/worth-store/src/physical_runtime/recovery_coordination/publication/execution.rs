@@ -97,7 +97,6 @@ fn replace_root_protocol(
             completed.physical,
             work_identity,
             completed.posture,
-            completed.signal,
         ));
     Ok((completed.candidates, performed))
 }
@@ -166,7 +165,6 @@ fn synchronize_record_namespace(
             completed.physical,
             work_identity,
             completed.posture,
-            completed.signal,
         ),
     );
     PhysicalRecoveryPublicationCommandOutcome::Completed(

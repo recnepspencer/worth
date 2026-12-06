@@ -5,7 +5,6 @@ pub use {
     worth_store::physical_runtime::PhysicalEffectObligation,
     worth_store::physical_runtime::PhysicalExecutorCommand,
     worth_store::physical_runtime::PhysicalSchedulerDemand,
-    worth_store::physical_runtime::PhysicalSignalSettlementOutcome,
     worth_store::physical_runtime::PhysicalStoreCloseOutcome,
     worth_store::physical_runtime::PhysicalWorkCounterStage,
     worth_store::physical_runtime::PhysicalWorkEffectFate,

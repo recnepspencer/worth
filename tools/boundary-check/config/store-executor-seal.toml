@@ -1,0 +1,141 @@
+# Phase S1-A Store executor seal (BC9023), checked by src/store_executor_rules.rs.
+#
+# Store I/O waits in the blocking executor
+# (worth-store/src/physical_runtime/executor). Neither an embedded Signal
+# runtime nor a fail-fast `try_lock` may decide whether Store work proceeds.
+# Both lists below are residue to retire, never to grow: an entry that no
+# longer matches its source is itself a violation.
+
+[signal]
+manifest = "workspaces/worth-store/crates/worth-store/Cargo.toml"
+dependency = "worth-signal"
+source_root = "workspaces/worth-store/crates/worth-store/src"
+# The volatile-overlay page store keeps Signal page types in its public
+# signature because readmission callers outside this phase pass them in.
+# Phase S1-B moves those types behind a Store-owned page boundary and empties
+# this list, after which the manifest may no longer depend on worth-signal.
+residual_sources = [
+    "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay.rs",
+    "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs",
+]
+
+[try_lock]
+root = "workspaces/worth-store/crates"
+# The executor is the waiting authority; nothing under it may be allowed.
+sealed_roots = ["workspaces/worth-store/crates/worth-store/src/physical_runtime/executor"]
+
+# Pre-existing fail-fast lock attempts in files this phase leaves untouched,
+# each pinned to its exact count. Shrink a count, or delete the entry, as each
+# site moves to a waiting acquisition.
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/checkpoint/owner.rs"
+count = 3
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/checkpoint/owner/selection_source.rs"
+count = 2
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/checkpoint/selected_source.rs"
+count = 8
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/global_relational/checkpoint.rs"
+count = 2
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/global_relational/selection.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/query_journal/mod.rs"
+count = 2
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/query_journal/staging.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/signal_medium/home_slot.rs"
+count = 5
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/signal_medium/initial_source.rs"
+count = 2
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/signal_medium/mod.rs"
+count = 3
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/signal_medium/publication_task.rs"
+count = 3
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/signal_medium/source.rs"
+count = 3
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/world_section/close/bridge_retirement.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/world_section/publication_task/registry.rs"
+count = 2
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/standalone_signal.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/observation/allocation_events/release.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/retirement.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/file_mutation_sequence.rs"
+count = 2
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/journal_tests/selection.rs"
+count = 2
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/publication.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/capture_pause.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/root_capture.rs"
+count = 2
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/root_admission.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/stability/retention/registrations.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/stability/retention/registrations/capture.rs"
+count = 1
+
+[[try_lock.allowed]]
+path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/stability/retention/registrations/retirement.rs"
+count = 1

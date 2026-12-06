@@ -163,7 +163,9 @@ fn partitioned_dependency_and_output_declaration(
 ) -> PhysicalSignalAspectDeclaration {
     PhysicalSignalAspectDeclaration::new(admission, PhysicalSignalAspectRole::DependencyAndOutput)
         .for_families(PhysicalWorkSignalFamilySet::only(family))
-        .with_partition(worth_signal::facade::PartitionSubscription::whole_partition(partition))
+        .with_partition(
+            crate::physical_runtime::PhysicalAspectPartition::whole_partition(partition),
+        )
 }
 
 fn durability_store_partition(

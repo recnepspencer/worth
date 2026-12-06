@@ -4,7 +4,7 @@
 pub(crate) use {std::fs, std::path::Path};
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_signal::facade::TemporalDuration;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use worth_store_physical_format::CheckpointSelectiveRecordAggregate;
 pub(crate) use {sha2::Digest, sha2::Sha256};
 pub(crate) use {
@@ -18,7 +18,7 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial,
     worth_store::physical_runtime::PhysicalMutationOutcome,
     worth_store::physical_runtime::PhysicalRecordOpen,
-    worth_store::physical_runtime::PhysicalSignalConstructionFailure,
+    worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure,
     worth_store::physical_runtime::RecordBootstrapDenial,
     worth_store::physical_runtime::RecordBootstrapFailure,
     worth_store::physical_runtime::ServingPhysicalRuntime,
@@ -47,7 +47,7 @@ pub(crate) fn assert_custody_unavailable(serving: &ServingPhysicalRuntime, key: 
     let request = worth_store::physical_runtime::PhysicalCheckpointRequest::fuzzy(
         worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey::new([key; 32]),
         worth_store::physical_runtime::PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(10_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(10_000).unwrap(),
         ),
     );
     let outcome = serving.checkpoints().start(request).into_raw();

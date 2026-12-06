@@ -13,7 +13,7 @@ use crate::physical_runtime::work::{
 };
 use crate::physical_runtime::{
     PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkReadiness, PhysicalWorkScheduler,
+    PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkScheduler,
     PhysicalWorkSettlementEvidence,
 };
 
@@ -24,7 +24,6 @@ pub(super) enum PhysicalWalReclamationActionFailure {
     SubmissionStale,
     SubmissionFailed,
     PreEffect,
-    DependencyBlocked,
     SchedulerCapacityUnavailable,
     BackgroundUnavailable,
     SchedulerDemandRejected,
@@ -113,16 +112,10 @@ impl PhysicalWalReclamationWorkPort {
             &runtime.health,
         )
         .map_err(|_| PhysicalWalReclamationActionFailure::PreEffect)?;
-        let ready = match runtime
-            .signal
+        let ready = runtime
+            .readiness
             .request(admitted)
-            .map_err(|_| PhysicalWalReclamationActionFailure::PreEffect)?
-        {
-            PhysicalWorkReadiness::Ready(ready) => ready,
-            PhysicalWorkReadiness::Blocked(_) => {
-                return Err(PhysicalWalReclamationActionFailure::DependencyBlocked)
-            }
-        };
+            .map_err(|_| PhysicalWalReclamationActionFailure::PreEffect)?;
         let (pacing, backend, policy, capacity) = self
             .scheduler
             .wal_reclamation_background(

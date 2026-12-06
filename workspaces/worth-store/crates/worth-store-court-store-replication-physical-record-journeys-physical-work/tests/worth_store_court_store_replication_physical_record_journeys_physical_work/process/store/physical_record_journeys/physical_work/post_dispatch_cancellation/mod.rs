@@ -34,7 +34,7 @@ fn cancellation_after_backend_dispatch_retains_terminal_settlement_obligation() 
         }
         let cancellation = serving.cancel_physical_work(consumer).unwrap();
         assert_eq!(
-            cancellation.obligation(),
+            cancellation,
             worth_store::physical_runtime::PhysicalEffectObligation::SettlementContinues
         );
         gate.release();
@@ -44,12 +44,6 @@ fn cancellation_after_backend_dispatch_retains_terminal_settlement_obligation() 
     assert_eq!(
         settled.settled().evidence().fate(),
         worth_store::physical_runtime::PhysicalWorkEffectFate::WriteCompleted
-    );
-    assert_eq!(
-        settled.signal(),
-        worth_store::physical_runtime::PhysicalSignalSettlementOutcome::ReconciledFromPhysicalTruth,
-        "a cancelled consumer cannot receive a committed Signal completion; \
-         terminal physical settlement must reconcile from physical truth"
     );
     assert_eq!(
         serving

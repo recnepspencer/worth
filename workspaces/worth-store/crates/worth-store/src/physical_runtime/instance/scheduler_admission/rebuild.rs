@@ -26,7 +26,9 @@ impl PhysicalSchedulerAdmissionOwner {
         bytes: Option<NonZeroU64>,
         foreground_pressure_events: u64,
     ) -> Result<RebuildReadAdmission, PhysicalSchedulerDenial> {
-        let dispatch_attempt = self.dispatch.begin_background();
+        let _turn = self
+            .turn(crate::physical_runtime::executor::IoLane::BackgroundMaintenance)
+            .map_err(PhysicalSchedulerDenial::Executor)?;
         let held = match bytes {
             Some(bytes) => super::read_budget(bytes.get()),
             None => super::metadata_budget(),
@@ -83,18 +85,15 @@ impl PhysicalSchedulerAdmissionOwner {
                 .with_foreground_pressure_events(foreground_pressure_events),
         );
         match pacing {
-            BackgroundPacingOutcome::AdmittedWithDebt(admitted) => {
-                dispatch_attempt.commit();
-                Ok(RebuildReadAdmission {
-                    shape,
-                    bytes,
-                    lease: admitted.into_lease(),
-                    capacity,
-                    backend: self.buffered_file,
-                    policy,
-                })
-            }
-            _ => Err(PhysicalSchedulerDenial::OwedBackgroundTurn),
+            BackgroundPacingOutcome::AdmittedWithDebt(admitted) => Ok(RebuildReadAdmission {
+                shape,
+                bytes,
+                lease: admitted.into_lease(),
+                capacity,
+                backend: self.buffered_file,
+                policy,
+            }),
+            _ => Err(PhysicalSchedulerDenial::BackgroundPacingDeferred),
         }
     }
 }

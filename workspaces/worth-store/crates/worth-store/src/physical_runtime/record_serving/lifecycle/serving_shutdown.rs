@@ -70,10 +70,6 @@ pub struct ServingShutdownOutcome<Terminal> {
     pub(in crate::physical_runtime) checkpoint: crate::physical_runtime::PhysicalCheckpointShutdown,
     pub(in crate::physical_runtime) residency: worth_store_buffer_pool::PhysicalResidencyShutdown,
     pub(in crate::physical_runtime) work: crate::physical_runtime::PhysicalWorkShutdownObservation,
-    pub(in crate::physical_runtime) signal: crate::physical_runtime::PhysicalSignalShutdownOutcome,
-    pub(in crate::physical_runtime) signal_summary:
-        Option<worth_signal::facade::ResourceRuntimeSummary>,
-    pub(in crate::physical_runtime) signal_cancellation_failures: u64,
     pub(in crate::physical_runtime) durability_closeout:
         crate::physical_runtime::PhysicalDurabilityCloseoutOutcome,
     pub(in crate::physical_runtime) performance:
@@ -110,18 +106,6 @@ impl<Terminal> ServingShutdownOutcome<Terminal> {
 
     pub const fn work(&self) -> &crate::physical_runtime::PhysicalWorkShutdownObservation {
         &self.work
-    }
-
-    pub const fn signal(&self) -> crate::physical_runtime::PhysicalSignalShutdownOutcome {
-        self.signal
-    }
-
-    pub const fn signal_summary(&self) -> Option<worth_signal::facade::ResourceRuntimeSummary> {
-        self.signal_summary
-    }
-
-    pub const fn signal_cancellation_failures(&self) -> u64 {
-        self.signal_cancellation_failures
     }
 
     pub const fn durability_closeout(

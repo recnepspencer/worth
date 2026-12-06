@@ -6,7 +6,8 @@ pub(in crate::physical_runtime) enum PhysicalWalReclamationSchedulerAdmissionDen
     Foreground(
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
     ),
-    OwedBackgroundTurn,
+    /// The instance permit gate refused the turn before any effect.
+    Executor(crate::physical_runtime::executor::ExecutorRefusal),
     Background(worth_store_io_scheduler::BackgroundPacingDenial),
 }
 
@@ -33,34 +34,17 @@ impl PhysicalSchedulerAdmissionOwner {
                     bounded_interference("wal-reclamation-foreground-preservation", 2),
             )
             .with_budget(super::capacity::reclamation_quantum_budget(bytes));
-        let kind = super::background_head::BackgroundHeadKind::Reclamation;
-        let already_retained = self.heads.is_retained(kind);
-        let preservation =
-            match super::background_head::RetainedBackgroundHeads::reserve_preservation(
-                self,
-                kind,
-                preservation,
-                security,
-            ) {
-                Ok(reservation) => reservation,
-                Err(denial) => {
-                    if super::capacity::reservation_shortage_retains_background_head(&denial) {
-                        self.heads.note(kind, &self.dispatch);
-                    } else if already_retained {
-                        self.heads.cancel(kind, &self.dispatch);
-                    }
-                    return Err(match denial {
-                        super::RecordSchedulerReservationDenial::Admission(cause) => {
-                            PhysicalWalReclamationSchedulerAdmissionDenial::Foreground(cause)
-                        }
-                        super::RecordSchedulerReservationDenial::OwedBackgroundTurn => {
-                            PhysicalWalReclamationSchedulerAdmissionDenial::OwedBackgroundTurn
-                        }
-                    });
+        let preservation = self
+            .reserve_background_preservation(preservation, security)
+            .map_err(|denial| match denial {
+                super::RecordSchedulerReservationDenial::Admission(cause) => {
+                    PhysicalWalReclamationSchedulerAdmissionDenial::Foreground(cause)
                 }
-            };
+                super::RecordSchedulerReservationDenial::Executor(refusal) => {
+                    PhysicalWalReclamationSchedulerAdmissionDenial::Executor(refusal)
+                }
+            })?;
         let (foreground_receipt, foreground_capacity) = preservation.into_parts();
-        self.heads.note(kind, &self.dispatch);
 
         let budget = wal_reclamation_background_budget(bytes);
         let idle = super::capacity::background_idle_for_held_quantum(
@@ -88,12 +72,6 @@ impl PhysicalSchedulerAdmissionOwner {
             Ok(capacity) => capacity,
             Err(denial) => {
                 drop(foreground_capacity);
-                if !matches!(
-                    denial,
-                    worth_store_io_scheduler::BackgroundPacingDenial::InsufficientIdleCapacity(_)
-                ) {
-                    self.heads.cancel(kind, &self.dispatch);
-                }
                 return Err(PhysicalWalReclamationSchedulerAdmissionDenial::Background(
                     denial,
                 ));
@@ -102,11 +80,6 @@ impl PhysicalSchedulerAdmissionOwner {
         let pacing = worth_store_io_scheduler::admit_background_pacing(
             worth_store_io_scheduler::BackgroundIdleCapacityLeaseRequest::new(capacity)
                 .with_foreground_pressure_events(foreground_pressure_events),
-        );
-        self.heads.settle(
-            super::background_head::BackgroundHeadKind::Reclamation,
-            &self.dispatch,
-            &pacing,
         );
         Ok((pacing, self.fsync, policy, foreground_capacity))
     }

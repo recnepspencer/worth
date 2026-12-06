@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn mixed_route_batch_completes_each_settlement_on_its_admitted_signal_route() {
+fn mixed_route_batch_completes_each_settlement_on_its_admitted_route() {
     let root = tempdir().unwrap();
-    let (profile, read_request, write_request, _) = family_locality_fixture();
+    let (profile, read_request, write_request) = family_locality_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
     let read = ready_read_work(&serving, read_request);
     let read_demand = worth_store::physical_runtime::PhysicalSchedulerDemand::foreground(
@@ -55,13 +55,10 @@ fn mixed_route_batch_completes_each_settlement_on_its_admitted_signal_route() {
             .collect::<Vec<_>>(),
         identities
     );
-    assert!(batch.executions().iter().all(|execution| execution.signal()
-        == worth_store::physical_runtime::PhysicalSignalSettlementOutcome::Committed));
     let closed = serving.close_plan().execute();
     assert!(matches!(
         closed,
         worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
     ));
-    let signal = closed.shutdown().signal_summary().unwrap();
-    assert_eq!(signal.active_in_flight_node_count(), 0);
+    assert_eq!(closed.shutdown().work().drain().settled(), identities);
 }

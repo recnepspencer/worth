@@ -36,30 +36,12 @@ impl crate::physical_runtime::instance::PhysicalStoreWorkRuntime {
             ),
         );
         let (first, first_revocation, first_activity, first_writeback) = first.into_parts();
-        self.consume_settlement_revocation(&first, first_revocation);
+        self.consume_settlement_revocation(first_revocation);
         self.submission.record_settled_causality(&first);
-        let first_signal = self.signal.record_settlement(&first);
-        self.submission
-            .record_derived_completion_causality(first.intent().identity(), first_signal);
-        if first_signal
-            == crate::physical_runtime::PhysicalSignalSettlementOutcome::DerivedStateUnavailable
-        {
-            self.submission
-                .record_derived_reconciliation_deferred(first.intent().identity());
-        }
 
         let (second, second_revocation, second_activity, second_writeback) = second.into_parts();
-        self.consume_settlement_revocation(&second, second_revocation);
+        self.consume_settlement_revocation(second_revocation);
         self.submission.record_settled_causality(&second);
-        let second_signal = self.signal.record_settlement(&second);
-        self.submission
-            .record_derived_completion_causality(second.intent().identity(), second_signal);
-        if second_signal
-            == crate::physical_runtime::PhysicalSignalSettlementOutcome::DerivedStateUnavailable
-        {
-            self.submission
-                .record_derived_reconciliation_deferred(second.intent().identity());
-        }
 
         let fates = [first.evidence().fate(), second.evidence().fate()];
         drop(first_activity);

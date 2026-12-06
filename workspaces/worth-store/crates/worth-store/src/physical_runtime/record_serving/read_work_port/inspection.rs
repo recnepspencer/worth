@@ -11,7 +11,6 @@ use crate::physical_runtime::{
 pub enum PhysicalIntegrityScrubReadDeferral {
     RuntimeReleased,
     Submission,
-    DependencyBlocked,
     PreEffect(crate::physical_runtime::PhysicalWorkPreEffectDenial),
     Capacity(
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
@@ -25,7 +24,7 @@ pub enum PhysicalIntegrityScrubReadDeferral {
 use PhysicalIntegrityScrubReadDeferral as ScrubReadDeferral;
 
 impl CanonicalRecordReadPort {
-    /// Acquires diagnostic bytes through the ordinary C5.1 submission, Signal,
+    /// Acquires diagnostic bytes through the ordinary C5.1 submission, readiness,
     /// scheduler, C4, and settlement chain. It never obtains projection-failure
     /// authority: observed corruption is not a serving-state transition.
     pub(in crate::physical_runtime) fn inspect(
@@ -44,7 +43,7 @@ impl CanonicalRecordReadPort {
         )
         .map_err(|_| ScrubReadDeferral::Submission)?;
         // Reserve provisional background capacity before publishing work. A denial
-        // must not leave a Ready command awaiting asynchronous Signal abandonment.
+        // must not leave a submitted command without a reservation.
         let (lease, capacity, backend, policy) = self.scheduler.scrub_background(
             self.record.scheduler_security(), std::num::NonZeroU64::new(range.length() as u64),
         ).map_err(|failure| {
@@ -53,6 +52,9 @@ impl CanonicalRecordReadPort {
                 Denial::Capacity(cause) => ScrubReadDeferral::Capacity(cause),
                 Denial::Pacing(cause) => ScrubReadDeferral::Pacing(cause),
                 Denial::Deferred => ScrubReadDeferral::PacingDeferred,
+                Denial::Executor(refusal) => ScrubReadDeferral::Scheduler(
+                    crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
+                ),
             }
         })?;
         let receipt = match self.submission.submit(request).into_raw() {
@@ -65,7 +67,7 @@ impl CanonicalRecordReadPort {
                     super::CanonicalRecordReadFailure::PreEffect(cause) => {
                         ScrubReadDeferral::PreEffect(cause)
                     }
-                    _ => ScrubReadDeferral::DependencyBlocked,
+                    _ => ScrubReadDeferral::Submission,
                 },
             )?;
         let demand = PhysicalSchedulerDemand::scrub_background(ready, lease, capacity)

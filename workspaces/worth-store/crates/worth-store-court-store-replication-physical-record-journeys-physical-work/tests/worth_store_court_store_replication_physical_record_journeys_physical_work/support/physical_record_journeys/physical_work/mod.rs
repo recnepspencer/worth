@@ -26,9 +26,6 @@ pub(crate) mod e2e_trace;
 #[path = "fixture/mod.rs"]
 pub(crate) mod fixture;
 #[allow(dead_code, unused_imports)]
-#[path = "invalidation/mod.rs"]
-pub(crate) mod invalidation;
-#[allow(dead_code, unused_imports)]
 #[path = "locality/mod.rs"]
 pub(crate) mod locality;
 #[allow(dead_code, unused_imports)]

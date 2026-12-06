@@ -124,7 +124,6 @@ fn denied_writebehind_retains_dirty_authority_without_work_or_media_and_retries_
             record.effect_fate(),
             worth_store::physical_runtime::PhysicalWorkEffectFate::WriteCompleted
         );
-        assert_eq!(record.derived_completion(), Some(settlement.signal()));
     }
 
     let settled = residency.counters();

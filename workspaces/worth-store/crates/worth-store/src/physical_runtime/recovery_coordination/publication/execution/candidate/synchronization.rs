@@ -1,13 +1,7 @@
 use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::RecoveryStagingSynchronizationOutcome;
 
-use crate::physical_runtime::recovery_coordination::settlement::{
-    settle, signal_completion_is_terminal,
-};
-#[cfg(feature = "certification-test-authority")]
-use crate::physical_runtime::recovery_coordination::settlement::{
-    settle_with_certification, PhysicalRecoverySettlementCertificationStage,
-};
+use crate::physical_runtime::recovery_coordination::settlement::settle;
 use crate::physical_runtime::recovery_coordination::{
     CompletedPhysicalRecoveryPublicationCandidate, PerformedRecoveryPhysicalEffect,
     PhysicalRecoveryCoordination, PhysicalRecoveryPublicationCandidate,
@@ -16,7 +10,7 @@ use crate::physical_runtime::recovery_coordination::{
 };
 use crate::physical_runtime::work::{
     IndeterminatePhysicalPublicationEffect, PhysicalEffectRecoveryObligation,
-    PhysicalExecutorDispatch, PhysicalExecutorOutcome, PhysicalRetryPayload,
+    PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
 use crate::physical_runtime::{
     PhysicalPublicationEffect, PhysicalWorkSchedulerPosture, PhysicalWorkScope,
@@ -93,28 +87,15 @@ pub(super) fn execute(
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
-            #[cfg(feature = "certification-test-authority")]
-            let signal = settle_with_certification(
-                coordination,
-                dispatch,
-                PhysicalRecoverySettlementCertificationStage::Publication(stage),
-            );
-            #[cfg(not(feature = "certification-test-authority"))]
-            let signal = settle(coordination, dispatch);
-            if posture != PhysicalWorkSchedulerPosture::Executed
-                || !signal_completion_is_terminal(signal)
-            {
+            settle(coordination, dispatch);
+            if posture != PhysicalWorkSchedulerPosture::Executed {
                 return Err(PhysicalRecoveryPublicationCommandOutcome::Indeterminate(
                     PhysicalRecoveryPublicationCommandIndeterminate::CandidateSynchronizationSettlement {
                         artifact: candidate.artifact(),
                         physical,
                         materialization,
                         completed: completed.into_boxed_slice(),
-                        failure: if posture != PhysicalWorkSchedulerPosture::Executed {
-                            PhysicalRecoveryPublicationSettlementFailure::Scheduler(posture)
-                        } else {
-                            PhysicalRecoveryPublicationSettlementFailure::Signal(signal)
-                        },
+                        failure: PhysicalRecoveryPublicationSettlementFailure::Scheduler(posture),
                     },
                 ));
             }
@@ -143,7 +124,6 @@ pub(super) fn execute(
                         ordinal,
                         work_identity,
                         posture,
-                        signal,
                     ),
                     physical,
                 ),
@@ -161,15 +141,12 @@ pub(super) fn execute(
             let scheduler = failure
                 .queue()
                 .map(|queue| execute_ready_queue_plan(plan, queue));
-            let _ = settle(
+            settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,
                     PhysicalExecutorOutcome::DeniedBeforeEffect {
                         failure: physical_failure,
-                        retry: PhysicalRetryPayload::PublicationEffect(
-                            PhysicalPublicationEffect::SynchronizeArtifact,
-                        ),
                     },
                     PhysicalEffectRecoveryObligation::Cleared,
                 ),
@@ -185,7 +162,7 @@ pub(super) fn execute(
             let scheduler = execute_ready_queue_plan(plan, outcome.queue());
             let posture = super::scheduler_posture(&scheduler);
             let physical = outcome.physical().clone();
-            let _ = settle(
+            settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,

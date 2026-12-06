@@ -1,6 +1,6 @@
 pub(crate) use worth_proof::NonEmpty;
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_signal::facade::TemporalDuration;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use {
     worth_store::physical_runtime::DataSettledPhysicalMutation,
     worth_store::physical_runtime::PhysicalCurrentRootAdvanceOutcome,

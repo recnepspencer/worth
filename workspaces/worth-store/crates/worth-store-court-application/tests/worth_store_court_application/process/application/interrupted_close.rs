@@ -56,7 +56,8 @@ fn interrupted_close(deadline: bool) {
         let outcome = home.close_with_physical_observer_for_test(
             &ExecutionRequest::serial(&closing),
             move |plan| {
-                let gate = plan.certification_pause_at(PhysicalStoreClosePhase::SignalDisposed);
+                let gate = plan
+                    .certification_pause_at(PhysicalStoreClosePhase::DispatchSettlementComplete);
                 sender.send(gate).unwrap();
             },
         );
@@ -85,7 +86,7 @@ fn interrupted_close(deadline: bool) {
     assert_eq!(custody.home_identity(), identity);
     assert_eq!(custody.location(), directory.path());
     let progress = custody.physical_close_observation().unwrap();
-    assert!(progress.reached(PhysicalStoreClosePhase::SignalDisposed));
+    assert!(progress.reached(PhysicalStoreClosePhase::DispatchSettlementComplete));
     assert!(!progress.reached(PhysicalStoreClosePhase::MediaReleased));
     crate::incarnation::assert_contended(directory.path());
     gate.release();

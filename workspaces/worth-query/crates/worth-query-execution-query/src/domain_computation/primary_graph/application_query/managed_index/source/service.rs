@@ -24,8 +24,8 @@ use worth_query_declaration::facade::{
 };
 use worth_query_installation::facade::WorthQueryInstalledManagedIndex;
 use worth_relational::facade::runtime::{
-    ManagedIndexSourcePreparationDenial as Denial, ManagedIndexSourceProgram as Program,
-    CheckpointableManagedIndexSource, ManagedIndexSourceScope, PreparedManagedIndexSourceRoot,
+    CheckpointableManagedIndexSource, ManagedIndexSourcePreparationDenial as Denial,
+    ManagedIndexSourceProgram as Program, ManagedIndexSourceScope, PreparedManagedIndexSourceRoot,
 };
 
 pub type Payload = Arc<dyn Any + Send + Sync>;
@@ -83,12 +83,14 @@ pub struct ManagedSourceRoot<S: ApplicationSchema, I: ApplicationManagedIndexBin
     _allocation: Arc<SourceFactsAllocation>,
 }
 impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> ManagedSourceRoot<S, I> {
-    pub(in crate::domain_computation::primary_graph::application_query::managed_index) fn from_payload(payload: &(dyn Any + Send + Sync)) -> Option<&Self> {
+    pub(in crate::domain_computation::primary_graph::application_query::managed_index) fn from_payload(
+        payload: &(dyn Any + Send + Sync),
+    ) -> Option<&Self> {
         CheckpointableManagedIndexSource::runtime(payload).downcast_ref()
     }
 
     /// Whether this exact installed adapter built the root.
-    pub fn is_installed_by(&self, adapter: &Arc<dyn InstalledIndexProvider<S, I>>) -> bool {
+    pub(crate) fn is_installed_by(&self, adapter: &Arc<dyn InstalledIndexProvider<S, I>>) -> bool {
         self.installed.same_installation(adapter.installed()) && Arc::ptr_eq(adapter, &self.adapter)
     }
 }
@@ -292,8 +294,8 @@ pub fn entered_all<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     scope: &ManagedIndexSourceScope<'_>,
     built: &Payload,
 ) -> Result<worth_relational::facade::runtime::ManagedIndexSourceChanges, Denial> {
-    let root = ManagedSourceRoot::<S, I>::from_payload(built.as_ref())
-        .ok_or(Denial::ForeignSource)?;
+    let root =
+        ManagedSourceRoot::<S, I>::from_payload(built.as_ref()).ok_or(Denial::ForeignSource)?;
     entered_rows(scope, &root.rows)
 }
 /// The built root's rows, already in entity order, charged to the Source's
@@ -340,22 +342,31 @@ pub fn retain_root<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     .arc::<ManagedSourceRoot<S, I>>()
     .map_err(source_storage)?;
     let root = Arc::new(ManagedSourceRoot {
-            installed: adapter.installed().clone(),
-            adapter,
-            bindings,
-            rows,
-            nodes,
-            _allocation: allocation,
+        installed: adapter.installed().clone(),
+        adapter,
+        bindings,
+        rows,
+        nodes,
+        _allocation: allocation,
     });
     if root.adapter.is_checkpointed() {
         let original = Arc::clone(&root);
-        Ok(CheckpointableManagedIndexSource::retain(root, move |execution, position| {
-            let postings = original.adapter.checkpoint_root(execution, original.nodes.as_ref(), position)?;
-            Ok(postings.map(|postings| worth_relational::facade::runtime::ManagedIndexCheckpointContents {
-                postings,
-                inline_rows: original.rows.checkpoint_inline_rows(),
-            }))
-        }))
+        Ok(CheckpointableManagedIndexSource::retain(
+            root,
+            move |execution, position| {
+                let postings = original.adapter.checkpoint_root(
+                    execution,
+                    original.nodes.as_ref(),
+                    position,
+                )?;
+                Ok(postings.map(|postings| {
+                    worth_relational::facade::runtime::ManagedIndexCheckpointContents {
+                        postings,
+                        inline_rows: original.rows.checkpoint_inline_rows(),
+                    }
+                }))
+            },
+        ))
     } else {
         Ok(root)
     }

@@ -40,7 +40,8 @@ pub enum PhysicalSchedulerDenial {
     Residency(worth_store_buffer_pool::PhysicalResidencyDenial),
     EffectConflict,
     EffectSlotsExhausted,
-    OwedBackgroundTurn,
+    /// The instance permit gate refused the turn before any effect.
+    Executor(crate::physical_runtime::executor::ExecutorRefusal),
     BackgroundCapacity(
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
     ),

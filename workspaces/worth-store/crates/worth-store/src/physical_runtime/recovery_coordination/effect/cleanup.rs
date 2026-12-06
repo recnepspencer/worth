@@ -16,7 +16,6 @@ pub(in crate::physical_runtime::recovery_coordination) struct RecoveryCleanupRem
     admission: [u8; 32],
     work: crate::physical_runtime::PhysicalWorkIdentity,
     scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
-    signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 }
 
 pub(in crate::physical_runtime::recovery_coordination) struct RecoveryCleanupRemovalTarget {
@@ -38,7 +37,6 @@ pub struct RecoveryCleanupRemovalOccurrence {
     pub(super) admission: [u8; 32],
     pub(super) work: crate::physical_runtime::PhysicalWorkIdentity,
     pub(super) scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
-    pub(super) signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 }
 
 impl RecoveryCleanupRemovalOccurrence {
@@ -59,7 +57,6 @@ impl RecoveryCleanupRemovalOccurrence {
             admission: settlement.admission,
             work: settlement.work,
             scheduler: settlement.scheduler,
-            signal: settlement.signal,
         }
     }
 
@@ -97,9 +94,6 @@ impl RecoveryCleanupRemovalOccurrence {
     }
     pub const fn scheduler(&self) -> crate::physical_runtime::PhysicalWorkSchedulerPosture {
         self.scheduler
-    }
-    pub const fn signal(&self) -> crate::physical_runtime::PhysicalSignalSettlementOutcome {
-        self.signal
     }
 }
 
@@ -139,14 +133,12 @@ impl RecoveryCleanupRemovalSettlement {
         admission: [u8; 32],
         work: crate::physical_runtime::PhysicalWorkIdentity,
         scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
-        signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
     ) -> Self {
         Self {
             physical,
             admission,
             work,
             scheduler,
-            signal,
         }
     }
 }

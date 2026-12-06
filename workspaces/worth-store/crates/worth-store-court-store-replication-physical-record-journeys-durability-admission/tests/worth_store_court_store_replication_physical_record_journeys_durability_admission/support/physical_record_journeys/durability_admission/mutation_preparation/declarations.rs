@@ -1,7 +1,7 @@
 pub(crate) use std::num::NonZeroU32;
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_signal::facade::TemporalDuration;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use {
     worth_store::physical_runtime::PhysicalMutationAdmissionDisposition,
     worth_store::physical_runtime::PhysicalMutationDeadline,
@@ -41,7 +41,7 @@ pub(crate) fn request_at(
     worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
         key,
         worth_store::physical_runtime::PhysicalMutationDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(deadline)
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(deadline)
                 .expect("deadline is positive"),
         ),
     )

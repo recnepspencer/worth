@@ -4,7 +4,6 @@ use tempfile::tempdir;
 
 use {
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::family_locality_fixture,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
 use {
@@ -60,23 +59,16 @@ fn completed_pre_effect_work_releases_capacity_for_sustained_churn() {
     for _ in 0..32 {
         let receipt = success(submission.submit(request.clone()));
         let admitted = serving.admit_physical_work(receipt).unwrap();
-        match serving.request_physical_work(admitted).unwrap() {
-            worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => {
-                let cancellation = serving
-                    .cancel_physical_work(ready.consumer_handle())
-                    .unwrap();
-                assert_eq!(
-                    cancellation.obligation(),
-                    worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched
-                );
-                drop(ready);
-            }
-            worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(blocked) => {
-                panic!(
-                    "clean dependency unexpectedly blocked: {:?}",
-                    blocked.condition()
-                )
-            }
+        {
+            let ready = serving.request_physical_work(admitted).unwrap();
+            let cancellation = serving
+                .cancel_physical_work(ready.consumer_handle())
+                .unwrap();
+            assert_eq!(
+                cancellation,
+                worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched
+            );
+            drop(ready);
         }
     }
 
@@ -151,18 +143,13 @@ fn successful_media_settlement_releases_capacity_for_sustained_churn() {
 }
 
 #[test]
-fn close_reconciles_a_dropped_pre_dispatch_signal_consumer() {
+fn close_reconciles_a_dropped_pre_dispatch_consumer() {
     let root = tempdir().unwrap();
     let (profile, request, _) = work_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
     let receipt = success(serving.physical_read_submission().submit(request));
     let admitted = serving.admit_physical_work(receipt).unwrap();
-    let ready = match serving.request_physical_work(admitted).unwrap() {
-        worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => ready,
-        worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(_) => {
-            panic!("dependency should be ready")
-        }
-    };
+    let ready = serving.request_physical_work(admitted).unwrap();
 
     drop(ready);
 
@@ -171,18 +158,12 @@ fn close_reconciles_a_dropped_pre_dispatch_signal_consumer() {
         closed,
         worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
     ));
-    assert_eq!(
-        closed
-            .shutdown()
-            .signal_summary()
-            .unwrap()
-            .active_in_flight_node_count(),
-        0
-    );
+    assert_eq!(closed.shutdown().work().declared(), 1);
+    assert_eq!(closed.shutdown().work().residual(), 0);
 }
 
 #[test]
-fn dropped_ready_work_releases_signal_and_command_capacity_one_before_close() {
+fn dropped_ready_work_releases_command_capacity_one_before_close() {
     let root = tempdir().unwrap();
     let (profile, request, _) = work_fixture();
     let capacity =
@@ -197,75 +178,13 @@ fn dropped_ready_work_releases_signal_and_command_capacity_one_before_close() {
     for _ in 0..8 {
         let receipt = success(serving.physical_read_submission().submit(request.clone()));
         let admitted = serving.admit_physical_work(receipt).unwrap();
-        let ready = match serving.request_physical_work(admitted).unwrap_or_else(|denial| {
+        let ready = serving.request_physical_work(admitted).unwrap_or_else(|denial| {
             panic!(
-                "C5_PREDICATE:store-local-async-registry: local policy state overrode Signal admission: {denial:?}"
+                "C5_PREDICATE:store-local-async-registry: local policy state overrode readiness admission: {denial:?}"
             )
-        }) {
-            worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => ready,
-            worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(_) => panic!("clean dependency should be ready"),
-        };
+        });
         drop(ready);
-        await_signal_cleanup(&serving);
-    }
-
-    assert_eq!(serving.media_counters(), before);
-    let closed = serving.close_plan().execute();
-    assert!(matches!(
-        closed,
-        worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
-    ));
-    assert_eq!(closed.shutdown().work().declared(), 8);
-    assert_eq!(closed.shutdown().work().residual(), 0);
-}
-
-#[test]
-fn dropped_blocked_revalidation_releases_its_minimum_two_lineage_capacity() {
-    let root = tempdir().unwrap();
-    let (profile, request, _, delta) = family_locality_fixture();
-    let capacity = worth_store::physical_runtime::PhysicalWorkCapacity::new(
-        2,
-        1,
-        2,
-        1024 * 1024,
-        2 * 1024 * 1024,
-    )
-    .unwrap()
-    .with_terminal_evidence_capacity(16)
-    .unwrap();
-    let serving =
-        serving_from_initialization_with_work_profile(root.path(), profile.with_capacity(capacity));
-    let before = serving.media_counters();
-
-    for _ in 0..4 {
-        let older = success(serving.physical_read_submission().submit(request.clone()));
-        let newer = success(serving.physical_read_submission().submit(request.clone()));
-        let older = serving.admit_physical_work(older).unwrap();
-        let newer = serving.admit_physical_work(newer).unwrap();
-        let older = match serving.request_physical_work(older).unwrap() {
-            worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => ready,
-            worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(_) => {
-                panic!("older request should initially be ready")
-            }
-        };
-        let newer = match serving.request_physical_work(newer).unwrap() {
-            worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => ready,
-            worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(_) => {
-                panic!("newer request should be ready")
-            }
-        };
-        serving
-            .certification_apply_physical_aspect_delta(delta.clone())
-            .unwrap();
-        let blocked = match serving.revalidate_physical_work(older).unwrap() {
-            worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(blocked) => blocked,
-            worth_store::physical_runtime::PhysicalWorkReadiness::Ready(_) => {
-                panic!("superseded active lineage should remain blocked")
-            }
-        };
-        drop(newer);
-        drop(blocked);
-        await_signal_cleanup(&serving);
+        await_live_work_cleanup(&serving);
     }
 
     assert_eq!(serving.media_counters(), before);

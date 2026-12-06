@@ -37,7 +37,6 @@ pub enum PhysicalFrameWorkFailure {
     InvalidCoordinate,
     SubmissionRejected,
     PreEffect(PhysicalWorkPreEffectDenial),
-    DependencyBlocked,
     SchedulerReservationRejected,
     SecureIo(worth_store_io_scheduler::SecureIoPreservationDenial),
     Scheduler(PhysicalSchedulerDenial),
@@ -46,7 +45,6 @@ pub enum PhysicalFrameWorkFailure {
     Terminal(crate::physical_runtime::PhysicalWorkTerminalCause),
     SchedulerSettlementRejected,
     SettlementMismatch,
-    ProjectionFailureUnavailable,
 }
 
 impl From<FrameLoadFailure> for PhysicalFrameReadFailure {
@@ -87,7 +85,6 @@ impl From<CanonicalRecordReadFailure> for PhysicalFrameWorkFailure {
             CanonicalRecordReadFailure::InvalidCoordinate => Self::InvalidCoordinate,
             CanonicalRecordReadFailure::SubmissionRejected => Self::SubmissionRejected,
             CanonicalRecordReadFailure::PreEffect(failure) => Self::PreEffect(failure),
-            CanonicalRecordReadFailure::DependencyBlocked => Self::DependencyBlocked,
             CanonicalRecordReadFailure::SchedulerReservation(_) => {
                 Self::SchedulerReservationRejected
             }
@@ -101,9 +98,6 @@ impl From<CanonicalRecordReadFailure> for PhysicalFrameWorkFailure {
                 Self::SchedulerSettlementRejected
             }
             CanonicalRecordReadFailure::SettlementMismatch => Self::SettlementMismatch,
-            CanonicalRecordReadFailure::ProjectionFailureUnavailable => {
-                Self::ProjectionFailureUnavailable
-            }
         }
     }
 }

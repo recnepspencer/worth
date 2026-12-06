@@ -6,7 +6,7 @@ use crate::physical_runtime::recovery_coordination::{
 };
 use crate::physical_runtime::work::{
     IndeterminatePhysicalPublicationEffect, PhysicalEffectRecoveryObligation,
-    PhysicalExecutorDispatch, PhysicalExecutorOutcome, PhysicalRetryPayload,
+    PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
 use crate::physical_runtime::{
     PhysicalPublicationEffect, PhysicalWorkSchedulerPosture, PhysicalWorkScope,
@@ -68,16 +68,7 @@ pub(super) fn execute(
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
-            #[cfg(feature = "certification-test-authority")]
-            let signal = crate::physical_runtime::recovery_coordination::settlement::settle_with_certification(
-                coordination,
-                dispatch,
-                crate::physical_runtime::recovery_coordination::settlement::PhysicalRecoverySettlementCertificationStage::Staging(
-                    PhysicalRecoveryStagingCommandStage::Synchronization,
-                ),
-            );
-            #[cfg(not(feature = "certification-test-authority"))]
-            let signal = crate::physical_runtime::recovery_coordination::settlement::settle(
+            crate::physical_runtime::recovery_coordination::settlement::settle(
                 coordination,
                 dispatch,
             );
@@ -92,20 +83,6 @@ pub(super) fn execute(
                         ),
                         synchronization: Some(physical),
                         posture,
-                    },
-                );
-            }
-            if !crate::physical_runtime::recovery_coordination::settlement::signal_completion_is_terminal(signal) {
-                return PhysicalRecoveryStagingCommandOutcome::Indeterminate(
-                    PhysicalRecoveryStagingCommandIndeterminate::Signal {
-                        stage: PhysicalRecoveryStagingCommandStage::Synchronization,
-                        materialization: Some(
-                            PhysicalRecoveryStagingMaterializationEvidence::Performed(
-                                materialization,
-                            ),
-                        ),
-                        synchronization: Some(physical),
-                        outcome: signal,
                     },
                 );
             }
@@ -135,7 +112,6 @@ pub(super) fn execute(
                     physical,
                     work_identity,
                     posture,
-                    signal,
                 ),
             );
             PhysicalRecoveryStagingCommandOutcome::Completed(
@@ -154,9 +130,6 @@ pub(super) fn execute(
                     dispatched,
                     PhysicalExecutorOutcome::DeniedBeforeEffect {
                         failure: physical_failure,
-                        retry: PhysicalRetryPayload::PublicationEffect(
-                            PhysicalPublicationEffect::SynchronizeArtifact,
-                        ),
                     },
                     PhysicalEffectRecoveryObligation::Cleared,
                 ),

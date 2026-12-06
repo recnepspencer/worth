@@ -10,10 +10,6 @@ use crate::physical_runtime::{
 };
 
 impl CanonicalRecordMutationPort {
-    pub(in crate::physical_runtime::record_serving) fn cancel_blob_movement_background(&self) {
-        self.scheduler.cancel_blob_movement_background_head();
-    }
-
     pub(in crate::physical_runtime::record_serving) fn admit_blob_movement_frame(
         &self,
         bytes: u64,

@@ -51,7 +51,6 @@ pub fn selected_phase() -> PhysicalStoreClosePhase {
         worth_store::physical_runtime::PhysicalStoreClosePhase::AdmissionStopped,
         worth_store::physical_runtime::PhysicalStoreClosePhase::SafeCancellationComplete,
         worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete,
-        worth_store::physical_runtime::PhysicalStoreClosePhase::SignalDisposed,
         worth_store::physical_runtime::PhysicalStoreClosePhase::ResidencyClosed,
         worth_store::physical_runtime::PhysicalStoreClosePhase::MediaReleased,
     ]
@@ -86,7 +85,6 @@ pub const fn phase_name(phase: PhysicalStoreClosePhase) -> &'static str {
         worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete => {
             "DispatchSettlementComplete"
         }
-        worth_store::physical_runtime::PhysicalStoreClosePhase::SignalDisposed => "SignalDisposed",
         worth_store::physical_runtime::PhysicalStoreClosePhase::ResidencyClosed => {
             "ResidencyClosed"
         }

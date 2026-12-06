@@ -13,7 +13,6 @@ pub use {
     worth_store::physical_runtime::PhysicalSignalAspectBindingSet,
     worth_store::physical_runtime::PhysicalSignalAspectDeclaration,
     worth_store::physical_runtime::PhysicalSignalAspectRole,
-    worth_store::physical_runtime::PhysicalWorkAspectDelta,
     worth_store::physical_runtime::PhysicalWorkProfileDeclaration,
     worth_store::physical_runtime::PhysicalWorkScope,
     worth_store::physical_runtime::PhysicalWorkSemanticBasis,
@@ -118,47 +117,10 @@ pub fn work_fixture() -> (
     )
 }
 
-pub fn matching_aspect_delta(revision: u64, value: &str) -> PhysicalWorkAspectDelta {
-    let (contract, identity, admission, witness) = admitted_contract(revision);
-    let bindings = worth_store::physical_runtime::PhysicalSignalAspectBindingSet::from_profile(
-        worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
-            [admission],
-        )
-        .unwrap(),
-    );
-    let state = match aspects()
-        .authoritative_state()
-        .admit([validated_value(&contract, value)])
-    {
-        worth_proof::TransitionOutcome::Success(state) => state,
-        outcome => panic!("state should admit: {outcome:?}"),
-    };
-    let fact = worth_store::aspect_native::StoreAspectBoundaryFact::from_admitted_state(
-        identity,
-        worth_store::aspect_native::StoreAspectAuthorityInput::new(state, witness),
-    )
-    .unwrap();
-    worth_store::physical_runtime::PhysicalWorkAspectDelta::from_boundary_fact(
-        bindings.binding_for_slot(0).unwrap(),
-        &fact,
-        worth_store::physical_runtime::PhysicalWorkScope::one(
-            worth_store_physical_format::RecordFrameCoordinate::new(
-                worth_store_physical_format::RecordArtifactFile::BootstrapCatalog,
-                0,
-                8,
-            )
-            .unwrap(),
-        ),
-    )
-    .unwrap()
-}
-
 pub fn family_locality_fixture() -> (
     PhysicalWorkProfileDeclaration,
     PhysicalReadWorkRequest,
     PhysicalMutationWorkRequest,
-    PhysicalWorkAspectDelta,
 ) {
     let (read_contract, read_identity, read_admission, witness) =
         admitted_named_contract("store.physical.work.read-availability", 81, 1);
@@ -197,7 +159,7 @@ pub fn family_locality_fixture() -> (
         outcome => panic!("state should admit: {outcome:?}"),
     };
     let read_fact = worth_store::aspect_native::StoreAspectBoundaryFact::from_admitted_state(
-        read_identity.clone(),
+        read_identity,
         worth_store::aspect_native::StoreAspectAuthorityInput::new(read_state, witness),
     )
     .unwrap();
@@ -226,10 +188,6 @@ pub fn family_locality_fixture() -> (
         write_admission,
     )
     .unwrap();
-    let bindings = worth_store::physical_runtime::PhysicalSignalAspectBindingSet::from_profile(
-        profile.clone(),
-    );
-    let read_binding = bindings.binding_for_identity(&read_identity).unwrap();
     let read_scope = worth_store::physical_runtime::PhysicalWorkScope::one(
         worth_store_physical_format::RecordFrameCoordinate::new(
             worth_store_physical_format::RecordArtifactFile::BootstrapCatalog,
@@ -238,12 +196,6 @@ pub fn family_locality_fixture() -> (
         )
         .unwrap(),
     );
-    let delta = worth_store::physical_runtime::PhysicalWorkAspectDelta::from_boundary_fact(
-        read_binding,
-        &read_fact,
-        read_scope.clone(),
-    )
-    .unwrap();
     let security = security_scope(witness);
     let read = worth_store::physical_runtime::PhysicalReadWorkRequest::new(
         read_scope, read_basis, security,
@@ -263,5 +215,5 @@ pub fn family_locality_fixture() -> (
         worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement::BufferedWrite,
     )
     .unwrap();
-    (profile, read, write, delta)
+    (profile, read, write)
 }

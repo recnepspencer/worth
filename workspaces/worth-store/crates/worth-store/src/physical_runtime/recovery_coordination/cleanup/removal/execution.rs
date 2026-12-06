@@ -2,9 +2,7 @@ use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_wal::WalSegmentArtifactIdentity;
 
 use super::*;
-use crate::physical_runtime::recovery_coordination::settlement::{
-    scheduler_posture, settle, signal_completion_is_terminal,
-};
+use crate::physical_runtime::recovery_coordination::settlement::{scheduler_posture, settle};
 use crate::physical_runtime::recovery_coordination::{
     RecoveryCleanupRemovalBinding, RecoveryCleanupRemovalOccurrence,
     RecoveryCleanupRemovalSettlement, RecoveryCleanupRemovalTarget,
@@ -12,7 +10,7 @@ use crate::physical_runtime::recovery_coordination::{
 use crate::physical_runtime::work::{
     CompletedPhysicalWalReclamationAction, IndeterminatePhysicalWalReclamationAction,
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
-    PhysicalRetryPayload, PhysicalWalReclamationScope,
+    PhysicalWalReclamationScope,
 };
 use crate::physical_runtime::{PhysicalRecoveryCoordination, PhysicalWorkSchedulerPosture};
 
@@ -30,7 +28,6 @@ struct CompletedRemovalSettlement {
     work: crate::physical_runtime::PhysicalWorkIdentity,
     artifact: WalSegmentArtifactIdentity,
     posture: PhysicalWorkSchedulerPosture,
-    signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 }
 
 pub(in crate::physical_runtime::recovery_coordination::cleanup) fn execute(
@@ -122,13 +119,12 @@ fn deny_invalid_binding(
     execution: RemovalExecution,
     integrity: Option<crate::physical_runtime::RootProtocolAdmissionDenial>,
 ) -> PhysicalRecoveryCleanupRemovalOutcome {
-    let signal = settle(
+    settle(
         coordination,
         PhysicalExecutorDispatch::new(
             execution.dispatched,
             PhysicalExecutorOutcome::DeniedBeforeEffect {
                 failure: worth_store_physical_backend::ArtifactTreeFailure::recovery_denial(),
-                retry: PhysicalRetryPayload::WalReclamation,
             },
             PhysicalEffectRecoveryObligation::Cleared,
         ),
@@ -139,7 +135,6 @@ fn deny_invalid_binding(
             physical: None,
             work: Some(execution.work),
             scheduler: None,
-            signal: Some(signal),
             integrity,
         },
     )
@@ -224,7 +219,6 @@ fn denied_without_physical(
             physical: None,
             work,
             scheduler: None,
-            signal: None,
             integrity: None,
         },
     )
@@ -243,17 +237,6 @@ fn complete_removal(
                 physical: settlement.physical,
                 revalidation: settlement.revalidation,
                 posture: settlement.posture,
-                signal: settlement.signal,
-            },
-        );
-    }
-    if !signal_completion_is_terminal(settlement.signal) {
-        return PhysicalRecoveryCleanupRemovalOutcome::Indeterminate(
-            PhysicalRecoveryCleanupRemovalIndeterminate::Signal {
-                physical: settlement.physical,
-                revalidation: settlement.revalidation,
-                posture: settlement.posture,
-                outcome: settlement.signal,
             },
         );
     }
@@ -275,7 +258,6 @@ fn complete_removal(
                 settlement.admission,
                 settlement.work,
                 settlement.posture,
-                settlement.signal,
             ),
         ),
     );
@@ -322,6 +304,7 @@ fn settle_completed_removal(
         },
         PhysicalEffectRecoveryObligation::Cleared,
     );
+    settle(coordination, dispatch);
     CompletedRemovalSettlement {
         physical,
         admission,
@@ -329,7 +312,6 @@ fn settle_completed_removal(
         work: execution.work,
         artifact: execution.artifact,
         posture,
-        signal: settle(coordination, dispatch),
     }
 }
 
@@ -342,13 +324,12 @@ fn deny_removal(
     let scheduler = denied
         .queue()
         .map(|queue| scheduler_posture(&execute_ready_queue_plan(execution.plan, queue)));
-    let signal = settle(
+    settle(
         coordination,
         PhysicalExecutorDispatch::new(
             execution.dispatched,
             PhysicalExecutorOutcome::DeniedBeforeEffect {
                 failure: denied.failure(),
-                retry: PhysicalRetryPayload::WalReclamation,
             },
             PhysicalEffectRecoveryObligation::Cleared,
         ),
@@ -359,7 +340,6 @@ fn deny_removal(
             physical: Some(*denied),
             work: Some(execution.work),
             scheduler,
-            signal: Some(signal),
             integrity: None,
         },
     )
@@ -374,7 +354,7 @@ fn indeterminate_removal(
     let scheduler = execute_ready_queue_plan(execution.plan, indeterminate.queue());
     let posture = scheduler_posture(&scheduler);
     let physical = &indeterminate;
-    let signal = settle(
+    settle(
         coordination,
         PhysicalExecutorDispatch::new(
             execution.dispatched,
@@ -393,7 +373,6 @@ fn indeterminate_removal(
         PhysicalRecoveryCleanupRemovalIndeterminate::Media {
             physical: *indeterminate,
             scheduler: posture,
-            signal,
         },
     )
 }

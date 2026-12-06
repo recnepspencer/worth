@@ -66,11 +66,6 @@ pub(super) fn indeterminate_counters(
             root_protocol,
             ..
         }
-        | Indeterminate::Signal {
-            candidates,
-            root_protocol,
-            ..
-        }
         | Indeterminate::Yieldpoint {
             candidates,
             root_protocol,

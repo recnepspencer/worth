@@ -151,10 +151,6 @@ fn locator_readmission_damage_revokes_the_shared_serving_authority() {
             > 0,
         "the damaged route must be read from media, not a pre-damage resident frame"
     );
-    let invalidations_before = reopened
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
     let error = match reopened
         .records()
         .expect("read protection admission")
@@ -170,14 +166,6 @@ fn locator_readmission_damage_revokes_the_shared_serving_authority() {
     assert_eq!(
         error.denial(),
         worth_store::physical_runtime::RecordReadDenial::ArtifactDamaged
-    );
-    assert_eq!(
-        reopened
-            .physical_signal_observation()
-            .unwrap()
-            .aspect_invalidation_count(),
-        invalidations_before + 1,
-        "semantic rejection after a completed range read must invalidate its exact projection"
     );
     let failed_identity = error
         .observation()

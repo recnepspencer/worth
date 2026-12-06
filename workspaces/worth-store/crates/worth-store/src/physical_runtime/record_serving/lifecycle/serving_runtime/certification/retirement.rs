@@ -4,7 +4,7 @@ use super::ServingPhysicalRuntime;
 /// Dropping the handle restores ordinary retirement admission.
 #[must_use = "retain the handle while retirement must remain paused"]
 pub struct CertificationRetirementPause<'runtime> {
-    _owner: std::sync::MutexGuard<'runtime, ()>,
+    _owner: crate::physical_runtime::record_serving::RetirementLaneClaim<'runtime>,
 }
 
 impl ServingPhysicalRuntime {

@@ -1,14 +1,13 @@
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
-use worth_signal::facade::{Aspect, AspectMask, PartitionSubscription, ScopeCoverage};
 use worth_store_aspect_native::{
     StoreAspectBindingStamp, StoreAspectContractAdmission, StoreAspectIdentity,
 };
 
 use super::{
-    declaration::PhysicalWorkProfileParts, PhysicalSignalAspectDeclaration,
-    PhysicalSignalAspectRole, PhysicalSignalProfileIdentity, PhysicalWorkCapacity,
-    PhysicalWorkProfileDeclaration, PhysicalWorkSignalFamily, PhysicalWorkSignalFamilySet,
+    declaration::PhysicalWorkProfileParts, PhysicalAspectPartition,
+    PhysicalSignalAspectDeclaration, PhysicalSignalAspectRole, PhysicalSignalProfileIdentity,
+    PhysicalWorkCapacity, PhysicalWorkProfileDeclaration, PhysicalWorkSignalFamily,
+    PhysicalWorkSignalFamilySet,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -18,11 +17,6 @@ impl PhysicalSignalAspectBindingDigest {
     pub const fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PhysicalSignalBindingDenial {
-    ProjectionMaskAbsent,
 }
 
 #[derive(Debug)]
@@ -36,13 +30,10 @@ pub struct PhysicalSignalAspectBindingSet {
 #[derive(Debug)]
 pub struct PhysicalSignalAspectBinding {
     contract: StoreAspectContractAdmission,
-    signal_aspect: Aspect,
-    signal_mask: AspectMask,
     role: PhysicalSignalAspectRole,
     families: PhysicalWorkSignalFamilySet,
-    partition: Option<PartitionSubscription>,
+    partition: Option<PhysicalAspectPartition>,
     digest: PhysicalSignalAspectBindingDigest,
-    capability: Arc<()>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,15 +41,8 @@ pub struct PhysicalSignalAspectBindingObservation {
     identity: StoreAspectIdentity,
     role: PhysicalSignalAspectRole,
     families: PhysicalWorkSignalFamilySet,
-    partition: Option<PartitionSubscription>,
+    partition: Option<PhysicalAspectPartition>,
     digest: PhysicalSignalAspectBindingDigest,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PhysicalSignalAspectSubscription {
-    signal_mask: AspectMask,
-    partition: Option<PartitionSubscription>,
-    binding: PhysicalSignalAspectBindingDigest,
 }
 
 impl PhysicalSignalAspectBindingSet {
@@ -78,8 +62,7 @@ impl PhysicalSignalAspectBindingSet {
         let bindings = aspects
             .into_vec()
             .into_iter()
-            .enumerate()
-            .map(|(slot, declaration)| binding(slot, declaration))
+            .map(binding)
             .collect::<Vec<_>>()
             .into_boxed_slice();
         Self {
@@ -170,7 +153,7 @@ impl PhysicalSignalAspectBinding {
         self.families.contains(family)
     }
 
-    pub const fn partition(&self) -> Option<&PartitionSubscription> {
+    pub const fn partition(&self) -> Option<&PhysicalAspectPartition> {
         self.partition.as_ref()
     }
 
@@ -178,37 +161,8 @@ impl PhysicalSignalAspectBinding {
         self.digest
     }
 
-    pub fn projection_subscription(
-        &self,
-    ) -> Result<PhysicalSignalAspectSubscription, PhysicalSignalBindingDenial> {
-        self.contract
-            .projection_mask()
-            .ok_or(PhysicalSignalBindingDenial::ProjectionMaskAbsent)?;
-        Ok(PhysicalSignalAspectSubscription {
-            signal_mask: self.signal_mask,
-            partition: self.partition.clone(),
-            binding: self.digest,
-        })
-    }
-
-    pub(in crate::physical_runtime) const fn signal_aspect(&self) -> Aspect {
-        self.signal_aspect
-    }
-
-    pub(in crate::physical_runtime) const fn signal_mask(&self) -> AspectMask {
-        self.signal_mask
-    }
-
     pub(in crate::physical_runtime) const fn contract(&self) -> &StoreAspectContractAdmission {
         &self.contract
-    }
-
-    pub(in crate::physical_runtime) fn installs(&self, capability: &Arc<()>) -> bool {
-        Arc::ptr_eq(&self.capability, capability)
-    }
-
-    pub(in crate::physical_runtime) fn capability(&self) -> Arc<()> {
-        Arc::clone(&self.capability)
     }
 }
 
@@ -225,7 +179,7 @@ impl PhysicalSignalAspectBindingObservation {
         self.families
     }
 
-    pub const fn partition(&self) -> Option<&PartitionSubscription> {
+    pub const fn partition(&self) -> Option<&PhysicalAspectPartition> {
         self.partition.as_ref()
     }
 
@@ -246,33 +200,15 @@ impl From<&PhysicalSignalAspectBinding> for PhysicalSignalAspectBindingObservati
     }
 }
 
-impl PhysicalSignalAspectSubscription {
-    pub const fn binding(&self) -> PhysicalSignalAspectBindingDigest {
-        self.binding
-    }
-
-    pub const fn is_partitioned(&self) -> bool {
-        self.partition.is_some()
-    }
-}
-
-fn binding(
-    slot: usize,
-    declaration: PhysicalSignalAspectDeclaration,
-) -> PhysicalSignalAspectBinding {
-    let signal_aspect = Aspect::try_new(slot as u8)
-        .expect("profile construction already enforced Signal aspect capacity");
+fn binding(declaration: PhysicalSignalAspectDeclaration) -> PhysicalSignalAspectBinding {
     let (contract, role, families, partition) = declaration.into_parts();
     let digest = binding_digest(&contract, role, families, partition.as_ref());
     PhysicalSignalAspectBinding {
         contract,
-        signal_aspect,
-        signal_mask: AspectMask::from_aspect(signal_aspect),
         role,
         families,
         partition,
         digest,
-        capability: Arc::new(()),
     }
 }
 
@@ -280,7 +216,7 @@ fn binding_digest(
     contract: &StoreAspectContractAdmission,
     role: PhysicalSignalAspectRole,
     families: PhysicalWorkSignalFamilySet,
-    partition: Option<&PartitionSubscription>,
+    partition: Option<&PhysicalAspectPartition>,
 ) -> PhysicalSignalAspectBindingDigest {
     let mut digest = Sha256::new();
     digest.update(b"worth-store.physical-signal-aspect-binding.v5");
@@ -288,25 +224,11 @@ fn binding_digest(
     digest.update([role_code(role)]);
     digest.update(families.bits().to_le_bytes());
     if let Some(partition) = partition {
-        digest.update([1]);
-        let segments = partition.path().segments();
-        digest.update((segments.len() as u64).to_le_bytes());
-        for segment in segments {
-            digest.update((segment.len() as u64).to_le_bytes());
-            digest.update(segment.as_bytes());
-        }
-        digest.update([coverage_code(partition.coverage())]);
+        partition.update_digest(&mut digest);
     } else {
         digest.update([0]);
     }
     PhysicalSignalAspectBindingDigest(digest.finalize().into())
-}
-
-pub(super) const fn coverage_code(coverage: ScopeCoverage) -> u8 {
-    match coverage {
-        ScopeCoverage::Exact => 1,
-        ScopeCoverage::Subtree => 2,
-    }
 }
 
 const fn role_code(role: PhysicalSignalAspectRole) -> u8 {

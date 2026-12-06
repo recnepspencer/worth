@@ -41,7 +41,6 @@ fn pending_retirement_continues_only_on_issuing_store_and_credits_once() {
     assert_eq!(receipt.retirement(), retirement);
     other.close();
 
-    serving.certification_release_owed_background_turn();
     assert_eq!(
         serving
             .blobs()
@@ -72,7 +71,6 @@ fn generic_retirement_can_settle_a_pending_reclaim_receipt() {
     let mut receipt = waiting_receipt(&serving, &scope);
     let expected = receipt.displaced_extents()[0].range().length();
 
-    serving.certification_release_owed_background_turn();
     serving.retire_displaced_segment().unwrap();
     assert_eq!(receipt.bytes_released(), 0);
     assert_eq!(
@@ -129,7 +127,9 @@ fn partially_external_batch_preserves_exact_remaining_credit() {
         )
         .unwrap(),
     );
-    serving.certification_owe_before_retirement_barrier();
+    let retirement_pause = serving
+        .certification_try_pause_retirement()
+        .expect("no retirement is in flight");
     let mut receipt = serving
         .blobs()
         .unwrap()
@@ -150,9 +150,11 @@ fn partially_external_batch_preserves_exact_remaining_credit() {
         .map(|extent| extent.range().length())
         .sum::<u64>();
 
-    serving.certification_release_owed_background_turn();
+    drop(retirement_pause);
     serving.retire_displaced_segment().unwrap();
-    serving.certification_owe_before_retirement_barrier();
+    let retirement_pause = serving
+        .certification_try_pause_retirement()
+        .expect("no retirement is in flight");
     assert_eq!(
         serving
             .blobs()
@@ -170,7 +172,7 @@ fn partially_external_batch_preserves_exact_remaining_credit() {
         .iter()
         .any(|extent| extent.range().length() == first_credit));
 
-    serving.certification_release_owed_background_turn();
+    drop(retirement_pause);
     assert_eq!(
         serving
             .blobs()

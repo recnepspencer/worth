@@ -44,11 +44,8 @@ pub(super) fn classify(
         {
             PhysicalWorkSettlementEvidence::InspectionDenied(failure)
         }
-        PhysicalExecutorOutcome::DeniedBeforeEffect { failure, retry } => {
-            PhysicalWorkSettlementEvidence::NoEffect(PhysicalWorkNoEffectEvidence {
-                failure,
-                retry,
-            })
+        PhysicalExecutorOutcome::DeniedBeforeEffect { failure } => {
+            PhysicalWorkSettlementEvidence::NoEffect(PhysicalWorkNoEffectEvidence { failure })
         }
         PhysicalExecutorOutcome::MetadataCompleted {
             physical,

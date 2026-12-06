@@ -1,5 +1,4 @@
 use worth_proof::{NonEmpty, TransitionOutcome};
-use worth_signal::facade::TemporalDuration;
 
 use super::super::ServingPhysicalRuntime;
 use crate::physical_runtime::{
@@ -58,10 +57,8 @@ impl ServingPhysicalRuntime {
                         manifest_capacity_transition,
                         PhysicalMutationRequest::platform_durable(
                             key,
-                            PhysicalMutationDeadline::at(
-                                TemporalDuration::temporal_duration(1_000)
-                                    .expect("the fixed certification deadline is nonzero"),
-                            ),
+                            PhysicalMutationDeadline::after_milliseconds(1_000)
+                                .expect("the fixed certification deadline is nonzero"),
                         ),
                     )
                     .into_raw()

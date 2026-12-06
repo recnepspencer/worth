@@ -1,6 +1,6 @@
 pub use {crate::physical_record_journeys::durability_admission::independent_wal_oracle::rewrite_redo::produced_rewrite_payloads};
 pub use {worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint, worth_store::physical_runtime::PreparedPhysicalMutation, worth_proof::TransitionOutcome, crate::physical_record_journeys::configuration, crate::physical_record_journeys::durability_admission::managed_mutation::prepare, crate::physical_record_journeys::serving_from_initialization};
-pub use {worth_signal::facade::TemporalDuration};
+pub use {worth_store::physical_runtime::PhysicalDeadlineSpan};
 pub use {worth_store::physical_runtime::PhysicalMutationDeadline, worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial, worth_store::physical_runtime::PhysicalMutationOutcome, worth_store::physical_runtime::PhysicalMutationPreparationSuccess, worth_store::physical_runtime::PhysicalMutationProvenNoEffectCause, worth_store::physical_runtime::PhysicalMutationRequest, worth_store::physical_runtime::RecordByteLimit, worth_store::physical_runtime::RecordReadLimits};
 pub use {worth_store_physical_backend::MediaOperationRole};
 
@@ -21,7 +21,8 @@ pub fn prepare_rewrite(
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key,
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000)
+                        .unwrap(),
                 ),
             ),
         )

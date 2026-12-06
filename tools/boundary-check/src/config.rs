@@ -1,8 +1,6 @@
 //! Configuration and the stable diagnostic wire contract.
-use serde::{
-    ser::{SerializeStruct, Serializer},
-    Serialize,
-};
+use serde::ser::{SerializeStruct, Serializer};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub const CONFIG: &str = "tools/boundary-check/config/";
@@ -31,6 +29,7 @@ pub enum Code {
     TestNaming,
     ExecutionBoundary,
     HostRefusal,
+    StoreExecutor,
 }
 impl Code {
     pub fn as_str(self) -> &'static str {
@@ -51,6 +50,7 @@ impl Code {
             Self::TestNaming => "BC9020_SEMANTIC_TEST_NAMING",
             Self::ExecutionBoundary => "BC9021_EXECUTION_BOUNDARY",
             Self::HostRefusal => "BC9022_HOST_REFUSAL_SUMMARY",
+            Self::StoreExecutor => "BC9023_STORE_EXECUTOR_SEAL",
         }
     }
     fn legal_home(self) -> &'static str {
@@ -69,6 +69,7 @@ impl Code {
             Self::InputFailure => "tools/boundary-check/src/inputs.rs; restore readable Git inputs and offline Cargo metadata before judging boundaries",
             Self::DomainValue => "tools/boundary-check/config/domain-values.toml; domain bindings require a closed source type without references, keys or names",
             Self::HostRefusal => "worth-query-host; provide a disclosure-safe WorthQueryUserFacingRefusal implementation",
+            Self::StoreExecutor => "tools/boundary-check/config/store-executor-seal.toml; Store I/O waits in the blocking executor, never on try_lock or an embedded Signal runtime",
             Self::ExecutionBoundary => "tools/boundary-check/config/execution-source-twins.toml; converge the execution split at the responsibility owner",
             Self::TestNaming => "scripts/ci/check_test_naming.py; name Rust source and test modules after the property or behavior they protect, not review rounds",
         }

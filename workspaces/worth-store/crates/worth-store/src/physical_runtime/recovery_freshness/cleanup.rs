@@ -27,7 +27,6 @@ pub struct StoreRecoveryCleanupFreshnessSample {
     selector_read: worth_store_physical_backend::CompletedScheduledRecoveryReopenRead,
     selector_read_operation: worth_store_physical_backend::MediaOperationIdentity,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 }
 
 /// Owner-sampled descriptive evidence plus the only Store-admitted command
@@ -205,7 +204,6 @@ fn read_current_sample(
         selector_read: completed.physical().clone(),
         selector_read_operation: completed.physical().physical().operation(),
         work: completed.work(),
-        signal: completed.signal(),
     };
     Ok(sample)
 }
@@ -268,9 +266,6 @@ impl StoreRecoveryCleanupFreshnessSample {
     }
     pub const fn work(&self) -> crate::physical_runtime::PhysicalWorkIdentity {
         self.work
-    }
-    pub const fn signal(&self) -> crate::physical_runtime::PhysicalSignalSettlementOutcome {
-        self.signal
     }
 }
 

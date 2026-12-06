@@ -3,8 +3,6 @@
 //! panicking on `shutdown_is_quiescent()`, leaving the store cleanly recoverable.
 use std::num::NonZeroU64;
 use std::path::Path;
-use std::sync::mpsc;
-use std::time::Duration;
 
 use worth_proof::TransitionOutcome;
 use worth_store::physical_runtime::certification::{
@@ -63,14 +61,13 @@ fn run_fresh_reopen_media_fault_cases() {
     drop(world);
 
     // 1. PositionedRead (identified operation) faults armed immediately before `durable.reopen()`
-    //    hit both CurrentSelector (#1) and RootManifest (#2), and recovery deterministically waits
-    //    when abandonment is held pending at the Signal worker dequeue gate instead of panicking
-    //    on `shutdown_is_quiescent()`.
+    //    hit both CurrentSelector (#1) and RootManifest (#2) and settle synchronously as typed
+    //    publication-indeterminate outcomes instead of panicking on `shutdown_is_quiescent()`.
     for (nth, expected_stage) in [
         (1, PhysicalRecoveryFreshReopenStage::CurrentSelector),
         (2, PhysicalRecoveryFreshReopenStage::RootManifest),
     ] {
-        assert_fresh_reopen_waits_for_held_abandonment(root, nth, expected_stage);
+        assert_fresh_reopen_fault_is_typed(root, nth, expected_stage);
     }
 
     // 2. OpenExisting (raw role ordinal) faults across recovery and `durable.reopen()` hit both
@@ -118,7 +115,7 @@ fn run_fresh_reopen_media_fault_cases() {
     );
 }
 
-fn assert_fresh_reopen_waits_for_held_abandonment(
+fn assert_fresh_reopen_fault_is_typed(
     root: &Path,
     nth: u64,
     expected_stage: PhysicalRecoveryFreshReopenStage,
@@ -126,47 +123,10 @@ fn assert_fresh_reopen_waits_for_held_abandonment(
     let (request, activation) =
         faulted_identified_request(root, MediaOperationRole::PositionedRead, nth);
     let durable = advance_to_durable(request);
-    let abandonment_gate = durable
-        .payload()
-        .state
-        .coordination
-        .owner()
-        .certification_pause_abandonment_after_dequeue();
-    let wait_observer = durable
-        .payload()
-        .state
-        .coordination
-        .owner()
-        .certification_abandonment_wait_observer();
     activation.arm().unwrap();
-
-    let (tx, rx) = mpsc::channel();
-    let worker = std::thread::Builder::new()
-        .name(format!("fresh-reopen-held-abandonment-{nth}"))
-        .stack_size(16 << 20)
-        .spawn(move || {
-            let _ = tx.send(durable.reopen());
-        })
-        .unwrap();
-
-    assert!(
-        abandonment_gate.await_arrivals(1),
-        "PositionedRead#{nth}: Signal worker must dequeue and hold the retry-safe abandonment"
-    );
-    assert!(
-        wait_observer.await_observed_outstanding(1),
-        "PositionedRead#{nth}: recovery must enter await_abandonment_idle() while abandonment is outstanding"
-    );
-    assert!(
-        matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
-        "PositionedRead#{nth}: recovery must remain blocked until abandonment completes"
-    );
-    abandonment_gate.release();
-
-    let outcome = rx
-        .recv_timeout(Duration::from_secs(5))
-        .expect("PositionedRead: reopen must complete after abandonment gate release");
-    worker.join().unwrap();
+    // A pre-effect read fault settles synchronously: reopen returns without
+    // waiting on any background abandonment.
+    let outcome = durable.reopen();
     let Err(PhysicalRecoveryOutcome::PublicationIndeterminate(indeterminate)) = outcome else {
         panic!("PositionedRead#{nth}: fresh reopen fault must return PublicationIndeterminate");
     };

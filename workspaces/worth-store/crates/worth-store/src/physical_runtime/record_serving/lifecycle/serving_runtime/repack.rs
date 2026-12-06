@@ -18,11 +18,13 @@
 //! commits never run it.
 use super::evacuation::{mutation_key, mutation_request};
 use super::ServingPhysicalRuntime;
+use crate::physical_runtime::executor::MaintenanceScope;
 use crate::physical_runtime::record_serving::publication::SealedRepackSource;
 use crate::physical_runtime::{
     AdmittedRecordPlacementPolicy, PhysicalMutationOutcome, PhysicalMutationPreparationSuccess,
     SealedGeneration,
 };
+use worth_execution::WorkCeilingDenial;
 use worth_proof::TransitionOutcome;
 
 /// Tail generation ceiling captured at the start of one repack round so sliced
@@ -114,24 +116,11 @@ impl ServingPhysicalRuntime {
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<bool, worth_execution::WorkCeilingDenial> {
-        use worth_execution::WorkCeilingDenial;
-        let stepped = super::request_lease::with_request_lease(request, |lease| {
-            request.run_native_with_checkpoint(|context| {
-                if context.has_accounting() {
-                    context.checkpoint(1)
-                } else {
-                    context.poll()
-                }
-                .map_err(WorkCeilingDenial::Stopped)?;
-                let interruption = context
-                    .retain_interruption_view(lease)
-                    .ok()
-                    .map(std::sync::Arc::new);
-                Ok(self.maintenance_checkpoint(interruption.as_ref()).is_some())
-            })
-        })
-        .and_then(|stepped| stepped)?;
-        stepped.0
+        let checkpointed = self.run_maintenance(request, |scope| {
+            scope.admit()?;
+            Ok(self.maintenance_checkpoint(scope).is_some())
+        })?;
+        checkpointed.unwrap_or(Ok(false))
     }
 
     fn repack_within_request(
@@ -148,58 +137,41 @@ impl ServingPhysicalRuntime {
             worth_execution::WorkCeilingDenial,
         ),
     > {
-        use worth_execution::WorkCeilingDenial;
         let mut pass = PhysicalSealedPageRepackPass {
             repacked_generations: 0,
             end: PhysicalSealedPageRepackPassEnd::Idle,
         };
         let ceiling = ceiling.map(|limit| limit.0);
-        let stepped = super::request_lease::with_request_lease(request, |lease| {
-            request.run_native_with_checkpoint(|context| {
-                let interruption = context
-                    .retain_interruption_view(lease)
-                    .ok()
-                    .map(std::sync::Arc::new);
-                let mut admit = || {
-                    if context.has_accounting() {
-                        context.checkpoint(1)
-                    } else {
-                        context.poll()
-                    }
-                    .map_err(WorkCeilingDenial::Stopped)
-                };
-                self.repack_steps(
-                    placement,
-                    max_generations,
-                    ceiling,
-                    &mut pass,
-                    &mut admit,
-                    interruption.as_ref(),
-                )?;
+        let stepped = self
+            .run_maintenance(request, |scope| {
+                self.repack_steps(placement, max_generations, ceiling, &mut pass, scope)?;
                 if trailing_checkpoint && pass.repacked_generations > 0 {
-                    admit()?;
-                    if self.maintenance_checkpoint(interruption.as_ref()).is_none() {
+                    scope.admit()?;
+                    if self.maintenance_checkpoint(scope).is_none() {
                         pass.end = PhysicalSealedPageRepackPassEnd::Refused;
                     }
                 }
                 Ok(())
             })
-        })
-        .and_then(|stepped| stepped)
-        .map_err(|stop| (pass, stop))?;
-        stepped.0.map_err(|stop| (pass, stop))?;
-        Ok(pass)
+            .map_err(|stop| (pass, stop))?;
+        match stepped {
+            Ok(Ok(())) => Ok(pass),
+            Ok(Err(stop)) => Err((pass, stop)),
+            Err(_refusal) => {
+                pass.end = PhysicalSealedPageRepackPassEnd::Refused;
+                Ok(pass)
+            }
+        }
     }
 
-    fn repack_steps<Stop>(
+    fn repack_steps(
         &self,
         placement: AdmittedRecordPlacementPolicy,
         max_generations: u64,
         ceiling: Option<SealedGeneration>,
         pass: &mut PhysicalSealedPageRepackPass,
-        admit: &mut impl FnMut() -> Result<(), Stop>,
-        interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> Result<(), Stop> {
+        scope: &mut MaintenanceScope<'_>,
+    ) -> Result<(), WorkCeilingDenial> {
         use crate::physical_runtime::record_serving::publication::SealedRepackSelection;
         let director = &self.parts.publication;
         let submission = self.record_submission();
@@ -208,7 +180,7 @@ impl ServingPhysicalRuntime {
                 pass.end = PhysicalSealedPageRepackPassEnd::BudgetExhausted;
                 return Ok(());
             }
-            admit()?;
+            scope.admit()?;
             let candidate = match director.next_sealed_page_repack(ceiling) {
                 Ok(SealedRepackSelection::Candidate(candidate)) => candidate,
                 Ok(SealedRepackSelection::ScanExhausted) => {
@@ -224,9 +196,9 @@ impl ServingPhysicalRuntime {
                     return Ok(());
                 }
             };
-            admit()?;
+            scope.admit()?;
             let request = self
-                .cover_by_recovery_horizon(&candidate, interruption)
+                .cover_by_recovery_horizon(&candidate, scope)
                 .then(|| mutation_key(&submission))
                 .flatten()
                 .and_then(|key| mutation_request(&key));
@@ -257,11 +229,11 @@ impl ServingPhysicalRuntime {
     fn cover_by_recovery_horizon(
         &self,
         candidate: &SealedRepackSource,
-        interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
+        scope: &MaintenanceScope<'_>,
     ) -> bool {
         let director = &self.parts.publication;
         candidate.covered_by(director.sealed_repack_horizon())
-            || (self.maintenance_checkpoint(interruption).is_some()
+            || (self.maintenance_checkpoint(scope).is_some()
                 && candidate.covered_by(director.sealed_repack_horizon()))
     }
 }

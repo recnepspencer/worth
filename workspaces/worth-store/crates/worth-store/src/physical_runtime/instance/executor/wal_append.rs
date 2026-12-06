@@ -4,7 +4,7 @@ use worth_store_physical_backend::{
 };
 
 use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
-use crate::physical_runtime::work::{PhysicalRetryPayload, PhysicalWalAppendExecutorCommand};
+use crate::physical_runtime::work::PhysicalWalAppendExecutorCommand;
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
@@ -57,14 +57,7 @@ impl PhysicalWorkExecutor {
                 )
             }
             ScheduledArtifactAppendOutcome::DeniedBeforeEffect(failure) => (
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: PhysicalRetryPayload::WalAppend {
-                        artifact,
-                        range,
-                        frame,
-                    },
-                },
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
                 PhysicalEffectRecoveryObligation::Cleared,
             ),
             ScheduledArtifactAppendOutcome::Indeterminate(failure) => (

@@ -43,7 +43,7 @@ impl ResourceAdmittedPhysicalWork {
     pub fn consumer_handle(&self) -> PhysicalWorkConsumerHandle {
         PhysicalWorkConsumerHandle::new(
             self.intent().identity(),
-            self.ready.signal.signal_request,
+            self.ready.readiness.ticket,
             self.ready.authority().binding(),
         )
     }
@@ -67,7 +67,10 @@ impl ResourceAdmittedPhysicalWork {
             scheduler_capacity,
             effect_lease,
         } = self;
-        let ReadyPhysicalWork { admitted, signal } = ready;
+        let ReadyPhysicalWork {
+            admitted,
+            readiness,
+        } = ready;
         let effect_activity = admitted
             .begin_dispatch()
             .ok_or(PhysicalWorkPreEffectDenial::ConsumerCancelled)?;
@@ -75,7 +78,7 @@ impl ResourceAdmittedPhysicalWork {
             DispatchedPhysicalWork {
                 inspection_source: None,
                 admitted,
-                signal,
+                readiness,
                 effect_activity: Some(effect_activity),
                 scheduler_capacity,
                 effect_lease: Some(effect_lease),

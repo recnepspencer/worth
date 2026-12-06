@@ -1,7 +1,6 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::record_read_cancellation::*;
 
-use worth_store_testkit_store::physical_work::record_read_signal_cleanup::await_read_signal_cleanup;
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
     worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
@@ -39,7 +38,7 @@ fn cancelling_a_read_session_reports_unread_delivery_and_releases_its_leases() {
         .expect("read protection admission")
         .open(record, limits)
         .unwrap();
-    await_read_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     assert_eq!(observer.record_counters().read_sessions_live(), 1);
     let mut prefix = [0_u8; 5];
     assert_eq!(session.read_next(&mut prefix).unwrap(), prefix.len());
@@ -66,6 +65,6 @@ fn cancelling_a_read_session_reports_unread_delivery_and_releases_its_leases() {
         PAYLOAD.len(),
     );
     assert_eq!(bytes, PAYLOAD);
-    await_read_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     assert!(!serving.close_plan().execute().requires_inspection());
 }

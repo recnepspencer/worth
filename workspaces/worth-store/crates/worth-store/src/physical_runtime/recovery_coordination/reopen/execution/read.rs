@@ -3,16 +3,9 @@ use worth_store_physical_backend::{
     CompletedScheduledRecoveryReopenRead, RecoveryReopenReadOutcome,
 };
 
-use crate::physical_runtime::recovery_coordination::settlement::{
-    settle, signal_completion_is_terminal,
-};
-#[cfg(feature = "certification-test-authority")]
-use crate::physical_runtime::recovery_coordination::settlement::{
-    settle_with_certification, PhysicalRecoverySettlementCertificationStage,
-};
+use crate::physical_runtime::recovery_coordination::settlement::settle;
 use crate::physical_runtime::work::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
-    PhysicalRetryPayload,
 };
 use crate::physical_runtime::PhysicalWorkSchedulerPosture;
 
@@ -25,7 +18,6 @@ use crate::physical_runtime::recovery_coordination::PhysicalRecoveryCoordination
 pub(super) struct CompletedRead {
     pub(super) physical: CompletedScheduledRecoveryReopenRead,
     pub(super) work: crate::physical_runtime::PhysicalWorkIdentity,
-    pub(super) signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 }
 
 pub(super) fn execute(
@@ -77,25 +69,11 @@ pub(super) fn execute(
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
-            #[cfg(feature = "certification-test-authority")]
-            let signal = settle_with_certification(
-                coordination,
-                dispatch,
-                PhysicalRecoverySettlementCertificationStage::FreshReopen(stage),
-            );
-            #[cfg(not(feature = "certification-test-authority"))]
-            let signal = settle(coordination, dispatch);
+            settle(coordination, dispatch);
             if posture != PhysicalWorkSchedulerPosture::Executed {
                 return Err(completed_settlement_denial(
                     stage,
                     PhysicalRecoveryFreshReopenDenialKind::SchedulerSettlement(posture),
-                    completed,
-                ));
-            }
-            if !signal_completion_is_terminal(signal) {
-                return Err(completed_settlement_denial(
-                    stage,
-                    PhysicalRecoveryFreshReopenDenialKind::SignalSettlement(signal),
                     completed,
                 ));
             }
@@ -120,20 +98,18 @@ pub(super) fn execute(
             Ok(CompletedRead {
                 physical: completed,
                 work: work_identity,
-                signal,
             })
         }
         RecoveryReopenReadOutcome::Denied(denied) => {
             let _scheduler = denied
                 .queue()
                 .map(|queue| execute_ready_queue_plan(plan, queue));
-            let _ = settle(
+            settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,
                     PhysicalExecutorOutcome::DeniedBeforeEffect {
                         failure: denied.failure(),
-                        retry: PhysicalRetryPayload::Read,
                     },
                     PhysicalEffectRecoveryObligation::Cleared,
                 ),

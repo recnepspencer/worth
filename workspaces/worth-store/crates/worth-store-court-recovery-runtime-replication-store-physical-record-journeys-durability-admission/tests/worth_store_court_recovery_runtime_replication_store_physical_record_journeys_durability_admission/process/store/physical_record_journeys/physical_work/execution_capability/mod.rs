@@ -19,7 +19,6 @@ fn stale_execution_capability_denies_every_batch_command_before_effects() {
     let identities = [first.intent().identity(), second.intent().identity()];
     let commands = write_commands(first, second);
     let before = serving.media_counters();
-    let signal_gate = serving.certification_pause_physical_signal_after_dequeue();
 
     let outcome = execution.execute_physical_work_batch(commands);
 
@@ -42,29 +41,7 @@ fn stale_execution_capability_denies_every_batch_command_before_effects() {
             .collect::<Vec<_>>()
     );
     assert_eq!(serving.media_counters(), before);
-    assert!(
-        signal_gate.await_arrivals(1),
-        "Signal did not dequeue the stale command's abandonment"
-    );
-    let close = serving.close_plan();
-    let progress = close.observation();
-    let closed = std::thread::scope(|scope| {
-        let closing = scope.spawn(move || close.execute());
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !progress
-            .reached(worth_store::physical_runtime::PhysicalStoreClosePhase::AdmissionStopped)
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::yield_now();
-        }
-        assert!(progress
-            .reached(worth_store::physical_runtime::PhysicalStoreClosePhase::AdmissionStopped));
-        assert!(!progress.reached(
-            worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete
-        ));
-        signal_gate.release();
-        closing.join().unwrap()
-    });
+    let closed = serving.close_plan().execute();
     assert!(matches!(
         closed,
         worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
@@ -73,14 +50,7 @@ fn stale_execution_capability_denies_every_batch_command_before_effects() {
         closed.shutdown().work().drain().released_before_dispatch(),
         identities
     );
-    assert_eq!(
-        closed
-            .shutdown()
-            .signal_summary()
-            .unwrap()
-            .active_in_flight_node_count(),
-        0
-    );
+    assert_eq!(closed.shutdown().work().residual(), 0);
 }
 
 #[test]
@@ -169,7 +139,7 @@ fn released_runtime_reports_every_batch_command_as_admission_stopped() {
 }
 
 #[test]
-fn abandonment_worker_failure_closes_with_exact_inspection_evidence() {
+fn dropped_admitted_work_closes_with_exact_drain_evidence() {
     let root = tempdir().unwrap();
     let (profile, first_request, second_request) = disjoint_mutation_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
@@ -178,7 +148,6 @@ fn abandonment_worker_failure_closes_with_exact_inspection_evidence() {
     let identities = [first.intent().identity(), second.intent().identity()];
     let media_observer = serving.observer();
     let before = media_observer.media_counters();
-    serving.certification_fail_next_physical_signal_abandonment();
 
     drop(first);
     drop(second);
@@ -188,9 +157,12 @@ fn abandonment_worker_failure_closes_with_exact_inspection_evidence() {
     let closing = std::thread::spawn(move || finished.send(close.execute()).unwrap());
     let closed = outcome
         .recv_timeout(std::time::Duration::from_secs(5))
-        .expect("worker failure must not strand the bounded abandonment join");
+        .expect("dropped admitted work must not strand close");
     closing.join().unwrap();
-    assert!(closed.requires_inspection());
+    assert!(matches!(
+        closed,
+        worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
+    ));
     let after = media_observer.media_counters();
     assert_eq!(
         after.attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite),

@@ -67,14 +67,6 @@ impl RecoveryCoordination {
     }
 
     #[cfg(feature = "certification-test-authority")]
-    pub(crate) fn fail_signal_settlement_at_for_certification(
-        &self,
-        stage: worth_store::physical_runtime::PhysicalRecoveryStagingCommandStage,
-    ) {
-        self.owner.certification_fail_signal_settlement_at(stage);
-    }
-
-    #[cfg(feature = "certification-test-authority")]
     pub(crate) fn fail_reopen_scheduler_settlement_at_for_certification(
         &self,
         stage: worth_store::physical_runtime::PhysicalRecoveryFreshReopenStage,
@@ -84,30 +76,12 @@ impl RecoveryCoordination {
     }
 
     #[cfg(feature = "certification-test-authority")]
-    pub(crate) fn fail_reopen_signal_settlement_at_for_certification(
-        &self,
-        stage: worth_store::physical_runtime::PhysicalRecoveryFreshReopenStage,
-    ) {
-        self.owner
-            .certification_fail_reopen_signal_settlement_at(stage);
-    }
-
-    #[cfg(feature = "certification-test-authority")]
     pub(crate) fn fail_publication_scheduler_settlement_at_for_certification(
         &self,
         stage: worth_store::physical_runtime::PhysicalRecoveryPublicationCommandStage,
     ) {
         self.owner
             .certification_fail_publication_scheduler_settlement_at(stage);
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(crate) fn fail_publication_signal_settlement_at_for_certification(
-        &self,
-        stage: worth_store::physical_runtime::PhysicalRecoveryPublicationCommandStage,
-    ) {
-        self.owner
-            .certification_fail_publication_signal_settlement_at(stage);
     }
 
     #[cfg(feature = "certification-test-authority")]
@@ -124,12 +98,6 @@ impl RecoveryCoordination {
     pub(crate) fn fail_cleanup_eligibility_after_read_for_certification(&self) {
         self.owner
             .certification_fail_cleanup_eligibility_after_read();
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(crate) fn fail_cleanup_freshness_signal_settlement_for_certification(&self) {
-        self.owner
-            .certification_fail_cleanup_freshness_signal_settlement();
     }
 
     #[cfg(feature = "certification-test-authority")]

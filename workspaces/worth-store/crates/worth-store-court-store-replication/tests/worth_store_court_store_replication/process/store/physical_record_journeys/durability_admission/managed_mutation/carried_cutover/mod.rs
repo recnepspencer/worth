@@ -137,12 +137,10 @@ fn carried_cutover_roster_matches_full_scan_across_released_drops() {
     let two_manifests = audit(&serving);
     assert!(two_manifests.carried);
     assert_eq!(two_manifests.attempts.len(), 2);
-    assert!(
-        two_manifests
-            .attempts
-            .iter()
-            .any(|attempt| !rewritten.attempts.contains(attempt))
-    );
+    assert!(two_manifests
+        .attempts
+        .iter()
+        .any(|attempt| !rewritten.attempts.contains(attempt)));
     checkpoint(&serving, 0x42);
     retire(&serving, &mut second);
     let both_retired = audit(&serving);
@@ -210,14 +208,9 @@ fn carried_cutover_roster_matches_full_scan_across_released_drops() {
                 serving.pause_physical_mutation_at(PhysicalMutationCheckpoint::BeforeEffectCutover);
             reservation_gate.release();
             assert!(drop_gate.await_arrival());
-            serving
-                .certification_advance_physical_signal_clock(
-                    worth_signal::facade::ClockAdvanceRequest::new(
-                        worth_signal::facade::ClockDomain::MonotonicExecution,
-                        worth_signal::facade::ClockTick::new(5_000),
-                    ),
-                )
-                .unwrap();
+            serving.certification_elapse_next_mutation_deadline(
+                worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(5_000).unwrap(),
+            );
             drop_gate.release();
         });
         let result = orphan_handle.wait();

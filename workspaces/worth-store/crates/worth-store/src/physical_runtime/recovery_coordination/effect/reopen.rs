@@ -10,8 +10,6 @@ impl RecoveryFreshReopenOccurrence {
         root: worth_store_physical_backend::CompletedScheduledRecoveryReopenRead,
         selector_work: crate::physical_runtime::PhysicalWorkIdentity,
         root_work: crate::physical_runtime::PhysicalWorkIdentity,
-        selector_signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
-        root_signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
     ) -> Self {
         Self {
             session,
@@ -21,8 +19,6 @@ impl RecoveryFreshReopenOccurrence {
             root,
             selector_work,
             root_work,
-            selector_signal,
-            root_signal,
         }
     }
 

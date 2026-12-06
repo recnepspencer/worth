@@ -22,8 +22,6 @@ pub(crate) mod e2e_trace;
 pub(crate) mod executor;
 #[path = "failure/mod.rs"]
 pub(crate) mod failure;
-#[path = "invalidation/mod.rs"]
-pub(crate) mod invalidation;
 #[path = "locality/mod.rs"]
 pub(crate) mod locality;
 #[path = "post_dispatch_cancellation/mod.rs"]

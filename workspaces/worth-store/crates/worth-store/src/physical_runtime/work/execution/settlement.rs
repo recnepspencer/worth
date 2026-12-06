@@ -103,7 +103,6 @@ pub enum PhysicalWorkSettlementEvidence {
 
 pub struct PhysicalWorkNoEffectEvidence {
     failure: ArtifactTreeFailure,
-    pub(in crate::physical_runtime) retry: super::PhysicalRetryPayload,
 }
 
 impl PhysicalWorkNoEffectEvidence {

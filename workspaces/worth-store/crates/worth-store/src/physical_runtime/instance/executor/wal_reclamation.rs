@@ -7,7 +7,7 @@ use worth_store_physical_backend::{
 use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::work::{
     CompletedPhysicalWalReclamationAction, IndeterminatePhysicalWalReclamationAction,
-    PhysicalRetryPayload, PhysicalWalReclamationExecutorCommand,
+    PhysicalWalReclamationExecutorCommand,
 };
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
@@ -51,10 +51,7 @@ impl PhysicalWorkExecutor {
                 )
             }
             ScheduledArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure) => (
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: PhysicalRetryPayload::WalReclamation,
-                },
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
                 PhysicalEffectRecoveryObligation::Cleared,
             ),
             ScheduledArtifactTreePublicationEffectOutcome::Indeterminate(physical) => (

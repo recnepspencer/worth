@@ -1,6 +1,5 @@
 pub(crate) use {
     worth_store::physical_runtime::PhysicalExecutorCommand,
-    worth_store::physical_runtime::PhysicalSignalSettlementOutcome,
     worth_store::physical_runtime::PhysicalWorkEffectFate,
 };
 pub(crate) use {

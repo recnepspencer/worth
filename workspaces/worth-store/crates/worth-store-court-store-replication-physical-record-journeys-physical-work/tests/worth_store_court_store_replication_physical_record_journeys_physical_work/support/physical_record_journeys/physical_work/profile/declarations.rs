@@ -1,5 +1,5 @@
 pub(crate) use tempfile::tempdir;
-pub(crate) use worth_signal::facade::PartitionSubscription;
+pub(crate) use worth_store::physical_runtime::PhysicalAspectPartition;
 pub(crate) use {
     worth_foundational::aspects, worth_foundational::AspectMask, worth_foundational::MutationMask,
     worth_foundational::ProjectionMask, worth_foundational::ScalarAspectType,

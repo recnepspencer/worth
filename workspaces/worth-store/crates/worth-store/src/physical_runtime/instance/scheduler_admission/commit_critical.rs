@@ -102,7 +102,7 @@ mod tests {
     use worth_proof::TransitionOutcome;
     use worth_store_physical_backend::FilesystemAccessPosture;
 
-    use super::{PhysicalSchedulerAdmissionOwner, RecordSchedulerReservationDenial};
+    use super::PhysicalSchedulerAdmissionOwner;
     use crate::physical_runtime::record_serving::work_semantics::RecordWorkAdmission;
     use crate::physical_runtime::{
         CheckpointMemoryLimit, FilesystemMediaAdmission, GroupCommitDelay, GroupCommitLimit,
@@ -114,7 +114,7 @@ mod tests {
     };
 
     #[test]
-    fn owed_background_turn_refuses_maintenance_wal_append_but_admits_commit_critical_work() {
+    fn consecutive_foreground_reservations_wait_at_the_gate_instead_of_refusing() {
         let dir = tempfile::tempdir().expect("tempdir");
         let runtime = PhysicalStore::admit(
             PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), dir.path())
@@ -167,24 +167,10 @@ mod tests {
         )
         .expect("scheduler admission");
 
-        scheduler.note_ready_background();
-        for _ in 0..3 {
-            scheduler
-                .record_write(security, 4096, false, false)
-                .expect("foreground dispatch before owed turn");
+        for _ in 0..4 {
+            assert!(scheduler.record_write(security, 4096, false, false).is_ok());
         }
-        assert!(matches!(
-            scheduler.wal_append(security, 4096),
-            Err(RecordSchedulerReservationDenial::OwedBackgroundTurn)
-        ));
-        assert!(matches!(
-            scheduler.wal_durability_barrier(security),
-            Err(RecordSchedulerReservationDenial::OwedBackgroundTurn)
-        ));
-        assert!(matches!(
-            scheduler.record_write(security, 4096, false, false),
-            Err(RecordSchedulerReservationDenial::OwedBackgroundTurn)
-        ));
+        assert!(scheduler.wal_append(security, 4096).is_ok());
         assert!(scheduler.commit_wal_append(security, 4096).is_ok());
         assert!(scheduler.commit_wal_durability_barrier(security).is_ok());
         assert!(scheduler
@@ -196,9 +182,6 @@ mod tests {
         assert!(scheduler.root_candidate_sync(security).is_ok());
         assert!(scheduler.root_catalog_replacement(security).is_ok());
         assert!(scheduler.root_namespace_sync(security).is_ok());
-
-        scheduler.release_ready_background();
-        assert!(scheduler.wal_append(security, 4096).is_ok());
         assert!(scheduler.wal_durability_barrier(security).is_ok());
     }
 }
