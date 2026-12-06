@@ -353,5 +353,6 @@ fn conditional_temporal_custody_live_logical_discharge_does_not_republish_cleanu
         .reclaim();
 }
 
+mod concurrent_publication;
 mod event_reset;
 mod writeback;

@@ -15,10 +15,9 @@ pub(super) fn branch_posture(cause: &BridgeAuthoredBranchDenial) -> Posture {
         Denial::UnknownBranch { .. } => (NotFound, Final),
         Denial::Poisoned { .. } => (Defect, Escalate),
         Denial::ReadmissionRequired { .. } => (Indeterminate, Escalate),
-        Denial::RegistryContactHeld { .. }
-        | Denial::ForkReserved { .. }
+        Denial::ForkReserved { .. }
         | Denial::ForkPreparing { .. }
-        | Denial::ProjectionContactHeld { .. }
+        | Denial::Retiring { .. }
         | Denial::Preparing { .. }
         | Denial::Pending { .. } => (Conflict, Retry(AfterBackoff)),
     }

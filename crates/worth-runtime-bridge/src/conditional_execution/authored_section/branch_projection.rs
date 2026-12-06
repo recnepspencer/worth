@@ -7,7 +7,7 @@ use crate::conditional_execution::{
     lowering_registry::BridgeConditionalLoweringRegistry, retention::BridgeRetentionLedger,
     BridgeInstalledConditionalLowering,
 };
-use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use worth_foundational::facade::{DurableSignalBranchIdentity, SignalBranchAdvanceIdentity};
 use worth_signal::facade::NodeId;
 mod correspondence_posture;
@@ -31,6 +31,7 @@ pub(in crate::conditional_execution) struct BranchProjection {
 pub(in crate::conditional_execution) enum BranchPosture {
     Serving,
     Stopped,
+    Retiring,
     ForkPreparing {
         target: DurableSignalBranchIdentity,
     },
@@ -89,9 +90,6 @@ pub enum BridgeAuthoredBranchDenial {
     Stopped {
         branch: DurableSignalBranchIdentity,
     },
-    RegistryContactHeld {
-        branch: DurableSignalBranchIdentity,
-    },
     ForkReserved {
         branch: DurableSignalBranchIdentity,
     },
@@ -102,7 +100,7 @@ pub enum BridgeAuthoredBranchDenial {
     UnknownBranch {
         branch: DurableSignalBranchIdentity,
     },
-    ProjectionContactHeld {
+    Retiring {
         branch: DurableSignalBranchIdentity,
     },
     Preparing {
@@ -122,7 +120,9 @@ pub enum BridgeAuthoredBranchDenial {
     },
 }
 pub struct BridgeAuthoredBranchView<'a> {
-    branch: MutexGuard<'a, Box<ReadmittedBranch>>,
+    section: &'a BridgeAuthoredSection,
+    definitions: &'a [Arc<BridgeInstalledConditionalLowering>],
+    retention: &'a BridgeRetentionLedger,
 }
 impl BridgeReadmittedAuthoredAssembly {
     pub(in crate::conditional_execution) fn program(&self) -> Arc<Program> {
@@ -164,10 +164,22 @@ impl BridgeReadmittedAuthoredAssembly {
         inspect: impl FnOnce(BridgeAuthoredBranchView<'_>) -> R,
     ) -> Result<R, BridgeAuthoredBranchDenial> {
         let projection = self.branches.projection(branch)?;
-        let view = BridgeAuthoredBranchView {
-            branch: projection.serving(branch)?,
-        };
-        Ok(inspect(view))
+        let serving = projection.serving(branch)?;
+        let section = serving.section.clone();
+        let definitions: Vec<_> = serving
+            .lowerings
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        let retention = Arc::clone(&serving.retention);
+        drop(serving);
+        Ok(inspect(BridgeAuthoredBranchView {
+            section: &section,
+            definitions: &definitions,
+            retention: &retention,
+        }))
     }
 }
 impl BranchProjection {
@@ -175,14 +187,13 @@ impl BranchProjection {
         &self,
         branch: DurableSignalBranchIdentity,
     ) -> Result<MutexGuard<'_, Box<ReadmittedBranch>>, BridgeAuthoredBranchDenial> {
-        let guard = self.state.try_lock().map_err(|denial| match denial {
-            TryLockError::WouldBlock => {
-                BridgeAuthoredBranchDenial::ProjectionContactHeld { branch }
-            }
-            TryLockError::Poisoned(_) => BridgeAuthoredBranchDenial::Poisoned { branch },
-        })?;
+        let guard = self
+            .state
+            .lock()
+            .map_err(|_| BridgeAuthoredBranchDenial::Poisoned { branch })?;
         match guard.posture {
             BranchPosture::Serving => Ok(guard),
+            BranchPosture::Retiring => Err(BridgeAuthoredBranchDenial::Retiring { branch }),
             BranchPosture::Stopped => Err(BridgeAuthoredBranchDenial::Stopped { branch }),
             BranchPosture::ForkPreparing { target } => {
                 Err(BridgeAuthoredBranchDenial::ForkPreparing { branch, target })
@@ -207,36 +218,29 @@ impl BranchProjection {
         &self,
         branch: DurableSignalBranchIdentity,
     ) -> Result<MutexGuard<'_, Box<ReadmittedBranch>>, BridgeAuthoredBranchDenial> {
-        let guard = self.state.try_lock().map_err(|denial| match denial {
-            TryLockError::WouldBlock => {
-                BridgeAuthoredBranchDenial::ProjectionContactHeld { branch }
-            }
-            TryLockError::Poisoned(_) => BridgeAuthoredBranchDenial::Poisoned { branch },
-        })?;
+        let guard = self
+            .state
+            .lock()
+            .map_err(|_| BridgeAuthoredBranchDenial::Poisoned { branch })?;
         guard.posture.require_installed_correspondence(branch)?;
         Ok(guard)
     }
 }
 impl BridgeAuthoredBranchView<'_> {
     pub fn authored_section(&self) -> &BridgeAuthoredSection {
-        &self.branch.section
+        self.section
     }
-    /// Inspection retains a registry read contact only for this callback.
+    /// Inspect the definitions captured with the authored section.
     pub fn with_conditional_definitions<R>(
         &self,
         inspect: impl FnOnce(&mut dyn Iterator<Item = Arc<BridgeInstalledConditionalLowering>>) -> R,
     ) -> R {
-        let lowerings = self
-            .branch
-            .lowerings
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        inspect(&mut lowerings.values().cloned())
+        inspect(&mut self.definitions.iter().cloned())
     }
     pub fn conditional_retention(
         &self,
     ) -> crate::conditional_execution::BridgeConditionalRetentionObservation {
-        self.branch.retention.observation()
+        self.retention.observation()
     }
 }
 impl Drop for ReadmittedBranch {

@@ -31,6 +31,7 @@ pub enum BridgeDurableForkPublicationDenial {
 }
 type D = BridgeDurableForkPublicationDenial;
 enum Phase {
+    SourceReserved,
     Preparing,
     Prepared(SignalBranchAdvanceIdentity),
     Committed(SignalBranchAdvanceIdentity),
@@ -47,24 +48,25 @@ impl Drop for Reservation {
         if matches!(self.phase, Phase::Installed) {
             return;
         }
-        let mut slots = self
-            .registry
-            .slots
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match self.phase {
-            Phase::Preparing | Phase::Prepared(_) => {
-                slots.remove(&self.target);
+        if !matches!(self.phase, Phase::SourceReserved) {
+            let mut slots = self
+                .registry
+                .slots
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match self.phase {
+                Phase::Preparing | Phase::Prepared(_) => {
+                    slots.remove(&self.target);
+                }
+                Phase::Committed(original) => {
+                    *slots
+                        .get_mut(&self.target)
+                        .expect("original retains its exact reserved slot") =
+                        BranchSlot::ReadmissionRequired(original);
+                }
+                Phase::SourceReserved | Phase::Installed => unreachable!("no target cleanup"),
             }
-            Phase::Committed(original) => {
-                *slots
-                    .get_mut(&self.target)
-                    .expect("original retains its exact reserved slot") =
-                    BranchSlot::ReadmissionRequired(original);
-            }
-            Phase::Installed => unreachable!("installed reservation returns above"),
         }
-        drop(slots);
         self.source
             .state
             .lock()
@@ -158,25 +160,6 @@ impl BridgeReadmittedAuthoredAssembly {
                 .map_err(size_denial)?,
             )
             .map_err(request_denial)?;
-        let mut slots = self.branches.slots.try_lock().map_err(|cause| {
-            D::Branch(match cause {
-                std::sync::TryLockError::WouldBlock => {
-                    BridgeAuthoredBranchDenial::RegistryContactHeld { branch: target }
-                }
-                std::sync::TryLockError::Poisoned(_) => {
-                    BridgeAuthoredBranchDenial::Poisoned { branch: target }
-                }
-            })
-        })?;
-        match slots.entry(target) {
-            Entry::Occupied(_) => return Err(D::TargetOccupied { branch: target }),
-            Entry::Vacant(entry) => {
-                entry.insert(BranchSlot::Reserved {
-                    memory: entry_memory,
-                });
-            }
-        }
-        drop(slots);
         let inherited = serving
             .lowerings
             .read()
@@ -186,13 +169,31 @@ impl BridgeReadmittedAuthoredAssembly {
             .collect();
         serving.posture = BranchPosture::ForkPreparing { target };
         drop(serving);
+        // Registry-wide inspection can take slots before projection state.
+        // Publish the source reservation first, then acquire slots on its own.
+        let mut reservation = Reservation {
+            registry: Arc::clone(&self.branches),
+            source: projection,
+            target,
+            phase: Phase::SourceReserved,
+        };
+        {
+            let mut slots =
+                self.branches.slots.lock().map_err(|_| {
+                    D::Branch(BridgeAuthoredBranchDenial::Poisoned { branch: target })
+                })?;
+            match slots.entry(target) {
+                Entry::Occupied(_) => return Err(D::TargetOccupied { branch: target }),
+                Entry::Vacant(entry) => {
+                    entry.insert(BranchSlot::Reserved {
+                        memory: entry_memory,
+                    });
+                }
+            }
+            reservation.phase = Phase::Preparing;
+        }
         Ok(Box::new(Pending {
-            reservation: Reservation {
-                registry: Arc::clone(&self.branches),
-                source: projection,
-                target,
-                phase: Phase::Preparing,
-            },
+            reservation,
             program: self.program(),
             inherited,
             prepared: None,
@@ -318,7 +319,7 @@ impl SignalDurableProjectionPublication for Pending {
     fn committed(mut self: Box<Self>, branch: &SignalDurableBranchHandle) {
         let original = match self.reservation.phase {
             Phase::Prepared(original) => original,
-            Phase::Preparing | Phase::Committed(_) | Phase::Installed => {
+            Phase::SourceReserved | Phase::Preparing | Phase::Committed(_) | Phase::Installed => {
                 unreachable!("ACK follows actual preparation")
             }
         };
@@ -328,6 +329,12 @@ impl SignalDurableProjectionPublication for Pending {
             .prepared
             .take()
             .expect("exact target prepared before I/O");
+        let signal_branch = projection
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .signal_branch
+            .clone();
         let mut slots = self
             .reservation
             .registry
@@ -343,12 +350,6 @@ impl SignalDurableProjectionPublication for Pending {
                 unreachable!("original owns reservation")
             }
         };
-        let signal_branch = projection
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .signal_branch
-            .clone();
         self.reservation
             .registry
             .signals
