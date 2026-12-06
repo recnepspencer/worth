@@ -8,6 +8,34 @@ use worth_relational::facade::{
 
 use super::{Denial, DerivedTouches, TouchedRecord, TouchedRecords, WorthQueryPrimaryGraphLayout};
 
+/// A producer's original request receipt remains with the branch that ran it.
+/// Any other unclaimed creation could carry application state into a merge.
+pub(super) fn has_unclaimed_application_writes(
+    read: &CommitSpanRead<'_>,
+    layout: &WorthQueryPrimaryGraphLayout,
+) -> bool {
+    if read.unclaimed_edit_creations.is_empty() {
+        return false;
+    }
+    use worth_relational::facade::history::RelationalDescriptiveTouch;
+    let receipt_kind = layout.provider_idempotency().entity_kind;
+    let receipts: BTreeSet<_> = read
+        .touches
+        .iter()
+        .filter_map(|touch| match touch {
+            RelationalDescriptiveTouch::EntityLifecycle { entity, kind }
+                if *kind == receipt_kind =>
+            {
+                Some(RecordRef::Entity(*entity))
+            }
+            _ => None,
+        })
+        .collect();
+    read.unclaimed_edit_creations
+        .iter()
+        .any(|record| !receipts.contains(record))
+}
+
 pub(super) enum TouchOrigin<P> {
     Authored,
     Coupled(P),
@@ -16,7 +44,7 @@ pub(super) enum TouchOrigin<P> {
 
 impl<'a> TouchOrigin<&'a Produced> {
     pub(super) fn of(read: &CommitSpanRead<'a>, record: &RecordRef) -> Self {
-        if read.settlement_coupled {
+        if read.partitions_output_touches {
             read.derived_origins
                 .iter()
                 .find(|(id, _)| id == record)
@@ -176,10 +204,11 @@ mod tests {
             touches: &[],
             index_row_touches: Some(&[]),
             publishes_derived_output: true,
-            settlement_coupled: true,
+            partitions_output_touches: true,
             produced: None,
             derived_records: &[output.clone()],
             derived_origins: &[(output.clone(), &meaning)],
+            unclaimed_edit_creations: &[],
         };
 
         let mut derived_record = SharedOrigins::default();
@@ -210,7 +239,7 @@ mod tests {
         );
 
         read.commit = CommitId(2);
-        read.settlement_coupled = false;
+        read.partitions_output_touches = false;
         derived_record.note(read.commit, TouchOrigin::of(&read, &output));
         assert_eq!(
             derived_record.routes(mode, true, false).collect::<Vec<_>>(),

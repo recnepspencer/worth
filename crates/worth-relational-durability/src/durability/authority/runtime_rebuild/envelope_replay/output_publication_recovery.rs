@@ -83,7 +83,7 @@ impl RecordedOutputPublication {
                         prior_endpoints,
                     )?;
                 }
-                Edit { sources }
+                Edit { sources, .. }
                 | MemberEditRetirement { sources, .. }
                 | MemberEditRestoration { sources, .. }
                 | Retirement { later: sources, .. }
@@ -204,14 +204,32 @@ impl RecordedOutputPublication {
     /// canonical history rather than from a warm selector.
     pub fn install(
         &self,
+        execution: &ExecutionRequest<'_, '_>,
         candidate: &mut CanonicalCommitEnvelopeBody,
-    ) -> RequiredOutputPublicationPositions {
+    ) -> Result<RequiredOutputPublicationPositions, worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::TransactionCommitError> {
+        if let Some(group) = &self.coupled
+            && let Some(partition) = group.edit_output_partition()
+        {
+            use worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::origin_denial;
+            let matches = execution
+                .run_native_with_checkpoint(|context| {
+                    partition.matches_applied_patch(
+                        &group.participants, &candidate.patch.authoritative_record_patches, context,
+                    )
+                })
+                .map_err(worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::retention::origin_request)?
+                .0
+                .map_err(stopped)?;
+            if !matches {
+                return Err(origin_denial("coupled edit writer partition differs from replayed writes"));
+            }
+        }
         *candidate.owner_required_output_origin_mut() = self.origin.clone();
         *candidate.owner_coupled_authored_publication_mut() = self.coupled.clone();
         *candidate.owner_authored_cascade_retirement_mut() = self.authored_retirement.clone();
         *candidate.owner_authored_cascade_restoration_mut() = self.authored_restoration.clone();
         *candidate.owner_producer_cascade_retirement_mut() = self.producer_retirement.clone();
-        RequiredOutputPublicationPositions::unresolved_at(candidate.commit.commit_id)
+        Ok(RequiredOutputPublicationPositions::unresolved_at(candidate.commit.commit_id))
     }
 }
 
@@ -361,7 +379,7 @@ fn coupled_subject(sources: &CanonicalCoupledAuthoredSources) -> Option<EntityId
             .first()
             .or_else(|| dependent_sources.first())
             .copied(),
-        CanonicalCoupledAuthoredSources::Edit { sources }
+        CanonicalCoupledAuthoredSources::Edit { sources, .. }
         | CanonicalCoupledAuthoredSources::MemberEditRetirement { sources, .. }
         | CanonicalCoupledAuthoredSources::MemberEditRestoration { sources, .. } => {
             sources.first().copied()

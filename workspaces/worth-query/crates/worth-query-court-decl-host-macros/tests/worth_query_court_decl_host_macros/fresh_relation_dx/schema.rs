@@ -110,9 +110,17 @@ pub struct GraphRow {
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = NodeFacts, fragment = Records, entity = Node)]
 pub struct NodeRow {
-    #[worth_query(equality)]
+    #[worth_query(equality, unique, read_only)]
     pub key: u64,
+    pub note: u64,
+    pub score: u64,
 }
+
+pub const REMOVE_BASE_LINK: u64 = 3;
+pub const REMOVE_NEW_LINK: u64 = 4;
+pub const EDIT_OUTPUT_NOTE: u64 = 9;
+pub const CREATE_UNCLAIMED_GRAPH: u64 = 11;
+pub const EDIT_PRESERVED_OUTPUT_NOTE: u64 = 12;
 
 worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {
     identity: worth_query_identity!(GRAPHS, denial)

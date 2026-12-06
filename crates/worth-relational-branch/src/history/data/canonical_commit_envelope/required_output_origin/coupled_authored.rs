@@ -2,11 +2,17 @@
 use super::*;
 use std::sync::Arc;
 
+pub mod output_partition;
+use output_partition::CanonicalEditOutputPartition;
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CanonicalCoupledAuthoredSources {
     /// The prefix source followed by every consumed later stage, in apply order.
     Edit {
         sources: Vec<crate::identity::data::EntityId>,
+        /// Native writer custody, present only for an exactly attributed edit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output_partition: Option<CanonicalEditOutputPartition>,
     },
     Retirement {
         prefix: Arc<CanonicalAuthoredRetirement>,
@@ -48,7 +54,7 @@ impl CanonicalCoupledAuthoredSources {
 
     pub fn edit_sources(&self) -> Option<&[crate::identity::data::EntityId]> {
         match self {
-            Self::Edit { sources }
+            Self::Edit { sources, .. }
             | Self::MemberEditRetirement { sources, .. }
             | Self::MemberEditRestoration { sources, .. } => Some(sources),
             _ => None,
@@ -82,6 +88,15 @@ pub struct CanonicalCoupledAuthoredPublication {
     pub _decoded_memory: Option<Arc<worth_execution::ExecutionMemoryReservation>>,
 }
 impl CanonicalCoupledAuthoredPublication {
+    pub fn edit_output_partition(&self) -> Option<&CanonicalEditOutputPartition> {
+        match &self.sources {
+            CanonicalCoupledAuthoredSources::Edit { output_partition, .. } => {
+                output_partition.as_ref()
+            }
+            _ => None,
+        }
+    }
+
     pub fn participant_decode_storage(capacity: usize) -> Option<u64> {
         u64::try_from(
             std::alloc::Layout::array::<CanonicalCoupledParticipant>(capacity)

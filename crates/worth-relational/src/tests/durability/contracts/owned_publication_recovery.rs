@@ -303,7 +303,7 @@ fn wal_replay_refuses_a_coupled_edit_whose_source_is_not_live() {
                 .unwrap(),
         )
         .unwrap();
-        let CanonicalCoupledAuthoredSources::Edit { sources } = &mut event.sources else {
+        let CanonicalCoupledAuthoredSources::Edit { sources, .. } = &mut event.sources else {
             panic!("the sealed shape is a non-settlement edit")
         };
         sources
@@ -328,6 +328,46 @@ fn wal_replay_refuses_a_coupled_edit_whose_source_is_not_live() {
                     source.local_slot_value(),
                     source.generation_value() + 1,
                 );
+            }),
+        ],
+    );
+}
+
+#[test]
+fn wal_replay_refuses_a_coupled_edit_partition_with_an_omitted_or_misattributed_write() {
+    use crate::history::data::CanonicalCoupledAuthoredSources;
+    fn rewrite(body: &mut Body, tamper: impl FnOnce(&mut Vec<serde_json::Value>)) {
+        let event = Arc::get_mut(
+            body.owner_coupled_authored_publication_mut()
+                .as_mut()
+                .unwrap(),
+        )
+        .unwrap();
+        let CanonicalCoupledAuthoredSources::Edit {
+            output_partition, ..
+        } = &mut event.sources
+        else {
+            panic!("the sealed shape is an ordinary coupled edit");
+        };
+        let mut encoded = serde_json::to_value(output_partition.as_ref().unwrap()).unwrap();
+        tamper(encoded["writes"].as_array_mut().unwrap());
+        *output_partition = Some(serde_json::from_value(encoded).unwrap());
+    }
+    const REFUSAL: &str = "coupled edit writer partition differs from replayed writes";
+    SealedOwnedShape::refuses_each(
+        SealedOwnedShape::coupled_edit,
+        &[
+            (REFUSAL, |_, body| {
+                rewrite(body, |writes| assert!(writes.pop().is_some()))
+            }),
+            (REFUSAL, |_, body| {
+                rewrite(body, |writes| {
+                    let write = writes
+                        .iter_mut()
+                        .find(|write| write[1] == serde_json::json!({"Output": 0}))
+                        .expect("the producer published an owned write");
+                    write[1] = serde_json::json!("Authored");
+                })
             }),
         ],
     );

@@ -111,7 +111,7 @@ impl RelationalRuntime {
                 | CanonicalCoupledAuthoredSources::MemberEditRetirement { prefix, .. } => {
                     prefix.anchor
                 }
-                CanonicalCoupledAuthoredSources::Edit { sources }
+                CanonicalCoupledAuthoredSources::Edit { sources, .. }
                 | CanonicalCoupledAuthoredSources::Settlement { sources, .. } => {
                     *sources.first().ok_or_else(|| {
                         crate::transactions::data::outcomes::transaction_commit_error::origin_denial(

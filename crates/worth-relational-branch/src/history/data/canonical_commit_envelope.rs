@@ -71,8 +71,8 @@ pub use required_output_origin::{
     OutputOriginHistory, OwnedValidatedOutputOrigins, ValidatedOutputOrigins,
 };
 
-pub mod index_row_touches;
 pub mod draft;
+pub mod index_row_touches;
 pub mod readmission_memory;
 pub use readmission_memory::{
     CanonicalEnvelopeReadmissionMemory, CodecDeclarationsReadmissionMemory,
@@ -255,13 +255,6 @@ impl CanonicalCommitEnvelopeBody {
             || self.coupled_authored_publication.is_some()
             || self.producer_cascade_retirement.is_some()
             || self.historical_output_selection.is_some()
-    }
-
-    /// Whether this commit couples producer outputs into a branch settlement.
-    pub fn is_settlement_coupled(&self) -> bool {
-        self.coupled_authored_publication
-            .as_ref()
-            .is_some_and(|coupled| coupled.sources.settlement_sources().is_some())
     }
 
     pub fn descriptive_touches(&self) -> &RelationalDescriptiveTouchGraph {

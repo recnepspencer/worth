@@ -27,15 +27,16 @@ pub struct CommitSpanRead<'a> {
     /// The commit published output a producer derived, beside or instead of
     /// what its author wrote.
     pub publishes_derived_output: bool,
-    /// Whether the commit is a settlement-coupled commit combining authored
-    /// merge/patch changes with coupled producer outputs.
-    pub settlement_coupled: bool,
+    /// Whether the commit retains an authenticated writer partition.
+    pub partitions_output_touches: bool,
     /// The route of the output whose producer wrote all of the commit, if one did.
     pub produced: Option<&'a RequiredOutputPublicationMeaning>,
-    /// Every record an output publication of the commit holds as its own.
+    /// Output records used to classify a scoped read of this commit.
     pub derived_records: &'a [RecordRef],
-    /// Each record an output publication holds, paired with its producing route.
+    /// Per-record producer attribution, including links removed by a producer.
     pub derived_origins: &'a [(RecordRef, &'a RequiredOutputPublicationMeaning)],
+    /// Producer creations outside the output roster, still requiring a kind owner.
+    pub unclaimed_edit_creations: &'a [RecordRef],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -121,9 +121,14 @@ fn written_sources(
     use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
     let mut bytes = OwnerAllocation::default();
     let (mut authored, mut dependents, mut body) = (None, None, None);
+    let mut partition = false;
     value.fields(request, |field, value| {
         let mut nonempty = false;
         let nested = match field {
+            "output_partition" if !settlement && !partition => {
+                partition = true;
+                edit_partition(value, request)?
+            }
             "body_commands" if settlement && body.is_none() => {
                 let allocation = vector::<u64>(value, request, |_| {
                     nonempty = true;
@@ -161,4 +166,20 @@ fn written_sources(
         }
         _ => Err(Refusal::NonCanonicalPayload),
     }
+}
+
+fn edit_partition(
+    value: BorrowedPayload<'_>,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<OwnerAllocation, Refusal> {
+    use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::coupled_authored::output_partition::EditWriteOwner;
+    let mut writes = None;
+    value.fields(request, |field, value| {
+        if field != "writes" || writes.is_some() {
+            return Err(Refusal::NonCanonicalPayload);
+        }
+        writes = Some(vector::<EditWriteOwner>(value, request, |_| Ok(OwnerAllocation::default()))?);
+        Ok(())
+    })?;
+    writes.ok_or(Refusal::NonCanonicalPayload)
 }

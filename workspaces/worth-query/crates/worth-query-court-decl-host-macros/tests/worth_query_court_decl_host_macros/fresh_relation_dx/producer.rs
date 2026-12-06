@@ -48,7 +48,10 @@ macro_rules! preserve_action {
     };
 }
 
-preserve_action!(Update, UpdateInput, UpdateOp, UpdateBinding, read_relations: [Link];);
+preserve_action!(Update, UpdateInput, UpdateOp, UpdateBinding,
+    read_relations: [Link]; links: [Link]; unlinks: [Link];
+    read_fields: [NodeRow::COL.score]; writes: [NodeRow::COL.score];
+    creates: [Graph]; writes_records: [GraphFacts];);
 preserve_action!(Replace, ReplaceInput, ReplaceOp, ReplaceBinding, links: [Link]; unlinks: [Link];);
 
 impl OperationReads<ReplaceOp> for Link {}
@@ -217,8 +220,17 @@ impl OperationHandler<GraphSchema, InitialBinding> for Deriver {
                 .map_err(execution)?;
             let mut view = writer.fragment(Records).map_err(execution)?;
             let target = node.for_fragment();
-            view.write(&target, NodeFacts, &NodeRow { key }, &mut |_, _| Ok(()))
-                .map_err(execution)?;
+            view.write(
+                &target,
+                NodeFacts,
+                &NodeRow {
+                    key,
+                    note: 0,
+                    score: 0,
+                },
+                &mut |_, _| Ok(()),
+            )
+            .map_err(execution)?;
             view.link(&target, NodeOf, &graph.for_fragment())
                 .map_err(execution)?;
             Ok(node)
@@ -269,19 +281,25 @@ impl OperationHandler<GraphSchema, UpdateBinding> for Deriver {
 
     fn decide(
         &self,
-        _: &Update,
+        input: &Update,
         reader: &mut DecisionReader<'_, '_, '_, GraphSchema, UpdateBinding>,
     ) -> Result<Nodes, Failure> {
         let (a, b, c) = prior(reader)?;
-        assert_eq!(
-            reader
-                .relations_from(Link::reference(), &a)
-                .map_err(execution)?
-                .len(),
-            1
-        );
+        match input.left {
+            REMOVE_BASE_LINK => {
+                reader
+                    .relations_from(Link::reference(), &a)
+                    .map_err(execution)?;
+            }
+            REMOVE_NEW_LINK => {
+                reader
+                    .relations_from(Link::reference(), &c)
+                    .map_err(execution)?;
+            }
+            _ => {}
+        }
         Ok((
-            reader.mutation_target(&a).map_err(execution)?,
+            reader.write_target(&a).map_err(execution)?,
             reader.mutation_target(&b).map_err(execution)?,
             reader.mutation_target(&c).map_err(execution)?,
         ))
@@ -289,13 +307,36 @@ impl OperationHandler<GraphSchema, UpdateBinding> for Deriver {
 
     fn build_candidate(
         &self,
-        _: &Update,
+        input: &Update,
         (a, b, c): Nodes,
         writer: &mut CandidateWriter<'_, GraphSchema, UpdateBinding>,
     ) -> Result<(), Failure> {
         let a = writer.projected_entity(&a).map_err(execution)?;
         let b = writer.projected_entity(&b).map_err(execution)?;
         let c = writer.projected_entity(&c).map_err(execution)?;
+        match input.left {
+            REMOVE_BASE_LINK => writer
+                .unlink(Link::reference(), &a, &b)
+                .map_err(execution)?,
+            REMOVE_NEW_LINK => writer
+                .unlink(Link::reference(), &c, &b)
+                .map_err(execution)?,
+            EDIT_OUTPUT_NOTE => writer
+                .write_field(&a, NodeRow::COL.score, 10)
+                .map_err(execution)?,
+            CREATE_UNCLAIMED_GRAPH => super::unowned_output::create_graph(writer, &a)?,
+            _ => {}
+        }
+        if matches!(input.left, 1 | EDIT_PRESERVED_OUTPUT_NOTE) {
+            writer
+                .link(Link::reference(), "cb", &c, &b)
+                .map_err(execution)?;
+        }
+        if input.right == 1 {
+            writer
+                .link(Link::reference(), "ba", &b, &a)
+                .map_err(execution)?;
+        }
         writer.preserve_output::<KeptA>(&a).map_err(execution)?;
         writer.preserve_output::<KeptB>(&b).map_err(execution)?;
         writer.preserve_output::<KeptC>(&c).map_err(execution)
@@ -329,7 +370,7 @@ impl OperationHandler<GraphSchema, ReplaceBinding> for Deriver {
         let a = writer.projected_entity(&a).map_err(execution)?;
         let b = writer.projected_entity(&b).map_err(execution)?;
         let c = writer.projected_entity(&c).map_err(execution)?;
-        if input.left == 1 && input.right == 1 {
+        if matches!(input.left, 1 | REMOVE_BASE_LINK | REMOVE_NEW_LINK) && input.right == 1 {
             writer
                 .link(Link::reference(), "ac", &a, &c)
                 .map_err(execution)?;

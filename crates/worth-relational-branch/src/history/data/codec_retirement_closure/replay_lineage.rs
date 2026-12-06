@@ -14,6 +14,8 @@ use crate::history::data::canonical_commit_envelope::{
 use crate::history::data::{CommitId, RequiredOutputRoutePosition};
 use crate::internal_port::branch::basis::AdmittedRelationalBranchBasisFieldsPort as _;
 
+mod edit_writers;
+
 pub fn authenticate(
     execution: &ExecutionRequest<'_, '_>,
     durable: &CanonicalCommitEnvelopeBody,
@@ -29,7 +31,8 @@ pub fn authenticate(
     let mut history = OutputOriginHistory::default();
     execution
         .in_scope(|lease| {
-            for origin in durable.output_origins() {
+            let edit_writers = edit_writers::EditWriterRecords::open(durable, lease, context)?;
+            for (ordinal, origin) in durable.output_origins().enumerate() {
                 use CanonicalOutputPublication::*;
                 charge(context, 1)?;
                 let mut selected_route = || {
@@ -95,6 +98,7 @@ pub fn authenticate(
                     .ok_or("recorded output predecessor is absent")?;
                 let prior = frame.output_origin_for_route(&origin.meaning, context)?;
                 super::publication_succession::validate_route(&runtime, current, prior, context)?;
+                edit_writers.check_predecessor(ordinal, origin, prior, context)?;
                 if matches!(origin.publication, Preserve { .. })
                     && let Some(relations) = settlement_predecessor_relations.as_deref_mut()
                 {

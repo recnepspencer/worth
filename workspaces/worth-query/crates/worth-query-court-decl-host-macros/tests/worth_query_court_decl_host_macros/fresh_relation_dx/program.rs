@@ -1,5 +1,6 @@
 use std::{path::Path, time::Duration};
 
+use super::unowned_output::{self, UnownedFeature};
 use super::{actions::*, producer::*, schema::*};
 use worth_query_decl::facade::{
     application_program::*,
@@ -38,7 +39,8 @@ impl ApplicationChangeShape for GraphChange {
 #[derive(WorthQueryFeature)]
 #[worth_query(
     schema = GraphSchema, identity = "fresh-relation.entry",
-    provides(GraphOutput), actions((EditGraphBinding, GraphEdited), (InspectBinding, GraphInspected)),
+    provides(GraphOutput),
+    actions((EditGraphBinding, GraphEdited), (EditAndDeriveBinding, GraphEditedAndDerived), (InspectBinding, GraphInspected)),
     locality_and_change = (OneGraph, GraphChange),
 )]
 pub struct Entry;
@@ -106,16 +108,23 @@ impl ApplicationConnectionIdentity for DeriveNodes {
 }
 impl ApplicationOccurrenceConnectionBinding<GraphSchema, Entry, NodesFeature> for DeriveNodes {}
 impl WorthQueryApplicationRequiredOutputConnection<GraphSchema> for DeriveNodes {
-    type Source = EditGraphBinding;
+    type Source = EditAndDeriveBinding;
     type Demand = NodeDemand;
     const IDENTITY: &'static str = <Self as ApplicationConnectionIdentity>::IDENTITY;
     fn demand_from_source(
-        edit: &EditGraph,
+        edit: &EditAndDerive,
     ) -> Result<NodeDemand, WorthQueryRequiredOutputConnectionDenial> {
         Ok(NodeDemand(edit.graph))
     }
 }
-pub type NodeGraph = ApplicationDemandOutputGraph<
+impl WorthQueryApplicationRequiredOutputSource<GraphSchema, DeriveNodes> for EditAndDeriveBinding {
+    fn demand_from_source(
+        edit: &EditAndDerive,
+    ) -> Result<NodeDemand, WorthQueryRequiredOutputConnectionDenial> {
+        <DeriveNodes as WorthQueryApplicationRequiredOutputConnection<GraphSchema>>::demand_from_source(edit)
+    }
+}
+pub type NodeGraph = ApplicationOutputGraph<
     ApplicationConnectionRef<
         GraphSchema,
         Entry,
@@ -140,9 +149,11 @@ impl Registration<GraphSchema> for Contracts {
     {
         let schema = Entry::declare_members(schema);
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
-        let schema = NodesFeature::declare_members(schema)
+        let schema = NodesFeature::declare_members(UnownedFeature::declare_members(schema))
             .declared_operation::<EditGraphOp>(definition(EditGraphOp::reference()))
             .application_mutation_binding::<EditGraphBinding>()
+            .declared_operation::<EditAndDeriveOp>(definition(EditAndDeriveOp::reference()))
+            .application_mutation_binding::<EditAndDeriveBinding>()
             .declared_operation::<InspectOp>(definition(InspectOp::reference()))
             .application_mutation_binding::<InspectBinding>()
             .declared_operation::<InitialOp>(definition(InitialOp::reference()))
@@ -158,6 +169,7 @@ impl Registration<GraphSchema> for Contracts {
                 GovernancePolicy::reference(),
                 [path.allow(Owner::reference())],
             );
+        let schema = unowned_output::register_operations(schema);
         Ok(if DECLARE_OUTPUT_READ.get() {
             schema.operation_read_relation(ReplaceOp::reference(), Link::reference())
         } else {
@@ -166,7 +178,7 @@ impl Registration<GraphSchema> for Contracts {
     }
 }
 
-fn definition<Op, Input>(
+pub(super) fn definition<Op, Input>(
     operation: ApplicationOperationRef<GraphSchema, Op, Input>,
 ) -> ApplicationOperationDefinition<GraphSchema, Op, Input> {
     operation
@@ -191,6 +203,7 @@ impl WorthQueryApplicationContribution<GraphSchema> for GraphContribution {
         contracts.feature::<Pair>()?;
         contracts.producer::<Fresh>()?;
         contracts.conditional::<FreshReadiness>()?;
+        unowned_output::contracts(contracts)?;
         Ok(())
     }
 
@@ -199,10 +212,12 @@ impl WorthQueryApplicationContribution<GraphSchema> for GraphContribution {
         setup: &mut WorthQueryApplicationContributionSetup<'_, GraphSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<EditGraphBinding, _>(OwnerActions)?;
+        setup.handler::<EditAndDeriveBinding, _>(OwnerActions)?;
         setup.handler::<InspectBinding, _>(OwnerActions)?;
         setup.handler::<ReplaceBinding, _>(Deriver)?;
         setup.producer::<Fresh>(Deriver)?;
         setup.conditional::<FreshReadiness>(())?;
+        unowned_output::configure(setup)?;
         setup.feature::<Pair>(WorthQueryFeatureRuntime::new(
             WorthQueryFeatureRoleRuntime::new(Deriver, Deriver, ()),
             WorthQueryFeatureRoleRuntime::new(Deriver, Deriver, ()),
@@ -213,7 +228,7 @@ impl WorthQueryApplicationContribution<GraphSchema> for GraphContribution {
 #[derive(WorthQueryProgram)]
 #[worth_query(
     schema = GraphSchema, identity = "fresh-relation.program",
-    contributions = (GraphContribution,), features = (Entry, NodesFeature), rules = ApplicationRuleLeaf,
+    contributions = (GraphContribution,), features = (Entry, NodesFeature, UnownedFeature), rules = ApplicationRuleLeaf,
 )]
 pub struct GraphProgram;
 
@@ -289,7 +304,9 @@ fn seed(
     )?;
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Node::reference(), external_node())
-            .field(NodeRow::COL.key, 4_u64),
+            .field(NodeRow::COL.key, 4_u64)
+            .field(NodeRow::COL.note, 0_u64)
+            .field(NodeRow::COL.score, 0_u64),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         NodeOf::reference(),
