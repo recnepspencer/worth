@@ -309,5 +309,12 @@ worth_query_admission::query_denial_report!(WorthQueryApplicationAttemptDenial, 
             "A resolve-key column can only be set during entity creation."
         );
     }
+    if kind == WorthQueryApplicationAttemptDenialKind::ReadOnlyColumn {
+        return describe!(
+            "query.attempt.read_only_column",
+            InvalidInput,
+            "A read-only column can only be set during entity creation."
+        );
+    }
     DenialDescription::forward(&kind)
 });

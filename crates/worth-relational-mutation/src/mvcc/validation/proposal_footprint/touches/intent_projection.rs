@@ -49,7 +49,7 @@ fn project_materialization(
             touches.insert(ValidatedMutationTouch::UnrepresentableEntityMutation {
                 kind: spec.kind_id,
             });
-            project_fields(spec.kind_id, &spec.fields, touches);
+            project_fields(spec.kind_id, &spec.fields, touches, false);
         }
         Intent::RematerializeRelation(spec) => {
             touches.insert(ValidatedMutationTouch::LinkRelation { kind: spec.kind_id });
@@ -63,11 +63,11 @@ fn project_create(intent: &CreateIntent, touches: &mut super::collection::TouchC
     match intent {
         CreateIntent::Entity(spec) => {
             touches.insert(ValidatedMutationTouch::CreateEntity { kind: spec.kind_id });
-            project_fields(spec.kind_id, &spec.fields, touches);
+            project_fields(spec.kind_id, &spec.fields, touches, true);
         }
         CreateIntent::EntityAspects(spec) => {
             touches.insert(ValidatedMutationTouch::CreateEntity { kind: spec.kind_id });
-            project_entity_aspect_patch(spec.kind_id, &spec.aspect_patch, touches);
+            project_entity_aspect_patch(spec.kind_id, &spec.aspect_patch, touches, true);
         }
         CreateIntent::BulkEntities(spec) => {
             touches.insert(ValidatedMutationTouch::CreateEntity { kind: spec.kind_id });
@@ -75,7 +75,7 @@ fn project_create(intent: &CreateIntent, touches: &mut super::collection::TouchC
                 if touches.failure.is_some() {
                     break;
                 }
-                project_fields(spec.kind_id, fields, touches);
+                project_fields(spec.kind_id, fields, touches, true);
             }
         }
         CreateIntent::Relation(spec) => {
@@ -132,7 +132,7 @@ fn project_entity(
     let kind = entity_kind(state, entity, work)?;
     match intent {
         EntityMutationIntent::UpdateFields(spec) => {
-            project_fields(kind, &spec.fields.field_sets, touches)
+            project_fields(kind, &spec.fields.field_sets, touches, false)
         }
         EntityMutationIntent::ApplyAspectPatch(_) => {
             unreachable!(
@@ -195,12 +195,13 @@ fn project_fields(
     kind: KindId,
     fields: &AspectFieldPatch,
     touches: &mut super::collection::TouchCollection<'_, '_>,
+    initializing: bool,
 ) {
     for locator in fields.locators() {
         if touches.failure.is_some() {
             break;
         }
-        touches.field(kind, locator);
+        touches.field(kind, locator, initializing);
     }
 }
 
@@ -208,6 +209,7 @@ pub(super) fn project_entity_aspect_patch(
     kind: KindId,
     patch: &worth_foundational::facade::PortableRecordAspectPatch,
     touches: &mut super::collection::TouchCollection<'_, '_>,
+    initializing: bool,
 ) {
     for locus in authored_patch_loci(patch) {
         if touches.failure.is_some() {
@@ -215,7 +217,11 @@ pub(super) fn project_entity_aspect_patch(
         }
         match locus {
             AuthoredPatchLocus::Field { basis, field } => {
-                touches.selected_field(kind, basis, field)
+                if initializing {
+                    touches.selected_initial_field(kind, basis, field);
+                } else {
+                    touches.selected_field(kind, basis, field);
+                }
             }
             AuthoredPatchLocus::Whole(_) => {
                 touches.insert(ValidatedMutationTouch::UnrepresentableEntityMutation { kind });

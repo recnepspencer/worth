@@ -72,6 +72,9 @@ pub struct NoteRow {
     #[worth_query(equality, unique, read_only)]
     pub id: u64,
     pub priority: u64,
+    pub label: Option<String>,
+    #[worth_query(read_only)]
+    pub source: Option<u64>,
 }
 
 worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {
@@ -156,6 +159,10 @@ worth_query_actions! {
 pub struct NoteView {
     #[worth_query(field = NoteRow::COL.priority)]
     pub priority: u64,
+    #[worth_query(field = NoteRow::COL.label)]
+    pub label: Option<String>,
+    #[worth_query(field = NoteRow::COL.source)]
+    pub source: Option<u64>,
 }
 
 #[derive(Clone, Debug, WorthQuery)]

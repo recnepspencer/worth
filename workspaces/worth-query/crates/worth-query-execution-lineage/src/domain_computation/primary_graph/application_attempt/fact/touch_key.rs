@@ -90,7 +90,8 @@ pub fn touch_probe(touch: &Touch) -> TouchProbe {
     use FactTouchKey::*;
     match touch {
         Touch::RevalidateEntity { .. } | Touch::RevalidateRelation { .. } => TouchProbe::Nothing,
-        Touch::WriteEntityField { kind, locator } => {
+        Touch::WriteEntityField { kind, locator }
+        | Touch::InitializeEntityField { kind, locator } => {
             let aspect = locator.aspect().aspect_key().clone();
             TouchProbe::Keys(vec![Aspect(*kind, aspect.clone()), AnyKindAspect(aspect)])
         }

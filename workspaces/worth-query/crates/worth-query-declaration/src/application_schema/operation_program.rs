@@ -9,6 +9,7 @@ use super::{
     ApplicationOperationProgramTarget, ApplicationSchemaDeclarationBuilder, ApplicationSchemaMember,
 };
 mod aspect_removal;
+mod record_columns;
 mod relation_initialization;
 
 impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
@@ -71,6 +72,7 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
         let target = declared_column(
             &mut self.member_provenance.fragments,
             field.expected_recipe(),
+            false,
         );
         self.program(operation.name(), target)
     }
@@ -126,12 +128,26 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
 fn declared_column(
     fragments: &mut super::fragment::provenance::FragmentProvenance,
     recipe: super::ApplicationFieldBindingRecipe,
+    initialize_only: bool,
 ) -> ApplicationOperationProgramTarget {
     let locus = recipe.locus();
-    let target = ApplicationOperationProgramTarget::Write {
-        entity: locus.entity().to_owned(),
-        aspect: locus.aspect().to_owned(),
-        field: locus.field().to_owned(),
+    let (entity, aspect, field) = (
+        locus.entity().to_owned(),
+        locus.aspect().to_owned(),
+        locus.field().to_owned(),
+    );
+    let target = if initialize_only {
+        ApplicationOperationProgramTarget::InitializeField {
+            entity,
+            aspect,
+            field,
+        }
+    } else {
+        ApplicationOperationProgramTarget::Write {
+            entity,
+            aspect,
+            field,
+        }
     };
     fragments.expect_field(recipe);
     target

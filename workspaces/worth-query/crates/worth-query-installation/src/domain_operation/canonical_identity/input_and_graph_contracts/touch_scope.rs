@@ -51,8 +51,14 @@ pub(super) fn hash_touch_scope(hasher: &mut impl Sink, scope: &WorthQueryOperati
             hash_binding(hasher, entity.schema());
             hash_text_field(hasher, "touch-entity", entity.entity());
         }
-        WorthQueryOperationTouchScope::WriteField(field) => {
-            hash_text_field(hasher, "touch-scope", "write-field");
+        WorthQueryOperationTouchScope::WriteField(field)
+        | WorthQueryOperationTouchScope::InitializeField(field) => {
+            let kind = if matches!(scope, WorthQueryOperationTouchScope::InitializeField(_)) {
+                "initialize-field"
+            } else {
+                "write-field"
+            };
+            hash_text_field(hasher, "touch-scope", kind);
             hash_binding(hasher, field.schema());
             hash_text_field(hasher, "touch-entity", field.entity());
             hash_text_field(

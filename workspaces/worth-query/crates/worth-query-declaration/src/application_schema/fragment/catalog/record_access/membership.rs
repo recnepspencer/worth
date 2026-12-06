@@ -1,11 +1,13 @@
 //! Record expansion deduplicates immutable access loci, not live codec carriers.
 use super::{Member, ReadTarget, WriteTarget};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Eq, PartialEq, Ord, PartialOrd)]
 enum AccessKind {
     ReadField,
     WriteField,
     RemoveAspect,
+    InitializeField,
 }
 
 #[cfg_attr(not(test), derive(Eq, PartialEq, Ord, PartialOrd))]
@@ -86,6 +88,21 @@ pub(super) fn member_key(member: &Member) -> Option<MemberKey> {
         ),
         Member::OperationProgram {
             operation,
+            target:
+                WriteTarget::InitializeField {
+                    entity,
+                    aspect,
+                    field,
+                },
+        } => (
+            AccessKind::InitializeField,
+            operation,
+            entity,
+            aspect,
+            field.as_str(),
+        ),
+        Member::OperationProgram {
+            operation,
             target: WriteTarget::RemoveAspect { entity, aspect },
         } => (AccessKind::RemoveAspect, operation, entity, aspect, ""),
         _ => return None,
@@ -97,4 +114,27 @@ pub(super) fn member_key(member: &Member) -> Option<MemberKey> {
         aspect: aspect.clone(),
         field: field.to_owned(),
     })
+}
+
+pub(super) fn insert(members: &mut BTreeMap<MemberKey, Member>, member: Member) {
+    #[cfg(test)]
+    let _scope = super::comparison_observation::enter(super::comparison_observation::Owner::Local);
+    members.insert(
+        member_key(&member).expect("expanded access has a field or aspect locus"),
+        member,
+    );
+}
+
+pub(super) fn insert_global(
+    indexed_members: &mut BTreeSet<MemberKey>,
+    members: &mut Vec<Member>,
+    member: Member,
+) {
+    #[cfg(test)]
+    let _scope = super::comparison_observation::enter(super::comparison_observation::Owner::Global);
+    if indexed_members
+        .insert(member_key(&member).expect("expanded access has a field or aspect locus"))
+    {
+        members.push(member);
+    }
 }

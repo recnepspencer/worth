@@ -69,7 +69,12 @@ pub(super) fn validate_program_target_identifiers(
         | ApplicationOperationProgramTarget::Delete { entity } => {
             validate_simple_identifier(entity)
         }
-        ApplicationOperationProgramTarget::Write {
+        ApplicationOperationProgramTarget::InitializeField {
+            entity,
+            aspect,
+            field,
+        }
+        | ApplicationOperationProgramTarget::Write {
             entity,
             aspect,
             field,

@@ -6,6 +6,30 @@ use worth_query_declaration::facade::application_schema::fragment::{
 };
 use worth_relational::facade::transactions::AspectMutationMode;
 impl EffectCore<'_> {
+    pub fn upsert_field(
+        &mut self,
+        target: Target<'_>,
+        field: ColumnIdentity,
+        encoder: &dyn FieldEncoder,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        match target.reference {
+            EntityReference::Created(_) => self.initialize_field(target, field, encoder),
+            EntityReference::Existing(_) => self.write_field(target, field, encoder),
+        }
+    }
+
+    pub fn upsert_optional_field(
+        &mut self,
+        target: Target<'_>,
+        field: ColumnIdentity,
+        encoder: Option<&dyn FieldEncoder>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        match target.reference {
+            EntityReference::Created(_) => self.initialize_optional_field(target, field, encoder),
+            EntityReference::Existing(_) => self.write_optional_field(target, field, encoder),
+        }
+    }
+
     pub fn write_field(
         &mut self,
         target: Target<'_>,
@@ -102,7 +126,7 @@ impl EffectCore<'_> {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
                 format!(
-                    "{}: use initialize_field for a newly created entity",
+                    "{}: use initialize_optional_field for a newly created entity",
                     column.path()
                 ),
             ));
@@ -131,7 +155,7 @@ impl EffectCore<'_> {
         let kind = if resolve_key {
             WorthQueryApplicationAttemptDenialKind::ImmutableKeyColumn
         } else {
-            WorthQueryApplicationAttemptDenialKind::UndeclaredEffect
+            WorthQueryApplicationAttemptDenialKind::ReadOnlyColumn
         };
         denial(kind, column.path())
     }

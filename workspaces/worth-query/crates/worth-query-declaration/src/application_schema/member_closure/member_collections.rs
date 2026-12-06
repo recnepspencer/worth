@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use super::super::ApplicationSchemaMember;
+use super::super::{ApplicationOperationProgramTarget, ApplicationSchemaMember};
 
 pub(super) fn collect_entities(members: &[ApplicationSchemaMember]) -> BTreeSet<&str> {
     members
@@ -39,6 +39,19 @@ pub(super) fn collect_operations(members: &[ApplicationSchemaMember]) -> BTreeSe
         .iter()
         .filter_map(|member| match member {
             ApplicationSchemaMember::Operation { operation, .. } => Some(operation.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+pub(super) fn collect_creations(members: &[ApplicationSchemaMember]) -> BTreeSet<(&str, &str)> {
+    members
+        .iter()
+        .filter_map(|member| match member {
+            ApplicationSchemaMember::OperationProgram {
+                operation,
+                target: ApplicationOperationProgramTarget::Create { entity },
+            } => Some((operation.as_str(), entity.as_str())),
             _ => None,
         })
         .collect()

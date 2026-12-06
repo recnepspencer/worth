@@ -333,7 +333,13 @@ fn observe_touch(
             work.observe_text(schema);
             work.observe_text(entity);
         }
-        WorthQueryPortableOperationTouchScope::WriteField {
+        WorthQueryPortableOperationTouchScope::InitializeField {
+            schema,
+            entity,
+            contract,
+            field_path,
+        }
+        | WorthQueryPortableOperationTouchScope::WriteField {
             schema,
             entity,
             contract,

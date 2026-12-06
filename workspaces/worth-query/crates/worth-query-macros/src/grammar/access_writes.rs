@@ -141,4 +141,18 @@ mod tests {
         let generic = expanded("access(writes: [Facts::COL.label];)", "<T>");
         assert!(!generic.contains("WriteMarker"), "{generic}");
     }
+
+    #[test]
+    fn record_access_forwards_row_types_without_resolving_them_in_the_derive() {
+        let derived = expanded(
+            "access(init_records: [rows::Facts]; write_records: [rows::Facts];)",
+            "",
+        );
+        assert!(derived.contains("init_records:[rows::Facts];"), "{derived}");
+        assert!(
+            derived.contains("write_records:[rows::Facts];"),
+            "{derived}"
+        );
+        assert!(!derived.contains("WriteMarker"), "{derived}");
+    }
 }

@@ -147,8 +147,14 @@ fn encode_touch_scope(
             encode_binding(basis, prefix, entity.schema())?;
             basis.text(format!("{prefix}.entity"), entity.entity())?;
         }
-        WorthQueryOperationTouchScope::WriteField(field) => {
-            basis.text(format!("{prefix}.kind"), "write-field")?;
+        WorthQueryOperationTouchScope::WriteField(field)
+        | WorthQueryOperationTouchScope::InitializeField(field) => {
+            let kind = if matches!(scope, WorthQueryOperationTouchScope::InitializeField(_)) {
+                "initialize-field"
+            } else {
+                "write-field"
+            };
+            basis.text(format!("{prefix}.kind"), kind)?;
             encode_binding(basis, prefix, field.schema())?;
             basis.text(format!("{prefix}.entity"), field.entity())?;
             table.encode_reference(

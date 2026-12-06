@@ -42,10 +42,10 @@ pub const fn column_member(field: &str) -> u128 {
 }
 
 /// A zero-sized, nominal selector suitable for a row's associated constants.
-pub struct Column<Key>(PhantomData<fn() -> Key>);
+pub struct Column<Key, WriteMarker = Key>(PhantomData<fn() -> (Key, WriteMarker)>);
 
-impl<Key> Copy for Column<Key> {}
-impl<Key> Clone for Column<Key> {
+impl<Key, Marker> Copy for Column<Key, Marker> {}
+impl<Key, Marker> Clone for Column<Key, Marker> {
     fn clone(&self) -> Self {
         *self
     }
@@ -71,6 +71,24 @@ where
         Self(PhantomData)
     }
 
+    /// Selects the same column through its record's write bundle.
+    #[doc(hidden)]
+    pub const fn for_record_write(self) -> Column<K, <K::Aspect as Aspect>::Row>
+    where
+        K: WritableRecordColumn,
+    {
+        Column(PhantomData)
+    }
+}
+
+/// Implemented by the record derive for each scalar in its writable bundle.
+#[doc(hidden)]
+pub trait WritableRecordColumn: ColumnKey {}
+
+impl<K: ColumnKey, Marker> Column<K, Marker>
+where
+    Bindings<K>: Scalar<K::Value> + Record<<K::Aspect as Aspect>::Row>,
+{
     /// Selects this column as an owned relation's child key.
     pub const fn owned_child_key(self) -> ApplicationOwnedChildKey {
         ApplicationOwnedChildKey::new(
@@ -85,8 +103,8 @@ where
     }
 }
 
-impl<K: ColumnKey> super::field_selection::sealed::Sealed for Column<K> {}
-impl<K: ColumnKey> RecordSelection for Column<K>
+impl<K: ColumnKey, Marker> super::field_selection::sealed::Sealed for Column<K, Marker> {}
+impl<K: ColumnKey, Marker: 'static> RecordSelection for Column<K, Marker>
 where
     Bindings<K>: Scalar<K::Value> + Record<<K::Aspect as Aspect>::Row>,
 {
@@ -95,7 +113,7 @@ where
     type Aspect = K::Aspect;
     type Value = K::Value;
     type Binding = <Bindings<K> as Scalar<K::Value>>::Binding;
-    type WriteMarker = K;
+    type WriteMarker = Marker;
 
     fn checked(self) -> Result<super::RecordField<K::Entity, K::Aspect, K::Value>, Denial> {
         self.selection().resolve()

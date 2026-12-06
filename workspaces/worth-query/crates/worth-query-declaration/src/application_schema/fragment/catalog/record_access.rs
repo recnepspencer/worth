@@ -16,7 +16,7 @@ mod declared;
 mod membership;
 #[cfg(test)]
 use crate::application_schema::schema_member::decision_read_comparisons as comparison_observation;
-use membership::member_key;
+use membership::{insert, insert_global, member_key};
 #[cfg(test)]
 mod cost;
 
@@ -240,7 +240,12 @@ pub(in crate::application_schema) fn expand_record_access(
             Member::OperationProgram {
                 operation,
                 target:
-                    WriteTarget::Write {
+                    WriteTarget::InitializeField {
+                        entity,
+                        aspect,
+                        field,
+                    }
+                    | WriteTarget::Write {
                         entity,
                         aspect,
                         field,
@@ -254,13 +259,35 @@ pub(in crate::application_schema) fn expand_record_access(
                 catalog
                     .presence_field(entity, aspect)
                     .into_iter()
-                    .map(|presence| Member::OperationProgram {
-                        operation: operation.clone(),
-                        target: WriteTarget::Write {
-                            entity: entity.clone(),
-                            aspect: aspect.clone(),
-                            field: presence.recipe.locus().field().to_owned(),
-                        },
+                    .map(|presence| {
+                        let (entity, aspect, field) = (
+                            entity.clone(),
+                            aspect.clone(),
+                            presence.recipe.locus().field().to_owned(),
+                        );
+                        let target = if matches!(
+                            source,
+                            Member::OperationProgram {
+                                target: WriteTarget::InitializeField { .. },
+                                ..
+                            }
+                        ) {
+                            WriteTarget::InitializeField {
+                                entity,
+                                aspect,
+                                field,
+                            }
+                        } else {
+                            WriteTarget::Write {
+                                entity,
+                                aspect,
+                                field,
+                            }
+                        };
+                        Member::OperationProgram {
+                            operation: operation.clone(),
+                            target,
+                        }
                     })
                     .collect()
             }
@@ -347,28 +374,5 @@ fn columns<'a>(
             }
         };
         insert(members, member);
-    }
-}
-
-fn insert(members: &mut BTreeMap<membership::MemberKey, Member>, member: Member) {
-    #[cfg(test)]
-    let _scope = comparison_observation::enter(comparison_observation::Owner::Local);
-    members.insert(
-        member_key(&member).expect("expanded access has a field or aspect locus"),
-        member,
-    );
-}
-
-fn insert_global(
-    indexed_members: &mut BTreeSet<membership::MemberKey>,
-    members: &mut Vec<Member>,
-    member: Member,
-) {
-    #[cfg(test)]
-    let _scope = comparison_observation::enter(comparison_observation::Owner::Global);
-    if indexed_members
-        .insert(member_key(&member).expect("expanded access has a field or aspect locus"))
-    {
-        members.push(member);
     }
 }

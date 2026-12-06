@@ -58,6 +58,11 @@ pub enum ApplicationOperationProgramTarget {
         entity: String,
         aspect: String,
     },
+    InitializeField {
+        entity: String,
+        aspect: String,
+        field: String,
+    },
 }
 
 #[derive(Clone, Debug, Eq)]

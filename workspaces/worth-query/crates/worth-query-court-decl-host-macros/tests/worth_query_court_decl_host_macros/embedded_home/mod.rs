@@ -2,6 +2,7 @@
 mod authoring_refusal;
 mod priority_rule;
 mod readings;
+mod record_upsert;
 mod schema;
 mod wrapped_configuration;
 
@@ -40,6 +41,7 @@ worth_query_principal_issuer!(NotebookIssuer);
 
 fixture_owner_authorization!(EditorAccess for NotebookSchema in Records, Editor
     where EditorRow::COL.id => 1; AddOp, UpdateOp, RemoveOp,
+        record_upsert::SaveNoteOp, record_upsert::InitializeNoteOp,
 );
 
 worth_query_home_program! {
@@ -62,6 +64,8 @@ worth_query_home_program! {
             query(ReadNoteBinding) { definition: ReadNoteQuery::definition(); };
             reading(readings::Priority) { value: readings::Priority; };
             reading_ref(readings::PriorityTwice) { value: readings::PriorityTwice; };
+            action save_note(record_upsert::SaveNoteBinding, record_upsert::SaveNoteDelivery, record_upsert::SaveNoteHandler) {};
+            action initialize_note(record_upsert::InitializeNoteBinding, record_upsert::InitializeNoteDelivery, record_upsert::InitializeNoteHandler) {};
             body_action(AddBinding, Added) {
                 operation: AddOp::reference().typed_body().in_scope(Editor::reference())
                     .create_in_scope(Note::reference(), "note")

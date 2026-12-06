@@ -156,6 +156,77 @@ where
         self.candidate.write_optional_field(target, field, value)
     }
 
+    /// Initializes a scalar optional field on a newly created target.
+    /// A value of `None` leaves the field absent.
+    #[inline(always)]
+    pub fn initialize_optional_field<Entity, Aspect, Field, Value>(
+        &mut self,
+        target: &WorthQueryApplicationEffectEntity<Schema, Entity>,
+        field: Field,
+        value: Option<Value>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial>
+    where
+        Entity: OperationCreates<Binding::Operation>,
+        Field: worth_query_declaration::facade::application_schema::fragment::RecordSelection<
+            Entity = Entity,
+            Aspect = Aspect,
+            Value = Value,
+        >,
+    {
+        self.candidate
+            .initialize_optional_field(target, field, value)
+    }
+
+    /// Initializes a field on a newly created target or writes it on an observed target.
+    #[inline(always)]
+    pub fn upsert_field<Entity, Aspect, Field, Value>(
+        &mut self,
+        target: &WorthQueryApplicationEffectEntity<Schema, Entity>,
+        field: Field,
+        value: Value,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial>
+    where
+        Field: worth_query_declaration::facade::application_schema::fragment::RecordSelection<
+            Entity = Entity,
+            Aspect = Aspect,
+            Value = Value,
+        >,
+        Field::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<
+            Binding::Operation,
+        >,
+    {
+        self.candidate.upsert_field(target, field, value)
+    }
+
+    /// Sets or clears a scalar optional field on a newly created or observed target.
+    ///
+    /// Choose the target once, then write the required and optional fields
+    /// under the same action declaration.
+    ///
+    /// ```ignore
+    /// writer.upsert_field(&target, EntryRow::WRITABLE_COLS.title, title)?;
+    /// writer.upsert_optional_field(&target, EntryRow::WRITABLE_COLS.alias, alias)?;
+    /// ```
+    #[inline(always)]
+    pub fn upsert_optional_field<Entity, Aspect, Field, Value>(
+        &mut self,
+        target: &WorthQueryApplicationEffectEntity<Schema, Entity>,
+        field: Field,
+        value: Option<Value>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial>
+    where
+        Field: worth_query_declaration::facade::application_schema::fragment::RecordSelection<
+            Entity = Entity,
+            Aspect = Aspect,
+            Value = Value,
+        >,
+        Field::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<
+            Binding::Operation,
+        >,
+    {
+        self.candidate.upsert_optional_field(target, field, value)
+    }
+
     #[inline(always)]
     pub fn link<Relation, From, To>(
         &mut self,
@@ -170,6 +241,7 @@ where
         self.candidate.link(relation, key, from, to)
     }
 
+    /// Deletes an existing target observed through `DecisionReader::entity`.
     pub fn delete_entity<Entity>(
         &mut self,
         entity: ApplicationEntityRef<Schema, Entity>,

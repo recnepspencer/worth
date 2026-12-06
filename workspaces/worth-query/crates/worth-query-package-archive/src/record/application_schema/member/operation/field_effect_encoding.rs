@@ -1,7 +1,7 @@
-//! Old field target bytes remain exact; parent removal owns an appended tag.
+//! Field initialization, field writes, and aspect removal encode distinct targets.
 use super::*;
 #[test]
-fn aspect_removal_target_does_not_reinterpret_existing_field_write_tag() {
+fn field_effect_targets_round_trip_with_distinct_tags() {
     let field = ApplicationOperationProgramTarget::Write {
         entity: "E".into(),
         aspect: "A".into(),
@@ -11,10 +11,19 @@ fn aspect_removal_target_does_not_reinterpret_existing_field_write_tag() {
         entity: "E".into(),
         aspect: "A".into(),
     };
+    let initialization = ApplicationOperationProgramTarget::InitializeField {
+        entity: "E".into(),
+        aspect: "A".into(),
+        field: "F".into(),
+    };
     for (target, expected) in [
         (
             field,
             vec![0, 3, 0, 0, 0, 1, b'E', 0, 0, 0, 1, b'A', 0, 0, 0, 1, b'F'],
+        ),
+        (
+            initialization,
+            vec![0, 10, 0, 0, 0, 1, b'E', 0, 0, 0, 1, b'A', 0, 0, 0, 1, b'F'],
         ),
         (removal, vec![0, 8, 0, 0, 0, 1, b'E', 0, 0, 0, 1, b'A']),
     ] {

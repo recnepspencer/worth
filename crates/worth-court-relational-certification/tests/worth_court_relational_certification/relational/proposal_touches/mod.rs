@@ -46,10 +46,19 @@ fn create_and_update_project_exact_entity_touch_loci() {
             .filter(|touch| matches!(touch, ValidatedMutationTouch::WriteEntityField { .. }))
             .count(),
         1,
-        "create and update of the same semantic field deduplicate to one touch locus"
+        "only the existing record contributes a write touch"
+    );
+    assert_eq!(
+        projected
+            .touches()
+            .iter()
+            .filter(|touch| matches!(touch, ValidatedMutationTouch::InitializeEntityField { .. }))
+            .count(),
+        1,
+        "the new record contributes an initialization touch at the same field locus"
     );
     assert_eq!(projected.work().validated_intents_examined(), 2);
-    assert_eq!(projected.work().mutation_targets_materialized(), 2);
+    assert_eq!(projected.work().mutation_targets_materialized(), 3);
     assert_eq!(projected.work().owner_state_lookups(), 1);
 }
 

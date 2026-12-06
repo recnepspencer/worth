@@ -7,7 +7,7 @@ use crate::domain_computation::primary_graph::ContentWriteDenial as Denial;
 use std::any::Any;
 use worth_foundational::facade::ContentRefId;
 use worth_query_declaration::facade::application_schema::{
-    ApplicationContentBinding, ApplicationContentFieldRef,
+    ApplicationContentBinding, ApplicationContentFieldRef, ApplicationFieldBindingLocus,
 };
 use worth_query_execution_lineage::facade::ports::EffectEntityInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -37,11 +37,21 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
                 self.creation_grant(position)
             });
         core::validate_target(grant, target, entity)?;
-        self.admit_program_target(&ApplicationOperationProgramTarget::Write {
-            entity: entity.to_owned(),
-            aspect: aspect.to_owned(),
-            field: field.to_owned(),
-        })?;
+        let use_initialization =
+            target.created_effect.is_some() && matches!(target_use, ContentTargetUse::FieldWrite);
+        if use_initialization {
+            core::admit_initial_field(
+                self.read_set.admission.allowed_graph_contract(),
+                self.read_set.admission.operation(),
+                &ApplicationFieldBindingLocus::new(entity, aspect, field),
+            )?;
+        } else {
+            self.admit_program_target(&ApplicationOperationProgramTarget::Write {
+                entity: entity.to_owned(),
+                aspect: aspect.to_owned(),
+                field: field.to_owned(),
+            })?;
+        }
         let locator = self.field_locator(entity, aspect, field)?;
         let foreign = || {
             denial(

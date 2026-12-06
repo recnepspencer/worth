@@ -30,9 +30,9 @@ use super::capability_member_closure::validate_application_capability_members;
 use super::query_member_closure::validate_application_query_members;
 use decision_read_budgets::validate_projection_work_budgets;
 use member_collections::{
-    collect_abilities, collect_aspects, collect_effects, collect_entities, collect_fields,
-    collect_operations, collect_policies, collect_principal_entities, collect_relations,
-    collect_units,
+    collect_abilities, collect_aspects, collect_creations, collect_effects, collect_entities,
+    collect_fields, collect_operations, collect_policies, collect_principal_entities,
+    collect_relations, collect_units,
 };
 use principal_binding::{
     PrincipalBindingClosureRequirements, PrincipalBindingEqualityPosture,
@@ -76,6 +76,7 @@ pub(super) struct ClosureIndex<'a> {
     aspects: BTreeSet<(&'a str, &'a str)>,
     units: BTreeSet<&'a str>,
     operations: BTreeSet<&'a str>,
+    creations: BTreeSet<(&'a str, &'a str)>,
     abilities: BTreeSet<(&'a str, &'a str)>,
     policies: BTreeSet<&'a str>,
     principal_entities: BTreeSet<&'a str>,
@@ -92,6 +93,7 @@ impl<'a> ClosureIndex<'a> {
             aspects: collect_aspects(members),
             units: collect_units(members),
             operations: collect_operations(members),
+            creations: collect_creations(members),
             abilities: collect_abilities(members),
             policies: collect_policies(members),
             principal_entities: collect_principal_entities(members),
