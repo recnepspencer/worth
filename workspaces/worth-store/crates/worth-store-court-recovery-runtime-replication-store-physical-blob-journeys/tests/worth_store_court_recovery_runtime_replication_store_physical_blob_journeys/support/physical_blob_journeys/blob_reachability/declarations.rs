@@ -2,7 +2,7 @@ pub(crate) use {std::num::NonZeroU16, std::num::NonZeroU64};
 
 pub(crate) use worth_proof::AdmittedBlobReleaseProof;
 
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use worth_store_contracts::DurableArtifactFamilyId;
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,

@@ -27,7 +27,7 @@ fn tier_epoch_maintenance_creates_a_wal_segment_for_the_next_blob_declaration() 
     let object = blobs.issue_object_id(limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK).unwrap(),
         CHUNK,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

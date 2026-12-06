@@ -1,7 +1,6 @@
-use worth_store_blob_chunks::BlobChunkSize;
 use worth_store_physical_format::{store_namespace::StableStoreIdentity, BlobSessionDeclarationV1};
 
-use super::super::{BlobIngestDeclaration, BlobObjectId};
+use super::super::{BlobChunkSize, BlobIngestDeclaration, BlobObjectId};
 use crate::physical_runtime::PhysicalMutationDeadline;
 
 /// Content admitted to one live attempt. The original absolute expiry remains

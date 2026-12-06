@@ -91,7 +91,7 @@ impl TreeTarget {
             .expect("retained keys are canonical"),
         }
     }
-    pub fn into_plan(self) -> ReductionPlan {
+    pub(crate) fn into_plan(self) -> ReductionPlan {
         match self {
             Self::Declared(plan) => plan,
             Self::Current { routing, .. } => plan(&routing),

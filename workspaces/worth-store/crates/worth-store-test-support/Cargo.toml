@@ -17,7 +17,6 @@ boundary-fixtures = [
     "dep:worth-store-aspect-native",
     "dep:worth-store-contracts",
     "dep:worth-store-physical-format",
-    "dep:worth-store-physical-isolation",
 ]
 physical-residency-fixtures = [
     "boundary-fixtures",
@@ -37,7 +36,6 @@ physical-isolation-fixtures = [
     "dep:worth-store-physical-integrity",
     "dep:worth-store-recovery-physics",
     "dep:worth-store-recovery-runtime",
-    "worth-store-physical-isolation/certification-authority",
     "worth-store-recovery-runtime/certification-test-authority",
     "dep:worth-store-security",
     "dep:worth-store-wal",
@@ -45,18 +43,6 @@ physical-isolation-fixtures = [
 recovery-runtime-fixtures = [
     "physical-isolation-fixtures",
     "worth-store/certification-test-authority",
-]
-physical-compaction-fixtures = [
-    "physical-isolation-fixtures",
-    "worth-store-physical-backend/certification-test-authority",
-    "worth-store-physical-isolation/certification-authority",
-    "worth-store-security/certification-test-authority",
-    "worth-store-wal/certification-authority",
-]
-layout-fixtures = [
-    "physical-compaction-fixtures",
-    "dep:worth-store-layout-indexes",
-    "dep:worth-store-lsm-authority",
 ]
 
 [dependencies]
@@ -76,12 +62,9 @@ worth-store-authority = { workspace = true, optional = true }
 worth-store-budgets = { workspace = true, optional = true }
 worth-store-contracts = { workspace = true, optional = true }
 worth-store-io-scheduler = { workspace = true, optional = true }
-worth-store-layout-indexes = { workspace = true, optional = true }
-worth-store-lsm-authority = { workspace = true, optional = true }
 worth-store-physical-backend = { workspace = true, optional = true }
 worth-store-physical-format = { workspace = true, optional = true }
 worth-store-physical-integrity = { workspace = true, optional = true }
-worth-store-physical-isolation = { workspace = true, optional = true }
 worth-store-recovery-physics = { workspace = true, optional = true }
 worth-store-recovery-runtime = { workspace = true, optional = true }
 worth-store-security = { workspace = true, optional = true }

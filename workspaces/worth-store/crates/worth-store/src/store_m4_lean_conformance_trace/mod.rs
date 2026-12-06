@@ -1,9 +1,11 @@
-//! Executable Rust <-> Lean conformance traces for all five proved `StoreM4`
-//! modules (`proofs/lean/store_m4/`):
+//! Executable Rust <-> Lean conformance traces for the proved `StoreM4`
+//! modules (`proofs/lean/store_m4/`) that Store's physical runtime owns:
 //! - `PinSafety` and `GCPinSafety` (`pin_trace`)
-//! - `ChunkedCoverage` (`chunked_trace`)
 //! - `ExtentGenerationSafety` (`extent_generation_trace`)
 //! - `ReclamationSafety` (`reclamation_trace`)
+//!
+//! `ChunkedCoverage` is traced by its live owner,
+//! `worth-relational-storage`'s chunked residency.
 //!
 //! Each subsystem drives the real compiled Rust production types, emits
 //! line-delimited JSON transitions, invokes the built
@@ -11,7 +13,6 @@
 //! exit 0), and runs targeted negative drift controls proving non-zero exit
 //! whenever a Rust outcome diverges from any proved Lean model.
 
-mod chunked_trace;
 mod extent_generation_trace;
 mod pin_trace;
 mod reclamation_trace;
@@ -138,7 +139,6 @@ fn run_conformance_checker(bin: &Path, ndjson: &str) -> Output {
 fn collect_full_trace() -> Trace {
     let mut trace = Trace::default();
     pin_trace::record(&mut trace);
-    chunked_trace::record(&mut trace);
     extent_generation_trace::record(&mut trace);
     reclamation_trace::record(&mut trace);
     trace
@@ -180,8 +180,8 @@ fn mutate_first_matching_line(
 fn store_m4_real_rust_transitions_conform_to_proved_lean_models() {
     let trace = collect_full_trace();
     assert!(
-        trace.lines().len() >= 48,
-        "expected comprehensive trace across all five StoreM4 models, got {}",
+        trace.lines().len() >= 37,
+        "expected comprehensive trace across the Store-owned StoreM4 models, got {}",
         trace.lines().len()
     );
     let ndjson = trace.to_ndjson();
@@ -212,7 +212,7 @@ fn store_m4_conformance_rejects_drifted_transitions_across_all_subsystems() {
     let trace = collect_full_trace();
     let lines = trace.lines();
 
-    let negative_controls: [(&str, &str, &[(&str, &str)], &str); 7] = [
+    let negative_controls: [(&str, &str, &[(&str, &str)], &str); 6] = [
         (
             "PinSafety: premature expiry while reader loan held",
             r#""kind":"pin_expire_step","before":[{"id":10,"root":100,"parent":null,"state":"expiring","loans":1"#,
@@ -236,15 +236,6 @@ fn store_m4_conformance_rejects_drifted_transitions_across_all_subsystems() {
                 ),
             ],
             "Rust accepted loan_acquire on pin 1 where GCPinSafety model refuses",
-        ),
-        (
-            "ChunkedCoverage: accepting incomplete chunk partition",
-            r#""kind":"chunked_partition","chunk_width":4,"total":8,"submitted":[[0,4]]"#,
-            &[(
-                r#""admitted":false,"output_ranges":[],"chunk_count":0"#,
-                r#""admitted":true,"output_ranges":[[0,4]],"chunk_count":1"#,
-            )],
-            "chunked_partition (c=4, total=8): Rust admitted=true, model=false",
         ),
         (
             "ExtentGenerationSafety: admitting drain while writeback in flight",

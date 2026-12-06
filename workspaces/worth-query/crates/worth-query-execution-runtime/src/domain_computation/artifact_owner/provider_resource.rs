@@ -133,7 +133,7 @@ pub struct WorthQueryPreparedArtifactResource {
 }
 
 impl WorthQueryPreparedArtifactResource {
-    pub fn semantic_projection(&self) -> &WorthQueryArtifactSemanticProjection {
+    pub(crate) fn semantic_projection(&self) -> &WorthQueryArtifactSemanticProjection {
         self.semantic_projection
             .as_ref()
             .expect("prepared artifact retains its semantic projection")

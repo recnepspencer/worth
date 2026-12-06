@@ -20,7 +20,7 @@ fn outer_crc_damage_is_one_selected_chunk_not_store_wide_health() {
         let object = blobs.issue_object_id(limits).unwrap();
         let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
             (3 * CHUNK_BYTES) as u64,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(64).unwrap(),
@@ -98,7 +98,7 @@ fn resealed_selected_chunk_record_identity_mismatch_still_revokes_global_health(
         let object = blobs.issue_object_id(limits).unwrap();
         let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
             (3 * CHUNK_BYTES) as u64,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(64).unwrap(),

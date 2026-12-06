@@ -1,6 +1,6 @@
 pub(crate) use {std::num::NonZeroU64, std::path::Path, std::process::Command};
 
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 #[cfg(not(all()))]
 pub(crate) use {sha2::Digest, sha2::Sha256};
 pub(crate) use {
@@ -48,7 +48,7 @@ pub(crate) fn writer(root: &Path) {
     let object = blobs.issue_object_id(limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
         OBJECT_BYTES as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(64).unwrap(),

@@ -5,6 +5,7 @@ pub use {
     crate::production_entry::certified_release_serving, std::num::NonZeroU16, std::num::NonZeroU64,
     worth_proof::AdmittedBlobReleaseProof, worth_proof::TransitionOutcome,
     worth_store::physical_runtime::BlobCheckpointLimit,
+    worth_store::physical_runtime::BlobChunkSize,
     worth_store::physical_runtime::BlobIngestDeclaration,
     worth_store::physical_runtime::BlobIngestFailure,
     worth_store::physical_runtime::BlobReadLimits,
@@ -14,7 +15,6 @@ pub use {
     worth_store::physical_runtime::PhysicalCheckpointOutcome,
     worth_store::physical_runtime::PhysicalCheckpointRequest,
     worth_store::physical_runtime::PhysicalMutationDeadline,
-    worth_store_blob_chunks::BlobChunkSize,
     worth_store_test_support::harness::physical_residency::canonical_physical_mutation_acknowledgment,
     worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld,
 };
@@ -104,7 +104,7 @@ pub fn produce_pending_world(marker: &Path) {
     let object = blobs.issue_object_id(read).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (2 * CHUNK) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -263,9 +263,12 @@ pub fn kill_producer_after_descriptor_wal() -> KilledWorld {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(240);
+    let deadline =
+        worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(240);
     while !marker.is_file() {
-        if child.try_wait().unwrap().is_some() || worth_execution::MonotonicClock::system().now() >= deadline {
+        if child.try_wait().unwrap().is_some()
+            || worth_execution::MonotonicClock::system().now() >= deadline
+        {
             let _ = child.kill();
             let output = child.wait_with_output().unwrap();
             panic!(

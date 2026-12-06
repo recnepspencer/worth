@@ -70,7 +70,7 @@ const COURTS: &[(&str, &str)] = &[
     ("worth-store-court-store-replication", "worth_store_court_store_replication"),
     ("worth-store-court-aspect-native", "worth_store_court_aspect_native"),
     ("worth-store-court-buffer-pool", "worth_store_court_buffer_pool"),
-    ("worth-store-court-layout-indexes", "worth_store_court_layout_indexes"),
+    ("worth-store-court-physical-backend-physical-integrity", "worth_store_court_physical_backend_physical_integrity"),
     ("worth-store-court-physical-format", "worth_store_court_physical_format"),
     ("worth-store-court-physical-integrity", "worth_store_court_physical_integrity"),
     ("worth-store-court-recovery-runtime-replication", "worth_store_court_recovery_runtime_replication"),

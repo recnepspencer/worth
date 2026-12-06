@@ -1,6 +1,6 @@
 pub(crate) use {std::fs, std::num::NonZeroU64, std::path::Path, std::time::Duration};
 
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use {sha2::Digest, sha2::Sha256};
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,

@@ -1,5 +1,6 @@
 mod allocation;
 mod append;
+mod chunk_size;
 mod declaration;
 mod dedupe;
 mod facade;
@@ -10,6 +11,7 @@ mod reachability;
 mod read;
 pub(in crate::physical_runtime) mod reclaim;
 mod reuse_proof;
+mod scope;
 mod scrub;
 pub use dedupe::BlobDedupeFailure;
 pub(in crate::physical_runtime) use dedupe::{
@@ -25,9 +27,8 @@ mod tree;
 
 pub use allocation::{BlobMemoryDenial, BlobMemoryObservation, BlobResidentComponent};
 pub use append::BlobAppendFailure;
-pub use declaration::{
-    AdmittedBlobScope, BlobCheckpointLimit, BlobDeclarationDenial, BlobIngestDeclaration,
-};
+pub use chunk_size::{BlobChunkSize, BlobChunkSizeDenial};
+pub use declaration::{BlobCheckpointLimit, BlobDeclarationDenial, BlobIngestDeclaration};
 pub use facade::{BlobFacadeDenial, PhysicalBlobFacade};
 pub use identity::{BlobGeneration, BlobObjectId, BlobSessionId, PublishedBlobGeneration};
 pub use ingest::{
@@ -57,6 +58,7 @@ pub use reclaim::{
     BlobTerminalHeadRetirementDenial, BlobTerminalHeadRetirementFailure,
     BlobTerminalHeadRetirementReceipt, BlobTerminalHeadRetirementRequest,
 };
+pub use scope::{AdmittedBlobScope, AdmittedBlobScopeDenial};
 pub use scrub::BlobScrubTargetFailure;
 
 pub(super) use allocation::BlobIngestAllocation;

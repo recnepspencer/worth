@@ -20,7 +20,6 @@ worth-execution = { path = "../../../../crates/worth-execution" }
 "worth-signal" = { "path" = "../../../../crates/worth-signal" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority"] }
 "worth-store-authority" = { "path" = "../worth-store-authority" }
-"worth-store-blob-chunks" = { "path" = "../worth-store-blob-chunks" }
 "worth-store-contracts" = { "path" = "../worth-store-contracts" }
 "worth-store-io-scheduler" = { "path" = "../worth-store-io-scheduler" }
 "worth-store-offline-verifier" = { "path" = "../worth-store-offline-verifier" }

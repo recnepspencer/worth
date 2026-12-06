@@ -1,6 +1,6 @@
 pub use std::num::NonZeroU64;
 
-pub use worth_store_blob_chunks::BlobChunkSize;
+pub use worth_store::physical_runtime::BlobChunkSize;
 pub use {sha2::Digest, sha2::Sha256};
 pub use {
     worth_store::physical_runtime::BlobCheckpointLimit,

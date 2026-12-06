@@ -46,8 +46,7 @@ pub mod aspect_native {
 
 pub mod contracts {
     pub use worth_store_contracts::{
-        DerivedAccuracyClass, DurableArtifactClass, RoadmapScope, StableArtifactId, StableDigest,
-        StoreContractError, StoreContractResult,
+        RoadmapScope, StableArtifactId, StableDigest, StoreContractError, StoreContractResult,
     };
 }
 
@@ -70,8 +69,7 @@ pub mod terminal_projection {
 }
 
 pub use worth_store_contracts::{
-    DerivedAccuracyClass, DurableArtifactClass, RoadmapScope, StableArtifactId, StableDigest,
-    StoreContractError, StoreContractResult,
+    RoadmapScope, StableArtifactId, StableDigest, StoreContractError, StoreContractResult,
 };
 
 pub use worth_store_physical_format::{

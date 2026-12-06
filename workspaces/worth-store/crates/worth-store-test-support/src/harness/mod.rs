@@ -7,13 +7,6 @@
 
 #[cfg(feature = "boundary-fixtures")]
 pub mod fixtures;
-#[cfg(feature = "layout-fixtures")]
-pub mod layout;
-#[cfg(feature = "layout-fixtures")]
-#[cfg(feature = "layout-fixtures")]
-mod lsm_execution_fixture;
-#[cfg(feature = "physical-isolation-fixtures")]
-pub mod physical_isolation;
 #[cfg(feature = "physical-isolation-fixtures")]
 pub mod physical_reference;
 #[cfg(feature = "physical-residency-fixtures")]
@@ -27,9 +20,5 @@ pub mod scheduling;
 #[cfg(feature = "physical-isolation-fixtures")]
 pub mod test_authority;
 
-#[cfg(feature = "layout-fixtures")]
-pub use lsm_execution_fixture::{
-    observe_lsm_maintenance_owner_cases, observe_lsm_owner_cases, LsmOwnerCaseObservations,
-};
 #[cfg(feature = "boundary-fixtures")]
 pub use production_facade::*;

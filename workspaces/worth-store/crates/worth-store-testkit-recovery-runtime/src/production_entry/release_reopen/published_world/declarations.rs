@@ -3,11 +3,12 @@
 pub use {
     crate::production_entry::blob_scope_admission::admitted_blob_scope, std::num::NonZeroU64,
     worth_proof::AdmittedBlobReleaseProof, worth_store::physical_runtime::BlobCheckpointLimit,
+    worth_store::physical_runtime::BlobChunkSize,
     worth_store::physical_runtime::BlobIngestDeclaration,
     worth_store::physical_runtime::BlobIngestFailure,
     worth_store::physical_runtime::BlobReadLimits,
     worth_store::physical_runtime::PhysicalMutationDeadline,
-    worth_store_blob_chunks::BlobChunkSize, worth_store_physical_format::PersistedRecordIdentity,
+    worth_store_physical_format::PersistedRecordIdentity,
     worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld,
 };
 pub use {
@@ -62,7 +63,7 @@ pub fn create(
     let object = blobs.issue_object_id(read_limits).expect("object identity");
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (2 * CHUNK) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

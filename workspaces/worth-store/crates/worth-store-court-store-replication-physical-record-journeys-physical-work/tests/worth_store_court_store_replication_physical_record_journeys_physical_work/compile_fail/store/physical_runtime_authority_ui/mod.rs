@@ -307,20 +307,6 @@ fn blob_ingest_keeps_store_allocation_and_runtime_authority_bound() {
 }
 
 #[test]
-fn blob_relocation_requires_store_selected_hold() {
-    worth_testkit_compiler::certification_semantic_denial(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/sources/worth_store/physical_runtime_authority/stable_read_receipt_cannot_relocate_blob.rs"),
-        "E0308",
-        &["BlobMovementReadHold", "StablePhysicalReadReceipt", "because of return type"],
-    ).expect("prebuilt semantic compiler denial");
-    worth_testkit_compiler::certification_semantic_denial(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/sources/worth_store/physical_runtime_authority/stable_read_receipt_cannot_relocate_blob.rs"),
-        "E0308",
-        &["BlobMovementReadHold", "StablePhysicalReadReceipt", "arguments to this method are incorrect"],
-    ).expect("prebuilt semantic compiler denial");
-}
-
-#[test]
 fn terminal_head_retirement_authority_is_owner_issued() {
     worth_testkit_compiler::certification_semantic_denial(
         concat!(env!("CARGO_MANIFEST_DIR"), "/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/sources/worth_store/physical_runtime_authority/terminal_head_retirement_authority_is_sealed.rs"),

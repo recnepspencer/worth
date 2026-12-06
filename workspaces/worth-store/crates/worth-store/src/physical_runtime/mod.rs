@@ -45,20 +45,20 @@ pub use admission::{
 pub use anchored_records::*;
 pub use availability::{CapabilityAvailability, InstalledCapabilityStatus, PhysicalCapability};
 pub use blob::{
-    AdmittedBlobScope, BlobAppendFailure, BlobCheckpointLimit, BlobDeclarationDenial,
-    BlobDedupeFailure, BlobFacadeDenial, BlobGeneration, BlobIngestClaimDenial,
-    BlobIngestDeclaration, BlobIngestFailure, BlobIngestFrontier, BlobIngestSession,
-    BlobMemoryDenial, BlobMemoryObservation, BlobMovementFailure, BlobMovementReadHold,
-    BlobMovementReceipt, BlobMovementSession, BlobObjectId, BlobReachabilityFailure,
-    BlobReachabilityLimits, BlobReachabilityObservation, BlobReachabilityRecord, BlobReadFailure,
-    BlobReadLimits, BlobReadObservation, BlobReadOpenFailure, BlobReadSession,
-    BlobReclaimContinuationFailure, BlobReclaimDeferral, BlobReclaimDisplacedExtent,
-    BlobReclaimDisposition, BlobReclaimFailure, BlobReclaimHandle, BlobReclaimLimitDenial,
-    BlobReclaimLimits, BlobReclaimObservation, BlobReclaimPublicationStage, BlobReclaimReceipt,
-    BlobReclaimRequest, BlobReclaimRetirement, BlobReclaimRetirementBudget, BlobRecordReachability,
-    BlobResidentComponent, BlobResumeFailure, BlobResumeLimits, BlobResumeObservation,
-    BlobResumeToken, BlobResumeTokenDenial, BlobScrubTargetFailure, BlobSessionId,
-    BlobTerminalDisposition, BlobTerminalFailure, BlobTerminalHeadRetirementDenial,
+    AdmittedBlobScope, AdmittedBlobScopeDenial, BlobAppendFailure, BlobCheckpointLimit,
+    BlobChunkSize, BlobChunkSizeDenial, BlobDeclarationDenial, BlobDedupeFailure, BlobFacadeDenial,
+    BlobGeneration, BlobIngestClaimDenial, BlobIngestDeclaration, BlobIngestFailure,
+    BlobIngestFrontier, BlobIngestSession, BlobMemoryDenial, BlobMemoryObservation,
+    BlobMovementFailure, BlobMovementReadHold, BlobMovementReceipt, BlobMovementSession,
+    BlobObjectId, BlobReachabilityFailure, BlobReachabilityLimits, BlobReachabilityObservation,
+    BlobReachabilityRecord, BlobReadFailure, BlobReadLimits, BlobReadObservation,
+    BlobReadOpenFailure, BlobReadSession, BlobReclaimContinuationFailure, BlobReclaimDeferral,
+    BlobReclaimDisplacedExtent, BlobReclaimDisposition, BlobReclaimFailure, BlobReclaimHandle,
+    BlobReclaimLimitDenial, BlobReclaimLimits, BlobReclaimObservation, BlobReclaimPublicationStage,
+    BlobReclaimReceipt, BlobReclaimRequest, BlobReclaimRetirement, BlobReclaimRetirementBudget,
+    BlobRecordReachability, BlobResidentComponent, BlobResumeFailure, BlobResumeLimits,
+    BlobResumeObservation, BlobResumeToken, BlobResumeTokenDenial, BlobScrubTargetFailure,
+    BlobSessionId, BlobTerminalDisposition, BlobTerminalFailure, BlobTerminalHeadRetirementDenial,
     BlobTerminalHeadRetirementFailure, BlobTerminalHeadRetirementReceipt,
     BlobTerminalHeadRetirementRequest, BlobTerminalLimits, BlobTerminalReceipt, PhysicalBlobFacade,
     PublishedBlobGeneration,
@@ -180,14 +180,6 @@ pub use instance::{
     PhysicalStoreCloseStartRefused, PhysicalStoreCloseTask, PhysicalStoreCloseTaskPoll,
     PhysicalStoreCloseTaskReadiness, PhysicalWorkExecution, RecordSchedulerReservationDenial,
 };
-pub use integrity::{
-    DamagedPhysicalAuthorityObservation, DamagedPhysicalDerivedDisposition,
-    IndeterminateDerivedRebuildability, IntactPhysicalAuthorityObservation,
-    IntactPhysicalDerivedObservation, OwnerDispositionProjectionDenial,
-    PhysicalArtifactDisposition, PhysicalArtifactRoleDisposition, PhysicalRootProtocolRoute,
-    RebuildablePhysicalDerivedObservation, ResidentAdmissionCounters, RootProtocolAdmissionDenial,
-    RootProtocolRouteCounters, UnknownDerivedRebuildability,
-};
 #[cfg(feature = "recovery-runtime-owner")]
 pub use integrity::{
     IntegrityAdmittedRecoveryWalFrame, IntegrityAdmittedRecoveryWalSegment,
@@ -202,12 +194,16 @@ pub use integrity::{
     PhysicalIntegrityScrubSource, PhysicalIntegrityScrubTarget,
     PhysicalIntegrityScrubWindowObservation,
 };
+pub use integrity::{
+    PhysicalRootProtocolRoute, ResidentAdmissionCounters, RootProtocolAdmissionDenial,
+    RootProtocolRouteCounters,
+};
 pub(in crate::physical_runtime) use integrity::{
     ResidentAdmissionCounterCells, RootProtocolRouteCounterCells,
 };
 pub use layout::{
-    DeferredDerivedRetirementCause, LayoutRebuildFailure, LayoutRebuildLimits,
-    LayoutRebuildReceipt, PhysicalBTreeIndex, PhysicalBTreePointObservation,
+    BlobCatalogPointKeyDenial, DeferredDerivedRetirementCause, LayoutRebuildFailure,
+    LayoutRebuildLimits, LayoutRebuildReceipt, PhysicalBTreeIndex, PhysicalBTreePointObservation,
     PhysicalBTreeRangeCursor, PhysicalBTreeRangeEntry, PhysicalBTreeReadCounters,
     PhysicalIndexPointKey, PhysicalIndexPointKeyDenial, PhysicalIndexPrefix, PhysicalIndexRange,
     PhysicalIndexScanBudget, PhysicalIndexScanRequestDenial, PhysicalLayoutAccess,

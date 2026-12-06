@@ -21,7 +21,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         let object = blobs.issue_object_id(limits).unwrap();
         let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(64 << 10).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(64 << 10).unwrap(),
             2,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

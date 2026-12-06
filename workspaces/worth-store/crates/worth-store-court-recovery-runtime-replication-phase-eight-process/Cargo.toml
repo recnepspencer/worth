@@ -15,7 +15,6 @@
 "worth-proof" = { "path" = "../../../../crates/worth-proof" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority", "recovery-runtime-owner", "test-support", "volatile-sync-for-tests"] }
 "worth-store-authority" = { "path" = "../worth-store-authority" }
-"worth-store-blob-chunks" = { "path" = "../worth-store-blob-chunks" }
 "worth-store-offline-verifier" = { "path" = "../worth-store-offline-verifier" }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
 "worth-store-physical-integrity" = { "path" = "../worth-store-physical-integrity", "features" = ["test-support"] }

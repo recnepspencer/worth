@@ -40,41 +40,6 @@
 //!     TerminalProjection,
 //! );
 //! ```
-//! Backend residue observations cannot be minted from raw caller fields:
-//! ```compile_fail
-//! use worth_store_physical_backend::{
-//!     BlobBackendResidueObservation, BlobBackendResidueObservationKind,
-//! };
-//!
-//! let _forged = BlobBackendResidueObservation::observed(
-//!     BlobBackendResidueObservationKind::OrphanedPlacementResidue,
-//!     "copied-object-key",
-//! );
-//! ```
-//! Backend residue evidence cannot be minted from copied tokens plus a copied
-//! capability claim:
-//! ```compile_fail
-//! use worth_store_physical_backend::{
-//!     BackendCapabilityClaimWitness, BlobBackendResidueObservation,
-//!     BlobBackendResidueObservationKind,
-//! };
-//! let capability: BackendCapabilityClaimWitness = todo!();
-//! let _forged = BlobBackendResidueObservation::from_store_backend_residue_scan(
-//!     capability,
-//!     BlobBackendResidueObservationKind::OrphanedPlacementResidue,
-//!     "copied-object-key",
-//! );
-//! ```
-//! Backend manifest evidence cannot be minted from copied digest/scope fields:
-//! ```compile_fail
-//! use worth_store_physical_backend::{
-//!     BackendCapabilityClaimWitness, BlobPhysicalManifestObservation,
-//! };
-//! let capability: BackendCapabilityClaimWitness = todo!();
-//! let _forged = BlobPhysicalManifestObservation::from_store_backend_manifest_traversal(
-//!     capability, "copied-digest", 1, "copied-digest", 1, todo!(), true,
-//! );
-//! ```
 //! Queue execution completion cannot be minted from ordinary caller-supplied
 //! fields in production builds:
 //! ```compile_fail
@@ -107,25 +72,18 @@
 //! ```
 extern crate self as worth_store_physical_backend;
 
-mod backup_materialization;
-mod directory_durability;
 mod durability_profile;
 mod execution;
-pub mod external_recovery_compile_fail;
 mod facade;
 mod filesystem_media;
 mod heavy_fixture;
 mod io_capability;
 mod offline_media;
-mod operational_control;
 #[cfg(not(feature = "certification-test-authority"))]
 pub mod ordinary_authority_compile_fail;
-mod placement_observation;
-mod recovery_durability;
 #[cfg(feature = "recovery-runtime-owner")]
 mod recovery_media;
 #[cfg(feature = "recovery-runtime-owner")]
 pub mod recovery_read_compile_fail;
-mod recovery_staging;
 pub(crate) use execution::queue::BackendQueueExecutionAuthority;
 pub use facade::*;

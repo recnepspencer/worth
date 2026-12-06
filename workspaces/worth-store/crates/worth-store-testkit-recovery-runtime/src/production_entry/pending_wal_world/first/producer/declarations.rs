@@ -14,6 +14,7 @@ pub use {
     std::num::NonZeroU16, std::num::NonZeroU64, std::path::Path, std::thread, std::time::Duration,
     worth_proof::AdmittedBlobReleaseProof, worth_proof::TransitionOutcome,
     worth_store::physical_runtime::BlobCheckpointLimit,
+    worth_store::physical_runtime::BlobChunkSize,
     worth_store::physical_runtime::BlobIngestDeclaration,
     worth_store::physical_runtime::BlobIngestFailure,
     worth_store::physical_runtime::BlobReadLimits,
@@ -30,7 +31,7 @@ pub use {
     worth_store::physical_runtime::PhysicalMutationOutcome,
     worth_store::physical_runtime::PhysicalMutationPreparationSuccess,
     worth_store::physical_runtime::PhysicalMutationRequest,
-    worth_store::physical_runtime::RecordAppendBatch, worth_store_blob_chunks::BlobChunkSize,
+    worth_store::physical_runtime::RecordAppendBatch,
     worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld,
 };
 pub use {
@@ -125,7 +126,7 @@ pub fn publish(
         let object = blobs.issue_object_id(read).unwrap();
         let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
             object,
-            worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+            worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
             (chunks * CHUNK) as u64,
             &scope,
             worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -250,7 +251,7 @@ pub fn create_failed_ingest_control(world: &PhysicalResidencyStoreWorld) {
     let object = blobs.issue_object_id(read).expect("failed object");
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (2 * CHUNK) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

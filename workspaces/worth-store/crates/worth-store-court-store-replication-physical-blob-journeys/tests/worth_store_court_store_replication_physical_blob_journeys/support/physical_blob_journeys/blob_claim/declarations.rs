@@ -1,6 +1,6 @@
 pub(crate) use {std::num::NonZeroU64, std::sync::Barrier, std::thread};
 
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedBlobScope,
     worth_store::physical_runtime::BlobCheckpointLimit,
@@ -25,7 +25,7 @@ pub(crate) fn declaration(
 ) -> BlobIngestDeclaration {
     worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES).unwrap(),
         2 * CHUNK_BYTES,
         scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

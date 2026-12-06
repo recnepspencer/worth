@@ -1,6 +1,6 @@
 pub(crate) use {std::num::NonZeroU16, std::num::NonZeroU64};
 
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedBlobScope,
     worth_store::physical_runtime::BlobCheckpointLimit,
@@ -66,7 +66,7 @@ pub(crate) fn abandoned_prefix(
     let object = blobs.issue_object_id(limits).unwrap();
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (CHUNK * 3) as u64,
         scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(32).unwrap(),

@@ -163,7 +163,7 @@ impl CausalInspectionRequest {
         })
     }
 
-    pub fn reference_set(&self) -> &CausalEvidenceReferenceSet {
+    pub(crate) fn reference_set(&self) -> &CausalEvidenceReferenceSet {
         &self.reference_set
     }
 

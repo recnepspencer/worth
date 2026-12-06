@@ -5,7 +5,7 @@ pub(crate) use {std::num::NonZeroU64, std::path::Path};
 
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use worth_signal::facade::TemporalDuration;
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,
     worth_store::physical_runtime::BlobIngestDeclaration,

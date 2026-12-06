@@ -76,11 +76,9 @@ this same carrier through all selected-section consumers.
 Disposal follows ordinary unbudgeted physical protection release, not a Home
 close or complete semantic-checkpoint proof.
 
-`physical_runtime::stability` owns the live chunk guard, security-scope
-propagation adapter, and `StablePhysicalReadExecution`. Its
-`StablePhysicalReadReceipt` carries actual execution counters plus lower plan
-completion. The lower `PhysicalReadPlanCompletionReceipt` alone proves no
-byte access and cannot be promoted to a byte-read receipt.
+`physical_runtime::stability` owns live root protection: the read-protection
+policy, durable pins, and root read leases issued under the current-root
+owner's lock.
 
 Read-protection disposition adapters are compiled only for unit tests until a
 C.11 owner consumes them; no resident owner issues dispositions yet.

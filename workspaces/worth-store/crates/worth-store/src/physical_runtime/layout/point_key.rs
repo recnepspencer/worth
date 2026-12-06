@@ -1,7 +1,7 @@
 use worth_store_contracts::DurableArtifactFamilyId;
-use worth_store_layout_indexes::{BlobCatalogPointKey, BlobCatalogPointKeyDenial};
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
+use super::blob_catalog_key::{BlobCatalogPointKey, BlobCatalogPointKeyDenial};
 use crate::physical_runtime::BlobObjectId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

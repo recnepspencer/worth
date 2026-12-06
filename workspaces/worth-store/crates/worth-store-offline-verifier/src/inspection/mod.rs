@@ -26,15 +26,12 @@ pub use inspection_scope::OfflineInspectionScope;
 pub use inspection_session::{
     OfflineInspectionDenial, OfflineInspectionProgress, OfflineInspectionSession,
 };
-pub(crate) use interruption::{reject_inspection_interruption, reject_inspection_interruption_at};
+pub(crate) use interruption::reject_inspection_interruption_at;
 pub use offline_store_inspection::{OfflineInspectionClock, OfflineStoreInspection};
 pub use restart_matrix::{RestartingOfflineScanDenial, RestartingOfflineScanReceipt};
 pub use resume_checkpoint::{OfflineInspectionCheckpoint, OfflineInspectionCheckpointCodecDenial};
 pub use structurally_walked_media::{
     OfflineStructuralIdentification, OfflineWalkedFile, StructurallyWalkedMedia,
-};
-pub(crate) use structurally_walked_media::{
-    OwnerDecodedArtifactBinding, OwnerObservationBindingDenial,
 };
 mod structural_observation;
 pub use structural_observation::{

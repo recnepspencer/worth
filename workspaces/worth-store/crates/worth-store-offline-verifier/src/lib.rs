@@ -32,19 +32,12 @@ mod repair_blast_radius_observation;
 #[cfg(test)]
 mod repair_blast_radius_observation_tests;
 mod scan;
-mod staged_recovery_verification;
 mod truth_composition;
 
 pub use backup_verification::{
-    checkpoint_backup_frontier_digest, verify_backup_cut_sources,
-    verify_backup_cut_sources_with_cancellation,
-    verify_bounded_checkpoint_backup_artifact_from_reader, verify_materialized_backup,
-    verify_materialized_backup_with_cancellation, BackupArtifactSemanticDefectKind,
-    BackupCutSourceVerificationDenial, BackupCutSourceVerificationReport,
-    BackupStructuralVerificationDenial, BackupVerificationAllocationPhase,
-    BackupVerificationBudget, BackupVerificationDefect, BackupVerificationReadAccounting,
-    BackupVerificationReport, BoundedCheckpointBackupDenial, BoundedCheckpointBackupObservation,
-    BoundedCheckpointBackupVerificationRequest, StructurallyVerifiedBackupBundle,
+    checkpoint_backup_frontier_digest, verify_bounded_checkpoint_backup_artifact_from_reader,
+    BoundedCheckpointBackupDenial, BoundedCheckpointBackupObservation,
+    BoundedCheckpointBackupVerificationRequest,
 };
 pub use backup_verification::{
     verify_bounded_extent_artifact_from_reader, verify_bounded_page_artifact_from_reader,
@@ -119,12 +112,6 @@ pub use repair_blast_radius_observation::{
 pub use scan::{
     offline_repair_scan_background_pressure_shape,
     offline_verification_pressure_background_pressure_shape,
-};
-pub use staged_recovery_verification::{
-    post_verify_closed_staged_recovery, ClosedStagedRecoveryVerificationRequest,
-    PostVerifiedStagedRecovery, StagedRecoveryAuthorityPosture, StagedRecoveryExpectedFrontier,
-    StagedRecoveryOwnerVerificationSet, StagedRecoveryPostVerificationDenial,
-    StagedRecoveryRegionPosture,
 };
 pub use truth_composition::{
     compose_operational_truth, CanonicalPhysicalCoverageProof, EvidenceBoundTruthRegion,

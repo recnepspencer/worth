@@ -1,5 +1,4 @@
 mod diagnostics;
-mod disposition;
 #[cfg(feature = "recovery-runtime-owner")]
 mod recovery_wal_admission;
 pub(in crate::physical_runtime) mod resident_admission;
@@ -11,13 +10,6 @@ pub use diagnostics::{
 };
 pub(in crate::physical_runtime) use diagnostics::{
     ResidentAdmissionCounterCells, RootProtocolRouteCounterCells,
-};
-pub use disposition::{
-    DamagedPhysicalAuthorityObservation, DamagedPhysicalDerivedDisposition,
-    IndeterminateDerivedRebuildability, IntactPhysicalAuthorityObservation,
-    IntactPhysicalDerivedObservation, OwnerDispositionProjectionDenial,
-    PhysicalArtifactDisposition, PhysicalArtifactRoleDisposition,
-    RebuildablePhysicalDerivedObservation, UnknownDerivedRebuildability,
 };
 #[cfg(feature = "recovery-runtime-owner")]
 pub use recovery_wal_admission::{

@@ -26,7 +26,7 @@ fn classified_reuse_claim_denies_wrong_selected_destination_before_effect() {
     let source_object = blobs.issue_object_id(limits).unwrap();
     let source_declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         source_object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         CHUNK as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),
@@ -65,7 +65,7 @@ fn classified_reuse_claim_denies_wrong_selected_destination_before_effect() {
     let destination_object = blobs.issue_object_id(limits).unwrap();
     let destination_declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         destination_object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         CHUNK as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

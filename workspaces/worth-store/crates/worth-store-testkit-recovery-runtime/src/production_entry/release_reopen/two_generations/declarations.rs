@@ -9,6 +9,7 @@ pub use {
     crate::release_reopen::selected_head_oracle, std::num::NonZeroU16, std::num::NonZeroU64,
     worth_proof::AdmittedBlobReleaseProof, worth_proof::TransitionOutcome,
     worth_store::physical_runtime::BlobCheckpointLimit,
+    worth_store::physical_runtime::BlobChunkSize,
     worth_store::physical_runtime::BlobIngestDeclaration,
     worth_store::physical_runtime::BlobIngestFailure,
     worth_store::physical_runtime::BlobReadLimits,
@@ -20,7 +21,7 @@ pub use {
     worth_store::physical_runtime::PhysicalCheckpointOutcome,
     worth_store::physical_runtime::PhysicalCheckpointRequest,
     worth_store::physical_runtime::PhysicalMutationDeadline,
-    worth_store_blob_chunks::BlobChunkSize, worth_store_physical_format::PersistedRecordIdentity,
+    worth_store_physical_format::PersistedRecordIdentity,
     worth_store_physical_format::ReleaseCheckpointAccumulatorV2,
     worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld,
 };
@@ -89,7 +90,7 @@ pub fn release_second_object(
         .expect("second object identity");
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK as u64).unwrap(),
         (2 * CHUNK) as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(16).unwrap(),

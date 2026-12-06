@@ -18,7 +18,7 @@ pub(in crate::physical_runtime) use retirement_retry::RetirementCandidateRetrySc
 mod read_work_port;
 mod rebuild;
 mod record_queue_policy;
-pub(in crate::physical_runtime) use rebuild::RebuildReadShape;
+pub(in crate::physical_runtime) use rebuild::{AccessLaneClassification, RebuildReadShape};
 pub(in crate::physical_runtime) mod residency;
 pub(in crate::physical_runtime) mod work_semantics;
 

@@ -1,12 +1,4 @@
-use super::offline_store_inspection::{OfflineInspectionClock, SystemInspectionClock};
-
-pub(crate) fn reject_inspection_interruption(
-    budget: crate::OfflineInspectionBudget,
-    cancellation: &crate::OfflineInspectionCancellation,
-    started_at: std::time::Instant,
-) -> Result<(), crate::OfflineInspectionDenial> {
-    reject_inspection_interruption_at(budget, cancellation, started_at, &SystemInspectionClock)
-}
+use super::offline_store_inspection::OfflineInspectionClock;
 
 pub(crate) fn reject_inspection_interruption_at(
     budget: crate::OfflineInspectionBudget,

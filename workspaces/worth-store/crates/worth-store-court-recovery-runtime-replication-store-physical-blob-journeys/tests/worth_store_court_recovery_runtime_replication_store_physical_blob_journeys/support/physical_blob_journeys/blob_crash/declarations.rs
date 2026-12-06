@@ -5,7 +5,7 @@ pub(crate) use {
 };
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_store_blob_chunks::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::BlobChunkSize;
 pub(crate) use worth_store_contracts::DurableArtifactFamilyId;
 pub(crate) use {
     worth_store::physical_runtime::production::PhysicalMutationCheckpoint,
@@ -70,7 +70,7 @@ pub(crate) fn child(root: &Path, role: &str) {
     };
     let declaration = worth_store::physical_runtime::BlobIngestDeclaration::new(
         object,
-        worth_store_blob_chunks::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
+        worth_store::physical_runtime::BlobChunkSize::from_bytes(CHUNK_BYTES as u64).unwrap(),
         total as u64,
         &scope,
         worth_store::physical_runtime::BlobCheckpointLimit::bounded_horizon(1024).unwrap(),
