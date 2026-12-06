@@ -74,6 +74,51 @@ where
             >,
         >: EditEntry<S, P, K>,
     {
+        self.discover_stages_with_output_graph::<ApplicationNoOutputGraph, I>(select)
+    }
+
+    /// Discover stages after the single upfront stage of an ordered envelope.
+    ///
+    /// `R` is the output graph for each selected stage, as in `push_stage`.
+    /// The selector receives the applied candidate and next stage ordinal.
+    /// Return the next intent with its writer key, or `None` to finish.
+    /// Required outputs settle in the same commit as the authored stages.
+    /// Keyed replay uses the upfront intent and does not call the selector.
+    pub fn discover_stages_with_output_graph<R, I>(
+        &mut self,
+        select: impl Fn(
+                &AuthoredStageDiscoveryContext<'_, '_, '_, S>,
+                AuthoredStageImage<'_>,
+                usize,
+            ) -> Result<
+                Option<(
+                    I,
+                    <I::Binding as ApplicationMutationBinding<S>>::IdempotencyKey,
+                )>,
+                WorthQueryOutputDemandDenial,
+            > + Send
+            + Sync
+            + 'static,
+    ) -> WorthQueryDiscoveredEditStage<
+        <I::Binding as ApplicationMutationBinding<S>>::Result,
+        <I::Binding as ApplicationMutationBinding<S>>::Denial,
+    >
+    where
+        I: ApplicationMutationIntent<S> + 'static,
+        R: 'static,
+        <I::Binding as ApplicationMutationBinding<S>>::Result: Send,
+        <I::Binding as ApplicationMutationBinding<S>>::Denial: Send,
+        (): super::super::source::EditStageSource<S, I>,
+        entry::TypedEntry<
+            S,
+            I,
+            R,
+            (),
+            WorthQueryExplicitEditStageKey<
+                <I::Binding as ApplicationMutationBinding<S>>::IdempotencyKey,
+            >,
+        >: EditEntry<S, P, K>,
+    {
         let latest = Arc::new(Mutex::new(None));
         let retained = Arc::clone(&latest);
         let program = self.program.clone();
@@ -101,7 +146,7 @@ where
                     branch,
                     order,
                 };
-                let entry = entry::TypedEntry::<S, I, ApplicationNoOutputGraph, (), _>::new(
+                let entry = entry::TypedEntry::<S, I, R, (), _>::new(
                     intent,
                     (),
                     WorthQueryEditStageControls::default(),

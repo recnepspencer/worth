@@ -223,6 +223,8 @@ Applications define schemas, records, variants, relations, queries, query contex
 ### Atomic Multi-Action Batches (Edit Envelopes)
 Multiple independent actions can be staged into a single atomic batch with per-stage preconditions and distinct idempotency keys, committing all-or-nothing in one transaction instead of forcing apps to either risk partial failures or glue unrelated logic into giant mega-actions.
 
+An ordered batch with one upfront stage can select later stages from the applied candidate using `discover_stages_with_output_graph::<Graph, _>(selector)`. Each selected stage can require an output graph that settles in the same commit. Replaying the same caller key and upfront intent recovers the original receipt without running discovery or producers, including after a Directory Home reopens.
+
 Caller-keyed mutations and batches can require an exact branch head with `run_with_key_at_head(..)` or `.at_head(..)`. Obtain an `ExpectedHeadToken` from a commit receipt or by converting the head from a serving snapshot or undo cursor. Directory tokens travel as opaque strings and remain valid across process restarts while the exact head is unchanged. A stale token leaves a fresh key available for retry. A committed key with the original intent recovers its receipt even when the expected head is stale. See [Session handles](docs/capability-index.md#session-handles).
 
 - **Tie in when:** Replaying batches during branch merge or adding new action kinds — preserve per-stage preconditions and idempotency semantics.
