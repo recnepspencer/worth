@@ -21,8 +21,10 @@ manifest). The committed delta carries a `RootSelectionTail` descriptor
 encodes the one tail it writes with `RootSelectionTail::linked_to(retained)`.
 The decode-and-relink path is gone: per-commit publication and checkpoint use
 the same encoder. Staged frames also no longer carry a SHA-256 digest; only a
-data frame's WAL effect settlement consumes one, and it computes it
-(`StagedCandidateFrame::digest_resident_payload`). No WAL, checkpoint or
+data frame's WAL effect settlement consumes one, and it carries the digest
+its WAL basis computed over the same stamped bytes
+(`stage_wal_bound_frame`; `RetainedCopyProof`'s
+`basis_digest_is_resident_digest`), so staging computes none. No WAL, checkpoint or
 on-media format changes.
 
 Measured on the `--release` `worth_sqlite_parity_probe` (`single_row_update`,
@@ -58,8 +60,9 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 | `lazy_checkpoint_refuses_unlinkable_retained` | a zero or non-older retained generation prevents publication (`FrameWriteback`), even if reader frames have already been written |
 | `empty_chain_writes_nothing` | an empty chain writes nothing (`Ok(false)`) |
 | `lazy_stage_has_no_tail` | a WAL-first commit stages no tail artifact |
-| `stage_steps_independent_of_chain` | a commit's staging work is `2 * dataFrames + readerFrames`, independent of the chain, total roots and catalog |
-| `lazy_stage_saves_tail_and_reader_digests` | against master it saves three tail retains and one digest per reader and tail frame |
+| `stage_steps_independent_of_chain` | a commit's staging work is `dataFrames + readerFrames`, independent of the chain, total roots and catalog |
+| `stage_saves_data_digests` | against staging that rehashed each data frame, one digest per data frame is gone and the staged frames are unchanged |
+| `lazy_stage_saves_tail_and_reader_digests` | against master it saves three tail retains and one digest per data, reader and tail frame |
 | `checkpoint_tail_steps_constant` | checkpoint encodes at most one tail whatever the chain length |
 | `vector_*` | decided vectors replayed by `tail_matches_lean_conformance_vectors` in `root_candidate/selection_tail_tests.rs` |
 | `mutant_link_predecessor_is_caught` | linking the tail to `published - 1` (a never-written intermediate root) differs from the eager checkpoint |

@@ -3,6 +3,7 @@ pub(super) mod candidate_frame_publishers;
 pub(super) mod candidate_frame_residency;
 mod capability;
 mod carried_inline_page_slot;
+mod carried_manifest_slot;
 #[cfg(feature = "certification-test-authority")]
 mod certification;
 mod dirty;

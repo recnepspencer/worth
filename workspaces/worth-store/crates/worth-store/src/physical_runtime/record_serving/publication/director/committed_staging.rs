@@ -12,7 +12,7 @@ use worth_store_physical_format::RecordArtifactFile;
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::PhysicalDataEffectSettlement;
-use crate::physical_runtime::integrity::CarriedInlinePageAdmission;
+use crate::physical_runtime::integrity::{CarriedInlinePageAdmission, CarriedManifestFrames};
 use crate::physical_runtime::record_serving::publication::{
     RootSelectionTail, StagedRootPublicationCandidate,
 };
@@ -65,8 +65,10 @@ impl RecordPublicationDirector {
                 root,
                 frames: root_frames,
                 tail,
+                carried,
             }) => {
                 frames.extend(root_frames);
+                self.residency.carry_manifest_frames(carried);
                 Ok(StagedCommit { root, frames, tail })
             }
             Err(()) => Err(discard(frames, StagingFailure::RootPreparation)),
@@ -111,22 +113,15 @@ impl RecordPublicationDirector {
         let mut frames = Vec::new();
         let mut effects = Vec::new();
         for frame in durable.data_frames().ok_or(StagingFailure::Data)? {
-            let basis = frame.basis().clone();
-            let target = basis.target();
-            let coordinate = target.coordinate();
-            let candidate = CandidateFrame::new(
-                super::durable_data::candidate_role(target.kind()),
-                CandidateFrameCoordinate::new(coordinate.artifact(), coordinate.offset()),
-                frame.bytes().to_vec(),
-            );
-            match residency.stage_frame(candidate) {
+            let role = super::durable_data::candidate_role(frame.basis().target().kind());
+            match residency.stage_wal_bound_frame(role, frame) {
                 Ok(staged) => {
                     effects.push(PhysicalDataEffectSettlement::staged(
-                        basis,
-                        staged.coordinate(),
-                        staged.digest_resident_payload(),
+                        frame.basis().clone(),
+                        staged.frame.coordinate(),
+                        staged.payload_digest,
                     ));
-                    frames.push(staged);
+                    frames.push(staged.frame);
                 }
                 Err(_) => return Err(discard(frames, StagingFailure::Data)),
             }
@@ -194,7 +189,7 @@ impl RecordPublicationDirector {
             .residency
             .begin_candidate_publication(allocation, declaration)
             .map_err(|_| ())?;
-        let frames = stage_root_frames(&mut plan, &mut residency)?;
+        let (frames, carried) = stage_root_frames(&mut plan, &mut residency)?;
         if residency.require_complete().is_err() {
             discard_frames(frames);
             return Err(());
@@ -209,6 +204,7 @@ impl RecordPublicationDirector {
             root: basis.complete_stage(plan, artifacts.into_boxed_slice()),
             frames,
             tail,
+            carried: CarriedManifestFrames::from_staged(carried),
         })
     }
 }
@@ -217,14 +213,16 @@ struct StagedRoot {
     root: StagedRootPublicationCandidate,
     frames: Vec<StagedCandidateFrame>,
     tail: RootSelectionTail,
+    /// The staged routing and membership blocks the next commit reads.
+    carried: Option<CarriedManifestFrames>,
 }
 
 /// Stages manifests and the root manifest in the order a root publication
-/// writes them.
+/// writes them, and returns the submitted bytes of each manifest block.
 fn stage_root_frames(
     plan: &mut PublicationPlan,
     residency: &mut StoreCandidateFramePublicationSession<'_>,
-) -> Result<Vec<StagedCandidateFrame>, ()> {
+) -> Result<StagedRootFrames, ()> {
     let count = plan.manifests.len() + 1;
     let manifests = plan.manifests.iter_mut().map(|(target, bytes)| {
         let role = if matches!(target.artifact(), RecordArtifactFile::ExtentArena { .. }) {
@@ -246,17 +244,28 @@ fn stage_root_frames(
         )
     });
     let mut frames = Vec::with_capacity(count);
+    let mut blocks = Vec::new();
     for (role, coordinate, bytes) in manifests.chain(root) {
-        match residency.stage_frame(CandidateFrame::new(role, coordinate, bytes)) {
-            Ok(staged) => frames.push(staged),
+        match residency.stage_frame_returning_bytes(CandidateFrame::new(role, coordinate, bytes)) {
+            Ok((staged, bytes)) => {
+                if role == CandidateFrameRole::ManifestBlock {
+                    blocks.push((staged.artifact(), bytes));
+                }
+                frames.push(staged);
+            }
             Err(_) => {
                 discard_frames(frames);
                 return Err(());
             }
         }
     }
-    Ok(frames)
+    Ok((frames, blocks))
 }
+
+type StagedRootFrames = (
+    Vec<StagedCandidateFrame>,
+    Vec<(RecordArtifactFile, Vec<u8>)>,
+);
 
 /// Discards frames staged by a commit that did not install; they were never
 /// readable through any root.

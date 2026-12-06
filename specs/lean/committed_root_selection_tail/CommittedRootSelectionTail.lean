@@ -12,7 +12,7 @@ Mirrors (worth-store `physical_runtime/record_serving/publication/`)
   plan.rs                            `committed_root_frame_set`        -> `lazyStage`
   residency/candidate_frame_residency/stage_progression.rs
                                      `stage_frame` (no digest),
-                                     `digest_resident_payload`         -> `stageCommitM`
+                                     `stage_wal_bound_frame`           -> `stageCommitM`
 
 The superseded lane (`eagerStage`, `eagerCheckpoint`, `relink`) is master
 `55ad3c3554`: every commit staged its successor's two selector candidates
@@ -34,8 +34,11 @@ unchanged, and liveness (`live`) is the same predicate in both.
   * `lazy_checkpoint_refuses_unlinkable_retained`: a retained generation that
     is zero or not below the published root prevents publication;
   * `stage_steps_independent_of_chain`: a commit's staging work counts its
-    own data and reader frames and digests only its data frames, whatever
+    own data and reader frames and digests none of them (a data frame's
+    settlement carries its WAL basis digest, `RetainedCopyProof`), whatever
     the chain, roots or catalog below it;
+  * `stage_saves_data_digests`: against staging that rehashed each data
+    frame's resident payload, one digest per data frame is gone;
   * `vector_*`: decided vectors replayed in `selection_tail_tests.rs`
     (`tail_matches_lean_conformance_vectors`);
   * `mutant_*`: a checkpoint linking the tail to `published - 1`, one using a
@@ -46,11 +49,10 @@ unchanged, and liveness (`live`) is the same predicate in both.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/root_candidate/selection_tail.rs:36-113 sha256:c615b8d40ef09c4ffff27739e0bf37a2427212858c06c60727a4b656c21dae6e
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/rebased_root/assembly.rs:41-56 sha256:616b979524b191d3b63996d4f0fcdd637a556f73939ca32a22cd511a25df7496
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/plan.rs:59-124 sha256:a41b079be333f6fcc3ce23db7698fe2028be6d0b5e43808f81b97c0862553011
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:179-260 sha256:3ad87c9b25c585bdc3020ad7500e64dfdfd6e7b03e990f382ba10903534387de
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:174-268 sha256:e94b2bf55f21aa83d0058b1c043af377d57e11fe8c6d6d0dfe3caae95d5c3b15
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/stage_progression.rs:34-105 sha256:7c402f8f4e2a81bb194a324140ba68523cf3dd518879960fe854cac6dffc6b4c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:200-257 sha256:f9ce4abf9370a42ad6c7882031869cc896f5db441f1cebf8e919e06f0a823547
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication/frame_writes.rs:22-48 sha256:58ce70cf566642b2fc3a98e0eee8210f7193c73127b1cda73ea9ada203e9b188
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/stage_progression.rs:34-66 sha256:2d29fb66582aa8c8b829e8e531cf57d66a8860d5d2fcbdf45f358b926176f03b
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/stage_progression.rs:97-101 sha256:9dc0ecdc44354f791e56ec8d8f2b69fff797cd980f66a18cd707553436b9bb9e
 namespace CommittedRootSelectionTail
 
 inductive Role
@@ -300,10 +302,15 @@ structure TimeM (α : Type) where
   val : α
   steps : Nat
 
-/-- One WAL-first commit's staging: each data frame is retained and digested
-(its effect settlement consumes the digest); each reader frame is retained
-only. The chain, the total roots and the catalog below are not inputs. -/
+/-- One WAL-first commit's staging: every frame is retained only; a data
+frame's effect settlement carries the digest its WAL basis computed over the
+same bytes. The chain, the total roots and the catalog below are not
+inputs. -/
 def stageCommitM (dataFrames : Nat) (d : Delta) : TimeM (List Staged) :=
+  ⟨lazyStage d, dataFrames + d.frames.length⟩
+
+/-- The preceding lane: each data frame's resident payload digested again. -/
+def digestingStageCommitM (dataFrames : Nat) (d : Delta) : TimeM (List Staged) :=
   ⟨lazyStage d, 2 * dataFrames + d.frames.length⟩
 
 /-- Master staging: three more retained tail frames, every frame digested. -/
@@ -312,10 +319,16 @@ def eagerStageCommitM (dataFrames : Nat) (d : Delta) : TimeM (List Staged) :=
 
 theorem stage_steps_independent_of_chain (dataFrames : Nat) (d : Delta)
     (_chain : List Delta) (_roots _catalogBytes : Nat) :
-    (stageCommitM dataFrames d).steps = 2 * dataFrames + d.frames.length := rfl
+    (stageCommitM dataFrames d).steps = dataFrames + d.frames.length := rfl
+
+theorem stage_saves_data_digests (dataFrames : Nat) (d : Delta) :
+    (stageCommitM dataFrames d).steps + dataFrames
+      = (digestingStageCommitM dataFrames d).steps ∧
+      (stageCommitM dataFrames d).val = (digestingStageCommitM dataFrames d).val := by
+  simp [stageCommitM, digestingStageCommitM]; omega
 
 theorem lazy_stage_saves_tail_and_reader_digests (dataFrames : Nat) (d : Delta) :
-    (stageCommitM dataFrames d).steps + d.frames.length + 6
+    (stageCommitM dataFrames d).steps + dataFrames + d.frames.length + 6
       = (eagerStageCommitM dataFrames d).steps := by
   simp [stageCommitM, eagerStageCommitM]; omega
 
