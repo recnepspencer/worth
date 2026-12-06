@@ -97,6 +97,79 @@ fn frontier_pin_binds_every_component_and_survives_commits_and_reopen() {
     closed(home, &execution);
 }
 
+/// Recovery redoes unpublished WAL-first commits into one root, so a pin over
+/// one of their roots outlives an abort only if that root reached media.
+#[test]
+fn a_frontier_pinned_over_unpublished_commits_survives_an_abort() {
+    let directory = tempfile::tempdir().unwrap();
+    let request = SerialRequest::from_memory(
+        SerialMemoryBudget::new(None),
+        CancellationSource::new().token(),
+        None,
+    );
+    let execution = ExecutionRequest::serial(&request);
+    let home = open(directory.path(), &execution);
+    super::native_schema::commit(home.relational().runtime(), &execution, "before-pin");
+    let retention = home.frontier_retention();
+    let (pin, manifest) = retention
+        .capture_and_pin_frontier(spec(1, None))
+        .unwrap()
+        .into_catalog_pin();
+    super::native_schema::commit(home.relational().runtime(), &execution, "after-pin");
+    drop(retention);
+    drop(home);
+
+    let home = open(directory.path(), &execution);
+    let retention = home.frontier_retention();
+    assert_eq!(retention.lease_state(pin), Some(LeaseState::Active));
+    assert_eq!(retention.pinned_manifest(pin).unwrap(), manifest);
+    assert_eq!(
+        retention.expire_lease(pin).unwrap().state(),
+        LeaseState::Expired
+    );
+    drop(retention);
+    closed(home, &execution);
+}
+
+/// A live pin whose root manifest is gone from media is damage: reopen keeps
+/// every root protected and serves no pin rather than a pin without its root.
+#[test]
+fn a_live_pin_whose_root_manifest_is_gone_leaves_pins_unrestored() {
+    let directory = tempfile::tempdir().unwrap();
+    let request = SerialRequest::from_memory(
+        SerialMemoryBudget::new(None),
+        CancellationSource::new().token(),
+        None,
+    );
+    let execution = ExecutionRequest::serial(&request);
+    let home = open(directory.path(), &execution);
+    super::native_schema::commit(home.relational().runtime(), &execution, "pinned");
+    let retention = home.frontier_retention();
+    let (pin, manifest) = retention
+        .capture_and_pin_frontier(spec(1, None))
+        .unwrap()
+        .into_catalog_pin();
+    let roots = home.context.location.join("families/records/roots");
+    drop(retention);
+    closed(home, &execution);
+    // Two later published roots leave the pinned one an ordinary prior root.
+    for label in ["later", "latest"] {
+        let home = open(directory.path(), &execution);
+        super::native_schema::commit(home.relational().runtime(), &execution, label);
+        closed(home, &execution);
+    }
+    let root = format!("root-{:016x}.manifest", manifest.frontier_sequence());
+    std::fs::remove_file(roots.join(root)).unwrap();
+
+    let home = open(directory.path(), &execution);
+    assert!(!home.context.serving.root_pins().unwrap().restored());
+    assert_eq!(
+        home.frontier_retention().read_lease_state(pin),
+        Err(RetentionPortDenial::StorageUnavailable)
+    );
+    closed(home, &execution);
+}
+
 #[test]
 fn funded_frontier_pin_refuses_exhaustion_and_cancelled_release() {
     use crate::facade::ApplicationFrontierRetentionDenial as Denial;
@@ -105,20 +178,28 @@ fn funded_frontier_pin_refuses_exhaustion_and_cancelled_release() {
 
     let directory = tempfile::tempdir().unwrap();
     let request = SerialRequest::from_memory(
-        SerialMemoryBudget::new(None), CancellationSource::new().token(), None,
+        SerialMemoryBudget::new(None),
+        CancellationSource::new().token(),
+        None,
     );
     let execution = ExecutionRequest::serial(&request);
     let home = open(directory.path(), &execution);
     let retention = home.storage().frontier_retention();
     let unfunded = SerialRequest::from_memory(
-        SerialMemoryBudget::new(Some(1)), CancellationSource::new().token(), None,
+        SerialMemoryBudget::new(Some(1)),
+        CancellationSource::new().token(),
+        None,
     );
     assert!(matches!(
         retention.capture_and_pin_frontier_in(&ExecutionRequest::serial(&unfunded), spec(1, None)),
-        Err(Denial::Pin(PhysicalRootPinRequestDenial::Request(WorkCeilingDenial::Admission(_))))
+        Err(Denial::Pin(PhysicalRootPinRequestDenial::Request(
+            WorkCeilingDenial::Admission(_)
+        )))
     ));
     assert_eq!(home.context.serving.root_pins().unwrap().live_pins(), 0);
-    let (pin, manifest) = retention.capture_and_pin_frontier_in(&execution, spec(1, None)).unwrap();
+    let (pin, manifest) = retention
+        .capture_and_pin_frontier_in(&execution, spec(1, None))
+        .unwrap();
     assert_eq!(retention.pinned_manifest(pin), Ok(manifest.clone()));
     drop(retention);
     closed(home, &execution);
@@ -138,13 +219,25 @@ fn funded_frontier_pin_refuses_exhaustion_and_cancelled_release() {
             WorkCeilingDenial::Stopped(MapKernelStop::Cancelled)
         )))
     ));
-    let interrupted = storage.reclaim_within_budget(
-        &stopped, worth_store::physical_runtime::PhysicalReclaimBudget::new(1, 4096),
-    ).unwrap_err();
-    assert_eq!((interrupted.retired_artifacts, interrupted.retired_bytes), (0, 0));
-    assert_eq!(interrupted.cause, WorkCeilingDenial::Stopped(MapKernelStop::Cancelled));
+    let interrupted = storage
+        .reclaim_within_budget(
+            &stopped,
+            worth_store::physical_runtime::PhysicalReclaimBudget::new(1, 4096),
+        )
+        .unwrap_err();
+    assert_eq!(
+        (interrupted.retired_artifacts, interrupted.retired_bytes),
+        (0, 0)
+    );
+    assert_eq!(
+        interrupted.cause,
+        WorkCeilingDenial::Stopped(MapKernelStop::Cancelled)
+    );
     assert_eq!(retention.lease_state(pin), Some(LeaseState::Active));
-    assert_eq!(retention.expire_lease_in(&execution, pin).unwrap().state(), LeaseState::Expired);
+    assert_eq!(
+        retention.expire_lease_in(&execution, pin).unwrap().state(),
+        LeaseState::Expired
+    );
     drop(retention);
     closed(home, &execution);
 }

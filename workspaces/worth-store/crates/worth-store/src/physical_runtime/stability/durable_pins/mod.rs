@@ -8,6 +8,11 @@
 //! protected across displaced-segment retirement and crash/reopen, while
 //! unrelated displaced garbage keeps retiring.
 //!
+//! A durable entry names only a root on media. Crash recovery redoes the
+//! unpublished WAL-first commits into one root, so a root that only those
+//! commits reached would not survive an abort: `pin_current` publishes the
+//! committed chain, which writes every pinned root, before its entry.
+//!
 //! Ordering keeps protection conservative across any crash: a pin takes effect
 //! in memory before its durable entry, while `Expiring` and `Expired` steps
 //! are written durably before memory advances (`Expiring` is also applied
@@ -73,6 +78,9 @@ impl<'runtime> PhysicalRootPins<'runtime> {
     /// Pin the current root, optionally overlaying `parent`.
     ///
     /// Cost: one constant-size journal append; independent of Store size.
+    /// A pinned root that only WAL-first commits reached is first written to
+    /// media with the unpublished committed chain, bounded by the checkpoint
+    /// memory limit.
     pub fn pin_current(
         &self,
         parent: Option<RootPinId>,
@@ -101,6 +109,10 @@ impl<'runtime> PhysicalRootPins<'runtime> {
         let (pin, root) = self
             .serving
             .pin_current_root(parent, policy, payload.clone())?;
+        if let Err(denial) = self.serving.publish_pinned_roots() {
+            pins.withdraw(pin);
+            return Err(denial);
+        }
         let event = RootPinEvent::Acquire {
             pin,
             root: root.generation(),

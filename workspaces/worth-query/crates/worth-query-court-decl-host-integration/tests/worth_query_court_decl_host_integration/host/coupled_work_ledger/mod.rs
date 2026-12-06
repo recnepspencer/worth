@@ -5,6 +5,7 @@ mod gesture;
 mod operations;
 mod program;
 mod receipt_continuity;
+mod redo_after_abort;
 mod schema;
 
 use self::{operations::*, program::*, schema::ReadOutput};
