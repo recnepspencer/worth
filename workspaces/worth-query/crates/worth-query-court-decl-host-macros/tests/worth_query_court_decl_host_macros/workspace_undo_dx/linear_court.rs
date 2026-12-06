@@ -93,6 +93,28 @@ fn a_linear_history_redoes_across_compaction_and_reopen_while_undone() {
     });
 }
 
+#[test]
+fn wire_tokens_distinguish_reference_generations_and_undo_tokens_remain_live() {
+    use worth_query_host::facade::ExpectedHeadToken;
+
+    let desk = Desk::open(Some(home_path("head-token-generation")));
+    three_edits(&desk);
+    let tip = desk.cursor().head;
+    let wire = tip.expected_head().to_opaque_string().unwrap();
+    let wire_tip = ExpectedHeadToken::parse_opaque_string(&wire).unwrap();
+    let desk = desk.reopened();
+    let reopened = desk.cursor().head;
+
+    assert_eq!(reopened.expected_head(), wire_tip);
+    assert!(matches!(desk.undo(tip), Err(UndoDenial::HeadMoved { .. })));
+    assert_eq!(desk.cursor().head, reopened);
+
+    desk.undone();
+    let returned = desk.redone().current_head;
+    assert_eq!(reopened.selected_commit(), returned.selected_commit());
+    assert_ne!(wire_tip, returned.expected_head());
+}
+
 /// A commit from an undone head releases the old tip and undoes onto its base.
 #[test]
 fn a_new_edit_from_an_undone_head_forgets_the_undone_steps() {

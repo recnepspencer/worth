@@ -9,6 +9,7 @@ use worth_foundational::facade::{
     DurableQueryOutputSettlement, HomeIncarnation, RecordedCompositePublicationAttemptIdentity,
     RecordedProductBranchReference,
 };
+use worth_query_execution_contracts::facade::WorthQueryExpectedHead;
 use worth_relational::facade::{
     branch::{RecordedRelationalComponentReference, RelationalBranchBasisDescriptor},
     durability::RecoveredRelationalSemanticResult,
@@ -109,6 +110,12 @@ impl WorthQueryRecoveredApplicationCommitReceipt {
     }
     pub fn new_product_head(&self) -> &RecordedProductBranchReference {
         &self.original.new_head
+    }
+    /// The exact Directory head installed by the original commit.
+    pub fn head_token(&self) -> Option<WorthQueryExpectedHead> {
+        self.new_product_head()
+            .durable()
+            .map(WorthQueryExpectedHead::from_recorded)
     }
     pub fn attempt_identity(&self) -> RecordedCompositePublicationAttemptIdentity {
         self.original.attempt

@@ -270,6 +270,9 @@ pub use crate::source_custody::{
 };
 pub mod temporal_contribution;
 pub mod undo;
+pub use worth_query_execution::facade::product::{
+    ExpectedHeadDecodeError, WorthQueryExpectedHead as ExpectedHeadToken,
+};
 pub mod world_management;
 pub use worth_foundational::facade::DurableOwnerFamily;
 pub use worth_foundational_identities::facade::CanonicalDigestId;

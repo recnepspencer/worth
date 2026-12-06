@@ -1,4 +1,6 @@
 //! Exact-head submission and replay of a coupled edit envelope.
+mod wire;
+
 use super::{
     close, local_principal, open, outputs, publish, schema, Producer, Program, INHERITING,
     OVERRIDING, SHARED,

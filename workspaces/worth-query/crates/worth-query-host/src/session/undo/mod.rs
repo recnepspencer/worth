@@ -24,6 +24,7 @@ pub use crash_cut::WorkspaceStepCutForTest;
 pub use denial::{UndoDenial, UndoRewindBarrier};
 pub use watch::{UndoWatch, UndoWatchEvent};
 
+use worth_query_execution::facade::product::WorthQueryExpectedHead;
 use worth_runtime_world::facade::{
     CompositeCommitIdentity, ProductBranchIncarnation, ProductBranchObservation,
 };
@@ -45,14 +46,10 @@ pub struct UndoHeadToken {
 }
 
 impl UndoHeadToken {
-    pub(in crate::session) fn for_comparison(
-        self,
-    ) -> worth_query_execution::facade::product::WorthQueryExpectedHead {
-        worth_query_execution::facade::product::WorthQueryExpectedHead::new(
-            self.branch,
-            self.commit,
-            self.generation,
-        )
+    /// The keyed-write precondition for the same head. On Directory Homes it
+    /// can be transported across processes and used after reopen.
+    pub fn expected_head(self) -> WorthQueryExpectedHead {
+        self.into()
     }
 
     pub(crate) fn of(head: &ProductBranchObservation) -> Self {
@@ -92,6 +89,12 @@ impl UndoHeadToken {
     /// and redo of the branch advances it.
     pub const fn generation(&self) -> u64 {
         self.generation
+    }
+}
+
+impl From<UndoHeadToken> for WorthQueryExpectedHead {
+    fn from(head: UndoHeadToken) -> Self {
+        Self::new(head.branch, head.commit, head.generation)
     }
 }
 

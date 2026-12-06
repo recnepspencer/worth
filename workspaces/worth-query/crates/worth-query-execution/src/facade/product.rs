@@ -59,5 +59,5 @@ pub use crate::domain_computation::WorthQueryRecoveredProductReleaseDenial;
 pub use worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial;
 
 pub use worth_query_execution_contracts::facade::{
-    WorthQueryConditionalSignalDecision, WorthQueryExpectedHead,
+    ExpectedHeadDecodeError, WorthQueryConditionalSignalDecision, WorthQueryExpectedHead,
 };
