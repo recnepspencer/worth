@@ -6,7 +6,7 @@ use super::{ProductBranchReferenceCell, ProductBranchReferenceCellDenial};
 use super::{ProductBranchReferenceImage, ProductMovementPhase};
 use crate::branch::FrontierTag;
 use crate::identity::ProductBranchIncarnation;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
 
@@ -21,6 +21,9 @@ struct ReferenceRevisionState {
     /// The root is being replaced, or its replacement's fate is not known.
     root_moving: bool,
     installed: HashMap<u64, u64>,
+    /// For the current root, the final generation of each predecessor in
+    /// its chain of workspace adoptions. Rebuilt from settled root movements.
+    workspace_predecessors: BTreeMap<ProductBranchIncarnation, u64>,
 }
 
 #[derive(Debug)]
@@ -46,8 +49,18 @@ impl ReferenceRevisions {
         }
     }
 
-    pub(crate) fn install_root(&self, occurrence: ProductBranchIncarnation, adopted: bool) {
+    pub(crate) fn install_root(
+        &self,
+        occurrence: ProductBranchIncarnation,
+        adopted: bool,
+        workspace_predecessor: Option<(ProductBranchIncarnation, u64)>,
+    ) {
         let mut state = self.lock();
+        if let Some((predecessor, generation)) = workspace_predecessor {
+            state.workspace_predecessors.insert(predecessor, generation);
+        } else {
+            state.workspace_predecessors.clear();
+        }
         state.root = Some(SelectedProductRoot {
             occurrence,
             adopted,
@@ -69,6 +82,25 @@ impl ReferenceRevisions {
             .root
             .as_ref()
             .is_some_and(|root| root.adopted && root.occurrence == occurrence)
+    }
+
+    /// One lookup in the current workspace lineage, independent of commit history.
+    pub(crate) fn continues_workspace_publication(
+        &self,
+        receiver: ProductBranchIncarnation,
+        source: ProductBranchIncarnation,
+        source_generation: u64,
+    ) -> bool {
+        let state = self.lock();
+        !state.root_moving
+            && state
+                .root
+                .as_ref()
+                .is_some_and(|root| root.occurrence == receiver)
+            && state
+                .workspace_predecessors
+                .get(&source)
+                .is_some_and(|replaced_generation| source_generation <= *replaced_generation)
     }
 
     fn serving_revision(&self, authority: u64) -> Option<u64> {

@@ -11,6 +11,7 @@ mod maximal_ancestors;
 mod merge_reach;
 mod retained_parents_trace;
 mod root_adoption_trace;
+mod workspace_publication_continuity;
 
 const WIDE: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 

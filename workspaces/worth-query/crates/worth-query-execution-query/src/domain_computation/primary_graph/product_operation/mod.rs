@@ -10,7 +10,7 @@ pub mod correction_source {
 pub mod current_read;
 pub mod operation;
 pub mod reading;
-pub mod security_basis;
+mod security_basis;
 mod shared_query_basis;
 
 pub mod query {

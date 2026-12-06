@@ -1,10 +1,9 @@
 use worth_foundational::facade::{AspectValue, InternedString};
-use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_relational::facade::indexes::{BoundedEntityFieldLookupRequest, BoundedIndexParityMode};
 use worth_relational::facade::runtime::{ProjectionAspectRequirement, ProjectionAspectScope};
 use worth_relational::facade::storage::RecordLifecycleState;
 
-use super::{WorthQueryProductIdempotencyAffinity, WorthQueryProviderIdempotencyResolution};
+use super::WorthQueryProviderIdempotencyResolution;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcomeIdentity;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
 use crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider;
@@ -83,10 +82,6 @@ pub(in crate::domain_computation::primary_graph::provider) fn original_at_snapsh
         .immutable_commit_receipt_for_version(record.created_at_version)
         .ok_or(WorthQueryProviderIdempotencyResolutionDenial::Unavailable)?;
     let receipt = source_receipt::read_original(execution, &context, product, entity, &commit)?;
-    let expected = WorthQueryProductIdempotencyAffinity::from_observation(product.observation());
-    if receipt.recorded_affinity() != super::recorded_origin::affinity_text(&expected) {
-        return Err(WorthQueryProviderIdempotencyResolutionDenial::ForeignAffinity);
-    }
     if receipt.idempotency_key_identity() != binding.key_identity() {
         return Err(WorthQueryProviderIdempotencyResolutionDenial::Unavailable);
     }

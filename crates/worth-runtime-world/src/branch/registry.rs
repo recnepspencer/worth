@@ -172,15 +172,27 @@ impl ProductBranchRegistry {
         &self,
         occurrence: ProductBranchIncarnation,
         adopted: bool,
+        workspace_predecessor: Option<(ProductBranchIncarnation, u64)>,
         observed_commit: Option<u64>,
     ) {
         if adopted {
             self.mark_served_root(occurrence);
         }
-        self.revisions.install_root(occurrence, adopted);
+        self.revisions
+            .install_root(occurrence, adopted, workspace_predecessor);
         if let Some(commit) = observed_commit {
             self.operation_control.root_installed_for_test(commit);
         }
+    }
+
+    pub(crate) fn continues_workspace_publication(
+        &self,
+        receiver: ProductBranchIncarnation,
+        source: ProductBranchIncarnation,
+        source_generation: u64,
+    ) -> bool {
+        self.revisions
+            .continues_workspace_publication(receiver, source, source_generation)
     }
 
     pub(crate) fn set_root_moving(&self, moving: bool) {

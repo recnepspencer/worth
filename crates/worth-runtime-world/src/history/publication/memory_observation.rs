@@ -84,6 +84,13 @@ impl WorldObservedMemoryPublication {
     pub fn attempt_identity(&self) -> RecordedCompositePublicationAttemptIdentity {
         self.record.meaning.attempt
     }
+    pub fn product_incarnation(&self) -> crate::identity::ProductBranchIncarnation {
+        crate::identity::readmission::readmit_memory_incarnation(
+            self.commit.owner_identity(),
+            self.after(),
+        )
+        .expect("the sealed Memory publication belongs to its World owner")
+    }
     pub fn matches_receiver(&self, observation: &crate::branch::ProductBranchObservation) -> bool {
         self.record.matches_receiver(observation)
     }

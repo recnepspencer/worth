@@ -98,6 +98,9 @@ impl WorthQueryUserFacingRefusal for WorthQuerySessionHistoricalSnapshotDenial {
             Self::ExecutionRequest(cause) => cause.user_summary(),
             Self::History(Selection::ProductSelection(_)) => BUSY,
             Self::History(Selection::CommitUnavailable) => COMMIT_NOT_IN_HISTORY,
+            Self::History(Selection::OriginalPublicationAncestry(cause)) => {
+                Summary::from_denial(cause)
+            }
         }
         .with_report(self)
     }

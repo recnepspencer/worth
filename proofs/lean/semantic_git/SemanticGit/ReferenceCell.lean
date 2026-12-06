@@ -14,8 +14,8 @@ proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_ga
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:154-183 sha256:035356a07fabecc5c141893df9d6ffa2c73f243ca9743585b305c6d1b2445e8f
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:222-268 sha256:9bba2c4d6cf281f8b1581b6fcc8b194003bb3a48581f34ab9252f6293ea424b9
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:93-194 sha256:8b09a83f76354a9580100d7cee0731f6b07abdd8fe39d95b72c7abe56cd69918
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:119-153 sha256:b0b031d494f097cb35c481e6a25aafe171d13d502b83bc2005ad9d0b27b3fe84
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:255-271 sha256:4c75c0a261f2e2ffacfdfe55b08c3332cec700ebba746f3d84ed5ad719bb658a
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:151-185 sha256:b0b031d494f097cb35c481e6a25aafe171d13d502b83bc2005ad9d0b27b3fe84
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:287-303 sha256:4c75c0a261f2e2ffacfdfe55b08c3332cec700ebba746f3d84ed5ad719bb658a
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/navigation.rs:22-66 sha256:caa05d6f7b40b26f6cccd2e7beb69b329b7fb6c943dfecc59ee054dc3be8e262
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/publication.rs:22-79 sha256:b80263b8ff25ee5047dc4ec33d83087daea92c1b23e37177dd45fd0e27abeaad
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/retirement.rs:154-189 sha256:044338299957b3919c490b9dc3f3aac09fb2dccc25bca89859aa106a9bb33c4a

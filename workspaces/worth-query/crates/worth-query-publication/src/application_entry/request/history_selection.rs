@@ -56,11 +56,33 @@ impl<'application, 'principal, 'scope, Schema: ApplicationSchema>
         WorthQueryApplicationRetainedRequest<'application, 'principal, 'scope, Schema>,
         WorthQueryApplicationHistorySelectionDenial,
     > {
-        self.at_recorded_commit(
-            phase,
-            receipt.new_product_head().selected_commit(),
-            maximum_history_work,
-        )
+        use worth_query_execution::facade::primary_graph::WorthQueryOriginalReceiptSelectionDenial as Selection;
+        use worth_runtime_world::facade::{
+            CompositeAncestorSelectionDenial as History,
+            ProductBranchAncestorSelectionDenial as World, RuntimeWorldServiceDenial as Service,
+        };
+        use WorthQueryApplicationHistorySelectionDenial as Denial;
+        let observation = self
+            .application
+            .select_original_receipt_observation(phase, self.branch, receipt, maximum_history_work)
+            .map_err(|denial| match denial {
+                Selection::Product(cause) => Denial::ProductSelection(cause),
+                Selection::Ancestry(Service::Denied(World::History(
+                    History::SourceUnavailable
+                    | History::TargetUnavailable
+                    | History::NotAncestor
+                    | History::SelectionLimitReached
+                    | History::RetiredHistoryGap,
+                ))) => Denial::CommitUnavailable,
+                Selection::Ancestry(cause) => Denial::OriginalPublicationAncestry(cause),
+            })?;
+        Ok(WorthQueryApplicationRetainedRequest {
+            application: self.application,
+            principal: self.principal,
+            scope: self.scope,
+            branch: self.branch,
+            observation,
+        })
     }
 
     /// Selects the exact product occurrence that issued an approved elevation.

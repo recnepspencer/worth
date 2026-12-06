@@ -51,10 +51,6 @@ fn read(
         .immutable_commit_receipt_for_version(record.created_at_version)
         .ok_or(WorthQueryProviderIdempotencyResolutionDenial::Unavailable)?;
     let receipt = source_receipt::read_original(execution, &context, product, entity, &commit)?;
-    let expected = WorthQueryProductIdempotencyAffinity::from_observation(product.observation());
-    if receipt.recorded_affinity() != super::super::recorded_origin::affinity_text(&expected) {
-        return Err(WorthQueryProviderIdempotencyResolutionDenial::ForeignAffinity);
-    }
     if receipt.idempotency_key_identity() != &key {
         return Err(WorthQueryProviderIdempotencyResolutionDenial::Unavailable);
     }

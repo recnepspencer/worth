@@ -1,8 +1,10 @@
 //! Coupled outputs report exactly the producer evaluations an authored batch causes.
+mod direct_input;
 mod expected_head;
 mod gesture;
 mod operations;
 mod program;
+mod receipt_continuity;
 mod schema;
 
 use self::{operations::*, program::*, schema::ReadOutput};

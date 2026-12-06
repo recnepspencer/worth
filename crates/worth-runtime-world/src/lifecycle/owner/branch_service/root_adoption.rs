@@ -122,12 +122,23 @@ where
             })
             .transpose()
             .map_err(Denial::Durable)?;
+        let workspace_predecessor = matches!(
+            successor.purpose(),
+            ProductBranchPurpose::WorkspaceGesture { .. }
+        )
+        .then(|| {
+            (
+                expected.lifecycle_incarnation(),
+                expected.reference_generation().get(),
+            )
+        });
         let install = || {
             install_group();
             root.hand_protection_to(&successor);
             branches.install_root(
                 candidate.lifecycle_incarnation(),
                 true,
+                workspace_predecessor,
                 Some(candidate.selected_commit().ordinal()),
             );
         };

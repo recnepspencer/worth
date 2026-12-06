@@ -6,6 +6,7 @@ use worth_relational::facade::mvcc::RelationalTransactionIntent;
 
 mod held_release;
 mod recorded_decisions;
+mod workspace_publication_continuity;
 
 const WIDE: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 

@@ -5,7 +5,10 @@ use worth_relational::facade::{
     identity::EntityId,
     transactions::RelationalCommitSemanticResult,
 };
-use worth_runtime_world::facade::{WorldObservedHomePublication, WorldObservedMemoryPublication};
+use worth_runtime_world::facade::{
+    ProductBranchObservation, RuntimeWorldObservationPort, RuntimeWorldOwnerUnavailable,
+    WorldObservedHomePublication, WorldObservedMemoryPublication,
+};
 
 pub(super) enum OriginalPublication {
     Home(WorldObservedHomePublication),
@@ -13,15 +16,29 @@ pub(super) enum OriginalPublication {
 }
 
 impl OriginalPublication {
-    pub(super) fn matches_affinity(
+    pub(super) fn admits_receiver(
         &self,
-        expected: &worth_runtime_world::facade::ProductBranchObservation,
-    ) -> bool {
-        match self {
-            Self::Home(value) => value.matches_receiver(expected),
-            Self::Memory(value) => value.matches_receiver(expected),
+        port: &RuntimeWorldObservationPort,
+        receiver: &ProductBranchObservation,
+    ) -> Result<bool, RuntimeWorldOwnerUnavailable> {
+        let (same_branch, source, generation) = match self {
+            Self::Home(value) => (
+                value.matches_receiver(receiver),
+                value.product_incarnation(),
+                value.after().generation().get(),
+            ),
+            Self::Memory(value) => (
+                value.matches_receiver(receiver),
+                value.product_incarnation(),
+                value.after().generation(),
+            ),
+        };
+        if same_branch {
+            return Ok(true);
         }
+        port.continues_workspace_publication(receiver.lifecycle_incarnation(), source, generation)
     }
+
     pub(super) fn cloned_branch_name_bytes(&self) -> Option<usize> {
         let (before, after) = match self {
             Self::Home(value) => (

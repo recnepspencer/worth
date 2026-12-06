@@ -1,4 +1,4 @@
-use super::{operations::*, schema::*};
+use super::{direct_input::*, operations::*, schema::*};
 use std::{path::Path, time::Duration};
 use worth_query_decl::facade::{
     application_program::*,
@@ -28,7 +28,7 @@ pub const UNRELATED: u64 = 5;
 
 #[derive(WorthQueryFeature)]
 #[worth_query(schema = Schema, identity = "coupled-ledger.authored", provides(AuthoredOutput),
-    actions((SetInputBinding, InputSet)))]
+    actions((SetInputBinding, InputSet), (DirectInputBinding, InputChanged)))]
 pub struct Authored;
 
 pub struct Derived;
@@ -136,6 +136,14 @@ impl Registration<Schema> for Contracts {
                     .finish(),
             )
             .application_mutation_binding::<SetInputBinding>()
+            .declared_operation::<DirectInputOp>(
+                DirectInputOp::reference()
+                    .definition()
+                    .no_external_effect()
+                    .no_aftermath()
+                    .finish(),
+            )
+            .application_mutation_binding::<DirectInputBinding>()
             .declared_operation::<RefreshOp>(
                 RefreshOp::reference()
                     .definition()
@@ -169,6 +177,7 @@ impl WorthQueryApplicationContribution<Schema> for Contribution {
         setup: &mut WorthQueryApplicationContributionSetup<'_, Schema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<SetInputBinding, _>(SetInputHandler)?;
+        setup.handler::<DirectInputBinding, _>(DirectInputHandler)?;
         setup.handler::<RefreshBinding, _>(RefreshHandler)?;
         setup.producer::<Producer>(RefreshHandler)?;
         setup.conditional::<Readiness>(())
@@ -234,10 +243,20 @@ fn seed(
 }
 
 pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock) -> Home<Program> {
+    match path {
+        Some(path) => Home::open_directory(path, config(clock)),
+        None => Home::open_memory(config(clock)),
+    }
+    .expect("the coupled ledger Home opens")
+}
+
+pub(super) fn config(
+    clock: &WorthQueryAdmissionClock,
+) -> WorthQueryHomeConfig<'static, Schema, Program> {
     let build = ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap();
     let access =
         || WorthQueryEligibilityQuestion::new(Context, branch_access(), PrincipalRow::COL.id, 1);
-    let config = WorthQueryHomeConfig::new(build, ((),))
+    WorthQueryHomeConfig::new(build, ((),))
         .with_branch_authorization(
             BranchAuthorization::reading(access())
                 .creating(access())
@@ -246,10 +265,5 @@ pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock) -> Home<Progr
         )
         .with_fork_authorization(ForkAuthorization::forking(access()))
         .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed));
-    match path {
-        Some(path) => Home::open_directory(path, config),
-        None => Home::open_memory(config),
-    }
-    .expect("the coupled ledger Home opens")
+        .with_initial_state(|_, graph, installed| seed(graph, installed))
 }
