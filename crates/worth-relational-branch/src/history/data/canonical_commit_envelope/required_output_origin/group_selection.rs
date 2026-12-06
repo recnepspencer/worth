@@ -6,6 +6,14 @@ use std::sync::Arc;
 use worth_execution::MapKernelContext;
 
 impl CanonicalCommitEnvelopeBody {
+    /// Whether the commit's producer rosters partition its authored and output touches.
+    pub fn partitions_output_touches(&self) -> bool {
+        use coupled_authored::CanonicalCoupledAuthoredSources::{Edit, Settlement};
+        self.coupled_authored_publication
+            .as_ref()
+            .is_some_and(|entry| matches!(entry.sources, Edit { .. } | Settlement { .. }))
+    }
+
     /// Every output publication this commit carries.
     pub fn output_origins(&self) -> impl Iterator<Item = &Arc<CanonicalRequiredOutputOrigin>> {
         self.required_output_origin

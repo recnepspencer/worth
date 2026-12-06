@@ -1,5 +1,4 @@
 use super::*;
-use std::path::Path;
 
 #[test]
 fn lazy_fresh_publication_replaces_only_owned_links_and_handles_empty_output() {
@@ -99,40 +98,7 @@ fn lazy_fresh_publication_replaces_only_owned_links_and_handles_empty_output() {
             undo.redo(undone.current_head).unwrap();
             assert_eq!(observe(&session, "after-redo"), expected);
             drop(session);
-            home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
-                .unwrap()
-                .reclaim();
+            close(home);
         }
     }
-}
-
-fn reopen(
-    home: program::Home,
-    path: Option<&Path>,
-    clock: &WorthQueryAdmissionClock,
-) -> program::Home {
-    if let Some(path) = path {
-        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
-            .unwrap()
-            .reclaim();
-        program::open(Some(path), clock)
-    } else {
-        home
-    }
-}
-
-// Inspect is an action with a commit receipt. Run it on a snapshot branch so
-// observation leaves the branch under undo and redo at the exact selected tip.
-fn observe(session: &Session<'_>, name: &str) -> actions::Observation {
-    let branch = session.branch();
-    let branches = session.branches();
-    let copy = branches
-        .create_branch(
-            branch,
-            &BranchName::new(name).unwrap(),
-            branches.observe(branch).unwrap().revision(),
-        )
-        .unwrap()
-        .branch();
-    inspect(&session.clone().on_branch(copy))
 }

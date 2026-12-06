@@ -1,4 +1,4 @@
--- proof-mirror: crates/worth-relational-publication/src/publication/touch_window/branch_span.rs:47-231 sha256:15550c5d015caa52f7e2e0e6b405dd5965096aceaa77427b5d48b26abbe3e17b
+-- proof-mirror: crates/worth-relational-publication/src/publication/touch_window/branch_span.rs:47-231 sha256:bdc6937eecc8745b4f2bb7e3b4c9b3be1fdabedf8b5b02b94895963c301a3fa1
 /-
 When a kept answer may still be given.
 

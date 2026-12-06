@@ -205,7 +205,7 @@ impl CommitTouchFeed<'_> {
                 touches,
                 index_row_touches: envelope.index_row_touches(),
                 publishes_derived_output: envelope.publishes_derived_output(),
-                settlement_coupled: envelope.is_settlement_coupled(),
+                partitions_output_touches: envelope.partitions_output_touches(),
                 produced: envelope
                     .sole_producer_output()
                     .map(|origin| &origin.meaning),

@@ -16,7 +16,7 @@ pub(super) enum TouchOrigin<P> {
 
 impl<'a> TouchOrigin<&'a Produced> {
     pub(super) fn of(read: &CommitSpanRead<'a>, record: &RecordRef) -> Self {
-        if read.settlement_coupled {
+        if read.partitions_output_touches {
             read.derived_origins
                 .iter()
                 .find(|(id, _)| id == record)
@@ -176,7 +176,7 @@ mod tests {
             touches: &[],
             index_row_touches: Some(&[]),
             publishes_derived_output: true,
-            settlement_coupled: true,
+            partitions_output_touches: true,
             produced: None,
             derived_records: &[output.clone()],
             derived_origins: &[(output.clone(), &meaning)],
@@ -210,7 +210,7 @@ mod tests {
         );
 
         read.commit = CommitId(2);
-        read.settlement_coupled = false;
+        read.partitions_output_touches = false;
         derived_record.note(read.commit, TouchOrigin::of(&read, &output));
         assert_eq!(
             derived_record.routes(mode, true, false).collect::<Vec<_>>(),

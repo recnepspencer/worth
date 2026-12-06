@@ -1,9 +1,12 @@
 //! Fresh settlement replaces a producer's links in the commit that keeps its nodes.
 mod actions;
+mod coupled_merge;
 mod producer;
 mod program;
 mod schema;
 mod standalone;
+
+use std::path::Path;
 
 use actions::{EditGraph, Inspect};
 use producer::NodeDemand;
@@ -163,4 +166,39 @@ fn settle(home: &program::Home, session: &Session<'_>) {
 
 fn inspect(session: &Session<'_>) -> actions::Observation {
     session.run(Inspect { graph: 1 }).unwrap().into_result()
+}
+
+fn close(home: program::Home) {
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
+}
+
+fn reopen(
+    home: program::Home,
+    path: Option<&Path>,
+    clock: &WorthQueryAdmissionClock,
+) -> program::Home {
+    if let Some(path) = path {
+        close(home);
+        program::open(Some(path), clock)
+    } else {
+        home
+    }
+}
+
+// Inspect is an action with a commit receipt. Run it on a snapshot branch so
+// observation leaves the branch under undo and redo at the exact selected tip.
+fn observe(session: &Session<'_>, name: &str) -> actions::Observation {
+    let branch = session.branch();
+    let branches = session.branches();
+    let copy = branches
+        .create_branch(
+            branch,
+            &BranchName::new(name).unwrap(),
+            branches.observe(branch).unwrap().revision(),
+        )
+        .unwrap()
+        .branch();
+    inspect(&session.clone().on_branch(copy))
 }

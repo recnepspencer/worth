@@ -48,7 +48,7 @@ macro_rules! preserve_action {
     };
 }
 
-preserve_action!(Update, UpdateInput, UpdateOp, UpdateBinding, read_relations: [Link];);
+preserve_action!(Update, UpdateInput, UpdateOp, UpdateBinding, read_relations: [Link]; links: [Link];);
 preserve_action!(Replace, ReplaceInput, ReplaceOp, ReplaceBinding, links: [Link]; unlinks: [Link];);
 
 impl OperationReads<ReplaceOp> for Link {}
@@ -289,13 +289,23 @@ impl OperationHandler<GraphSchema, UpdateBinding> for Deriver {
 
     fn build_candidate(
         &self,
-        _: &Update,
+        input: &Update,
         (a, b, c): Nodes,
         writer: &mut CandidateWriter<'_, GraphSchema, UpdateBinding>,
     ) -> Result<(), Failure> {
         let a = writer.projected_entity(&a).map_err(execution)?;
         let b = writer.projected_entity(&b).map_err(execution)?;
         let c = writer.projected_entity(&c).map_err(execution)?;
+        if input.left == 1 {
+            writer
+                .link(Link::reference(), "cb", &c, &b)
+                .map_err(execution)?;
+        }
+        if input.right == 1 {
+            writer
+                .link(Link::reference(), "ba", &b, &a)
+                .map_err(execution)?;
+        }
         writer.preserve_output::<KeptA>(&a).map_err(execution)?;
         writer.preserve_output::<KeptB>(&b).map_err(execution)?;
         writer.preserve_output::<KeptC>(&c).map_err(execution)

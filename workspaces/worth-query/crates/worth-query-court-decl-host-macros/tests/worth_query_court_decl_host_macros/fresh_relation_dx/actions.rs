@@ -38,6 +38,22 @@ pub struct GraphEdit {
     pub right: FieldEdit<u64>,
 }
 
+impl GraphEdit {
+    fn set(left: bool, value: u64) -> Self {
+        if left {
+            Self {
+                left: FieldEdit::Set(value),
+                right: FieldEdit::Keep,
+            }
+        } else {
+            Self {
+                left: FieldEdit::Keep,
+                right: FieldEdit::Set(value),
+            }
+        }
+    }
+}
+
 pub struct OwnerActions;
 pub type EditTargets = (
     ObservedTarget<Graph>,
@@ -84,19 +100,9 @@ impl OperationHandler<GraphSchema, EditGraphBinding> for OwnerActions {
         (graph, endpoints): EditTargets,
         writer: &mut CandidateWriter<'_, GraphSchema, EditGraphBinding>,
     ) -> Result<(), Failure> {
-        let edit = if input.left {
-            GraphEdit {
-                left: FieldEdit::Set(input.value),
-                right: FieldEdit::Keep,
-            }
-        } else {
-            GraphEdit {
-                left: FieldEdit::Keep,
-                right: FieldEdit::Set(input.value),
-            }
-        }
-        .into_edit()
-        .map_err(execution)?;
+        let edit = GraphEdit::set(input.left, input.value)
+            .into_edit()
+            .map_err(execution)?;
         let mut view = writer.fragment(Records).map_err(execution)?;
         let graph = view.target(&graph).map_err(execution)?;
         view.apply_edit(&graph, GraphFacts, edit)
@@ -107,6 +113,56 @@ impl OperationHandler<GraphSchema, EditGraphBinding> for OwnerActions {
             view.link(&from, Link, &to).map_err(execution)?;
         }
         Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, WorthQueryAction)]
+#[worth_query(
+    schema = GraphSchema, context = Desktop, namespace = GRAPHS, member, program, principal_only,
+    input = EditAndDeriveInput, operation = EditAndDeriveOp, binding = EditAndDeriveBinding,
+    delivery = GraphEditedAndDerived, result = UnitApplicationValueBinding,
+    decision = ObservedTarget<Graph>,
+    access(
+        read_entities: [Graph];
+        read_fields: [GraphRow::COL.id];
+        reads_records: [GraphFacts];
+        writes: [GraphRow::COL.left, GraphRow::COL.right];
+    )
+)]
+pub struct EditAndDerive {
+    #[worth_query(scope = GraphRow::COL.id)]
+    pub graph: u64,
+    pub left: bool,
+    pub value: u64,
+}
+
+impl OperationHandler<GraphSchema, EditAndDeriveBinding> for OwnerActions {
+    fn decide(
+        &self,
+        input: &EditAndDerive,
+        reader: &mut DecisionReader<'_, '_, '_, GraphSchema, EditAndDeriveBinding>,
+    ) -> Result<ObservedTarget<Graph>, Failure> {
+        let mut view = reader.fragment(Records).map_err(execution)?;
+        let graph = view
+            .resolve(GraphRow::COL.id.checked().map_err(execution)?, input.graph)
+            .map_err(execution)?;
+        view.read(&graph, GraphFacts, &mut |_, _| Ok(()))
+            .map_err(execution)?;
+        view.target(&graph).map_err(execution)
+    }
+
+    fn build_candidate(
+        &self,
+        input: &EditAndDerive,
+        graph: ObservedTarget<Graph>,
+        writer: &mut CandidateWriter<'_, GraphSchema, EditAndDeriveBinding>,
+    ) -> Result<(), Failure> {
+        let edit = GraphEdit::set(input.left, input.value)
+            .into_edit()
+            .map_err(execution)?;
+        let mut view = writer.fragment(Records).map_err(execution)?;
+        let graph = view.target(&graph).map_err(execution)?;
+        view.apply_edit(&graph, GraphFacts, edit).map_err(execution)
     }
 }
 

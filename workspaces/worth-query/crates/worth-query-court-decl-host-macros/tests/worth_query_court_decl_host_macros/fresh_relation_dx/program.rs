@@ -38,7 +38,8 @@ impl ApplicationChangeShape for GraphChange {
 #[derive(WorthQueryFeature)]
 #[worth_query(
     schema = GraphSchema, identity = "fresh-relation.entry",
-    provides(GraphOutput), actions((EditGraphBinding, GraphEdited), (InspectBinding, GraphInspected)),
+    provides(GraphOutput),
+    actions((EditGraphBinding, GraphEdited), (EditAndDeriveBinding, GraphEditedAndDerived), (InspectBinding, GraphInspected)),
     locality_and_change = (OneGraph, GraphChange),
 )]
 pub struct Entry;
@@ -106,16 +107,23 @@ impl ApplicationConnectionIdentity for DeriveNodes {
 }
 impl ApplicationOccurrenceConnectionBinding<GraphSchema, Entry, NodesFeature> for DeriveNodes {}
 impl WorthQueryApplicationRequiredOutputConnection<GraphSchema> for DeriveNodes {
-    type Source = EditGraphBinding;
+    type Source = EditAndDeriveBinding;
     type Demand = NodeDemand;
     const IDENTITY: &'static str = <Self as ApplicationConnectionIdentity>::IDENTITY;
     fn demand_from_source(
-        edit: &EditGraph,
+        edit: &EditAndDerive,
     ) -> Result<NodeDemand, WorthQueryRequiredOutputConnectionDenial> {
         Ok(NodeDemand(edit.graph))
     }
 }
-pub type NodeGraph = ApplicationDemandOutputGraph<
+impl WorthQueryApplicationRequiredOutputSource<GraphSchema, DeriveNodes> for EditAndDeriveBinding {
+    fn demand_from_source(
+        edit: &EditAndDerive,
+    ) -> Result<NodeDemand, WorthQueryRequiredOutputConnectionDenial> {
+        <DeriveNodes as WorthQueryApplicationRequiredOutputConnection<GraphSchema>>::demand_from_source(edit)
+    }
+}
+pub type NodeGraph = ApplicationOutputGraph<
     ApplicationConnectionRef<
         GraphSchema,
         Entry,
@@ -143,6 +151,8 @@ impl Registration<GraphSchema> for Contracts {
         let schema = NodesFeature::declare_members(schema)
             .declared_operation::<EditGraphOp>(definition(EditGraphOp::reference()))
             .application_mutation_binding::<EditGraphBinding>()
+            .declared_operation::<EditAndDeriveOp>(definition(EditAndDeriveOp::reference()))
+            .application_mutation_binding::<EditAndDeriveBinding>()
             .declared_operation::<InspectOp>(definition(InspectOp::reference()))
             .application_mutation_binding::<InspectBinding>()
             .declared_operation::<InitialOp>(definition(InitialOp::reference()))
@@ -199,6 +209,7 @@ impl WorthQueryApplicationContribution<GraphSchema> for GraphContribution {
         setup: &mut WorthQueryApplicationContributionSetup<'_, GraphSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<EditGraphBinding, _>(OwnerActions)?;
+        setup.handler::<EditAndDeriveBinding, _>(OwnerActions)?;
         setup.handler::<InspectBinding, _>(OwnerActions)?;
         setup.handler::<ReplaceBinding, _>(Deriver)?;
         setup.producer::<Fresh>(Deriver)?;

@@ -299,8 +299,8 @@ created record carries every value it is created with. A diff has no policy to n
 
 A merge, approval, promotion, pick or revert carries authored changes and
 derives eligible outputs on the target. Producer-owned records from a
-producer-only commit or a settlement with recorded producer origins are set
-aside when every producer of their family declares fresh evaluation:
+producer-only commit, an ordinary coupled edit, or a settlement with recorded
+per-record producer origins are set aside when the family supports fresh evaluation:
 `fresh_evaluation = true` on `WorthQueryProducer`, or `FRESH_EVALUATION` on its
 producer binding. The target keeps its own outputs. `preview.derived_outputs()`
 names each output either side derived since the merge bases. Installation binds
@@ -318,7 +318,7 @@ models that history as an authored input. History-dependent output can be
 refused with `DerivedOutputDependsOnHistory { family }`. The coupled sheet
 producer is an example: its recut retains whether it settled a draft, so equal
 panel dimensions can still give different sheets. Mixed commits without
-settlement-coupled origin records can be refused with
+admitted producer attribution can be refused with
 `DerivedOutputMergeNotYetAdmitted`.
 A record that a producer derived and an author also wrote is refused with
 `DerivedOutputAuthored`. A caller shown part of the product sees no output
