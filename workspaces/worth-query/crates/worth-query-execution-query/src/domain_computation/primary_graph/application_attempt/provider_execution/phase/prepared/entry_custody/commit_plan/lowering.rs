@@ -11,6 +11,8 @@ pub(in super::super) struct LoweredCommitPlan<'a> {
     pub(in super::super) pending: Option<WorthQueryPendingAftermathCausality>,
     pub(in super::super) coordination:
         Option<&'a WorthQueryApplicationBranchCommitCoordination<'a>>,
+    pub(in super::super) expected_head:
+        Option<&'a worth_query_execution_contracts::facade::WorthQueryExpectedHead>,
     pub(in super::super) mode: ApplicationCommitMode,
 }
 
@@ -71,6 +73,7 @@ where
                     currentness: None,
                     pending,
                     coordination: ordinary.lane.coordination(),
+                    expected_head: ordinary.expected_head,
                     mode,
                 }
             }
@@ -84,6 +87,7 @@ where
                     currentness,
                     pending: None,
                     coordination: None,
+                    expected_head: None,
                     mode: ApplicationCommitMode::Publish,
                 }
             }

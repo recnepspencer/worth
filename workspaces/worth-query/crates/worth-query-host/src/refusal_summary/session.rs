@@ -51,6 +51,7 @@ impl<DomainDenial: WorthQueryUserFacingRefusal> WorthQueryUserFacingRefusal
                 Category::Conflict,
                 "A different change was already saved for this request. Refresh and try again.",
             ),
+            Self::HeadMoved => STALE,
             Self::AutoIdempotencyKeysExhausted => Summary::with_message(
                 Category::Conflict,
                 "This change was retried too many times. Refresh and try again.",

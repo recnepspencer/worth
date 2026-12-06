@@ -79,6 +79,7 @@ where
         >,
         decision_work: &mut worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
     ) -> Result<
         CandidatePreparation<'request, Schema, Intent::Binding>,
         WorthQueryApplicationRequestMutationDenial,
@@ -98,6 +99,7 @@ where
             prepare,
             decision_work,
             allocation_policy,
+            expected_head,
         )
     }
 
@@ -116,6 +118,7 @@ where
         >,
         decision_work: &mut worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
     ) -> Result<
         CandidatePreparation<'request, Schema, Intent::Binding>,
         WorthQueryApplicationRequestMutationDenial,
@@ -130,6 +133,7 @@ where
             prepared,
             decision_work,
             allocation_policy,
+            expected_head,
         )? {
             handler_execution::HandlerPreparation::Executed(executed) => {
                 self.finish_executed_candidate(phase, executed, allocation_policy)

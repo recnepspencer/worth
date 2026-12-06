@@ -197,6 +197,7 @@ pub fn classify_kind(kind: Kind) -> Outcome {
         | Kind::DomainValueRejected
         | Kind::WorkflowSettlementDenied { .. }
         | Kind::ProductBasisStale
+        | Kind::ExpectedHeadMoved
         | Kind::UniqueValueTaken
         | Kind::UniqueIndexUnavailable
         | Kind::RetentionIdentityExhausted

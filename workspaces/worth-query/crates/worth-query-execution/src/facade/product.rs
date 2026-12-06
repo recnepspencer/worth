@@ -58,4 +58,6 @@ pub use worth_runtime_world::facade::{
 pub use crate::domain_computation::WorthQueryRecoveredProductReleaseDenial;
 pub use worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial;
 
-pub use worth_query_execution_contracts::facade::WorthQueryConditionalSignalDecision;
+pub use worth_query_execution_contracts::facade::{
+    WorthQueryConditionalSignalDecision, WorthQueryExpectedHead,
+};

@@ -130,6 +130,7 @@ impl<S: ApplicationSchema, P> WorthQueryHostSession<'_, S, P> {
 }
 
 pub(super) mod automatic;
+mod keyed;
 pub(super) mod outcome;
 pub(super) mod pin;
 impl<Schema, Program> WorthQueryHostSession<'_, Schema, Program>
@@ -137,55 +138,6 @@ where
     Schema: ApplicationSchema,
     Program: ApplicationProgramDefinition<Schema>,
 {
-    /// Runs a sourceless program mutation with an explicit caller idempotency key.
-    pub fn run_with_key<Intent>(
-        &self,
-        intent: Intent,
-        idempotency_key: &<Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey,
-    ) -> Result<
-        WorthQuerySessionCommit<<Intent::Binding as ApplicationMutationBinding<Schema>>::Result>,
-        WorthQuerySessionRunDenial<<Intent::Binding as ApplicationMutationBinding<Schema>>::Denial>,
-    >
-    where
-        Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
-        Intent::Binding:
-            BranchedMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
-        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
-        <Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
-            ApplicationMutationScopeResolution<
-                Schema,
-                <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
-            >,
-    {
-        self.observe_mutation::<Intent::Binding, _>(
-            crate::application_home::diagnostics::TransactionKind::Action,
-            crate::session::write_refusal::run,
-            |session| {
-                let scope = session.fresh_scope();
-                let principal = session.call_principal();
-                let request = session.request_as(&principal, &scope);
-                let lease = session.open_lease(&scope).map_err(|cause| {
-                    WorthQuerySessionRunDenial::from(
-                        WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
-                    )
-                })?;
-                let outcome = request
-                    .advanced()
-                    .mutate(intent)
-                    .without_source()
-                    .idempotency(idempotency_key)
-                    .execute_in_program_with_settlement(
-                        session.home.runtime(),
-                        ExecutionAllocationPolicy::Execution(&lease),
-                        |phase, receipt| session.settle_commit(phase, receipt),
-                    )
-                    .into_outcome()
-                    .map_err(WorthQuerySessionRunDenial::from)?;
-                map_mutation_outcome(outcome)
-            },
-        )
-    }
-
     /// Runs a capability-governed sourceless program mutation with a
     /// deterministic, restart-safe auto idempotency key under one metered request.
     pub fn run_governed<Intent>(

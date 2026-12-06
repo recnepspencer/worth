@@ -139,6 +139,7 @@ where
                     application,
                     &mut decision_work,
                     allocation_policy,
+                    None,
                 );
                 WorthQueryApplicationMutationAttemptReport::new(outcome, decision_work)
             })
@@ -179,9 +180,13 @@ where
         let outcome = match phase
             .checked_execution_request_for(self.request.application.product_runtime())
         {
-            Ok(_) => {
-                self.prepare_in_program_with_work(phase, application, &mut work, allocation_policy)
-            }
+            Ok(_) => self.prepare_in_program_with_work(
+                phase,
+                application,
+                &mut work,
+                allocation_policy,
+                None,
+            ),
             Err(cause) => Err(WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause)),
         };
         WorthQueryApplicationMutationAttemptReport::new(outcome, work)
@@ -193,6 +198,7 @@ where
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         decision_work: &mut worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
     ) -> Result<
         WorthQueryApplicationProgramMutationPreparation<
             'request,
@@ -213,6 +219,7 @@ where
             application,
             decision_work,
             allocation_policy,
+            expected_head,
             |request, identities, staged, selected| {
                 super::super::authorization::prepare_selected(
                     phase, request, identities, staged, selected,
@@ -227,6 +234,7 @@ where
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         decision_work: &mut worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
         prepare: impl FnOnce(
             &Self,
             &worth_query_declaration::facade::application_operation::ApplicationMutationIdentities<
@@ -268,6 +276,7 @@ where
             move |request, identities, staged| prepare(request, identities, staged, &selected),
             decision_work,
             allocation_policy,
+            expected_head,
         )? {
             CandidatePreparation::Prepared(candidate) => {
                 Ok(WorthQueryApplicationProgramMutationPreparation::Prepared(

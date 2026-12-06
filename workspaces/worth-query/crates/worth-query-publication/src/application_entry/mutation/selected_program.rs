@@ -114,6 +114,32 @@ where
     where
         Program: ApplicationProgramDefinition<Schema>,
     {
+        self.execute_in_program_with_expected_head(application, allocation_policy, None, settled)
+    }
+
+    /// Runs the selected program with an optional fresh-publication head
+    /// requirement and handles the receipt before waking the Home.
+    pub fn execute_in_program_with_expected_head<Program>(
+        self,
+        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
+        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
+        settled: impl FnOnce(
+            &WorthQueryAdvancementPhase<'_>,
+            &worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt,
+        ),
+    ) -> super::WorthQueryApplicationMutationAttemptReport<
+        Result<
+            WorthQueryApplicationMutationOutcome<
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::Denial,
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::Result,
+            >,
+            WorthQueryApplicationRequestMutationDenial,
+        >,
+    >
+    where
+        Program: ApplicationProgramDefinition<Schema>,
+    {
         match self.recorded_replay(allocation_policy, |phase, request, identities, staged| {
             let selected = request.select_program_owner(phase, application)?.selected;
             super::authorization::prepare_selected(phase, request, identities, staged, &selected)
@@ -130,8 +156,12 @@ where
         let runtime = self.request.application;
         runtime
             .with_funded_application_advancement(&scope, allocation_policy, |phase| {
-                let report =
-                    self.execute_selected_program_report(&phase, application, allocation_policy);
+                let report = self.execute_selected_program_report(
+                    &phase,
+                    application,
+                    allocation_policy,
+                    expected_head,
+                );
                 if let Ok(WorthQueryApplicationMutationOutcome::Committed { receipt, .. }) =
                     report.outcome()
                 {
@@ -193,14 +223,20 @@ where
                 worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork::NotStarted,
             ),
         };
-        self.execute_selected_program_report(phase, application, execution.allocation_policy())
+        self.execute_selected_program_report(
+            phase,
+            application,
+            execution.allocation_policy(),
+            None,
+        )
     }
 
     fn execute_selected_program_report<Program>(
-        mut self,
+        self,
         phase: &WorthQueryAdvancementPhase<'_>,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
     ) -> super::WorthQueryApplicationMutationAttemptReport<
         Result<
             WorthQueryApplicationMutationOutcome<
@@ -220,11 +256,12 @@ where
             application,
             &mut decision_work,
             allocation_policy,
+            expected_head,
         );
         match outcome {
             Ok(super::WorthQueryApplicationProgramMutationPreparation::Prepared(candidate)) => {
                 candidate
-                    .commit_report_in_advancement(phase, allocation_policy)
+                    .commit_report_with_expected_head(phase, allocation_policy, expected_head)
                     .map(Ok)
             }
             Ok(super::WorthQueryApplicationProgramMutationPreparation::Settled(outcome)) => {

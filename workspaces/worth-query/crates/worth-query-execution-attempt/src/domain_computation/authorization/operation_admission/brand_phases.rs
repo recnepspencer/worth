@@ -34,6 +34,23 @@ impl<Schema, Operation, Input, Scope>
         self.core.graph_work_branch()
     }
 
+    /// Whether the handler's admitted basis is the head required by the caller.
+    pub fn matches_expected_head(
+        &self,
+        expected: &worth_query_execution_contracts::facade::WorthQueryExpectedHead,
+    ) -> bool {
+        self.core
+            .graph_work()
+            .mutation_product()
+            .is_some_and(|head| {
+                expected.matches(
+                    head.lifecycle_incarnation(),
+                    head.selected_commit(),
+                    head.reference_generation().get(),
+                )
+            })
+    }
+
     #[inline]
     pub(crate) fn graph_work_decision_fact_count(&self) -> usize {
         self.core.graph_work_decision_fact_count()

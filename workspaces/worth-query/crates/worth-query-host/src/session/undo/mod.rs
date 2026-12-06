@@ -45,6 +45,16 @@ pub struct UndoHeadToken {
 }
 
 impl UndoHeadToken {
+    pub(in crate::session) fn for_comparison(
+        self,
+    ) -> worth_query_execution::facade::product::WorthQueryExpectedHead {
+        worth_query_execution::facade::product::WorthQueryExpectedHead::new(
+            self.branch,
+            self.commit,
+            self.generation,
+        )
+    }
+
     pub(crate) fn of(head: &ProductBranchObservation) -> Self {
         Self {
             branch: head.lifecycle_incarnation(),

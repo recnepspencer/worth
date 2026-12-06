@@ -41,6 +41,7 @@ pub(super) fn commit_program_action<Schema, Binding, Owner>(
     owner: &Owner,
     program: ActionProgram<Schema, Binding>,
     causality: ApplicationCommitCausality,
+    expected_head: Option<&worth_query_execution_contracts::facade::WorthQueryExpectedHead>,
     idempotency: WorthQueryApplicationIdempotencyBinding,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
 ) -> WorthQueryApplicationCommitOutcome
@@ -84,14 +85,15 @@ where
         Ok(presented) => presented,
         Err(denial) => return WorthQueryApplicationCommitOutcome::Denied(denial),
     };
-    runtime.compare_and_commit(
-        program,
-        CommitPlan::ordinary(idempotency)
-            .within_request(phase, &execution)
-            .for_program_action(&presented)
-            .causality(causality),
-        allocation_policy,
-    )
+    let plan = CommitPlan::ordinary(idempotency)
+        .within_request(phase, &execution)
+        .for_program_action(&presented)
+        .causality(causality);
+    let plan = match expected_head {
+        Some(expected) => plan.at_expected_head(expected),
+        None => plan,
+    };
+    runtime.compare_and_commit(program, plan, allocation_policy)
 }
 
 pub(super) fn commit_program_action_retained<Schema, Binding, Owner>(
@@ -113,6 +115,7 @@ where
         owner,
         program.with_client_observation(),
         ApplicationCommitCausality::Ordinary,
+        None,
         idempotency,
         allocation_policy,
     );

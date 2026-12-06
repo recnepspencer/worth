@@ -99,6 +99,41 @@ pub trait WorthQueryProgramOwner<Schema>: sealed::WorthQueryProgramOwnership {
             self,
             program,
             ApplicationCommitCausality::Ordinary,
+            None,
+            extend(WorthQueryApplicationIdempotencyBinding::for_mutation_identities(identities)),
+            allocation_policy,
+        )
+    }
+
+    /// Commits a fresh action only at the caller's expected branch head.
+    fn commit_program_action_at_head_in_advancement<Binding>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        program: WorthQueryApplicationEffectProgram<
+            Schema,
+            Binding::Operation,
+            Binding::Input,
+            <Binding::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
+        >,
+        identities: &ApplicationMutationIdentities<'_, Schema, Binding>,
+        extend: impl FnOnce(
+            WorthQueryApplicationIdempotencyBinding,
+        ) -> WorthQueryApplicationIdempotencyBinding,
+        expected: &worth_query_execution_contracts::facade::WorthQueryExpectedHead,
+        allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+    ) -> WorthQueryApplicationCommitOutcome
+    where
+        Self: Sized,
+        Schema: ApplicationSchema,
+        Binding: ApplicationMutationBinding<Schema>,
+        Binding::Input: Clone + Send + Sync + 'static,
+    {
+        commit_program_action::<Schema, Binding, Self>(
+            phase,
+            self,
+            program,
+            ApplicationCommitCausality::Ordinary,
+            Some(expected),
             extend(WorthQueryApplicationIdempotencyBinding::for_mutation_identities(identities)),
             allocation_policy,
         )
@@ -132,6 +167,7 @@ pub trait WorthQueryProgramOwner<Schema>: sealed::WorthQueryProgramOwnership {
             self,
             program,
             ApplicationCommitCausality::DryRun,
+            None,
             extend(WorthQueryApplicationIdempotencyBinding::for_mutation_identities(identities)),
             allocation_policy,
         )
@@ -185,6 +221,7 @@ pub trait WorthQueryProgramOwner<Schema>: sealed::WorthQueryProgramOwnership {
             self,
             program,
             ApplicationCommitCausality::RecordedCorrection(source),
+            None,
             idempotency,
             allocation_policy,
         )

@@ -93,6 +93,7 @@ pub struct WorthQueryApplicationCommitPreparationRequest<
         WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
     >,
     idempotency: WorthQueryApplicationIdempotencyBinding,
+    expected_head: Option<&'a worth_query_execution_contracts::facade::WorthQueryExpectedHead>,
     elevation_currentness: Option<WorthQueryElevationCommitCurrentness>,
     aftermath_causality: Option<WorthQueryPendingAftermathCausality>,
 }
@@ -116,6 +117,14 @@ impl<'a, 'phase, 'request, Schema, Operation, Input, Scope>
         self
     }
 
+    fn at_expected_head(
+        mut self,
+        expected: Option<&'a worth_query_execution_contracts::facade::WorthQueryExpectedHead>,
+    ) -> Self {
+        self.expected_head = expected;
+        self
+    }
+
     pub fn new(
         entry: CurrentCommitProgram<
             'a,
@@ -130,6 +139,7 @@ impl<'a, 'phase, 'request, Schema, Operation, Input, Scope>
     ) -> Self {
         Self {
             coordination: None,
+            expected_head: None,
             entry,
             idempotency,
             elevation_currentness,

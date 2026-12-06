@@ -27,6 +27,7 @@ where
         coordination,
         entry,
         idempotency,
+        expected_head,
         elevation_currentness,
         aftermath_causality,
     } = request;
@@ -130,20 +131,27 @@ where
     ) {
         return terminal(outcome);
     }
-    let current_product = match select_current_product(
-        &application.product_runtime,
-        &application.outputs.output_demands,
-        read_set.lease.product(),
-    ) {
-        Ok(product) => product,
-        Err(outcome) => return terminal(outcome),
+    let retained_product = read_set.lease.product();
+    let selected = if expected_head.is_some() {
+        // Lookup uses the retained occurrence, and resolves against its live
+        // key index under the caller's branch commit coordination.
+        retained_product.retained_clone()
+    } else {
+        match select_current_product(
+            &application.product_runtime,
+            &application.outputs.output_demands,
+            retained_product,
+        ) {
+            Ok(product) => product,
+            Err(outcome) => return terminal(outcome),
+        }
     };
     if idempotency.authored_stage_identity().is_none()
         && let Some(outcome) = resolve_retained_idempotency(
             execution,
             application,
             &mut admission,
-            &current_product,
+            &selected,
             idempotency,
             aftermath_causality.as_ref(),
             coordination,
@@ -151,6 +159,31 @@ where
     {
         return terminal(outcome);
     }
+    let current_product = match expected_head {
+        Some(expected) => {
+            // Resolving a key can finish pending publication. Compare only
+            // after resolution, with the same branch writer still held.
+            match select_current_product(
+                &application.product_runtime,
+                &application.outputs.output_demands,
+                retained_product,
+            ) {
+                Ok(current)
+                    if matches_head(expected, retained_product)
+                        && matches_head(expected, &current) =>
+                {
+                    current
+                }
+                Ok(_) => {
+                    return terminal(WorthQueryApplicationCommitOutcome::Denied(
+                        WorthQueryApplicationCommitDenial::expected_head_moved(),
+                    ))
+                }
+                Err(outcome) => return terminal(outcome),
+            }
+        }
+        None => selected,
+    };
     let conditional_definition = match validate_fresh_candidate(
         admission.reentry_parts().0,
         conditional_definition,
@@ -163,7 +196,8 @@ where
         Ok(definition) => definition,
         Err(outcome) => return terminal(outcome),
     };
-    let ordinary_basis = conditional_definition.is_none()
+    let ordinary_basis = expected_head.is_none()
+        && conditional_definition.is_none()
         && aftermath_causality.is_none()
         && elevation_currentness.is_none();
     if let Some(currentness) = elevation_currentness {
@@ -232,6 +266,17 @@ where
             aftermath_causality,
             workflow_approval_authority,
         },
+    )
+}
+
+fn matches_head(
+    expected: &worth_query_execution_contracts::facade::WorthQueryExpectedHead,
+    head: &crate::basis::WorthQueryProductBranchLease,
+) -> bool {
+    expected.matches(
+        head.lifecycle_incarnation(),
+        head.selected_commit(),
+        head.reference_generation().get(),
     )
 }
 
