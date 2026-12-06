@@ -19,9 +19,9 @@ impl PhysicalWorkExecutor {
             work,
             artifact,
             range,
-            payload,
-            payload_digest,
+            frame,
         } = command;
+        let payload_digest = frame.frame_digest();
         let scope = work
             .intent()
             .scope()
@@ -35,21 +35,18 @@ impl PhysicalWorkExecutor {
         };
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let prepared = self.prepare_effect_recovery(&dispatched, target, Some(payload_digest))?;
-        let physical = self
-            .media
-            .artifact_tree()
-            .append_scheduled_artifact_exact_at(
-                &artifact,
-                range,
-                &payload,
-                plan.backend_completion_binding()
-                    .backend_execution_binding(),
-                BackendQueueExecutionAdaptation::None,
-            );
+        let physical = self.media.artifact_tree().append_scheduled_wal_frame_at(
+            &artifact,
+            range,
+            &frame,
+            plan.backend_completion_binding()
+                .backend_execution_binding(),
+            BackendQueueExecutionAdaptation::None,
+        );
         let (outcome, physical_recovery) = match physical {
             ScheduledArtifactAppendOutcome::Completed(completed) => {
-                let physical = completed.physical().clone();
-                let scheduler = execute_ready_queue_plan(plan, completed.queue());
+                let (physical, queue) = completed.into_parts();
+                let scheduler = execute_ready_queue_plan(plan, queue);
                 let recovery = scheduler_recovery(&scheduler);
                 (
                     PhysicalExecutorOutcome::WalAppendCompleted {
@@ -65,7 +62,7 @@ impl PhysicalWorkExecutor {
                     retry: PhysicalRetryPayload::WalAppend {
                         artifact,
                         range,
-                        payload,
+                        frame,
                     },
                 },
                 PhysicalEffectRecoveryObligation::Cleared,

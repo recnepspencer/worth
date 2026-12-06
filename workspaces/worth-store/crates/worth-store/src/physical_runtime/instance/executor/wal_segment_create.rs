@@ -21,9 +21,9 @@ impl PhysicalWorkExecutor {
             work,
             artifact,
             range,
-            payload,
-            payload_digest,
+            frame,
         } = command;
+        let payload_digest = frame.frame_digest();
         let scope = work
             .intent()
             .scope()
@@ -37,18 +37,18 @@ impl PhysicalWorkExecutor {
         };
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let prepared = self.prepare_effect_recovery(&dispatched, target, Some(payload_digest))?;
-        let physical = self.media.artifact_tree().write_scheduled_new_exact(
+        let physical = self.media.artifact_tree().write_scheduled_new_wal_frame(
             &artifact,
             range,
-            &payload,
+            &frame,
             plan.backend_completion_binding()
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
         let (outcome, physical_recovery) = match physical {
             ScheduledArtifactNewWriteOutcome::Completed(completed) => {
-                let physical = completed.physical().clone();
-                let scheduler = execute_ready_queue_plan(plan, completed.queue());
+                let (physical, queue) = completed.into_parts();
+                let scheduler = execute_ready_queue_plan(plan, queue);
                 let recovery = scheduler_recovery(&scheduler);
                 (
                     PhysicalExecutorOutcome::WalSegmentCreateCompleted {
@@ -64,7 +64,7 @@ impl PhysicalWorkExecutor {
                     retry: PhysicalRetryPayload::WalSegmentCreate {
                         artifact,
                         range,
-                        payload,
+                        frame,
                     },
                 },
                 PhysicalEffectRecoveryObligation::Cleared,

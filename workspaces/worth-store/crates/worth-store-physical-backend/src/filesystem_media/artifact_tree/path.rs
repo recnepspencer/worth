@@ -109,14 +109,33 @@ impl ArtifactTreeDirectory {
     }
 
     pub(in crate::filesystem_media) fn coordination_key(&self) -> String {
-        let root = match self.root {
+        let mut key = String::with_capacity(self.coordination_key_len());
+        self.push_coordination_key(&mut key);
+        key
+    }
+
+    /// Writes `root[/component]*` into `key` without intermediate strings.
+    fn push_coordination_key(&self, key: &mut String) {
+        key.push_str(self.root_key());
+        for component in self.components.iter() {
+            key.push('/');
+            key.push_str(component);
+        }
+    }
+
+    fn coordination_key_len(&self) -> usize {
+        self.components
+            .iter()
+            .fold(self.root_key().len(), |length, component| {
+                length + 1 + component.len()
+            })
+    }
+
+    const fn root_key(&self) -> &'static str {
+        match self.root {
             ArtifactTreeRoot::Families => "families",
             ArtifactTreeRoot::Staging => "staging",
-        };
-        if self.components.is_empty() {
-            return root.to_owned();
         }
-        format!("{root}/{}", self.components.join("/"))
     }
 }
 
@@ -128,8 +147,14 @@ impl ArtifactTreeFile {
             .checked_add(u64::try_from(self.file_name.capacity()).ok()?)
     }
 
+    /// `directory_key/file_name`, built in one allocation.
     pub(in crate::filesystem_media) fn coordination_key(&self) -> String {
-        format!("{}/{}", self.directory.coordination_key(), self.file_name)
+        let mut key =
+            String::with_capacity(self.directory.coordination_key_len() + 1 + self.file_name.len());
+        self.directory.push_coordination_key(&mut key);
+        key.push('/');
+        key.push_str(&self.file_name);
+        key
     }
 }
 

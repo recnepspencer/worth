@@ -5,6 +5,7 @@ mod allocated_open;
 mod append_handle;
 mod artifact_append;
 mod artifact_append_outcome;
+mod artifact_write_payload;
 #[cfg(feature = "recovery-runtime-owner")]
 mod backed_path;
 mod bounded_listing;
@@ -39,6 +40,7 @@ mod read_handle;
 mod remove_directory;
 #[cfg(feature = "recovery-runtime-owner")]
 mod resident_read;
+mod sealed_wal_frame_write;
 mod storage_allocator;
 
 #[cfg(test)]

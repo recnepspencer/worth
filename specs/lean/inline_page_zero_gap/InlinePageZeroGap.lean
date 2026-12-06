@@ -14,7 +14,8 @@ Mirrors
     frame_coordinate.rs  subject kind 4 `INLINE_PAGE_ZERO_GAP`  -> `Wire.gap`
   workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/
     decode_storage.rs    `copy_box_joined` (head, zeros, tail)  -> `decode`
-    frame.rs             `joined_with_storage` length check     -> `decode`
+    frame.rs             `joined_with_storage` length check
+                         (`frame_matches`)                      -> `decode`
 
 A frame is its bytes. An inline page keeps its slot directory at the front and
 its records at the back with zeros between, and a literal frame repeats that
@@ -58,7 +59,8 @@ The compiled codec replays the conformance vectors below in
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:204-226 sha256:f79745a5e46da52ff65011376c79327f2c4980604ad9e98b3b4d6ce0a231e036
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_coordinate.rs:3-20 sha256:ad57387c71477020008f5b833c891967e082d7383dfc9ed0a559da083ba22851
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/decode_storage.rs:150-166 sha256:6daaf98335d2f6c35f50625137846d3e8fa437dccf386be4124bbc6fee552936
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:25-46 sha256:097909a4e8f61d645403372ec083b56330fa92016af5e55de2a7bf520174d8bf
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:45-68 sha256:34ae4210093c0edf8849c4dca95dcbeacb091c9c854b3c906f212cc3c5966ce0
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:117-124 sha256:1f7840e0ea144443448c503836aef4b05a658aa3f8969f599e1af441ba552a83
 namespace InlinePageZeroGap
 
 abbrev Bytes := List Nat

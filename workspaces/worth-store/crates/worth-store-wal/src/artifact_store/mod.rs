@@ -15,7 +15,6 @@ mod append_planner_tests;
 mod offline_segment_verification_tests;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use worth_store_physical_format::wal_frame::{
     EncodedWalFrameV1, WalFrameV1Assembly, WalFrameV1Coordinates,
@@ -200,9 +199,11 @@ impl WalFrameAppendPlan {
         self.frame.bytes()
     }
 
-    /// Another handle on the encoded frame's one allocation.
-    pub fn shared_encoded_frame(&self) -> Arc<[u8]> {
-        self.frame.shared_bytes()
+    /// The sealed frame: `encoded_frame` with the header and frame digest
+    /// its encoder established. A clone shares the one frame allocation, so
+    /// the effect that writes the frame neither copies nor rehashes it.
+    pub const fn sealed_frame(&self) -> &EncodedWalFrameV1 {
+        &self.frame
     }
 
     /// The header the encoder wrote into `encoded_frame`.

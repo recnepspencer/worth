@@ -163,7 +163,7 @@ impl PhysicalWalAppendPort {
             u64,
             u64,
             u64,
-            Arc<[u8]>,
+            worth_store_physical_format::wal_frame::EncodedWalFrameV1,
         ),
         (),
     > {
@@ -222,8 +222,7 @@ impl PhysicalWalAppendPort {
         maintenance::prepare_wal_frame_command(
             self,
             reserved.artifact().clone(),
-            reserved.shared_encoded_frame(),
-            declaration.payload_digest(),
+            reserved.sealed_frame().clone(),
             scope,
             true,
         )

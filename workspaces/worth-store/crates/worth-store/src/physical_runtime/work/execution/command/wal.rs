@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal_frame::EncodedWalFrameV1;
 
 use super::super::super::{
     PhysicalWalFrameWriteDisposition, PhysicalWorkOperationFamily, ResourceAdmittedPhysicalWork,
@@ -24,14 +22,14 @@ pub(in crate::physical_runtime) enum PhysicalWalFrameCompletionBinding {
 }
 
 impl PhysicalExecutorCommand {
-    /// `payload_digest` is the SHA-256 of `payload`; the backend's digest of
-    /// the bytes it wrote must equal it before the frame's completion binds.
-    /// The payload is the frame's shared allocation, never a copy of it.
+    /// The completion binds the frame digest its encoder sealed over these
+    /// bytes; the backend's receipt for the written frame must report it
+    /// before the frame's completion binds. The command holds the frame's
+    /// shared allocation, never a copy of it.
     pub(in crate::physical_runtime) fn wal_frame_write(
         work: ResourceAdmittedPhysicalWork,
         artifact: worth_store_physical_backend::ArtifactTreeFile,
-        payload: Arc<[u8]>,
-        payload_digest: [u8; 32],
+        frame: EncodedWalFrameV1,
     ) -> Result<Self, PhysicalExecutorCommandDenial> {
         require_family(&work, PhysicalWorkOperationFamily::WalAppend)?;
         let scope = work
@@ -39,10 +37,9 @@ impl PhysicalExecutorCommand {
             .scope()
             .wal_append_target()
             .ok_or(PhysicalExecutorCommandDenial::WalAppendCommandRequiresWalScope)?;
-        if payload.len() as u64 != scope.byte_count() {
+        if frame.bytes().len() as u64 != scope.byte_count() {
             return Err(PhysicalExecutorCommandDenial::PayloadLengthMismatch);
         }
-        debug_assert_eq!(payload_digest, <[u8; 32]>::from(Sha256::digest(&payload)));
         match scope.disposition() {
             PhysicalWalFrameWriteDisposition::CreateSegment => {
                 let range =
@@ -55,8 +52,7 @@ impl PhysicalExecutorCommand {
                         work,
                         artifact,
                         range,
-                        payload,
-                        payload_digest,
+                        frame,
                     },
                 ))
             }
@@ -70,8 +66,7 @@ impl PhysicalExecutorCommand {
                     work,
                     artifact,
                     range,
-                    payload,
-                    payload_digest,
+                    frame,
                 }))
             }
         }
@@ -83,11 +78,11 @@ impl PhysicalExecutorCommand {
         match self {
             Self::WalSegmentCreate(command) => Some(PhysicalWalFrameCompletionBinding::Create {
                 range: command.range,
-                payload_digest: command.payload_digest,
+                payload_digest: command.frame.frame_digest(),
             }),
             Self::WalAppend(command) => Some(PhysicalWalFrameCompletionBinding::Append {
                 range: command.range,
-                payload_digest: command.payload_digest,
+                payload_digest: command.frame.frame_digest(),
             }),
             _ => None,
         }
@@ -97,22 +92,20 @@ impl PhysicalExecutorCommand {
         work: ResourceAdmittedPhysicalWork,
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         range: worth_store_physical_backend::ArtifactNewWriteRange,
-        payload: Arc<[u8]>,
+        frame: EncodedWalFrameV1,
     ) -> Result<Self, PhysicalExecutorCommandDenial> {
         require_retry_range(&work, 0, range.byte_count())?;
-        let digest = Sha256::digest(&payload).into();
-        Self::wal_frame_write(work, artifact, payload, digest)
+        Self::wal_frame_write(work, artifact, frame)
     }
 
     pub(super) fn retry_wal_append(
         work: ResourceAdmittedPhysicalWork,
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         range: worth_store_physical_backend::ArtifactAppendRange,
-        payload: Arc<[u8]>,
+        frame: EncodedWalFrameV1,
     ) -> Result<Self, PhysicalExecutorCommandDenial> {
         require_retry_range(&work, range.offset(), range.byte_count())?;
-        let digest = Sha256::digest(&payload).into();
-        Self::wal_frame_write(work, artifact, payload, digest)
+        Self::wal_frame_write(work, artifact, frame)
     }
 
     pub(in crate::physical_runtime) fn wal_barrier(

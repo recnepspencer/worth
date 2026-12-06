@@ -1,6 +1,7 @@
 use std::io::{Seek, SeekFrom};
 
 use super::append_handle::CachedArtifactAppend;
+use super::artifact_write_payload::ArtifactWritePayload;
 use super::{
     ArtifactAppendOutcome, ArtifactAppendRange, ArtifactTreeFailure, ArtifactTreeFailureKind,
     ArtifactTreeFile, ArtifactTreeMedia, CompletedArtifactAppend, CompletedScheduledArtifactAppend,
@@ -21,6 +22,23 @@ impl ArtifactTreeMedia<'_> {
         binding: BackendQueueExecutionPlanBinding,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactAppendOutcome {
+        self.append_scheduled_payload_at(
+            artifact,
+            range,
+            ArtifactWritePayload::raw(bytes),
+            binding,
+            adaptation,
+        )
+    }
+
+    pub(super) fn append_scheduled_payload_at(
+        &self,
+        artifact: &ArtifactTreeFile,
+        range: ArtifactAppendRange,
+        payload: ArtifactWritePayload<'_>,
+        binding: BackendQueueExecutionPlanBinding,
+        adaptation: BackendQueueExecutionAdaptation,
+    ) -> ScheduledArtifactAppendOutcome {
         let ticket = match crate::BackendQueueExecutionAuthority::store_owned().issue_ticket(
             binding,
             self.execution_capability,
@@ -33,7 +51,7 @@ impl ArtifactTreeMedia<'_> {
                 );
             }
         };
-        match self.append_artifact_exact_at(artifact, range, bytes) {
+        match self.append_payload_exact_at(artifact, range, payload) {
             ArtifactAppendOutcome::Completed(physical) => {
                 ScheduledArtifactAppendOutcome::Completed(Box::new(
                     CompletedScheduledArtifactAppend {
@@ -61,13 +79,24 @@ impl ArtifactTreeMedia<'_> {
         range: ArtifactAppendRange,
         bytes: &[u8],
     ) -> ArtifactAppendOutcome {
-        if range.byte_count() != bytes.len() as u64 {
+        self.append_payload_exact_at(artifact, range, ArtifactWritePayload::raw(bytes))
+    }
+
+    fn append_payload_exact_at(
+        &self,
+        artifact: &ArtifactTreeFile,
+        range: ArtifactAppendRange,
+        payload: ArtifactWritePayload<'_>,
+    ) -> ArtifactAppendOutcome {
+        if range.byte_count() != payload.bytes().len() as u64 {
             return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ));
         }
-        let key = artifact.coordination_key();
-        let _coordination = match self.owner.begin_artifact_append_mutation(key.clone()) {
+        let coordination = match self
+            .owner
+            .begin_artifact_append_mutation(artifact.coordination_key())
+        {
             Ok(coordination) => coordination,
             Err(_) => {
                 return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
@@ -75,21 +104,23 @@ impl ArtifactTreeMedia<'_> {
                 ));
             }
         };
+        // One reserved path: the artifact's own coordination key.
+        let key = coordination.paths()[0].as_str();
         let Some(cache) = self.owner.artifact_handles() else {
-            return match self.open_appendable(artifact, key) {
-                Ok(mut open) => self.append_open(&mut open, artifact, range, bytes),
+            return match self.open_appendable(artifact, key.to_owned()) {
+                Ok(mut open) => self.append_open(&mut open, artifact, range, payload),
                 Err(failure) => ArtifactAppendOutcome::DeniedBeforeEffect(failure),
             };
         };
-        let (lease, cached) = cache.take_append(&key);
+        let (lease, cached) = cache.take_append(key);
         let mut open = match cached {
             Some(cached) => cached,
-            None => match self.open_appendable(artifact, key) {
+            None => match self.open_appendable(artifact, key.to_owned()) {
                 Ok(open) => open,
                 Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
             },
         };
-        let outcome = self.append_open(&mut open, artifact, range, bytes);
+        let outcome = self.append_open(&mut open, artifact, range, payload);
         if matches!(outcome, ArtifactAppendOutcome::Completed(_)) {
             cache.restore_append(lease, open);
         }
@@ -119,7 +150,7 @@ impl ArtifactTreeMedia<'_> {
         open: &mut CachedArtifactAppend,
         artifact: &ArtifactTreeFile,
         range: ArtifactAppendRange,
-        bytes: &[u8],
+        payload: ArtifactWritePayload<'_>,
     ) -> ArtifactAppendOutcome {
         let CachedArtifactAppend { file, sequence, .. } = open;
         let _sequence = sequence.lock();
@@ -139,7 +170,7 @@ impl ArtifactTreeMedia<'_> {
                 &error,
             ));
         }
-        match super::exact_write_effect::execute(self.owner, file, bytes) {
+        match super::exact_write_effect::execute(self.owner, file, payload.bytes()) {
             super::exact_write_effect::ExactWriteEffect::DeniedBeforeEffect(failure) => {
                 ArtifactAppendOutcome::DeniedBeforeEffect(failure)
             }
@@ -153,7 +184,7 @@ impl ArtifactTreeMedia<'_> {
                 self.store,
                 artifact.clone(),
                 range,
-                bytes,
+                payload.receipt_digest(),
                 completed_bytes,
                 operation,
             )),
@@ -163,7 +194,7 @@ impl ArtifactTreeMedia<'_> {
                     self.store,
                     artifact.clone(),
                     range,
-                    bytes,
+                    payload.receipt_digest(),
                     operation,
                 ))
             }

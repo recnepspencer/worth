@@ -2,6 +2,7 @@ use sha2::{Digest, Sha256};
 use worth_proof::TransitionOutcome;
 use worth_store_io_scheduler::QueueExecutionOutcome;
 use worth_store_physical_backend::ArtifactTreeFile;
+use worth_store_physical_format::wal_frame::EncodedWalFrameV1;
 
 use super::PhysicalWalAppendPort;
 use crate::physical_runtime::{
@@ -57,7 +58,7 @@ impl PhysicalWalAppendPort {
             };
             return self.finish_written_maintenance(&artifact, payload_digest);
         }
-        let (artifact, segment, generation, offset, bytes) = self
+        let (artifact, segment, generation, offset, frame) = self
             .plan_maintenance_frame(payload)
             .map_err(|()| {
             ScheduledMaintenanceDenial::NotStarted(PhysicalWalAppendFailureCause::RuntimeReleased)
@@ -67,38 +68,26 @@ impl PhysicalWalAppendPort {
         } else {
             PhysicalWalFrameWriteDisposition::AppendExistingSegment
         };
-        let charged_bytes = bytes.len() as u64;
+        let charged_bytes = frame.bytes().len() as u64;
         let Some(charge) = self
             .publication
             .get()
-            .and_then(|owner| owner.reserve_retained_bytes(bytes.len() as u64).ok())
+            .and_then(|owner| owner.reserve_retained_bytes(charged_bytes).ok())
         else {
             self.abort_maintenance_frame();
             return Err(ScheduledMaintenanceDenial::NotStarted(
                 PhysicalWalAppendFailureCause::RuntimeReleased,
             ));
         };
-        let Some(scope) = PhysicalWalAppendScope::new(
-            segment,
-            generation,
-            offset,
-            bytes.len() as u64,
-            disposition,
-        ) else {
+        let Some(scope) =
+            PhysicalWalAppendScope::new(segment, generation, offset, charged_bytes, disposition)
+        else {
             self.abort_maintenance_frame();
             return Err(ScheduledMaintenanceDenial::NotStarted(
                 PhysicalWalAppendFailureCause::RuntimeReleased,
             ));
         };
-        let frame_digest = Sha256::digest(&bytes).into();
-        let command = match prepare_wal_frame_command(
-            self,
-            artifact.clone(),
-            bytes,
-            frame_digest,
-            scope,
-            false,
-        ) {
+        let command = match prepare_wal_frame_command(self, artifact.clone(), frame, scope, false) {
             Ok(command) => command,
             Err(cause) => {
                 self.abort_maintenance_frame();
@@ -180,8 +169,7 @@ impl PhysicalWalAppendPort {
 pub(super) fn prepare_wal_frame_command(
     port: &PhysicalWalAppendPort,
     artifact: ArtifactTreeFile,
-    payload: std::sync::Arc<[u8]>,
-    payload_digest: [u8; 32],
+    frame: EncodedWalFrameV1,
     scope: PhysicalWalAppendScope,
     commit_critical: bool,
 ) -> Result<PhysicalExecutorCommand, PhysicalWalAppendFailureCause> {
@@ -259,7 +247,7 @@ pub(super) fn prepare_wal_frame_command(
         crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
     let work = PhysicalWorkScheduler::admit(port.scheduler.effects(), demand, &backend, policy)
         .map_err(PhysicalWalAppendFailureCause::Scheduler)?;
-    PhysicalExecutorCommand::wal_frame_write(work, artifact, payload, payload_digest)
+    PhysicalExecutorCommand::wal_frame_write(work, artifact, frame)
         .map_err(PhysicalWalAppendFailureCause::Command)
 }
 

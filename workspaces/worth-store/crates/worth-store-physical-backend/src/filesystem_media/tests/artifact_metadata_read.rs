@@ -24,7 +24,7 @@ fn qualified(root: &std::path::Path, schedule: MediaFaultSchedule) -> QualifiedF
     }
 }
 
-fn binding(media: &QualifiedFilesystemMedia) -> BackendQueueExecutionPlanBinding {
+pub(super) fn binding(media: &QualifiedFilesystemMedia) -> BackendQueueExecutionPlanBinding {
     let authority = StorePhysicalAuthorityWitness::for_aspect_native_boundary(
         ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
     )
