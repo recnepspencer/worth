@@ -67,8 +67,7 @@ impl FilesystemHomeDiscard {
         use FilesystemHomeDiscardDenial as Denial;
         use FilesystemHomeDiscardStage as Stage;
         let counters = Arc::new(super::operation_counters::MediaCounterCells::default());
-        let boundary =
-            super::fault_interposition::MediaFaultInterposer::new(self.schedule, counters);
+        let boundary = super::media_boundary::MediaOperationBoundary::new(self.schedule, counters);
         let (parent, root) = open_root(&self.root).map_err(|e| Denial::io(Stage::Admission, e))?;
         create_directory(&root, "namespace").map_err(|e| Denial::io(Stage::Admission, e))?;
         let mut namespace = AdmittedStoreNamespace::from_opened_directory(root, &boundary)

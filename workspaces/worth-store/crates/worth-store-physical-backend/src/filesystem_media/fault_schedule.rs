@@ -32,7 +32,13 @@ pub enum MediaFaultDirective {
     InterruptReplacementObservation,
 }
 
+/// Only certification builds can construct a rule, so ordinary builds never
+/// read one.
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    not(any(test, feature = "certification-test-authority")),
+    allow(dead_code)
+)]
 pub struct MediaFaultRule {
     pub(super) role: MediaOperationRole,
     pub(super) ordinal: u64,
@@ -133,6 +139,7 @@ impl MediaFaultRule {
         self
     }
 
+    #[cfg(any(test, feature = "certification-test-authority"))]
     pub(super) fn matches(&self, context: super::MediaOperationContext) -> bool {
         let ordinal_matches = self.any_ordinal_after_activation
             || self.identified_operation_ordinal.map_or_else(
@@ -166,7 +173,12 @@ impl MediaFaultRule {
     }
 }
 
+/// Always empty in an ordinary build, which cannot construct a rule or gate.
 #[derive(Debug, Clone, Default)]
+#[cfg_attr(
+    not(any(test, feature = "certification-test-authority")),
+    allow(dead_code)
+)]
 pub struct MediaFaultSchedule {
     pub(super) rules: Arc<[MediaFaultRule]>,
     pub(super) lease_release_pause: Option<MediaPauseGate>,

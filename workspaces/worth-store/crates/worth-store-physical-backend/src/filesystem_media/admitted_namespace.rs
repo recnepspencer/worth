@@ -33,7 +33,7 @@ impl AdmittedStoreNamespace {
 
     pub(super) fn from_opened_directory(
         directory: Dir,
-        boundary: &super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::media_boundary::MediaOperationBoundary,
     ) -> Result<Self, NamespaceConfinementDenial> {
         let owner = MediaOwnerIdentity::generate().map_err(|_| {
             NamespaceConfinementDenial::structural(
@@ -85,7 +85,7 @@ impl AdmittedStoreNamespace {
     pub(super) fn open_directory(
         &mut self,
         path: &NamespaceRelativePath,
-        boundary: &super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::media_boundary::MediaOperationBoundary,
     ) -> Result<NamespaceDirectoryHandle, NamespaceConfinementDenial> {
         self.open_directory_after_check(path, boundary)
     }
@@ -93,7 +93,7 @@ impl AdmittedStoreNamespace {
     fn open_directory_after_check(
         &mut self,
         path: &NamespaceRelativePath,
-        boundary: &super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::media_boundary::MediaOperationBoundary,
     ) -> Result<NamespaceDirectoryHandle, NamespaceConfinementDenial> {
         if path.owner_identity() != self.owner
             || path.parent() != super::namespace_confinement::NamespaceParent::Root
@@ -138,7 +138,7 @@ impl AdmittedStoreNamespace {
     pub(super) fn open_role_directory(
         &mut self,
         role: StoreNamespaceRelativeRole,
-        boundary: &super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::media_boundary::MediaOperationBoundary,
     ) -> Result<NamespaceDirectoryHandle, NamespaceConfinementDenial> {
         if role.expected_entry_type() != NamespaceEntryType::Directory {
             return Err(NamespaceConfinementDenial::structural(
@@ -188,7 +188,7 @@ impl AdmittedStoreNamespace {
 }
 
 pub(super) fn boundary_io_call<T>(
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     role: super::MediaOperationRole,
     call: impl FnOnce() -> std::io::Result<T>,
 ) -> std::io::Result<T> {

@@ -216,7 +216,7 @@ impl NamespaceFileHandle<'_, super::MutableFileAccess> {
 
     fn classify_write(
         &self,
-        attempt: super::fault_interposition::MediaBoundaryAttempt<'_>,
+        attempt: super::media_boundary::MediaBoundaryAttempt<'_>,
         operation: super::MediaOperationIdentity,
         requested: u64,
         completed: u64,

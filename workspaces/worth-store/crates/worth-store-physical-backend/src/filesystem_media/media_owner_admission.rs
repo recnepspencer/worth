@@ -33,7 +33,7 @@ impl FilesystemMediaOwner {
         schedule: MediaFaultSchedule,
     ) -> Result<Self, ObservedMediaOwnerAdmissionFailure> {
         let counters = Arc::new(super::super::operation_counters::MediaCounterCells::default());
-        let boundary = super::super::fault_interposition::MediaFaultInterposer::new(
+        let boundary = super::super::media_boundary::MediaOperationBoundary::new(
             schedule,
             Arc::clone(&counters),
         );
@@ -42,7 +42,7 @@ impl FilesystemMediaOwner {
 
     pub(in crate::filesystem_media) fn admit_with_boundary(
         root: &Path,
-        boundary: super::super::fault_interposition::MediaFaultInterposer,
+        boundary: super::super::media_boundary::MediaOperationBoundary,
         counters: Arc<super::super::operation_counters::MediaCounterCells>,
     ) -> Result<Self, ObservedMediaOwnerAdmissionFailure> {
         Self::admit_with_policy(root, boundary, counters, OrdinaryNamespaceAdmission)
@@ -51,7 +51,7 @@ impl FilesystemMediaOwner {
     #[cfg(feature = "recovery-runtime-owner")]
     pub(in crate::filesystem_media) fn admit_existing_with_boundary(
         root: &Path,
-        boundary: super::super::fault_interposition::MediaFaultInterposer,
+        boundary: super::super::media_boundary::MediaOperationBoundary,
         counters: Arc<super::super::operation_counters::MediaCounterCells>,
     ) -> Result<Self, ObservedMediaOwnerAdmissionFailure> {
         Self::admit_with_policy(root, boundary, counters, ExistingRecoveryNamespaceAdmission)
@@ -59,7 +59,7 @@ impl FilesystemMediaOwner {
 
     fn admit_with_policy<P: NamespaceAdmissionPolicy>(
         root: &Path,
-        boundary: super::super::fault_interposition::MediaFaultInterposer,
+        boundary: super::super::media_boundary::MediaOperationBoundary,
         counters: Arc<super::super::operation_counters::MediaCounterCells>,
         policy: P,
     ) -> Result<Self, ObservedMediaOwnerAdmissionFailure> {
@@ -123,7 +123,7 @@ trait NamespaceAdmissionPolicy: Copy {
     fn open_namespace(
         self,
         root: &Path,
-        boundary: &super::super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::super::media_boundary::MediaOperationBoundary,
         counters: &Arc<super::super::operation_counters::MediaCounterCells>,
     ) -> Result<super::super::AdmittedStoreNamespace, ObservedMediaOwnerAdmissionFailure>;
 
@@ -131,7 +131,7 @@ trait NamespaceAdmissionPolicy: Copy {
         self,
         namespace: &super::super::AdmittedStoreNamespace,
         directory: &super::super::NamespaceDirectoryHandle,
-        boundary: &super::super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::super::media_boundary::MediaOperationBoundary,
     ) -> Result<
         MutationOwnershipLease,
         super::super::owner_admission_effect::MutationOwnershipAcquisitionFailure,
@@ -149,7 +149,7 @@ impl NamespaceAdmissionPolicy for OrdinaryNamespaceAdmission {
     fn open_namespace(
         self,
         root: &Path,
-        boundary: &super::super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::super::media_boundary::MediaOperationBoundary,
         counters: &Arc<super::super::operation_counters::MediaCounterCells>,
     ) -> Result<super::super::AdmittedStoreNamespace, ObservedMediaOwnerAdmissionFailure> {
         map_namespace_admission(
@@ -162,7 +162,7 @@ impl NamespaceAdmissionPolicy for OrdinaryNamespaceAdmission {
         self,
         namespace: &super::super::AdmittedStoreNamespace,
         directory: &super::super::NamespaceDirectoryHandle,
-        boundary: &super::super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::super::media_boundary::MediaOperationBoundary,
     ) -> Result<
         MutationOwnershipLease,
         super::super::owner_admission_effect::MutationOwnershipAcquisitionFailure,
@@ -180,7 +180,7 @@ impl NamespaceAdmissionPolicy for ExistingRecoveryNamespaceAdmission {
     fn open_namespace(
         self,
         root: &Path,
-        boundary: &super::super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::super::media_boundary::MediaOperationBoundary,
         counters: &Arc<super::super::operation_counters::MediaCounterCells>,
     ) -> Result<super::super::AdmittedStoreNamespace, ObservedMediaOwnerAdmissionFailure> {
         map_namespace_admission(
@@ -193,7 +193,7 @@ impl NamespaceAdmissionPolicy for ExistingRecoveryNamespaceAdmission {
         self,
         namespace: &super::super::AdmittedStoreNamespace,
         directory: &super::super::NamespaceDirectoryHandle,
-        boundary: &super::super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::super::media_boundary::MediaOperationBoundary,
     ) -> Result<
         MutationOwnershipLease,
         super::super::owner_admission_effect::MutationOwnershipAcquisitionFailure,
@@ -225,7 +225,7 @@ fn acquire_owned_mutation_lease<P: NamespaceAdmissionPolicy>(
     policy: P,
     namespace: super::super::AdmittedStoreNamespace,
     directory: super::super::NamespaceDirectoryHandle,
-    boundary: &super::super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::super::media_boundary::MediaOperationBoundary,
     counters: &Arc<super::super::operation_counters::MediaCounterCells>,
     namespace_effect_fate: super::super::owner_admission_effect::MediaOwnerAdmissionEffectFate,
 ) -> Result<
@@ -261,7 +261,7 @@ fn open_owned_artifact_directories(
     mut namespace: super::super::AdmittedStoreNamespace,
     directory: super::super::NamespaceDirectoryHandle,
     mutation_lease: MutationOwnershipLease,
-    boundary: &super::super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::super::media_boundary::MediaOperationBoundary,
     counters: &Arc<super::super::operation_counters::MediaCounterCells>,
 ) -> Result<
     (

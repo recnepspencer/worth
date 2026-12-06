@@ -83,8 +83,11 @@ pub use crate::open::{admit_home, readmit_relational, recover_home, ApplicationH
 pub use crate::opening_control::{
     ApplicationHomeOpeningArrival, ApplicationHomeOpeningControlForTest,
     ApplicationHomeOpeningEdge, ApplicationHomeOpeningObservation, ApplicationHomeOpeningStage,
-    ApplicationHomePhysicalControlDenial, ApplicationHomePhysicalControlForTest,
     ApplicationHomeTransitionOpeningObservation,
+};
+#[cfg(feature = "certification-test-authority")]
+pub use crate::opening_control::{
+    ApplicationHomePhysicalControlDenial, ApplicationHomePhysicalControlForTest,
 };
 pub use crate::query_dispatch::{
     ApplicationHomeDispatchJournalDenial, ApplicationHomeDispatchJournalOperation,

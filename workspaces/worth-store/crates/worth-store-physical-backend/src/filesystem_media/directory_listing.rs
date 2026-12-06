@@ -275,7 +275,7 @@ impl NamespaceDirectoryListing<'_> {
 }
 
 fn terminalize_listing_failure(
-    attempt: super::fault_interposition::MediaBoundaryAttempt<'_>,
+    attempt: super::media_boundary::MediaBoundaryAttempt<'_>,
     counters: &super::operation_counters::MediaCounterCells,
     observed_entries: usize,
 ) {

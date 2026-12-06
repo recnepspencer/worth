@@ -150,7 +150,7 @@ impl NamespaceFileHandle<'_, super::MutableFileAccess> {
 
     fn extend_logical_length(
         &self,
-        attempt: super::fault_interposition::MediaBoundaryAttempt<'_>,
+        attempt: super::media_boundary::MediaBoundaryAttempt<'_>,
         operation: super::MediaOperationIdentity,
         requested_end: u64,
     ) -> MediaAllocationOutcome {

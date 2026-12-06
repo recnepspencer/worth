@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Enforce C.9 runtime-integrity and independent-observer dependency routes,
-and keep each limit owner's test-only mint out of every production build."""
+keep each limit owner's test-only mint out of every production build, and keep
+volatile sync out of every non-test build."""
 
 from __future__ import annotations
 
@@ -39,6 +40,11 @@ LIMIT_OWNERS = {
     "worth-store-recovery-physics",
 }
 TEST_SUPPORT = "test-support"
+# `volatile-sync-for-tests` skips the OS flush. Cargo unifies normal-dependency
+# features across every member a build selects, so even a court or testkit that
+# requests it from `[dependencies]` silences fsync in a whole-workspace build.
+# Only dev-dependencies, resolved for test targets alone, may request it.
+VOLATILE_SYNC = "volatile-sync-for-tests"
 FORMAT_CRATE = re.compile(r"\bworth_store_physical_format\b")
 DECLARATION_ROUTE = re.compile(r"\s*::\s*integrity_declarations\b")
 
@@ -92,6 +98,19 @@ def production_test_support(document: dict) -> list[str]:
         owner = owner.rstrip("?") or package
         if enables == TEST_SUPPORT and owner in LIMIT_OWNERS:
             enabled.append(owner)
+    return enabled
+
+
+def production_volatile_sync(document: dict) -> list[str]:
+    """The dependencies through which a non-test build enables volatile sync."""
+    enabled = [spec.get("package", name)
+               for table in production_tables(document) for name, spec in table.items()
+               if isinstance(spec, dict) and VOLATILE_SYNC in spec.get("features", [])]
+    package = document.get("package", {}).get("name")
+    for feature in document.get("features", {}).get("default", []):
+        owner, _, enables = feature.rpartition("/")
+        if enables == VOLATILE_SYNC:
+            enabled.append(owner.rstrip("?") or package)
     return enabled
 
 
@@ -154,6 +173,11 @@ def main() -> int:
         with manifest.open("rb") as source:
             document = tomllib.load(source)
         name = document.get("package", {}).get("name", "")
+        for owner in production_volatile_sync(document):
+            violations.append(
+                f"{manifest.relative_to(ROOT)} enables {owner}'s {VOLATILE_SYNC} "
+                "outside dev-dependencies"
+            )
         if certification_role(name):
             continue
         for dependency in production_certification_edges(document):
@@ -186,7 +210,7 @@ def main() -> int:
 
     print(
         "C.9 observer dependency and declaration-only source routes verified; "
-        "no production build enables a limit owner's test-support."
+        "no production build enables a limit owner's test-support or volatile sync."
     )
     return 0
 

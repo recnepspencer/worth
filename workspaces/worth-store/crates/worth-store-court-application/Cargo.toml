@@ -34,7 +34,6 @@ worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
 "worth-store-buffer-pool" = { "path" = "../worth-store-buffer-pool" }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
 "worth-store-relational" = { "path" = "../worth-store-relational", "features" = ["certification-test-authority"] }
-"worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 
 [[test]]
 name = "worth_store_court_application"

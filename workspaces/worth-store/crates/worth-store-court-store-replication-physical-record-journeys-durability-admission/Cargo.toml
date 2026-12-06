@@ -18,13 +18,16 @@
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority"] }
 "worth-store-contracts" = { "path" = "../worth-store-contracts" }
 "worth-store-io-scheduler" = { "path" = "../worth-store-io-scheduler" }
-"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner", "volatile-sync-for-tests"] }
+"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
 "worth-store-physical-integrity" = { "path" = "../worth-store-physical-integrity" }
 "worth-store-security" = { "path" = "../worth-store-security" }
 "worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 "worth-store-testkit-store" = { "path" = "../worth-store-testkit-store" }
 "worth-store-wal" = { "path" = "../worth-store-wal" }
+
+[dev-dependencies]
+"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["volatile-sync-for-tests"] }
 
 [[test]]
 name = "worth_store_court_store_replication_physical_record_journeys_durability_admission"

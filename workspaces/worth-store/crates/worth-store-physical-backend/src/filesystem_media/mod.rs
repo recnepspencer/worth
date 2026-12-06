@@ -30,6 +30,7 @@ mod file_synchronization;
 mod handle_accounting;
 mod home_discard;
 mod logical_length;
+mod media_boundary;
 mod media_owner;
 mod metadata;
 mod mutation_lock_file;
@@ -173,7 +174,9 @@ pub use namespace_publication::{
     SynchronizedStagedNamespaceFile,
 };
 pub use operation_context::MediaOperationContext;
-use operation_context::{MediaOperationCoordinates, MediaOperationIdentityBinding};
+use operation_context::MediaOperationCoordinates;
+#[cfg(any(test, feature = "certification-test-authority"))]
+use operation_context::MediaOperationIdentityBinding;
 pub use operation_contract::{
     MediaCallAudience, MediaCapabilityRequirement, MediaCounterClass, MediaFaultControlAudience,
     MediaHandleRequirement, MediaObservationAudience, MediaOperationContract, MediaOperationRole,

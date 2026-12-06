@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
@@ -19,6 +19,7 @@ use super::authority::{generate_home_mac_key, HistoricalCursorAuthority};
 use super::aux_index::AuxiliaryIndexRegistry;
 use super::catalog::{HistoricalBasisCatalog, RetainedBasisRecord, RetainedBranchIndex};
 use super::chunk_format::ChunkMemberId;
+use super::corrupt_member_overrides::CorruptMemberOverrides;
 use super::cursor::{HistoricalCursor, StoreLoanCustody};
 use super::memory_support::{
     build_restarted_state, corrupt, MemoryCatalogState, MemoryLoanCustody, MemoryMemberReader,
@@ -39,7 +40,7 @@ pub(super) struct MemoryStoreInner {
     pub(super) pins: Arc<VolatileRootPinTable>,
     pub(super) residency: HistoricalWorkingSetPool,
     pub(super) aux_indexes: Arc<AuxiliaryIndexRegistry>,
-    pub(super) corrupted_overrides: Arc<RwLock<BTreeMap<ChunkMemberId, Vec<u8>>>>,
+    pub(super) corrupted_overrides: CorruptMemberOverrides,
     pub(super) state: Mutex<MemoryCatalogState>,
     #[cfg(feature = "certification-test-authority")]
     pub(super) mutant: Mutex<HistoricalCursorCertificationMutant>,
@@ -67,7 +68,7 @@ impl MemoryHistoricalBasisStore {
                 pins: Arc::new(VolatileRootPinTable::default()),
                 residency: HistoricalWorkingSetPool::new(budget),
                 aux_indexes: Arc::new(AuxiliaryIndexRegistry::default()),
-                corrupted_overrides: Arc::new(RwLock::new(BTreeMap::new())),
+                corrupted_overrides: CorruptMemberOverrides::new(),
                 state: Mutex::new(MemoryCatalogState {
                     catalog: HistoricalBasisCatalog::fresh(mac_key),
                     retained_branches: RetainedBranchIndex::default(),
@@ -144,12 +145,9 @@ impl MemoryHistoricalBasisStore {
         Some((entry.consolidation_epoch, chunks))
     }
 
+    #[cfg(feature = "certification-test-authority")]
     pub fn inject_corrupt_member_bytes(&self, id: ChunkMemberId, corrupt_bytes: Vec<u8>) {
-        self.inner
-            .corrupted_overrides
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id, corrupt_bytes);
+        self.inner.corrupted_overrides.insert(id, corrupt_bytes);
     }
 
     #[cfg(feature = "certification-test-authority")]
@@ -179,7 +177,7 @@ impl MemoryHistoricalBasisStore {
                 pins: new_pins,
                 residency: HistoricalWorkingSetPool::new(budget),
                 aux_indexes,
-                corrupted_overrides: Arc::new(RwLock::new(BTreeMap::new())),
+                corrupted_overrides: CorruptMemberOverrides::new(),
                 state: Mutex::new(restarted_state),
                 #[cfg(feature = "certification-test-authority")]
                 mutant: Mutex::new(HistoricalCursorCertificationMutant::None),
@@ -367,7 +365,7 @@ impl MemoryHistoricalBasisStore {
             Arc::clone(&self.inner.aux_indexes),
             Box::new(MemoryMemberReader {
                 pinned_members,
-                corrupted_overrides: Arc::clone(&self.inner.corrupted_overrides),
+                corrupted_overrides: self.inner.corrupted_overrides.clone(),
             }),
             #[cfg(feature = "certification-test-authority")]
             mutant,

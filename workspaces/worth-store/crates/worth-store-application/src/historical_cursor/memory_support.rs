@@ -39,7 +39,7 @@ impl Drop for MemoryLoanCustody {
 
 pub(super) struct MemoryMemberReader {
     pub(super) pinned_members: MemoryBasisMembers,
-    pub(super) corrupted_overrides: Arc<std::sync::RwLock<BTreeMap<ChunkMemberId, Vec<u8>>>>,
+    pub(super) corrupted_overrides: super::corrupt_member_overrides::CorruptMemberOverrides,
 }
 
 impl LoanedMemberReader for MemoryMemberReader {
@@ -48,13 +48,8 @@ impl LoanedMemberReader for MemoryMemberReader {
         id: ChunkMemberId,
         _locator_bytes: Option<&[u8; 64]>,
     ) -> Result<Vec<u8>, HistoricalReadDenial> {
-        if let Some(bytes) = self
-            .corrupted_overrides
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&id)
-        {
-            return Ok(bytes.clone());
+        if let Some(bytes) = self.corrupted_overrides.get(&id) {
+            return Ok(bytes);
         }
         self.pinned_members
             .get(&id)

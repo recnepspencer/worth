@@ -1,8 +1,6 @@
 //! Inspection, residency, pin-settlement, branch-retirement, and
 //! certification-hook accessors on [`DurableHistoricalBasisStore`].
 
-use std::sync::Arc;
-
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_relational::facade::history::CommitId;
 use worth_runtime_world::facade::{HistoricalReadDenial, HistoricalResidencyPoolSnapshot};
@@ -248,10 +246,8 @@ impl DurableHistoricalBasisStore {
         };
         let pins = self.inner.serving.root_pins().ok()?;
         let loan = pins.loan(RootPinId::from_ordinal(entry.pin_ordinal)).ok()?;
-        let reader = DurableMemberReader::new(
-            loan.records().ok()?,
-            Arc::clone(&self.inner.corrupted_overrides),
-        );
+        let reader =
+            DurableMemberReader::new(loan.records().ok()?, self.inner.corrupted_overrides.clone());
         let chunks = load_basis_manifest_on_demand(&self.inner.residency, &reader, &entry).ok()?;
         Some((
             entry.consolidation_epoch,
@@ -268,12 +264,9 @@ impl DurableHistoricalBasisStore {
             .and_then(|entry| entry.retained_branch_name.clone())
     }
 
+    #[cfg(feature = "certification-test-authority")]
     pub fn inject_corrupt_member_bytes(&self, id: ChunkMemberId, corrupt_bytes: Vec<u8>) {
-        self.inner
-            .corrupted_overrides
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(id, corrupt_bytes);
+        self.inner.corrupted_overrides.insert(id, corrupt_bytes);
     }
 
     pub(super) fn evict_cached_membership(&self, _commit_id: CommitId, _pin_ordinal: u64) {}

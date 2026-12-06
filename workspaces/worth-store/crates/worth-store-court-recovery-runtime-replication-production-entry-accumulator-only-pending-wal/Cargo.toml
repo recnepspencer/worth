@@ -17,7 +17,7 @@ worth-store-testkit-sweep = { path = "../worth-store-testkit-sweep" }
 "worth-foundational" = { "path" = "../../../../crates/worth-foundational" }
 "worth-proof" = { "path" = "../../../../crates/worth-proof" }
 "worth-relational" = { "path" = "../../../../crates/worth-relational" }
-"worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority", "recovery-runtime-owner", "test-support", "volatile-sync-for-tests"] }
+"worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority", "recovery-runtime-owner", "test-support"] }
 "worth-store-authority" = { "path" = "../worth-store-authority" }
 "worth-store-contracts" = { "path" = "../worth-store-contracts" }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
@@ -26,8 +26,10 @@ worth-store-testkit-sweep = { path = "../worth-store-testkit-sweep" }
 "worth-store-recovery-runtime" = { "path" = "../worth-store-recovery-runtime" }
 "worth-store-security" = { "path" = "../worth-store-security" }
 "worth-store-test-support" = { "path" = "../worth-store-test-support", "features" = ["recovery-runtime-fixtures"], "default-features" = false }
-"worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 "worth-store-testkit-recovery-runtime" = { "path" = "../worth-store-testkit-recovery-runtime" }
+
+[dev-dependencies]
+"worth-store" = { "path" = "../worth-store", "features" = ["volatile-sync-for-tests"] }
 
 [[test]]
 name = "worth_store_court_recovery_runtime_replication_production_entry_accumulator_only_pending_wal"

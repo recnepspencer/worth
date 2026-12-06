@@ -18,6 +18,7 @@ mod chunk_format;
 mod chunk_scan;
 mod chunk_summary_gate;
 mod continuation_manifest;
+mod corrupt_member_overrides;
 mod cursor;
 mod durable;
 mod durable_io;

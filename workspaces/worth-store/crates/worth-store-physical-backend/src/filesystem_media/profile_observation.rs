@@ -23,7 +23,7 @@ pub use root_binding::filesystem_media_build_identity;
 
 pub(super) fn observe_profile(
     root: &super::NamespaceDirectoryHandle,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<FilesystemBackendProfile, std::io::ErrorKind> {
     let attempt = boundary.begin(super::MediaOperationRole::ObserveRootProfile, 0);
     if let Some(error) = attempt.fail_before_error() {
@@ -44,7 +44,7 @@ pub(super) fn observe_profile(
 
 pub(super) fn observe_admission_profile(
     root: &Path,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<FilesystemBackendProfile, std::io::ErrorKind> {
     let target = if root.exists() {
         root
@@ -58,7 +58,7 @@ pub(super) fn observe_admission_profile(
 
 fn observe_ambient_profile(
     root: &Path,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<FilesystemBackendProfile, std::io::ErrorKind> {
     let attempt = boundary.begin(super::MediaOperationRole::ObserveRootProfile, 0);
     if let Some(error) = attempt.fail_before_error() {
@@ -106,9 +106,8 @@ fn observe_profile_at_path(root: &Path) -> Result<FilesystemBackendProfile, std:
     let metadata = file.metadata().map_err(|error| error.kind())?;
     let root_identity = opened_root_identity(&file, &metadata)?;
     let volume_identity = opened_volume_identity(&file, &metadata)?;
-    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(
-        sysinfo::DiskRefreshKind::nothing(),
-    );
+    let disks =
+        sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing());
     let disk = disks
         .list()
         .iter()
@@ -157,9 +156,8 @@ fn observe_profile_at_handle(
     let metadata = file.metadata().map_err(|error| error.kind())?;
     let root_identity = opened_root_identity(&file, &metadata)?;
     let volume_identity = opened_volume_identity(&file, &metadata)?;
-    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(
-        sysinfo::DiskRefreshKind::nothing(),
-    );
+    let disks =
+        sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing());
     let mut matches = disks.list().iter().filter(|disk| {
         mount_volume_identity(disk.mount_point())
             .is_some_and(|candidate| candidate == volume_identity)

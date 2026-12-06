@@ -53,6 +53,7 @@ impl MediaPauseGate {
         self.pause(None);
     }
 
+    #[cfg(any(test, feature = "certification-test-authority"))]
     pub(super) fn pause(&self, context: Option<super::MediaOperationContext>) {
         let (lock, condition) = &*self.state;
         let mut state = lock

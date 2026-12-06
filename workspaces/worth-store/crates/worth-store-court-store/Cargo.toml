@@ -12,7 +12,6 @@
 "worth-testkit-compiler" = { "path" = "../../../../crates/worth-testkit-compiler" }
 "stats_alloc" = { "version" = "^0.1" }
 "worth-store" = { "path" = "../worth-store" }
-"worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 
 [[test]]
 name = "worth_store_court_store"

@@ -61,8 +61,7 @@
               "features": [
                 "certification-test-authority",
                 "recovery-runtime-owner",
-                "test-support",
-                "volatile-sync-for-tests"
+                "test-support"
               ],
               "name": "worth-store",
               "path": "workspaces/worth-store/crates/worth-store"
@@ -148,7 +147,7 @@
             {"default_features": true, "features": [], "name": "worth-store-buffer-pool", "path": "workspaces/worth-store/crates/worth-store-buffer-pool"},
             {"default_features": true, "features": [], "name": "worth-store-contracts", "path": "workspaces/worth-store/crates/worth-store-contracts"},
             {"default_features": true, "features": [], "name": "worth-store-io-scheduler", "path": "workspaces/worth-store/crates/worth-store-io-scheduler"},
-            {"default_features": true, "features": ["store-runtime-owner", "volatile-sync-for-tests"], "name": "worth-store-physical-backend", "path": "workspaces/worth-store/crates/worth-store-physical-backend"},
+            {"default_features": true, "features": ["store-runtime-owner"], "name": "worth-store-physical-backend", "path": "workspaces/worth-store/crates/worth-store-physical-backend"},
             {"default_features": true, "features": ["certification-test-authority"], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"},
             {"default_features": true, "features": [], "name": "worth-store-physical-integrity", "path": "workspaces/worth-store/crates/worth-store-physical-integrity"},
             {"default_features": true, "features": ["test-support"], "name": "worth-store-recovery-physics", "path": "workspaces/worth-store/crates/worth-store-recovery-physics"},

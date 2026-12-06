@@ -10,7 +10,7 @@ use super::{
 pub(super) fn open_or_create(
     owner: super::MediaOwnerIdentity,
     namespace: &NamespaceDirectoryHandle,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<OpenedMutationLock, super::owner_admission_effect::MutationOwnershipAcquisitionFailure>
 {
     open_with_policy(owner, namespace, boundary, MissingLockPolicy::Create)
@@ -20,7 +20,7 @@ pub(super) fn open_or_create(
 pub(super) fn open_existing(
     owner: super::MediaOwnerIdentity,
     namespace: &NamespaceDirectoryHandle,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<OpenedMutationLock, super::owner_admission_effect::MutationOwnershipAcquisitionFailure>
 {
     open_with_policy(owner, namespace, boundary, MissingLockPolicy::Deny)
@@ -36,7 +36,7 @@ enum MissingLockPolicy {
 fn open_with_policy(
     owner: super::MediaOwnerIdentity,
     namespace: &NamespaceDirectoryHandle,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     missing: MissingLockPolicy,
 ) -> Result<OpenedMutationLock, super::owner_admission_effect::MutationOwnershipAcquisitionFailure>
 {
@@ -128,7 +128,7 @@ impl MutationLockOpenMode {
 fn open_with_mode(
     namespace: &NamespaceDirectoryHandle,
     name: &str,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     mode: MutationLockOpenMode,
 ) -> Result<OpenedMutationLock, super::owner_admission_effect::MutationOwnershipAcquisitionFailure>
 {
@@ -160,8 +160,8 @@ fn open_with_mode(
 
 fn classify_open_success(
     file: cap_std::fs::File,
-    attempt: super::fault_interposition::MediaBoundaryAttempt<'_>,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    attempt: super::media_boundary::MediaBoundaryAttempt<'_>,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     mode: MutationLockOpenMode,
 ) -> Result<OpenedMutationLock, super::owner_admission_effect::MutationOwnershipAcquisitionFailure>
 {
@@ -189,7 +189,7 @@ fn classify_open_success(
 
 fn require_single_link(
     file: &cap_std::fs::File,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<(), MutationOwnershipDenial> {
     let metadata = super::admitted_namespace::boundary_io_call(
         boundary,

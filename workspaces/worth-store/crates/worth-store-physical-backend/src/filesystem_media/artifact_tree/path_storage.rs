@@ -100,9 +100,8 @@ pub(super) fn open_bytes(component: &str) -> Option<u64> {
 
 impl ArtifactTreeMedia<'_> {
     /// No allocation, opening, or ambient path authority is involved.
-    /// This build-profile qualification assumes unmodified audited pinned
-    /// dependency sources. Its Cargo.lock metadata checks do not attest source
-    /// bytes or detect registry replacement/vendor substitution.
+    /// Qualification depends only on the target operating system (Windows,
+    /// macOS, or Linux), whose path-storage arithmetic this module models.
     pub fn path_storage_is_qualified(&self) -> bool {
         qualified()
     }

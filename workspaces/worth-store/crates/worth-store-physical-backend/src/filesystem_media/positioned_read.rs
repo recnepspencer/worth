@@ -70,7 +70,7 @@ impl<Access> NamespaceFileHandle<'_, Access> {
 
     fn classify_read(
         &self,
-        attempt: super::fault_interposition::MediaBoundaryAttempt<'_>,
+        attempt: super::media_boundary::MediaBoundaryAttempt<'_>,
         operation: super::MediaOperationIdentity,
         requested: u64,
         completed: u64,

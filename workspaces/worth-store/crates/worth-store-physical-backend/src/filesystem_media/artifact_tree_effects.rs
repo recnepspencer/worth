@@ -136,7 +136,7 @@ pub(super) fn identified_artifact_file_length(
 }
 
 fn complete_artifact_file_length(
-    attempt: super::fault_interposition::MediaBoundaryAttempt<'_>,
+    attempt: super::media_boundary::MediaBoundaryAttempt<'_>,
     file: &cap_std::fs::File,
 ) -> Result<u64, ArtifactTreeFailure> {
     if let Some(error) = attempt.fail_before_error() {
@@ -228,7 +228,7 @@ pub(super) fn synchronize_file_for_operation(
 fn synchronize_file_with_attempt(
     owner: &FilesystemMediaOwner,
     file: &cap_std::fs::File,
-    attempt: super::fault_interposition::MediaBoundaryAttempt<'_>,
+    attempt: super::media_boundary::MediaBoundaryAttempt<'_>,
 ) -> Result<(), ArtifactTreeFailure> {
     if let Some(error) = attempt
         .fail_before_error()
@@ -300,7 +300,7 @@ pub(super) fn begin(
     owner: &FilesystemMediaOwner,
     role: MediaOperationRole,
     bytes: u64,
-) -> super::fault_interposition::MediaBoundaryAttempt<'_> {
+) -> super::media_boundary::MediaBoundaryAttempt<'_> {
     owner.boundary().begin(role, bytes)
 }
 
@@ -310,7 +310,7 @@ pub(super) fn begin_identified(
     bytes: u64,
 ) -> Option<(
     super::MediaOperationIdentity,
-    super::fault_interposition::MediaBoundaryAttempt<'_>,
+    super::media_boundary::MediaBoundaryAttempt<'_>,
 )> {
     let operation = owner.issue_operation_identity()?;
     let attempt = owner.boundary().begin_operation(

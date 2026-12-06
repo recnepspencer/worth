@@ -71,6 +71,7 @@ impl MediaCounterCells {
         retain_max(&self.peak_request_width_bytes, requested_bytes);
     }
 
+    #[cfg(any(test, feature = "certification-test-authority"))]
     pub(super) fn record_fault_match(&self, context: super::MediaOperationContext) {
         increment(&self.fault_matches, 1);
         let mut state = self
@@ -82,15 +83,13 @@ impl MediaCounterCells {
         }
     }
 
-    pub(super) fn observe_operation_context(&self, context: super::MediaOperationContext) {
-        if let Some(ordinal) = context.identified_operation_ordinal() {
-            retain_max(
-                &self.role_identified_operation_attempts[context.role().index()],
-                ordinal,
-            );
-        }
+    /// One more attempt carrying an operation identity. Counters belong to
+    /// exactly one boundary, so this equals that boundary's identified ordinal.
+    pub(super) fn identified_operation(&self, role: super::MediaOperationRole) {
+        increment(&self.role_identified_operation_attempts[role.index()], 1);
     }
 
+    #[cfg(any(test, feature = "certification-test-authority"))]
     pub(super) fn record_fault_terminal(
         &self,
         context: super::MediaOperationContext,

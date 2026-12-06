@@ -49,6 +49,7 @@ getrandom = "0.4"
 tracking-allocator = { version = "0.4", default-features = false }
 [dev-dependencies]
 "worth-store-physical-backend" = { "workspace" = true, "features" = ["volatile-sync-for-tests"] }
+"stats_alloc" = "0.1.10"
 "tempfile" = "3"
 "worth-foundational" = { "path" = "../../../../crates/worth-foundational" }
 "worth-store-physical-format" = { "workspace" = true, "features" = ["certification-test-authority"] }

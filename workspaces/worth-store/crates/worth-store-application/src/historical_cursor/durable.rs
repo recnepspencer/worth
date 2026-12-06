@@ -6,9 +6,8 @@
 //! `Clone` over one `Arc<DurableStoreInner>` (ONE catalog, ONE publication/reclaim
 //! fence, ONE residency pool, ONE Home-keyed MAC authority).
 
-use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation, HomeIncarnationDomain};
@@ -23,7 +22,7 @@ use worth_store::pin_table::{RootPinDenial, RootPinId};
 use super::authority::{generate_home_mac_key, HistoricalCursorAuthority};
 use super::aux_index::AuxiliaryIndexRegistry;
 use super::catalog::{HistoricalBasisCatalog, RetainedBasisRecord, RetainedBranchIndex};
-use super::chunk_format::ChunkMemberId;
+use super::corrupt_member_overrides::CorruptMemberOverrides;
 use super::cursor::{HistoricalCursor, StoreLoanCustody};
 use super::durable_io::{
     anchor_name, corrupt, publish_catalog, DurableCatalogState, DurableMemberReader,
@@ -48,7 +47,7 @@ pub(super) struct DurableStoreInner {
     pub(super) authority: HistoricalCursorAuthority,
     pub(super) residency: HistoricalWorkingSetPool,
     pub(super) aux_indexes: Arc<AuxiliaryIndexRegistry>,
-    pub(super) corrupted_overrides: Arc<RwLock<BTreeMap<ChunkMemberId, Vec<u8>>>>,
+    pub(super) corrupted_overrides: CorruptMemberOverrides,
     pub(super) state: Mutex<DurableCatalogState>,
     #[cfg(feature = "certification-test-authority")]
     pub(super) mutant: Mutex<HistoricalCursorCertificationMutant>,
@@ -109,7 +108,7 @@ impl DurableHistoricalBasisStore {
                 authority,
                 residency: HistoricalWorkingSetPool::new(budget),
                 aux_indexes,
-                corrupted_overrides: Arc::new(RwLock::new(BTreeMap::new())),
+                corrupted_overrides: CorruptMemberOverrides::new(),
                 state: Mutex::new(durable_state),
                 #[cfg(feature = "certification-test-authority")]
                 mutant: Mutex::new(HistoricalCursorCertificationMutant::None),
@@ -328,10 +327,8 @@ impl DurableHistoricalBasisStore {
             #[cfg(feature = "certification-test-authority")]
             {
                 let pinned_reader = self.inner.serving.records().map_err(|_| corrupt())?;
-                let reader = DurableMemberReader::new(
-                    pinned_reader,
-                    Arc::clone(&self.inner.corrupted_overrides),
-                );
+                let reader =
+                    DurableMemberReader::new(pinned_reader, self.inner.corrupted_overrides.clone());
                 (StoreLoanCustody::CertificationSkipLoan, reader)
             }
             #[cfg(not(feature = "certification-test-authority"))]
@@ -351,10 +348,8 @@ impl DurableHistoricalBasisStore {
                     _ => corrupt(),
                 })?;
             let pinned_reader = pin_loan.records().map_err(|_| corrupt())?;
-            let reader = DurableMemberReader::new(
-                pinned_reader,
-                Arc::clone(&self.inner.corrupted_overrides),
-            );
+            let reader =
+                DurableMemberReader::new(pinned_reader, self.inner.corrupted_overrides.clone());
             (StoreLoanCustody::Durable(pin_loan), reader)
         };
 
