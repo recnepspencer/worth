@@ -1,4 +1,4 @@
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/selected_product/admitted/native.rs:179-306 sha256:63d67fc5714e3d6c5d712b86edf1f939c58b610d83c193059a37b87a4f1cb12e
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/selected_product/admitted/native.rs:179-304 sha256:f62f5ac0a641383804664999799610f1a9fc12e02e0e1fe20ce980935657f7c6
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/global.rs:33-79 sha256:dce0b18bac252022b9f1cec1a84b63db3a6259943ccd4b32629f8e3a9b4cd6b5
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/registry.rs:145-216 sha256:5df6852ec7ab47682a4a8e30351a477d277bc1024f206d075be38ae846698ea8
 module PrincipalRegistry {

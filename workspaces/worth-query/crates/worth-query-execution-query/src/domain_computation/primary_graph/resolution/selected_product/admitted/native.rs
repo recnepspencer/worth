@@ -212,9 +212,7 @@ impl<'runtime, Schema: ApplicationSchema>
             )
         };
         let runtime = self.application().execution();
-        let graph = runtime
-            .primary_graph()
-            .ok_or_else(|| denied(PrincipalRefusal::PrimaryGraphNotInstalled))?;
+        let graph = principal_graph(runtime, binding)?;
         let graph_layout = graph.layout_ref();
         let subject = graph_layout
             .global_principal_subject(binding)

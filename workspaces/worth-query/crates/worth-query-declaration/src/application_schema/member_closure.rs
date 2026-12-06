@@ -31,7 +31,6 @@ use member_collections::{
     collect_relations, collect_units,
 };
 
-
 pub(super) fn validate_member_closure(
     members: &[ApplicationSchemaMember],
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
