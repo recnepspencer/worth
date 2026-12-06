@@ -76,7 +76,16 @@ fn coupled_unlink(create_on_side: bool) {
 
 #[test]
 fn a_record_written_by_an_author_and_a_producer_refuses_merge() {
-    let directory = super::super::test_directory::TestDirectory::new("coupled-shared-record");
+    authored_output_note_refuses_merge(EDIT_OUTPUT_NOTE, 10);
+}
+
+#[test]
+fn an_authored_write_to_a_preserved_output_refuses_merge() {
+    authored_output_note_refuses_merge(EDIT_PRESERVED_OUTPUT_NOTE, 0);
+}
+
+fn authored_output_note_refuses_merge(note: u64, score: u64) {
+    let directory = super::super::test_directory::TestDirectory::new("coupled-output-note");
     let path = Some(directory.path());
     let clock = WorthQueryAdmissionClock::system();
     let home = program::open(path, &clock);
@@ -85,11 +94,13 @@ fn a_record_written_by_an_author_and_a_producer_refuses_merge() {
     let (side_name, side) = fork(&session);
     coupled_edit(&session, 2, false, 1);
     let incoming = session.clone().on_branch(side);
-    coupled_edit(&incoming, 3, true, EDIT_OUTPUT_NOTE);
-    assert_eq!(
-        observe(&incoming, "both-writers").node_one_values,
-        (EDIT_OUTPUT_NOTE, 10)
-    );
+    coupled_edit(&incoming, 3, true, note);
+    let output = observe(&incoming, "authored-note");
+    assert_eq!(output.node_one_values, (note, score));
+    if note == EDIT_PRESERVED_OUTPUT_NOTE {
+        let [a, b, c] = output.nodes;
+        assert_links(&output, vec![(a, b), (b, c), (c, b)]);
+    }
     assert_unattributed(&session, side);
     drop(incoming);
     drop(session);
@@ -102,10 +113,7 @@ fn a_record_written_by_an_author_and_a_producer_refuses_merge() {
         .unwrap()
         .branch();
     let incoming = session.clone().on_branch(side);
-    assert_eq!(
-        observe(&incoming, "both-writers-reopened").node_one_values,
-        (EDIT_OUTPUT_NOTE, 10)
-    );
+    assert_eq!(observe(&incoming, "reopened-note"), output);
     assert_unattributed(&session, side);
     drop(incoming);
     drop(session);

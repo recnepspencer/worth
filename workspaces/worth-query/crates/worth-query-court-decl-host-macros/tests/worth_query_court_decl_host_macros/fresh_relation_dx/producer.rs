@@ -327,7 +327,7 @@ impl OperationHandler<GraphSchema, UpdateBinding> for Deriver {
             CREATE_UNCLAIMED_GRAPH => super::unowned_output::create_graph(writer, &a)?,
             _ => {}
         }
-        if input.left == 1 {
+        if matches!(input.left, 1 | EDIT_PRESERVED_OUTPUT_NOTE) {
             writer
                 .link(Link::reference(), "cb", &c, &b)
                 .map_err(execution)?;

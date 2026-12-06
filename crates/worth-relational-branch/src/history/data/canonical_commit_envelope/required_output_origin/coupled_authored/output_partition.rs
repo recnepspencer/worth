@@ -69,6 +69,16 @@ impl CanonicalEditOutputPartition {
             })
     }
 
+    pub(crate) fn authored_relation_writes(&self) -> impl Iterator<Item = &RecordRef> {
+        self.writes.iter().filter_map(|(record, writer)| {
+            matches!(
+                (record, writer),
+                (RecordRef::Relation(_), EditWriter::Authored)
+            )
+            .then_some(record)
+        })
+    }
+
     pub(in super::super) fn unclaimed_creations(&self) -> impl Iterator<Item = &RecordRef> {
         self.writes.iter().filter_map(|(record, writer)| {
             matches!(writer, EditWriter::UnclaimedCreation(_)).then_some(record)
@@ -115,7 +125,14 @@ impl CanonicalEditOutputPartition {
                 return Ok(false);
             };
             match self.writes[position].1 {
-                EditWriter::Authored => {}
+                EditWriter::Authored => {
+                    charge(context, participants.len())?;
+                    for part in participants {
+                        if contains(&part.origin, &changed.target, context)? {
+                            return Ok(false);
+                        }
+                    }
+                }
                 EditWriter::UnclaimedCreation(_) => {
                     if !matches!(changed.target, RecordRef::Entity(_))
                         || changed.structural_change != RecordStructuralChange::Created

@@ -9,6 +9,7 @@ use worth_execution::{ExecutionMemoryReservation, ExecutionResourceLease};
 
 pub(super) struct EditWriterRecords<'a> {
     records: Vec<(usize, &'a RecordRef)>,
+    authored_relations: Vec<&'a RecordRef>,
     _funding: Option<ExecutionMemoryReservation>,
 }
 
@@ -25,14 +26,19 @@ impl<'a> EditWriterRecords<'a> {
         else {
             return Ok(Self {
                 records: Vec::new(),
+                authored_relations: Vec::new(),
                 _funding: None,
             });
         };
-        charge(context, partition.write_count())?;
+        charge(context, partition.write_count().saturating_mul(4))?;
         let count = partition.producer_writes().count();
+        let authored_count = partition.authored_relation_writes().count();
         charge(context, count.saturating_mul(search_work(count)))?;
         let bytes = count
             .checked_mul(std::mem::size_of::<(usize, &RecordRef)>())
+            .and_then(|bytes| {
+                bytes.checked_add(authored_count.checked_mul(std::mem::size_of::<&RecordRef>())?)
+            })
             .ok_or_else(super::super::memory_overflow)?;
         let funding = super::super::reserve(lease, bytes)?;
         let mut records = Vec::with_capacity(count);
@@ -42,8 +48,11 @@ impl<'a> EditWriterRecords<'a> {
                 .map(|(record, writer)| (writer, record)),
         );
         records.sort_unstable_by_key(|&(writer, _)| writer);
+        let mut authored_relations = Vec::with_capacity(authored_count);
+        authored_relations.extend(partition.authored_relation_writes());
         Ok(Self {
             records,
+            authored_relations,
             _funding: Some(funding),
         })
     }
@@ -55,6 +64,15 @@ impl<'a> EditWriterRecords<'a> {
         prior: &CanonicalRequiredOutputOrigin,
         context: &mut MapKernelContext<'_, '_>,
     ) -> Result<(), Stop> {
+        // A retired link no longer appears in the successor's output roster.
+        charge(context, self.authored_relations.len())?;
+        for record in &self.authored_relations {
+            if contains(prior, record, context)? {
+                return Err(
+                    "coupled edit authored write targets a predecessor output relation".into(),
+                );
+            }
+        }
         if self.records.is_empty() {
             return Ok(());
         }

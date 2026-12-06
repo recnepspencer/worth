@@ -158,7 +158,8 @@ impl OperationHandler<GraphSchema, EditAndDeriveBinding> for OwnerActions {
             .map_err(execution)?;
         view.read(&graph, GraphFacts, &mut |_, _| Ok(()))
             .map_err(execution)?;
-        let node = if input.left && input.value == EDIT_OUTPUT_NOTE {
+        let edits_note = matches!(input.value, EDIT_OUTPUT_NOTE | EDIT_PRESERVED_OUTPUT_NOTE);
+        let node = if input.left && edits_note {
             let node = view
                 .owned_child_by_key(&graph, NodeOf, &1_u64)
                 .map_err(execution)?
