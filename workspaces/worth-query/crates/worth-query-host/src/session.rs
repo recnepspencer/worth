@@ -105,7 +105,7 @@ mod gesture;
 mod workflow;
 pub use gesture::{
     OwnedPreviewSubscription, OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial,
-    WorkspaceHeadReceipt,
+    WorkspaceGestureAdoption, WorkspaceHeadReceipt,
 };
 pub use workflow::{
     SessionWorkflows, WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,

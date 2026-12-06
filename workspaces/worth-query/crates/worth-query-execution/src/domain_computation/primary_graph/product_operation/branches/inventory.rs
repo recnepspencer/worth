@@ -116,14 +116,7 @@ fn unsettled_gestures(
     installed: &InstalledProductBranches,
 ) -> impl Iterator<Item = (WorthQueryProductBranch, u64)> + '_ {
     installed.branches().iter().filter_map(|branch| {
-        if branch.served_as_root() || branch.is_archived() {
-            return None;
-        }
-        let worth_runtime_world::facade::ProductBranchPurpose::WorkspaceGesture { parent_ordinal } =
-            branch.purpose()
-        else {
-            return None;
-        };
+        let parent_ordinal = branch.unsettled_workspace_gesture_parent()?;
         let fork = WorthQueryProductBranch::from_occurrence(branch.lifecycle_incarnation());
         Some((fork, parent_ordinal))
     })

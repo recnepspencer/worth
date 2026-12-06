@@ -171,6 +171,20 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
         if status != WorldCheckpointBranchStatus::Live {
             continue;
         }
+        let target = branches
+            .branches()
+            .iter()
+            .find(|known| {
+                known.branch_identity().name().as_str() == row.branch
+                    && known.lifecycle_incarnation().ordinal() == incarnation.ordinal()
+                    && known.owner_identity().durable() == Some(row.commit.owner())
+            })
+            .ok_or(Denial::ObligationSubjectMismatch)?;
+        // Opening retires unsettled gestures before service. Rebuilding their
+        // accepted-output cache would pin the very heads retirement must release.
+        if target.unsettled_workspace_gesture_parent().is_some() {
+            continue;
+        }
         let checkpoint =
             super::super::application_checkpoint::accepted_output::decode(&row.payload, execution)
                 .map_err(|_| Denial::MalformedFrame)?;
@@ -189,15 +203,6 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
             .installed_producers
             .readmit_checkpoint_output(&application.inner.installed_schema, &checkpoint, execution)
             .map_err(|_| Denial::ObligationSubjectMismatch)?;
-        let target = branches
-            .branches()
-            .iter()
-            .find(|known| {
-                known.branch_identity().name().as_str() == row.branch
-                    && known.lifecycle_incarnation().ordinal() == incarnation.ordinal()
-                    && known.owner_identity().durable() == Some(row.commit.owner())
-            })
-            .ok_or(Denial::ObligationSubjectMismatch)?;
         let observation = observe_head(target.lifecycle_incarnation())?;
         decoded.push((
             row.commit,

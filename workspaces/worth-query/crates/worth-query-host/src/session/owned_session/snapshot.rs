@@ -5,12 +5,16 @@ use crate::session::{home_access::SessionHome, WorthQueryHostSession, WorthQuery
 use std::sync::Arc;
 use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_execution::facade::primary_graph::WorthQuerySessionReading;
+use worth_query_publication::facade::{
+    application_entry::WorthQueryApplicationRequestQueryDenial,
+    domain_computation::WorthQueryPublishedApplicationResult,
+};
 
 use super::{WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
 use crate::session::execution::pin::{MutationDenial, MutationResult};
 use crate::session::{
-    snapshot::WorthQuerySnapshotAtHeadDenial, UndoHeadToken, WorthQuerySessionSnapshot,
-    WorthQuerySessionSnapshotDenial,
+    snapshot::WorthQuerySnapshotAtHeadDenial, UndoHeadToken, WorthQuerySessionQuery,
+    WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial,
 };
 use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQuerySessionCommit, WorthQuerySessionRunAndPinDenial,
@@ -111,7 +115,7 @@ where
         })
     }
 
-    fn retain(
+    pub(in crate::session) fn retain(
         &self,
         snapshot: WorthQuerySessionSnapshot<'_, '_, S, P>,
     ) -> WorthQueryOwnedSessionSnapshot<S, P> {
@@ -153,7 +157,7 @@ where
         self.observation.selected_commit()
     }
 
-    /// The Directory frontier acquired by the same WAL member as the mutation.
+    /// The durable Directory frontier acquired by `run_and_pin`, when present.
     pub fn frontier_pin_id(&self) -> Option<worth_runtime_world::facade::PinId> {
         self.frontier
             .as_ref()
@@ -171,17 +175,35 @@ where
         R::Value: Send + Sync + 'static,
         <R::Root as RecordSelection>::Value: Clone,
     {
+        self.with_session(|session| session.read_on::<R>(Some(&self.observation), root, parameters))
+    }
+
+    /// Runs a typed query at the retained basis. Each call admits disclosure.
+    pub fn query<Intent: WorthQuerySessionQuery<S>>(
+        &self,
+        intent: Intent,
+    ) -> Result<
+        Vec<Intent::Row>,
+        WorthQueryOwnedSessionDenial<WorthQueryApplicationRequestQueryDenial>,
+    > {
+        self.with_session(|session| {
+            intent
+                .execute_in_session(session, Some(&self.observation), None, None)
+                .map(WorthQueryPublishedApplicationResult::into_rows)
+        })
+    }
+
+    fn with_session<T, D>(
+        &self,
+        body: impl FnOnce(&WorthQueryHostSession<'_, S, P>) -> Result<T, D>,
+    ) -> Result<T, WorthQueryOwnedSessionDenial<D>> {
         if let Some(home) = &self.home {
             let session = WorthQueryHostSession {
                 home: SessionHome::of_home(home),
                 settings: self.session.settings.clone(),
             };
-            return session
-                .read_on::<R>(Some(&self.observation), root, parameters)
-                .map_err(WorthQueryOwnedSessionDenial::Denied);
+            return body(&session).map_err(WorthQueryOwnedSessionDenial::Denied);
         }
-        self.session.try_with_session(|session| {
-            session.read_on::<R>(Some(&self.observation), root, parameters)
-        })
+        self.session.try_with_session(body)
     }
 }

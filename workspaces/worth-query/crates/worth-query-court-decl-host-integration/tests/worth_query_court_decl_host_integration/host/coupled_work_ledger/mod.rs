@@ -1,5 +1,6 @@
 //! Coupled outputs report exactly the producer evaluations an authored batch causes.
 mod expected_head;
+mod gesture;
 mod operations;
 mod program;
 mod schema;
