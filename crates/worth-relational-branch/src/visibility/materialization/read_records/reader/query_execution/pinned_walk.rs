@@ -26,6 +26,7 @@ pub struct PinnedStructuralWalkScope<'input> {
     budget: Option<PinnedStructuralWalkBudget>,
     control:
         Option<&'input dyn Fn() -> Result<(), crate::execution::RelationalExecutionDenialCause>>,
+    endpoint_filter: Option<&'input dyn Fn(EntityId) -> bool>,
     #[cfg(test)]
     observer: Option<&'input dyn Fn(PinnedWalkEventForTest)>,
 }
@@ -62,6 +63,7 @@ impl<'input> PinnedStructuralWalkScope<'input> {
             maximum_work: None,
             budget: None,
             control: None,
+            endpoint_filter: None,
             #[cfg(test)]
             observer: None,
         }
@@ -80,6 +82,12 @@ impl<'input> PinnedStructuralWalkScope<'input> {
         control: &'input dyn Fn() -> Result<(), crate::execution::RelationalExecutionDenialCause>,
     ) -> Self {
         self.control = Some(control);
+        self
+    }
+
+    /// Restrict the walk to an induced set before any endpoint is acquired.
+    pub fn with_endpoint_filter(mut self, contains: &'input dyn Fn(EntityId) -> bool) -> Self {
+        self.endpoint_filter = Some(contains);
         self
     }
 

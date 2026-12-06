@@ -1,10 +1,14 @@
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/reach.rs:70-80 sha256:275fa0b91f95f109ba66cf3243c2eec1fdb2cf0b2966171bc22baf5f14367cf9
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/retention/audience.rs:38-45 sha256:7876246fefc8099d5dbd7bf34a93c98ae8fa66844d165bf62ec37b6e9d63ec8c
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read/source_read.rs:10-23 sha256:85b1d8e6ecf0cfbb3c885e8643f8ffa876219a759b37539f6eec1f8d481ebf92
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/admission/access_observation.rs:97-111 sha256:e847cc3a4e3e2477f8f809ed32875b90f7ab077087d4a1960bb6a2bc5a48531b
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/receiver/context.rs:74-184 sha256:52db40c60276062efce91c78c40d0208d180e0570c2bcd72096e7ae8e2b99e0d
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorization_observation.rs:62-110 sha256:7db9cab252f4aa547f58d395968269df700fad18a69491df69f6d0e41ad52e5c
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read.rs:267-288 sha256:3ee151e9d26ad441755ee52fa2cb8e6f98eb0eb364191ebbbdd240f095d94161
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/row_audience.rs:20-40 sha256:7dd6e46367b0707b1c441957a0fa877b11c06e0558856339bd8f47a91c6c2943
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read/source_material.rs:24-40 sha256:0df66ab1b7311001108cfea77120bf656107ee6cfbf781ac4b5b96f53dd56357
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read/source_read.rs:84-113 sha256:0bdbfc1282b0a94f9b3f1c2ea95da049c59731c372183094c3acec1e81934f7e
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/row_audience.rs:21-60 sha256:e178ecf3ece0c12ffbe72e01de03708dd1a7c2a08f6bf3797bd35b3ea51b364d
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read/source_material.rs:23-42 sha256:f584c8e47c3939467947d1e73965bc494cdb870e98c61cb1b3b35c280d1e818f
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/source/occurrences/audience.rs:18-41 sha256:be90411243c4bff8efa5b6d3ef97deac1344987ff657ac14eab6924bf1a4cd1c
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read.rs:102-110 sha256:97c433e764bd23748a1fac6dff3d06b494267f27e1624ac695567da16195e0c9
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read.rs:93-119 sha256:ebaa8567274d9cd4178541c0cf1b4db11a3f349df8c50377349601943d2cf88e
 import StoreM4.PinSafety
 
 /-!
@@ -146,6 +150,43 @@ def readRowAudience {Row Answer : Type}
     (evaluate : List (RootId × Row) → Answer)
     (atTruth atHead : RootId → Bool) (source : List (RootId × Row)) : Answer :=
   evaluate (source.filter fun row => rowAudience atTruth atHead row.1)
+
+/-- Direct read permission and admission of a Parent's private Source input
+    have distinct consumers. Only the latter can use the Parent's row reach. -/
+inductive SourceUse where
+  | direct
+  | parentInput
+
+def admitsSource (use : SourceUse) (sourceRead parentAudience : Bool) : Bool :=
+  match use with
+  | .direct => sourceRead
+  | .parentInput => parentAudience
+
+theorem parent_audience_preserves_direct_source_refusal (parentAudience : Bool) :
+    admitsSource .direct false parentAudience = false := rfl
+
+theorem admitted_parent_can_prepare_private_input :
+    admitsSource .parentInput false true = true := rfl
+
+def reuseAudienceMaterial {Row : Type}
+    (truth current reach : Basis) (imageTruth imageCurrent imageReach : Basis) (rows : List Row) :
+    Option (List Row) :=
+  if truth = imageTruth ∧ current = imageCurrent ∧ reach = imageReach then some rows else none
+
+theorem ready_audience_material_at_exact_bases {Row : Type}
+    (truth current reach : Basis) (rows : List Row) :
+    reuseAudienceMaterial truth current reach truth current reach rows = some rows := by
+  simp [reuseAudienceMaterial]
+
+theorem changed_security_cannot_reuse_audience_material {Row : Type}
+    (truth current oldSecurity reach : Basis) (rows : List Row) (changed : current ≠ oldSecurity) :
+    reuseAudienceMaterial truth current reach truth oldSecurity reach rows = none := by
+  simp [reuseAudienceMaterial, changed]
+
+theorem changed_ceiling_cannot_reuse_audience_material {Row : Type}
+    (truth current reach oldReach : Basis) (rows : List Row) (changed : reach ≠ oldReach) :
+    reuseAudienceMaterial truth current reach truth current oldReach rows = none := by
+  simp [reuseAudienceMaterial, changed]
 
 theorem revoked_row_outside_pinned_audience
     (atTruth atHead : RootId → Bool) (row : RootId)

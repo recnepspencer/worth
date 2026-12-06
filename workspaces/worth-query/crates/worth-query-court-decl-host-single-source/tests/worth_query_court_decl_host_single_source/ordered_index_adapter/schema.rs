@@ -68,7 +68,7 @@ entity_decl!(
     )
 );
 entity_decl!(Workspace, (WorkspaceFacts,), (ContainsTask,));
-entity_decl!(TaskItem, (TaskFacts,), ());
+entity_decl!(TaskItem, (TaskFacts,), (super::row_disclosure::self_relation::LinksTo,));
 
 impl Workspace {
     pub fn reference() -> ApplicationEntityRef<DaymarkSchema, Self> {

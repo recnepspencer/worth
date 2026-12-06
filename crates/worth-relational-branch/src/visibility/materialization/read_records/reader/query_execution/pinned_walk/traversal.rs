@@ -52,6 +52,9 @@ pub(super) fn execute(
     let mut roots = BTreeSet::new();
     for root in scope.roots.iter() {
         checkpoint(context, scope, work, 1)?;
+        if scope.endpoint_filter.is_some_and(|contains| !contains(root)) {
+            continue;
+        }
         if !roots.contains(&root) {
             if scope
                 .budget
@@ -133,7 +136,7 @@ pub(super) fn execute(
                         let record = projection
                             .read_exact_relation_metadata(execution, id)
                             .map_err(borrowed_read_denial)?;
-                        if record.is_some() {
+                        if scope.endpoint_filter.is_none() && record.is_some() {
                             increment(&mut reads.relation_records)?;
                             #[cfg(test)]
                             observe(scope, super::PinnedWalkEventForTest::Relation(id));
@@ -153,6 +156,14 @@ pub(super) fn execute(
                         };
                         if anchor != entity.entity_id {
                             return Err(Denial::EndpointUnavailable.into());
+                        }
+                        if let Some(contains) = scope.endpoint_filter {
+                            if !contains(neighbor) {
+                                return Ok(());
+                            }
+                            increment(&mut reads.relation_records)?;
+                            #[cfg(test)]
+                            observe(scope, super::PinnedWalkEventForTest::Relation(id));
                         }
                         // Emit physical self/back/diamond edges even if discovery deduplicates.
                         if let std::collections::btree_map::Entry::Vacant(entry) =

@@ -6,7 +6,7 @@ use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding
 
 use super::governance::{InstalledQueryGovernance, QueryGovernance};
 mod row_disclosure;
-use row_disclosure::{direct_row_disclosure, unavailable_query_root};
+use row_disclosure::{disclosed_query_scope, unavailable_query_root};
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_query::ApplicationQueryParameterSet,
@@ -253,7 +253,7 @@ where
             .map_err(WorthQueryApplicationRequestQueryDenial::CapabilityAdmission)?;
         let (scope_field, scope_value) =
             scope_binding.into_field_parts(principal.principal_identity());
-        let row_root = direct_row_disclosure(binding.query().read_graph());
+        let row_root = disclosed_query_scope(binding.query().read_graph(), binding.query().scope_entity());
         let scope_denial = |cause| {
             let ordinary = WorthQueryApplicationRequestQueryDenial::ScopeResolution(cause);
             if row_root && ordinary.is_not_found() {
@@ -365,7 +365,7 @@ where
             .execute_application_query_one_shot(phase, plan)
             .map_err(|cause| {
                 use worth_query_execution::facade::primary_graph::WorthQueryApplicationOneShotDenialKind as Kind;
-                if direct_row_disclosure(binding.query().read_graph())
+                if disclosed_query_scope(binding.query().read_graph(), binding.query().scope_entity())
                     && (cause.kind() == Kind::ProjectionUnavailable || cause.scope_freshness().is_some())
                 {
                     unavailable_query_root()

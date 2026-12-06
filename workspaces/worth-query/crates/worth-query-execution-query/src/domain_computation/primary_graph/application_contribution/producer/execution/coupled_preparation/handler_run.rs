@@ -1,6 +1,28 @@
 //! Isolated coupled producer handler execution keeping `prepare` frames bounded.
 use super::*;
 use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use crate::domain_computation::primary_graph::{
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationEffectProgram,
+};
+use worth_execution::WorkLedgerEvent;
+use worth_query_declaration::facade::application_operation::{
+    ApplicationMutationBinding, ApplicationMutationScopeBinding,
+};
+
+type MutationScope<S, B> =
+    <<Operation<S, B> as ApplicationMutationBinding<S>>::ScopeBinding as ApplicationMutationScopeBinding<S>>::Scope;
+type Admission<S, B> = WorthQueryAdmittedApplicationOperation<
+    S,
+    <Operation<S, B> as ApplicationMutationBinding<S>>::Operation,
+    <Operation<S, B> as ApplicationMutationBinding<S>>::Input,
+    MutationScope<S, B>,
+>;
+type EffectProgram<S, B> = WorthQueryApplicationEffectProgram<
+    S,
+    <Operation<S, B> as ApplicationMutationBinding<S>>::Operation,
+    <Operation<S, B> as ApplicationMutationBinding<S>>::Input,
+    MutationScope<S, B>,
+>;
 
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
@@ -15,9 +37,11 @@ pub(super) fn run_coupled_producer_handler<Schema, Binding>(
     shared: &crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     before_pin: &RelationalPinnedRead,
     candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    own_outputs: Option<&worth_relational::facade::runtime::RelationalPinnedRead<
+    own_outputs: Option<
+        &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
-        >>,
+        >,
+    >,
     participants: &dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
     assembly: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>,
     source: &AppliedQuerySource<SourceQuery<Schema, Binding>, SourceValue<Schema, Binding>>,
@@ -30,21 +54,16 @@ pub(super) fn run_coupled_producer_handler<Schema, Binding>(
     >,
     principal: &crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal<
         Schema,
-        <Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::Principal,
-        <Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::PrincipalIdentity,
+        <Operation<Schema, Binding> as ApplicationMutationBinding<Schema>>::Principal,
+        <Operation<Schema, Binding> as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
     >,
     scope: Option<
         &crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity<
             Schema,
-            <<Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::ScopeBinding as worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding<Schema>>::Scope,
+            MutationScope<Schema, Binding>,
         >,
     >,
-    mut admission: crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOperation<
-        Schema,
-        <Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::Operation,
-        <Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::Input,
-        <<Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::ScopeBinding as worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding<Schema>>::Scope,
-    >,
+    mut admission: Admission<Schema, Binding>,
     edition: super::super::super::InstalledProducerEdition,
     captured: Option<(
         super::super::input_preparation::PreparedProducerInputs<Schema, Binding>,
@@ -52,13 +71,8 @@ pub(super) fn run_coupled_producer_handler<Schema, Binding>(
     )>,
 ) -> Result<
     (
-        crate::domain_computation::primary_graph::WorthQueryApplicationEffectProgram<
-            Schema,
-            <Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::Operation,
-            <Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::Input,
-            <<Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::ScopeBinding as worth_query_declaration::facade::application_operation::ApplicationMutationScopeBinding<Schema>>::Scope,
-        >,
-        <Operation<Schema, Binding> as worth_query_declaration::facade::application_operation::ApplicationMutationBinding<Schema>>::Result,
+        EffectProgram<Schema, Binding>,
+        <Operation<Schema, Binding> as ApplicationMutationBinding<Schema>>::Result,
     ),
     ProducerExecutionStop,
 >
@@ -170,6 +184,7 @@ where
             own_outputs,
             prepared_inputs,
             || {
+                execution.record_work(WorkLedgerEvent::ProducerEvaluated, Binding::IDENTITY);
                 contact_observation::record(runtime.authority_identity().as_u64(), source.root());
             },
             execution.allocation_policy(),

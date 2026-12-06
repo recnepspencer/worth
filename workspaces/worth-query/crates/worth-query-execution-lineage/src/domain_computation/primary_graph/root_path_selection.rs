@@ -25,7 +25,7 @@ pub mod ports;
 pub mod step;
 pub mod storage;
 pub use denial::RootPathReadDenial;
-pub use ports::{RootPathReadObservation, RootPathReadPorts};
+pub use ports::{RootPathAudience, RootPathReadObservation, RootPathReadPorts};
 type Frontier = BTreeMap<EntityId, SourceFactsBuilder>;
 
 pub struct RootPathSelectionRequest<'a> {
@@ -66,6 +66,13 @@ struct PathStep<'a> {
     direction: RelationDirection,
 }
 impl<'a> PathStep<'a> {
+    fn endpoint_entity(self) -> &'a str {
+        match self.direction {
+            RelationDirection::Forward => self.step.to(),
+            RelationDirection::Reverse => self.step.from(),
+        }
+    }
+
     fn completed(
         self,
         reads: super::read_observation::WorthQueryInvariantProjectionWork,
@@ -89,6 +96,15 @@ pub fn select<E, Phase>(
     request: RootPathSelectionRequest<'_>,
     ports: &mut RootPathReadPorts<'_, E>,
 ) -> Result<RootPathSelection, RootPathReadDenial<E>> {
+    select_with_audience(basis, request, ports, None)
+}
+
+pub fn select_with_audience<E, Phase>(
+    basis: &RootPathReadBasis<'_, '_, '_, Phase>,
+    request: RootPathSelectionRequest<'_>,
+    ports: &mut RootPathReadPorts<'_, E>,
+    audience: Option<RootPathAudience<'_>>,
+) -> Result<RootPathSelection, RootPathReadDenial<E>> {
     let mut selected = RootPathSelectionBuilder {
         roots: BTreeMap::new(),
         set_source: request.capture_set.then(SourceFactsBuilder::default),
@@ -106,7 +122,7 @@ pub fn select<E, Phase>(
     }
     for (path_index, path) in request.paths.iter().enumerate() {
         ports.check(request.subject)?;
-        let mut terminal = traverse_path(basis, &request, path, path_index, ports, &mut selected)?;
+        let mut terminal = traverse_path(basis, &request, path, path_index, ports, &mut selected, audience)?;
         match request.orientation {
             RootPathOrientation::ForwardCensus => {
                 for (root, source) in terminal {
@@ -155,6 +171,7 @@ fn traverse_path<E, Phase>(
     path_index: usize,
     ports: &mut RootPathReadPorts<'_, E>,
     selected: &mut RootPathSelectionBuilder,
+    audience: Option<RootPathAudience<'_>>,
 ) -> Result<Frontier, RootPathReadDenial<E>> {
     let mut seed = SourceFactsBuilder::default();
     if let Some(allocation) = &selected.allocation {
@@ -189,6 +206,8 @@ fn traverse_path<E, Phase>(
             step,
             direction: direction(&request.orientation, step.direction()),
         };
+        let endpoint_filter = audience.filter(|audience| audience.entity == located.endpoint_entity())
+            .map(|audience| audience.contains);
         if frontier.is_empty() {
             ports.notify(located.completed(Default::default()))?;
             continue;
@@ -206,9 +225,9 @@ fn traverse_path<E, Phase>(
             })
             .ok_or_else(|| RootPathReadDenial::traversal(step.relation()))?;
         frontier = if step.traversal() == ApplicationQueryRootPathTraversal::Closure {
-            closure::advance(basis, layout, located, &mut frontier, ports, selected)?
+            closure::advance(basis, layout, located, &mut frontier, ports, selected, endpoint_filter)?
         } else {
-            step::advance(basis, layout, located, &mut frontier, ports, selected)?
+            step::advance(basis, layout, located, &mut frontier, ports, selected, endpoint_filter)?
         };
         }
         guards::apply(

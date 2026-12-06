@@ -5,6 +5,9 @@ use std::{
     sync::Arc,
 };
 use worth_query_installation::facade::WorthQueryInstalledRootPath;
+use worth_query_execution_lineage::facade::primary_graph::root_path_selection::{
+    RootPathAudience, select_with_audience,
+};
 use worth_relational::facade::identity::EntityId;
 use {
     crate::domain_computation::primary_graph::{
@@ -46,6 +49,7 @@ pub fn select_paths<Phase>(
     request: RootPathSelectionRequest<'_>,
 ) -> Result<RootPathSelection, WorthQueryApplicationReadExecutionDenial> {
     let interruption = work.interruption;
+    let contains = |entity| plan.audience.is_none_or(|audience| audience.contains(entity));
     let mut observe = |event: root_path_selection::RootPathReadObservation<'_>| {
         adapter::observe(work, basis.execution, event)
     };
@@ -66,7 +70,7 @@ pub fn select_paths<Phase>(
             prepare,
         )
     };
-    root_path_selection::select(
+    select_with_audience(
         basis,
         request,
         &mut RootPathReadPorts {
@@ -74,6 +78,10 @@ pub fn select_paths<Phase>(
             read_guard_with_sources: &mut guard,
             observation: &mut observe,
         },
+        plan.audience.map(|_| RootPathAudience {
+            entity: plan.contract.root_entity(),
+            contains: &contains,
+        }),
     )
     .map_err(adapter::denial)
 }

@@ -216,10 +216,15 @@ fn read_basis_stale(cause: &ReceiverCause) -> bool {
         WorthQueryProductBranchAdmissionDenial as ProductDenial,
         WorthQueryProductBranchAdmissionRefusalKind as ProductRefusal,
     };
+    use super::super::super::WorthQueryApplicationQueryAdmissionDenialKind as Admission;
     use worth_query_execution_lineage::facade::ports::ManagedIndexCausePort as _;
 
     match cause.cause() {
         Cause::Product(ProductDenial::Refused(ProductRefusal::ObservationStaleSourceHead)) => true,
+        Cause::QueryAdmission(denial) => matches!(
+            denial.kind(),
+            Admission::Authorization(Authorization::Refused(Refusal::StaleAuthorization))
+        ),
         Cause::QueryRead(denial) => matches!(
             denial.kind(),
             Read::Authorization(Authorization::Refused(

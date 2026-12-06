@@ -1,5 +1,6 @@
 //! Source and Parent admissions share one installed permission/session owner.
 use super::*;
+use super::super::managed_index::maintained_read::AudienceSource;
 use crate::domain_computation::primary_graph::{
     WorthQueryIssuedSelectedPrincipal, WorthQueryIssuedSelectedScope,
 };
@@ -21,7 +22,7 @@ use worth_query_installation::facade::{
 
 impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
     #[allow(clippy::too_many_arguments)]
-    pub fn with_resolved_plan<
+    pub(super) fn with_resolved_plan<
         B: ApplicationQueryBinding<Schema>,
         R,
         E: From<SourceQueryObservationStop>,
@@ -43,6 +44,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             Schema,
             <B::ScopeBinding as ApplicationQueryScopeBinding<Schema>>::Scope,
         >,
+        audience: Option<&AudienceSource<'_>>,
         native: &mut ApplicationQueryNativeAccess<'_>,
         consume: impl for<'plan> FnOnce(
             SourceReadPlan<'plan, Schema, B>,
@@ -82,8 +84,16 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             .with_original_settled_producer(
                 self.shared.selected().original_settled_producer().cloned(),
             );
-            let plan = application
-                .admit_application_query(execution, query, &access, parameters, controls)
+            let plan = if let Some(audience) = audience {
+                let (parameters, controls) = application
+                    .prepare_application_query_admission(query, &access, parameters, controls)
+                    .map_err(Stop::Admission)?;
+                application.finish_audience_source_admission(
+                    execution, query, &access, parameters, controls, audience,
+                )
+            } else {
+                application.admit_application_query(execution, query, &access, parameters, controls)
+            }
                 .map_err(|cause| {
                     self.record_control_refusal(Stop::Preparation {
                         phase: SourceQueryPreparationPhase::Permission,
@@ -98,6 +108,9 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             )
             .map_err(|stop| self.record_control_refusal(stop))?;
             return consume(plan, native);
+        }
+        if audience.is_some() {
+            return Err(Stop::ForeignClosure.into());
         }
         let controls = WorthQueryApplicationQueryControls::selected_read_one_shot(
             product,

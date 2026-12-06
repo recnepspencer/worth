@@ -41,9 +41,8 @@ pub(super) fn validate(
             || !definition.related_predicates().is_empty()
             || definition.root_paths().iter().any(|path| {
                 path.steps().iter().any(|step| {
-                    step.parent_entity() == scope_entity
-                        || step.source_kind()
-                            != crate::application_query::ApplicationQueryRootPathSourceKind::Stored
+                    step.source_kind()
+                        != crate::application_query::ApplicationQueryRootPathSourceKind::Stored
                 })
             }))
     {

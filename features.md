@@ -38,7 +38,9 @@ the Home and its read basis alive until the snapshot drops.
 
 A natively maintained managed index can use a Source that requires a READ
 ability. A Parent reading through a pin uses the Source at the pinned commit
-and requires Source READ at both the pinned commit and the current branch head.
+and checks authority at the pinned commit and the current branch head. A
+row-disclosed Parent checks the row ability at both bases. Other Parents check
+the Source READ ability.
 Use `session.ensure_managed_index_ready::<FindItems>(scope_key)` to prepare the
 index before pinning, then call `snapshot.query_indexed(intent)`. Generic
 readers can use `WorthQuerySessionReadBasis` for head or pinned queries and
@@ -273,9 +275,11 @@ When a user is only allowed to see part of a database (for example, one site or 
 
 ### Per-row query disclosure
 
-Declare an installed entity-scoped ability with `query_definition.disclose_rows_by(ability)` on a query with a public field disclosure contract. Its scope paths determine which roots can enter a one-shot query. This covers direct reads, stored root-path reads with flat result shapes, and native managed-index Parent queries with flat Sources. Root-path queries order and page the admitted rows. A managed-index query builds and ranks its request-local Source from admitted occurrences, including when it uses BM25 top-k.
+Declare an installed entity-scoped ability with `query_definition.disclose_rows_by(ability)` on a query with a public field disclosure contract. Its scope paths determine which roots can enter a one-shot query. This covers direct reads, stored root-path reads with flat result shapes, and native managed-index Parent queries with flat Sources. Stored paths check each endpoint of the disclosed kind before following it, including intermediate endpoints of self-relations. Root-path queries order and page the admitted rows.
 
-`Session::query` and pinned `Snapshot::query` use the same declaration. A pinned read requires row authority at the pin and at the current head. `query_result` reports the returned row count and disclosed projection work. Its row-scoped receipt withholds branch basis coordinates and physical work. Managed-index Sources still require their own read admission.
+`Session::query` and pinned `Snapshot::query` use the same declaration. A pinned read requires row authority at the pin and at the current head. `query_result` reports the returned row count and disclosed projection work. Its row-scoped receipt withholds branch basis coordinates and physical work.
+
+A row-disclosed managed-index Parent builds and ranks its Source input from admitted occurrences, including the corpus used by BM25 top-k. Readiness retains that audience's provider material for the selected truth and security bases. WORTH checks the row audience on each read and reuses material when both bases match. The Source's own READ ability governs direct calls to the Source.
 
 ### Delegation, Revocation, Mandatory Review & Break-Glass Elevation
 Principals can delegate and revoke capabilities, require mandatory peer review for sensitive actions, and request time-bounded break-glass **Emergency Elevation** (with approval and mandatory audit logging) for urgent overrides.

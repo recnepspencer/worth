@@ -322,3 +322,76 @@ fn positioned_agreement_uses_original_work_budget_and_preserves_authoritative_di
     release_test_commit_snapshot(&runtime, &other);
     release_test_commit_snapshot(&runtime, &created);
 }
+
+// Complete capture keeps the envelope leaf its positioned agreement folds,
+// instead of expanding each original frame again to hash its canonical field.
+
+/// SHA-256 of the `canonical` field value inside a frame's logical payload:
+/// what capture hashed per commit before it carried the agreement's leaf.
+fn canonical_field_hash(frame: &[u8]) -> [u8; 32] {
+    let payload = logical_canonical_payload(frame);
+    let mut cursor = std::io::Cursor::new(&payload[..]);
+    cursor.set_position(1);
+    loop {
+        let key: String = rmp_serde::from_read(&mut cursor).unwrap();
+        let start = cursor.position() as usize;
+        let _: serde::de::IgnoredAny = rmp_serde::from_read(&mut cursor).unwrap();
+        if key == "canonical" {
+            return <sha2::Sha256 as sha2::Digest>::digest(
+                &payload[start..cursor.position() as usize],
+            )
+            .into();
+        }
+    }
+}
+
+#[test]
+fn agreed_envelope_leaf_is_the_frame_canonical_field_hash_for_every_retained_commit() {
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host_request);
+    let runtime = memory_runtime_with_mixed_history(execution);
+    create_entity_outcome(execution, &runtime, &"x".repeat(192 * 1024));
+    let originals = runtime.history.positioned_canonical_commits_snapshot();
+    let artifacts = exported_artifacts(execution, &runtime);
+    assert_eq!(artifacts.len(), originals.len());
+    for (resident, artifact) in originals.iter().zip(&artifacts) {
+        let decoded = artifact.readmit_framed(execution).unwrap();
+        let decoded = decoded.positioned();
+        assert!(!std::sync::Arc::ptr_eq(
+            decoded.canonical_arc(),
+            resident.canonical_arc()
+        ));
+        assert_eq!(
+            Artifact::agreed_envelope_leaf_for_request(
+                decoded,
+                resident.canonical_arc(),
+                execution
+            )
+            .unwrap(),
+            Some(canonical_field_hash(artifact.as_bytes())),
+        );
+    }
+}
+
+#[test]
+fn agreed_envelope_leaf_refuses_a_resident_body_its_frame_does_not_encode() {
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host_request);
+    let runtime = runtime_with_test_schema();
+    create_entity_outcome(execution, &runtime, "decoded-frame-body");
+    create_entity_outcome(execution, &runtime, "different-resident-body");
+    let originals = runtime.history.positioned_canonical_commits_snapshot();
+    let artifacts = exported_artifacts(execution, &runtime);
+    let decoded = artifacts[0].readmit_framed(execution).unwrap();
+    let other = originals.last().unwrap().canonical_arc();
+    assert!(!Artifact::matches_positioned_payload_for_request(
+        decoded.positioned(),
+        other,
+        execution
+    )
+    .unwrap());
+    assert_eq!(
+        Artifact::agreed_envelope_leaf_for_request(decoded.positioned(), other, execution).unwrap(),
+        None
+    );
+}

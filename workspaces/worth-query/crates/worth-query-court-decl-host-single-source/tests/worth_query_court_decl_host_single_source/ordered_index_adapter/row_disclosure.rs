@@ -22,7 +22,9 @@ use worth_query_testkit_document_retention::facade::document_retention_model::op
     reviewer_identity, ungranted_reviewer_identity,
 };
 
+mod managed_readiness;
 mod queries;
+pub(super) mod self_relation;
 use queries::{ReadDisclosedTask, ReadDisclosedTasks, SearchDisclosedTasks};
 
 pub struct RowAudienceScope;
@@ -52,7 +54,7 @@ pub(super) fn register(
     let policy = ApplicationPolicyRef::<DaymarkSchema, ReadTaskPolicy>::from_schema_identifier(
         "ReadDisclosedTaskPolicy",
     );
-    schema
+    self_relation::register(schema)
         .policy(policy)
         .ability(ability)
         .ability_policy(
@@ -74,27 +76,34 @@ pub(super) fn register(
 }
 
 fn config() -> WorthQueryHomeConfig<'static, DaymarkSchema, super::Program> {
+    audience_config(true, &[], Configuration::default())
+}
+
+fn audience_config(
+    readers_have_source_read: bool,
+    hidden_rows: &'static [(u64, &'static str, i64, i64)],
+    configuration: Configuration,
+) -> WorthQueryHomeConfig<'static, DaymarkSchema, super::Program> {
     WorthQueryHomeConfig::new(
         ApplicationBuildIdentity::parse("7b7b7b7b-7b7b-7b7b-7b7b-7b7b7b7b7b7b").unwrap(),
-        (Configuration::default(),),
+        (configuration,),
     )
-    .with_initial_state(|_, graph, installed| {
-        seed_workspace(
-            graph,
-            installed,
-            &[
-                (1, "term term term", 10, 20),
-                (8, "term filler filler", 10, 20),
-                (9, "term filler filler filler filler filler", 10, 20),
-            ],
-        )?;
-        seed_grants(graph, installed)
+    .with_initial_state(move |_, graph, installed| {
+        let mut rows = vec![
+            (1, "term term term", 10, 20),
+            (8, "term filler filler", 10, 20),
+            (9, "term filler filler filler filler filler", 10, 20),
+        ];
+        rows.extend_from_slice(hidden_rows);
+        seed_workspace(graph, installed, &rows)?;
+        seed_grants(graph, installed, readers_have_source_read)
     })
 }
 
 fn seed_grants(
     graph: &mut WorthQueryPrimaryGraphBootstrap<DaymarkSchema>,
     installed: &WorthQueryInstalledApplicationSchema<DaymarkSchema>,
+    readers_have_source_read: bool,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<DaymarkSchema, Entity> {
         WorthQueryApplicationEntityKey::new(value).unwrap()
@@ -142,12 +151,14 @@ fn seed_grants(
                 audience.to_owned(),
             ),
         )?;
-        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-            WorkspaceEditor::reference(),
-            format!("{name}-reads-source"),
-            key(name),
-            key("main"),
-        ))?;
+        if readers_have_source_read {
+            graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                WorkspaceEditor::reference(),
+                format!("{name}-reads-source"),
+                key(name),
+                key("main"),
+            ))?;
+        }
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             WorkspaceEditor::reference(),
             format!("operator-edits-{audience}"),

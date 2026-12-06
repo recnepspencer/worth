@@ -30,7 +30,7 @@ worth_query_application_query!(pub RankedSourceQuery for DaymarkSchema,
     scope Workspace => "Workspace", name "daymark_authorized_ranked_source");
 
 pub struct RankedSourceInput {
-    workspace: String,
+    pub(super) workspace: String,
 }
 worth_query_structured_value_binding!(pub RankedSourceInputBinding for RankedSourceInput {
     identity: "ordered-index-adapter.ranked-source-input.v1"
