@@ -116,6 +116,31 @@ impl std::ops::Deref for RuntimeIndexDefinitionReadBinding {
 }
 
 impl RuntimeIndexDefinitionReadBinding {
+    /// A cold fork must admit the checkpoint's source selection before copying
+    /// it. With a resident catalog this only checks for a deferred image.
+    pub(crate) fn prepare_resident_fork_selection(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        source: &crate::history::data::BranchId,
+        target: &crate::history::data::BranchId,
+        root: &Arc<crate::branch::RelationalBranchRoot>,
+    ) -> Result<
+        Option<crate::indexes::authority::PreparedForkIndexSelection>,
+        crate::indexes::data::DerivedIndexMaintenanceDenial,
+    > {
+        use crate::indexes::data::{
+            DerivedIndexMaintenanceDenial, DerivedIndexMaintenanceDenialKind,
+        };
+
+        self.demand_checkpoint_image(execution)
+            .map_err(|cause| DerivedIndexMaintenanceDenial {
+                kind: DerivedIndexMaintenanceDenialKind::Execution(cause.into()),
+                work: Default::default(),
+            })?;
+        self.catalog
+            .prepare_fork_selection(execution, source, target, root)
+    }
+
     pub(crate) fn demand_checkpoint_image(
         &self,
         execution: &ExecutionRequest<'_, '_>,

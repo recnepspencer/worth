@@ -22,6 +22,7 @@ mod history_trace;
 mod invariant;
 pub(crate) mod item_ledger;
 pub(crate) mod item_ledger_court;
+mod keyed_write_reopen;
 mod live_merge_court;
 mod merge_history_court;
 mod merge_scaling;

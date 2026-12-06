@@ -111,6 +111,76 @@ fn cold_checkpoint_preserves_carried_index_selection_and_reads_postings_without_
 }
 
 #[test]
+fn first_cold_fork_inherits_the_checkpointed_equality_selection() {
+    let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let producer = durable_runtime(&TestDurableMedium::new());
+    create_entity(execution, &producer, "indexed-row");
+    let index = producer
+        .index_authority()
+        .register(DerivedIndexDefinition {
+            index_id: DerivedIndexId(0),
+            name: "cold-fork-name".into(),
+            branch_scoped: true,
+            unique_entity_kind: None,
+            kind: DerivedIndexKind::EntityField {
+                field_locator: aspect_field_locator(aspect_key("name"), field_key("name")),
+            },
+        })
+        .unwrap()
+        .index_id;
+    let (_, basis) = producer
+        .observe_branch(&producer.main_branch_identity())
+        .unwrap();
+    let built = producer.index_authority().build_for_basis(
+        execution,
+        DerivedIndexBuildRequest {
+            source_commit_id: basis.observation().commit_id().unwrap(),
+            branch_id: basis.identity().branch_id().clone(),
+            index_ids: vec![index],
+        },
+        &basis,
+    );
+    assert!(built.failed_indexes.is_empty());
+
+    let (checkpoint, members) = capture_external_checkpoint(execution, &producer);
+    let mut runtime = durable_runtime(&TestDurableMedium::new());
+    runtime
+        .durability_recovery()
+        .restore_native_checkpoint(execution, &checkpoint, members)
+        .unwrap();
+    assert!(runtime.observe_carried_index_checkpoint_image().is_some());
+
+    let (_, main) = runtime
+        .observe_branch(&runtime.main_branch_identity())
+        .unwrap();
+    let services = runtime.owner_component_services();
+    let port = services.fork_port();
+    let source = port.admit_retained_fork_source(&main).unwrap();
+    let fork = BranchId("first-cold-fork".into());
+    port.fork_retained_branch(execution, fork.clone(), source)
+        .unwrap();
+    let (_, fork) = runtime
+        .observe_branch(&runtime.branch_identity(&fork).unwrap())
+        .unwrap();
+
+    let expected = &built.generations[0];
+    assert_eq!(
+        runtime
+            .index_access()
+            .read_published_generation_for_observation(
+                execution,
+                expected.index_id,
+                &fork.observation()
+            )
+            .unwrap()
+            .as_deref(),
+        Some(expected),
+        "the first fork must carry its source's exact equality generation",
+    );
+}
+
+#[test]
 fn checkpoint_keeps_index_selections_only_for_retained_historical_components() {
     let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let execution = &ExecutionRequest::serial(&host);
