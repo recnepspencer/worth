@@ -15,6 +15,11 @@ pub(super) struct BoundHomeProgramTransition<B: ApplicationSchemaComposition, BP
     pub(super) after: PreparedExistingHomeSignalProgram<B, BP>,
     pub(super) home: DirectoryHome,
     pub(super) signal_handoff: worth_runtime_bridge::facade::BridgePreparedAuthoredProgrammeHandoff,
+    pub(super) global: Option<
+        std::sync::Arc<
+            worth_query_execution::facade::application_installation::GlobalQueryApplication<B>,
+        >,
+    >,
 }
 impl<B, BP> BoundHomeProgramTransition<B, BP>
 where
@@ -33,6 +38,7 @@ where
             after,
             mut home,
             signal_handoff,
+            global,
         } = self;
         let conditional =
             match home.handoff_query_programme(signal_handoff, &phase.execution_request()) {
@@ -65,6 +71,7 @@ where
             serving,
             super::super::runtime::WorthQueryHomeOpenDisposition::Opened,
             observation,
+            global,
         )
     }
 }

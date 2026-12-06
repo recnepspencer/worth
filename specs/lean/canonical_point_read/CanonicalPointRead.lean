@@ -93,8 +93,8 @@ whose seal record accepts a foreign key or a failed check.
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/authority_cryptography/seal_verification.rs:26-41 sha256:19a6e29e5e6e80955a950a59a76bb15d6d95c3d610b5a2a41de31212ad3aa890
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compiled_contract.rs:179-190 sha256:f3ed7565afb922d676735b0ef606cf0862f04c26dddd29c05bcf78d69ca8d6aa
 -- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_query/binding/compilation.rs:116-118 sha256:2858f80ffc0ae2932b4e3ff8b87c063fddcf50bb9f1d45a8c56d7777de7f0ddc
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_principal_binding/installed_contract.rs:128-130 sha256:2858f80ffc0ae2932b4e3ff8b87c063fddcf50bb9f1d45a8c56d7777de7f0ddc
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_principal_binding/installed_contract.rs:249-252 sha256:ee4bd8c272972d6b16374862ef5c6a1d32e0bd76c9ff4deeea48b960ab4264ff
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_principal_binding/installed_contract.rs:131-133 sha256:2858f80ffc0ae2932b4e3ff8b87c063fddcf50bb9f1d45a8c56d7777de7f0ddc
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_principal_binding/installed_contract.rs:257-260 sha256:ee4bd8c272972d6b16374862ef5c6a1d32e0bd76c9ff4deeea48b960ab4264ff
 
 namespace CanonicalPointRead
 

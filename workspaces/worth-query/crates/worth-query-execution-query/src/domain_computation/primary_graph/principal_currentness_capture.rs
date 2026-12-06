@@ -29,6 +29,11 @@ where
     // remains allocation-free at the caller.
 
     let graph = runtime.primary_graph().ok_or(Stop::MissingGraph)?;
+    if let Some(currentness) =
+        WorthQueryPrincipalCurrentnessDependency::capture_global(session, principal)
+    {
+        return Ok(currentness);
+    }
 
     let layout = graph
         .layout_ref()

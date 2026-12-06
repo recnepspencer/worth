@@ -26,6 +26,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
             origin,
             mut signal_handoff,
             resources,
+            principal_registry,
         } = self;
         let ReadmittedHomeProgramTransition {
             before,
@@ -36,6 +37,15 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
         let request = phase.execution_request();
         let steps = HomeProgramTransitionSteps::new(plan, signal_handoff.take_publication());
         let performed = (|| {
+            let resuming = matches!(&origin, Origin::Resumed { .. });
+            let registry = principal_registry
+                .map(|migration| {
+                    super::principal_registry::RegistryImport::open(
+                        migration, &mut home, &request, resuming,
+                    )
+                })
+                .transpose()?;
+            let global = registry.as_ref().map(|import| import.application.clone());
             // B's managed Sources are prepared through A's companion while
             // the positioned steps commit under B's contracts.
             let sources = target
@@ -45,6 +55,9 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
             let _catalogs = match origin {
                 Origin::Fresh(reserved) => {
                     publish_intent(&mut home, reserved, binding, &request)?;
+                    if let Some(import) = registry {
+                        import.publish(&request, false, true)?;
+                    }
                     super::publication::publish(
                         &mut home, &target, &before, steps, resources, &request,
                     )?;
@@ -61,6 +74,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                         &before,
                         steps,
                         &recomputed,
+                        registry,
                         resources,
                         &request,
                     )?;
@@ -80,9 +94,9 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                 .home_program_transition_installation_binding()
                 .map_err(Denial::Intent)?
                 .ok_or(Denial::InvalidPlan)?;
-            Ok((receipt, installation))
+            Ok((receipt, installation, global))
         })();
-        let (receipt, installation) = match performed {
+        let (receipt, installation, global) = match performed {
             Ok(parts) => parts,
             Err(cause) => return Err(Refused::staged_transition(before, target, home, cause)),
         };
@@ -99,6 +113,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
             after,
             home,
             signal_handoff,
+            global,
         })
     }
 }

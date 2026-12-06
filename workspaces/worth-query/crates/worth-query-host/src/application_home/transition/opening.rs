@@ -82,7 +82,12 @@ where
             author,
             resources,
             workflow_dispositions,
+            principal_registry,
         } = self.transition;
+        let author = TransitionAuthor {
+            plan: author,
+            principal_registry,
+        };
         let WorthQueryApplicationHomeLocation::Directory(location) = self.location else {
             return Err(Refused::configuration(Denial::DirectoryRequired));
         };
@@ -233,7 +238,7 @@ enum PreparedHomeProgramOpening<
     },
     Transition {
         before: PreparedHomeApplication<A, AP>, after: PreparedHomeApplication<B, BP>,
-        home: worth_proof::HomeAdmitted<AdmittedApplicationHome>, author: Author,
+        home: worth_proof::HomeAdmitted<AdmittedApplicationHome>, author: TransitionAuthor<Author>,
         resources: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
         workflow_dispositions: Option<worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions>,
         serving: HomeServing<'a, B>, observation: ApplicationHomeOpeningObservation,
@@ -252,7 +257,7 @@ enum ReadyHomeProgramOpening<
         before: ReadmittedExistingHomeNativeMeaning<A, AP>,
         after: PreparedHomeApplication<B, BP>,
         home: UnsharedReadmittedApplicationHome,
-        author: Author,
+        author: TransitionAuthor<Author>,
         resources: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
         workflow_dispositions:
             Option<worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions>,

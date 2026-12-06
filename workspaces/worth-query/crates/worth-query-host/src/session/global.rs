@@ -1,5 +1,6 @@
 //! The session's application-wide truth, shared by every environment.
 mod reader;
+mod registry;
 pub use reader::GlobalSnapshotReader;
 
 use super::{WorthQueryAdvancementDenial, WorthQueryHostSession};
@@ -17,7 +18,7 @@ use worth_query_declaration::facade::{
     },
 };
 pub use worth_query_execution::facade::application_installation::{
-    GlobalAction, GlobalActionBuilder, GlobalCommitReceipt, GlobalQueryDenial,
+    GlobalAction, GlobalActionBuilder, GlobalCommitReceipt, GlobalFieldRead, GlobalQueryDenial,
 };
 use worth_query_execution::facade::{
     application_home_integration::{home_branch_observation, GovernedEnvironment},
@@ -50,6 +51,7 @@ worth_query_admission::query_denial_report!(
         Self::Substrate(SubstrateDenial::SubstrateHeadMoved { .. }) => (Conflict),
         Self::Substrate(_) => (Unavailable),
         Self::Advancement(cause) => (from cause),
+        Self::Operation(GlobalQueryDenial::Registry(cause)) => (from cause),
         Self::Operation(_) => (Indeterminate),
     }
 );

@@ -16,6 +16,10 @@ impl From<CompanionPreflightStop> for AuthorizationCurrentnessStop {
 }
 
 impl WorthQueryRetainedAuthorizationDecisionFacts {
+    pub fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        super::principal(self).principal_sequence()
+    }
+
     pub fn source_query_principal_facts(
         &self,
         admit: impl FnOnce(usize) -> Result<(), CompanionPreflightStop>,

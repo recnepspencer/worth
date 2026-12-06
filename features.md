@@ -93,6 +93,12 @@ revision to make a commit conditional on the global head. Sandbox sessions can
 read global records under their grants. Directory Homes recover global commits
 from their journal and checkpoints alongside branch state.
 
+The principal registry onboards and revokes identities once for the entire
+Home. Branch resource grants refer to global principals by key and follow the
+selected branch. Requests using pinned data still use current principal
+status. Global onboarding and status changes use global directory grants.
+[Onboard principals at runtime](docs/build-an-application.md#onboard-principals-at-runtime)
+
 ### Entities, Aspects & Partial Edits
 Records in WORTH are entities whose fields are grouped into typed "aspects" (supporting booleans, integers, exact arbitrary-precision integers & rationals, decimals, canonical finite floats, strings/interned symbols, dates/timestamps, UUIDs, inline bytes, optional records, and marker-only records). You can edit individual fields without rewriting whole rows, and every record carries a generational identity so deleted slots are never confused with newly created ones.
 - **Tie in when:** Referencing records across branches or restarts — use declared unique keys or Persistent Names rather than raw internal slot IDs.

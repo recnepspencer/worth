@@ -28,6 +28,7 @@ pub(super) mod program;
 mod promotion_court;
 mod reach_court;
 mod registry_court;
+mod registry_trace;
 mod review_authority_court;
 pub(super) mod roles;
 pub(super) mod schema;
@@ -133,3 +134,4 @@ fn revoke(admin: &Session<'_>, assignment: &str) {
         })
         .expect("the site administrator revokes an assignment");
 }
+mod global_registry;

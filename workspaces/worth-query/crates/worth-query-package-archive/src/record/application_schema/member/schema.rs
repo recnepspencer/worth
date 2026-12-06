@@ -19,6 +19,7 @@ use crate::record::decode_budget::RecordDecodeAttempt;
 mod relation_integrity;
 
 pub(super) const CANONICAL_FIELD_TAG: u16 = 62;
+pub(super) const GLOBAL_SUBJECT_BINDING_TAG: u16 = 69;
 
 pub(super) fn field_tag(member: &ApplicationSchemaMember) -> u16 {
     match member {
@@ -73,6 +74,7 @@ pub(super) fn write(
         ApplicationSchemaMember::Relation { .. } => write_relation(output, member),
         ApplicationSchemaMember::PrincipalBinding {
             binding,
+            global_source,
             mapping_entity,
             identity_aspect,
             identity_field,
@@ -100,7 +102,11 @@ pub(super) fn write(
                 output.text(value)?;
             }
             foundational_aspect::write_scalar_type(output, *principal_identity_scalar_family)?;
-            output.text(principal_identity_value_type)
+            output.text(principal_identity_value_type)?;
+            if let Some(source) = global_source {
+                output.text(source)?;
+            }
+            Ok(())
         }
         _ => unreachable!("schema member dispatch is exhaustive"),
     }
@@ -237,7 +243,7 @@ pub(super) fn decode(
                 ApplicationRelationIntegrity::same_context_unbounded_retain_dangling().into()
             },
         },
-        5 => ApplicationSchemaMember::PrincipalBinding {
+        5 | GLOBAL_SUBJECT_BINDING_TAG => ApplicationSchemaMember::PrincipalBinding {
             binding: input.text()?.to_owned(),
             mapping_entity: input.text()?.to_owned(),
             identity_aspect: input.text()?.to_owned(),
@@ -250,6 +256,11 @@ pub(super) fn decode(
             principal_identity_field: input.text()?.to_owned(),
             principal_identity_scalar_family: foundational_aspect::decode_scalar_type(input)?,
             principal_identity_value_type: input.text()?.to_owned(),
+            global_source: if tag == GLOBAL_SUBJECT_BINDING_TAG {
+                Some(input.text()?.to_owned())
+            } else {
+                None
+            },
         },
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     })

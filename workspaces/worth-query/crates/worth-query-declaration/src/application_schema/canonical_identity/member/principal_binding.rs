@@ -8,6 +8,7 @@ pub(super) fn append_principal_binding(
 ) {
     let ApplicationSchemaMember::PrincipalBinding {
         binding,
+        global_source,
         mapping_entity,
         identity_aspect,
         identity_field,
@@ -25,6 +26,9 @@ pub(super) fn append_principal_binding(
     };
     basis.text(format!("{prefix}.kind"), "principal-binding");
     basis.text(format!("{prefix}.binding"), binding);
+    if let Some(source) = global_source {
+        basis.text(format!("{prefix}.global-source"), source);
+    }
     basis.text(format!("{prefix}.mapping-entity"), mapping_entity);
     basis.text(format!("{prefix}.identity-aspect"), identity_aspect);
     basis.text(format!("{prefix}.identity-field"), identity_field);

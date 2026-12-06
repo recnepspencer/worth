@@ -36,7 +36,7 @@ worth_query_application_program! {
         identity: "rebac.qms.dx.program.v1",
         contribution: QmsContribution {
             identity: "rebac.qms.dx.contribution.v1",
-            members: [Records, accounts::RegistryMembers, QmsAccess],
+            members: [Records, Qms, QmsAccess],
         },
         feature: QmsFeature => QmsDefinition / QmsRuntime {
             identity: "rebac.qms.dx.feature.v1",
@@ -50,16 +50,6 @@ worth_query_application_program! {
                 as RevokeAction {};
             action publish(PublishDocumentBinding, DocumentPublished, PublishDocumentHandler)
                 as PublishAction {};
-            action onboard(
-                accounts::OnboardPrincipalBinding,
-                accounts::PrincipalOnboarded,
-                accounts::OnboardPrincipalHandler
-            ) as OnboardAction {};
-            action status(
-                accounts::SetPrincipalStatusBinding,
-                accounts::PrincipalStatusSet,
-                accounts::SetPrincipalStatusHandler
-            ) as StatusAction {};
         }
     }
 }
@@ -74,7 +64,7 @@ pub const OTHER_SITE: &str = "S2";
 pub const DOCUMENTS: [&str; 5] = ["D1", "D2", "D3", "D4", "D5"];
 
 /// Seeded operators: (subject, operator id, enabled, site).
-const OPERATORS: [(&str, u64, bool, &str); 10] = [
+pub(super) const OPERATORS: [(&str, u64, bool, &str); 11] = [
     ("admin", 1, true, SITE),
     ("alice", 2, true, SITE),
     ("bob", 3, true, SITE),
@@ -85,6 +75,7 @@ const OPERATORS: [(&str, u64, bool, &str); 10] = [
     ("hugo", 81, true, SITE),
     ("ines", 82, true, SITE),
     ("jade", 83, true, SITE),
+    ("branch-manager", 84, true, SITE),
 ];
 
 /// Seeded document roles: (key, holder, role, document).
@@ -96,7 +87,7 @@ const DOCUMENT_ROLES: [(&str, &str, &str, &str); 4] = [
 ];
 
 /// Seeded site roles: (key, holder, role, site).
-const SITE_ROLES: [(&str, &str, &str, &str); 9] = [
+const SITE_ROLES: [(&str, &str, &str, &str); 11] = [
     ("admin-site", "admin", "admin", SITE),
     ("admin-reads-site", "admin", "reader", SITE),
     ("carol-reads-site", "carol", "reader", SITE),
@@ -106,19 +97,21 @@ const SITE_ROLES: [(&str, &str, &str, &str); 9] = [
     ("ines-merges-site", "ines", "branch-merger", SITE),
     ("jade-reads-site", "jade", "reader", SITE),
     ("jade-audits-site", "jade", "branch-auditor", SITE),
+    ("frank-reads-site", "frank", "reader", SITE),
+    ("branch-manager-site", "branch-manager", "admin", SITE),
 ];
 
 pub fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(QmsIssuer, subject).unwrap()
 }
 
-fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<QmsSchema, Entity> {
+pub(super) fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<QmsSchema, Entity> {
     WorthQueryApplicationEntityKey::new(value.to_owned()).unwrap()
 }
 
 fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<QmsSchema>,
-    installed: &WorthQueryInstalledApplicationSchema<QmsSchema>,
+    _installed: &WorthQueryInstalledApplicationSchema<QmsSchema>,
     additional_documents: usize,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     for site in [SITE, OTHER_SITE] {
@@ -127,20 +120,10 @@ fn seed(
                 .field(SiteRow::COL.site_id, site.to_owned()),
         )?;
     }
-    for (subject, id, enabled, site) in OPERATORS {
-        let status = if enabled {
-            WorthQueryPrincipalMappingStatus::Enabled
-        } else {
-            WorthQueryPrincipalMappingStatus::Disabled
-        };
-        accounts::seed_principal(
-            graph,
-            installed,
-            site,
-            subject,
-            id,
-            identity(subject),
-            status,
+    for (subject, id, _, _) in OPERATORS.into_iter().chain([("frank", 10, false, SITE)]) {
+        graph.bind_entity(
+            WorthQueryApplicationEntitySeed::new(Operator::reference(), key(subject))
+                .field(OperatorRow::COL.operator_id, id),
         )?;
     }
     for document in DOCUMENTS
@@ -212,15 +195,13 @@ fn runtime() -> QmsRuntime {
         AssignRoleHandler,
         RevokeAssignmentHandler,
         PublishDocumentHandler,
-        accounts::OnboardPrincipalHandler,
-        accounts::SetPrincipalStatusHandler,
     )
 }
 
 /// Opens (or reopens) the Directory Home at `path`, seeding a fresh one.
 pub fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> QmsHome {
     WorthQueryApplicationHome::open_directory(path, config(clock))
-        .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
+        .unwrap_or_else(|denial| panic!("QMS Home opens: {denial:?}"))
 }
 
 /// Opens the Home at `path`, or in memory, installed for `site`: its branches
@@ -231,7 +212,7 @@ pub fn open_for_site(path: Option<&Path>, clock: &WorthQueryAdmissionClock, site
         None => WorthQueryApplicationHome::open_memory(config),
         Some(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
-    .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
+    .unwrap_or_else(|denial| panic!("QMS Home opens: {denial:?}"))
 }
 
 /// Opens the Home at `path`, or in memory, from a complete Host request
@@ -264,7 +245,8 @@ pub fn open_request_for_site(
         limits,
         |_, graph, installed| seed(graph, installed, 0),
     )
-    .with_branch_authorization(branches_of(site));
+    .with_branch_authorization(branches_of(site))
+    .with_global_initial_state(seed_global);
     with_bootstrap_advancement(DEFAULT_HOST_EXECUTION_POLICY, |phase| {
         request.open_in_advancement(&phase)
     })
@@ -285,7 +267,7 @@ pub fn open_at(
         None => WorthQueryApplicationHome::open_memory(config),
         Some(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
-    .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
+    .unwrap_or_else(|denial| panic!("QMS Home opens: {denial:?}"))
 }
 
 pub fn open_with_reachable_documents(
@@ -295,6 +277,7 @@ pub fn open_with_reachable_documents(
     WorthQueryApplicationHome::open_memory(
         WorthQueryHomeConfig::new(build(), (runtime(),))
             .with_clock(clock.clone())
+            .with_global_initial_state(seed_global)
             .with_initial_state(move |_, graph, installed| {
                 seed(graph, installed, total_documents - DOCUMENTS.len())
             }),
@@ -307,6 +290,7 @@ fn config(
 ) -> WorthQueryHomeConfig<'static, QmsSchema, QmsProgram> {
     WorthQueryHomeConfig::new(build(), (runtime(),))
         .with_clock(clock.clone())
+        .with_global_initial_state(seed_global)
         .with_initial_state(|_, graph, installed| seed(graph, installed, 0))
 }
 

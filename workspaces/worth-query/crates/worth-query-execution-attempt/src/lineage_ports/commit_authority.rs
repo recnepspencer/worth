@@ -58,6 +58,7 @@ where
             self.original_program()
                 .map(|program| Arc::clone(program) as Arc<dyn Any + Send + Sync>),
             self.original_inspection_disclosure().cloned(),
+            self.principal_sequence(),
         )
     }
 }

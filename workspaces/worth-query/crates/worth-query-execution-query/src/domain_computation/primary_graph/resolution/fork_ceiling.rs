@@ -32,6 +32,61 @@ impl IdentityBasis<'_> {
         kind: KindId,
     ) -> Result<Option<EntityId>, WorthQueryPrincipalResolutionDenial> {
         let graph = application.primary_provider.graph_ref();
+        if let Some((binding, subject)) = graph
+            .layout_ref()
+            .global_principal_subjects()
+            .find(|(_, subject)| subject.kind == kind)
+        {
+            let source = application.global_principals.get().ok_or_else(|| {
+                resolution_denial(
+                    WorthQueryPrincipalResolutionDenialKind::Refused(
+                        PrincipalRefusal::BindingNotInstalled,
+                    ),
+                    binding,
+                )
+            })?;
+            let mode = WorthQueryPrincipalResolutionMode::Ordinary;
+            let principal = match source.resolve_current(
+                self.execution,
+                &subject.global_binding,
+                identity,
+                mode,
+            ) {
+                Ok((principal, _)) => principal,
+                Err(denial)
+                    if matches!(
+                        denial.kind(),
+                        WorthQueryPrincipalResolutionDenialKind::Refused(
+                            PrincipalRefusal::UnknownPrincipal
+                                | PrincipalRefusal::DisabledPrincipal
+                        )
+                    ) =>
+                {
+                    return Ok(None)
+                }
+                Err(denial) => return Err(denial),
+            };
+            return match self.global_grant_subject(
+                graph.layout_ref(),
+                subject,
+                &principal.identity,
+                binding,
+                mode,
+            ) {
+                Ok(entity) => Ok(Some(entity)),
+                Err(denial)
+                    if matches!(
+                        denial.kind(),
+                        WorthQueryPrincipalResolutionDenialKind::Refused(
+                            PrincipalRefusal::MissingPrincipalTarget
+                        )
+                    ) =>
+                {
+                    Ok(None)
+                }
+                Err(denial) => Err(denial),
+            };
+        }
         for (binding, layout) in graph.layout_ref().principal_bindings() {
             if layout.principal_kind != kind {
                 continue;

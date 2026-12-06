@@ -20,7 +20,7 @@ use worth_query_host::facade::{
     WorthQueryHostSession,
 };
 use worth_query_host::{
-    GlobalAction, GlobalInitialState, GlobalSnapshotReader, InstallableProgram,
+    GlobalAction, GlobalFieldRead, GlobalInitialState, GlobalSnapshotReader, InstallableProgram,
 };
 
 use super::schema::{branched::*, global, SettingsSchema};
@@ -175,16 +175,17 @@ pub(super) fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
 }
 
 pub(super) fn settings(snapshot: &Reader<'_, '_>) -> [u64; 2] {
+    KEYS.map(|name| setting(snapshot, name).value.expect("the setting exists"))
+}
+
+pub(super) fn setting(snapshot: &Reader<'_, '_>, name: &str) -> GlobalFieldRead<u64> {
     use global::{SetGlobalBinding, SettingRow};
-    KEYS.map(|name| {
-        snapshot
-            .field::<SetGlobalBinding, _>(
-                ApplicationMutationFieldScope::new(SettingRow::COL.key, name.to_owned()),
-                SettingRow::COL.value,
-            )
-            .expect("read a globally granted key")
-            .expect("the setting exists")
-    })
+    snapshot
+        .field::<SetGlobalBinding, _>(
+            ApplicationMutationFieldScope::new(SettingRow::COL.key, name.to_owned()),
+            SettingRow::COL.value,
+        )
+        .expect("read a globally granted key")
 }
 
 pub(super) fn set(

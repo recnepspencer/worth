@@ -45,6 +45,7 @@ pub struct WorthQueryApplicationQueryPublicationReceipt {
     query_identity: [u8; 64],
     parameter_binding_identity: [u8; 64],
     basis: WorthQueryPublishedApplicationBasis,
+    principal_sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
     result_count: usize,
     ordinary_work_units: usize,
     read_work: WorthQueryPublishedApplicationReadWork,
@@ -70,6 +71,7 @@ impl WorthQueryApplicationQueryPublicationReceipt {
             query_identity: terminal.query_identity().digest().render_hex_bytes(),
             parameter_binding_identity: terminal.parameter_binding_identity().render_hex_bytes(),
             basis: WorthQueryPublishedApplicationBasis::capture(terminal),
+            principal_sequence: terminal.principal_sequence(),
             result_count: terminal.result_count(),
             ordinary_work_units: terminal.total_work_units(),
             read_work: WorthQueryPublishedApplicationReadWork::capture(terminal),
@@ -92,6 +94,7 @@ impl WorthQueryApplicationQueryPublicationReceipt {
             query_identity: terminal.query_identity().digest().render_hex_bytes(),
             parameter_binding_identity: terminal.parameter_binding_identity().render_hex_bytes(),
             basis: WorthQueryPublishedApplicationBasis::withheld(),
+            principal_sequence: terminal.principal_sequence(),
             result_count: terminal.result_count(),
             ordinary_work_units: read_work.total_work_units(),
             read_work,
@@ -110,6 +113,11 @@ impl WorthQueryApplicationQueryPublicationReceipt {
         &worth_query_execution::facade::causal_inspection::WorthQueryApplicationQueryObservation,
     > {
         self.observation.as_ref()
+    }
+
+    /// Global registry revision used to admit the reader.
+    pub const fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.principal_sequence
     }
 
     pub const fn inspect(&self) -> WorthQueryApplicationQueryPublicationInspection<'_> {

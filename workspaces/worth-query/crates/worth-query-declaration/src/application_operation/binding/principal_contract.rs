@@ -4,6 +4,7 @@ use worth_foundational::facade::ScalarAspectType;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApplicationMutationPrincipalBindingContract {
     name: String,
+    global_source: Option<String>,
     mapping_entity: String,
     identity_aspect: String,
     identity_field: String,
@@ -40,6 +41,7 @@ impl ApplicationMutationPrincipalBindingContract {
     ) -> Self {
         Self {
             name: reference.name().to_owned(),
+            global_source: reference.global_source().map(str::to_owned),
             mapping_entity: reference.mapping_entity().to_owned(),
             identity_aspect: reference.identity_aspect().to_owned(),
             identity_field: reference.identity_field().to_owned(),
@@ -58,6 +60,10 @@ impl ApplicationMutationPrincipalBindingContract {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn global_source(&self) -> Option<&str> {
+        self.global_source.as_deref()
     }
 
     pub fn mapping_entity(&self) -> &str {

@@ -40,6 +40,7 @@ pub(super) fn resume<
     predecessor: &PreparedExistingHomeSignalProgram<A, AP>,
     mut steps: HomeProgramTransitionSteps,
     recomputed: &RecomputedHomeProgramTransitionPlan,
+    mut registry: Option<super::principal_registry::RegistryImport<Schema>>,
     budget: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
@@ -61,6 +62,10 @@ pub(super) fn resume<
                 request,
             )
             .map_err(Denial::Resumption)?;
+        if let Some(import) = registry.take() {
+            let may_initialize = matches!(&resumption, Resumption::Unopened { step: 0, .. });
+            import.publish(request, true, may_initialize)?;
+        }
         let performed = match resumption {
             Resumption::StepsDurable => return Ok(()),
             Resumption::Unopened { step, mut grant } => {

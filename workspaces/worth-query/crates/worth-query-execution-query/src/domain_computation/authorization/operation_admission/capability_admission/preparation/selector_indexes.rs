@@ -17,7 +17,7 @@ pub fn prepare<Schema: ApplicationSchema, Scope, Context>(
     session: &WorthQueryManagedGraphWorkSession,
     projection: &ApplicationCapabilityRequestProjection<Schema, Scope, Context>,
     operation: &str,
-    principal: &crate::domain_computation::primary_graph::WorthQueryPrimaryPrincipalBindingLayout,
+    principal_index: Option<worth_relational::facade::indexes::DerivedIndexId>,
 ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
     let denied = |cause: String| {
         WorthQueryOperationAuthorizationDenial::new(
@@ -38,7 +38,7 @@ pub fn prepare<Schema: ApplicationSchema, Scope, Context>(
     let Some(source_commit_id) = observation.commit_id() else {
         return Ok(());
     };
-    let mut indexes = vec![principal.selector_index()];
+    let mut indexes: Vec<_> = principal_index.into_iter().collect();
     let mut select = |entity: &str, aspect: &str, field: &str| {
         if !graph
             .layout()

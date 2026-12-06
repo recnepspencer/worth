@@ -37,12 +37,17 @@ impl WorthQueryHomeProgramTransitionPlan {
         &self,
         bodies: &[HomeProgramTransitionBodyDigest],
         signal_program: [u8; 32],
+        principal_registry: Option<HomeProgramTransitionBodyDigest>,
     ) -> HomeProgramTransitionPlanDigest {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         hash.update(b"worth.host.home-program-transition.v2");
         hash.update(self.target.to_le_bytes());
         hash.update(signal_program);
+        if let Some(registry) = principal_registry {
+            hash.update(b"global-principal-registry");
+            hash.update(registry.bytes());
+        }
         hash.update((bodies.len() as u64).to_le_bytes());
         for body in bodies {
             hash.update(body.bytes());

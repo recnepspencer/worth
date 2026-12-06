@@ -181,12 +181,7 @@ fn a_pin_reports_its_commit_but_never_widens_who_may_ask() {
         )
     ));
     // A disabled asker is not admitted to ask through an older pin either.
-    admin
-        .run(accounts::SetPrincipalStatus {
-            directory: super::SITE.to_owned(),
-            identity: identity("alice"),
-            enabled: false,
-        })
+    super::registry_court::set_status(&admin, super::SITE, "alice", false)
         .expect("the admin disables alice");
     assert!(matches!(
         pinned.eligibility(&approve("D1")),

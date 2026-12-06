@@ -16,9 +16,12 @@ pub(super) fn lower(
             ApplicationSchemaMember::PrincipalBinding {
                 mapping_entity,
                 principal_entity,
+                global_source,
                 ..
             } => {
-                roles.insert(required_kind(kinds, mapping_entity)?);
+                if global_source.is_none() {
+                    roles.insert(required_kind(kinds, mapping_entity)?);
+                }
                 roles.insert(required_kind(kinds, principal_entity)?);
             }
             ApplicationSchemaMember::ApplicationCapability { contract } => {

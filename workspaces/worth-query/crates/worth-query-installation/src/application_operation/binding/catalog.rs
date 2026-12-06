@@ -268,8 +268,9 @@ where
             binding, mapping_entity, identity_aspect, identity_field, status_aspect,
             status_field, target_relation, principal_entity, principal_identity_aspect,
             principal_identity_field, principal_identity_scalar_family,
-            principal_identity_value_type,
+            principal_identity_value_type, global_source,
         } if binding == contract.name()
+            && global_source.as_deref() == contract.global_source()
             && mapping_entity == contract.mapping_entity()
             && identity_aspect == contract.identity_aspect()
             && identity_field == contract.identity_field()

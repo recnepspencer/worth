@@ -5,16 +5,13 @@ use super::{
     validation::denial, WorthQueryConventionalAuthorizationObservation,
     WorthQueryObservedConventionalOperation,
 };
-use crate::domain_computation::authorization::{
-    WorthQueryPrincipalCurrentnessDependency, WorthQueryRetainedAuthorizationDecisionFacts,
-};
+use crate::domain_computation::authorization::WorthQueryRetainedAuthorizationDecisionFacts;
 use crate::domain_computation::primary_graph::{
-    validate_freshness_at_snapshot, WorthQueryApplicationEntityIdentity,
+    capture_principal_currentness_admitted, WorthQueryApplicationEntityIdentity,
     WorthQueryAuthenticatedPrincipal, WorthQueryPrimaryGraphApplicationRuntime,
     WorthQueryPrincipalResolutionMode,
 };
 use std::sync::Arc;
-use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentityBinding;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_lineage::facade::authorization::reading_scope::{
@@ -23,7 +20,7 @@ use worth_query_execution_lineage::facade::authorization::reading_scope::{
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::{
-    ApplicationScalarValueBinding, ApplicationSchema, WorthQueryInstalledApplicationOperation,
+    ApplicationSchema, WorthQueryInstalledApplicationOperation,
     WorthQueryInstalledApplicationOperationAuthorization,
 };
 use worth_relational::facade::runtime::{
@@ -160,47 +157,30 @@ where
             )
         })?;
 
-        let principal_layout = graph
-            .layout()
-            .principal_binding(principal.binding())
-            .cloned()
-            .ok_or_else(|| {
-                denial(
+        let principal_currentness =
+            capture_principal_currentness_admitted(self, principal, session_identity).map_err(
+                |_| {
+                    denial(
+                        WorthQueryOperationAuthorizationDenialKind::Refused(
+                            AuthorizationRefusal::StalePrincipal,
+                        ),
+                        principal.binding(),
+                    )
+                },
+            )?;
+        let entity_resolution = graph.retain_entity_resolution_context();
+        let decision_facts = {
+            if !principal_currentness
+                .remains_current_in(execution, relational, &snapshot)
+                .map_err(|cause| denial(cause, principal.binding()))?
+            {
+                return Err(denial(
                     WorthQueryOperationAuthorizationDenialKind::Refused(
                         AuthorizationRefusal::StalePrincipal,
                     ),
                     principal.binding(),
-                )
-            })?;
-        let principal_currentness = WorthQueryPrincipalCurrentnessDependency::capture(
-            session_identity,
-            principal,
-            &principal_layout,
-        );
-        let entity_resolution = graph.retain_entity_resolution_context();
-        let expected_external_identity =
-            WorthQueryExternalPrincipalIdentityBinding::encode(principal.external_identity())
-                .map_err(|cause| {
-                    WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
-                        principal.binding(),
-                        cause,
-                    )
-                })?;
-        let decision_facts = {
-            validate_freshness_at_snapshot(
-                execution,
-                relational,
-                &snapshot,
-                principal,
-                &principal_layout,
-                &expected_external_identity,
-            )
-            .map_err(|cause| {
-                denial(
-                    worth_query_execution_runtime::facade::principal_currentness(cause),
-                    principal.binding(),
-                )
-            })?;
+                ));
+            }
             let scope_present = match scope {
                 OperationScopeObservation::Current | OperationScopeObservation::Reading(_) => {
                     entity_resolution
@@ -265,7 +245,7 @@ where
                 .map_err(|cause| reading_scope_refusal(cause, operation.operation()))?;
                 OperationScope::Related(Arc::new(related))
             } else {
-                OperationScope::Conventional(principal_layout.principal_kind)
+                OperationScope::Conventional(principal_currentness.principal_kind())
             };
             self.observe_operation_authorization_requirements(
                 execution,

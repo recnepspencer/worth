@@ -114,6 +114,11 @@ impl WorthQueryApplicationCommitReceipt {
         &self.commit
     }
 
+    /// Global registry revision used to admit the committing principal.
+    pub const fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.authority_binding.principal_sequence()
+    }
+
     /// Exact historical coordinates for selection after this receipt is released.
     pub fn correction_source(
         &self,

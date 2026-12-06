@@ -40,7 +40,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
         if let Some(publication) = &self.recovered_publication {
             return Ok(publication.clone());
         }
-        if self.rows.is_empty() && self.committed_principal_count == 0 {
+        if self.rows.is_empty()
+            && self.committed_principal_count == 0
+            && !declares_global_principal_registry::<Schema>()?
+        {
             return Err(primary_graph_denial(
                 WorthQueryPrimaryGraphInstallationDenialKind::EmptyBootstrap,
                 "at least one application principal binding is required",
@@ -84,11 +87,18 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
                 .map(|selected| self.source_initialization_for(selected));
             self.commit_seed_batch_once(execution, initialization)?;
         } else if let Some(seed) = self.program_activation_seed.take() {
-            commit_initial_program_activation(execution, &self.graph, seed)?;
+            self.last_seed_commit_id = Some(commit_initial_program_activation(
+                execution,
+                &self.graph,
+                seed,
+            )?);
         }
-        let commit_id = self
-            .last_seed_commit_id
-            .expect("a principal seed batch was committed");
+        let commit_id = self.last_seed_commit_id.ok_or_else(|| {
+            primary_graph_denial(
+                WorthQueryPrimaryGraphInstallationDenialKind::EmptyBootstrap,
+                "bootstrap requires a branch seed or initial program activation",
+            )
+        })?;
         build_identity_indexes(execution, &self.graph, commit_id, &index_ids)?;
         let binding_identity = self.graph.binding_identity().clone();
         let publication = <WorthQueryPrimaryGraphPublication as worth_query_execution_lineage::facade::ports::PrimaryGraphPublicationInternalPort>::from_parts(
@@ -103,4 +113,26 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
         self.seed_batch_failed = false;
         Ok(publication)
     }
+}
+
+fn declares_global_principal_registry<Schema: ApplicationSchema>(
+) -> Result<bool, WorthQueryPrimaryGraphInstallationDenial> {
+    use worth_query_declaration::facade::application_schema::ApplicationSchemaMember;
+    let declaration = Schema::global_declaration().map_err(|cause| {
+        primary_graph_denial(
+            WorthQueryPrimaryGraphInstallationDenialKind::InvalidSchemaMember,
+            format!("{cause:?}"),
+        )
+    })?;
+    Ok(declaration.is_some_and(|declaration| {
+        declaration.erased().members().iter().any(|member| {
+            matches!(
+                member,
+                ApplicationSchemaMember::PrincipalBinding {
+                    global_source: None,
+                    ..
+                }
+            )
+        })
+    }))
 }

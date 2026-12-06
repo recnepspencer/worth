@@ -269,6 +269,7 @@ impl WorthQueryPrimaryGraphLayout {
         )?;
         roles.reserve_registry(&registry);
         let principal_bindings = lower_principal_bindings(schema, &entity_kinds, &relation_kinds)?;
+        let global_principal_subjects = global_principal_subject::lower(schema, &entity_kinds)?;
         let live_control_entity_kinds = live_control_roles::lower(schema, &entity_kinds)?;
         let (registry, projected_domains) = projected_member_domain::lower(
             sources,
@@ -344,6 +345,7 @@ impl WorthQueryPrimaryGraphLayout {
             Self {
                 value_bindings: value_bindings.clone(),
                 principal_bindings,
+                global_principal_subjects,
                 live_control_entity_kinds,
                 authorization_selectors,
                 physical_roles,

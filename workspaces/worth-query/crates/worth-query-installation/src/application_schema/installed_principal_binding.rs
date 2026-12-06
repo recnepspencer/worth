@@ -246,6 +246,7 @@ where
         Ok(WorthQueryInstalledPrincipalBinding::from_installed_schema(
             self,
             binding.name(),
+            binding.global_source(),
             binding.mapping_entity(),
             binding.identity_aspect(),
             binding.identity_field(),

@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
-use crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal;
-use crate::domain_computation::primary_graph::WorthQueryPrimaryPrincipalBindingLayout;
+use crate::domain_computation::primary_graph::authenticated_principal::GlobalPrincipalCurrentness;
+use crate::domain_computation::primary_graph::{
+    WorthQueryAuthenticatedPrincipal, WorthQueryPrimaryPrincipalBindingLayout,
+};
 use crate::domain_computation::primary_graph::WorthQueryPrincipalFreshnessEvidence;
 
 #[derive(Clone)]
@@ -11,15 +13,36 @@ pub struct WorthQueryPrincipalCurrentnessDependency {
     binding: Arc<str>,
     entity: worth_relational::facade::identity::EntityId,
     runtime: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
-    layout: WorthQueryPrimaryPrincipalBindingLayout,
+    source: CurrentnessSource,
     freshness: WorthQueryPrincipalFreshnessEvidence,
     external_identity:
         Arc<worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity>,
 }
 
+#[derive(Clone)]
+enum CurrentnessSource {
+    Branched(WorthQueryPrimaryPrincipalBindingLayout),
+    Global(GlobalPrincipalCurrentness),
+}
+
 impl WorthQueryPrincipalCurrentnessDependency {
+    pub fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        match &self.source {
+            CurrentnessSource::Branched(_) => None,
+            CurrentnessSource::Global(evidence) => Some(evidence.sequence()),
+        }
+    }
+
+    pub fn principal_kind(&self) -> worth_relational::facade::identity::KindId {
+        match &self.source {
+            CurrentnessSource::Branched(layout) => layout.principal_kind,
+            CurrentnessSource::Global(evidence) => evidence.subject_kind(),
+        }
+    }
+
     pub fn durable_is_portable(&self) -> bool {
-        self.freshness.durable_view(&self.binding).is_portable()
+        matches!(self.source, CurrentnessSource::Branched(_))
+            && self.freshness.durable_view(&self.binding).is_portable()
     }
     pub fn durable_view(&self) -> impl serde::Serialize + '_ {
         self.freshness.durable_view(&self.binding)
@@ -29,12 +52,32 @@ impl WorthQueryPrincipalCurrentnessDependency {
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         layout: &WorthQueryPrimaryPrincipalBindingLayout,
     ) -> Self {
+        Self::capture_source(
+            session_identity,
+            principal,
+            CurrentnessSource::Branched(layout.clone()),
+        )
+    }
+
+    pub fn capture_global<Schema, Principal, PrincipalIdentity>(
+        session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
+        principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
+    ) -> Option<Self> {
+        let source = CurrentnessSource::Global(principal.global_currentness()?.clone());
+        Some(Self::capture_source(session_identity, principal, source))
+    }
+
+    fn capture_source<Schema, Principal, PrincipalIdentity>(
+        session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
+        principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
+        source: CurrentnessSource,
+    ) -> Self {
         Self {
             session_identity,
             binding: Arc::from(principal.binding()),
             entity: principal.principal_entity_id(),
             runtime: principal.runtime_authority(),
-            layout: layout.clone(),
+            source,
             freshness: principal.freshness().clone(),
             external_identity: Arc::new(principal.external_identity().clone()),
         }
@@ -70,7 +113,7 @@ impl WorthQueryPrincipalCurrentnessDependency {
             binding: Arc::clone(&self.binding),
             entity: self.entity,
             runtime: self.runtime,
-            layout: self.layout.clone(),
+            source: self.source.clone(),
             freshness: self.freshness.clone(),
             external_identity: Arc::clone(&self.external_identity),
         }
@@ -83,7 +126,10 @@ impl WorthQueryPrincipalCurrentnessDependency {
         Vec<crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact>,
         worth_relational::facade::mvcc::CompanionPreflightStop,
     > {
-        self.freshness.source_query_facts(&self.layout, admit)
+        match &self.source {
+            CurrentnessSource::Branched(layout) => self.freshness.source_query_facts(layout, admit),
+            CurrentnessSource::Global(_) => Ok(Vec::new()),
+        }
     }
 
     pub fn remains_current_in(
@@ -95,9 +141,15 @@ impl WorthQueryPrincipalCurrentnessDependency {
         bool,
         worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
     > {
-        self.freshness
-            .remains_current_in(execution, runtime, snapshot, &self.layout, &self.binding)
-            .map_err(worth_query_execution_runtime::facade::principal_currentness)
+        match &self.source {
+            CurrentnessSource::Branched(layout) => self
+                .freshness
+                .remains_current_in(execution, runtime, snapshot, layout, &self.binding)
+                .map_err(worth_query_execution_runtime::facade::principal_currentness),
+            CurrentnessSource::Global(evidence) => Ok(evidence
+                .validate(execution, runtime, snapshot, &self.binding)
+                .is_ok()),
+        }
     }
 }
 

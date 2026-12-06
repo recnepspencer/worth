@@ -108,6 +108,7 @@ where
         freshness,
         examined_candidate_count,
         resolution_snapshot: None,
+        global: None,
     })
 }
 

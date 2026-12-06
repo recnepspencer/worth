@@ -31,6 +31,8 @@ pub use entity_fields::WorthQueryEntityFieldLayout;
 mod equality_fields;
 pub mod field_coordinate;
 mod field_optionality;
+mod global_principal_subject;
+pub use global_principal_subject::GlobalPrincipalSubjectLayout;
 pub use field_coordinate::InstalledFieldCoordinate;
 mod installation_primitives;
 mod kind_lookup;
@@ -98,6 +100,7 @@ pub struct WorthQueryPrimaryGraphLayout {
     value_bindings:
         worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
     principal_bindings: BTreeMap<String, WorthQueryPrimaryPrincipalBindingLayout>,
+    global_principal_subjects: BTreeMap<String, GlobalPrincipalSubjectLayout>,
     live_control_entity_kinds: BTreeSet<KindId>,
     authorization_selectors: authorization_selectors::WorthQueryAuthorizationSelectors,
     pub physical_roles: physical_identity::PhysicalIdentityBindings,

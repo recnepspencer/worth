@@ -5,6 +5,7 @@ mod opening;
 mod plan;
 mod planning;
 mod preparation;
+mod principal_registry;
 mod promotion;
 mod publication;
 mod refusal;

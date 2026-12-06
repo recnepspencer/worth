@@ -203,6 +203,7 @@ pub(super) fn validate_member_identifiers(
             }
             ApplicationSchemaMember::PrincipalBinding {
                 binding,
+                global_source,
                 mapping_entity,
                 identity_aspect,
                 identity_field,
@@ -215,6 +216,7 @@ pub(super) fn validate_member_identifiers(
                 ..
             } => principal_binding::validate(
                 binding,
+                global_source.as_deref(),
                 mapping_entity,
                 target_relation,
                 principal_entity,

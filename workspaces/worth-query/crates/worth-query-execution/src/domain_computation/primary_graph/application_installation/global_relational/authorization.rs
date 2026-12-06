@@ -13,7 +13,8 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution_attempt::facade::authorization::bridge_observation::lower_bridge_observation;
 use worth_query_execution_query::facade::domain_computation::primary_graph::resolution::{
-    resolve_global_actor, AdmittedPrincipalResolutionStop,
+    resolve_global_principal, AdmittedPrincipalResolutionStop, ResolvedGlobalPrincipal,
+    WorthQueryPrincipalResolutionMode,
 };
 use worth_query_installation::facade::{
     ApplicationValueDecodeDenial, ApplicationValueEncodeDenial,
@@ -34,6 +35,8 @@ pub enum GlobalQueryDenial {
     AuthorizationIdentityEncode(ApplicationValueEncodeDenial),
     AuthorizationIdentityDecode(ApplicationValueDecodeDenial),
     OperationBinding(WorthQueryApplicationOperationInstallationDenial),
+    Registry(super::WorthQueryPrincipalRegistryRefusal),
+    RegistryLookup(AdmittedPrincipalResolutionStop),
     ForeignOperation,
     UnsupportedOperation,
     InvalidScope,
@@ -62,6 +65,11 @@ pub(super) struct AuthorizedScope {
     pub kind: KindId,
 }
 
+pub(super) struct GlobalAuthorization {
+    pub scope: AuthorizedScope,
+    pub principal_sequence: SubstrateSeq,
+}
+
 impl<S: ApplicationSchema> GlobalQueryApplication<S> {
     pub(super) fn authorize<B>(
         &self,
@@ -71,7 +79,7 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
         forkers: &[WorthQueryExternalPrincipalIdentity],
         scope: B::ScopeBinding,
-    ) -> Result<AuthorizedScope, GlobalQueryDenial>
+    ) -> Result<GlobalAuthorization, GlobalQueryDenial>
     where
         B: ApplicationMutationBinding<S>,
         B::ScopeBinding: ApplicationMutationScopeResolution<S, B::PrincipalIdentity>,
@@ -95,7 +103,13 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         ).map_err(Denial::Index)?;
         let external = WorthQueryExternalPrincipalIdentityBinding::encode(principal.identity())
             .map_err(Denial::AuthorizationIdentityEncode)?;
-        let (actor, identity) = resolve_global_actor(request, source, layout, &external)
+        let mode = WorthQueryPrincipalResolutionMode::Ordinary;
+        let ResolvedGlobalPrincipal {
+            entity,
+            identity,
+            sequence,
+            ..
+        } = resolve_global_principal(request, source, layout, &external, mode)
             .map_err(Denial::AuthorizationPrincipal)?;
         let identity = binding
             .decode_principal_identity(&identity)
@@ -109,16 +123,16 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         if requirements.is_empty() {
             return Err(Denial::AuthorizationDenied);
         }
-        let mut subjects = vec![actor];
+        let mut subjects = vec![entity];
         for forker in forkers
             .iter()
             .filter(|identity| *identity != principal.identity())
         {
             let encoded = WorthQueryExternalPrincipalIdentityBinding::encode(forker)
                 .map_err(Denial::AuthorizationIdentityEncode)?;
-            let (actor, _) = resolve_global_actor(request, source, layout, &encoded)
+            let forker = resolve_global_principal(request, source, layout, &encoded, mode)
                 .map_err(Denial::AuthorizationPrincipal)?;
-            subjects.push(actor);
+            subjects.push(forker.entity);
         }
         for requirement in requirements {
             let policy = self
@@ -168,6 +182,9 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         if principal.is_expired() {
             return Err(Denial::AuthorizationDenied);
         }
-        Ok(scope)
+        Ok(GlobalAuthorization {
+            scope,
+            principal_sequence: sequence,
+        })
     }
 }

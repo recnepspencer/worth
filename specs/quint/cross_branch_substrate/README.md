@@ -66,3 +66,23 @@ python scripts/application_build.py cargo nextest run \
   -p worth-query-court-decl-host-integration -E 'test(global_substrate::)'
 python -X utf8 tools/quint/run_quint.py trace "$model/GlobalRelationalWorldTrace.qnt" "$WORTH_GLOBAL_SUBSTRATE_ITF"/*.itf.json
 ```
+
+
+## Global principal registry
+
+The principal model checks a main branch and a fork that both predate
+onboarding. The data read can be pinned while principal admission selects
+the current global revision. The model also checks that branch grants leave
+global onboarding authority unchanged. Its mutants select branch or pinned
+identity, or use a branch grant to admit onboarding.
+
+The registry courts record the public read receipt, the observed global
+revision, and the admitted or refused outcome. Replay those observations
+against the model with `WORTH_PRINCIPAL_REGISTRY_ITF` set during the courts.
+
+```sh
+model=specs/quint/cross_branch_substrate
+quint test "$model/PrincipalRegistry.qnt" --main=CheckedPrincipalRegistry --backend=typescript
+python -X utf8 tools/quint/run_quint.py check "$model/PrincipalRegistry.qnt" CheckedPrincipalRegistry RegistrySafety --samples 10000 --steps 16 --verify 7
+python -X utf8 tools/quint/run_quint.py trace "$model/PrincipalRegistryTrace.qnt" "$WORTH_PRINCIPAL_REGISTRY_ITF"/*.itf.json
+```

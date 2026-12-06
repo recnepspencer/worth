@@ -5,6 +5,7 @@ use crate::application_home::{
     WorthQueryHomeProgramTransitionDenial, WorthQueryHomeProgramTransitionOpenPhase as Phase,
     WorthQueryHomeProgramTransitionOpenRefused,
 };
+use crate::principal_registry::PrincipalRegistryMigrationDenial;
 use crate::program_transition::WorthQueryProgramTransitionOpenDenial;
 
 use super::request::{CAPACITY, INTERNAL, VERSION_MISMATCH};
@@ -29,6 +30,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryHomeProgramTransitionDenial {
                 Category::Unsupported,
                 "Only data saved on this device can be upgraded.",
             ),
+            Self::PrincipalRegistry(cause) => cause.user_summary(),
             Self::BindingAdmission(_) | Self::Binding(_) => VERSION_MISMATCH,
             Self::FiniteResourcesRequired
             | Self::InvalidPlan
@@ -61,6 +63,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryHomeProgramTransitionDenial {
             | Self::Observation(_)
             | Self::Composition(_)
             | Self::BridgeProgramme(_)
+            | Self::PrincipalRegistryDestination(_)
             | Self::AuthoredSignalPreservation { .. } => UPGRADE_UNFINISHED,
         }
     }
@@ -95,6 +98,18 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                 CAPACITY
             }
             Self::Host(refused) => refused.user_summary(),
+        }
+    }
+}
+
+impl WorthQueryUserFacingRefusal for PrincipalRegistryMigrationDenial {
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::DivergentBranchPrincipalRegistry { .. } => Summary::with_message(
+                Category::Storage,
+                "The principal registry differs across branches. The saved registry could not be upgraded.",
+            ),
+            _ => UPGRADE_UNFINISHED,
         }
     }
 }

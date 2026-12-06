@@ -176,6 +176,7 @@ pub struct WorthQueryApplicationCommitAuthorityBinding {
         Option<worth_query_installation::facade::PublishedAftermathPosture>,
     installed_aftermath: Option<Box<WorthQueryInstalledAftermathContract>>,
     principal_scope: WorthQueryOperationScopeBinding,
+    principal_sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
     idempotency_binding: WorthQueryApplicationIdempotencyBinding,
     retained_governed_input: Option<Box<WorthQueryRetainedGovernedInput>>,
     original_program: Option<Arc<dyn Any + Send + Sync>>,
@@ -196,6 +197,7 @@ impl std::fmt::Debug for WorthQueryApplicationCommitAuthorityBinding {
             )
             .field("installed_aftermath", &self.installed_aftermath)
             .field("principal_scope", &self.principal_scope)
+            .field("principal_sequence", &self.principal_sequence)
             .field("idempotency_binding", &self.idempotency_binding)
             .field("retained_governed_input", &self.retained_governed_input)
             .field("has_original_program", &self.original_program.is_some())
@@ -215,6 +217,7 @@ impl PartialEq for WorthQueryApplicationCommitAuthorityBinding {
             && self.operation_definition_identity == other.operation_definition_identity
             && self.installed_aftermath == other.installed_aftermath
             && self.principal_scope == other.principal_scope
+            && self.principal_sequence == other.principal_sequence
             && self.idempotency_binding == other.idempotency_binding
             && self.retained_governed_input == other.retained_governed_input
             && match (&self.original_program, &other.original_program) {
@@ -250,6 +253,7 @@ impl WorthQueryApplicationCommitAuthorityBinding {
         original_inspection_disclosure: Option<
             Arc<super::super::source_disclosure::OriginalSourceInspectionDisclosure>,
         >,
+        principal_sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
     ) -> Self {
         let installed_recovery_contract = installed_aftermath
             .as_ref()
@@ -266,6 +270,7 @@ impl WorthQueryApplicationCommitAuthorityBinding {
             published_aftermath_posture,
             installed_aftermath: installed_aftermath.map(Box::new),
             principal_scope,
+            principal_sequence,
             idempotency_binding,
             retained_governed_input: retained_governed_input.map(Box::new),
             original_program,
@@ -313,6 +318,10 @@ impl WorthQueryApplicationCommitAuthorityBinding {
 
     pub const fn principal_scope(&self) -> &WorthQueryOperationScopeBinding {
         &self.principal_scope
+    }
+
+    pub const fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.principal_sequence
     }
 
     pub const fn idempotency_binding(&self) -> WorthQueryApplicationIdempotencyBinding {

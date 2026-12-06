@@ -12,7 +12,15 @@ use worth_query_declaration::facade::{
     authentication::WorthQueryExternalPrincipalIdentity,
 };
 use worth_query_installation::facade::WorthQueryOperationGraphReadScope;
-use worth_runtime_world::facade::GlobalRelationalRead;
+use worth_runtime_world::facade::{GlobalRelationalRead, SubstrateSeq};
+
+/// A field observation and the two global revisions used to authorize and read it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GlobalFieldRead<T> {
+    pub value: Option<T>,
+    pub sequence: SubstrateSeq,
+    pub principal_sequence: SubstrateSeq,
+}
 
 impl<S: ApplicationSchema> GlobalQueryApplication<S> {
     pub fn read_field<B, F>(
@@ -23,7 +31,7 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         forkers: &[WorthQueryExternalPrincipalIdentity],
         scope: B::ScopeBinding,
         field: F,
-    ) -> Result<Option<F::Value>, GlobalQueryDenial>
+    ) -> Result<GlobalFieldRead<F::Value>, GlobalQueryDenial>
     where
         B: ApplicationMutationBinding<S>,
         B::ScopeBinding: ApplicationMutationScopeResolution<S, B::PrincipalIdentity>,
@@ -64,10 +72,11 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
             .installed(self.installation.schema.value_bindings().fragments())
             .map_err(|_| Denial::InvalidRecord)?;
         let current = self.world.snapshot().map_err(Denial::from)?;
-        let scope = self.authorize::<B>(request, &current, selected, principal, forkers, scope)?;
-        selected
+        let authorization =
+            self.authorize::<B>(request, &current, selected, principal, forkers, scope)?;
+        let value = selected
             .visibility()
-            .read_exact_entity_state(request, scope.entity, |_, state| {
+            .read_exact_entity_state(request, authorization.scope.entity, |_, state| {
                 let value = state.and_then(|state| state.get(column.locator.aspect().aspect_key()));
                 let Some(value) = value else {
                     return Ok(None);
@@ -84,6 +93,11 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
                     .map_err(|_| Denial::InvalidRecord)
             })
             .map_err(|_| Denial::InvalidRecord)?
-            .unwrap_or(Ok(None))
+            .unwrap_or(Ok(None))?;
+        Ok(GlobalFieldRead {
+            value,
+            sequence: selected.rev().sequence(),
+            principal_sequence: authorization.principal_sequence,
+        })
     }
 }

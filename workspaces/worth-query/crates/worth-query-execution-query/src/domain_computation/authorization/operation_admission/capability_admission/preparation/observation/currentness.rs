@@ -10,17 +10,15 @@ use approval_currentness::{
 };
 
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
-use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentityBinding;
-use worth_query_installation::facade::{ApplicationScalarValueBinding, ApplicationSchema};
+use worth_query_installation::facade::ApplicationSchema;
 
 use super::request_resolution::resolve_capability_request;
 use super::{ObservedCapabilityAdmission, ObservedSeal, WorthQueryResolvedCapabilityRequest};
 use crate::domain_computation::authorization::capability_observation::WorthQueryObservedCapabilityDecision;
 use crate::domain_computation::authorization::retained_capability_request::WorthQueryRetainedCapabilityRequest;
-use crate::domain_computation::authorization::WorthQueryPrincipalCurrentnessDependency;
 use crate::domain_computation::primary_graph::{
-    validate_freshness_at_snapshot, WorthQueryApprovedElevation,
-    WorthQueryPrimaryPrincipalBindingLayout, WorthQueryPrincipalResolutionMode,
+    WorthQueryApprovedElevation, WorthQueryPrimaryPrincipalBindingLayout,
+    WorthQueryPrincipalResolutionMode,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind;
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
@@ -29,7 +27,11 @@ use super::super::PreparedCapabilityAdmission;
 
 mod denial;
 mod observation_context;
+mod principal_currentness;
 pub use observation_context::WorthQueryCurrentCapabilityObservation;
+use principal_currentness::{
+    capture_current_principal, validate_principal_freshness, CurrentPrincipalObservation,
+};
 
 struct CurrentCapabilityObservationAxes<'observation> {
     session: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
@@ -39,11 +41,6 @@ struct CurrentCapabilityObservationAxes<'observation> {
     installed: &'observation crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan,
     request: &'observation WorthQueryRetainedCapabilityRequest,
     sample: &'observation crate::domain_computation::authorization::WorthQueryRuntimeTimeSample,
-}
-
-struct CurrentPrincipalObservation {
-    layout: WorthQueryPrimaryPrincipalBindingLayout,
-    dependency: WorthQueryPrincipalCurrentnessDependency,
 }
 
 struct RelationalCapabilityObservation<Schema, Scope> {
@@ -87,47 +84,15 @@ where
         prepared.graph_work(),
         prepared.projection(),
         prepared.capability().contract().operation(),
-        &principal.layout,
+        principal
+            .branch_layout
+            .as_ref()
+            .map(WorthQueryPrimaryPrincipalBindingLayout::selector_index),
     )?;
     let observation = observe_relational_truth(execution, &prepared, &principal)?;
     validate_admission(&prepared, &observation)?;
     prepared.record_admission_decisions();
     Ok(finish_admission(prepared, principal, observation))
-}
-
-fn capture_current_principal<Schema, Principal, Identity, Capability, Operation, Input>(
-    prepared: &PreparedCapabilityAdmission<
-        '_,
-        Schema,
-        Principal,
-        Identity,
-        Capability,
-        Operation,
-        Input,
-    >,
-) -> Result<CurrentPrincipalObservation, WorthQueryOperationAuthorizationDenial>
-where
-    Input: ApplicationCapabilityRequest<Schema, Capability>,
-{
-    let graph = prepared.runtime().primary_graph().ok_or_else(|| {
-        denial::authorization_denial(
-            WorthQueryOperationAuthorizationDenialKind::Refused(
-                AuthorizationRefusal::ForeignRuntime,
-            ),
-            prepared.capability().contract().operation(),
-        )
-    })?;
-    let layout = graph
-        .layout()
-        .principal_binding(prepared.principal().binding())
-        .cloned()
-        .ok_or_else(|| denial::stale_principal(prepared.principal().binding()))?;
-    let dependency = WorthQueryPrincipalCurrentnessDependency::capture(
-        prepared.graph_work().identity(),
-        prepared.principal(),
-        &layout,
-    );
-    Ok(CurrentPrincipalObservation { layout, dependency })
 }
 
 fn observe_relational_truth<Schema, Principal, Identity, Capability, Operation, Input>(
@@ -271,58 +236,6 @@ where
             revalidation,
             observed,
         })
-    })
-}
-
-fn validate_principal_freshness<Schema, Principal, Identity, Capability, Operation, Input>(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    prepared: &PreparedCapabilityAdmission<
-        '_,
-        Schema,
-        Principal,
-        Identity,
-        Capability,
-        Operation,
-        Input,
-    >,
-    principal: &CurrentPrincipalObservation,
-    relational: &worth_relational::facade::runtime::RelationalRuntime,
-    snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
-) -> Result<(), WorthQueryOperationAuthorizationDenial>
-where
-    Input: ApplicationCapabilityRequest<Schema, Capability>,
-{
-    let expected = WorthQueryExternalPrincipalIdentityBinding::encode(
-        prepared.principal().external_identity(),
-    )
-    .map_err(|cause| {
-        WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
-            prepared.principal().binding(),
-            cause,
-        )
-    })?;
-    validate_freshness_at_snapshot(
-        execution,
-        relational,
-        snapshot,
-        prepared.principal(),
-        &principal.layout,
-        &expected,
-    )
-    .map_err(|cause| {
-        match cause.kind() {
-        // A stopped re-read (work, deadline, cancellation) keeps its stop;
-        // only a principal that no longer resolves is stale.
-        worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind::Stopped(
-            stop,
-        ) => denial::authorization_denial(
-            WorthQueryOperationAuthorizationDenialKind::Stopped(stop),
-            prepared.principal().binding(),
-        ),
-        worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind::Refused(
-            _,
-        ) => denial::stale_principal(prepared.principal().binding()),
-    }
     })
 }
 

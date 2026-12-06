@@ -171,6 +171,11 @@ where
         PrincipalIdentityBinding: ApplicationIdentityScalarValueBinding<Value = PrincipalIdentity>,
         PrincipalIdentity: 'static,
     {
+        if installed_binding.global_source().is_some() {
+            return self.resolve_authenticated_principal_admitted(
+                execution, installed_binding, external, scope, mode,
+            );
+        }
         validate_principal_clock(
             self.application().authorization_clock.admission_clock(),
             external.clock(),
@@ -331,13 +336,28 @@ where
                 principal.binding(),
             ));
         }
-        let (graph, layout) = principal_graph_binding(runtime, principal.binding())?;
+        let binding = principal.binding();
+        let graph = super::principal_graph(runtime, binding)?;
         validate_current_schema_binding::<Schema>(
             runtime,
             graph.binding_identity(),
             principal.binding_identity(),
-            principal.binding(),
+            binding,
         )?;
+        let handle = graph.integration_handle();
+        let snapshot = self.request_basis().application_basis().snapshot_handle();
+        if let Some(global) = principal.global_currentness() {
+            handle.with_runtime(execution, |relational| {
+                global.validate(execution, relational, snapshot, binding)
+            })?;
+            return admit_resolution_request(scope, binding, principal.is_expired());
+        }
+        let layout = graph.layout_ref().principal_binding(binding).ok_or_else(|| {
+            resolution_denial(
+                WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::BindingNotInstalled),
+                binding,
+            )
+        })?;
         let expected_identity =
             WorthQueryExternalPrincipalIdentityBinding::encode(principal.external_identity())
                 .map_err(|_| {
@@ -348,7 +368,6 @@ where
                         principal.binding(),
                     )
                 })?;
-        let handle = graph.integration_handle();
         handle.with_runtime(execution, |relational| {
             handle
                 .carry_primary_index_basis_for_basis(
@@ -360,7 +379,7 @@ where
             validate_freshness_at_snapshot(
                 execution,
                 relational,
-                self.request_basis().application_basis().snapshot_handle(),
+                snapshot,
                 principal,
                 layout,
                 &expected_identity,

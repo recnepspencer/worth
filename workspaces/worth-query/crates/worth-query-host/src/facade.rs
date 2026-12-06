@@ -72,7 +72,10 @@ pub use crate::background::{
 };
 /// Runtime principal onboarding refusals for `worth_query_principal_registry!`.
 pub mod principal_registry {
-    pub use crate::principal_registry::WorthQueryPrincipalRegistryRefusal;
+    pub use crate::principal_registry::{
+        PrincipalRegistryKindTransfer, PrincipalRegistryMigration,
+        PrincipalRegistryMigrationDenial, WorthQueryPrincipalRegistryRefusal,
+    };
 }
 /// Fact-free "who may act?": verdicts from the installed policy decisions, no fact retained.
 pub mod eligibility;

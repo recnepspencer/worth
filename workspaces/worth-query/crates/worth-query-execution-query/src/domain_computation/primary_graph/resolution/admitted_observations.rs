@@ -283,6 +283,18 @@ fn select_target(
     ))
 }
 
+pub(super) fn observe_single_target(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    view: &VisibilityProjectionView,
+    source: EntityId,
+    kind: KindId,
+) -> ObservationResult<EntityId> {
+    let (relation, _) = execution
+        .run_single_stage(|meter| select_target(execution, view, source, kind, meter))
+        .map_err(|cause| execution_stop(cause.into()))?;
+    Ok(relation?.target)
+}
+
 fn execution_stop(
     cause: worth_relational::facade::transactions::RelationalExecutionDenialCause,
 ) -> AdmittedPrincipalObservationStop {

@@ -13,13 +13,13 @@
 // proof-mirror: crates/worth-runtime-world/src/global_relational/write.rs:65-67 sha256:e0666ff50f3980788b92752bdf063b916aec4b4784254314e8a5b33e6a76ff74
 // proof-mirror: crates/worth-runtime-world/src/global_relational/write.rs:79-104 sha256:98e9886054c713375471425789abc7b95b9f33638f2fa0735e0cb3cbda89bd6d
 // proof-mirror: crates/worth-runtime-world/src/global_relational/write.rs:108-110 sha256:5a69abc943f6527094970f30ab9cfa7c7e4ea76c073a64b69e93b008d283ff94
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/action.rs:114-150 sha256:f03a18c28093265af23fab501d621ff08b66e09726e48fa252d36083c66068c8
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/authorization.rs:66-172 sha256:56116a4dde8ee0f7e334e0fe2e6d0c95632e0ead2f8dca57e6d737bc6f440904
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/typed_read.rs:18-88 sha256:75db3a7d23d0b25e76dd66128581f8ef207cb0b95153a34fa8b259c319ce95d1
-// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global.rs:117-154 sha256:6cfcaeecfec5d34ebf5893710059627a42f63397549fca7ccba5972eca2a7bb6
-// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global.rs:164-190 sha256:64152f2873c54709b18270ed7ab73bcd7b218aa8b6c87de2c6ccc0a3c853f99e
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/action.rs:144-195 sha256:d77e9cd46284f51a9e3fd35b3aefe57872df696b1efb46b53d59f4e2b497e8fe
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/authorization.rs:74-189 sha256:cb4dbca6856d7469533649685256d31ee18a2b9f5247ca758dfe83f787fd6612
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/typed_read.rs:26-102 sha256:93c517352c9c0cb4bb9b0882b1c2001ae385129062a9d29bc3d5be777efe3236
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global.rs:119-156 sha256:6cfcaeecfec5d34ebf5893710059627a42f63397549fca7ccba5972eca2a7bb6
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global.rs:166-192 sha256:64152f2873c54709b18270ed7ab73bcd7b218aa8b6c87de2c6ccc0a3c853f99e
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global/reader.rs:5-17 sha256:6bc1d496f599d881ea41198c8f128cac3a1d50a990e357b0c24d889d2f0fa0f6
-// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global/reader.rs:34-66 sha256:6b2d19f3087a46dab29af0f4f9f2d4001a75c65fb42be18d2ef97e6b9a4efbbf
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global/reader.rs:34-66 sha256:3c078896c7906f907b1618c9bc55727d71ebe84b0ce63bce032998210cf77c30
 
 module GlobalRelationalWorld {
   const MUTANT: str

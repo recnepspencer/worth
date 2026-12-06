@@ -33,6 +33,14 @@ pub enum QueryHomeProgramTransitionSourceDenial {
     Correction(crate::domain_computation::primary_graph::provider::aftermath_causality::readmission::QueryHomeCorrectionLineageDenial),
 }
 impl WorthQueryHomeProgramTransitionReadSource<'_, '_> {
+    pub(crate) fn predecessor_visibility(&self) -> &VisibilityProjectionView {
+        &self.view
+    }
+
+    pub(crate) fn predecessor_layout(&self) -> &WorthQueryPrimaryGraphLayout {
+        self.layout
+    }
+
     pub fn schema_registry(&self) -> &worth_relational::facade::schema::RelationalSchemaRegistry {
         self.metadata.schema()
     }

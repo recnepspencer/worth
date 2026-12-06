@@ -30,6 +30,9 @@ pub use worth_query_execution_contracts::facade::{
 pub use worth_runtime_bridge::facade::FinishedBridgePreviewSession;
 
 pub use crate::domain_computation::primary_graph::application_installation::global_relational::{
-    GlobalAction, GlobalActionBuilder, GlobalCommitReceipt, GlobalQueryApplication, GlobalQueryDenial,
-    GlobalInitialState, GlobalQueryInstallation, GlobalQueryInstallationDenial,
+    GlobalAction, GlobalActionBuilder, GlobalCommitReceipt, GlobalFieldRead, GlobalInitialState,
+    GlobalQueryApplication, GlobalQueryDenial, GlobalQueryInstallation,
+    GlobalQueryInstallationDenial, PreparedPrincipalRegistryMigration,
+    PrincipalRegistryKindTransfer, PrincipalRegistryMigration, PrincipalRegistryMigrationDenial,
+    PrincipalRegistryMigrationPublication, WorthQueryPrincipalRegistryRefusal,
 };

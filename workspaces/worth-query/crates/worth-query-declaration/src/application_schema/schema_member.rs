@@ -203,6 +203,7 @@ pub enum ApplicationSchemaMember {
     },
     PrincipalBinding {
         binding: String,
+        global_source: Option<String>,
         mapping_entity: String,
         identity_aspect: String,
         identity_field: String,

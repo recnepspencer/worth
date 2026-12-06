@@ -41,6 +41,7 @@ use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditio
 pub struct WorthQueryAdmittedOperation {
     pub(super) home_owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
     pub(super) data: Box<WorthQueryAdmittedOperationData>,
+    principal_sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
@@ -103,6 +104,10 @@ const _: fn() = || {
 };
 
 impl WorthQueryAdmittedOperation {
+    pub(crate) const fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.principal_sequence
+    }
+
     pub(super) fn retain_original(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         home_owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
@@ -117,8 +122,13 @@ impl WorthQueryAdmittedOperation {
                     &data.operation,
                 )
             })?;
+        // The commit revalidator takes ownership of the decisions before
+        // publication issues its receipt.
+        let principal_sequence = data.authorization.as_ref()
+            .and_then(WorthQueryRetainedAuthorizationDecisionFacts::principal_sequence);
         Ok(Self {
             home_owner,
+            principal_sequence,
             data: Box::new(data),
             _memory: memory,
         })

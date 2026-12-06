@@ -211,6 +211,7 @@ pub trait CommitAuthorityMintInternalPort: Sized {
         retained_governed_input: Option<WorthQueryRetainedGovernedInput>,
         original_program: Option<Arc<dyn Any + Send + Sync>>,
         original_inspection_disclosure: Option<Arc<OriginalSourceInspectionDisclosure>>,
+        principal_sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
     ) -> Self;
 }
 
@@ -228,6 +229,7 @@ impl CommitAuthorityMintInternalPort for WorthQueryApplicationCommitAuthorityBin
         retained_governed_input: Option<WorthQueryRetainedGovernedInput>,
         original_program: Option<Arc<dyn Any + Send + Sync>>,
         original_inspection_disclosure: Option<Arc<OriginalSourceInspectionDisclosure>>,
+        principal_sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
     ) -> Self {
         Self::from_parts(
             original_mutation_binding,
@@ -240,6 +242,7 @@ impl CommitAuthorityMintInternalPort for WorthQueryApplicationCommitAuthorityBin
             retained_governed_input,
             original_program,
             original_inspection_disclosure,
+            principal_sequence,
         )
     }
 }

@@ -4,6 +4,12 @@ use worth_query_declaration::facade::{application_program::*, application_schema
 use worth_query_execution::facade::application_contribution::WorthQueryApplicationContributionTuple;
 
 pub struct NoHomeProgramTransition;
+pub(super) struct TransitionAuthor<A> {
+    pub(super) plan: A,
+    pub(super) principal_registry:
+        Option<worth_query_execution::facade::application_installation::PrincipalRegistryMigration>,
+}
+
 pub struct WorthQueryHomeProgramTransition<'a, Before, Program, Author>
 where
     Before: ApplicationSchemaComposition,
@@ -15,6 +21,8 @@ where
     pub(super) resources: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
     pub(super) workflow_dispositions:
         Option<worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions>,
+    pub(super) principal_registry:
+        Option<worth_query_execution::facade::application_installation::PrincipalRegistryMigration>,
 }
 impl<'a, Schema, Program> WorthQueryApplicationHomeRequest<'a, Schema, Program>
 where
@@ -50,6 +58,7 @@ where
                 author,
                 resources,
                 workflow_dispositions: None,
+                principal_registry: None,
             },
             location: self.location,
             program: self.program,
@@ -82,6 +91,15 @@ where
     BP: ApplicationProgramDefinition<B>,
     BP::Contributions: WorthQueryApplicationContributionTuple<B>,
 {
+    /// Lift the predecessor's registry during the recorded Directory Home transition.
+    pub fn with_principal_registry_migration(
+        mut self,
+        migration: worth_query_execution::facade::application_installation::PrincipalRegistryMigration,
+    ) -> Self {
+        self.transition.principal_registry = Some(migration);
+        self
+    }
+
     /// Choose workflow dispositions for the private fresh transition inventory.
     /// These choices grant no principal authority and bypass no Home family gate.
     pub fn with_workflow_dispositions(
