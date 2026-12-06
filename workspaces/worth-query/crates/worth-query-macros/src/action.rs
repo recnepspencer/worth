@@ -2,10 +2,10 @@
 //!
 //! Struct keys: `schema = Schema`, `context = Context` (an
 //! `ApplicationBindingContext` supplying principal, idempotency and denial),
-//! `namespace = NAMESPACE`, the generated type names `input = InputBinding`,
-//! `operation = Operation` and `binding = Binding`, plus an optional
-//! `delivery = Delivery` (a source-completion delivery), `result =
-//! ResultBinding`, `decision = Decision`, optional `outputs = Outputs`, an
+//! `namespace = NAMESPACE`, and `decision = Decision`. For an action `Foo`,
+//! `input`, `operation`, `binding` and `delivery` default to `FooInput`,
+//! `FooOp`, `FooBinding` and `FooDelivery` (a source-completion delivery).
+//! `result` defaults to `UnitApplicationValueBinding`. Optional keys include `outputs = Outputs`, an
 //! optional `inspection_disclosure = SourceDisclosure` (the
 //! `ApplicationSourceDisclosureBinding` explaining what the action wrote), the
 //! flags `body` (the handler is the operation's authored body) and `program`
@@ -27,13 +27,13 @@
 //!
 //! With `body`, the input binding retains its canonical input
 //! (`capture_input`), which authored-body input selectors require. The derive
-//! defaults its result to `UnitApplicationValueBinding`, its decision to the
-//! body's scoped decision, and its access to a read of the selected scope
-//! field. Every named field also receives a compile-time-typed
+//! defaults its decision to the body's scoped decision and its access to a
+//! read of the selected scope field when used outside an action group.
+//! Every named field also receives a compile-time-typed
 //! `<field>_input()` accessor (`InputMember`) for authored body builders. It expands to
 //! `worth_query_structured_value_binding!`, `worth_query_operation!`, the
-//! contextual `worth_query_mutation_binding!` and, with `delivery`, an
-//! `ApplicationActionDelivery` impl. Each identity is the namespace's role
+//! contextual `worth_query_mutation_binding!` and an `ApplicationActionDelivery`
+//! impl. Each identity is the namespace's role
 //! identity (`input`, `binding`, `body` or `handler`, `completion`);
 //! namespace overrides keep existing wire identities. `member` (or
 //! `member = ".."`) narrows a shared namespace to `root.<member>.<role>`, the
@@ -41,6 +41,8 @@
 use proc_macro2::TokenStream;
 use syn::DeriveInput;
 
+#[cfg(test)]
+mod companion_defaults_tests;
 mod emit;
 mod emit_generic;
 mod grammar;

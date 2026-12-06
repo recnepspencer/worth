@@ -126,6 +126,7 @@ pub use worth_query_declaration::{
 /// `::worth_query_host`, so a crate deriving it depends on both.
 #[doc(hidden)]
 pub use worth_query_macros::__worth_query_access_write_markers;
+pub use worth_query_macros::worth_query_actions;
 pub use worth_query_macros::{
     WorthBinaryValue, WorthManagedIndex, WorthQuery, WorthQueryAbilities, WorthQueryAction,
     WorthQueryComponentSet, WorthQueryContext, WorthQueryDerived, WorthQueryDerivedRelation,

@@ -1,9 +1,10 @@
 //! The one scope every action declares: a marked input field, the principal's
 //! field, a scope value function, or a constant scope value.
 use super::super::DERIVE;
+use crate::action_group::FixedScopeDefaults;
 use crate::grammar::field_selector::FieldSelector;
 use crate::grammar::{unknown_key, value, visit_keys, Once};
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use syn::{DeriveInput, Expr, FieldsNamed, Ident, LitStr, Path, Type};
 
 const FIELD_KEYS: &[&str] = &["scope", "column"];
@@ -72,7 +73,19 @@ impl StructScopeKeys {
         }
     }
 
-    pub(super) fn resolve(self) -> syn::Result<Option<Scope>> {
+    fn inherit_fixed(&mut self, defaults: FixedScopeDefaults) {
+        if self.principal.is_set() {
+            return;
+        }
+        if !self.selection.is_set() {
+            self.selection = defaults.selection;
+        }
+        if !self.function.is_set() && !self.constant.is_set() {
+            self.constant = defaults.constant;
+        }
+    }
+
+    fn resolve(self) -> syn::Result<Option<Scope>> {
         let Self {
             principal,
             selection,
@@ -126,8 +139,29 @@ impl StructScopeKeys {
 pub(super) fn scope(
     input: &DeriveInput,
     fields: Option<&FieldsNamed>,
-    mut scope: Option<Scope>,
+    mut keys: StructScopeKeys,
+    defaults: Option<FixedScopeDefaults>,
 ) -> syn::Result<Scope> {
+    let field = field_scope(fields)?;
+    if field.is_none()
+        && let Some(defaults) = defaults
+    {
+        keys.inherit_fixed(defaults);
+    }
+    match (keys.resolve()?, field) {
+        (Some(_), Some((_, span))) => Err(syn::Error::new(span, "an action has exactly one scope")),
+        (Some(scope), None) | (None, Some((scope, _))) => Ok(scope),
+        (None, None) => Err(syn::Error::new(
+            input.ident.span(),
+            "missing action scope: mark the field carrying it \
+             `#[worth_query(scope = Selection)]`, declare `principal_scope = Selection`, \
+             or declare `scope = Selection` with `scope_value = function` or `scope_const = value`",
+        )),
+    }
+}
+
+fn field_scope(fields: Option<&FieldsNamed>) -> syn::Result<Option<(Scope, Span)>> {
+    let mut scope = None;
     for field in fields.iter().flat_map(|fields| &fields.named) {
         let Some(member) = field.ident.clone() else {
             continue;
@@ -153,19 +187,15 @@ pub(super) fn scope(
             return Err(syn::Error::new(span, "an action has exactly one scope"));
         }
         let (selection, column) = selection.resolve(column.optional(), member.span())?;
-        scope = Some(Scope::Field {
-            member,
-            value: field.ty.clone(),
-            selection,
-            column,
-        });
+        scope = Some((
+            Scope::Field {
+                member,
+                value: field.ty.clone(),
+                selection,
+                column,
+            },
+            span,
+        ));
     }
-    scope.ok_or_else(|| {
-        syn::Error::new(
-            input.ident.span(),
-            "missing action scope: mark the field carrying it \
-             `#[worth_query(scope = Selection)]`, declare `principal_scope = Selection`, \
-             or declare `scope = Selection` with `scope_value = function` or `scope_const = value`",
-        )
-    })
+    Ok(scope)
 }

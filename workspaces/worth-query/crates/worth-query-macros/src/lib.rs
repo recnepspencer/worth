@@ -44,6 +44,7 @@ mod abilities;
 #[cfg(test)]
 mod abilities_tests;
 mod action;
+mod action_group;
 mod binary_value;
 mod case;
 mod component_set;
@@ -154,12 +155,28 @@ pub fn derive_worth_query(input: TokenStream) -> TokenStream {
 }
 
 /// Declares a mutation action from its input struct.
+/// For `Foo`, the generated companions default to `FooInput`, `FooOp`,
+/// `FooBinding` and `FooDelivery`. The result defaults to
+/// `UnitApplicationValueBinding`. Each name can be set explicitly.
+///
 /// Use a relation field as `access(writes: [SelectionType => selection()];)`
 /// and include the relation in `read_relations`. The derive supplies the
 /// write marker and registers the selected field.
-#[proc_macro_derive(WorthQueryAction, attributes(worth_query))]
+#[proc_macro_derive(WorthQueryAction, attributes(worth_query, worth_query_action_defaults))]
 pub fn derive_worth_query_action(input: TokenStream) -> TokenStream {
     expand(input, action::expand)
+}
+
+/// Shares schema, context, namespace and scope defaults across action structs.
+///
+/// Write comma-separated defaults followed by a semicolon and structs deriving
+/// [`WorthQueryAction`]. Each action declares `decision`, `access(...)`, and
+/// either `authorize(...)` or `principal_only`.
+#[proc_macro]
+pub fn worth_query_actions(input: TokenStream) -> TokenStream {
+    syn::parse_macro_input!(input as action_group::ActionGroup)
+        .expand()
+        .into()
 }
 
 /// Declares a persistent-name scheme's roles from an enum and orders it by

@@ -1876,13 +1876,17 @@ also names `::worth_query_host`.
 - `WorthQueryAction` on an input declares its input binding, compile-time-typed
   `<field>_input()` accessors (`InputMember`) for `OperationRef::typed_body()`, operation
   (with forwarded `access(..)` and inline capabilities such as `reads(Task)`),
-  contextual mutation binding and optional source-completion `delivery`, with
+  contextual mutation binding and source-completion `delivery`, with
   identities from `namespace`. Exactly one scope is declared: a field marked
   `scope = Alias`, struct-level `principal_scope = Alias`, struct-level
   `scope = Alias, scope_value = path::to::fn`, or, for a fixed-duty action
   that always writes the same entity, `scope = Alias, scope_const = expr`.
-  With `body`, `result` defaults
-  to `UnitApplicationValueBinding`, `decision` defaults to
+  For an action named `Foo`, the generated types default to `FooInput`,
+  `FooOp`, `FooBinding` and `FooDelivery`. Set `input`, `operation`,
+  `binding` or `delivery` to override any of these names, including when
+  another type in the module already uses the conventional name. The `result`
+  defaults to `UnitApplicationValueBinding`. For a standalone action with
+  `body`, `decision` defaults to
   `WorthQueryOperationBodyDecision<Schema, ScopeEntity>`, and `access` defaults
   to reading the selected scope field (all overridable). `validate = path::to::check`
   forwards a `fn(&Input) -> Result<(), &'static str>` as the input binding's
@@ -1891,6 +1895,41 @@ also names `::worth_query_host`.
   key returned, before any effect. An action outside a program states its own
   authorization mode, and its contribution installs it: a principal-only
   operation calls `operation_requires_principal`, or it does not install.
+- Import `worth_query_actions!` from either Query facade to share coordinates
+  across a module's action declarations. Each action specifies `decision`,
+  `access(...)` and either `authorize(...)` or `principal_only`. A local
+  coordinate overrides its group default. If you override only `scope`, the
+  group `scope_const` still supplies the value. A field or principal scope
+  replaces the group's fixed scope, and a local `scope_value` replaces its
+  `scope_const`. Use the group `member` flag to derive distinct namespace
+  segments from the action names. An action can set its own `member = "…"`.
+
+  ```rust
+  use worth_query_decl::facade::{worth_query_actions, WorthQueryAction};
+
+  worth_query_actions! {
+      schema = AppSchema, context = Desktop, namespace = APP, member, program,
+      scope = ItemRow::COL.id, scope_const = DEFAULT_ITEM;
+
+      #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, WorthQueryAction)]
+      #[worth_query(decision = EditDecision, authorize(EditItem),
+          access(read_fields: [ItemRow::COL.id]; writes: [ItemRow::COL.title];))]
+      pub struct Retitle {
+          pub title: String,
+      }
+
+      #[derive(Clone, Debug, serde::Serialize, serde::Deserialize, WorthQueryAction)]
+      #[worth_query(decision = EditDecision, authorize(EditItem), scope_const = OTHER_ITEM,
+          access(read_fields: [ItemRow::COL.id]; writes: [ItemRow::COL.title];))]
+      pub struct RetitleOther {
+          pub title: String,
+      }
+  }
+  ```
+
+  Register the generated operations, bindings and deliveries with the program.
+  Run the installed action with `session.run(Retitle { title })`.
+
 - `WorthQueryFeature` accepts `locality_and_change = (Scope, Shape)`,
   `required_pair(initial = P, preserve = Q)` (published as the alias
   `{Feature}RequiredPair`) and `readiness = Row::COL.field`, the output field
