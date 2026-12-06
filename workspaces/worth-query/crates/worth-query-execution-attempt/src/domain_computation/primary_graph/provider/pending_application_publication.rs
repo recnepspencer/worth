@@ -14,8 +14,9 @@ pub mod aftermath;
 pub mod registry;
 pub mod settlement;
 pub mod stops;
-pub use registry::WorthQueryApplicationPublicationRecoveryReservation;
-use registry::WorthQueryPendingApplicationIdempotency;
+pub use registry::{
+    WorthQueryApplicationPublicationRecoveryReservation, WorthQueryPendingApplicationIdempotency,
+};
 use stops::basis_retention_failure;
 use stops::bridge_head_failure;
 use stops::failure;
@@ -33,17 +34,12 @@ impl WorthQueryPrimaryGraphProvider {
     pub fn inspect_pending_application_idempotency(
         &self,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
-    ) -> Option<Option<crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding>>{
-        let pending = self
-            .pending_application_publications
+    ) -> Option<WorthQueryPendingApplicationIdempotency> {
+        self.pending_application_publications
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .slot(occurrence)?
-            .inspect_idempotency()?;
-        Some(match pending {
-            WorthQueryPendingApplicationIdempotency::Reserved => None,
-            WorthQueryPendingApplicationIdempotency::Pending(binding) => Some(binding),
-        })
+            .inspect_idempotency()
     }
 
     pub fn has_pending_application_publication_for_test(&self) -> bool {

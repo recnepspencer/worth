@@ -78,23 +78,36 @@ pub(crate) struct WorldProductMovementPermit {
     control: Option<Arc<crate::publication::HomeTransitionEffectControlState>>,
 }
 impl ProductBranchReferenceCell {
+    /// Refuse before staging an open when an existing movement owns the source.
+    /// The durable compare still acquires the actual permit at publication.
+    pub(crate) fn preflight_durable_movement(
+        &self,
+        expected: &ProductBranchObservation,
+    ) -> Result<ProductBranchReferenceSnapshot, ProductBranchReferenceLoss> {
+        let current = self.state.read();
+        let denial = current.durable_movement_denial(expected).or_else(|| {
+            self.policy
+                .admit(&current, expected.publication_kind(), expected.move_decision())
+                .err()
+        });
+        match denial {
+            Some(denial) => Err(ProductBranchReferenceLoss {
+                denial,
+                observed_head: current.snapshot.clone(),
+            }),
+            None => Ok(current.snapshot.clone()),
+        }
+    }
+
     pub(crate) fn begin_durable_movement(
         &self,
         expected: &ProductBranchObservation,
         subject: WorldDurableArtifact,
     ) -> Result<WorldProductMovementPermit, ProductBranchReferenceLoss> {
         let mut current = self.state.write();
-        let denial = if !is_original_occurrence(&subject, expected) {
-            Some(ProductBranchReferenceCellDenial::DurableSubjectMismatch)
-        } else if current.protection.is_none() {
-            Some(ProductBranchReferenceCellDenial::Retired)
-        } else if let Some(mismatch) = expected.mismatch_against_snapshot(&current.snapshot) {
-            Some(ProductBranchReferenceCellDenial::ExpectedHeadMismatch(
-                mismatch,
-            ))
-        } else {
-            current.movement.denial()
-        };
+        let denial = (!is_original_occurrence(&subject, expected))
+            .then_some(ProductBranchReferenceCellDenial::DurableSubjectMismatch)
+            .or_else(|| current.durable_movement_denial(expected));
         // The rules are judged here, where the head can no longer move before
         // the occurrence that carries the decision is durable.
         let denial = denial.or_else(|| {
@@ -123,6 +136,22 @@ impl ProductBranchReferenceCell {
         })
     }
 }
+
+impl ProductBranchReferenceImage {
+    fn durable_movement_denial(
+        &self,
+        expected: &ProductBranchObservation,
+    ) -> Option<ProductBranchReferenceCellDenial> {
+        if self.protection.is_none() {
+            return Some(ProductBranchReferenceCellDenial::Retired);
+        }
+        expected
+            .mismatch_against_snapshot(&self.snapshot)
+            .map(ProductBranchReferenceCellDenial::ExpectedHeadMismatch)
+            .or_else(|| self.movement.denial())
+    }
+}
+
 impl WorldProductMovementPermit {
     pub(crate) fn bind_home_transition_control(
         &mut self,

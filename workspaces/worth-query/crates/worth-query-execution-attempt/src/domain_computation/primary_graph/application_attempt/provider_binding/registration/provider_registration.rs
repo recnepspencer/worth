@@ -222,8 +222,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
         assert!(self.live_delivery_reservation.is_none());
         assert!(self.publication_recovery_reservation.is_none());
         assert!(self.outstanding_dispatch_reservation.is_none());
-        // Each successful reservation stays in this same attempt before the
-        // next fallible acquisition. An owning refusal retains partial rights.
+        // The original attempt holds each reservation until publication or refusal.
         self.outstanding_dispatch_reservation = provider.reserve_outstanding_dispatch(
             self.dispatch_outbox
                 .as_ref()
@@ -253,6 +252,14 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
         self.publication_recovery_reservation
             .take()
             .expect("World publication reserved bounded recovery custody before owner effects")
+    }
+
+    pub(in crate::domain_computation::primary_graph) fn release_successor_observation_reservations(
+        &mut self,
+    ) {
+        self.live_delivery_reservation = None;
+        self.outstanding_dispatch_reservation = None;
+        self.publication_recovery_reservation = None;
     }
 
     pub fn take_outstanding_dispatch_reservation(

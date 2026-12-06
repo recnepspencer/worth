@@ -5,9 +5,8 @@ use std::num::NonZeroUsize;
 use worth_proof::ReferenceMoveKind;
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::application_home_integration::{
-    create_named_branch, create_retained_branch, disclose_head, home_product_branch,
-    home_world_ports, observe_branch_revision, EnvironmentGovernance as _,
-    WorthQueryBranchCatalogDenial,
+    create_retained_branch, disclose_head, home_product_branch, home_world_ports,
+    observe_branch_revision, EnvironmentGovernance as _, WorthQueryBranchCatalogDenial,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::{
@@ -121,21 +120,10 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                     } else {
                         observe_branch_revision(graph, execution, from, at_revision.get())?
                     };
-                    let created = if at_head {
-                        create_named_branch(graph, phase, execution, from, name.as_str())?
-                    } else {
-                        create_retained_branch(graph, phase, execution, &source, name.as_str())?
-                    };
-                    let branch = home_product_branch(created);
-                    let observed = operation.observe(branch)?;
-                    let parent = observed.parent_commit();
-                    if parent != Some(source.selected_commit()) {
-                        // The source moved before the branch was cut from it. A held
-                        // observation would keep the history the close releases.
-                        drop(observed);
-                        operation.close_unwanted(branch)?;
-                        return Err(BranchDenial::Moved);
-                    }
+                    // Creation consumes the selected observation even if it was the head.
+                    let created =
+                        create_retained_branch(graph, phase, execution, &source, name.as_str())?;
+                    let observed = operation.observe(home_product_branch(created))?;
                     operation
                         .settled_reference(BranchAuditOperation::CreateBranch.code(), &observed);
                     Ok(operation.entry(&observed))

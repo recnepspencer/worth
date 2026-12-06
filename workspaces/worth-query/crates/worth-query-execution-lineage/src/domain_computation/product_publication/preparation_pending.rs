@@ -117,6 +117,17 @@ pub enum WorthQueryProductPreparationRefusal {
     QueryPreparationReservationRefused,
     ConditionalPublicationRequired,
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryProductPreparationRefusal,
+    "query.commit.preparation_refused",
+    "The application could not prepare its publication.",
+    match {
+        Self::World(cause) => (from cause),
+        _ => (Unavailable),
+    }
+);
+
 #[must_use]
 pub struct WorthQueryProductPreparationRefused {
     cause: WorthQueryProductPreparationRefusal,

@@ -47,6 +47,7 @@ pub enum QueryDurableWorldCustody {
     },
     OwnerCallInProgress(QueryDurableOwnerCall),
     OpenRefused(WorldOpenAttemptRefusal),
+    NoEffect(NoEffectCompositePublication),
     Performed(PerformedCompositePublication),
     RecoveryOnly,
 }

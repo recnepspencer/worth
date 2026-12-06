@@ -3,6 +3,7 @@ use worth_query_execution_contracts::facade::WorthQueryProviderIdempotencyResolu
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use super::*;
+use super::super::pending_application_publication::WorthQueryPendingApplicationIdempotency;
 use crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use crate::domain_computation::primary_graph::application_attempt::authored_resolution_purpose::AuthoredEnvelopeResolutionPurpose;
 use crate::domain_computation::primary_graph::application_attempt::idempotency::envelope_candidates::EnvelopeCandidates;
@@ -60,14 +61,17 @@ impl WorthQueryPrimaryGraphProvider {
             if let Some(pending) = self.inspect_pending_application_idempotency(
                 product.observation().lifecycle_incarnation(),
             ) {
-                if let Some(recorded) = pending {
+                if let Some(recorded) = pending.binding() {
                     if recorded.key_identity() == binding.key_identity() {
                         if !candidates.matches(recorded)? {
                             return Ok(WorthQueryProviderIdempotencyResolution::Drift);
                         }
                     } else if recorded.correction_identity().is_some() {
-                        return Ok(WorthQueryProviderIdempotencyResolution::Unpublished);
+                        return Err(WorthQueryProviderIdempotencyResolutionDenial::PreparationBusy);
                     }
+                }
+                if matches!(pending, WorthQueryPendingApplicationIdempotency::Reserved(_)) {
+                    return Err(WorthQueryProviderIdempotencyResolutionDenial::PreparationBusy);
                 }
                 if purpose == AuthoredEnvelopeResolutionPurpose::ResolveOnly {
                     return Err(WorthQueryProviderIdempotencyResolutionDenial::Unavailable);

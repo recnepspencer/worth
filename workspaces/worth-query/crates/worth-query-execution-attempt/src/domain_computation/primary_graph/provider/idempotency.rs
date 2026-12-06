@@ -98,7 +98,9 @@ impl WorthQueryPrimaryGraphProvider {
                 Custody::IntentDrift
             };
         }
-        let pending = self.inspect_pending_application_idempotency(affinity.incarnation());
+        let pending = self
+            .inspect_pending_application_idempotency(affinity.incarnation())
+            .map(|pending| pending.binding());
         if let Some(Some(recorded)) = pending
             && recorded.key_identity() == binding.key_identity()
         {

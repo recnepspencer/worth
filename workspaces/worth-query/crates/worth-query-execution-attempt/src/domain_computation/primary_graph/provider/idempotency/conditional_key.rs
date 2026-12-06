@@ -46,7 +46,10 @@ impl WorthQueryPrimaryGraphProvider {
             return Ok(Some(fate));
         }
         Ok(
-            match self.inspect_pending_application_idempotency(affinity.incarnation()) {
+            match self
+                .inspect_pending_application_idempotency(affinity.incarnation())
+                .map(|pending| pending.binding())
+            {
                 Some(Some(recorded)) if recorded.key_identity() == binding.key_identity() => {
                     Some(if recorded.intent_identity() == binding.intent_identity() {
                         WorthQueryConditionalKeyFate::LiveUnpublishedOrPending

@@ -13,6 +13,9 @@ pub(super) fn finish(
     if matches!(guard.preparation_mut().world, World::OpenRefused(_)) {
         return Err(finish_open_refused(guard));
     }
+    if matches!(guard.preparation_mut().world, World::NoEffect(_)) {
+        return Err(finish_no_effect(guard));
+    }
     if matches!(guard.preparation_mut().world, World::Performed(_)) {
         return Ok(finish_performed(guard));
     }
@@ -40,8 +43,23 @@ fn finish_open_refused(guard: QueryDurablePreparationGuard) -> Stop {
     else {
         unreachable!()
     };
+    retained
+        .query
+        .attempt
+        .release_successor_observation_reservations();
     reservation.release();
     refused_before_open(retained.query, cause)
+}
+
+#[inline(never)]
+fn finish_no_effect(guard: QueryDurablePreparationGuard) -> Stop {
+    let (retained, reservation) = guard.finish();
+    let World::NoEffect(no_effect) = retained.world else {
+        unreachable!()
+    };
+    drop(retained.query);
+    reservation.release();
+    world_stop::world_no_effect(no_effect)
 }
 
 #[inline(never)]

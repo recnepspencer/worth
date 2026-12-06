@@ -107,7 +107,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             .inner
             .primary_provider
             .inspect_pending_application_idempotency(occurrence)
-            .flatten()
+            .and_then(|pending| pending.binding())
             .filter(|binding| binding.correction_identity().is_some());
         let command_lane = pending_correction.as_ref().and_then(|binding| {
             self.application
@@ -127,7 +127,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             .inner
             .primary_provider
             .inspect_pending_application_idempotency(occurrence)
-            .flatten()
+            .and_then(|pending| pending.binding())
             .filter(|binding| binding.correction_identity().is_some());
         if current_correction != pending_correction {
             return Err(
