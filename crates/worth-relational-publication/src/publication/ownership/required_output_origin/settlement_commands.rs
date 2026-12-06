@@ -1,6 +1,10 @@
-//! Match read-only commands to the writer plans that Native actually admitted.
+//! Recover the authored settlement body from admitted participant custody.
+use std::collections::BTreeSet;
 use super::{CanonicalCommitEnvelopeBody, TransactionCommitError, origin_request};
-use crate::mvcc::publication::application_publication::RelationalCoupledAuthoredPublication;
+use crate::mvcc::publication::application_publication::{
+    RelationalCoupledAuthoredPublication, RelationalCoupledProducerPosture, RequiredOutputPublication,
+};
+use worth_relational_contracts::internal_port::identity::data::record_ids::RelationId;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, MapKernelContext};
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::{
     coupled_authored::CanonicalCoupledParticipant, settlement_body,
@@ -13,12 +17,13 @@ use worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan
     reserve_copy, slots,
 };
 
-pub(super) struct RevalidationWriters {
+pub(super) struct SettlementCommandOwners {
     commands: std::vec::IntoIter<(RecordRef, bool)>,
+    predecessor_relations: BTreeSet<RelationId>,
     _memory: Option<ExecutionMemoryReservation>,
 }
 
-impl RevalidationWriters {
+impl SettlementCommandOwners {
     pub(super) fn capture(
         execution: &ExecutionRequest<'_, '_>,
         envelope: &CanonicalCommitEnvelopeBody,
@@ -63,7 +68,19 @@ impl RevalidationWriters {
         // Canonical sorting preserves input order for equal commands. The
         // authored prefix precedes every member even when they read the same record.
         commands.sort_unstable();
+        let mut predecessor_relations = BTreeSet::new();
+        for part in &group.parts {
+            if let RelationalCoupledProducerPosture::Publication(
+                RequiredOutputPublication::Preserve { predecessor, .. },
+            ) = &part.publication
+            {
+                let relations = &predecessor.origin.relations;
+                context.checkpoint(relations.len() as u64 + 1).map_err(origin_request)?;
+                predecessor_relations.extend(relations.iter().map(|edge| edge.id));
+            }
+        }
         Ok(Self {
+            predecessor_relations,
             commands: commands.into_iter(),
             _memory: memory,
         })
@@ -78,6 +95,7 @@ impl RevalidationWriters {
         let positions = settlement_body::authored_positions(
             envelope,
             participants,
+            &self.predecessor_relations,
             |_, target| match self.commands.next() {
                 Some((admitted, member)) if admitted == target => Ok(!member),
                 _ => Err(revalidation_mismatch()),

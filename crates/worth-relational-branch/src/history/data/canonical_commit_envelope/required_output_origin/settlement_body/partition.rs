@@ -9,10 +9,12 @@ use worth_relational_storage::internal_port::runtime::state::subsystems::record_
 
 /// Created identities follow canonical replay's allocation order. Carried
 /// identities are authored even when they also occur in a member roster.
+/// A deleted relation can belong to the participant's predecessor roster.
 /// Revalidation writes nothing, so only writer custody can classify it.
 pub fn authored_positions(
     envelope: &CanonicalCommitEnvelopeBody,
     participants: &[CanonicalCoupledParticipant],
+    predecessor_relations: &BTreeSet<RelationId>,
     mut authored_revalidation: impl FnMut(u64, RecordRef) -> Result<bool, TransactionCommitError>,
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<Vec<u64>, TransactionCommitError> {
@@ -57,7 +59,12 @@ pub fn authored_positions(
             member |= owned_target;
         };
         if let Some(target) = existing_target(intent) {
-            classify(owned.contains(&target));
+            let retired_output = matches!(
+                intent,
+                MutationIntent::Relation(Relation::Delete(change))
+                    if predecessor_relations.contains(&change.relation_id)
+            );
+            classify(retired_output || owned.contains(&target));
         }
         for _ in AllocationSource::of(intent) {
             let allocation = allocations.next().ok_or_else(|| {
