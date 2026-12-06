@@ -41,7 +41,7 @@ worth_query_query_binding!(pub RankedSourceBinding for RankedSourceInput, schema
     result TaskRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"),
-    value ranked_source_workspace, limits results 64);
+    value ranked_source_workspace, limits results 128);
 
 fn ranked_source_workspace(input: RankedSourceInput) -> String {
     input.workspace

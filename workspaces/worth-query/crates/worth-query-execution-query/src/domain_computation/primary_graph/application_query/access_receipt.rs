@@ -37,6 +37,7 @@ pub use work_evidence::WorthQueryApplicationQueryWorkEvidence;
 /// authority to read again.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryApplicationQueryAccessReceipt {
+    row_disclosed: bool,
     query_identity: WorthQueryInstalledApplicationQueryIdentity,
     parameter_binding_identity: CanonicalDigestId,
     graph_authority_identity: std::sync::Arc<str>,
@@ -123,6 +124,15 @@ pub struct WorthQueryApplicationQueryReceiptBasis {
 }
 
 impl WorthQueryApplicationQueryAccessReceipt {
+    pub(crate) fn with_row_disclosure(mut self, row_disclosed: bool) -> Self {
+        self.row_disclosed = row_disclosed;
+        self
+    }
+
+    pub const fn is_row_disclosed(&self) -> bool {
+        self.row_disclosed
+    }
+
     pub(crate) fn from_non_live_kernel(
         identity: WorthQueryApplicationQueryReceiptIdentity,
         basis: WorthQueryApplicationQueryReceiptBasis,
@@ -309,6 +319,7 @@ impl WorthQueryApplicationQueryAccessReceipt {
 
     pub(crate) fn new(parts: WorthQueryApplicationQueryAccessReceiptParts) -> Self {
         Self {
+            row_disclosed: false,
             query_identity: parts.query_identity,
             parameter_binding_identity: parts.parameter_binding_identity,
             graph_authority_identity: parts.graph_authority_identity,

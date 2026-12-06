@@ -200,7 +200,7 @@ worth_query_query_binding!(pub SourceBinding for ReadTasks, schema DaymarkSchema
     query SourceQuery, parameters ParamsBinding => |_| ApplicationQueryParameterSet::new(),
     result TaskRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), value source_ws, limits results 64);
+    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), value source_ws, limits results 128);
 worth_query_query_binding!(pub FindTitlePrefixBinding for FindTitlePrefix, schema DaymarkSchema,
     identity "ordered-index-adapter.find-prefix-binding.v1", input FindTitlePrefixInput,
     query FindTitlePrefixQuery, parameters ParamsBinding => |i: &FindTitlePrefix| ApplicationQueryParameterSet::new().bind(prefix_probe(), i.prefix.clone()).unwrap(),

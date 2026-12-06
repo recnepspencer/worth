@@ -172,30 +172,39 @@ where
 
         let scope_pin = plan.scope_read.take().and_then(Option::take);
         let (raw, authorization_work, read_proof) =
-            execute_authorized_read(execution, self, &plan, move |runtime, graph, plan| {
-                use super::read_execution::{
-                    read_bounded_plan_rows, read_plan::ReadPlan, ReadInterruption,
-                };
-                let mut raw = read_bounded_plan_rows(
-                    runtime,
-                    execution,
-                    graph,
-                    &ReadPlan::of(plan),
-                    spent,
-                    ReadInterruption::Query(plan.controls.request_scope()),
-                    scope_pin,
-                )?;
-                if QueryResult::NAME_REQUIREMENT.reads_names() {
-                    observe_persistent_names(
+            super::authorized_read::execute_authorized_read_with_access(
+                execution,
+                self,
+                &plan,
+                move |runtime, graph, security, plan| {
+                    use super::read_execution::{
+                        read_bounded_plan_rows, read_plan::ReadPlan, ReadInterruption,
+                    };
+                    let audience = self
+                        .admit_row_audience(execution, runtime, security, plan)
+                        .map_err(WorthQueryAuthorizedApplicationReadDenial::Authorization)?;
+                    let mut raw = read_bounded_plan_rows(
                         runtime,
                         execution,
-                        plan,
-                        &mut raw,
-                        QueryResult::NAME_REQUIREMENT.reads_groups(),
-                    );
-                }
-                Ok(raw)
-            })
+                        graph,
+                        &ReadPlan::of(plan).with_row_audience(audience.as_ref()),
+                        spent,
+                        ReadInterruption::Query(plan.controls.request_scope()),
+                        scope_pin,
+                    )
+                    .map_err(WorthQueryAuthorizedApplicationReadDenial::Read)?;
+                    if QueryResult::NAME_REQUIREMENT.reads_names() {
+                        observe_persistent_names(
+                            runtime,
+                            execution,
+                            plan,
+                            &mut raw,
+                            QueryResult::NAME_REQUIREMENT.reads_groups(),
+                        );
+                    }
+                    Ok(raw)
+                },
+            )
             .map_err(|read| map_authorized_read_denial(read, plan.query.name()))?;
         finalize_one_shot(execution, self, plan, raw, authorization_work, read_proof)
     }

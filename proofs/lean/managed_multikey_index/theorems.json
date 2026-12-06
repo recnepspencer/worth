@@ -149,6 +149,14 @@
       "type": "∀ {Page : Type} {loanPinId : Nat} {s0 sN : ManagedMultikeyIndex.PinnedSnapshot.ManagedIndexState Page} {rootId : ManagedMultikeyIndex.PinnedSnapshot.RootId} {img : ManagedMultikeyIndex.PinnedSnapshot.MemRoot Page}, ManagedMultikeyIndex.PinnedSnapshot.StateWellFormed s0 → ManagedMultikeyIndex.PinnedSnapshot.HasActiveLoan s0 loanPinId rootId → s0.durableStore rootId = some img → ManagedMultikeyIndex.PinnedSnapshot.HeldLoanSteps loanPinId s0 sN → ManagedMultikeyIndex.PinnedSnapshot.HasActiveLoan sN loanPinId rootId ∧ sN.durableStore rootId = some img"
     },
     {
+      "name": "ManagedMultikeyIndex.PinnedSnapshot.revoked_row_outside_pinned_audience",
+      "type": "∀ (atTruth atHead : ManagedMultikeyIndex.PinnedSnapshot.RootId → Bool) (row : ManagedMultikeyIndex.PinnedSnapshot.RootId), atHead row = false → ManagedMultikeyIndex.PinnedSnapshot.rowAudience atTruth atHead row = false"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PinnedSnapshot.hidden_source_rows_leave_provider_input_unchanged",
+      "type": "∀ {Row Answer : Type} (evaluate : List (ManagedMultikeyIndex.PinnedSnapshot.RootId × Row) → Answer) (atTruth atHead : ManagedMultikeyIndex.PinnedSnapshot.RootId → Bool) (source hidden : List (ManagedMultikeyIndex.PinnedSnapshot.RootId × Row)), (∀ row ∈ hidden, ManagedMultikeyIndex.PinnedSnapshot.rowAudience atTruth atHead row.1 = false) → ManagedMultikeyIndex.PinnedSnapshot.readRowAudience evaluate atTruth atHead (source ++ hidden) = ManagedMultikeyIndex.PinnedSnapshot.readRowAudience evaluate atTruth atHead source"
+    },
+    {
       "name": "ManagedMultikeyIndex.PinnedSnapshot.reading_live_root_contaminates_pinned_snapshot",
       "type": "∀ (r0 r1 : ManagedMultikeyIndex.PinnedSnapshot.MemRoot Nat), r0 0 ≠ r1 0 → (ManagedMultikeyIndex.PinnedSnapshot.advanceLiveRoot (ManagedMultikeyIndex.PinnedSnapshot.pinSnapshot (ManagedMultikeyIndex.PinnedSnapshot.initialReadyState r0) 10).1 r1).retainedMemRoot ≠ (ManagedMultikeyIndex.PinnedSnapshot.pinSnapshot (ManagedMultikeyIndex.PinnedSnapshot.initialReadyState r0) 10).2.capturedMemRoot"
     },

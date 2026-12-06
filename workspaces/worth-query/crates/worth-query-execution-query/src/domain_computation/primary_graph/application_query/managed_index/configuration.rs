@@ -264,7 +264,7 @@ impl<S: ApplicationSchema + 'static> ManagedIndexProviderCatalog<S> {
         Ok(())
     }
 
-    pub fn executor(
+    pub(super) fn executor(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         association: &worth_query_installation::facade::WorthQueryInstalledManagedIndexParent,

@@ -9,6 +9,7 @@
 
 mod index;
 mod reach;
+pub(crate) use reach::GovernedReach;
 
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;

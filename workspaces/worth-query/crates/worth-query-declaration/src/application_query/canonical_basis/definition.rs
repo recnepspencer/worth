@@ -281,6 +281,16 @@ fn append_authorization(
                 text("authorization.scope-entity", scope_entity),
             ]);
         }
+        ApplicationQueryAuthorizationRequirement::RowAbility {
+            ability,
+            scope_entity,
+        } => {
+            entries.extend([
+                text("authorization.posture", "row-ability"),
+                text("authorization.ability", ability),
+                text("authorization.scope-entity", scope_entity),
+            ]);
+        }
     }
 }
 

@@ -1,8 +1,9 @@
 //! Resolve descriptive index sources without issuing provider or source authority.
 use super::super::{ApplicationSchemaDeclarationDenial as Denial, ApplicationSchemaMember};
 use crate::application_query::{
-    ApplicationManagedIndexDefinitionDenial as Cause, ApplicationQueryDisclosurePosture,
-    ErasedApplicationManagedIndexDefinition, ErasedApplicationQueryDefinition,
+    ApplicationManagedIndexDefinitionDenial as Cause, ApplicationQueryAuthorizationRequirement,
+    ApplicationQueryDisclosurePosture, ErasedApplicationManagedIndexDefinition,
+    ErasedApplicationQueryDefinition,
 };
 use std::collections::BTreeMap;
 
@@ -52,6 +53,50 @@ pub(super) fn validate(members: &[ApplicationSchemaMember]) -> Result<(), Denial
             .ok_or_else(|| denied(&selection.parts().index, Cause::MissingSource))?;
         validate_parent(definition, parent)
             .map_err(|cause| denied(&definition.parts().name, cause))?;
+        if matches!(
+            parent.authorization(),
+            ApplicationQueryAuthorizationRequirement::RowAbility { .. }
+        ) {
+            let source = queries
+                .get(
+                    definition
+                        .parts()
+                        .source
+                        .binding
+                        .parts()
+                        .query_name
+                        .as_str(),
+                )
+                .ok_or_else(|| denied(&definition.parts().name, Cause::MissingSource))?;
+            validate_row_disclosed_source(definition, source)
+                .map_err(|cause| denied(&definition.parts().name, cause))?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_row_disclosed_source(
+    index: &ErasedApplicationManagedIndexDefinition,
+    source: &ErasedApplicationQueryDefinition,
+) -> Result<(), Cause> {
+    use crate::application_query::{
+        ApplicationManagedIndexMaintenance, ApplicationQueryRootPathSourceKind,
+    };
+    if !matches!(
+        index.maintenance(),
+        ApplicationManagedIndexMaintenance::Native { .. }
+    ) {
+        return Err(Cause::UnsupportedMaintenance);
+    }
+    if !source.result_shape().relations().is_empty()
+        || source.root_paths().iter().any(|path| {
+            path.steps().iter().any(|step| {
+                step.parent_entity() == source.root_entity()
+                    || step.source_kind() != ApplicationQueryRootPathSourceKind::Stored
+            })
+        })
+    {
+        return Err(Cause::UnsupportedSourceShape);
     }
     Ok(())
 }
@@ -101,6 +146,10 @@ fn validate_source(
     }
     let disclosure = source.disclosure();
     if disclosure.posture() != ApplicationQueryDisclosurePosture::Public
+        || matches!(
+            source.authorization(),
+            ApplicationQueryAuthorizationRequirement::RowAbility { .. }
+        )
         || disclosure.capability_name().is_some()
         || disclosure.capability_type().is_some()
         || !disclosure.rules().is_empty()

@@ -18,7 +18,9 @@ use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding
 use {
     crate::domain_computation::primary_graph::{
         application_query::{
-            authorized_read::execute_authorized_read,
+            authorized_read::{
+                execute_authorized_read_with_access, WorthQueryAuthorizedApplicationReadDenial,
+            },
             one_shot,
             read_execution::{self, read_plan::ReadPlan, ReadInterruption},
             WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationOneShotResult,
@@ -275,6 +277,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                     &plan.parameters,
                     &plan.governance,
                     allocation,
+                    context.audience.as_ref(),
                     &mut crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess::acquire(),
                 )
                 .map_err(ReceiverCause::Provider)?
@@ -300,8 +303,19 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             .rows(&plan.graph_work, plan.controls.request_scope())
             .map_err(|cause| ReceiverCause::Provider(ProviderExecutionDenial::Selection(cause)))?;
         let (kernel, authorization, proof) =
-            execute_authorized_read(execution, self, plan, |runtime, graph, plan| {
-                let mut read = ReadPlan::of(plan);
+            execute_authorized_read_with_access(execution, self, plan, |runtime, graph, security, plan| {
+                let audience = context.audience.as_ref();
+                if audience.is_some_and(|audience| !audience.matches_security(security)) {
+                    return Err(WorthQueryAuthorizedApplicationReadDenial::Authorization(
+                        worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
+                            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
+                                worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleAuthorization,
+                            ),
+                            plan.query.name(),
+                        ),
+                    ));
+                }
+                let mut read = ReadPlan::of(plan).with_row_audience(audience);
                 read.managed_rows = Some(rows);
                 read.material_source = Some(allocation);
                 let mut raw = read_execution::read_bounded_plan_rows(
@@ -312,7 +326,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                     None,
                     ReadInterruption::Query(plan.controls.request_scope()),
                     None,
-                )?;
+                ).map_err(WorthQueryAuthorizedApplicationReadDenial::Read)?;
                 if ResultValue::<S, B>::NAME_REQUIREMENT.reads_names() {
                     read_execution::persistent_names::observe_persistent_names(
                         runtime,

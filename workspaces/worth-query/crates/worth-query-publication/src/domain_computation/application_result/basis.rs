@@ -16,9 +16,20 @@ pub struct WorthQueryPublishedApplicationBasis {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryPublishedApplicationBasisPosture {
     SelectedProduct,
+    Withheld,
 }
 
 impl WorthQueryPublishedApplicationBasis {
+    pub(super) const fn withheld() -> Self {
+        Self {
+            runtime_instance: 0,
+            branch: String::new(),
+            snapshot: 0,
+            version: 0,
+            posture: WorthQueryPublishedApplicationBasisPosture::Withheld,
+        }
+    }
+
     pub(super) fn capture(receipt: &WorthQueryApplicationQueryAccessReceipt) -> Self {
         let identity = receipt.basis_identity();
         Self {

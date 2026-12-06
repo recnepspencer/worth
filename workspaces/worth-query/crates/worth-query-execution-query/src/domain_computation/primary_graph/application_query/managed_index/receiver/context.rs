@@ -2,7 +2,7 @@
 use super::*;
 use crate::domain_computation::primary_graph::{
     application_query::{
-        authorized_read::{refresh_governed_authorization, validate_before_callback},
+        authorized_read::{admit_before_callback, refresh_governed_authorization},
         one_shot::{
             outcome::material::{retain_scope, MaterialCompletion},
             plan_admission::validate_one_shot_plan,
@@ -25,6 +25,7 @@ pub struct ParentContext<'a, S> {
     /// a pinned historical snapshot (`PinnedSnapshot.lean`).
     head_security: Option<WorthQuerySelectedProductOperation<'a, S>>,
     pub selector: Arc<WorthQueryObservedScopeSelector>,
+    pub(super) audience: Option<super::super::super::row_audience::RowAudience>,
     maintained_one_shot: bool,
 }
 impl<S: ApplicationSchema> ParentContext<'_, S> {
@@ -98,7 +99,7 @@ fn prepare_with_mode<'a, S: ApplicationSchema, B: ApplicationQueryBinding<S>>(
             plan.query.name(),
         ))
     })?;
-    validate_before_callback(execution, application, plan).map_err(|cause| {
+    let audience = admit_before_callback(execution, application, plan).map_err(|cause| {
         ReceiverCause::Read(one_shot::map_authorized_read_denial(
             cause,
             plan.query.name(),
@@ -144,6 +145,9 @@ fn prepare_with_mode<'a, S: ApplicationSchema, B: ApplicationQueryBinding<S>>(
                     .managed_source(&association.definition().parts().name)
                     .is_some()
             });
+    if audience.is_some() && !maintained_one_shot {
+        return Err(ReceiverCause::Refused(Refusal::UnsupportedMode));
+    }
     let mut head_security = None;
     if !plan.graph_work.admits_managed_product(
         selected.product().read_lease_ref(),
@@ -174,6 +178,7 @@ fn prepare_with_mode<'a, S: ApplicationSchema, B: ApplicationQueryBinding<S>>(
         selected,
         head_security,
         selector,
+        audience,
         maintained_one_shot,
     })
 }

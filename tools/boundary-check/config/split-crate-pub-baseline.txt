@@ -3164,7 +3164,6 @@ worth_query_execution_lineage::domain_computation::primary_graph::application_qu
 worth_query_execution_lineage::domain_computation::primary_graph::application_query::observed_source::source_identity::ordering
 worth_query_execution_lineage::domain_computation::primary_graph::application_query::observed_source::source_identity::runtime_commitment
 worth_query_execution_lineage::domain_computation::primary_graph::application_query::observed_source::source_identity::runtime_commitment::stable_runtime_identity
-worth_query_execution_lineage::domain_computation::primary_graph::application_query::one_shot::denial::WorthQueryApplicationOneShotDenial::scope_freshness
 worth_query_execution_lineage::domain_computation::primary_graph::application_query::one_shot::denial::scope_freshness_denial
 worth_query_execution_lineage::domain_computation::primary_graph::application_query::projection::WorthQueryApplicationProjectionRow::disclosed_optional
 worth_query_execution_lineage::domain_computation::primary_graph::application_query::projection::WorthQueryApplicationProjectionRow::disclosed_optional_aspect_field
@@ -4931,7 +4930,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_quer
 worth_query_execution_query::domain_computation::primary_graph::application_query::authorized_read::selected_read::SelectedAuthorizedReadStop
 worth_query_execution_query::domain_computation::primary_graph::application_query::authorized_read::selected_read::execute_selected_authorized_body_with_native_access
 worth_query_execution_query::domain_computation::primary_graph::application_query::authorized_read::selected_read::execute_selected_authorized_read_with_native_access
-worth_query_execution_query::domain_computation::primary_graph::application_query::authorized_read::validation::validate_before_callback
 worth_query_execution_query::domain_computation::primary_graph::application_query::authorized_read::validation::validate_current_read_at_basis
 worth_query_execution_query::domain_computation::primary_graph::application_query::basis::admission::admit_application_query_basis
 worth_query_execution_query::domain_computation::primary_graph::application_query::basis::admission::admit_application_query_permission_basis
@@ -5091,7 +5089,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_quer
 worth_query_execution_query::domain_computation::primary_graph::application_query::live_inline_type_budget::collect
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::adapter::InstalledIndexProvider
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::adapter::TypedIndexProvider
-worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::adapter::execution::ErasedIndexExecutor
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::adapter::history::relevant
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::admitted_read::admit_parent
 worth_query_execution_query::domain_computation::primary_graph::application_query::managed_index::admitted_read::decision::DecisionSource
@@ -5447,7 +5444,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_quer
 worth_query_execution_query::domain_computation::primary_graph::application_query::read_execution::root_selection::path_union::select_paths
 worth_query_execution_query::domain_computation::primary_graph::application_query::read_execution::root_selection::path_union::select_root_path_union
 worth_query_execution_query::domain_computation::primary_graph::application_query::read_execution::root_selection::path_union::traversal_denial
-worth_query_execution_query::domain_computation::primary_graph::application_query::read_execution::root_selection::select_applied_source_root
 worth_query_execution_query::domain_computation::primary_graph::application_query::read_execution::root_selection::select_bounded_roots
 worth_query_execution_query::domain_computation::primary_graph::application_query::read_execution::root_selection::work::RootSelectionWork
 worth_query_execution_query::domain_computation::primary_graph::application_query::read_execution::root_selection::work::RootSelectionWork::charge_native_source

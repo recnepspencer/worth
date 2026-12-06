@@ -173,6 +173,17 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
         let requirement = match installed.query().authorization() {
             WorthQueryInstalledApplicationQueryAuthorization::Public => return Ok(()),
             WorthQueryInstalledApplicationQueryAuthorization::Ability(requirement) => requirement,
+            WorthQueryInstalledApplicationQueryAuthorization::RowAbility(requirement) => {
+                return Err(SourceQueryObservationStop::Preparation {
+                    phase: SourceQueryPreparationPhase::Permission,
+                    cause: WorthQueryApplicationQueryAdmissionDenial::from_authorization(
+                        WorthQueryOperationAuthorizationDenial::new(
+                            AuthorizationDenial::Refused(AuthorizationRefusal::PermissionDenied),
+                            requirement.policy(),
+                        ),
+                    ),
+                });
+            }
         };
         let retained_principal = self
             .shared

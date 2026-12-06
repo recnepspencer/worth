@@ -1,8 +1,10 @@
+use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_installation::facade::{
     WorthQueryInstalledApplicationQuery, WorthQueryInstalledApplicationQueryAuthorization,
 };
 
+use super::row_audience::RowAudience;
 use super::{WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationQueryAccessContext};
 use crate::domain_computation::authorization::admission::policy_decision::WorthQueryInstalledPolicySubject;
 use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
@@ -83,7 +85,8 @@ where
         >,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
         let requirement = match plan.query.authorization() {
-            WorthQueryInstalledApplicationQueryAuthorization::Public => return Ok(()),
+            WorthQueryInstalledApplicationQueryAuthorization::Public
+            | WorthQueryInstalledApplicationQueryAuthorization::RowAbility(_) => return Ok(()),
             WorthQueryInstalledApplicationQueryAuthorization::Ability(requirement) => requirement,
         };
         let subject = WorthQueryInstalledPolicySubject {
@@ -104,5 +107,61 @@ where
             ));
         }
         Ok(())
+    }
+
+    pub(super) fn admit_row_audience<Q, P, R, A, I, C>(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        runtime: &worth_relational::facade::runtime::RelationalRuntime,
+        security: &worth_relational::facade::snapshots::SnapshotHandle,
+        plan: &WorthQueryAdmittedApplicationQueryPlan<'_, Schema, Q, P, R, A, I, C>,
+    ) -> Result<Option<RowAudience>, WorthQueryOperationAuthorizationDenial> {
+        let WorthQueryInstalledApplicationQueryAuthorization::RowAbility(requirement) =
+            plan.query.authorization()
+        else {
+            return Ok(None);
+        };
+        let refused = |kind| WorthQueryOperationAuthorizationDenial::new(AuthorizationDenial::Refused(kind), requirement.policy());
+        let principal = plan.principal.principal_entity_id();
+        let truth = plan.basis.snapshot_handle();
+        let truth_commit = plan.basis.relational_observation().commit_id();
+        let same_basis = truth.runtime_instance_id() == security.runtime_instance_id()
+            && truth.branch_id() == security.branch_id()
+            && truth.version_id() == security.version_id();
+        let security_commit = if same_basis {
+            truth_commit
+        } else {
+            Some(
+                runtime
+                    .history()
+                    .immutable_commit_receipt_for_version(security.version_id())
+                    .ok_or_else(|| refused(Refusal::StaleAuthorization))?
+                    .commit_id,
+            )
+        };
+        let current = self.resolve_governed_subject_reach_at(
+            execution,
+            runtime,
+            (security, false, security_commit),
+            principal,
+            requirement,
+        )?;
+        let truth = if same_basis {
+            current.clone()
+        } else if current.is_some() {
+            plan.authorization
+                .validate_currentness_in(execution, runtime, truth, self.authorization.bridge())
+                .map_err(|kind| WorthQueryOperationAuthorizationDenial::new(kind, requirement.policy()))?;
+            self.resolve_governed_subject_reach_at(
+                execution,
+                runtime,
+                (truth, true, truth_commit),
+                principal,
+                requirement,
+            )?
+        } else {
+            None
+        };
+        Ok(Some(RowAudience::new(current, truth, security.clone())))
     }
 }

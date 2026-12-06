@@ -11,6 +11,9 @@ pub(in super::super) fn select_applied_discovery_roots(
     plan: &ReadPlan<'_>,
     interruption: super::super::ReadInterruption<'_>,
 ) -> Result<BoundedRootSelection, WorthQueryApplicationReadExecutionDenial> {
+    if plan.contract.requires_row_audience() {
+        return Err(path_union::traversal_denial(plan.name));
+    }
     let paths = plan.contract.root_paths();
     if paths.is_empty() {
         return select_applied_source_root(runtime, execution, graph, plan, interruption);

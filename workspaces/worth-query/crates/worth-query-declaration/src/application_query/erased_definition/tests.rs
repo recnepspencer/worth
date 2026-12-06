@@ -11,8 +11,9 @@ use crate::application_query::{
     WorthQueryPortableApplicationQueryResultShapeParts,
 };
 use crate::application_schema::{
-    validate_portable_application_schema_freshly, ApplicationEntityRef, ApplicationSchemaMember,
-    WorthQueryPortableApplicationSchemaParts, WorthQueryPortableApplicationSchemaRecord,
+    validate_portable_application_schema_freshly, ApplicationAbilityRef, ApplicationEntityRef,
+    ApplicationSchemaMember, WorthQueryPortableApplicationSchemaParts,
+    WorthQueryPortableApplicationSchemaRecord,
 };
 use crate::archive_decode_authority::ARCHIVE_DECODE;
 use crate::portable_identity::WorthQueryPortableTypeIdentity;
@@ -144,6 +145,32 @@ fn incomplete_disclosure_capability_is_total_to_construct_but_fails_fresh_valida
 }
 
 #[test]
+fn row_disclosure_refuses_field_governance() {
+    struct ReadRow;
+    crate::worth_query_capability!(ReadRestricted in Schema);
+    crate::worth_query_disclosure_classification!(Restricted);
+
+    let ability = ApplicationAbilityRef::<Schema, ReadRow, Entity>::from_schema_identifiers(
+        "ReadRow", "Entity",
+    );
+    assert!(typed_query(ApplicationQueryDisclosureContract::public())
+        .disclose_rows_by(ability)
+        .build()
+        .is_ok());
+
+    for disclosure in [
+        ApplicationQueryDisclosureContract::governed_by(Restricted, ReadRestricted::reference()),
+        ApplicationQueryDisclosureContract::installed_policy(Restricted),
+    ] {
+        assert!(typed_query(disclosure.clone()).build().is_ok());
+        assert!(matches!(
+            typed_query(disclosure).disclose_rows_by(ability).build(),
+            Err(ApplicationQueryDefinitionDenial::InvalidDisclosureContract)
+        ));
+    }
+}
+
+#[test]
 fn disclosure_field_masks_must_match_the_typed_selector_contract() {
     let mut parts = dynamically_owned_parts();
     let field = FieldKey::new("HiddenField").expect("fixture field key is valid");
@@ -180,6 +207,15 @@ fn disclosure_field_masks_must_match_the_typed_selector_contract() {
 }
 
 fn typed_definition() -> ErasedApplicationQueryDefinition {
+    typed_query(ApplicationQueryDisclosureContract::public())
+        .build()
+        .expect("the typed fixture is valid")
+        .into_erased()
+}
+
+fn typed_query(
+    disclosure: ApplicationQueryDisclosureContract,
+) -> ApplicationQueryDefinitionBuilder<Schema, Query, Parameters, Result, Entity> {
     let entity = ApplicationEntityRef::<Schema, Entity>::from_schema_identifier("Entity");
     let shape = ApplicationQueryResultShapeBuilder::<
         Schema,
@@ -194,13 +230,10 @@ fn typed_definition() -> ErasedApplicationQueryDefinition {
         .scope(entity)
         .result_shape(shape)
         .cardinality(ApplicationQueryCardinality::ExactlyOne)
-        .disclosure(ApplicationQueryDisclosureContract::public())
+        .disclosure(disclosure)
         .basis_support(ApplicationQueryBasisSupport::current_and_pinned())
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public()
-        .build()
-        .expect("the typed fixture is valid")
-        .into_erased()
 }
 
 fn dynamically_owned_parts() -> WorthQueryPortableApplicationQueryParts {

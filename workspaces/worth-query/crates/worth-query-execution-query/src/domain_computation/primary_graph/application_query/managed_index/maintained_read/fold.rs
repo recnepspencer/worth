@@ -29,7 +29,7 @@ where
     S: ApplicationSchema + 'static,
     I: WorthQueryManagedIndexFold<S>,
 {
-    let (source, observation, authorization) = read_source::<S, I>(
+    let (source, material, authorization) = read_source::<S, I>(
         execution,
         access,
         parent,
@@ -37,8 +37,12 @@ where
         selector,
         adapter,
         allocation,
+        None,
         native,
     )?;
+    let (IndexSource::Shared(observation), Some(authorization)) = (material, authorization) else {
+        return Err(Denial::ForeignAssociation);
+    };
     let witness = IndexRootWitness::<S, I>::admit(observation.payload().as_ref())
         .filter(|witness| witness.root().is_installed_by(adapter))
         .ok_or(Denial::ForeignAssociation)?;

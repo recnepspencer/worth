@@ -17,7 +17,7 @@ mod checkpoint;
 mod execution;
 mod fold;
 mod history;
-pub use execution::ErasedIndexExecutor;
+pub(super) use execution::ErasedIndexExecutor;
 
 pub trait InstalledIndexProvider<S, I>: Send + Sync
 where

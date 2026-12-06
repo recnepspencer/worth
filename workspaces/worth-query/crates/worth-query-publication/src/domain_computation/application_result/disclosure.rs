@@ -1,5 +1,6 @@
 use worth_query_execution::facade::primary_graph::{
     WorthQueryApplicationDisclosureReceipt, WorthQueryApplicationDisclosureReceiptPosture,
+    WorthQueryApplicationQueryAccessReceipt,
 };
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -28,6 +29,7 @@ impl WorthQueryPublishedApplicationDisclosureIdentity {
 pub enum WorthQueryPublishedApplicationDisclosurePosture {
     Public,
     Governed,
+    RowScoped,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -104,7 +106,32 @@ const fn posture_axis(posture: WorthQueryPublishedApplicationDisclosurePosture) 
     match posture {
         WorthQueryPublishedApplicationDisclosurePosture::Public => "public",
         WorthQueryPublishedApplicationDisclosurePosture::Governed => "governed",
+        WorthQueryPublishedApplicationDisclosurePosture::RowScoped => "row-scoped",
     }
+}
+
+pub(super) fn row_receipt(
+    terminal: &WorthQueryApplicationQueryAccessReceipt,
+) -> super::WorthQueryApplicationQueryPublicationReceipt {
+    let posture = WorthQueryPublishedApplicationDisclosurePosture::RowScoped;
+    let identity = WorthQueryPublishedApplicationDisclosureIdentity {
+        posture,
+        disclosure_decision_count: 0,
+        disclosed_value_count: 0,
+        omitted_value_count: 0,
+        authorization_decision_fact_count: 0,
+    };
+    super::WorthQueryApplicationQueryPublicationReceipt::for_row_disclosure(
+        terminal,
+        WorthQueryPublishedApplicationDisclosure {
+            identity,
+            posture,
+            disclosure_decision_count: 0,
+            disclosed_value_count: 0,
+            omitted_value_count: 0,
+            authorization_decision_fact_count: 0,
+        },
+    )
 }
 
 #[cfg(test)]

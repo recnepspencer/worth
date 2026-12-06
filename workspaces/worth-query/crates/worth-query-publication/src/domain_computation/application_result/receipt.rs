@@ -61,6 +61,9 @@ impl WorthQueryApplicationQueryPublicationReceipt {
             worth_query_execution::facade::causal_inspection::WorthQueryApplicationQueryObservation,
         >,
     ) -> Self {
+        if terminal.is_row_disclosed() {
+            return super::disclosure::row_receipt(terminal);
+        }
         let disclosure = WorthQueryPublishedApplicationDisclosure::capture(terminal.disclosure());
         Self {
             observation,
@@ -76,6 +79,28 @@ impl WorthQueryApplicationQueryPublicationReceipt {
                 terminal.canonical_work().publication(),
             ),
             terminal_release: WorthQueryPublishedApplicationQueryTerminalRelease::capture(terminal),
+        }
+    }
+
+    pub(super) fn for_row_disclosure(
+        terminal: &WorthQueryApplicationQueryAccessReceipt,
+        disclosure: WorthQueryPublishedApplicationDisclosure,
+    ) -> Self {
+        let read_work = WorthQueryPublishedApplicationReadWork::disclosed_projection(terminal);
+        Self {
+            observation: None,
+            query_identity: terminal.query_identity().digest().render_hex_bytes(),
+            parameter_binding_identity: terminal.parameter_binding_identity().render_hex_bytes(),
+            basis: WorthQueryPublishedApplicationBasis::withheld(),
+            result_count: terminal.result_count(),
+            ordinary_work_units: read_work.total_work_units(),
+            read_work,
+            authorization_work_units: 0,
+            disclosure,
+            publication_work: WorthQueryPublishedCanonicalWork::from_owner(
+                worth_query_installation::facade::WorthQueryCanonicalWorkEvidence::zero(),
+            ),
+            terminal_release: WorthQueryPublishedApplicationQueryTerminalRelease::withheld(),
         }
     }
 

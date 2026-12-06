@@ -1,6 +1,10 @@
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/receiver/context.rs:73-179 sha256:059a85cbb2b07ea9c680bdd8d91b94c7e0cf706403f590c08f7f8927a360a436
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorization_observation.rs:60-107 sha256:969832aa46f6aba743a3a2a83a804a008efdc92494d9f2cf337151b1386202bc
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read.rs:219-239 sha256:644f1971d2b5e0bf9ac2290e5c7956d4423f7f7f8138ef091b53cbc1ce0afdab
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/receiver/context.rs:74-184 sha256:52db40c60276062efce91c78c40d0208d180e0570c2bcd72096e7ae8e2b99e0d
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorization_observation.rs:62-110 sha256:7db9cab252f4aa547f58d395968269df700fad18a69491df69f6d0e41ad52e5c
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read.rs:267-288 sha256:3ee151e9d26ad441755ee52fa2cb8e6f98eb0eb364191ebbbdd240f095d94161
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/row_audience.rs:20-40 sha256:7dd6e46367b0707b1c441957a0fa877b11c06e0558856339bd8f47a91c6c2943
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read/source_material.rs:24-40 sha256:0df66ab1b7311001108cfea77120bf656107ee6cfbf781ac4b5b96f53dd56357
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/source/occurrences/audience.rs:18-41 sha256:be90411243c4bff8efa5b6d3ef97deac1344987ff657ac14eab6924bf1a4cd1c
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/maintained_read.rs:102-110 sha256:97c433e764bd23748a1fac6dff3d06b494267f27e1624ac695567da16195e0c9
 import StoreM4.PinSafety
 
 /-!
@@ -127,6 +131,41 @@ theorem unauthorized_source_denied_before_pinned_lookup {Page : Type}
     (state : ManagedIndexState Page) (custody : SnapshotCustody Page) :
     readPinnedSnapshot true false allowColdBuild coldBuilder state custody =
       PinnedReadOutcome.deniedUnauthorized := rfl
+
+/-! ## The Source of a row-disclosed Parent
+
+Row identity is the complete occurrence identity. An input row carries all
+provider-visible values, including terms and document length. Provider build,
+scoring, limit and projection operate on this one admitted input.
+-/
+
+def rowAudience (atTruth atHead : RootId → Bool) (row : RootId) : Bool :=
+  atTruth row && atHead row
+
+def readRowAudience {Row Answer : Type}
+    (evaluate : List (RootId × Row) → Answer)
+    (atTruth atHead : RootId → Bool) (source : List (RootId × Row)) : Answer :=
+  evaluate (source.filter fun row => rowAudience atTruth atHead row.1)
+
+theorem revoked_row_outside_pinned_audience
+    (atTruth atHead : RootId → Bool) (row : RootId)
+    (revoked : atHead row = false) : rowAudience atTruth atHead row = false := by
+  simp [rowAudience, revoked]
+
+theorem hidden_source_rows_leave_provider_input_unchanged {Row Answer : Type}
+    (evaluate : List (RootId × Row) → Answer)
+    (atTruth atHead : RootId → Bool) (source hidden : List (RootId × Row))
+    (withheld : ∀ row ∈ hidden, rowAudience atTruth atHead row.1 = false) :
+    readRowAudience evaluate atTruth atHead (source ++ hidden) =
+      readRowAudience evaluate atTruth atHead source := by
+  have hiddenEmpty : hidden.filter (fun row => rowAudience atTruth atHead row.1) = [] := by
+    induction hidden with
+    | nil => rfl
+    | cons row rest ih =>
+      have head := withheld row (by simp)
+      have tail := ih (fun value member => withheld value (List.mem_cons_of_mem _ member))
+      simp [head, tail]
+  simp [readRowAudience, List.filter_append, hiddenEmpty]
 
 /-- When a snapshot is pinned while `ready`, its captured shared `Arc` root
     remains readable and bit-for-bit identical even after subsequent commits,

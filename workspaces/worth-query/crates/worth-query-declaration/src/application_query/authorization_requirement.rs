@@ -7,6 +7,11 @@ pub enum ApplicationQueryAuthorizationRequirement {
         ability: String,
         scope_entity: String,
     },
+    /// Applies an entity-scoped ability to each root admitted into the query.
+    RowAbility {
+        ability: String,
+        scope_entity: String,
+    },
 }
 
 impl ApplicationQueryAuthorizationRequirement {
@@ -23,17 +28,28 @@ impl ApplicationQueryAuthorizationRequirement {
         }
     }
 
+    pub(crate) fn for_rows<Schema, Ability, Root>(
+        ability: ApplicationAbilityRef<Schema, Ability, Root>,
+    ) -> Self {
+        Self::RowAbility {
+            ability: ability.name().to_owned(),
+            scope_entity: ability.scope().to_owned(),
+        }
+    }
+
     pub fn ability(&self) -> Option<&str> {
         match self {
             Self::Public => None,
-            Self::Ability { ability, .. } => Some(ability.as_str()),
+            Self::Ability { ability, .. } | Self::RowAbility { ability, .. } => Some(ability),
         }
     }
 
     pub fn scope_entity(&self) -> Option<&str> {
         match self {
             Self::Public => None,
-            Self::Ability { scope_entity, .. } => Some(scope_entity.as_str()),
+            Self::Ability { scope_entity, .. } | Self::RowAbility { scope_entity, .. } => {
+                Some(scope_entity)
+            }
         }
     }
 }

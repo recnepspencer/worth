@@ -46,6 +46,14 @@ pub(in crate::record) fn write_authorization(
             output.text(ability)?;
             output.text(scope_entity)
         }
+        ApplicationQueryAuthorizationRequirement::RowAbility {
+            ability,
+            scope_entity,
+        } => {
+            output.u16(3)?;
+            output.text(ability)?;
+            output.text(scope_entity)
+        }
     }
 }
 
@@ -55,6 +63,10 @@ pub(in crate::record) fn decode_authorization(
     match input.u16()? {
         1 => Ok(ApplicationQueryAuthorizationRequirement::Public),
         2 => Ok(ApplicationQueryAuthorizationRequirement::Ability {
+            ability: input.text()?.to_owned(),
+            scope_entity: input.text()?.to_owned(),
+        }),
+        3 => Ok(ApplicationQueryAuthorizationRequirement::RowAbility {
             ability: input.text()?.to_owned(),
             scope_entity: input.text()?.to_owned(),
         }),

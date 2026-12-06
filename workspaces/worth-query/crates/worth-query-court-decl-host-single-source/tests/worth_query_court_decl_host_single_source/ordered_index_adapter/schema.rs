@@ -59,7 +59,10 @@ entity_decl!(ExternalMapping, (ExternalIdentity,), (MappingTarget,));
 entity_decl!(
     Principal,
     (PrincipalFacts,),
-    (super::authorization::WorkspaceEditor,)
+    (
+        super::authorization::WorkspaceEditor,
+        super::row_disclosure::RowAudienceScope
+    )
 );
 entity_decl!(Workspace, (WorkspaceFacts,), (ContainsTask,));
 entity_decl!(TaskItem, (TaskFacts,), ());

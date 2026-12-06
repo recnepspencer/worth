@@ -1,6 +1,7 @@
 //! One erased entrance on the same typed installed provider allocation.
 use super::{InstalledIndexProvider, TypedIndexProvider};
 use crate::domain_computation::primary_graph::application_query::disclosure::WorthQueryApplicationQueryGovernance;
+use crate::domain_computation::primary_graph::application_query::row_audience::RowAudience;
 use crate::domain_computation::primary_graph::application_query::{
     output_source_observation::SourceQueryReaderAccess, ApplicationQueryNativeAccess,
     WorthQueryObservedScopeSelector,
@@ -29,7 +30,7 @@ use worth_query_declaration::facade::{
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent;
 
-pub trait ErasedIndexExecutor<S>: Send + Sync {
+pub(in crate::domain_computation::primary_graph::application_query::managed_index) trait ErasedIndexExecutor<S>: Send + Sync {
     fn admits(&self, association: &WorthQueryInstalledManagedIndexParent) -> bool;
     #[allow(clippy::too_many_arguments)]
     fn select<'a, 'request, 'authority>(
@@ -61,6 +62,7 @@ pub trait ErasedIndexExecutor<S>: Send + Sync {
         parameters: &Parameters,
         governance: &WorthQueryApplicationQueryGovernance,
         allocation: &Arc<SourceFactsAllocation>,
+        audience: Option<&RowAudience>,
         native: &mut ApplicationQueryNativeAccess<'_>,
     ) -> Result<ManagedSelectionLease<'a, 'request, 'authority>, Denial>;
     #[allow(clippy::too_many_arguments)]
@@ -140,6 +142,7 @@ where
                 parameters,
                 governance,
                 allocation,
+                None,
                 &mut ApplicationQueryNativeAccess::acquire(),
             );
         }
@@ -182,6 +185,7 @@ where
         parameters: &Parameters,
         governance: &WorthQueryApplicationQueryGovernance,
         allocation: &Arc<SourceFactsAllocation>,
+        audience: Option<&RowAudience>,
         native: &mut ApplicationQueryNativeAccess<'_>,
     ) -> Result<ManagedSelectionLease<'a, 'request, 'authority>, Denial> {
         if !self.installed.admits_association(association) {
@@ -201,6 +205,7 @@ where
             parameters,
             governance,
             allocation,
+            audience,
             native,
         )
     }

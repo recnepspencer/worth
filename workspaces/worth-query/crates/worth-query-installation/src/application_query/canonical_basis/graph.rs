@@ -19,6 +19,9 @@ pub(in crate::application_query) fn prepare_graph_basis(
         text("root-entity", &meaning.root_entity),
         text("cardinality", cardinality_name(meaning.cardinality)),
     ];
+    if meaning.requires_row_audience {
+        entries.push(text("row-membership", "admitted-audience"));
+    }
     if let Some(orbit) = &meaning.orbit {
         entries.extend([
             text("orbit.query-type", orbit.query_type()),

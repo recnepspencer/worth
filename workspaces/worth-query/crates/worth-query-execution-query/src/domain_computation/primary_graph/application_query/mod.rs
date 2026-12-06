@@ -93,6 +93,7 @@ pub use read_execution::{
 };
 pub mod readiness;
 pub mod root_window;
+mod row_audience;
 pub use root_window::{
     compute_admitted_request_binding_digest, compute_resume_anchor_proof,
     WorthQueryApplicationRootWindow, WorthQueryApplicationRootWindowBoundary,

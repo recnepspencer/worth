@@ -146,10 +146,19 @@ where
         ApplicationQueryAuthorizationRequirement::Ability {
             ability,
             scope_entity,
+        }
+        | ApplicationQueryAuthorizationRequirement::RowAbility {
+            ability,
+            scope_entity,
         } => schema
             .installed_ability_requirement(ability, scope_entity)
             .cloned()
-            .map(WorthQueryInstalledApplicationQueryAuthorization::Ability)
+            .map(|requirement| match definition.authorization() {
+                ApplicationQueryAuthorizationRequirement::RowAbility { .. } => {
+                    WorthQueryInstalledApplicationQueryAuthorization::RowAbility(requirement)
+                }
+                _ => WorthQueryInstalledApplicationQueryAuthorization::Ability(requirement),
+            })
             .ok_or_else(|| {
                 WorthQueryApplicationQueryInstallationDenial::new(
                     WorthQueryApplicationQueryInstallationDenialKind::AuthorizationNotInstalled,

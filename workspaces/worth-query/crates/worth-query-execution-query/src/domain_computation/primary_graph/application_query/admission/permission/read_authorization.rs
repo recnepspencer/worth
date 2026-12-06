@@ -58,7 +58,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let principal_currentness =
             principal_dependency::capture(self, access.principal(), session.identity())?;
         let (authorization, work) = match query.authorization() {
-            WorthQueryInstalledApplicationQueryAuthorization::Public => (
+            WorthQueryInstalledApplicationQueryAuthorization::Public
+            | WorthQueryInstalledApplicationQueryAuthorization::RowAbility(_) => (
                 WorthQueryRetainedAuthorizationDecisionFacts::principal(principal_currentness),
                 WorthQueryApplicationAuthorizationWorkEvidence::from_dependencies(&[]),
             ),

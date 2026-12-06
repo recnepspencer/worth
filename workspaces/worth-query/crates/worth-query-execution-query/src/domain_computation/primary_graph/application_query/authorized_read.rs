@@ -32,7 +32,7 @@ pub enum WorthQueryAuthorizedApplicationReadDenial {
 }
 
 mod validation;
-pub use validation::validate_before_callback;
+pub(super) use validation::admit_before_callback;
 mod ordinary;
 pub use ordinary::{execute_authorized_read, execute_authorized_read_with_access};
 

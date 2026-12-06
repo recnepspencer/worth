@@ -21,7 +21,8 @@ pub(crate) fn bind_query_obligations(
     disclosure_capabilities: &[WorthQueryInstalledGraphCapabilityRequirement],
 ) -> Result<WorthQueryInstalledGraphObligationSet, WorthQueryGraphObligationInstallationDenial> {
     let maximum_authorization_facts = match authorization {
-        WorthQueryInstalledApplicationQueryAuthorization::Public => 0,
+        WorthQueryInstalledApplicationQueryAuthorization::Public
+        | WorthQueryInstalledApplicationQueryAuthorization::RowAbility(_) => 0,
         WorthQueryInstalledApplicationQueryAuthorization::Ability(requirement) => {
             requirement.policy_paths().len().max(1)
         }

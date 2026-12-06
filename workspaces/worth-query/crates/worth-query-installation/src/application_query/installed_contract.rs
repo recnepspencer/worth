@@ -29,6 +29,7 @@ use worth_query_declaration::facade::{
 pub enum WorthQueryInstalledApplicationQueryAuthorization {
     Public,
     Ability(WorthQueryInstalledAbilityRequirement),
+    RowAbility(WorthQueryInstalledAbilityRequirement),
 }
 
 pub struct WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope> {

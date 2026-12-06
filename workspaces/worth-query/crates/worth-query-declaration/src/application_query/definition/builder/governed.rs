@@ -3,12 +3,31 @@
 use super::*;
 use crate::application_query::ApplicationQueryInfluenceContract;
 use crate::application_schema::{
-    fragment::RecordSelection, ApplicationEncodedScalarValue, ApplicationScalarValueBinding,
+    fragment::RecordSelection, ApplicationAbilityRef, ApplicationEncodedScalarValue,
+    ApplicationScalarValueBinding,
 };
 
 impl<Schema, Query, Parameters, QueryResult, Scope>
     ApplicationQueryDefinitionBuilder<Schema, Query, Parameters, QueryResult, Scope>
 {
+    /// Admit a root into a one-shot query only when the principal holds this
+    /// ability on it. The ability's installed scope paths govern membership.
+    /// The query uses a public field disclosure contract.
+    pub fn disclose_rows_by<Ability, Root>(
+        mut self,
+        ability: ApplicationAbilityRef<Schema, Ability, Root>,
+    ) -> Self {
+        if ability.scope() != self.definition.root_entity
+            || self.definition.authorization != ApplicationQueryAuthorizationRequirement::Public
+        {
+            self.defer_invalid_disclosure();
+        } else {
+            self.definition.authorization =
+                ApplicationQueryAuthorizationRequirement::for_rows(ability);
+        }
+        self
+    }
+
     /// Governs internal use of `field` (a scope key or predicate field the
     /// result does not project) by `disclosure_value` under `influence`.
     ///

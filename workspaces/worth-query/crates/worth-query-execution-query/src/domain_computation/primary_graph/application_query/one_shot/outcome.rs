@@ -311,7 +311,8 @@ where
         authorization_work,
         plan.governance.receipt(),
         kernel_receipt,
-    );
+    )
+    .with_row_disclosure(plan.query.read_graph().requires_row_audience());
     Ok(CompletedOneShotRead {
         read: WorthQueryApplicationOneShotResult {
             rows,
