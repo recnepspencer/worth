@@ -21,6 +21,9 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         ) {
             return None;
         }
-        Some((&pinned.definition.kind, pinned.generation.clone()?))
+        Some((
+            &pinned.definition.kind,
+            pinned.selection.materialized()?.clone(),
+        ))
     }
 }

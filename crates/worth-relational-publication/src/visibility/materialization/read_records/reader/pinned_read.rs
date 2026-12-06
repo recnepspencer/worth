@@ -166,12 +166,12 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
             .get(&index)
             .map(|entry| entry.definition.as_ref())
     }
-    /// `None` records genuine generation absence after checkpoint admission.
+    /// The materialized generation's identity, when the selected index has one.
     pub fn index_generation(&self, index: DerivedIndexId) -> Option<DerivedIndexGenerationId> {
         self.indexes
             .get(&index)?
-            .generation
-            .as_ref()
+            .selection
+            .materialized()
             .map(|generation| generation.generation_id)
     }
 }

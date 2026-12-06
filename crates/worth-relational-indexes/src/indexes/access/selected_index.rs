@@ -14,7 +14,25 @@ use worth_relational_contracts::internal_port::indexes::data::definition::Derive
 #[derive(Clone, Debug)]
 pub struct PinnedIndex {
     pub definition: RetainedDerivedIndexDefinition,
-    pub generation: Option<SharedDerivedIndexGeneration>,
+    pub selection: PinnedIndexSelection,
+}
+
+#[derive(Clone, Debug)]
+pub enum PinnedIndexSelection {
+    Materialized(SharedDerivedIndexGeneration),
+    /// The exact basis certifies that this index has no entries.
+    Empty,
+    Unavailable,
+}
+
+impl PinnedIndexSelection {
+    /// For contracts that require a generation payload and its identity.
+    pub fn materialized(&self) -> Option<&SharedDerivedIndexGeneration> {
+        match self {
+            Self::Materialized(generation) => Some(generation),
+            Self::Empty | Self::Unavailable => None,
+        }
+    }
 }
 
 /// An ordered selection of immutable index handles. A scalar lookup carries
@@ -25,10 +43,7 @@ pub struct PinnedIndexes(SmallVec<[(DerivedIndexId, PinnedIndex); 1]>);
 impl PinnedIndexes {
     pub fn pin(
         definitions: impl IntoIterator<Item = (DerivedIndexId, RetainedDerivedIndexDefinition)>,
-        mut generation: impl FnMut(
-            DerivedIndexId,
-            &RetainedDerivedIndexDefinition,
-        ) -> Option<SharedDerivedIndexGeneration>,
+        mut select: impl FnMut(DerivedIndexId, &RetainedDerivedIndexDefinition) -> PinnedIndexSelection,
     ) -> Self {
         let mut selection: SmallVec<[_; 1]> = definitions.into_iter().collect();
         selection.sort_by_key(|(index, _)| *index);
@@ -45,12 +60,12 @@ impl PinnedIndexes {
             selection
                 .into_iter()
                 .map(|(index, definition)| {
-                    let generation = generation(index, &definition);
+                    let selection = select(index, &definition);
                     (
                         index,
                         PinnedIndex {
                             definition,
-                            generation,
+                            selection,
                         },
                     )
                 })
@@ -106,7 +121,7 @@ pub(super) fn admit_pinned_generation<E>(
     unavailable: impl FnOnce() -> E,
 ) -> Result<&SharedDerivedIndexGeneration, E> {
     selected
-        .and_then(|index| index.generation.as_ref())
+        .and_then(|index| index.selection.materialized())
         .ok_or_else(unavailable)
 }
 

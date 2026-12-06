@@ -122,8 +122,8 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         match &selected.definition.kind {
             DerivedIndexKind::RelationField { field_locator } if field_locator == scope.locator => {
                 selected
-                    .generation
-                    .as_ref()
+                    .selection
+                    .materialized()
                     .map(Some)
                     .ok_or(Cause::EquivalenceContractUnavailable)
             }

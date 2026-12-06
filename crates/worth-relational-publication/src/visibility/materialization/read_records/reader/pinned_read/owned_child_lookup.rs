@@ -10,6 +10,7 @@ use contracts::{
 };
 use worth_execution::{ExecutionRequest, MapKernelContext};
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
+use worth_relational_indexes::internal_port::indexes::access::selected_index::PinnedIndexSelection;
 
 /// The installed law and one key under one owner.
 #[derive(Clone, Copy, Debug)]
@@ -76,9 +77,10 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
                         context,
                         &mut examined,
                     )?
-                } else {
-                    let generation = self.owned_key_generation(lookup)?;
+                } else if let Some(generation) = self.owned_key_generation(lookup)? {
                     seek(generation, lookup, context, &mut examined)?.map(|(child, _)| child)
+                } else {
+                    None
                 };
                 self.instrumentation.count_query_index_path();
                 Ok(RelationalOwnedChildAnswer { child, examined })
@@ -90,7 +92,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
     fn owned_key_generation(
         &self,
         lookup: RelationalOwnedChildLookup<'_>,
-    ) -> Result<&DerivedIndexGeneration, Cause> {
+    ) -> Result<Option<&DerivedIndexGeneration>, Cause> {
         let unavailable = Cause::EquivalenceContractUnavailable;
         let selected = self.indexes.get(&lookup.index).ok_or(unavailable)?;
         let scope = OwnedKeyScope::of(&selected.definition).ok_or(unavailable)?;
@@ -100,7 +102,11 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         {
             return Err(unavailable);
         }
-        selected.generation.as_deref().ok_or(unavailable)
+        match &selected.selection {
+            PinnedIndexSelection::Materialized(generation) => Ok(Some(generation)),
+            PinnedIndexSelection::Empty => Ok(None),
+            PinnedIndexSelection::Unavailable => Err(unavailable),
+        }
     }
 }
 
