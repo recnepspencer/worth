@@ -1,5 +1,6 @@
 //! Closed application commit receipt.
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+use worth_query_execution_contracts::facade::WorthQueryExpectedHead;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 pub mod recording;
 
@@ -94,6 +95,17 @@ impl Clone for WorthQueryApplicationCommitReceipt {
 }
 
 impl WorthQueryApplicationCommitReceipt {
+    /// The exact head installed by this commit, usable as a keyed-write
+    /// precondition even if the branch has since moved.
+    pub fn head_token(&self) -> WorthQueryExpectedHead {
+        let publication = self.committed_product_publication();
+        WorthQueryExpectedHead::new(
+            publication.product_incarnation(),
+            *publication.composite_commit(),
+            publication.product_generation().get(),
+        )
+    }
+
     pub fn product_branch(&self) -> crate::basis::WorthQueryProductBranch {
         crate::basis::WorthQueryProductBranch::from_occurrence(
             self.committed_product_publication.product_incarnation(),

@@ -1,7 +1,7 @@
 //! Caller-keyed head comparisons through the same public Host on both media.
 mod schema;
 
-use std::{path::Path, sync::Barrier, time::Duration};
+use std::{path::Path, process::Command, sync::Barrier, time::Duration};
 use worth_foundational::facade::RecordedCommitIdentity;
 
 use worth_query_decl::facade::{
@@ -23,8 +23,8 @@ use worth_query_host::{
             WorthQueryApplicationPrincipalKey,
         },
         undo::UndoHeadToken,
-        worth_query_home_program, WorthQueryHomeCloseOptions, WorthQueryHomeOpenDisposition,
-        WorthQuerySessionRunDenial,
+        worth_query_home_program, ExpectedHeadToken, WorthQueryHomeCloseOptions,
+        WorthQueryHomeOpenDisposition, WorthQuerySessionRunDenial,
     },
     Home, HomeConfig, Session,
 };
@@ -75,13 +75,13 @@ fn cold_directory_reopens_replay_the_original_at_later_heads() {
     let directory = TestDirectory::new("keyed-head-reopen");
     let path = directory.path();
     let home = open(Some(path));
-    let (r0, revision, commit, outcome, key_identity) = {
+    let (initial_wire, revision, commit, outcome, key_identity) = {
         let session = session(&home);
         let r0 = head(&session);
         let original = session.run_with_key_at_head(set(1, 10), &1, r0).unwrap();
         let receipt = original.receipt();
         (
-            r0,
+            r0.expected_head().to_opaque_string().unwrap(),
             RecordedCommitIdentity::from(*original.revision()),
             receipt.commit_reference().clone(),
             receipt.outcome_identity().unwrap(),
@@ -89,7 +89,8 @@ fn cold_directory_reopens_replay_the_original_at_later_heads() {
         )
     };
     let recover_original = |session: &Session<'_, Program>| {
-        let attempted = session.run_with_key_at_head(set(1, 10), &1, r0);
+        let expected = ExpectedHeadToken::parse_opaque_string(&initial_wire).unwrap();
+        let attempted = session.run_with_key_at_head(set(1, 10), &1, expected);
         let Err(WorthQuerySessionRunDenial::RecoveredCommitted(receipt)) = attempted else {
             panic!("expected the original Directory receipt, got {attempted:?}");
         };
@@ -111,7 +112,15 @@ fn cold_directory_reopens_replay_the_original_at_later_heads() {
         let r1 = head(&session);
         let recovered = recover_original(&session);
         assert_eq!(head(&session), r1);
-        let next = session.run_with_key_at_head(set(2, 20), &2, r1).unwrap();
+        let stale = ExpectedHeadToken::parse_opaque_string(&initial_wire).unwrap();
+        assert!(matches!(
+            session.run_with_key_at_head(set(2, 20), &2, stale),
+            Err(WorthQuerySessionRunDenial::HeadMoved)
+        ));
+        assert_eq!(head(&session), r1);
+        let next = session
+            .run_with_key_at_head(set(2, 20), &2, recovered.head_token().unwrap())
+            .unwrap();
         assert_eq!(head(&session).selected_commit(), next.revision());
         (recovered, RecordedCommitIdentity::from(*next.revision()))
     };
@@ -130,6 +139,31 @@ fn cold_directory_reopens_replay_the_original_at_later_heads() {
 
 #[test]
 fn one_shot_key_modes_publish_across_directory_reopens() {
+    const DIRECTORY: &str = "WORTH_ONE_SHOT_HEAD_DIRECTORY";
+    const EXPECTED: &str = "WORTH_ONE_SHOT_HEAD_WIRE";
+    if let Some(path) = std::env::var_os(DIRECTORY) {
+        let expected =
+            ExpectedHeadToken::parse_opaque_string(&std::env::var(EXPECTED).unwrap()).unwrap();
+        let home = open(Some(Path::new(&path)));
+        assert_eq!(
+            home.open_disposition(),
+            WorthQueryHomeOpenDisposition::Opened
+        );
+        let session = session(&home);
+        let before = head(&session);
+        let commit = session
+            .run_with_key_at_head(set(1, 30), &42, expected)
+            .unwrap();
+        let after = head(&session);
+        assert_eq!(after.selected_commit(), commit.revision());
+        assert_eq!(after.generation(), before.generation() + 1);
+        assert_eq!(commit.receipt().head_token(), after.expected_head());
+        drop(commit);
+        drop(session);
+        close(home);
+        return;
+    }
+
     let directory = TestDirectory::new("one-shot-key-modes");
     let path = directory.path();
 
@@ -143,7 +177,7 @@ fn one_shot_key_modes_publish_across_directory_reopens() {
     close(home);
 
     let home = open(Some(path));
-    let second = {
+    let expected = {
         let session = session(&home);
         let before = head(&session);
         assert_eq!(
@@ -152,26 +186,26 @@ fn one_shot_key_modes_publish_across_directory_reopens() {
         );
         let commit = session.run_with_key(set(2, 20), &41).unwrap();
         assert_eq!(head(&session).selected_commit(), commit.revision());
-        RecordedCommitIdentity::from(*commit.revision())
+        commit.receipt().head_token().to_opaque_string().unwrap()
     };
     close(home);
 
-    let home = open(Some(path));
-    {
-        let session = session(&home);
-        let before = head(&session);
-        assert_eq!(
-            RecordedCommitIdentity::from(*before.selected_commit()),
-            second
-        );
-        let commit = session
-            .run_with_key_at_head(set(1, 30), &42, before)
-            .unwrap();
-        let after = head(&session);
-        assert_eq!(after.selected_commit(), commit.revision());
-        assert_eq!(after.generation(), before.generation() + 1);
-    }
-    close(home);
+    let module = module_path!().split_once("::").unwrap().1;
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            &format!("{module}::one_shot_key_modes_publish_across_directory_reopens"),
+        ])
+        .env(DIRECTORY, path)
+        .env(EXPECTED, expected)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed; 0 failed"),
+        "the keyed writer process failed: {stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 #[test]

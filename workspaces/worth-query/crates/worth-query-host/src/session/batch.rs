@@ -9,6 +9,7 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationSchema,
 };
 use worth_query_execution::facade::primary_graph::WorthQueryAdmittedIdempotencyRead;
+use worth_query_execution::facade::product::WorthQueryExpectedHead;
 use worth_query_publication::facade::application_entry::{
     NoEditStages, WorthQueryApplicationRecoveryRequestDenial, WorthQueryEditEnvelope,
     WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
@@ -18,13 +19,13 @@ use worth_query_publication::facade::application_entry::{
 use super::WorthQueryHostSession;
 use crate::application_home::branch_catalog::HomeUndoStepLabel;
 
-use super::{UndoDenial, UndoHeadToken};
+use super::UndoDenial;
 
 pub struct SessionBatch<'call, 'home, Schema: ApplicationSchema, Program> {
     session: &'call WorthQueryHostSession<'home, Schema, Program>,
     label: Option<HomeUndoStepLabel>,
     ordered: bool,
-    expected_head: Option<UndoHeadToken>,
+    expected_head: Option<WorthQueryExpectedHead>,
 }
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
@@ -50,12 +51,13 @@ impl<Schema: ApplicationSchema, Program> SessionBatch<'_, '_, Schema, Program> {
 
     /// Requires a fresh batch to start at this branch head.
     ///
-    /// Take the token from a serving-head snapshot or the undo cursor. A
+    /// Take the token from a serving-head snapshot, undo cursor, or commit
+    /// receipt. A Directory token can also be parsed from an opaque string. A
     /// stale head yields an uncommitted `ExpectedHeadMoved` denial and leaves
     /// the caller key unused. The same key and intent recover the original
     /// receipt first, including after reopening a Directory Home.
-    pub fn at_head(mut self, expected: UndoHeadToken) -> Self {
-        self.expected_head = Some(expected);
+    pub fn at_head(mut self, expected: impl Into<WorthQueryExpectedHead>) -> Self {
+        self.expected_head = Some(expected.into());
         self
     }
 
@@ -99,7 +101,7 @@ where
     {
         let runtime = self.session.home.runtime();
         let ordered = self.ordered;
-        let expected = self.expected_head.map(UndoHeadToken::for_comparison);
+        let expected = self.expected_head;
         self.execute(|draft, phase| {
             let mut stages = if ordered {
                 draft.ordered().idempotency(key).runtime_stages(runtime)

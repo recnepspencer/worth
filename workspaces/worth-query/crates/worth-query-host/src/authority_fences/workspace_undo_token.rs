@@ -53,3 +53,12 @@
 //!     let _ = undo.redo();
 //! }
 //! ```
+//!
+//! ```compile_fail,E0308
+//! use worth_query_host::InstallableProgram;
+//! use worth_query_host::facade::{ExpectedHeadToken, undo::SessionUndo};
+//!
+//! fn undo<P: InstallableProgram>(session: &SessionUndo<'_, '_, P>, token: ExpectedHeadToken) {
+//!     let _ = session.undo(token);
+//! }
+//! ```

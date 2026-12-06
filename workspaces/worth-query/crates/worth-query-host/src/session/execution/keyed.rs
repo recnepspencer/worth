@@ -6,7 +6,6 @@ use super::{
     WorthQueryApplicationRequestMutationDenial, WorthQueryHostSession, WorthQuerySessionCommit,
     WorthQuerySessionRunDenial,
 };
-use crate::session::UndoHeadToken;
 use worth_query_execution::facade::{
     primary_graph::{WorthQueryApplicationCommitDenialKind, WorthQueryApplicationUncommitted},
     product::WorthQueryExpectedHead,
@@ -43,6 +42,7 @@ where
     /// Runs a caller-keyed mutation only if a fresh commit can start at `expected`.
     ///
     /// Obtain a head token from a serving-head snapshot or the undo cursor.
+    /// A Directory token can also be parsed from an opaque string.
     /// The token names one branch occurrence and reference generation. A
     /// fresh key at a different head returns [`WorthQuerySessionRunDenial::HeadMoved`]
     /// without consuming the key.
@@ -55,7 +55,7 @@ where
         &self,
         intent: Intent,
         idempotency_key: &<Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey,
-        expected: UndoHeadToken,
+        expected: impl Into<WorthQueryExpectedHead>,
     ) -> Result<
         WorthQuerySessionCommit<<Intent::Binding as ApplicationMutationBinding<Schema>>::Result>,
         WorthQuerySessionRunDenial<<Intent::Binding as ApplicationMutationBinding<Schema>>::Denial>,
@@ -71,7 +71,7 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
-        self.run_keyed(intent, idempotency_key, Some(&expected.for_comparison()))
+        self.run_keyed(intent, idempotency_key, Some(&expected.into()))
     }
 
     fn run_keyed<Intent>(
