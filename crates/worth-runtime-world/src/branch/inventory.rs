@@ -53,6 +53,18 @@ impl InstalledProductBranchMetadata {
     pub const fn is_archived(&self) -> bool {
         self.archived
     }
+
+    /// The original parent of an active gesture that has never served as root.
+    pub const fn unsettled_workspace_gesture_parent(&self) -> Option<u64> {
+        match self.purpose {
+            super::ProductBranchPurpose::WorkspaceGesture { parent_ordinal }
+                if !self.served_as_root && !self.archived =>
+            {
+                Some(parent_ordinal)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// Metadata-only inventory of installed branches; charges zero observation slots.

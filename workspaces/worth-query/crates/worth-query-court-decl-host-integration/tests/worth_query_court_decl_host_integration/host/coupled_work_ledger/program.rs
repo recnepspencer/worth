@@ -11,7 +11,7 @@ use worth_query_host::{
         admission::authenticated_principal::*, application_contribution::*,
         application_installation::ApplicationBuildIdentity, branches::BranchAuthorization,
         domain::WorthQueryInstalledApplicationSchema, eligibility::WorthQueryEligibilityQuestion,
-        primary_graph::*, WorthQueryHomeConfig,
+        forks::ForkAuthorization, primary_graph::*, WorthQueryHomeConfig,
     },
     Home, InstallableProgram,
 };
@@ -238,7 +238,13 @@ pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock) -> Home<Progr
     let access =
         || WorthQueryEligibilityQuestion::new(Context, branch_access(), PrincipalRow::COL.id, 1);
     let config = WorthQueryHomeConfig::new(build, ((),))
-        .with_branch_authorization(BranchAuthorization::reading(access()).creating(access()))
+        .with_branch_authorization(
+            BranchAuthorization::reading(access())
+                .creating(access())
+                .merging(access())
+                .deleting(access()),
+        )
+        .with_fork_authorization(ForkAuthorization::forking(access()))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed));
     match path {

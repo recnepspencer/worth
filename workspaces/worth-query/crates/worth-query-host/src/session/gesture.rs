@@ -1,5 +1,5 @@
-//! `'static` modal gestures: an isolated fork a desktop value keeps across
-//! frames (enter Sketch Mode, make edits, then Finish or Escape). The gesture
+//! `'static` modal gestures: an isolated fork an interactive session keeps
+//! across calls. The gesture
 //! holds its Home, so the Home refuses to retire while it is live. Every
 //! operation re-admits the session's principal on the fork, and adoption
 //! compare-and-swaps the parent head the fork was taken from.
@@ -34,7 +34,9 @@ use crate::application_home::{
 use crate::program::InstallableProgram;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
+mod pin;
 mod preview;
+pub use pin::WorkspaceGestureAdoption;
 pub use preview::OwnedPreviewSubscription;
 
 type MutationResult<Schema, Intent> =
@@ -46,9 +48,9 @@ type MutationDenial<Schema, Intent> =
         Schema,
     >>::Denial;
 
-/// One modal gesture. Settle it with [`Self::adopt`] or [`Self::cancel`];
-/// dropping it releases previews. Use cancel to retire the fork immediately.
-/// A Directory Home retires abandoned forks when it next opens.
+/// One modal gesture. Settle it with [`Self::adopt`], [`Self::adopt_and_pin`]
+/// or [`Self::cancel`]. Dropping it releases previews. Use cancel to retire
+/// the fork immediately. A Directory Home retires abandoned forks on open.
 #[must_use = "adopt or cancel the workspace gesture"]
 pub struct OwnedWorkspaceGesture<Schema: ApplicationSchema, Program> {
     home: Arc<HomeInner<Schema, Program>>,
@@ -159,6 +161,11 @@ where
 
     /// Lend a session on the gesture's fork for one call; every operation
     /// re-admits the session's principal, policy and disclosure.
+    ///
+    /// Use [`WorthQueryHostSession::batch`] with the usual output graph to
+    /// settle required outputs on the fork. Querying that session reads the
+    /// settled fork head. The parent stays at the fork base until another
+    /// writer moves it or this gesture is adopted.
     pub fn with_session<R>(
         &self,
         body: impl FnOnce(&WorthQueryHostSession<'_, Schema, Program>) -> R,

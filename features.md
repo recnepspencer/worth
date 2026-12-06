@@ -255,7 +255,9 @@ Because real-world side effects (emails, payments, hardware commands) cannot be 
 - **Tie in when:** Forking sandboxes, merging branches, or rewinding history — sandboxed forks must quarantine outbox and inbound queues, unsettled effects block merges/fast-forwards, and committed effects block history rewind.
 
 ### Modal Workspace Gestures (Interactive Drag / Edit Previews)
-For interactive studio apps (like dragging a CAD sketch or editing a document), a workspace gesture opens a lightweight modal sub-branch where edits run live with preview subscriptions. Accepting commits atomically if the parent branch hasn't moved; cancelling discards in `O(1)` time, and crashing mid-gesture automatically cleans up the orphan on next startup.
+An owned workspace gesture opens a private branch for repeated edits and live preview subscriptions. Batches settle their required outputs on that branch, so callers can query each preview while the parent head stays untouched. Cancelling retires the fork, and a Directory Home reaps abandoned forks on reopen.
+
+When the parent head still matches the fork base, `adopt_and_pin()` publishes the gesture as one labeled undo step and tries to retain an owned read snapshot at the adopted revision. If the pin is unavailable, `CommittedWithoutPin` carries the exact committed receipt for a fresh read. Undo and redo navigate the whole gesture, including its settled outputs.
 - **Tie in when:** Merging branches or running disk cleanup — active gestures must stay pinned against reclamation and block branch merges until accepted or cancelled.
 
 ### Query Post-Read Shaping (Keyset Paging, Aggregates & Rollups)
