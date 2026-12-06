@@ -24,6 +24,10 @@ impl RetainedCompositeAncestor {
         &self.source
     }
 
+    pub(crate) fn shared_source(&self) -> Arc<CompositeRuntimeWorldCommit> {
+        Arc::clone(&self.source)
+    }
+
     pub fn target(&self) -> &CompositeCommitIdentity {
         &self.target
     }

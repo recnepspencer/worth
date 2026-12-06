@@ -1,3 +1,6 @@
+mod original_publication;
+pub(super) use original_publication::observe_original_publication_ancestor;
+
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 

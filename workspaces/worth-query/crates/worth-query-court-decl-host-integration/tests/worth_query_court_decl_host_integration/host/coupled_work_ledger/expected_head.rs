@@ -240,13 +240,13 @@ fn a_batch_requires_the_head_of_its_target_branch() {
     assert_state(&child, head(&child), [11, 101]);
 }
 
-fn head(session: &Session<'_, Program>) -> UndoHeadToken {
+pub(super) fn head(session: &Session<'_, Program>) -> UndoHeadToken {
     session
         .snapshot(|snapshot| snapshot.head_token().unwrap().unwrap())
         .unwrap()
 }
 
-fn assert_head_moved(outcome: Outcome) {
+pub(super) fn assert_head_moved(outcome: Outcome) {
     let Outcome::Uncommitted(WorthQueryApplicationUncommitted::Denied(cause)) = outcome else {
         panic!("expected a stale-head refusal: {outcome:?}");
     };
@@ -301,7 +301,7 @@ fn recover_original(
     receipt
 }
 
-fn assert_original_receipt(
+pub(super) fn assert_original_receipt(
     receipt: &WorthQueryRecoveredApplicationCommitReceipt,
     original: &worth_query_host::facade::primary_graph::WorthQueryApplicationCommitReceipt,
 ) {

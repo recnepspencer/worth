@@ -298,7 +298,7 @@ fn assert_pinned_value(snapshot: &WorthQueryOwnedSessionSnapshot<Schema, Program
     assert_eq!(row.value, value);
 }
 
-fn with_media(name: &str, run: impl Fn(Option<&Path>)) {
+pub(super) fn with_media(name: &str, run: impl Fn(Option<&Path>)) {
     run(None);
     let directory = worth_harness::tooling::fixture_path::unique_path(name);
     run(Some(&directory));

@@ -19,8 +19,10 @@ pub(super) fn read_original(
     commit: &RelationalCommitReceipt,
 ) -> Result<WorthQueryRecoveredApplicationCommitReceipt, Denial> {
     let publication = read_publication(execution, context.runtime, product, commit)?;
-    let expected = product.observation();
-    if !publication.matches_affinity(expected) {
+    if !publication
+        .admits_receiver(product.observation_port(), product.observation())
+        .map_err(|_| Denial::Unavailable)?
+    {
         return Err(Denial::ForeignAffinity);
     }
     let owner = publication.owner_coordinate();
@@ -88,6 +90,9 @@ pub(super) fn read_original(
         .map_err(super::source_denial::native)?
         .ok_or(Denial::Unavailable)?;
     let binding = super::original_binding::read(&row, context.layout)?;
+    if binding.affinity != super::super::recorded_origin::original_affinity_text(&publication) {
+        return Err(Denial::ForeignAffinity);
+    }
     let outbox = context
         .provider
         .original_dispatch_outbox(execution, &publication, binding.outcome)

@@ -60,6 +60,11 @@ pub enum WorthQueryApplicationHistorySelectionDenial {
         worth_query_execution::facade::primary_graph::WorthQueryProductBranchAdmissionDenial,
     ),
     CommitUnavailable,
+    OriginalPublicationAncestry(
+        worth_runtime_world::facade::RuntimeWorldServiceDenial<
+            worth_runtime_world::facade::ProductBranchAncestorSelectionDenial,
+        >,
+    ),
 }
 
 /// Starts an application request. `request` binds a principal and scope to the runtime's
@@ -320,5 +325,6 @@ worth_query_admission::query_denial_report!(
     match {
         Self::ProductSelection(cause) => (from cause),
         Self::CommitUnavailable => (NotFound),
+        Self::OriginalPublicationAncestry(cause) => (from cause),
     }
 );

@@ -1,4 +1,3 @@
-pub use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::security_basis;
 pub(crate) mod branch_merge;
 mod branches;
 mod cleanup;
@@ -40,7 +39,6 @@ pub use cleanup::{
     WorthQueryApplicationProductBranchCleanupFailure,
 };
 pub use close::WorthQueryApplicationProductBranchCloseDenial;
-pub(in crate::domain_computation::primary_graph) use conditional_definition::WorthQueryCheckedApplicationConditionalDefinition;
 pub use conditional_definition::{
     WorthQueryAdmittedApplicationConditionalDefinition,
     WorthQueryConditionalDefinitionPublicationDenial,
@@ -61,7 +59,10 @@ pub use generated_materialization::{
     WorthQueryRestoredGeneratedOutput, WorthQueryRetainedGeneratedOutputEntity,
     WorthQuerySuspendedGeneratedOutput, WorthQueryUnpublishedGeneratedOutputRestoration,
 };
-pub use history::{WorthQueryProductHistory, WorthQueryProductHistoryEntry};
+pub use history::{
+    WorthQueryOriginalReceiptSelectionDenial, WorthQueryProductHistory,
+    WorthQueryProductHistoryEntry,
+};
 pub use program_adoption::{
     BranchAdoption, BranchAdoptionDenial, BranchSetAdoption, BranchSetAdoptionDenial,
     WorthQueryAdmittedProgramMigration, WorthQueryBranchAdoptionActivationDenial,

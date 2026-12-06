@@ -1,5 +1,5 @@
 //! proof-mirror: crates/worth-runtime-world/src/durability/codec/creation.rs:55-62 sha256:63fc56a1448d67ac9857f195c0cf9ee39bca0bafcad8ef3b08390701a930d753
-//! proof-mirror: crates/worth-runtime-world/src/durability/checkpoint/image/root_selection.rs:39-41 sha256:21e9be5cfbf0dd85b6e10321801a2895720ce730465581d9829bf338c9824838
+//! proof-mirror: crates/worth-runtime-world/src/durability/checkpoint/image/root_selection.rs:38-40 sha256:21e9be5cfbf0dd85b6e10321801a2895720ce730465581d9829bf338c9824838
 //! proof-mirror: crates/worth-runtime-world/src/identity/branch.rs:70-78 sha256:632d8e80e114d70f91f36fef75f4c9c4aa74f8a08dcb18fa74d0df804bea7f5a
 //! proof-mirror: crates/worth-runtime-world/src/durability/artifact/creation.rs:99-100 sha256:a77e232bc649201fecf5cd1d8058e6c9a6f9a18e1507c8378351d95819b49bd8
 //! proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/successor_validation.rs:31-33 sha256:fad4ff334552ca0cb3bc7fc381e4183ecb6d8ea963dfdcc60a754deb318b3626

@@ -10,19 +10,50 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    use crate::branch::ProductBranchPurpose;
+    use crate::identity::readmission::readmit_incarnation;
+
+    let branches = &root.state.branches;
+    let readmit =
+        |recorded| readmit_incarnation(root.owner_identity(), recorded).ok_or(Denial::ForeignOwner);
+    if let Some(selected) = recovered.selected_root {
+        branches
+            .branch_cell_by_lifecycle(readmit(selected)?)
+            .ok_or(Denial::BranchLineage)?;
+    }
     let mut groups = root
         .state
         .adopted_groups
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // The admitted journal is ordered and includes selections of roots
+    // that have since been retired. Their creation records still own purpose.
     for (record, _) in recovered.root_adoptions.values() {
-        if let WorldRecord::RootAdopted {
+        let WorldRecord::RootAdopted {
             expected,
             selected,
-            group_label: Some(label),
+            group_label,
             ..
         } = &record.record
-        {
+        else {
+            return Err(Denial::WrongJournal);
+        };
+        let selected_origin = recovered
+            .branches
+            .get(&selected.incarnation)
+            .ok_or(Denial::BranchLineage)?;
+        let workspace_predecessor = match &selected_origin.record().record {
+            WorldRecord::BranchCreated(created)
+                if created.intent.purpose
+                    == (ProductBranchPurpose::WorkspaceGesture {
+                        parent_ordinal: expected.incarnation.ordinal(),
+                    }) =>
+            {
+                Some((readmit(expected.incarnation)?, expected.generation.get()))
+            }
+            _ => None,
+        };
+        if let Some(label) = group_label {
             groups.insert(
                 selected.commit.ordinal(),
                 crate::lifecycle::workspace_metadata::AdoptedWorkspaceGroup {
@@ -31,23 +62,12 @@ where
                 },
             );
         }
-    }
-    drop(groups);
-    for served in &recovered.served_roots {
-        let occurrence =
-            crate::identity::readmission::readmit_incarnation(root.owner_identity(), *served)
-                .ok_or(Denial::ForeignOwner)?;
-        root.state.branches.mark_served_root(occurrence);
-    }
-    if let Some(selected) = recovered.selected_root {
-        let occurrence =
-            crate::identity::readmission::readmit_incarnation(root.owner_identity(), selected)
-                .ok_or(Denial::ForeignOwner)?;
-        let branches = &root.state.branches;
-        branches
-            .branch_cell_by_lifecycle(occurrence)
-            .ok_or(Denial::BranchLineage)?;
-        branches.install_root(occurrence, true, None);
+        branches.install_root(
+            readmit(selected.incarnation)?,
+            true,
+            workspace_predecessor,
+            None,
+        );
     }
     Ok(())
 }

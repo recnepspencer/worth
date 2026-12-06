@@ -1,3 +1,5 @@
+mod original_publication;
+
 use super::super::ports::RuntimeWorldObservationService;
 use super::super::{RuntimeWorldOwnerUnavailable, RuntimeWorldServiceDenial as ServiceDenial};
 use std::sync::{Arc, Weak};
@@ -8,64 +10,6 @@ pub struct RuntimeWorldObservationPort {
     owner: Weak<dyn RuntimeWorldObservationService + Send + Sync>,
 }
 impl RuntimeWorldObservationPort {
-    /// Observe actual resident owner artifacts explicitly, without claiming
-    /// Home durability or acquiring any performed/live result authority.
-    pub fn observe_memory_original_publication(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        effect: worth_relational::facade::durability::ObservedRelationalMemoryCommit,
-    ) -> Result<
-        crate::history::WorldObservedMemoryPublication,
-        ServiceDenial<crate::history::WorldReadmittedPublicationDenial>,
-    > {
-        self.service()?
-            .observe_memory_original_publication(execution, effect)
-            .map_err(ServiceDenial::Denied)
-    }
-    /// Observe one durable Home's original World occurrence and Native effect
-    /// without pinning live history, so retired commits remain replayable.
-    pub fn observe_home_original_publication(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        effect: worth_relational::facade::durability::ReadmittedRelationalAssociatedEffect,
-    ) -> Result<
-        crate::history::WorldObservedHomePublication,
-        ServiceDenial<crate::history::WorldReadmittedPublicationDenial>,
-    > {
-        self.service()?
-            .observe_home_original_publication(execution, effect)
-            .map_err(ServiceDenial::Denied)
-    }
-    /// Observe one durable Home's original World occurrence and Native effect,
-    /// also resolving the recorded empty-branch before component when needed
-    /// for first-generation component export.
-    pub fn observe_home_original_publication_with_before_component(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        effect: worth_relational::facade::durability::ReadmittedRelationalAssociatedEffect,
-    ) -> Result<
-        crate::history::WorldObservedHomePublication,
-        ServiceDenial<crate::history::WorldReadmittedPublicationDenial>,
-    > {
-        self.service()?
-            .observe_home_original_publication_with_before_component(execution, effect)
-            .map_err(ServiceDenial::Denied)
-    }
-    /// Read the original durable occurrence for this exact Native owner-admitted
-    /// effect. Reconstruction reads the selected World image and bounded tails;
-    /// it never executes a handler, publishes, or manufactures a live result.
-    pub fn readmitted_native_publication(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        effect: worth_relational::facade::durability::ReadmittedRelationalAssociatedEffect,
-    ) -> Result<
-        crate::history::WorldReadmittedPublication,
-        ServiceDenial<crate::history::WorldReadmittedPublicationDenial>,
-    > {
-        self.service()?
-            .readmitted_native_publication(execution, effect)
-            .map_err(ServiceDenial::Denied)
-    }
     /// Lookup coordinates are durable data; an old process-issued identity is
     /// not a current-owner capability and cannot cross this boundary.
     ///

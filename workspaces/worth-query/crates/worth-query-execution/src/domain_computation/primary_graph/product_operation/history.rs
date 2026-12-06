@@ -1,5 +1,8 @@
 //! Query audience binding for bounded World-owned product history.
 
+mod original_receipt;
+pub use original_receipt::WorthQueryOriginalReceiptSelectionDenial;
+
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
 use std::num::NonZeroUsize;
 

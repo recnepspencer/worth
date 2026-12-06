@@ -14,6 +14,32 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    fn continues_workspace_publication(
+        &self,
+        receiver: ProductBranchIncarnation,
+        source: ProductBranchIncarnation,
+        source_generation: u64,
+    ) -> bool {
+        self.state
+            .branches
+            .continues_workspace_publication(receiver, source, source_generation)
+    }
+
+    fn observe_original_publication_ancestor(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        receiver: &crate::branch::ProductBranchObservation,
+        original: &worth_foundational::facade::RecordedProductBranchReference,
+        maximum: Option<std::num::NonZeroUsize>,
+    ) -> Result<
+        crate::branch::ProductBranchObservation,
+        crate::branch::ProductBranchAncestorSelectionDenial,
+    > {
+        super::history::observe_original_publication_ancestor(
+            self, execution, receiver, original, maximum,
+        )
+    }
+
     fn observe_memory_original_publication(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

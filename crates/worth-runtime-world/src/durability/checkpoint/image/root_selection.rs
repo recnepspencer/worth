@@ -9,7 +9,6 @@ impl WorldCheckpointImage {
         incarnation: HomeIncarnation,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
-        self.served_roots.clear();
         if self.root_adoptions.is_empty() {
             return Ok(());
         }
@@ -59,10 +58,6 @@ impl WorldCheckpointImage {
                 }
             }
             current = selected.incarnation;
-            self.served_roots.try_reserve(1).map_err(|_| {
-                Denial::Medium(crate::durability::WorldDurableMediumDenial::NameAllocation)
-            })?;
-            self.served_roots.push(current);
         }
         if self.retired_branches.contains_key(&current) {
             return Err(Denial::BranchLineage);

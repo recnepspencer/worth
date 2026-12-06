@@ -37,7 +37,9 @@ pub use crate::domain_computation::{
     WorthQueryRecoveredProductReleaseDenial,
 };
 /// Read-only aggregate lineage vocabulary and original commit occurrence diagnostics.
-pub use worth_foundational::facade::{AggregateLineageKind, ContentRefId, ContentRefId as ContentRef};
+pub use worth_foundational::facade::{
+    AggregateLineageKind, ContentRefId, ContentRefId as ContentRef,
+};
 pub use worth_query_execution_runtime::facade::WorthQueryProductUnpublishedRecoveryReleaseDenial;
 /// Original Native commit occurrence; lineage diagnostics grant no authority.
 /// The receipt vocabulary also describes typed correction-source coordinates.
@@ -388,6 +390,7 @@ pub use crate::domain_computation::primary_graph::product_operation::{
     BranchAdoption, BranchAdoptionDenial, BranchSetAdoption, BranchSetAdoptionDenial,
     GeneratedOutputRestoration, GeneratedOutputSuspension, RecoverableOperation, Recovery,
     RecoveryFailure, RecoveryOutcome, RecoveryRelease, RecoveryReleaseFailure, RecoveryStage,
+    WorthQueryOriginalReceiptSelectionDenial,
 };
 mod signal_reading;
 pub use signal_reading::*;
