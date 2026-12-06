@@ -2300,6 +2300,7 @@ name = "worth-store-recovery-runtime"
 version = "0.1.0"
 dependencies = [
  "sha2",
+ "worth-execution",
  "worth-foundational",
  "worth-proof",
  "worth-store",

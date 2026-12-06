@@ -47,7 +47,7 @@ pub(super) fn inventory(
         super::super::transition_executor::TargetRule(evaluated),
     ))
     .unwrap()
-    .with_managed_index_sources(vec![program.clone()])
+    .with_managed_index_sources(vec![program.clone()], true)
     .unwrap();
     (registry, vec![invariant], vec![program])
 }

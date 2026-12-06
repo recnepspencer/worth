@@ -129,10 +129,11 @@ fn panic_unwind_releases_media_authority_without_reporting_close() {
     };
     let media_observer = media.observer();
     let before = media_observer.runtime_counters();
-    let unwind = std::panic::catch_unwind(move || {
+    // The unwind drops the moved media; only its independent observer is read.
+    let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
         let _held_until_unwind = media;
         panic!("controlled unwind");
-    });
+    }));
     assert!(unwind.is_err());
     let after = media_observer.runtime_counters();
     assert_eq!(after.panic_terminations(), before.panic_terminations() + 1);
