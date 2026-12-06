@@ -48,6 +48,7 @@ impl WorthQueryApplicationContribution<BodyOnlySchema> for BodyOnlyContribution 
 }
 
 impl worth_query_decl::facade::application_schema::fragment::Fragment for BodyOnlySchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "BodyOnlySchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (BodyOnlyContribution,);

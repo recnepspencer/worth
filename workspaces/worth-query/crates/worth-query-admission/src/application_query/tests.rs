@@ -79,6 +79,7 @@ use worth_query_declaration::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct PlanningTestSchema;
 impl Fragment for PlanningTestSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "PlanningTestSchema";
     type Bindings = NoBindings;
     type Members = (PlanningModel, Contracts);

@@ -2,12 +2,14 @@
 use super::super::*;
 pub struct LocalLogicalRecords;
 impl Fragment for LocalLogicalRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "graph_records";
     type Bindings = GraphBindings;
     type Members = (ExternalMapping, Principal, Leaf, LocalLogicalNode);
 }
 pub struct LocalLogicalNode;
 impl Entity for LocalLogicalNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = <Node as Entity>::NAME;
     type Aspects = <Node as Entity>::Aspects;
     type Relations = (LocalLogicalPrecedes, LocalLogicalFeeds, GraphEditor);

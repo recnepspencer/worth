@@ -32,6 +32,7 @@ macro_rules! __worth_query_principal_registry_records {
         #[derive(Clone, Copy)]
         pub struct RegistryRecords;
         impl Fragment for RegistryRecords {
+            type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
             const NAME: &'static str = "worth_principal_registry_records";
             type Bindings = RegistryBindings;
             type Members = (PrincipalAccount, Extend<$Principal, (), (PrincipalDirectory,)>);
@@ -158,6 +159,7 @@ macro_rules! __worth_query_principal_registry_records {
         #[derive(Clone, Copy)]
         pub struct RegistryMembers;
         impl Fragment for RegistryMembers {
+            type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
             const NAME: &'static str = "worth_principal_registry_members";
             type Bindings = NoBindings;
             type Members = (RegistryRecords, Registry, RegistryOnboarding);

@@ -8,6 +8,7 @@ type Sequence = bank_domain::model::AccountJournalRevision;
 type PurposeValue = bank_domain::schema::PostingPurpose;
 pub struct ForeignFields;
 impl Fragment for ForeignFields {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <PaymentRecords as Fragment>::NAME;
     type Bindings = ForeignBindings;
     type Members = (Posting,);

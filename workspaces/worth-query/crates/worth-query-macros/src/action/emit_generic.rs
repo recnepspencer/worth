@@ -22,8 +22,9 @@ pub(super) fn operation(
         .as_ref()
         .map_or_else(|| quote!(stringify!(#operation)), |name| quote!(#name));
     let access = access.map(|access| {
+        let (_, column) = spec.scope.selected_column();
         quote! {
-            #decl::worth_query_operation!(@generic_action
+            #decl::worth_query_operation!(@generic_action [#column]
                 ([#parameters] [#constraints] [#operation #arguments]) [#schema] #access
             );
         }

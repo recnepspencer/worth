@@ -119,6 +119,7 @@ fn a_present_record_with_no_scalar_values_is_distinct_from_an_absent_record() {
 
 struct Model;
 impl Fragment for Model {
+    type Truth = Branched;
     const NAME: &'static str = "nested_records";
     type Bindings = Bindings;
     type Members = (Sample,);
@@ -136,6 +137,7 @@ impl ApplicationSchema for Model {
 
 struct Sample;
 impl Entity for Sample {
+    type Placement = Inherited;
     const NAME: &'static str = "sample";
     type Aspects = (Facts,);
     type Relations = ();

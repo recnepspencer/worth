@@ -3,6 +3,8 @@ pub use admission::{
     ApplicationCapabilityAdmission, ApplicationConventionalAdmission,
     ApplicationMutationAdmissionBinding, ApplicationMutationAdmissionMode,
 };
+mod branched;
+pub use branched::BranchedMutationBinding;
 mod descriptor;
 mod identity;
 mod input_scope;

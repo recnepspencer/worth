@@ -12,6 +12,7 @@ impl<const I: usize> ApplicationSchema for ExtensionApplication<I> {
     ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         struct Root;
         impl Fragment for Root {
+            type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
             const NAME: &'static str = "root";
             type Bindings = NoBindings;
             type Members = (ExtensionFirst, ExtensionOwner, ExtensionSecond);
@@ -20,11 +21,13 @@ impl<const I: usize> ApplicationSchema for ExtensionApplication<I> {
     }
 }
 impl Entity for ExtensionItem {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "extended_item";
     type Aspects = ();
     type Relations = ();
 }
 impl Fragment for ExtensionOwner {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "extension_owner";
     type Bindings = Set;
     type Members = (ExtensionItem,);
@@ -35,6 +38,7 @@ impl<const I: usize> Aspect for ExtensionFact<I> {
     type Row = u64;
 }
 impl Fragment for ExtensionFirst {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "extensionfirst";
     type Bindings = Set;
     type Members = (
@@ -76,6 +80,7 @@ impl Fragment for ExtensionFirst {
     );
 }
 impl Fragment for ExtensionSecond {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "extensionsecond";
     type Bindings = Set;
     type Members = (

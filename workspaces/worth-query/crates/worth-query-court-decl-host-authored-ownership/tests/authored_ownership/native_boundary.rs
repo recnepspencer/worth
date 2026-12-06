@@ -4,12 +4,14 @@ use sheet_boundary::Profile;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 pub struct BoundaryModel<B>(PhantomData<fn() -> B>);
 impl<B: Profile> Fragment for BoundaryModel<B> {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "boundary_model";
     type Bindings = OwnershipModelBindings;
     type Members = (BoundaryOccurrence<B>, sheet_boundary::split_walk::Fork);
 }
 pub struct BoundaryOccurrence<B>(PhantomData<fn() -> B>);
 impl<B: Profile> Entity for BoundaryOccurrence<B> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Occurrence";
     type Aspects = (BoundaryPosition<B>,);
     type Relations = B::Relations;
@@ -48,6 +50,7 @@ pub(super) fn select_number<B: Profile>() -> Number<B> {
     )
 }
 impl fragment::Entity for sheet_boundary::split_walk::Fork {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Fork";
     type Aspects = (sheet_boundary::split_walk::ForkPosition,);
     type Relations = (sheet_boundary::split_walk::Branch,);

@@ -8,6 +8,7 @@ use worth_query_decl::facade::{
 };
 pub struct HomeRecords;
 impl Fragment for HomeRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "home_records";
     type Bindings = HomeBindings;
     type Members = (ExternalMapping, Principal, Account);
@@ -38,12 +39,14 @@ impl Scalar<u64> for HomeBindings {
 }
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
 }
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = (AccountOwner,);
@@ -61,6 +64,7 @@ impl AccountOwner {
 }
 pub struct Account;
 impl Entity for Account {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountIdentity,);
     type Relations = (UnusedAccountPeer,);

@@ -48,12 +48,14 @@ pub(super) const UNKNOWN_OPERATION: &str = "RetireDimension";
 
 use worth_query_declaration::facade::application_schema::fragment;
 impl fragment::Entity for SupportEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "SupportEntity";
     type Aspects = ();
     type Relations = ();
 }
 struct SupportRecords;
 impl fragment::Fragment for SupportRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "support_records";
     type Bindings = fragment::NoBindings;
     type Members = (SupportEntity,);

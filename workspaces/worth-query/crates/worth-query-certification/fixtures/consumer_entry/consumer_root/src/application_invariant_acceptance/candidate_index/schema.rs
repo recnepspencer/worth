@@ -11,6 +11,7 @@ pub use records::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Catalog;
 impl Fragment for Catalog {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Catalog";
     type Bindings = NoBindings;
     type Members = (CatalogContribution,);

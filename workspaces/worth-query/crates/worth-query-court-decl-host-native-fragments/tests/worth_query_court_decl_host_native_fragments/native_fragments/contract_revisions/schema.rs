@@ -13,30 +13,35 @@ impl ApplicationSchema for Schema {
 }
 pub struct Root<Set, M>(pub PhantomData<(Set, M)>);
 impl<Set: BindingSet, M: 'static> Fragment for Root<Set, M> {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "revisions";
     type Bindings = Set;
     type Members = M;
 }
 pub struct Owner<Set, E>(pub PhantomData<(Set, E)>);
 impl<Set: BindingSet, E: Entity> Fragment for Owner<Set, E> {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "owner";
     type Bindings = Set;
     type Members = (E, Target);
 }
 pub struct Extensions<Set, E, A, P>(pub PhantomData<(Set, E, A, P)>);
 impl<Set: BindingSet, E: Entity, A: Aspect, P: 'static> Fragment for Extensions<Set, E, A, P> {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "extensions";
     type Bindings = Set;
     type Members = (Extend<E, (Option<A>,), (WithAspects<ExtendedLink, P>,)>,);
 }
 pub struct Item<A, P>(pub PhantomData<(A, P)>);
 impl<A: 'static, P: 'static> Entity for Item<A, P> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = A;
     type Relations = (WithAspects<OwnedLink, P>,);
 }
 pub struct Target;
 impl Entity for Target {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "target";
     type Aspects = ();
     type Relations = ();

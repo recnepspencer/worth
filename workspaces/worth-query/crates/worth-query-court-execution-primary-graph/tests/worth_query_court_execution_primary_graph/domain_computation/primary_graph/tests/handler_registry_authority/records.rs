@@ -5,6 +5,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct RegistryRecords;
 impl fragment::Fragment for RegistryRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "registry_records";
     type Bindings = RegistryRecordsBindings;
     type Members = (InstalledEntity,);
@@ -26,6 +27,7 @@ impl fragment::Scalar<u64> for RegistryRecordsBindings {
 }
 pub struct InstalledEntity;
 impl fragment::Entity for InstalledEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "InstalledEntity";
     type Aspects = (InstalledAspect,);
     type Relations = ();

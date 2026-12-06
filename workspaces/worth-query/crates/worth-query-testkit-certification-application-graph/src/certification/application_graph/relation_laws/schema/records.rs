@@ -23,18 +23,21 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for GraphBindings {
 }
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
 }
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
 }
 pub struct Leaf;
 impl Entity for Leaf {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Leaf";
     type Aspects = (LeafFacts,);
     type Relations = ();
@@ -57,6 +60,7 @@ impl GraphEditor {
 }
 pub struct Node;
 impl Entity for Node {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (NodeFacts,);
     type Relations = (Precedes, Feeds);

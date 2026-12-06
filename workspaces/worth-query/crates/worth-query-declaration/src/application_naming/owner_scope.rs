@@ -102,16 +102,19 @@ impl<K> NameOwnerScope<K> for Unowned {
 /// struct IntroducedBy;
 /// struct Features;
 /// impl Entity for Body {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Body";
 ///     type Aspects = ();
 ///     type Relations = (Features,);
 /// }
 /// impl Entity for Feature {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Feature";
 ///     type Aspects = ();
 ///     type Relations = ();
 /// }
 /// impl Entity for Face {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Face";
 ///     type Aspects = ();
 ///     type Relations = (IntroducedBy,);
@@ -147,16 +150,19 @@ impl<K> NameOwnerScope<K> for Unowned {
 /// struct Face;
 /// struct Features;
 /// impl Entity for Body {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Body";
 ///     type Aspects = ();
 ///     type Relations = (Features,);
 /// }
 /// impl Entity for Feature {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Feature";
 ///     type Aspects = ();
 ///     type Relations = ();
 /// }
 /// impl Entity for Face {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Face";
 ///     type Aspects = ();
 ///     type Relations = ();

@@ -3,6 +3,7 @@ use crate::application_capability::ApplicationCapabilityFieldBinding;
 use crate::application_schema::{fragment, U64ApplicationValueBinding, ValueDecodeAdmission};
 pub(super) struct CapabilityModel;
 impl fragment::Fragment for CapabilityModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "CapabilityModel";
     type Bindings = CapabilityBindings;
     type Members = (Grant, Resource);
@@ -22,6 +23,7 @@ impl fragment::Scalar<u64> for CapabilityBindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Entity for Grant {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Grant";
     type Aspects = (Facts,);
     type Relations = ();
@@ -65,6 +67,7 @@ impl fragment::Record<GrantRow> for CapabilityBindings {
     }
 }
 impl fragment::Entity for Resource {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Resource";
     type Aspects = (ResourceFacts,);
     type Relations = ();

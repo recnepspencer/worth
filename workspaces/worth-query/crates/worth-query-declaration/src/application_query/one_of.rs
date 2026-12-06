@@ -11,12 +11,12 @@
 //! use worth_query_declaration::worth_query_one_of_cases;
 //! # struct Set; impl BindingSet for Set { type Work<'a> = ValueDecodeAdmission<'a>; fn with_admission<T>(w: &mut Self::Work<'_>, r: impl FnOnce(&mut ValueDecodeAdmission<'_>) -> T) -> T { r(w) } }
 //! # impl Scalar<u64> for Set { type Binding = U64ApplicationValueBinding; }
-//! # struct Dim; impl Entity for Dim { const NAME: &'static str = "Dim"; type Aspects = (Exclusive<Kinds>,); type Relations = (); }
+//! # struct Dim; impl Entity for Dim { type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited; const NAME: &'static str = "Dim"; type Aspects = (Exclusive<Kinds>,); type Relations = (); }
 //! # struct Length; impl Aspect for Length { const NAME: &'static str = "Length"; type Row = u64; }
 //! # struct Angle; impl Aspect for Angle { const NAME: &'static str = "Angle"; type Row = u64; }
 //! # struct Kinds; impl OneOf for Kinds { type Row = u64; type Cases = (Length, Angle); }
 //! # impl DeclaredOneOf for Kinds { const NAME: &'static str = "Kinds"; type Fragment = Frag; type Entity = Dim; }
-//! # struct Frag; impl Fragment for Frag { const NAME: &'static str = "frag"; type Bindings = Set; type Members = (Dim,); }
+//! # struct Frag; impl Fragment for Frag { type Truth = worth_query_declaration::facade::application_schema::fragment::Branched; const NAME: &'static str = "frag"; type Bindings = Set; type Members = (Dim,); }
 //! let selected: OneOfCaseSelection<Kinds> = worth_query_one_of_cases!(Kinds => Length, Angle);
 //! let _slot = ApplicationQueryOneOfRef::<(), (), (), Kinds, _>::optional_cases("kind", selected);
 //! ```
@@ -30,11 +30,11 @@
 //! # use worth_query_declaration::facade::application_schema::{fragment::*, *};
 //! # struct Set; impl BindingSet for Set { type Work<'a> = ValueDecodeAdmission<'a>; fn with_admission<T>(w: &mut Self::Work<'_>, r: impl FnOnce(&mut ValueDecodeAdmission<'_>) -> T) -> T { r(w) } }
 //! # impl Scalar<u64> for Set { type Binding = U64ApplicationValueBinding; }
-//! # struct Dim; impl Entity for Dim { const NAME: &'static str = "Dim"; type Aspects = (Exclusive<Kinds>,); type Relations = (); }
+//! # struct Dim; impl Entity for Dim { type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited; const NAME: &'static str = "Dim"; type Aspects = (Exclusive<Kinds>,); type Relations = (); }
 //! # struct Length; impl Aspect for Length { const NAME: &'static str = "Length"; type Row = u64; }
 //! # struct Kinds; impl OneOf for Kinds { type Row = u64; type Cases = (Length,); }
 //! # impl DeclaredOneOf for Kinds { const NAME: &'static str = "Kinds"; type Fragment = Frag; type Entity = Dim; }
-//! # struct Frag; impl Fragment for Frag { const NAME: &'static str = "frag"; type Bindings = Set; type Members = (Dim,); }
+//! # struct Frag; impl Fragment for Frag { type Truth = worth_query_declaration::facade::application_schema::fragment::Branched; const NAME: &'static str = "frag"; type Bindings = Set; type Members = (Dim,); }
 //! let _ = ApplicationQueryOneOfRef::<(), (), (), Kinds, _>::optional_cases("kind", &["Lenght"]);
 //! ```
 //!
@@ -49,12 +49,12 @@
 //! # use worth_query_declaration::worth_query_one_of_cases;
 //! # struct Set; impl BindingSet for Set { type Work<'a> = ValueDecodeAdmission<'a>; fn with_admission<T>(w: &mut Self::Work<'_>, r: impl FnOnce(&mut ValueDecodeAdmission<'_>) -> T) -> T { r(w) } }
 //! # impl Scalar<u64> for Set { type Binding = U64ApplicationValueBinding; }
-//! # struct Dim; impl Entity for Dim { const NAME: &'static str = "Dim"; type Aspects = (Exclusive<Kinds>,); type Relations = (); }
+//! # struct Dim; impl Entity for Dim { type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited; const NAME: &'static str = "Dim"; type Aspects = (Exclusive<Kinds>,); type Relations = (); }
 //! # struct Length; impl Aspect for Length { const NAME: &'static str = "Length"; type Row = u64; }
 //! # struct Foreign; impl Aspect for Foreign { const NAME: &'static str = "Foreign"; type Row = u64; }
 //! # struct Kinds; impl OneOf for Kinds { type Row = u64; type Cases = (Length,); }
 //! # impl DeclaredOneOf for Kinds { const NAME: &'static str = "Kinds"; type Fragment = Frag; type Entity = Dim; }
-//! # struct Frag; impl Fragment for Frag { const NAME: &'static str = "frag"; type Bindings = Set; type Members = (Dim,); }
+//! # struct Frag; impl Fragment for Frag { type Truth = worth_query_declaration::facade::application_schema::fragment::Branched; const NAME: &'static str = "frag"; type Bindings = Set; type Members = (Dim,); }
 //! let _ = worth_query_one_of_cases!(Kinds => Foreign);
 //! ```
 //!
@@ -63,11 +63,11 @@
 //! # use worth_query_declaration::worth_query_one_of_cases;
 //! # struct Set; impl BindingSet for Set { type Work<'a> = ValueDecodeAdmission<'a>; fn with_admission<T>(w: &mut Self::Work<'_>, r: impl FnOnce(&mut ValueDecodeAdmission<'_>) -> T) -> T { r(w) } }
 //! # impl Scalar<u64> for Set { type Binding = U64ApplicationValueBinding; }
-//! # struct Dim; impl Entity for Dim { const NAME: &'static str = "Dim"; type Aspects = (Exclusive<Kinds>,); type Relations = (); }
+//! # struct Dim; impl Entity for Dim { type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited; const NAME: &'static str = "Dim"; type Aspects = (Exclusive<Kinds>,); type Relations = (); }
 //! # struct Length; impl Aspect for Length { const NAME: &'static str = "Length"; type Row = u64; }
 //! # struct Kinds; impl OneOf for Kinds { type Row = u64; type Cases = (Length,); }
 //! # impl DeclaredOneOf for Kinds { const NAME: &'static str = "Kinds"; type Fragment = Frag; type Entity = Dim; }
-//! # struct Frag; impl Fragment for Frag { const NAME: &'static str = "frag"; type Bindings = Set; type Members = (Dim,); }
+//! # struct Frag; impl Fragment for Frag { type Truth = worth_query_declaration::facade::application_schema::fragment::Branched; const NAME: &'static str = "frag"; type Bindings = Set; type Members = (Dim,); }
 //! type LengthAlias = Length;
 //! let _ = worth_query_one_of_cases!(Kinds => LengthAlias, Length);
 //! ```

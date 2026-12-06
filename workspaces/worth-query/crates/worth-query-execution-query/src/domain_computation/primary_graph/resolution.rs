@@ -50,6 +50,9 @@ struct WorthQueryPrincipalSnapshotResolution<'a> {
 
 #[path = "resolution/admitted.rs"]
 mod admitted;
+mod global;
+pub use global::resolve_global_actor;
+pub use admitted::AdmittedPrincipalResolutionStop;
 #[path = "resolution/admitted_lookup.rs"]
 mod admitted_lookup;
 #[path = "resolution/admitted_observations.rs"]

@@ -63,6 +63,8 @@ pub(super) mod existing;
 mod fresh;
 mod gesture_recovery;
 pub use gesture_recovery::GestureRecoveryDenial;
+mod global_relational;
+pub use global_relational::GlobalHomeOpenDenial;
 pub(super) mod initialization;
 mod memory;
 mod memory_retention;

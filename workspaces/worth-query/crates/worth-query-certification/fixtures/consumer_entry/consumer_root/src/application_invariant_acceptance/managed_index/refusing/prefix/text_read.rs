@@ -9,12 +9,14 @@ use super::super::schema::{CatalogName, CatalogRecords, NameBinding};
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 struct WrongRecords;
 impl Fragment for WrongRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <CatalogRecords as Fragment>::NAME;
     type Bindings = WrongBindings;
     type Members = (WrongItem,);
 }
 struct WrongItem;
 impl Entity for WrongItem {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = <Item as Entity>::NAME;
     type Aspects = (WrongFacts,);
     type Relations = ();

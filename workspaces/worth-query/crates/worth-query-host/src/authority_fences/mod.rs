@@ -1,6 +1,8 @@
 mod capture;
 mod content;
 mod custody;
+mod global_action;
+mod global_intent;
 mod merge_authority;
 mod owned;
 mod predecessor;

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 struct Composed;
 impl fragment::Fragment for Composed {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "Composed";
     type Bindings = fragment::NoBindings;
     type Members = (Contribution,);

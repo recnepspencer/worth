@@ -4,12 +4,14 @@ use worth_query_decl::facade::application_schema::fragment::*;
 
 pub struct Linked;
 impl Fragment for Linked {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "linked";
     type Bindings = Bindings;
     type Members = (Origin,);
 }
 pub struct Origin;
 impl Entity for Origin {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "origin";
     type Aspects = ();
     type Relations = (WithAspects<Connect, (Option<EdgeMeasurements>,)>,);

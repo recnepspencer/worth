@@ -5,6 +5,7 @@ use worth_query_declaration::facade::authentication::*;
 
 pub(super) struct InstallationFields;
 impl Fragment for InstallationFields {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "installation_fields";
     type Bindings = InstallationBindings;
     type Members = (FixtureEntity,);
@@ -32,6 +33,7 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for InstallationBindings {
 }
 pub(super) struct FixtureEntity;
 impl Entity for FixtureEntity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "TestEntity";
     type Aspects = (FixtureIdentityAspect,);
     type Relations = (super::MappingTarget,);

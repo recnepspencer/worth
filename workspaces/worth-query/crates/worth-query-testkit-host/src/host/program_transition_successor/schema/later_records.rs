@@ -2,6 +2,7 @@
 use worth_query_decl::facade::application_schema::{fragment::*, *};
 pub struct LaterRecords;
 impl Fragment for LaterRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "later_records";
     type Bindings = LaterBindings;
     type Members = (LaterRecord,);
@@ -21,6 +22,7 @@ impl Scalar<String> for LaterBindings {
 }
 pub struct LaterRecord;
 impl Entity for LaterRecord {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "LaterRecord";
     type Aspects = (LaterIdentity,);
     type Relations = ();

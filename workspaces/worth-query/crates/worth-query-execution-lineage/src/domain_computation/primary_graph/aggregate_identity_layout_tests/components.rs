@@ -13,11 +13,13 @@ struct Node;
 struct Next;
 struct ComponentRecords;
 impl fragment::Fragment for ComponentRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "component_records";
     type Bindings = fragment::NoBindings;
     type Members = (Node,);
 }
 impl fragment::Entity for Node {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = ();
     type Relations = (CouplingA, CouplingB, Next);
@@ -38,11 +40,13 @@ impl fragment::Relation for Next {
 struct EmptyRecords;
 struct EmptyNode;
 impl fragment::Fragment for EmptyRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "component_records";
     type Bindings = fragment::NoBindings;
     type Members = (EmptyNode,);
 }
 impl fragment::Entity for EmptyNode {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = <Node as fragment::Entity>::NAME;
     type Aspects = ();
     type Relations = ();

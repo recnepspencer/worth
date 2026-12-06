@@ -4,7 +4,7 @@ use super::*;
 pub(in crate::application_home) struct DirectoryOpening<'authoring, Schema: ApplicationSchemaComposition, Program> {
     pub(in crate::application_home) query: PreparedHomeNativeMeaning<Schema, Program>,
     pub(in crate::application_home) home: UnsharedReadmittedApplicationHome,
-    pub(in crate::application_home) serving: HomeServing<Schema>,
+    pub(in crate::application_home) serving: HomeServing<'authoring, Schema>,
     pub(in crate::application_home) observation: ApplicationHomeOpeningObservation,
     pub(in crate::application_home) initial_state: Box<dyn FnOnce(
         &WorthQueryBootstrapAdvancementPhase<'_>,
@@ -84,6 +84,7 @@ where
             branch_authorization: request_inputs.branch_authorization,
             fork_authorization: request_inputs.fork_authorization,
             external_effect_transport: request_inputs.external_effect_transport,
+            global_initial_state: request_inputs.global_initial_state,
         },
         observation,
         initial_state: request_inputs.initial_state,

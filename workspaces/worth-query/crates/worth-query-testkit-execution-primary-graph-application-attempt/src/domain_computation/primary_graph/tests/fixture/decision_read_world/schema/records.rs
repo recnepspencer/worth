@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct DecisionRecords;
 impl fragment::Fragment for DecisionRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "decision_records";
     type Bindings = DecisionRecordsBindings;
     type Members = (Mapping, Principal);
@@ -37,6 +38,7 @@ impl fragment::Scalar<u64> for DecisionRecordsBindings {
 }
 pub struct Mapping;
 impl fragment::Entity for Mapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -44,6 +46,7 @@ impl fragment::Entity for Mapping {
 
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();

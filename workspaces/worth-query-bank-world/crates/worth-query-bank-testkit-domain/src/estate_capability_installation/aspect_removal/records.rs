@@ -6,6 +6,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub(super) struct RemovalRecords;
 impl fragment::Fragment for RemovalRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "removal_records";
     type Bindings = RemovalRecordsBindings;
     type Members = (Subject,);
@@ -27,6 +28,7 @@ impl fragment::Scalar<u64> for RemovalRecordsBindings {
 }
 pub(super) struct Subject;
 impl fragment::Entity for Subject {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Subject";
     type Aspects = (Option<OptionalFacts>,);
     type Relations = ();

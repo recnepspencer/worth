@@ -36,6 +36,7 @@ type Priority = TaskPriorityField;
 
 pub struct DaymarkV3IndexedSchema;
 impl Fragment for DaymarkV3IndexedSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "DaymarkSchema";
     type Bindings = NoBindings;
     type Members = (DaymarkV3IndexedSurface,);

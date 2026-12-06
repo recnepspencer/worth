@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub(super) struct LifecycleRecords;
 impl fragment::Fragment for LifecycleRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "lifecycle_records";
     type Bindings = LifecycleRecordsBindings;
     type Members = (Parent, Consequence);
@@ -32,6 +33,7 @@ impl fragment::Scalar<ApplicationSigningSupersession> for LifecycleRecordsBindin
 }
 pub(super) struct Parent;
 impl fragment::Entity for Parent {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Parent";
     type Aspects = (ParentFacts,);
     type Relations = ();
@@ -39,6 +41,7 @@ impl fragment::Entity for Parent {
 
 pub(super) struct Consequence;
 impl fragment::Entity for Consequence {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Consequence";
     type Aspects = (ConsequenceFacts,);
     type Relations = ();

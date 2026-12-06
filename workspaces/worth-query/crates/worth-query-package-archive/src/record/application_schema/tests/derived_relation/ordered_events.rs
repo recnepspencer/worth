@@ -7,11 +7,13 @@ struct Events;
 struct Event;
 struct Row;
 impl worth_query_declaration::facade::application_schema::fragment::Entity for Event {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Event";
     type Aspects = ();
     type Relations = (Previous, Introduces, Retires);
 }
 impl worth_query_declaration::facade::application_schema::fragment::Entity for Row {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Row";
     type Aspects = ();
     type Relations = ();
@@ -288,6 +290,7 @@ fn untrusted_event_roles_reject_nonliteral_projected_bad_indices_and_missing_sou
 
 struct FixtureRecords;
 impl worth_query_declaration::facade::application_schema::fragment::Fragment for FixtureRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "fixture_records";
     type Bindings = worth_query_declaration::facade::application_schema::fragment::NoBindings;
     type Members = (Event, Row);

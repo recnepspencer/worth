@@ -330,6 +330,7 @@ fn children() -> ApplicationQueryResultRelationRef<
 use super::fragment;
 struct QueryModel;
 impl fragment::Fragment for QueryModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "query_model";
     type Bindings = QueryBindings;
     type Members = (Root, Child);
@@ -349,11 +350,13 @@ impl fragment::Scalar<u64> for QueryBindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Entity for Root {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Root";
     type Aspects = (RootAspect,);
     type Relations = ();
 }
 impl fragment::Entity for Child {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Child";
     type Aspects = (ChildAspect,);
     type Relations = ();

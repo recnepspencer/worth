@@ -7,6 +7,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct ApprovalRecords;
 impl fragment::Fragment for ApprovalRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "approval_records";
     type Bindings = ApprovalRecordsBindings;
     type Members = (ApprovedBusinessPaymentGrant,);
@@ -38,6 +39,7 @@ impl fragment::Scalar<u64> for ApprovalRecordsBindings {
 }
 pub struct ApprovedBusinessPaymentGrant;
 impl fragment::Entity for ApprovedBusinessPaymentGrant {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ApprovedBusinessPaymentGrant";
     type Aspects = (ApprovedBusinessPaymentGrantFacts,);
     type Relations = (

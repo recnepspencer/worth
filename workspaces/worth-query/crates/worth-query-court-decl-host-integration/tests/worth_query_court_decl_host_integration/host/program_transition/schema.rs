@@ -53,6 +53,7 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for DaymarkBindings {
 
 pub struct DaymarkCore;
 impl Fragment for DaymarkCore {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "daymark_core";
     type Bindings = DaymarkBindings;
     type Members = (ExternalMapping, Principal, Project, Task);
@@ -60,6 +61,7 @@ impl Fragment for DaymarkCore {
 
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -98,6 +100,7 @@ impl Relation for MappingTarget {
 
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = ();
@@ -125,6 +128,7 @@ impl Record<PrincipalIdentityRow> for DaymarkBindings {
 
 pub struct Project;
 impl Entity for Project {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Project";
     type Aspects = (ProjectCore,);
     type Relations = (ProjectTasks,);
@@ -158,6 +162,7 @@ impl Relation for ProjectTasks {
 
 pub struct Task;
 impl Entity for Task {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Task";
     type Aspects = (TaskCore,);
     type Relations = ();
@@ -186,6 +191,7 @@ impl Record<TaskCoreRow> for DaymarkBindings {
 /// Additive v3 extension adding `TaskPriority::Priority` (equality-indexed) to `Task`.
 pub struct DaymarkV3Extensions;
 impl Fragment for DaymarkV3Extensions {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "daymark_v3_extensions";
     type Bindings = DaymarkBindings;
     type Members = (Extend<Task, (Option<TaskPriority>,), ()>,);

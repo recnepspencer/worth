@@ -37,6 +37,7 @@ struct TestSchema;
 struct Principal;
 
 impl worth_query_declaration::facade::application_schema::fragment::Entity for Principal {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = ();
     type Relations = ();
@@ -311,6 +312,7 @@ fn admitted_event_binds_exact_intent_principal_and_single_use() {
 
 struct FixtureRecords;
 impl worth_query_declaration::facade::application_schema::fragment::Fragment for FixtureRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "fixture_records";
     type Bindings = worth_query_declaration::facade::application_schema::fragment::NoBindings;
     type Members = (Principal,);

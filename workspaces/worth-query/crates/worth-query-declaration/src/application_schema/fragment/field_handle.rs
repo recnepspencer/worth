@@ -62,11 +62,13 @@ impl<E, A, T> Clone for RecordField<E, A, T> {
 /// struct Row(u64);
 /// struct Bindings;
 /// impl Fragment for Suite {
+///     type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
 ///     const NAME: &'static str = "suite";
 ///     type Bindings = Bindings;
 ///     type Members = (Item,);
 /// }
 /// impl Entity for Item {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "item";
 ///     type Aspects = (Count,);
 ///     type Relations = ();

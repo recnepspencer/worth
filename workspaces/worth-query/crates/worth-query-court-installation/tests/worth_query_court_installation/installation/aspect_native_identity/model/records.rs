@@ -37,6 +37,7 @@ impl<const I: usize, const F: usize> Relation for Owner<I, F> {
     type To = Record<0, F>;
 }
 impl<const F: usize> Entity for Record<0, F> {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = RECORD_NAMES[0];
     type Aspects = (Facts<F>,);
     type Relations = ();
@@ -44,6 +45,7 @@ impl<const F: usize> Entity for Record<0, F> {
 macro_rules! record_entities {
     ($($i:literal),*) => { $(
         impl<const F: usize> Entity for Record<$i, F> {
+            type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = RECORD_NAMES[$i];
             type Aspects = (Facts<F>,);
             type Relations = (Owner<$i, F>,);
@@ -61,6 +63,7 @@ mod count_8;
 mod count_small;
 struct AuthorizedRecords<F>(std::marker::PhantomData<F>);
 impl<F: Fragment> Fragment for AuthorizedRecords<F> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "authorized_records";
     type Bindings = fragment::NoBindings;
     type Members = (F, super::authorization::Principals);

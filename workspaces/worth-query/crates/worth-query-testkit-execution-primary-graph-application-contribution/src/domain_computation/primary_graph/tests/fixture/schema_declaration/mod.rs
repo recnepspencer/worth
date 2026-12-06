@@ -8,6 +8,7 @@ use worth_query_declaration::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct IdentityExecutionSchema;
 impl Fragment for IdentityExecutionSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "IdentityExecutionSchema";
     type Bindings = NoBindings;
     type Members = (IdentityExecutionContribution,);

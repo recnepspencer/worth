@@ -8,6 +8,7 @@ use worth_query_declaration::facade::application_schema::fragment::{self};
 #[derive(Clone, Copy)]
 pub struct HookSchema;
 impl Fragment for HookSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "HookSchema";
     type Bindings = NoBindings;
     type Members = (HookSchemaRecords, Contracts);

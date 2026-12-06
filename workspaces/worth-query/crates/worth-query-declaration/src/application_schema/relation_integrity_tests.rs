@@ -8,6 +8,7 @@ use super::{
 struct StrictEntity;
 
 impl super::fragment::Entity for StrictEntity {
+    type Placement = super::fragment::Inherited;
     const NAME: &'static str = "StrictEntity";
     type Aspects = ();
     type Relations = (NoSelfPeer,);

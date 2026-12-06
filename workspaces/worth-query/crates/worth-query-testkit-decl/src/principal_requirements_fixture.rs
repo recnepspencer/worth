@@ -22,12 +22,14 @@ pub struct NestedIdentityRow(u64);
 pub struct Actor;
 pub struct Foreign<const DAMAGE: u8>;
 impl<const D: u8> Entity for Foreign<D> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "foreign_owner";
     type Aspects = (External<0>, Status<0>, Identity<0>);
     type Relations = ();
 }
 
 impl<const D: u8> Fragment for Model<D> {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "principal_requirements";
     type Bindings = Bindings<D>;
     type Members = (Mapping<D>, Principal<D>, Foreign<D>);
@@ -42,11 +44,13 @@ impl<const D: u8> ApplicationSchema for Model<D> {
     }
 }
 impl<const D: u8> Entity for Mapping<D> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "mapping";
     type Aspects = (External<D>, Status<D>);
     type Relations = (MapsTo<D>,);
 }
 impl<const D: u8> Entity for Principal<D> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "principal";
     type Aspects = (Identity<D>,);
     type Relations = ();

@@ -53,6 +53,7 @@ use observation_scope::checkpoint_recovery_test_guard;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct CheckpointSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for CheckpointSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "CheckpointSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (contribution::CheckpointContribution,);

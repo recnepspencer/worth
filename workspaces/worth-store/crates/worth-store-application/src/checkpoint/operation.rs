@@ -186,6 +186,7 @@ impl ApplicationHomeCheckpointOperation {
     }
 
     pub fn checkpoint(&self, request: &ExecutionRequest<'_, '_>) -> Result<Summary, Denial> {
+        self.checkpoint_global(request)?;
         super::journey::checkpoint(
             &self.serving,
             &self.owner,
@@ -203,6 +204,7 @@ impl ApplicationHomeCheckpointOperation {
         &self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Summary, Denial> {
+        self.checkpoint_global(request)?;
         super::journey::without_reclaim(
             &self.serving,
             &self.owner,
@@ -239,6 +241,13 @@ impl ApplicationHomeCheckpointOperation {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Summary, Denial> {
         super::journey::recover(&self.serving, &self.owner, request)
+    }
+
+    fn checkpoint_global(&self, request: &ExecutionRequest<'_, '_>) -> Result<(), Denial> {
+        if let Some(global) = self.owner.global_relational.get().and_then(std::sync::Weak::upgrade) {
+            global.checkpoint(request).map_err(|cause| Denial::Global(Box::new(cause)))?;
+        }
+        Ok(())
     }
     /// Run only actual due work, or resume the original accepted attempt.
     /// Failure is retained by that attempt or remains due in actual journal tails;

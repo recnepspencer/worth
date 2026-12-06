@@ -7,6 +7,7 @@ use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::
 #[derive(Clone, Copy, Debug)]
 pub struct UnobservedSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for UnobservedSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "UnobservedSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (installation::Members,);
@@ -33,6 +34,7 @@ impl BirthSchema for UnobservedSchema {
 #[derive(Clone, Copy, Debug)]
 pub struct IncompleteSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for IncompleteSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "IncompleteSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (installation::Members,);
@@ -59,6 +61,7 @@ impl BirthSchema for IncompleteSchema {
 #[derive(Clone, Copy, Debug)]
 pub struct PresentSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for PresentSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "PresentSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (installation::Members,);

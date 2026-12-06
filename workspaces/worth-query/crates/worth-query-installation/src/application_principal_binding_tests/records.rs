@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct IdentitySchema;
 impl Fragment for IdentitySchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "IdentitySchema";
     type Bindings = Bindings;
     type Members = (
@@ -53,6 +54,7 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Bindings {
 }
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -60,6 +62,7 @@ impl Entity for ExternalMapping {
 
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = ();

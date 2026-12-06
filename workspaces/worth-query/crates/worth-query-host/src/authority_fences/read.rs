@@ -53,12 +53,14 @@
 //! }
 //! struct Sketch;
 //! impl Entity for Sketch {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sketch";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch,);
@@ -93,12 +95,14 @@
 //! }
 //! struct Sketch;
 //! impl Entity for Sketch {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sketch";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch,);

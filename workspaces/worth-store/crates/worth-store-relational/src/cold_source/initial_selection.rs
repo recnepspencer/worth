@@ -4,7 +4,7 @@ use super::StoreColdSource;
 use std::sync::{RwLockReadGuard, RwLockWriteGuard, TryLockError};
 use worth_execution::ExecutionRequest;
 use worth_store::physical_runtime::{
-    AnchoredRecordName, AnchoredRecordReadMembership, AnchoredRecordVersion,
+    AnchoredRecordReadMembership, AnchoredRecordVersion,
 };
 
 #[cfg(test)]
@@ -26,7 +26,7 @@ impl StoreColdSource {
             .validate_read_membership(selected)
             .map_err(Denial::Read)?;
         let version = membership.version();
-        if version.name() != AnchoredRecordName::new("home.checkpoint").expect("static anchor") {
+        if version.name() != self.placement.checkpoint() {
             return Err(Denial::ForeignAnchor);
         }
         request.check_live().map_err(|cause| {
@@ -64,7 +64,7 @@ impl StoreColdSource {
             .validate_read_membership(selected)
             .map_err(Denial::Read)?;
         let version = membership.version();
-        if version.name() != AnchoredRecordName::new("home.checkpoint").expect("static anchor") {
+        if version.name() != self.placement.checkpoint() {
             return Err(Denial::ForeignAnchor);
         }
         // This private handoff accepts only the complete actual table image,

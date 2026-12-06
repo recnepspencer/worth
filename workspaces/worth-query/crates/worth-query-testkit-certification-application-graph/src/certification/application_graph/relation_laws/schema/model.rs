@@ -16,6 +16,7 @@ pub trait GraphModel: Fragment {
         + OperationLinks<EditFeeds>
         + OperationUnlinks<EditFeeds>;
     type Key: RecordSelection<
+        Fragment: Fragment<Truth = Branched>,
         Entity = Self::Node,
         Aspect = NodeFacts,
         Value = u64,

@@ -1,6 +1,7 @@
 //! Forty native records exercise admitted installation identity budgets.
 use super::*;
 impl<const F: usize> Fragment for Records<40, F, false> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "native_records";
     type Bindings = Set;
     type Members = (
@@ -58,6 +59,7 @@ impl<const F: usize> Fragment for Records<40, F, false> {
     );
 }
 impl<const F: usize> Fragment for Records<40, F, true> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "native_records";
     type Bindings = Set;
     type Members = (

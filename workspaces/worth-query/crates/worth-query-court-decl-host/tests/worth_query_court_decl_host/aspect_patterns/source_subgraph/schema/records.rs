@@ -2,6 +2,7 @@
 use super::*;
 pub struct SourceModel;
 impl Fragment for SourceModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "source_model";
     type Bindings = SourceModelBindings;
     type Members = (
@@ -15,6 +16,7 @@ impl Fragment for SourceModel {
 }
 pub struct SourceFeature;
 impl Fragment for SourceFeature {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "source_feature";
     type Bindings = SourceModelBindings;
     type Members = (
@@ -61,6 +63,7 @@ impl Scalar<String> for SourceModelBindings {
 #[derive(Clone, Copy)]
 pub struct Mapping;
 impl Entity for Mapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (MappingTarget,);
@@ -69,6 +72,7 @@ impl Entity for Mapping {
 #[derive(Clone, Copy)]
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
@@ -77,6 +81,7 @@ impl Entity for Principal {
 #[derive(Clone, Copy)]
 pub struct Source;
 impl Entity for Source {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Source";
     type Aspects = ();
     type Relations = (SourceMember, roster::Head);
@@ -89,6 +94,7 @@ impl Source {
 #[derive(Clone, Copy)]
 pub struct Generated;
 impl Entity for Generated {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Generated";
     type Aspects = (GeneratedFacts,);
     type Relations = (GeneratedMember,);

@@ -75,6 +75,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         let custody = ForkCustody::of(&self.session.home, entry)?;
         Ok(Fork::from_parts(
             self.session.home.runtime().clone(),
+            self.session.home.global().cloned(),
             custody,
             self.session.home.installed_branch_authorization(),
             self.session.home.installed_fork_authorization(),
@@ -119,6 +120,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         let installed_fork = self.session.home.installed_fork_authorization();
         Ok(Fork::from_parts(
             view,
+            self.session.home.global().cloned(),
             custody,
             installed_branch,
             installed_fork,

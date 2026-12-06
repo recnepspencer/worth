@@ -8,6 +8,7 @@ use crate::facade::application_schema::fragment::select_field;
 struct Schema;
 struct Fixture;
 impl Fragment for Fixture {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "inverse_fixture";
     type Bindings = Bindings;
     type Members = (FirstEntity, SecondEntity);
@@ -27,12 +28,14 @@ impl Scalar<u64> for Bindings {
 }
 struct FirstEntity;
 impl Entity for FirstEntity {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "FirstEntity";
     type Aspects = (Facts, FirstAspect, SecondAspect);
     type Relations = ();
 }
 struct SecondEntity;
 impl Entity for SecondEntity {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "SecondEntity";
     type Aspects = (Facts,);
     type Relations = ();

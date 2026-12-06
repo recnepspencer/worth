@@ -136,6 +136,13 @@ pub(crate) fn prepare_captured(
 }
 
 impl PreparedRelationalSection {
+    pub(crate) fn bind_selection(
+        &mut self,
+        selection: std::sync::Arc<dyn super::RelationalCheckpointSelectionSource>,
+    ) {
+        self.publication.custody.selection = Some(selection);
+    }
+
     pub fn validate_publication(&self) -> Result<(), RelationalSectionCheckpointDenial> {
         self.publication.validate_publication(&self.checkpoint)
     }

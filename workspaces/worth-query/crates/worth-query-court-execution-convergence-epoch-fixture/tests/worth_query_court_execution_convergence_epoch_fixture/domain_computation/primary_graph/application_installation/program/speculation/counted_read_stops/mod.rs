@@ -35,6 +35,7 @@ use worth_query_declaration::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct PreviewSchema;
 impl Fragment for PreviewSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "PreviewSchema";
     type Bindings = NoBindings;
     type Members = (PreviewMembers,);
@@ -118,7 +119,6 @@ impl ApplicationSchemaContribution<PreviewSchema> for PreviewMembers {
         ApplicationSchemaContributionIdentity::new("worth.query.test.preview-members");
     type Members = (PreviewRecords, Contracts);
 }
-
 pub struct Contracts;
 impl Registration<PreviewSchema> for Contracts {
     fn register(

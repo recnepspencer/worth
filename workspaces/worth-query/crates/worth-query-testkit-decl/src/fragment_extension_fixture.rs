@@ -7,6 +7,7 @@ pub struct Annotation;
 pub struct Classified;
 pub struct Classification;
 impl Fragment for Annotations {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "annotations";
     type Bindings = Bindings;
     type Members = (
@@ -24,6 +25,7 @@ impl Fragment for Annotations {
     );
 }
 impl Fragment for Classifications {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "classifications";
     type Bindings = Bindings;
     type Members = (Extend<Item, (Option<Exclusive<Classification>>,), (ClassifiedBy,)>,);

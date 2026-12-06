@@ -45,6 +45,9 @@ pub(crate) struct HomeCheckpointOwner {
     pub(super) state: Mutex<HomeCheckpointOwnerState>,
     pub(crate) branch_custody: std::sync::OnceLock<std::sync::Weak<crate::HomeBranchCustody>>,
     pub(crate) forks: std::sync::OnceLock<std::sync::Weak<crate::HomeForkCatalog>>,
+    pub(crate) global_relational: std::sync::OnceLock<
+        std::sync::Weak<crate::global_relational::DirectoryGlobalRelationalWorld>,
+    >,
     pub(super) world_cache: Mutex<Option<world_cache::CachedWorldSection>>,
 }
 

@@ -15,6 +15,8 @@ const KEYS: &[&str] = &[
     "owner",
     "bindings",
     "members",
+    "truth",
+    "global_fragments",
     "aspects",
     "relations",
     "to",
@@ -45,10 +47,12 @@ pub(super) enum Role {
         owner: Option<LitStr>,
         bindings: Option<Type>,
         members: Vec<Type>,
+        global_fragments: Vec<Type>,
     },
     Fragment {
         bindings: Option<Type>,
         members: Vec<Type>,
+        truth: Option<Type>,
     },
     Entity {
         aspects: Vec<Type>,
@@ -232,6 +236,8 @@ struct Keys {
     owner: Once<LitStr>,
     bindings: Once<Type>,
     members: Once<Vec<Type>>,
+    truth: Once<Type>,
+    global_fragments: Once<Vec<Type>>,
     aspects: Once<Vec<Type>>,
     relations: Once<Vec<Type>>,
     to: Once<Type>,
@@ -269,6 +275,8 @@ impl Keys {
             owner: Once::new("owner"),
             bindings: Once::new("bindings"),
             members: Once::new("members"),
+            truth: Once::new("truth"),
+            global_fragments: Once::new("global_fragments"),
             aspects: Once::new("aspects"),
             relations: Once::new("relations"),
             to: Once::new("to"),
@@ -291,6 +299,8 @@ impl Keys {
             "owner" => self.owner.set(meta, value(meta)?),
             "bindings" => self.bindings.set(meta, value(meta)?),
             "members" => self.members.set(meta, type_list(meta)?),
+            "truth" => self.truth.set(meta, value(meta)?),
+            "global_fragments" => self.global_fragments.set(meta, type_list(meta)?),
             "aspects" => self.aspects.set(meta, type_list(meta)?),
             "relations" => self.relations.set(meta, type_list(meta)?),
             "to" => self.to.set(meta, value(meta)?),
@@ -315,6 +325,8 @@ impl Keys {
         self.owner.refuse_unless(role == RoleKey::Root, label)?;
         self.bindings.refuse_unless(rooted, label)?;
         self.members.refuse_unless(rooted, label)?;
+        self.truth.refuse_unless(role == RoleKey::Fragment, label)?;
+        self.global_fragments.refuse_unless(role == RoleKey::Root, label)?;
         self.aspects.refuse_unless(role == RoleKey::Entity, label)?;
         self.relations
             .refuse_unless(role == RoleKey::Entity, label)?;
@@ -328,10 +340,12 @@ impl Keys {
                 owner: self.owner.optional(),
                 bindings: self.bindings.optional(),
                 members: self.members.required(missing, DERIVE)?,
+                global_fragments: self.global_fragments.optional().unwrap_or_default(),
             },
             RoleKey::Fragment => Role::Fragment {
                 bindings: self.bindings.optional(),
                 members: self.members.required(missing, DERIVE)?,
+                truth: self.truth.optional(),
             },
             RoleKey::Entity => Role::Entity {
                 aspects: self.aspects.required(missing, DERIVE)?,

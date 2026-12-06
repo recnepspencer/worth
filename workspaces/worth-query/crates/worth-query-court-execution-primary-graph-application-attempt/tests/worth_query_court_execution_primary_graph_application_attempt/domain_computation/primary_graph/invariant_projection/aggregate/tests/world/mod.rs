@@ -97,6 +97,7 @@ use worth_query_declaration::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct AggregateSchema;
 impl Fragment for AggregateSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "AggregateSchema";
     type Bindings = NoBindings;
     type Members = (AggregateSchemaRecords, Contracts);

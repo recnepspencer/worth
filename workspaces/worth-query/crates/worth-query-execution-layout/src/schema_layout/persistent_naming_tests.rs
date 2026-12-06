@@ -18,6 +18,7 @@ const EDGE_SCHEME: &str = "worth.tests.layout.edge.v1";
 
 struct Face;
 impl Entity for Face {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = (Edge,);
@@ -29,6 +30,7 @@ impl Relation for Edge {
 }
 struct Faces;
 impl Fragment for Faces {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "LayoutNaming";
     type Bindings = NoBindings;
     type Members = (Face,);

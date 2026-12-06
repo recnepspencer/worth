@@ -2,12 +2,14 @@
 use super::super::*;
 pub struct SymmetricRecords;
 impl Fragment for SymmetricRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "graph_records";
     type Bindings = GraphBindings;
     type Members = (ExternalMapping, Principal, Leaf, SymmetricNode);
 }
 pub struct SymmetricNode;
 impl Entity for SymmetricNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = <Node as Entity>::NAME;
     type Aspects = <Node as Entity>::Aspects;
     type Relations = (SymmetricPrecedes, SymmetricFeeds);

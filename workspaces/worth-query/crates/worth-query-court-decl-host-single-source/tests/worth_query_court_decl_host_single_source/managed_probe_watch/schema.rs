@@ -12,6 +12,7 @@ pub use worth_query_testkit_document_retention::facade::managed_probe_binding::{
 #[derive(Clone, Copy)]
 pub struct CatalogSchema;
 impl Fragment for CatalogSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ManagedProbeWatchSchema";
     type Bindings = NoBindings;
     type Members = (super::Contribution,);
@@ -31,6 +32,7 @@ impl ApplicationSchemaComposition for CatalogSchema {
 #[derive(Clone, Copy)]
 pub struct Catalog;
 impl Fragment for Catalog {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "catalog";
     type Bindings = Codecs;
     type Members = (ExternalMapping, Principal, Directory, Entry);
@@ -49,6 +51,7 @@ macro_rules! entity_decl {
         #[derive(Clone, Copy)]
         pub struct $name;
         impl Entity for $name {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($name);
             type Aspects = $aspects;
             type Relations = $relations;

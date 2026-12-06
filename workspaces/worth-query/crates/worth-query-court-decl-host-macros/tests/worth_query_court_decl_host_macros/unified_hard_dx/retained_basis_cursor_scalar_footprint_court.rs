@@ -284,14 +284,14 @@ impl ApplicationReadableScalarValueBinding for UnaccountedBinding {
     }
 }
 #[derive(Clone, Copy)] pub struct S;
-impl Fragment for S { const NAME: &'static str = "s"; type Bindings = NoBindings; type Members = (Frag,); }
+impl Fragment for S { type Truth = worth_query_decl::facade::application_schema::fragment::Branched; const NAME: &'static str = "s"; type Bindings = NoBindings; type Members = (Frag,); }
 impl ApplicationSchema for S {
     const OWNER: &'static str = "probe";
     const NAME: &'static str = "s";
     fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> { fragment::declare(Self) }
 }
 #[derive(Clone, Copy)] pub struct Frag;
-impl Fragment for Frag { const NAME: &'static str = "f"; type Bindings = Bind; type Members = (E,); }
+impl Fragment for Frag { type Truth = worth_query_decl::facade::application_schema::fragment::Branched; const NAME: &'static str = "f"; type Bindings = Bind; type Members = (E,); }
 pub struct Bind;
 impl BindingSet for Bind {
     type Work<'a> = ValueDecodeAdmission<'a>;
@@ -299,7 +299,7 @@ impl BindingSet for Bind {
 }
 impl Scalar<UnaccountedHeapScalar> for Bind { type Binding = UnaccountedBinding; }
 #[derive(Clone, Copy)] pub struct E;
-impl Entity for E { const NAME: &'static str = "E"; type Aspects = (A,); type Relations = (); }
+impl Entity for E { type Placement = worth_query_decl::facade::application_schema::fragment::Inherited; const NAME: &'static str = "E"; type Aspects = (A,); type Relations = (); }
 pub struct A;
 pub struct ARow(pub UnaccountedHeapScalar);
 impl Aspect for A { const NAME: &'static str = "A"; type Row = ARow; }

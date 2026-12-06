@@ -2,6 +2,42 @@
 # snapshots. Query entries select external rustdoc examples with runner = "rustdoc".
 
 [[fences]]
+id = "p1.branch_action_writes_global_column"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-decl/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-decl/src/truth_class_contract/branch_writes.rs"
+expected_codes = ["E0277"]
+law = "A branch action can declare writes only to branched columns."
+
+[[fences]]
+id = "p1.global_branched_member_mix"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-decl/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-decl/src/truth_class_contract/fragment_members.rs"
+expected_codes = ["E0271"]
+law = "A fragment's members share its truth class."
+
+[[fences]]
+id = "p1.global_to_branched_relation"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-decl/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-decl/src/truth_class_contract/native_relations.rs"
+expected_codes = ["E0271"]
+law = "A native relation from a global entity requires a global target."
+
+[[fences]]
+id = "p1.global_action_rejected_on_branch_session_run"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/global_intent.rs"
+expected_codes = ["E0271"]
+law = "Global actions execute through the session's global handle."
+
+[[fences]]
 id = "m4.head_view_forbids_history_access"
 milestone = "store-m4"
 phase = "M4.0"

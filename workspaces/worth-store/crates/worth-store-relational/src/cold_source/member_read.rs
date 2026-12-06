@@ -3,7 +3,7 @@ use super::{record_failure, Cause, RelationalDurableMemberLocator, StoreColdSour
 use std::sync::atomic::Ordering;
 use worth_store::physical_runtime::{
     AnchoredRecordMemberDamage, AnchoredRecordMemberReadFailure as Failure,
-    AnchoredRecordMemberStream, AnchoredRecordName, AnchoredRecordReadFailure,
+    AnchoredRecordMemberStream, AnchoredRecordReadFailure,
 };
 
 const MAX_PROTECTION_BUSY_RETRIES: usize = 1024;
@@ -61,7 +61,7 @@ impl StoreColdSource {
             }
             None => records
                 .read_member(
-                    AnchoredRecordName::new("home.checkpoint").expect("static anchor"),
+                    self.placement.checkpoint(),
                     placed.locator,
                     limit,
                 )

@@ -12,7 +12,7 @@ pub(super) fn finish_new_home<Schema, Program>(
         (),
         worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial,
     >,
-    serving: HomeServing<Schema>,
+    serving: HomeServing<'_, Schema>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<Schema, Program>,
@@ -211,7 +211,7 @@ fn finish_world<Schema, Program>(
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     query: PreparedHomeQueryRuntime<Schema, Program>,
     mut home: DirectoryHome,
-    serving: HomeServing<Schema>,
+    serving: HomeServing<'_, Schema>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<Schema, Program>,

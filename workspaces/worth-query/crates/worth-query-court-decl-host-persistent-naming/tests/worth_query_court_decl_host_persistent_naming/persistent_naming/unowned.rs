@@ -31,6 +31,7 @@ use worth_query_testkit_document_retention::facade::document_retention_model::{
 #[derive(Clone, Copy, Debug)]
 struct Schema;
 impl Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "UnownedSchema";
     type Bindings = NoBindings;
     type Members = (Contribution,);
@@ -65,6 +66,7 @@ impl ApplicationSchemaContribution<Schema> for Contribution {
 #[derive(Clone, Copy)]
 struct Storage;
 impl Fragment for Storage {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "storage";
     type Bindings = Bindings;
     type Members = (Mapping, Principal, Badge);
@@ -100,6 +102,7 @@ impl Scalar<u64> for Bindings {
 #[derive(Clone, Copy)]
 struct Mapping;
 impl Entity for Mapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (MappingTarget,);
@@ -136,6 +139,7 @@ impl Relation for MappingTarget {
 #[derive(Clone, Copy)]
 struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
@@ -163,6 +167,7 @@ type PrincipalId = FieldSelection<Storage, Principal, PrincipalFacts, u64>;
 #[derive(Clone, Copy)]
 struct Badge;
 impl Entity for Badge {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Badge";
     type Aspects = (BadgeFacts,);
     type Relations = ();

@@ -15,11 +15,13 @@ pub struct Facts;
 pub struct FactsRow(u64);
 pub struct Bindings;
 impl fragment::Fragment for Schema {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "Schema";
     type Bindings = Bindings;
     type Members = (Entity,);
 }
 impl fragment::Entity for Entity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Entity";
     type Aspects = (Facts,);
     type Relations = ();

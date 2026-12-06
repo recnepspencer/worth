@@ -1,9 +1,15 @@
 //! Tuple traversal preserves declaration, extension and correction order.
 use super::*;
+use crate::application_schema::fragment::{truth_requirements::ValidInTruth, TruthClass};
+
 macro_rules! tuples {
     ($($member:ident $witness:ident),+) => {
+        impl<Truth: TruthClass, $($member: ValidInTruth<Truth>),+> ValidInTruth<Truth> for ($($member,)+) {}
+
         impl<S, Set, $($member, $witness),+> FragmentMembers<S, Set, ($($witness,)+)> for ($($member,)+)
         where $($member: FragmentMember<S, Set, $witness>,)+ {
+            type TruthRequirements = ($($member::TruthRequirements,)+);
+
             fn lower(builder: Builder<S>, prefix: &str, state: &mut Lowering) -> Result<Builder<S>, Denial> {
                 $(let builder = $member::lower(builder, prefix, state)?;)+ Ok(builder)
             }
@@ -31,6 +37,8 @@ macro_rules! relations {
     ($($relation:ident $witness:ident),+) => {
         impl<S, Set, $($relation, $witness),+> RelationMembers<S, Set, ($($witness,)+)> for ($($relation,)+)
         where $($relation: relation_payload::RelationMember<S, Set, $witness>,)+ {
+            type TruthRequirements = ($($relation::TruthRequirements,)+);
+
             fn lower(builder: Builder<S>, prefix: &str, entity: &str, state: &mut Lowering) -> Result<Builder<S>, Denial> {
                 $(let builder = $relation::lower(builder, prefix, entity, state)?;)+ Ok(builder)
             }

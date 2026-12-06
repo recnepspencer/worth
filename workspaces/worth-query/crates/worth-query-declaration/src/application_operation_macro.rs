@@ -44,9 +44,19 @@ macro_rules! worth_query_operation {
             ()
         );
     };
-    (@generic_action $header:tt [$Schema:ty]; access { $($access:tt)* }) => {
+    (@scoped_action $scope:tt $vis:vis $Operation:ident for $Schema:ty,
+        input $InputBinding:path $(, name $Name:expr)?;
+        access { $($access:tt)* } $(; $kind:ident [$($Member:ty),* $(,)?])*
+    ) => {
+        $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding $(, name $Name)?);
         $crate::__worth_query_operation_access_flatten!([] { $($access)* }
-            (@generic_action $header [$Schema];) ()
+            ($Operation for $Schema, input $InputBinding; $scope) ()
+        );
+        $($crate::__worth_query_operation_inline_capability!($kind $Operation [$($Member),*]);)*
+    };
+    (@generic_action $scope:tt $header:tt [$Schema:ty]; access { $($access:tt)* }) => {
+        $crate::__worth_query_operation_access_flatten!([] { $($access)* }
+            (@generic_action $scope $header [$Schema];) ()
         );
     };
     (@name $Operation:ident, $Name:expr) => { $Name };
@@ -68,7 +78,7 @@ macro_rules! worth_query_operation {
     ) => {
         $crate::worth_query_operation!($vis $Operation for $Schema, input $InputBinding $(, name $Name)?);
         $crate::__worth_query_operation_access_flatten!([] { $($access)* }
-            ($Operation for $Schema, input $InputBinding;) ()
+            ($Operation for $Schema, input $InputBinding; []) ()
         );
     };
     ($vis:vis $Operation:ident for $Schema:ident: $Binding:path, input $InputBinding:path;

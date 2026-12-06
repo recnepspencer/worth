@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct PublicationRecords;
 impl fragment::Fragment for PublicationRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "publication_records";
     type Bindings = PublicationRecordsBindings;
     type Members = (ExternalMapping, Principal, Resource, ActionRecord);

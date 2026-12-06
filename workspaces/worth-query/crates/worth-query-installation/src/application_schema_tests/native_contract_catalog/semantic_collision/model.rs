@@ -14,6 +14,7 @@ impl ApplicationSchema for SourceSchema {
 }
 pub struct CollisionRecords;
 impl Fragment for CollisionRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "collisions";
     type Bindings = Bindings;
     type Members = (FirstNamedEntity, SecondNamedEntity, FieldEntity);
@@ -34,18 +35,21 @@ impl Scalar<u64> for Bindings {
 }
 pub struct FirstNamedEntity;
 impl Entity for FirstNamedEntity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "FirstNamedEntity";
     type Aspects = (NamedAspect,);
     type Relations = ();
 }
 pub struct SecondNamedEntity;
 impl Entity for SecondNamedEntity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "SecondNamedEntity";
     type Aspects = (NamedAspect,);
     type Relations = ();
 }
 pub struct FieldEntity;
 impl Entity for FieldEntity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "FieldEntity";
     type Aspects = (FieldAspect,);
     type Relations = ();

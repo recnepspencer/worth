@@ -6,6 +6,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct NumericModel;
 impl Fragment for NumericModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "numeric_model";
     type Bindings = NumericModelBindings;
     type Members = (ExternalMapping, Principal, Number, Grant);

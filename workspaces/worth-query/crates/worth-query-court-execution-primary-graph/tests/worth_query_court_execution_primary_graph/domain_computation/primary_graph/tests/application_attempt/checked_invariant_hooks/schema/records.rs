@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct HookSchemaRecords;
 impl fragment::Fragment for HookSchemaRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "hook_schema_records";
     type Bindings = HookSchemaRecordsBindings;
     type Members = (ExternalMapping, Principal, Account);
@@ -42,6 +43,7 @@ impl fragment::Scalar<String> for HookSchemaRecordsBindings {
 }
 pub struct ExternalMapping;
 impl fragment::Entity for ExternalMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -49,6 +51,7 @@ impl fragment::Entity for ExternalMapping {
 
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = (AccountOwner,);
@@ -60,6 +63,7 @@ impl Principal {
 }
 pub struct Account;
 impl fragment::Entity for Account {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountPolicy,);
     type Relations = ();

@@ -28,3 +28,8 @@ pub use worth_query_execution_contracts::facade::{
 
 // Actual result vocabulary returned by the application preview lifecycle.
 pub use worth_runtime_bridge::facade::FinishedBridgePreviewSession;
+
+pub use crate::domain_computation::primary_graph::application_installation::global_relational::{
+    GlobalAction, GlobalActionBuilder, GlobalCommitReceipt, GlobalQueryApplication, GlobalQueryDenial,
+    GlobalInitialState, GlobalQueryInstallation, GlobalQueryInstallationDenial,
+};

@@ -8,6 +8,10 @@ pub const PHYSICAL_ROOT_PINS: &str = "store.root-pins";
 
 /// The journal holding Relational's canonical commit artifacts.
 pub const RELATIONAL_CANONICAL_COMMITS: &str = "relational.canonical-commits";
+/// The journal holding the Home's global canonical commit artifacts.
+pub const GLOBAL_RELATIONAL_CANONICAL_COMMITS: &str = "global.relational.canonical-commits";
+// Fixed-width anchor for the longer journal name.
+const GLOBAL_RELATIONAL_ANCHOR: &str = "global.relational.commits";
 
 /// The journal holding Relational's branch transition artifacts.
 pub const RELATIONAL_BRANCH_TRANSITIONS: &str = "relational.branch-transitions";
@@ -20,12 +24,17 @@ pub struct OrderedJournalName(RecordAnchorName);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OrderedJournalNameDenial {
-    /// Not 1 to 32 bytes of `[a-z0-9.-]`.
+    /// Invalid spelling or a reserved physical anchor.
     Malformed,
 }
 
 impl OrderedJournalName {
     pub fn new(name: &str) -> Result<Self, OrderedJournalNameDenial> {
+        let name = match name {
+            GLOBAL_RELATIONAL_CANONICAL_COMMITS => GLOBAL_RELATIONAL_ANCHOR,
+            GLOBAL_RELATIONAL_ANCHOR => return Err(OrderedJournalNameDenial::Malformed),
+            name => name,
+        };
         let anchor = RecordAnchorName::new(name).ok_or(OrderedJournalNameDenial::Malformed)?;
         Ok(Self(anchor))
     }
@@ -46,7 +55,10 @@ impl OrderedJournalName {
     }
 
     pub fn as_str(&self) -> &str {
-        self.0.as_str()
+        match self.0.as_str() {
+            GLOBAL_RELATIONAL_ANCHOR => GLOBAL_RELATIONAL_CANONICAL_COMMITS,
+            name => name,
+        }
     }
 
     pub const fn anchor(self) -> RecordAnchorName {

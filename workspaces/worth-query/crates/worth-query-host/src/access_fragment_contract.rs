@@ -106,7 +106,7 @@
 //! };
 //! pub struct Schema;
 //! pub struct Task;
-//! impl fragment::Entity for Task {const NAME:&'static str="Task";type Aspects=();type Relations=();}
+//! impl fragment::Entity for Task { type Placement = fragment::Inherited;const NAME:&'static str="Task";type Aspects=();type Relations=();}
 //! worth_query_access_fragment! { task_access { read_entities: [Task]; } }
 //! worth_query_access_fragment! { audited_task_access { include: [task_access]; } }
 //! worth_query_structured_value_binding!(pub RetitleInput for () { identity: "doc.fragment.input" });

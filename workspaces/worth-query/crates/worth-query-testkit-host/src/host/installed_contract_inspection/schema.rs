@@ -7,6 +7,7 @@ use worth_query_decl::facade::application_schema::{
 
 pub struct ContractInspectionSchema;
 impl Fragment for ContractInspectionSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ContractInspectionSchema";
     type Bindings = Bindings;
     type Members = (
@@ -39,6 +40,7 @@ impl Scalar<u64> for Bindings {
 }
 pub struct Account;
 impl Entity for Account {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountState, AccountAudit);
     type Relations = (ObservedAccount, ChangedAccount);

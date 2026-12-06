@@ -77,6 +77,7 @@ pub fn v1_request(
 
 pub struct DaymarkV2Schema;
 impl Fragment for DaymarkV2Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "DaymarkSchema";
     type Bindings = NoBindings;
     type Members = (DaymarkV2Surface,);

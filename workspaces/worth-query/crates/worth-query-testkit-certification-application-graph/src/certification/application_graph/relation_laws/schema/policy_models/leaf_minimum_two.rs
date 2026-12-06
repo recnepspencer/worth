@@ -2,12 +2,14 @@
 use super::super::*;
 pub struct LeafMinimumTwoRecords;
 impl Fragment for LeafMinimumTwoRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "graph_records";
     type Bindings = GraphBindings;
     type Members = (ExternalMapping, Principal, Leaf, LeafMinimumTwoNode);
 }
 pub struct LeafMinimumTwoNode;
 impl Entity for LeafMinimumTwoNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = <Node as Entity>::NAME;
     type Aspects = <Node as Entity>::Aspects;
     type Relations = (LeafMinimumTwoPrecedes, LeafMinimumTwoFeeds);

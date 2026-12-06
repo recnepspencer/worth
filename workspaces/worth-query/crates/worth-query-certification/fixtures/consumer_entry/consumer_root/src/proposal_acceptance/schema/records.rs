@@ -7,6 +7,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct ProposalRecords;
 impl fragment::Fragment for ProposalRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "proposal_records";
     type Bindings = ProposalRecordsBindings;
     type Members = (

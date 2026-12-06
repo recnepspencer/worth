@@ -41,6 +41,7 @@ macro_rules! members {
             }
         )+
         impl Fragment for WideSchema {
+            type Truth = crate::facade::application_schema::fragment::Branched;
             const NAME: &'static str = "WideSchema";
             type Bindings = NoBindings;
             type Members = ($($member,)+);

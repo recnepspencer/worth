@@ -37,6 +37,12 @@ guidance = "Portable identities have no WORTH dependencies; Serde keeps the dige
 
 [[source_dependency_allowlists]]
 workspace_manifest = "Cargo.toml"
+sources = ["worth-global-substrate"]
+allowed_targets = ["worth-foundational", "worth-foundational-identities", "worth-execution", "worth-proof", "serde"]
+guidance = "Global revision and admission contracts stay independent of row storage, runtime composition, merge, and Query."
+
+[[source_dependency_allowlists]]
+workspace_manifest = "Cargo.toml"
 sources = ["worth-merge-algebra"]
 allowed_targets = []
 guidance = "The merge algebra is verified as one closed crate over canonical bytes and event ranks; it reads, stores and publishes nothing"
@@ -481,6 +487,7 @@ allowed_targets = [
   "worth-execution",
   "worth-foundational",
   "worth-foundational-identities",
+  "worth-global-substrate",
   "worth-proof",
   "worth-relational",
   "worth-runtime-bridge",
@@ -489,6 +496,26 @@ allowed_targets = [
   "trybuild",
 ]
 guidance = "Runtime World composes the one execution authority above component runtimes; serde/json and sha2 encode owner artifacts, with foundational/proof contracts and component-owner/bridge facades; trybuild is test-only contract evidence"
+
+[[source_identifier_denials]]
+root = "crates/worth-runtime-world/src/global_relational"
+forbidden_identifiers = ["fork", "create_branch", "MergeSession"]
+guidance = "Global relational composition offers no fork or merge authority."
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog"
+forbidden_identifiers = ["SubstrateSeq", "GlobalRelationalWorld", "GlobalSnapshotReader"]
+guidance = "The branch catalog owns only branch references."
+
+[[source_identifier_denials]]
+root = "workspaces/worth-store/crates/worth-store-application/src/home_forks"
+forbidden_identifiers = ["SubstrateSeq", "GlobalRelationalWorld", "GlobalSnapshotReader"]
+guidance = "Fork custody has no ownership of global rows or their revisions."
+
+[[source_identifier_denials]]
+root = "workspaces/worth-store/crates/worth-store-application/src/home_branch_custody"
+forbidden_identifiers = ["SubstrateSeq", "GlobalRelationalWorld", "GlobalSnapshotReader"]
+guidance = "Branch custody has no ownership of global rows or their revisions."
 
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"

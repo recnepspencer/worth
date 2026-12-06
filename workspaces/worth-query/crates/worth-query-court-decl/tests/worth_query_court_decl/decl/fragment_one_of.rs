@@ -31,6 +31,7 @@ fn whole_record_writes_derive_sibling_clears_but_single_fields_do_not() {
 
 struct AmbiguousRows;
 impl Fragment for AmbiguousRows {
+    type Truth = Branched;
     const NAME: &'static str = "ambiguous_rows";
     type Bindings = Bindings;
     type Members = (AmbiguousEntity,);
@@ -44,6 +45,7 @@ impl ApplicationSchema for AmbiguousRows {
 }
 struct AmbiguousEntity;
 impl Entity for AmbiguousEntity {
+    type Placement = Inherited;
     const NAME: &'static str = "item";
     type Aspects = (Exclusive<Ambiguous>,);
     type Relations = ();

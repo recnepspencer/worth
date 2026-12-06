@@ -12,6 +12,7 @@ struct Positive;
 struct Coupling;
 struct Cohorts;
 impl worth_query_declaration::facade::application_schema::fragment::Entity for Carrier {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "E";
     type Aspects = ();
     type Relations = ();
@@ -170,6 +171,7 @@ fn logical_schema(mut members: Vec<Member>) -> WorthQueryPortableApplicationSche
 
 struct FixtureRecords;
 impl worth_query_declaration::facade::application_schema::fragment::Fragment for FixtureRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "fixture_records";
     type Bindings = worth_query_declaration::facade::application_schema::fragment::NoBindings;
     type Members = (Carrier,);

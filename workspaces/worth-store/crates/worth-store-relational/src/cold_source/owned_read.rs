@@ -27,7 +27,7 @@ impl StoreColdSource {
         self.record_canonical_journal_attempt(position);
         let journal = self
             .serving()
-            .canonical_commits()
+            .ordered_journal(self.placement.canonical())
             .map_err(|_| Refusal::Storage(Cause::SourceUnavailable))?;
         let stream = journal
             .open_payload_from(&cut.reader, request, position.0, limit)

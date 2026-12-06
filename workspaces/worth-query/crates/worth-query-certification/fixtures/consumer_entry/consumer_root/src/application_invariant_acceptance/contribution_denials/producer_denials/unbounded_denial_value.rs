@@ -15,6 +15,7 @@ impl TopologySchemaBinding for UnboundedDenialSchema {
 }
 impl ParameterSchemaBinding for UnboundedDenialSchema {}
 impl worth_query_decl::facade::application_schema::fragment::Fragment for UnboundedDenialSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "UnboundedDenialSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (UnboundedDenialContribution, ParameterContribution);

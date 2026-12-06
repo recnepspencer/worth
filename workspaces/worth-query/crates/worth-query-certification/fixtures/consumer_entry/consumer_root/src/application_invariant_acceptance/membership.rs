@@ -7,6 +7,7 @@ use worth_query_topology_entry::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MembershipSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for MembershipSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "MembershipSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (

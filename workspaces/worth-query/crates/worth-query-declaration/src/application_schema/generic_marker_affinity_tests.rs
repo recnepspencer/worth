@@ -14,12 +14,14 @@ trait ModularSchemaBinding: ApplicationSchema {}
 use super::fragment::{self, *};
 struct TopologyModel;
 impl Fragment for TopologyModel {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "topology_model";
     type Bindings = NoBindings;
     type Members = (Body,);
 }
 struct Body;
 impl Entity for Body {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Body";
     type Aspects = (BodyTopology,);
     type Relations = ();
@@ -41,12 +43,14 @@ impl BodyTopology {
 }
 struct ComponentModel;
 impl Fragment for ComponentModel {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "component_model";
     type Bindings = NoBindings;
     type Members = (Component,);
 }
 struct Component;
 impl Entity for Component {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Component";
     type Aspects = ();
     type Relations = ();
@@ -66,6 +70,7 @@ impl ComponentContribution {
 }
 struct ComposedSchema;
 impl Fragment for ComposedSchema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ComposedSchema";
     type Bindings = NoBindings;
     type Members = (ComponentContribution,);

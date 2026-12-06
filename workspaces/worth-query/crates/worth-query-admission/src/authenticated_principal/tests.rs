@@ -28,6 +28,7 @@ struct TestSchema;
 struct Principal;
 
 impl worth_query_declaration::facade::application_schema::fragment::Entity for Principal {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = ();
     type Relations = ();
@@ -380,6 +381,7 @@ fn authentication_rejects_a_request_from_another_clock_before_adapter_work() {
 
 struct FixtureRecords;
 impl worth_query_declaration::facade::application_schema::fragment::Fragment for FixtureRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "fixture_records";
     type Bindings = worth_query_declaration::facade::application_schema::fragment::NoBindings;
     type Members = (Principal,);

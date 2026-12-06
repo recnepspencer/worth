@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use worth_query_execution::facade::{
-    application_installation::WorthQueryProgramApplicationRuntime,
+    application_installation::{GlobalQueryApplication, WorthQueryProgramApplicationRuntime},
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
 };
 
@@ -18,6 +18,7 @@ use crate::background::commit_watch::CommitWatchRegistry;
 
 pub(crate) struct SessionHome<'home, Schema, Program> {
     runtime: &'home WorthQueryProgramApplicationRuntime<Schema, Program>,
+    global: Option<&'home Arc<GlobalQueryApplication<Schema>>>,
     holds: &'home Arc<OwnedRuntimeHolds>,
     commit_watch: &'home Arc<CommitWatchRegistry>,
     transaction_taps: &'home Arc<TransactionTapRegistry>,
@@ -40,6 +41,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
     pub(crate) fn of_home(home: &'home WorthQueryApplicationHome<Schema, Program>) -> Self {
         Self {
             runtime: home.runtime(),
+            global: home.global.as_ref(),
             holds: &home.owned,
             commit_watch: &home.commit_watch,
             transaction_taps: &home.transaction_taps,
@@ -54,6 +56,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
     /// One call of an owned session over the runtime clone it holds.
     pub(crate) const fn of_runtime(
         runtime: &'home WorthQueryProgramApplicationRuntime<Schema, Program>,
+        global: Option<&'home Arc<GlobalQueryApplication<Schema>>>,
         holds: &'home Arc<OwnedRuntimeHolds>,
         commit_watch: &'home Arc<CommitWatchRegistry>,
         transaction_taps: &'home Arc<TransactionTapRegistry>,
@@ -64,6 +67,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
     ) -> Self {
         Self {
             runtime,
+            global,
             holds,
             commit_watch,
             transaction_taps,
@@ -91,6 +95,10 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
         &self,
     ) -> &'home WorthQueryProgramApplicationRuntime<Schema, Program> {
         self.runtime
+    }
+
+    pub(crate) const fn global(&self) -> Option<&'home Arc<GlobalQueryApplication<Schema>>> {
+        self.global
     }
 
     pub(crate) fn graph_runtime(&self) -> &'home WorthQueryPrimaryGraphApplicationRuntime<Schema> {

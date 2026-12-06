@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct WalkSchemaRecords;
 impl fragment::Fragment for WalkSchemaRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "walk_schema_records";
     type Bindings = WalkSchemaRecordsBindings;
     type Members = (ExternalMapping, Principal, Node);
@@ -42,6 +43,7 @@ impl fragment::Scalar<bool> for WalkSchemaRecordsBindings {
 }
 pub struct ExternalMapping;
 impl fragment::Entity for ExternalMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -49,6 +51,7 @@ impl fragment::Entity for ExternalMapping {
 
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = (NodeOwner,);
@@ -60,6 +63,7 @@ impl Principal {
 }
 pub struct Node;
 impl fragment::Entity for Node {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (NodeData,);
     type Relations = (GroupRoot, Next, InnerLink);

@@ -164,6 +164,7 @@ crate::worth_query_disclosure_classification!(PrivateDisclosure);
 crate::worth_query_disclosure_classification!(SecretDisclosure);
 struct QueryModel;
 impl fragment::Fragment for QueryModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "query_model";
     type Bindings = QueryBindings;
     type Members = (Entity,);
@@ -183,6 +184,7 @@ impl fragment::Scalar<u64> for QueryBindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Entity for Entity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Entity";
     type Aspects = (Aspect,);
     type Relations = ();

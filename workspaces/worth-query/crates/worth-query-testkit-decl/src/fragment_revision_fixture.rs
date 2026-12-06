@@ -11,11 +11,13 @@ pub struct TargetFacts;
 pub struct SourceRow(pub u64);
 pub struct TargetRow(pub u64);
 impl Fragment for Source {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "shape_fingerprint";
     type Bindings = SourceBindings;
     type Members = (SourceItem,);
 }
 impl Fragment for Target {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "shape_fingerprint";
     type Bindings = TargetBindings;
     type Members = (TargetItem,);
@@ -35,11 +37,13 @@ impl ApplicationSchema for Target {
     }
 }
 impl Entity for SourceItem {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (SourceFacts,);
     type Relations = ();
 }
 impl Entity for TargetItem {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (TargetFacts,);
     type Relations = ();

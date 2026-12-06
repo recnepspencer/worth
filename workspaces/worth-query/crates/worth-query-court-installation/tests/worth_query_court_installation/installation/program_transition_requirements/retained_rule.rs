@@ -13,21 +13,25 @@ struct ChangedProgram;
 struct MatchingProgram;
 
 impl fragment::Entity for Record {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Record";
     type Aspects = ();
     type Relations = ();
 }
 impl fragment::Entity for ExtraRecord {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "EarlierRecord";
     type Aspects = ();
     type Relations = ();
 }
 impl Fragment for ChangedSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Changed";
     type Bindings = NoBindings;
     type Members = (Record, ExtraRecord);
 }
 impl Fragment for MatchingSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Matching";
     type Bindings = NoBindings;
     type Members = (Record, ExtraRecord);

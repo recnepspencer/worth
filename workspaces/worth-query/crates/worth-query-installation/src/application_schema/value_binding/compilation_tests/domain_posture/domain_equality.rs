@@ -3,6 +3,7 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 pub(super) struct DomainEquality;
 impl Fragment for DomainEquality {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "DomainEquality";
     type Bindings = Bindings;
     type Members = (DomainEntity,);
@@ -33,6 +34,7 @@ impl Scalar<String> for Bindings {
 }
 pub(super) struct DomainEntity;
 impl fragment::Entity for DomainEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "DomainEntity";
     type Aspects = (DomainAspect,);
     type Relations = ();

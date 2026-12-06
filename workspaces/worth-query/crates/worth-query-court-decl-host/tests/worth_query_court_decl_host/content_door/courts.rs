@@ -163,12 +163,14 @@ fn content_duplicate_format_declarations_refuse_before_installation() {
     use worth_query_decl::facade::application_schema::fragment::{self, *};
     struct InvalidFormats;
     impl Fragment for InvalidFormats {
+        type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
         const NAME: &'static str = "invalid_formats";
         type Bindings = ContentModelBindings;
         type Members = (Item,);
     }
     struct Item;
     impl Entity for Item {
+        type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
         const NAME: &'static str = "item";
         type Aspects = (Original, Impostor);
         type Relations = ();

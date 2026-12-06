@@ -67,6 +67,7 @@ where
             fork_authorization: self.fork_authorization,
             external_effect_transport: self.external_effect_transport,
             initial_state: self.initial_state,
+            global_initial_state: self.global_initial_state,
         }
     }
 }

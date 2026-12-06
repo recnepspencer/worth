@@ -12,6 +12,7 @@ use worth_query_decl::facade::{application_schema::*, authentication::*};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Catalog;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for Catalog {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Catalog";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (CatalogContribution,);

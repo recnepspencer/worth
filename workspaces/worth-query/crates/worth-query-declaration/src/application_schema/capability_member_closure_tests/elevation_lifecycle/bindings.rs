@@ -136,6 +136,7 @@ fn encoded(
 use crate::application_schema::{fragment, U64ApplicationValueBinding, ValueDecodeAdmission};
 pub(super) struct ElevationModel;
 impl fragment::Fragment for ElevationModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "ElevationModel";
     type Bindings = ElevationBindings;
     type Members = (Elevation, Review);
@@ -155,6 +156,7 @@ impl fragment::Scalar<u64> for ElevationBindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Entity for Elevation {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Elevation";
     type Aspects = (ElevationFacts,);
     type Relations = ();
@@ -184,6 +186,7 @@ impl fragment::Record<ElevationRow> for ElevationBindings {
     }
 }
 impl fragment::Entity for Review {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Review";
     type Aspects = (ReviewFacts,);
     type Relations = ();

@@ -31,12 +31,14 @@ fn foreign_payload() {
 }
 struct Required;
 impl Fragment for Required {
+    type Truth = Branched;
     const NAME: &'static str = "required";
     type Bindings = Bindings;
     type Members = (Extend<Item, (Annotation,)>,);
 }
 struct RequiredGroup;
 impl Fragment for RequiredGroup {
+    type Truth = Branched;
     const NAME: &'static str = "required_group";
     type Bindings = Bindings;
     type Members = (Extend<Item, (Exclusive<Classification>,)>,);

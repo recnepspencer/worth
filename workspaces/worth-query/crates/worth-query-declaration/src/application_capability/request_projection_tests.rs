@@ -159,6 +159,7 @@ fn grant_account() -> ApplicationRelationRef<Schema, GrantAccount, Scope, Accoun
 use crate::application_schema::fragment;
 struct QueryModel;
 impl fragment::Fragment for QueryModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "query_model";
     type Bindings = QueryBindings;
     type Members = (Scope, Account);
@@ -178,11 +179,13 @@ impl fragment::Scalar<u64> for QueryBindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Entity for Scope {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Scope";
     type Aspects = (IdentityAspect,);
     type Relations = (GrantAccount,);
 }
 impl fragment::Entity for Account {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (IdentityAspect,);
     type Relations = ();

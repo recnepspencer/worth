@@ -16,9 +16,10 @@ pub(super) fn marker(input: &DeriveInput, marker: &SchemaMarker) -> TokenStream 
             owner,
             bindings,
             members,
-        } => root(input, &name, owner.as_ref(), bindings.as_ref(), members),
-        Role::Fragment { bindings, members } => {
-            fragment_impl(input, &name, bindings.as_ref(), members)
+            global_fragments,
+        } => root(input, &name, owner.as_ref(), bindings.as_ref(), members, global_fragments),
+        Role::Fragment { bindings, members, truth } => {
+            fragment_impl(input, &name, bindings.as_ref(), members, truth.as_ref())
         }
         Role::Entity {
             aspects,
@@ -35,17 +36,27 @@ fn root(
     owner: Option<&LitStr>,
     bindings: Option<&Type>,
     members: &[Type],
+    global_fragments: &[Type],
 ) -> TokenStream {
     let header = Header::new(input);
     let (parameters, arguments, constraints) = header.split();
     let (decl, frag, ident) = (declaration(), fragment(), header.ident);
     let schema = quote!(#decl::application_schema);
-    let fragment = fragment_impl(input, name, bindings, members);
+    let fragment = fragment_impl(input, name, bindings, members, None);
     let owner = owner.map(|owner| quote!(const OWNER: &'static str = #owner;));
+    let global_declaration = (!global_fragments.is_empty()).then(|| quote! {
+        fn global_declaration() -> ::core::result::Result<
+            ::core::option::Option<#schema::ApplicationSchemaDeclaration<Self>>,
+            #schema::ApplicationSchemaDeclarationDenial,
+        > {
+            #frag::declare_global_fragments::<Self, (#(#global_fragments,)*), _>().map(Some)
+        }
+    });
     quote! {
         #fragment
         impl #parameters #schema::ApplicationSchema for #ident #arguments #constraints {
             #owner
+            #global_declaration
             const NAME: &'static str = <Self as #frag::Fragment>::NAME;
             fn declaration() -> ::core::result::Result<
                 #schema::ApplicationSchemaDeclaration<Self>,
@@ -73,14 +84,17 @@ fn fragment_impl(
     name: &LitStr,
     bindings: Option<&Type>,
     members: &[Type],
+    truth: Option<&Type>,
 ) -> TokenStream {
     let header = Header::new(input);
     let (parameters, arguments, constraints) = header.split();
     let (frag, ident) = (fragment(), header.ident);
     let bindings = bindings.map_or_else(|| quote!(#frag::NoBindings), |ty| quote!(#ty));
+    let truth = truth.map_or_else(|| quote!(#frag::Branched), |ty| quote!(#ty));
     quote! {
         impl #parameters #frag::Fragment for #ident #arguments #constraints {
             const NAME: &'static str = #name;
+            type Truth = #truth;
             type Bindings = #bindings;
             type Members = (#(#members,)*);
         }
@@ -97,6 +111,13 @@ fn entity(
     let header = Header::new(input);
     let (parameters, arguments, constraints) = header.split();
     let (decl, frag, ident, vis) = (declaration(), fragment(), header.ident, header.visibility);
+    let placement = reference.map_or_else(
+        || quote!(#frag::Inherited),
+        |reference| {
+            let fragment = &reference.fragment;
+            quote!(#frag::DeclaredIn<#fragment>)
+        },
+    );
     let reference = reference.map(|Reference { schema, fragment }| {
         quote! {
             impl #parameters #ident #arguments #constraints {
@@ -109,6 +130,7 @@ fn entity(
     quote! {
         impl #parameters #frag::Entity for #ident #arguments #constraints {
             const NAME: &'static str = #name;
+            type Placement = #placement;
             type Aspects = (#(#aspects,)*);
             type Relations = (#(#relations,)*);
         }

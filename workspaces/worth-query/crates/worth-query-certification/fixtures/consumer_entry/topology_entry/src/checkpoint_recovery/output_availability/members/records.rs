@@ -2,6 +2,7 @@
 use super::*;
 pub struct AvailabilityRecords;
 impl Fragment for AvailabilityRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "availability_records";
     type Bindings = TopologyRecordsBindings;
     type Members = (crate::TopologyRecords, Quantity);
@@ -9,6 +10,7 @@ impl Fragment for AvailabilityRecords {
 pub use crate::{Body, BodyKey, Length, PlanarMutationScope, PositionX, PositionY};
 pub struct Quantity;
 impl Entity for Quantity {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Quantity";
     type Aspects = (QuantityFacts,);
     type Relations = ();

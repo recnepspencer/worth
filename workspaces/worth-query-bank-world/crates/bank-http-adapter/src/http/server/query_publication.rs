@@ -29,6 +29,9 @@ pub(super) fn describe_query_publication(
                 WorthQueryPublishedApplicationBasisPosture::SelectedProduct => {
                     BankHttpQueryBasisPosture::SelectedProduct
                 }
+                WorthQueryPublishedApplicationBasisPosture::Withheld => {
+                    BankHttpQueryBasisPosture::Withheld
+                }
             },
         },
         capability_purpose,
@@ -39,6 +42,9 @@ pub(super) fn describe_query_publication(
                 }
                 WorthQueryPublishedApplicationDisclosurePosture::Governed => {
                     BankHttpQueryDisclosurePosture::Governed
+                }
+                WorthQueryPublishedApplicationDisclosurePosture::RowScoped => {
+                    BankHttpQueryDisclosurePosture::RowScoped
                 }
             },
             omission: match inspection.omission_posture() {

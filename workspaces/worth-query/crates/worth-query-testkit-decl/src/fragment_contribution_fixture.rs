@@ -6,6 +6,7 @@ pub use worth_query_decl::facade::application_schema::{
 
 pub struct Model;
 impl Fragment for Model {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "entries";
     type Bindings = Bindings;
     type Members = (Entry,);
@@ -25,6 +26,7 @@ impl Scalar<String> for Bindings {
 }
 pub struct Entry;
 impl Entity for Entry {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "entry";
     type Aspects = (Payload, Option<OtherPayload>);
     type Relations = ();
@@ -97,6 +99,7 @@ impl<S: ApplicationSchema> Registration<S> for Outside {
 }
 pub struct Composed;
 impl Fragment for Composed {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "composed";
     type Bindings = NoBindings;
     type Members = (Common,);
@@ -110,6 +113,7 @@ impl ApplicationSchema for Composed {
 }
 pub struct Duplicate;
 impl Fragment for Duplicate {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "duplicate";
     type Bindings = NoBindings;
     type Members = (Common, Common);
@@ -123,6 +127,7 @@ impl ApplicationSchema for Duplicate {
 }
 pub struct Incomplete;
 impl Fragment for Incomplete {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "incomplete";
     type Bindings = NoBindings;
     type Members = (Common, Outside);

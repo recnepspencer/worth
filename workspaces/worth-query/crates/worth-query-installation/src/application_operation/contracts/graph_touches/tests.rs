@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::*;
 struct Schema;
 impl records::Fragment for Schema {
+    type Truth = records::Branched;
     const NAME: &'static str = "Schema";
     type Bindings = Bindings;
     type Members = (Entity, FixtureAuthority, Remove);
@@ -26,6 +27,7 @@ impl records::Scalar<u64> for Bindings {
 }
 struct Entity;
 impl records::Entity for Entity {
+    type Placement = records::Inherited;
     const NAME: &'static str = "Entity";
     type Aspects = (Option<Input>,);
     type Relations = ();

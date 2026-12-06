@@ -22,6 +22,7 @@ use worth_query_decl::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct SourceOnlyRetentionSchema;
 impl Fragment for SourceOnlyRetentionSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "SourceOnlyRetentionSchema";
     type Bindings = NoBindings;
     type Members = (SourceOnlyRetentionContribution,);

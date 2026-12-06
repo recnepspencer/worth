@@ -80,7 +80,7 @@ impl<Schema, Query, Parameters, QueryResult, Scope, Root>
     /// worth_query_declaration::worth_query_structured_value_binding!(DeclaredResultBinding for Result { identity: "example.result.v1" });
     /// worth_query_declaration::worth_query_structured_value_binding!(WrongResultBinding for Result { identity: "example.wrong-result.v1" });
     /// pub struct Record;
-    /// impl worth_query_declaration::facade::application_schema::fragment::Entity for Record {const NAME:&'static str="Record";type Aspects=();type Relations=();}
+    /// impl worth_query_declaration::facade::application_schema::fragment::Entity for Record { type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;const NAME:&'static str="Record";type Aspects=();type Relations=();}
     /// worth_query_declaration::worth_query_application_query!(
     ///     pub ReadRecord for Schema,
     ///     identity "example.read-record.v1",

@@ -16,6 +16,7 @@ pub enum SourceWrite {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MaterializingSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for MaterializingSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "MaterializingSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (installation::Members,);
@@ -51,6 +52,7 @@ impl worth_query_decl::facade::application_schema::ApplicationSchemaComposition
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClearingSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for ClearingSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ClearingSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (installation::Members,);
@@ -84,6 +86,7 @@ impl worth_query_decl::facade::application_schema::ApplicationSchemaComposition 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RenewingSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for RenewingSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RenewingSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (installation::Members,);

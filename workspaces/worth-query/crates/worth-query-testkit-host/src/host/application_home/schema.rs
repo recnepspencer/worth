@@ -23,6 +23,7 @@ pub use records::*;
 
 pub struct HomeIdentitySchema;
 impl Fragment for HomeIdentitySchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "HomeIdentitySchema";
     type Bindings = NoBindings;
     type Members = (HomeNativeSurface,);

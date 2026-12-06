@@ -9,7 +9,7 @@
 //! # use worth_query_declaration::facade::application_schema::{fragment::{self, Relation}, *};
 //! struct Case;
 //! struct User;
-//! impl fragment::Entity for User { const NAME: &'static str = "User"; type Aspects = (); type Relations = (); }
+//! impl fragment::Entity for User { type Placement = fragment::Inherited; const NAME: &'static str = "User"; type Aspects = (); type Relations = (); }
 //! struct Author; // declares no `source_min`
 //! impl Relation for Author { const NAME: &'static str = "Author"; type To = User; }
 //! let author = ApplicationRelationRef::<(), Author, Case, User>::from_schema_identifiers(
@@ -24,7 +24,7 @@
 //! # use worth_query_declaration::facade::application_schema::{fragment::{self, Relation}, *};
 //! # struct Case;
 //! # struct User;
-//! # impl fragment::Entity for User { const NAME: &'static str = "User"; type Aspects = (); type Relations = (); }
+//! # impl fragment::Entity for User { type Placement = fragment::Inherited; const NAME: &'static str = "User"; type Aspects = (); type Relations = (); }
 //! struct Author;
 //! impl Relation for Author {
 //!     const NAME: &'static str = "Author";

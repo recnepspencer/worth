@@ -7,12 +7,14 @@ pub use worth_query_decl::facade::application_schema::{fragment::*, *};
 
 pub struct Contextual;
 impl Fragment for Contextual {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "contextual";
     type Bindings = ContextBindings;
     type Members = (Limit,);
 }
 pub struct Limit;
 impl Entity for Limit {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "limit";
     type Aspects = (Positive,);
     type Relations = ();

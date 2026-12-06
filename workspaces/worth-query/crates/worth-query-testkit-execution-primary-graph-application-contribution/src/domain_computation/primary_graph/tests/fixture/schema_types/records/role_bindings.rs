@@ -2,6 +2,7 @@
 use super::*;
 pub struct PrincipalRecords;
 impl fragment::Fragment for PrincipalRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "PrincipalRecords";
     type Bindings = PrincipalBindings;
     type Members = (Principal,);
@@ -24,6 +25,7 @@ impl fragment::Scalar<u64> for PrincipalBindings {
 
 pub struct GrantRecords;
 impl fragment::Fragment for GrantRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "GrantRecords";
     type Bindings = GrantBindings;
     type Members = (CapabilityGrant,);
@@ -49,6 +51,7 @@ impl fragment::Scalar<String> for GrantBindings {
 
 pub struct ElevationRecords;
 impl fragment::Fragment for ElevationRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "ElevationRecords";
     type Bindings = ElevationBindings;
     type Members = (CapabilityElevation,);

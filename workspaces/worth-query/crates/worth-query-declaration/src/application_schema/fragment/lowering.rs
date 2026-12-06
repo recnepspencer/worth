@@ -6,6 +6,7 @@ use super::super::{
 use super::declaration::{Aspect, Entity, Fragment, Registration};
 use super::identity::Names;
 use super::record::{Record, Shape};
+use super::truth_requirements::{EntityMember, NestedFragment};
 use std::marker::PhantomData;
 
 mod aspect;
@@ -54,6 +55,8 @@ pub struct OptionalWitness;
     note = "implement the member's schema requirements (including its schema binding trait) for `{Schema}`"
 )]
 pub trait FragmentMember<Schema, Set, Witness> {
+    type TruthRequirements;
+
     fn lower(
         builder: Builder<Schema>,
         prefix: &str,
@@ -85,6 +88,11 @@ where
     E::Aspects: AspectMembers<S, Set, A>,
     E::Relations: RelationMembers<S, Set, R>,
 {
+    type TruthRequirements = (
+        EntityMember<E>,
+        <E::Relations as RelationMembers<S, Set, R>>::TruthRequirements,
+    );
+
     fn lower(
         mut builder: Builder<S>,
         prefix: &str,
@@ -113,6 +121,11 @@ where
     F: Fragment,
     F::Members: FragmentMembers<S, F::Bindings, W>,
 {
+    type TruthRequirements = (
+        NestedFragment<F>,
+        <F::Members as FragmentMembers<S, F::Bindings, W>>::TruthRequirements,
+    );
+
     fn lower(
         mut builder: Builder<S>,
         prefix: &str,
@@ -147,11 +160,15 @@ where
         S: crate::application_schema::ApplicationSchema,
         Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<S>,
     {
-        <F::Members as FragmentMembers<S, F::Bindings, W>>::visit_compensating_action(source, visitor)
+        <F::Members as FragmentMembers<S, F::Bindings, W>>::visit_compensating_action(
+            source, visitor,
+        )
     }
 }
 
 impl<S, Set, T: Registration<S>> FragmentMember<S, Set, RegistrationWitness> for T {
+    type TruthRequirements = ();
+
     fn lower(
         builder: Builder<S>,
         prefix: &str,
@@ -216,6 +233,8 @@ where
     note = "a members tuple holds at most 24 members; nest a tuple or fragment to declare more"
 )]
 pub trait FragmentMembers<Schema, Set, Witness> {
+    type TruthRequirements;
+
     fn lower(
         builder: Builder<Schema>,
         prefix: &str,
@@ -251,6 +270,8 @@ pub trait AspectMembers<Schema, Set, Witness> {
 }
 #[doc(hidden)]
 pub trait RelationMembers<Schema, Set, Witness> {
+    type TruthRequirements;
+
     fn lower(
         builder: Builder<Schema>,
         prefix: &str,
@@ -260,6 +281,8 @@ pub trait RelationMembers<Schema, Set, Witness> {
 }
 
 impl<S, Set> FragmentMembers<S, Set, ()> for () {
+    type TruthRequirements = ();
+
     fn lower(builder: Builder<S>, _: &str, _: &mut Lowering) -> Result<Builder<S>, Denial> {
         Ok(builder)
     }
@@ -275,6 +298,8 @@ impl<S, Set> AspectMembers<S, Set, ()> for () {
     }
 }
 impl<S, Set> RelationMembers<S, Set, ()> for () {
+    type TruthRequirements = ();
+
     fn lower(
         builder: Builder<S>,
         _: &str,
@@ -289,6 +314,8 @@ impl<S, Set, Members, W> FragmentMember<S, Set, NestedWitness<W>> for Members
 where
     Members: FragmentMembers<S, Set, W>,
 {
+    type TruthRequirements = Members::TruthRequirements;
+
     fn lower(
         builder: Builder<S>,
         prefix: &str,

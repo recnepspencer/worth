@@ -1,5 +1,6 @@
 //! Contribution membership retains actual authored ownership through deferred expansion.
 use super::{Builder, Denial, FragmentMember, FragmentMembers, Lowering};
+use crate::application_schema::fragment::Branched;
 use crate::application_schema::{ApplicationSchema, ApplicationSchemaContribution};
 use std::marker::PhantomData;
 #[doc(hidden)]
@@ -10,6 +11,11 @@ where
     C: ApplicationSchemaContribution<S>,
     C::Members: FragmentMembers<S, Set, W>,
 {
+    type TruthRequirements = (
+        Branched,
+        <C::Members as FragmentMembers<S, Set, W>>::TruthRequirements,
+    );
+
     fn lower(
         builder: Builder<S>,
         prefix: &str,

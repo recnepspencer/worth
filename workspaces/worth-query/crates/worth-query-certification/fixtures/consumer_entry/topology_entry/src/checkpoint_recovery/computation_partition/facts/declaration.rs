@@ -9,6 +9,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct FactsRecords;
 impl Fragment for FactsRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "entry_facts";
     type Bindings = FactsBindings;
     type Members = (EntrySet, SetEntry);
@@ -33,6 +34,7 @@ impl Scalar<u64> for FactsBindings {
 #[derive(Clone, Copy, Debug)]
 pub struct EntrySet;
 impl Entity for EntrySet {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "EntrySet";
     type Aspects = (EntrySetFacts,);
     type Relations = (EntrySetMember,);
@@ -45,6 +47,7 @@ impl EntrySet {
 #[derive(Clone, Copy, Debug)]
 pub struct SetEntry;
 impl Entity for SetEntry {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "SetEntry";
     type Aspects = (SetEntryFacts,);
     type Relations = ();

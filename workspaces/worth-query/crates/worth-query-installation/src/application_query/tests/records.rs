@@ -7,6 +7,7 @@ use worth_query_declaration::facade::application_schema::{
 
 pub(in crate::application_query) struct QueryTestSchema;
 impl Fragment for QueryTestSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "QueryTestSchema";
     type Bindings = QueryBindings;
     type Members = (
@@ -47,12 +48,14 @@ impl Scalar<u64> for QueryBindings {
 }
 pub(in crate::application_query) struct Account;
 impl Entity for Account {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountFacts,);
     type Relations = (AccountActivity,);
 }
 pub(in crate::application_query) struct Activity;
 impl Entity for Activity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Activity";
     type Aspects = (ActivityFacts,);
     type Relations = ();

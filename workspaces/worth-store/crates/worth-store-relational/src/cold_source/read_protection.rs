@@ -13,7 +13,7 @@ use worth_relational::facade::{
     branch::RelationalBranchTransitionSequence, publication::PatchStreamPosition,
 };
 use worth_store::physical_runtime::{
-    AnchoredRecordName, AnchoredRecordProtectedMembership,
+    AnchoredRecordProtectedMembership,
     PhysicalCheckpointReadProtectionDenial as Capture, PhysicalRecordReader,
     ServingPhysicalRuntime,
 };
@@ -57,16 +57,22 @@ impl StoreColdSource {
                 })?;
         let canonical = self
             .serving()
-            .canonical_commits()
+            .ordered_journal(self.placement.canonical())
             .map_err(|_| Refusal::Storage(Cause::SourceUnavailable))?
             .head_position_from(&reader)
             .map_err(|failure| super::owned_read::journal_failure(failure, 0))?;
         let transitions = self
-            .serving()
-            .branch_transitions()
-            .map_err(|_| Refusal::Storage(Cause::SourceUnavailable))?
-            .head_position_from(&reader)
-            .map_err(|failure| super::owned_read::journal_failure(failure, 0))?;
+            .placement
+            .transitions()
+            .map(|name| {
+                self.serving()
+                    .ordered_journal(name)
+                    .map_err(|_| Refusal::Storage(Cause::SourceUnavailable))?
+                    .head_position_from(&reader)
+                    .map_err(|failure| super::owned_read::journal_failure(failure, 0))
+            })
+            .transpose()?
+            .unwrap_or(0);
         let membership = if include_membership {
             self.serving()
                 .anchored_records()
@@ -74,7 +80,7 @@ impl StoreColdSource {
                 .protected_membership_from(
                     &reader,
                     request,
-                    AnchoredRecordName::new("home.checkpoint").expect("static anchor"),
+                    self.placement.checkpoint(),
                 )
                 .map_err(|failure| match failure {
                     worth_store::physical_runtime::AnchoredRecordReadFailure::Execution(cause) => {

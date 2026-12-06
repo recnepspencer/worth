@@ -1,22 +1,18 @@
 //! Query host audience facade.
-//!
 //! Start with [Build an Application](https://github.com/recnepspencer/worth/blob/master/docs/build-an-application.md)
 //! and the [Capability Index](https://github.com/recnepspencer/worth/blob/master/docs/capability-index.md).
-//!
 //! Admission, lowering, execution, and publication consumers depend on this crate instead of
 //! importing Query's internal authority packages directly. The read-only [`facade::domain`]
 //! surface exposes an installed schema's `native_contracts()`, an installed operation's typed
 //! `graph_reads()` and `touches()`, and aftermath inspection through `authority()`, `recovery()`,
 //! `reconciliation()`, and `external_effect().correlation_family()`. These accessors inspect
 //! retained meaning; they grant no installation, execution, correction or recovery authority.
-//!
 //! Programs that implement [`InstallableProgram`] enter through [`Home`] and
 //! [`Session`]. A Home owns storage, branches, inbound callbacks and streams.
 //! Session operations carry the selected World occurrence and re-admit the
 //! application's principal under the request's execution policy.
 //! Runnable ordinary and advanced journeys live in the
 //! `worth-query-certification` package examples.
-//!
 //! ```
 //! use worth_query_host::facade::domain::{
 //!     WorthQueryInstalledApplicationOperation, WorthQueryOperationGraphReadScope,
@@ -396,4 +392,9 @@ pub use program::{
     HomeWorkflowBindingRefused, InstallableProgram, Session,
 };
 pub use session::PrincipalModel;
+pub use worth_query_execution::facade::application_installation::GlobalInitialState;
+pub use session::global::{
+    ExpectedSubstrateRev, GlobalAction, GlobalActionBuilder, GlobalCommitReceipt, GlobalQueryDenial, GlobalSnapshotReader,
+    SessionGlobal, SessionGlobalDenial, SubstrateDenial, SubstrateSeq,
+};
 pub use worth_execution::MonotonicDeadline;

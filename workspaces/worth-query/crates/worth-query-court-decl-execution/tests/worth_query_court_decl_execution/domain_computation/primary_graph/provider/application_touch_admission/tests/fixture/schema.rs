@@ -4,6 +4,7 @@ use worth_query_decl::facade::application_schema::fragment::{self, *};
 
 pub struct TouchSchema;
 impl Fragment for TouchSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "TouchSchema";
     type Bindings = Bindings;
     type Members = (
@@ -42,12 +43,14 @@ impl Scalar<u64> for Bindings {
 }
 pub struct Node;
 impl Entity for Node {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (Identity, Option<Notes>);
     type Relations = (WithAspects<relation::Edge, (Option<relation::Payload>,)>,);
 }
 pub struct RequiredNode;
 impl Entity for RequiredNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "RequiredNode";
     type Aspects = (RequiredNotes,);
     type Relations = ();

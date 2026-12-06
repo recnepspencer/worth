@@ -24,6 +24,7 @@ use worth_query_declaration::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct PublicationAuthorizationSchema;
 impl Fragment for PublicationAuthorizationSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "PublicationAuthorizationSchema";
     type Bindings = NoBindings;
     type Members = (PublicationRecords, GrantRecords, Contracts);

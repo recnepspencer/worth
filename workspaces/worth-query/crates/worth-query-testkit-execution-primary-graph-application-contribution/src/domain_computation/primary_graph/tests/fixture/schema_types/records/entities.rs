@@ -2,6 +2,7 @@
 use super::*;
 pub struct ExternalMapping;
 impl fragment::Entity for ExternalMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -13,6 +14,7 @@ impl ExternalMapping {
 }
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = (
@@ -41,6 +43,7 @@ impl Principal {
 }
 pub struct Account;
 impl fragment::Entity for Account {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountPolicy, Option<AccountAnnotations>, AccountMembership);
     type Relations = (
@@ -62,6 +65,7 @@ impl worth_query_declaration::facade::application_naming::WorthQueryNamedKind fo
 }
 pub struct Activity;
 impl fragment::Entity for Activity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Activity";
     type Aspects = (ActivityFacts,);
     type Relations = (ActivityAccount,);
@@ -73,6 +77,7 @@ impl Activity {
 }
 pub struct CapabilityElevation;
 impl fragment::Entity for CapabilityElevation {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "CapabilityElevation";
     type Aspects = (CapabilityElevationFacts,);
     type Relations = (
@@ -88,6 +93,7 @@ impl CapabilityElevation {
 }
 pub struct CapabilityReview;
 impl fragment::Entity for CapabilityReview {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "CapabilityReview";
     type Aspects = (CapabilityReviewFacts,);
     type Relations = (CapabilityReviewResource,);
@@ -99,6 +105,7 @@ impl CapabilityReview {
 }
 pub struct CapabilityGrant;
 impl fragment::Entity for CapabilityGrant {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "CapabilityGrant";
     type Aspects = (CapabilityFacts,);
     type Relations = (CapabilityResource, CapabilityRelated, CapabilityParent);
@@ -110,6 +117,7 @@ impl CapabilityGrant {
 }
 pub struct CapabilityActionRecord;
 impl fragment::Entity for CapabilityActionRecord {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "CapabilityActionRecord";
     type Aspects = (CapabilityActionRecordFacts,);
     type Relations = (CapabilityActionResource,);

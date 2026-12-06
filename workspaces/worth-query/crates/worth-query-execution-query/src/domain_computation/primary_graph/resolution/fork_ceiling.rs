@@ -99,12 +99,17 @@ impl IdentityBasis<'_> {
         view: &worth_relational::facade::runtime::VisibilityProjectionView,
         resolution: &WorthQueryPrincipalSnapshotResolution<'_>,
     ) -> Result<Option<EntityId>, Stop> {
-        let checked = admitted_lookup::resolve_unique_mapping_candidate(
-            self.relational,
-            self.execution,
-            view,
-            resolution,
-        )?;
+        let lookup = admitted_lookup::PrincipalLookup {
+            layout: resolution.layout,
+            expected_identity: resolution.expected_identity,
+            mode: resolution.mode,
+        };
+        let checked =
+            admitted_lookup::resolve_unique_mapping_candidate(view, &lookup, |lookup, parity| {
+                self.relational
+                    .index_access()
+                    .execute_bounded_entity_field_lookup(lookup, parity, self.execution)
+            })?;
         let mapping = admitted_observations::observe_mapping(self.execution, &checked)?;
         if !mapping.enabled {
             return Ok(None);

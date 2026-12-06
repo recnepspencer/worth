@@ -40,6 +40,7 @@ use worth_query_decl::facade::application_schema::{
 #[derive(Clone, Copy, Debug)]
 pub struct DocumentRetentionSchema;
 impl Fragment for DocumentRetentionSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "document_retention";
     type Bindings = NoBindings;
     type Members = (DocumentRetentionContribution,);

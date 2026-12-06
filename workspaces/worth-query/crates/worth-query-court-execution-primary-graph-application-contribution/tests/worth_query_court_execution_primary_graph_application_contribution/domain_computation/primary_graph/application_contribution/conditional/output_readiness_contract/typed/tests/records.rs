@@ -13,6 +13,7 @@ impl<const N: u8> Fragment for Model<N>
 where
     Publication<N>: Aspect,
 {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "readiness";
     type Bindings = Bindings<N>;
     type Members = (Node<N>,);
@@ -21,6 +22,7 @@ impl<const N: u8> Entity for Node<N>
 where
     Publication<N>: Aspect,
 {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Entity";
     type Aspects = (Identity, Option<Publication<N>>);
     type Relations = ();

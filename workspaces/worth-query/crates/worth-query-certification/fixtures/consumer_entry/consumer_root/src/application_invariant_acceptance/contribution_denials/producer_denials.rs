@@ -48,6 +48,7 @@ impl TopologySchemaBinding for MissingProducerSchema {
 }
 impl ParameterSchemaBinding for MissingProducerSchema {}
 impl worth_query_decl::facade::application_schema::fragment::Fragment for MissingProducerSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "MissingProducerSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (ProducerOmissionContribution, ParameterContribution);
@@ -70,6 +71,7 @@ impl TopologySchemaBinding for DuplicateProducerSchema {
 }
 impl ParameterSchemaBinding for DuplicateProducerSchema {}
 impl worth_query_decl::facade::application_schema::fragment::Fragment for DuplicateProducerSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "DuplicateProducerSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (DuplicateProducerContribution, ParameterContribution);
@@ -92,6 +94,7 @@ impl TopologySchemaBinding for AmbiguousProducerSchema {
 }
 impl ParameterSchemaBinding for AmbiguousProducerSchema {}
 impl worth_query_decl::facade::application_schema::fragment::Fragment for AmbiguousProducerSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "AmbiguousProducerSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (AmbiguousProducerContribution, ParameterContribution);

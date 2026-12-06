@@ -19,7 +19,7 @@ pub(super) fn transition<A, AP, B, BP, Author>(
     workflow_dispositions: Option<
         worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions,
     >,
-    serving: super::super::runtime::HomeServing<B>,
+    serving: super::super::runtime::HomeServing<'_, B>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<B, BP>,

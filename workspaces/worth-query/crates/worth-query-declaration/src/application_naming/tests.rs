@@ -15,12 +15,14 @@ struct Face;
 struct Edge;
 
 impl Entity for Face {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = ();
 }
 
 impl Entity for Edge {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Edge";
     type Aspects = ();
     type Relations = ();
@@ -28,6 +30,7 @@ impl Entity for Edge {
 
 struct CadFragment;
 impl Fragment for CadFragment {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Cad";
     type Bindings = NoBindings;
     type Members = (Face, Edge);

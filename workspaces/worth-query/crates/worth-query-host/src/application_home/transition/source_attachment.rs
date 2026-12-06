@@ -26,7 +26,7 @@ where
     pub(super) fn attach(
         self,
         phase: &WorthQueryBootstrapAdvancementPhase<'_>,
-        serving: HomeServing<B>,
+        serving: HomeServing<'_, B>,
         observation: ApplicationHomeOpeningObservation,
     ) -> Result<WorthQueryApplicationHome<B, BP>, OldRefused<B, BP>> {
         let Self {

@@ -9,6 +9,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct CatalogRecords;
 impl fragment::Fragment for CatalogRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "catalog_records";
     type Bindings = CatalogRecordsBindings;
     type Members = (ExternalMapping, Principal, Directory, Item);
@@ -55,12 +56,14 @@ impl fragment::Scalar<bool> for CatalogRecordsBindings {
 }
 pub struct ExternalMapping;
 impl fragment::Entity for ExternalMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
 }
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = (
@@ -75,6 +78,7 @@ impl Principal {
 }
 pub struct Directory;
 impl fragment::Entity for Directory {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Directory";
     type Aspects = (DirectoryFacts,);
     type Relations = (
@@ -103,6 +107,7 @@ impl Directory {
 }
 pub struct Item;
 impl fragment::Entity for Item {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Item";
     type Aspects = (ItemFacts,);
     type Relations = ();

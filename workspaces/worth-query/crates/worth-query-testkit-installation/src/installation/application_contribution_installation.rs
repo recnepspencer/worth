@@ -18,12 +18,14 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationSchemaDeclarationDenial,
 };
 impl Entity for Component {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Component";
     type Aspects = ();
     type Relations = ();
 }
 pub struct ComponentRecords;
 impl Fragment for ComponentRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "component_records";
     type Bindings = NoBindings;
     type Members = (Component,);
@@ -41,6 +43,7 @@ impl ApplicationSchemaContribution<ContributionSchema> for ReassignedContributio
     type Members = (ComponentRecords,);
 }
 impl Fragment for ContributionSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ContributionSchema";
     type Bindings = NoBindings;
     type Members = (TopologyContribution,);
@@ -55,6 +58,7 @@ impl ApplicationSchema for ContributionSchema {
 }
 struct ReassignedRoot;
 impl Fragment for ReassignedRoot {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <ContributionSchema as Fragment>::NAME;
     type Bindings = NoBindings;
     type Members = (ReassignedContribution,);

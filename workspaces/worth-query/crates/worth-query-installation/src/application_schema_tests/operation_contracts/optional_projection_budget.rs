@@ -53,11 +53,13 @@ use worth_query_declaration::facade::application_schema::fragment;
 struct OptionalWorkRecords;
 struct OptionalWorkEntity;
 impl fragment::Fragment for OptionalWorkRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "optional_work_records";
     type Bindings = fragment::NoBindings;
     type Members = (OptionalWorkEntity, FixtureAuthority);
 }
 impl fragment::Entity for OptionalWorkEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = <FixtureEntity as fragment::Entity>::NAME;
     type Aspects = ();
     type Relations = ();

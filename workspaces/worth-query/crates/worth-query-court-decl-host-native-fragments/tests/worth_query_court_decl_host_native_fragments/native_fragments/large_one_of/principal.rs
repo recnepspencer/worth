@@ -4,18 +4,21 @@ use worth_query_host::facade::declaration::authentication::*;
 
 pub struct Authentication;
 impl Fragment for Authentication {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "authentication";
     type Bindings = Bindings;
     type Members = (Mapping, Principal, Binding);
 }
 pub struct Mapping;
 impl Entity for Mapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "mapping";
     type Aspects = (MappingIdentity,);
     type Relations = (MapsTo,);
 }
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = ();

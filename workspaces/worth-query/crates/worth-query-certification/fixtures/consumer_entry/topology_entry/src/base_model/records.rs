@@ -7,6 +7,7 @@ use worth_query_decl::facade::application_schema::{
 use worth_query_decl::facade::authentication::*;
 pub struct TopologyRecords;
 impl fragment::Fragment for TopologyRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "topology_records";
     type Bindings = TopologyRecordsBindings;
     type Members = (ExternalPrincipalMapping, Body);
@@ -15,6 +16,7 @@ impl fragment::Fragment for TopologyRecords {
 #[derive(Clone, Copy)]
 pub struct ExternalPrincipalMapping;
 impl fragment::Entity for ExternalPrincipalMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ExternalPrincipalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -27,6 +29,7 @@ impl ExternalPrincipalMapping {
 #[derive(Clone, Copy)]
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     #[cfg(not(test))]
@@ -43,6 +46,7 @@ type BodyCoreAspects = (PlanarPosition, Geometry);
 #[derive(Clone, Copy)]
 pub struct Body;
 impl fragment::Entity for Body {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Body";
     #[cfg(not(test))]
     type Aspects = BodyCoreAspects;

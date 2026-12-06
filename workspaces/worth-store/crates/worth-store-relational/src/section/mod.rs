@@ -10,6 +10,7 @@ mod component_controls_for_test;
 mod readmission;
 mod source_preparation;
 mod unshared;
+pub(crate) use readmission::prepare_ordinary_source;
 pub use source_preparation::{
     PreparedFreshRelationalHomeSource, PreparedRelationalHomeSource,
     RelationalHomeSourcePreparation,

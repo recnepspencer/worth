@@ -5,15 +5,18 @@ use super::super::{
     ApplicationSchemaDeclarationBuilder, ApplicationSchemaDeclarationDenial,
 };
 use super::lowering::{FragmentMembers, Lowering};
+use super::truth_requirements::ValidInTruth;
 
 pub trait Fragment: Sized + 'static {
     const NAME: &'static str;
+    type Truth: super::TruthClass;
     type Bindings: super::BindingSet;
     type Members;
 }
 
 pub trait Entity: 'static {
     const NAME: &'static str;
+    type Placement: super::EntityPlacement;
     type Aspects;
     type Relations;
 }
@@ -80,6 +83,8 @@ pub fn declare<F, Witness>(
 where
     F: Fragment + ApplicationSchema,
     F::Members: FragmentMembers<F, F::Bindings, Witness>,
+    <F::Members as FragmentMembers<F, F::Bindings, Witness>>::TruthRequirements:
+        ValidInTruth<F::Truth>,
 {
     declaration_builder(fragment).and_then(|builder| builder.build())
 }
@@ -91,6 +96,8 @@ pub fn declaration_builder<F, Witness>(
 where
     F: Fragment + ApplicationSchema,
     F::Members: FragmentMembers<F, F::Bindings, Witness>,
+    <F::Members as FragmentMembers<F, F::Bindings, Witness>>::TruthRequirements:
+        ValidInTruth<F::Truth>,
 {
     ApplicationSchemaDeclarationBuilder::from_fragment(fragment)
 }
@@ -101,6 +108,8 @@ impl<Schema: ApplicationSchema> ApplicationSchemaDeclarationBuilder<Schema> {
     where
         F: Fragment,
         F::Members: FragmentMembers<Schema, F::Bindings, Witness>,
+        <F::Members as FragmentMembers<Schema, F::Bindings, Witness>>::TruthRequirements:
+            ValidInTruth<F::Truth>,
     {
         Self::from_fragment_type::<F, Witness>()
     }
@@ -110,6 +119,8 @@ impl<Schema: ApplicationSchema> ApplicationSchemaDeclarationBuilder<Schema> {
     where
         F: Fragment,
         F::Members: FragmentMembers<Schema, F::Bindings, Witness>,
+        <F::Members as FragmentMembers<Schema, F::Bindings, Witness>>::TruthRequirements:
+            ValidInTruth<F::Truth>,
     {
         let prefix = F::NAME;
         let mut lowering = Lowering::root(prefix)?;
@@ -144,6 +155,8 @@ pub fn visit_compensating_action<F, Witness, Visitor>(
 where
     F: Fragment + ApplicationSchema,
     F::Members: FragmentMembers<F, F::Bindings, Witness>,
+    <F::Members as FragmentMembers<F, F::Bindings, Witness>>::TruthRequirements:
+        ValidInTruth<F::Truth>,
     Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<F>,
 {
     visit_compensating_action_type::<F, Witness, Visitor>(source, visitor)
@@ -157,6 +170,8 @@ pub fn visit_compensating_action_type<F, Witness, Visitor>(
 where
     F: Fragment + ApplicationSchema,
     F::Members: FragmentMembers<F, F::Bindings, Witness>,
+    <F::Members as FragmentMembers<F, F::Bindings, Witness>>::TruthRequirements:
+        ValidInTruth<F::Truth>,
     Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<F>,
 {
     match F::Members::visit_compensating_action(source, visitor) {

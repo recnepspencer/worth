@@ -39,6 +39,7 @@ mod written {
     #[derive(Clone, Copy)]
     pub struct Root;
     impl Fragment for Root {
+        type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
         const NAME: &'static str = "parity_notes";
         type Bindings = NoBindings;
         type Members = (Notes,);
@@ -58,6 +59,7 @@ mod written {
     #[derive(Clone, Copy)]
     pub struct Notes;
     impl Fragment for Notes {
+        type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
         const NAME: &'static str = "notes";
         type Bindings = NativeScalars;
         type Members = (Note,);
@@ -65,6 +67,7 @@ mod written {
     #[derive(Clone, Copy)]
     pub struct Note;
     impl Entity for Note {
+        type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
         const NAME: &'static str = "Note";
         type Aspects = (NoteFacts,);
         type Relations = ();

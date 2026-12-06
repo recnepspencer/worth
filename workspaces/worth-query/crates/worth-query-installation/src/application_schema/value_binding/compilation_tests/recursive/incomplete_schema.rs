@@ -3,6 +3,7 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 pub(super) struct IncompleteSchema;
 impl Fragment for IncompleteSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "IncompleteSchema";
     type Bindings = Bindings;
     type Members = (IncompleteNode,);
@@ -31,6 +32,7 @@ impl Scalar<Incomplete> for Bindings {
 }
 pub(super) struct IncompleteNode;
 impl fragment::Entity for IncompleteNode {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "IncompleteNode";
     type Aspects = (IncompleteFacts,);
     type Relations = ();

@@ -318,6 +318,66 @@ impl WorthQueryApplicationContribution<TemporalHostSchema> for TemporalHostContr
 The schema and contribution APIs are covered in depth by the
 [`worth-query-host` README](../workspaces/worth-query/crates/worth-query-host/README.md)
 and the [`worth-query-decl` README](../workspaces/worth-query/crates/worth-query-decl/README.md).
+
+### Global fragments and session access
+
+Use a global fragment for records that every branch of a Home should see at
+the same live revision. Declare the truth class on the fragment and attach it
+with `global_fragments(...)` on the schema root.
+
+```rust,ignore
+use worth_query_decl::facade::application_schema::fragment::Global;
+
+#[derive(WorthQuerySchema)]
+#[worth_query(schema, members(Work), global_fragments(Catalog))]
+pub struct Workspace;
+
+#[derive(WorthQuerySchema)]
+#[worth_query(fragment, truth = Global, bindings = Codecs, members(Category))]
+pub struct Catalog;
+
+#[derive(WorthQuerySchema)]
+#[worth_query(entity, aspects(CategoryDetails), reference(Workspace, Catalog))]
+pub struct Category;
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = CategoryDetails, fragment = Catalog, entity = Category)]
+pub struct CategoryRow {
+    #[worth_query(equality, unique, read_only)]
+    pub key: String,
+    pub title: String,
+}
+```
+
+Fragment derives use `Branched` by default. A hand-written `Fragment`
+implementation declares `type Truth = Branched;` or `type Truth = Global;`.
+Entity and record declarations inherit their fragment's truth class. Native
+relations live within one truth class. A branched record can store a global
+record's application key for lookup through the global session.
+
+Seed global records and relations with
+`WorthQueryHomeConfig::with_global_initial_state`. Include the global principal
+mappings and grants the application will use to authorize access. Directory
+Homes recover a published global seed when reopened.
+
+Declare a direct action with a global scope field, a global ability policy,
+and the columns it may read or write. Build the mutation with
+`session.global().action::<Binding, _>(Entity::reference(), input, scope)?`,
+set the authorized columns, and call `build()`. Use `session.global().run(action)`
+to commit. The receipt's `sequence()` gives the global commit sequence.
+
+Use `session.global().snapshot()?` for a pinned revision and read declared
+columns with `snapshot.field::<Binding, _>(scope, Record::COL.field)`. Each
+new snapshot sees the latest committed global data on any branch. Use
+`session.global().run_cas(snapshot.rev(), action)` when a write should depend
+on that entire revision. A stale token returns `SubstrateHeadMoved`. Regular
+`run` uses native record validation and unique indexes.
+
+Global operations resolve grants against the Home's global records. Sandbox
+sessions may read live global state under those grants, and global writes
+from a sandbox return `SandboxGlobalWrite`. Directory Homes persist global
+commits and recover them alongside branch state.
+
 ### Add optional aspects to a shared entity
 
 The model fragment declares `Feature` once. Independent features can extend it
@@ -330,16 +390,19 @@ use worth_query_decl::facade::application_schema::fragment::{
 };
 
 impl Entity for Feature {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "feature";
     type Aspects = (Identity,);
     type Relations = ();
 }
 impl Fragment for Naming {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "naming";
     type Bindings = FeatureBindings;
     type Members = (Extend<Feature, (Option<Label>,), (WithAspects<Related, (Option<Weight>,)>,)>,);
 }
 impl Fragment for Coloring {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "coloring";
     type Bindings = FeatureBindings;
     type Members = (Extend<Feature, (Option<Color>,)>,);
@@ -9060,6 +9123,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct OptionalRecords;
 impl Fragment for OptionalRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "optional_records";
     type Bindings = OptionalBindings;
     type Members = (Component,);
@@ -9084,6 +9148,7 @@ impl Scalar<String> for OptionalBindings {
 }
 pub struct Component;
 impl Entity for Component {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Component";
     type Aspects = (Identity, Option<Annotation>);
     type Relations = ();

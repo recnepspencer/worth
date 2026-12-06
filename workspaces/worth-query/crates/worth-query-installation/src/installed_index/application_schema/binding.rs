@@ -38,6 +38,33 @@ impl WorthQueryInstalledPackageIndex {
                 ));
             }
         }
+        self.bind_checked_declaration(declaration, owner_declared)
+    }
+
+    /// Bind the installed package to the schema owner's global declaration.
+    pub fn bind_global_application_schema<Schema: ApplicationSchema>(
+        &self,
+    ) -> Result<
+        WorthQueryInstalledApplicationSchema<Schema>,
+        WorthQueryInstalledApplicationSchemaDenial,
+    > {
+        use WorthQueryInstalledApplicationSchemaDenial as Denial;
+        use WorthQueryInstalledApplicationSchemaDenialKind as Kind;
+        let declaration = Schema::global_declaration()
+            .map_err(|_| Denial::new(Kind::SchemaMeaningChanged, Schema::NAME))?
+            .ok_or_else(|| Denial::new(Kind::SchemaNotInstalled, Schema::NAME))?;
+        self.bind_checked_declaration(declaration, true)
+    }
+
+    fn bind_checked_declaration<Schema: ApplicationSchema>(
+        &self,
+        declaration: ApplicationSchemaDeclaration<Schema>,
+        owner_declared: bool,
+    ) -> Result<
+        WorthQueryInstalledApplicationSchema<Schema>,
+        WorthQueryInstalledApplicationSchemaDenial,
+    > {
+        let schema = declaration.erased();
         let installed = self
             .application_schemas
             .get(&(schema.owner().to_string(), schema.name().to_string()))

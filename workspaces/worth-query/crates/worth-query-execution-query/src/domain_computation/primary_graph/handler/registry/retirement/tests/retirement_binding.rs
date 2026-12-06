@@ -34,6 +34,7 @@ worth_query_mutation_binding!(pub Binding for (), schema Schema,
 );
 pub struct Schema;
 impl Fragment for Schema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Schema";
     type Bindings = NoBindings;
     type Members = (IdentityRecords, PrincipalBinding, Operation, Binding);

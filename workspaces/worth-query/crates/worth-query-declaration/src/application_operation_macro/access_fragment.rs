@@ -38,9 +38,9 @@
 ///     worth_query_structured_value_binding};
 /// struct Schema;
 /// pub struct Bin;
-/// impl fragment::Entity for Bin {const NAME:&'static str="Bin";type Aspects=();type Relations=();}
+/// impl fragment::Entity for Bin { type Placement = fragment::Inherited;const NAME:&'static str="Bin";type Aspects=();type Relations=();}
 /// pub struct Movement;
-/// impl fragment::Entity for Movement {const NAME:&'static str="Movement";type Aspects=();type Relations=();}
+/// impl fragment::Entity for Movement { type Placement = fragment::Inherited;const NAME:&'static str="Movement";type Aspects=();type Relations=();}
 /// mod posting {
 ///     worth_query_declaration::worth_query_access_fragment! {
 ///         /// Every stock posting reads a bin.
@@ -68,7 +68,7 @@
 ///     worth_query_structured_value_binding};
 /// struct Schema;
 /// pub struct Bin;
-/// impl fragment::Entity for Bin {const NAME:&'static str="Bin";type Aspects=();type Relations=();}
+/// impl fragment::Entity for Bin { type Placement = fragment::Inherited;const NAME:&'static str="Bin";type Aspects=();type Relations=();}
 /// worth_query_access_fragment! { bins { read_entities: [Bin]; } }
 /// worth_query_structured_value_binding!(Input for () { identity: "example.fragment.input.v1" });
 /// worth_query_operation!(Post for Schema, input Input;

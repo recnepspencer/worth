@@ -2,6 +2,7 @@
 use super::super::*;
 pub struct SymmetricDirectedUniqueRecords;
 impl Fragment for SymmetricDirectedUniqueRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "graph_records";
     type Bindings = GraphBindings;
     type Members = (
@@ -13,6 +14,7 @@ impl Fragment for SymmetricDirectedUniqueRecords {
 }
 pub struct SymmetricDirectedUniqueNode;
 impl Entity for SymmetricDirectedUniqueNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = <Node as Entity>::NAME;
     type Aspects = <Node as Entity>::Aspects;
     type Relations = (

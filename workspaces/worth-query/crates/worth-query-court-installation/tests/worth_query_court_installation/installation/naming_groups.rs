@@ -14,6 +14,7 @@ struct RoomSpace;
 struct RoofZone;
 
 impl fragment::Entity for Wall {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Wall";
     type Aspects = ();
     type Relations = ();
@@ -21,6 +22,7 @@ impl fragment::Entity for Wall {
 
 struct BuildingFragment;
 impl fragment::Fragment for BuildingFragment {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "Building";
     type Bindings = fragment::NoBindings;
     type Members = (Wall,);

@@ -45,6 +45,10 @@ pub(super) enum WorldQueryPreparation<Schema: ApplicationSchemaComposition, Prog
         _query: worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>,
         _cause: worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial,
     },
+    GlobalReadmission {
+        _query: worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>,
+        _cause: Box<super::super::opening::GlobalHomeOpenDenial>,
+    },
 }
 pub(super) enum BootstrapFailure {
     InitialState(QueryHomeInitialStateDenial),

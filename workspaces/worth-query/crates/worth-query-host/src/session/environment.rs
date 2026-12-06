@@ -4,6 +4,8 @@ use worth_query_admission::facade::authenticated_principal::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
+use worth_foundational::facade::EnvironmentPosture;
+use worth_query_execution::facade::application_home_integration::home_branch_observation;
 
 use super::{lease, SessionHome, SessionSettings, WorthQueryHostSession};
 
@@ -19,6 +21,13 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         let policy =
             lease::default_session_policy(home.graph_runtime().installed_execution_policy());
         let mut settings = SessionSettings::new(principal.clone(), branch, policy);
+        let graph = home.graph_runtime();
+        settings.sandboxed_environment = home_branch_observation(graph, branch)
+            .ok()
+            .and_then(|observed| {
+                graph.product_runtime().environment_of(observed.branch_identity().name().as_str())
+            })
+            .is_none_or(|environment| environment.isolation().posture() == EnvironmentPosture::Sandboxed);
         settings.follows_workspace = false;
         settings.deadline = scope
             .deadline()

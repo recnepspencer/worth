@@ -19,24 +19,28 @@ impl<const EQ: bool> Scalar<String> for Bindings<EQ> {
 }
 pub struct AccountRecords<const EQ: bool>;
 impl<const EQ: bool> Fragment for AccountRecords<EQ> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "account";
     type Bindings = Bindings<EQ>;
     type Members = (Account,);
 }
 pub struct ActivityRecords<const EQ: bool>;
 impl<const EQ: bool> Fragment for ActivityRecords<EQ> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "activity";
     type Bindings = Bindings<EQ>;
     type Members = (Activity,);
 }
 pub struct Account;
 impl Entity for Account {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountPolicy,);
     type Relations = ();
 }
 pub struct Activity;
 impl Entity for Activity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Activity";
     type Aspects = (ActivityFacts,);
     type Relations = ();
@@ -75,6 +79,7 @@ pub(super) mod missing_scope_index {
     use super::*;
     pub struct MissingScopeIndexSchema;
     impl Fragment for MissingScopeIndexSchema {
+        type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
         const NAME: &'static str = "MissingScopeIndexSchema";
         type Bindings = NoBindings;
         type Members = (AccountRecords<false>, ActivityRecords<true>);
@@ -95,6 +100,7 @@ pub(super) mod missing_target_index {
     use super::*;
     pub struct MissingTargetIndexSchema;
     impl Fragment for MissingTargetIndexSchema {
+        type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
         const NAME: &'static str = "MissingTargetIndexSchema";
         type Bindings = NoBindings;
         type Members = (AccountRecords<true>, ActivityRecords<false>);

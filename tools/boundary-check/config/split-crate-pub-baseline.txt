@@ -5914,7 +5914,6 @@ worth_query_execution_query::domain_computation::primary_graph::provider::manage
 worth_query_execution_query::domain_computation::primary_graph::provider::recovered_program_source_delivery::RecoveredProgramSourceDeliveryRegistration
 worth_query_execution_query::domain_computation::primary_graph::provider::recovered_program_source_delivery::consume_first_if_armed
 worth_query_execution_query::domain_computation::primary_graph::provider_inline_type_budget::collect
-worth_query_execution_query::domain_computation::primary_graph::resolution::admitted::AdmittedPrincipalResolutionStop
 worth_query_execution_query::domain_computation::primary_graph::resolution::admitted::resolve_at_snapshot
 worth_query_execution_query::domain_computation::primary_graph::resolution::admitted_lookup::AdmittedPrincipalLookupStop
 worth_query_execution_query::domain_computation::primary_graph::resolution::admitted_lookup::CheckedMappingCandidate

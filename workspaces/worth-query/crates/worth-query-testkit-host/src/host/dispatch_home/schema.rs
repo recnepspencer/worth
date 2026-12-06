@@ -27,6 +27,7 @@ worth_query_decl::facade::worth_query_principal_issuer!(IssuerExampleIssuer);
 
 pub struct DispatchHomeSchema;
 impl Fragment for DispatchHomeSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "DispatchHomeSchema";
     type Bindings = NoBindings;
     type Members = (DispatchSurface,);

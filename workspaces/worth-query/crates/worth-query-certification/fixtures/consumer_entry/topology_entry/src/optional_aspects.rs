@@ -6,6 +6,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct OptionalRecords;
 impl Fragment for OptionalRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "optional_records";
     type Bindings = OptionalBindings;
     type Members = (Component,);
@@ -30,6 +31,7 @@ impl Scalar<String> for OptionalBindings {
 }
 pub struct Component;
 impl Entity for Component {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Component";
     type Aspects = (Identity, Option<Annotation>);
     type Relations = ();

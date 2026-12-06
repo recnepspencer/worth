@@ -8,6 +8,7 @@ struct Node;
 struct Edge;
 struct Live;
 impl fragment::Entity for Node {
+    type Placement = fragment::Inherited;
     type Aspects = ();
     type Relations = (Edge,);
     const NAME: &'static str = "Node";
@@ -170,6 +171,7 @@ fn entity_final_recipe_with_projected_intermediate_is_explicitly_refused() {
 
 struct Nodes;
 impl fragment::Fragment for Nodes {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "nodes";
     type Bindings = fragment::NoBindings;
     type Members = (Node,);

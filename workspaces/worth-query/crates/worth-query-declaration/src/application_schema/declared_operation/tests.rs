@@ -7,6 +7,7 @@ mod generic;
 use crate::application_schema::fragment::{self, FieldSelection};
 pub(super) struct Schema;
 impl fragment::Fragment for Schema {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "Schema";
     type Bindings = fragment::NoBindings;
     type Members = (AccessModel, Contracts);
@@ -23,6 +24,7 @@ impl ApplicationSchema for Schema {
 }
 pub(super) struct AccessModel;
 impl fragment::Fragment for AccessModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "access_model";
     type Bindings = AccessBindings;
     type Members = (Record,);
@@ -42,6 +44,7 @@ impl fragment::Scalar<u64> for AccessBindings {
 }
 pub(super) struct Record;
 impl fragment::Entity for Record {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Record";
     type Aspects = (Facts,);
     type Relations = (Children,);

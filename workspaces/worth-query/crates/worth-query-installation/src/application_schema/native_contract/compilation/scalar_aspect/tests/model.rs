@@ -3,6 +3,7 @@ use worth_query_declaration::facade::application_schema::{fragment as records, *
 use crate::application_operation::test_authorization::{self_scoped_ability, FixtureAuthority};
 pub(super) struct FlatSchema;
 impl records::Fragment for FlatSchema {
+    type Truth = records::Branched;
     const NAME: &'static str = "ScalarCompilerFixture";
     type Bindings = Bindings;
     type Members = (Record, FixtureAuthority, Read);
@@ -29,6 +30,7 @@ impl records::Scalar<u64> for Bindings {
 }
 pub(super) struct Record;
 impl records::Entity for Record {
+    type Placement = records::Inherited;
     const NAME: &'static str = "Record";
     type Aspects = (Facts,);
     type Relations = ();

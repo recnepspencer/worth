@@ -4,12 +4,14 @@ use crate::application_schema::*;
 
 struct RenamedSuite;
 impl Fragment for RenamedSuite {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = Suite::NAME;
     type Bindings = Bindings;
     type Members = <Suite as Fragment>::Members;
 }
 struct OtherNamespace;
 impl Fragment for OtherNamespace {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "other";
     type Bindings = Bindings;
     type Members = <Suite as Fragment>::Members;
@@ -60,6 +62,7 @@ impl Record<CountValue> for OtherBindings {
 }
 struct OtherMeaning;
 impl Fragment for OtherMeaning {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = Suite::NAME;
     type Bindings = OtherBindings;
     type Members = <Suite as Fragment>::Members;

@@ -8,6 +8,7 @@ use worth_query_declaration::facade::application_schema::fragment::{self};
 #[derive(Clone, Copy)]
 pub struct WalkSchema;
 impl Fragment for WalkSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "WalkSchema";
     type Bindings = NoBindings;
     type Members = (WalkSchemaRecords, Contracts);

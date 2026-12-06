@@ -17,6 +17,7 @@ use worth_query_decl::facade::application_schema::fragment::{self, *};
 #[derive(Clone, Copy)]
 pub struct AdmissionSchema;
 impl Fragment for AdmissionSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "AdmissionSchema";
     type Bindings = NoBindings;
     type Members = (AdmissionContribution,);

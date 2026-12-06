@@ -2,7 +2,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/plan.rs:325-344 sha256:3a17e0c8b421a4da7b334be02b047caeb6ecadc5403e379d7318c8bf5b45f43b
 -- proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/head_memo.rs:26-81 sha256:fa21fd0751ca2f58c1f2e9bcf3b8762e744dc126477a5755f036fee32c50296b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/successor.rs:62-76 sha256:b7cb29d35ea80c8e3091ed93d9d072594b27e516f7b882c99814ec2efe60cab6
--- proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/frame.rs:112-139 sha256:d00be82ef8a7810bad37bf4a919a583241c752fdbb6dcd147c1efb9050a62cfb
+-- proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/frame.rs:112-138 sha256:692cc67ee2d4cb2d8ba787894497cc9954ebd75b0ad43915ac3d2a4bfc84482b
 /-
 Remembered journal head headers in ordered-journal bundle planning.
 

@@ -15,6 +15,7 @@ use worth_query_decl::facade::application_schema::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OwnerSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for OwnerSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "OwnerSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (OwnerMembers,);

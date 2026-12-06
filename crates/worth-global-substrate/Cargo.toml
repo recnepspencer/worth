@@ -1,0 +1,15 @@
+[package]
+name = "worth-global-substrate"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Revision and admission contracts for application-wide relational data."
+publish = false
+autotests = false
+
+[dependencies]
+worth-foundational.workspace = true
+
+[lints]
+workspace = true

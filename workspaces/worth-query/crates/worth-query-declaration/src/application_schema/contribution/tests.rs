@@ -6,6 +6,7 @@ use crate::archive_decode_authority::ARCHIVE_DECODE;
 #[derive(Debug)]
 struct ContributionSchema;
 impl Fragment for ContributionSchema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ContributionSchema";
     type Bindings = NoBindings;
     type Members = (TopologyContribution, MaterialContribution);
@@ -22,12 +23,14 @@ impl ApplicationSchema for ContributionSchema {
 }
 struct TopologyNode;
 impl Entity for TopologyNode {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "TopologyNode";
     type Aspects = ();
     type Relations = ();
 }
 struct MaterialNode;
 impl Entity for MaterialNode {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "MaterialNode";
     type Aspects = ();
     type Relations = ();
@@ -78,30 +81,35 @@ impl ApplicationSchemaContribution<ContributionSchema> for InvalidIdentityContri
 }
 struct Reordered;
 impl Fragment for Reordered {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <ContributionSchema as Fragment>::NAME;
     type Bindings = NoBindings;
     type Members = (MaterialContribution, TopologyContribution);
 }
 struct Renamed;
 impl Fragment for Renamed {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <ContributionSchema as Fragment>::NAME;
     type Bindings = NoBindings;
     type Members = (RenamedTopologyContribution, MaterialContribution);
 }
 struct Reassigned;
 impl Fragment for Reassigned {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <ContributionSchema as Fragment>::NAME;
     type Bindings = NoBindings;
     type Members = (SwappedTopologyContribution, SwappedMaterialContribution);
 }
 struct Duplicate;
 impl Fragment for Duplicate {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <ContributionSchema as Fragment>::NAME;
     type Bindings = NoBindings;
     type Members = (TopologyContribution, DuplicateTopologyIdentity);
 }
 struct Invalid;
 impl Fragment for Invalid {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <ContributionSchema as Fragment>::NAME;
     type Bindings = NoBindings;
     type Members = (InvalidIdentityContribution,);

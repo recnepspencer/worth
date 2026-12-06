@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct PreviewRecords;
 impl fragment::Fragment for PreviewRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "preview_records";
     type Bindings = PreviewRecordsBindings;
     type Members = (PreviewEntity, PreviewMapping);
@@ -37,6 +38,7 @@ impl fragment::Scalar<u64> for PreviewRecordsBindings {
 }
 pub struct PreviewEntity;
 impl fragment::Entity for PreviewEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "PreviewEntity";
     type Aspects = (PrincipalAspect,);
     type Relations = ();
@@ -44,6 +46,7 @@ impl fragment::Entity for PreviewEntity {
 
 pub struct PreviewMapping;
 impl fragment::Entity for PreviewMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "PreviewMapping";
     type Aspects = (MappingAspect,);
     type Relations = (MappingTarget,);

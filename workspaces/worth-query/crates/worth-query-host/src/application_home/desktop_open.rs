@@ -173,6 +173,7 @@ where
         .with_checkpoint_limits(config.checkpoint_limits)
         .with_commit_durability(config.commit_durability)
         .with_wal_group_commit_policy(config.wal_group_commit_policy);
+        request.global_initial_state = config.global_initial_state;
         if let Some(control) = config.opening_control {
             request = request.with_opening_control_for_test(control);
         }

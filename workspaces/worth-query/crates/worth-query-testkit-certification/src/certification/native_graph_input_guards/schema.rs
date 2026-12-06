@@ -23,6 +23,7 @@ impl ApplicationSchema for Schema {
     }
 }
 impl worth_query_decl::facade::application_schema::fragment::Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "PathInput";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (super::program::Contribution,);

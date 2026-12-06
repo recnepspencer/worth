@@ -126,6 +126,7 @@ worth_query_operation_unlinks!(ReplaceNext => [Next]);
 
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 impl<const O: bool> Fragment for OrbitSchema<O> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "OrbitSchema";
     type Bindings = NoBindings;
     type Members = (OrbitRecords<O>, GrantRecords, OrbitContracts<O>);

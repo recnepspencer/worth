@@ -14,6 +14,7 @@ type Decoded<T> = Result<T, Denial>;
 
 pub(super) struct Face;
 impl Entity for Face {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = ();
@@ -25,6 +26,7 @@ impl WorthQueryNamedKind for Face {
 
 pub(super) struct Edge;
 impl Entity for Edge {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Edge";
     type Aspects = ();
     type Relations = ();

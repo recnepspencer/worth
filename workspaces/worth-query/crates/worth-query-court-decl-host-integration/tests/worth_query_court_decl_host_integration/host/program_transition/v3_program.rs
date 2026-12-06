@@ -31,6 +31,7 @@ use worth_query_testkit_host::facade::host::application_runtime_surface as ident
 
 pub struct DaymarkV3Schema;
 impl Fragment for DaymarkV3Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "DaymarkSchema";
     type Bindings = NoBindings;
     type Members = (DaymarkV3Surface,);
@@ -49,6 +50,7 @@ impl ApplicationSchemaComposition for DaymarkV3Schema {
 
 pub struct DaymarkV3QueryMembers;
 impl Fragment for DaymarkV3QueryMembers {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "daymark_v3_query_members";
     type Bindings = NoBindings;
     type Members = (

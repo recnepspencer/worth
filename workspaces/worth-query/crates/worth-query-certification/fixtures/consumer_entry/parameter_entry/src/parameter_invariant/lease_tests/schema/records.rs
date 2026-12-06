@@ -6,6 +6,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct LeaseRecords;
 impl fragment::Fragment for LeaseRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "lease_records";
     type Bindings = LeaseRecordsBindings;
     type Members = (ExternalMapping, Principal);
@@ -37,6 +38,7 @@ impl fragment::Scalar<WorthQueryPrincipalMappingStatus> for LeaseRecordsBindings
 }
 pub struct ExternalMapping;
 impl fragment::Entity for ExternalMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -48,6 +50,7 @@ impl ExternalMapping {
 }
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = (ParameterOwner,);

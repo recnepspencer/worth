@@ -16,11 +16,13 @@ struct Next<const O: bool = false>;
 struct Other<const O: bool>;
 struct AggregateRecords<const O: bool>;
 impl<const O: bool> fragment::Fragment for AggregateRecords<O> {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "aggregate_records";
     type Bindings = fragment::NoBindings;
     type Members = (Node<O>,);
 }
 impl<const O: bool> fragment::Entity for Node<O> {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = ();
     type Relations = (Next<O>, Other<O>);

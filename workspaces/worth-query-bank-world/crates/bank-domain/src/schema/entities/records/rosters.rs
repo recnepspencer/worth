@@ -2,6 +2,7 @@
 use super::*;
 pub struct AccountRecords;
 impl fragment::Fragment for AccountRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "AccountRecords";
     type Bindings = BankRecordsBindings;
     type Members = (
@@ -20,6 +21,7 @@ impl fragment::Fragment for AccountRecords {
 }
 pub struct PaymentRecords;
 impl fragment::Fragment for PaymentRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "PaymentRecords";
     type Bindings = BankRecordsBindings;
     type Members = (
@@ -32,6 +34,7 @@ impl fragment::Fragment for PaymentRecords {
 }
 pub struct EstateRecords;
 impl fragment::Fragment for EstateRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "EstateRecords";
     type Bindings = BankRecordsBindings;
     type Members = (

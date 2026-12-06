@@ -6,6 +6,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct GeometryRecords;
 impl fragment::Fragment for GeometryRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "geometry_records";
     type Bindings = GeometryRecordsBindings;
     type Members = (Vertex, Edge);
@@ -32,6 +33,7 @@ impl fragment::Scalar<Coordinates> for GeometryRecordsBindings {
 }
 pub struct Vertex;
 impl fragment::Entity for Vertex {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Vertex";
     type Aspects = (VertexFacts,);
     type Relations = ();
@@ -43,6 +45,7 @@ impl Vertex {
 }
 pub struct Edge;
 impl fragment::Entity for Edge {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Edge";
     type Aspects = (EdgeFacts,);
     type Relations = (Starts, Ends);

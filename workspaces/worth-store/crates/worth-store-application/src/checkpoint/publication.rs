@@ -33,6 +33,7 @@ pub enum ApplicationHomeCheckpointDenial {
     Read(AnchoredRecordReadFailure),
     Manifest(super::HomeManifestDenial),
     Native(worth_store_relational::RelationalSectionCheckpointDenial),
+    Global(Box<crate::GlobalDirectoryCheckpointDenial>),
     Execution(WorkCeilingDenial),
     InterruptionView(worth_execution::ExecutionInterruptionViewDenial),
     Deadline(crate::ApplicationHomeDeadlineDenial),

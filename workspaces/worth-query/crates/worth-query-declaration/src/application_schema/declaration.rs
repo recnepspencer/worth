@@ -26,6 +26,12 @@ pub trait ApplicationSchema: Sized + 'static {
     fn declaration(
     ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial>;
 
+    /// Declares the fragments shared by every branch in this Home.
+    fn global_declaration(
+    ) -> Result<Option<ApplicationSchemaDeclaration<Self>>, ApplicationSchemaDeclarationDenial> {
+        Ok(None)
+    }
+
     fn visit_compensating_action<
         Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<Self>,
     >(
@@ -96,7 +102,6 @@ impl ErasedApplicationSchemaDeclaration {
         &self.contributions
     }
 }
-
 pub struct ApplicationSchemaDeclaration<Schema> {
     erased: ErasedApplicationSchemaDeclaration,
     pub(super) member_provenance: ApplicationSchemaMemberProvenance,

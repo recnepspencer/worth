@@ -8,6 +8,7 @@ use worth_query_decl::facade::application_schema::{
 
 pub struct HistoryRecords;
 impl fragment::Fragment for HistoryRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "history_records";
     type Bindings = HistoryRecordsBindings;
     type Members = (Node,);
@@ -35,6 +36,7 @@ impl fragment::Scalar<u64> for HistoryRecordsBindings {
 #[derive(Clone, Copy)]
 pub struct Node;
 impl fragment::Entity for Node {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (NodeFacts,);
     type Relations = (Prerequisite, FixtureScopeOwner);

@@ -8,6 +8,7 @@ use worth_query_decl::facade::WorthQueryRecord;
 #[derive(Clone, Copy)]
 pub struct Storage;
 impl Fragment for Storage {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "storage";
     type Bindings = Bindings;
     type Members = (Mapping, Principal, Model, Member);
@@ -57,6 +58,7 @@ impl WorthQueryNamedKind for Seam {
 #[derive(Clone, Copy)]
 pub struct Mapping;
 impl Entity for Mapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (MappingTarget,);
@@ -69,6 +71,7 @@ impl Mapping {
 #[derive(Clone, Copy)]
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
@@ -81,6 +84,7 @@ impl Principal {
 #[derive(Clone, Copy)]
 pub struct Model;
 impl Entity for Model {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Model";
     type Aspects = (ModelFacts,);
     type Relations = (
@@ -97,6 +101,7 @@ impl Model {
 #[derive(Clone, Copy)]
 pub struct Member;
 impl Entity for Member {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Member";
     type Aspects = (MemberFacts,);
     type Relations = (Child, Seam, super::super::authorization::MemberEditor);

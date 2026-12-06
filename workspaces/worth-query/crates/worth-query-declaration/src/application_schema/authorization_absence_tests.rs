@@ -8,6 +8,7 @@ use super::*;
 
 struct Suite;
 impl Fragment for Suite {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "absence_suite";
     type Bindings = Bindings;
     type Members = (Item,);
@@ -22,6 +23,7 @@ impl ApplicationSchema for Suite {
 
 struct Item;
 impl Entity for Item {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (Keyed, Option<Label>, Exclusive<Form>);
     type Relations = ();

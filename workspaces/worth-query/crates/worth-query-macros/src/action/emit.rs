@@ -125,9 +125,13 @@ fn operation(input: &DeriveInput, action: &ActionDeclaration) -> TokenStream {
         .capabilities
         .iter()
         .map(|(kind, members)| quote!(; #kind [#(#members),*]));
+    let scoped_action = access.as_ref().map(|_| {
+        let (_, column) = action.scope.selected_column();
+        quote!(@scoped_action [#column])
+    });
     quote! {
         #decl::worth_query_operation!(
-            #vis #operation for #schema, input #input_binding #rename #access #(#capabilities)*
+            #scoped_action #vis #operation for #schema, input #input_binding #rename #access #(#capabilities)*
         );
         #authorization
     }

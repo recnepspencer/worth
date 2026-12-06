@@ -3,11 +3,13 @@ use super::*;
 use worth_query_decl::facade::application_schema::fragment;
 pub struct OwnershipModel<const CONTENT: bool = true>;
 impl fragment::Fragment for OwnershipModel<true> {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "ownership_model";
     type Bindings = OwnershipModelBindings;
     type Members = (Mapping, NativeNode, heterogeneous::Body);
 }
 impl fragment::Fragment for OwnershipModel<false> {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "ownership_model";
     type Bindings = OwnershipModelBindings;
     type Members = (Mapping, NativeNode<false>, heterogeneous::Body);
@@ -40,6 +42,7 @@ impl fragment::Scalar<u64> for OwnershipModelBindings {
 #[derive(Clone, Copy)]
 pub struct Mapping;
 impl fragment::Entity for Mapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (MapsTo,);
@@ -52,6 +55,7 @@ impl Mapping {
 #[derive(Clone, Copy)]
 pub struct NativeNode<const CONTENT: bool = true>;
 impl fragment::Entity for NativeNode<true> {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (Facts, Option<Values>, Option<content::Payload>);
     type Relations = (
@@ -63,6 +67,7 @@ impl fragment::Entity for NativeNode<true> {
     );
 }
 impl fragment::Entity for NativeNode<false> {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (Facts, Option<Values>);
     type Relations = (

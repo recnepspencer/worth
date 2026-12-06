@@ -17,6 +17,7 @@ pub struct BindingSchema<const PROFILE: u8>;
 pub struct Node;
 use worth_query_declaration::facade::application_schema::fragment;
 impl fragment::Entity for Node {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = ();
     type Relations = (A, B);
@@ -33,6 +34,7 @@ impl fragment::Relation for B {
 }
 struct ResolverRecords;
 impl fragment::Fragment for ResolverRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "resolver_records";
     type Bindings = fragment::NoBindings;
     type Members = (Node,);

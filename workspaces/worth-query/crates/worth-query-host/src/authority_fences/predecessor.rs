@@ -1,7 +1,5 @@
 //! Predecessor reads through a fragment view.
-//!
 //! A predecessor's view reads its own entities, and a current view its own.
-//!
 //! ```no_run
 //! use worth_query_host::facade::{
 //!     declaration::application_schema::{fragment::*, *},
@@ -19,12 +17,14 @@
 //! }
 //! struct Sketch;
 //! impl Entity for Sketch {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sketch";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Element;
 //! impl Entity for Element {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "element";
 //!     type Aspects = ();
 //!     type Relations = (ElementOf,);
@@ -39,12 +39,14 @@
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch, Element);
 //! }
 //! struct Ledgers;
 //! impl Fragment for Ledgers {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "ledgers";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch,);
@@ -69,9 +71,7 @@
 //!     Ok(())
 //! }
 //! ```
-//!
 //! A candidate view takes no predecessor entity as a writable target.
-//!
 //! ```compile_fail
 //! use worth_query_host::facade::{
 //!     declaration::application_schema::{fragment::*, *},
@@ -89,12 +89,14 @@
 //! }
 //! struct Sketch;
 //! impl Entity for Sketch {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sketch";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Element;
 //! impl Entity for Element {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "element";
 //!     type Aspects = ();
 //!     type Relations = (ElementOf,);
@@ -109,12 +111,14 @@
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch, Element);
 //! }
 //! struct Ledgers;
 //! impl Fragment for Ledgers {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "ledgers";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch,);
@@ -132,9 +136,7 @@
 //!     Ok(())
 //! }
 //! ```
-//!
 //! A current view issues no writable target from one.
-//!
 //! ```compile_fail
 //! use worth_query_host::facade::{
 //!     declaration::application_schema::{fragment::*, *},
@@ -152,12 +154,14 @@
 //! }
 //! struct Sketch;
 //! impl Entity for Sketch {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sketch";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Element;
 //! impl Entity for Element {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "element";
 //!     type Aspects = ();
 //!     type Relations = (ElementOf,);
@@ -172,12 +176,14 @@
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch, Element);
 //! }
 //! struct Ledgers;
 //! impl Fragment for Ledgers {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "ledgers";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch,);
@@ -195,7 +201,6 @@
 //!     Ok(())
 //! }
 //! ```
-//!
 //! Nor does a current view read one.
 //!
 //! ```compile_fail
@@ -215,12 +220,14 @@
 //! }
 //! struct Sketch;
 //! impl Entity for Sketch {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sketch";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Element;
 //! impl Entity for Element {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "element";
 //!     type Aspects = ();
 //!     type Relations = (ElementOf,);
@@ -235,12 +242,14 @@
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch, Element);
 //! }
 //! struct Ledgers;
 //! impl Fragment for Ledgers {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "ledgers";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch,);
@@ -278,12 +287,14 @@
 //! }
 //! struct Sketch;
 //! impl Entity for Sketch {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sketch";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Element;
 //! impl Entity for Element {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "element";
 //!     type Aspects = ();
 //!     type Relations = (ElementOf,);
@@ -298,12 +309,14 @@
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch, Element);
 //! }
 //! struct Ledgers;
 //! impl Fragment for Ledgers {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "ledgers";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch,);
@@ -339,12 +352,14 @@
 //! }
 //! struct Sketch;
 //! impl Entity for Sketch {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sketch";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Element;
 //! impl Entity for Element {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "element";
 //!     type Aspects = ();
 //!     type Relations = (ElementOf,);
@@ -359,12 +374,14 @@
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch, Element);
 //! }
 //! struct Ledgers;
 //! impl Fragment for Ledgers {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "ledgers";
 //!     type Bindings = Bindings;
 //!     type Members = (Sketch,);

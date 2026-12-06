@@ -3,7 +3,7 @@
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
-        NoApplicationMutationSource,
+        BranchedMutationBinding, NoApplicationMutationSource,
     },
     application_program::ApplicationProgramDefinition,
     application_schema::ApplicationSchema,
@@ -53,7 +53,7 @@ where
     where
         Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
         Intent::Binding:
-            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+            BranchedMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey:
             WorthQueryAutoIdempotencyKey,

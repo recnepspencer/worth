@@ -186,6 +186,7 @@ impl<const DECLARED: bool> Profile for Present<DECLARED> {
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 pub struct Body;
 impl Entity for Body {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Body";
     type Aspects = (BodyIdentity,);
     type Relations = ();

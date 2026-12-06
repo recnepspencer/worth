@@ -8,6 +8,7 @@ use crate::facade::application_schema::{
 };
 struct FeatureSpecMacroSchema;
 impl Fragment for FeatureSpecMacroSchema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "FeatureSpecMacroSchema";
     type Bindings = NoBindings;
     type Members = ();

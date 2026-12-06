@@ -6,6 +6,7 @@ impl<const C: bool> Fragment for ParentRecords<C>
 where
     PrincipalRecord<C>: Entity,
 {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "parent_records";
     type Bindings = ParentBindings;
     type Members = (MappingRecord<C>, PrincipalRecord<C>);
@@ -47,17 +48,20 @@ impl<const C: bool> Entity for MappingRecord<C>
 where
     PrincipalRecord<C>: Entity,
 {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTargetRecord<C>,);
 }
 pub struct PrincipalRecord<const CONTENT: bool>;
 impl Entity for PrincipalRecord<false> {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts<false>,);
     type Relations = ();
 }
 impl Entity for PrincipalRecord<true> {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts<true>,);
     type Relations = ();

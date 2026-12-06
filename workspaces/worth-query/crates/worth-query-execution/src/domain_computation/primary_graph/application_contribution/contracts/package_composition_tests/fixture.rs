@@ -16,11 +16,13 @@ struct Item;
 struct Label;
 struct Bindings;
 impl fragment::Fragment for Model {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "composition";
     type Bindings = Bindings;
     type Members = (Item,);
 }
 impl fragment::Entity for Item {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (Label,);
     type Relations = ();

@@ -6,11 +6,13 @@ struct Item;
 struct Count;
 struct Bindings;
 impl Fragment for Suite {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "suite";
     type Bindings = Bindings;
     type Members = (Item,);
 }
 impl Entity for Item {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (Count, Option<OptionalCount>);
     type Relations = ();

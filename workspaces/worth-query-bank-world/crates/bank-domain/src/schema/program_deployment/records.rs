@@ -7,6 +7,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct DeploymentRecords;
 impl fragment::Fragment for DeploymentRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "deployment_records";
     type Bindings = DeploymentRecordsBindings;
     type Members = (ProgramDeploymentScope, ProgramDeploymentGrant);
@@ -33,6 +34,7 @@ impl fragment::Scalar<u64> for DeploymentRecordsBindings {
 }
 pub struct ProgramDeploymentScope;
 impl fragment::Entity for ProgramDeploymentScope {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ProgramDeploymentScope";
     type Aspects = (ProgramDeploymentScopeFacts,);
     type Relations = ();
@@ -44,6 +46,7 @@ impl ProgramDeploymentScope {
 }
 pub struct ProgramDeploymentGrant;
 impl fragment::Entity for ProgramDeploymentGrant {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ProgramDeploymentGrant";
     type Aspects = (ProgramDeploymentGrantFacts,);
     type Relations = (ProgramDeploymentGrantResource, ProgramDeploymentGrantParent);

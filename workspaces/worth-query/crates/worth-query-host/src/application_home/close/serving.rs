@@ -1,10 +1,13 @@
 //! Home custody that remains owned through Query preflight and World admission.
 use super::*;
 use std::sync::{Mutex, OnceLock};
-use worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime;
+use worth_query_execution::facade::application_installation::{
+    GlobalQueryApplication, WorthQueryProgramApplicationRuntime,
+};
 
 pub(super) struct ServingHomeState<Schema, Program> {
     attachment: super::super::runtime::HomeAttachment<Schema, Program>,
+    global: Option<Arc<GlobalQueryApplication<Schema>>>,
     directory_path: OnceLock<std::path::PathBuf>,
     checkpoint_limits: ApplicationHomeCheckpointLimits,
     open_disposition: WorthQueryHomeOpenDisposition,
@@ -32,6 +35,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
         let HomeInner {
             attachment,
             query,
+            global,
             directory,
             directory_path,
             checkpoint_limits,
@@ -55,6 +59,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
             (branch_authorization, fork_authorization),
             Self {
                 attachment,
+                global,
                 directory_path,
                 checkpoint_limits,
                 open_disposition,
@@ -80,6 +85,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
     ) -> WorthQueryApplicationHome<Schema, Program> {
         let Self {
             attachment,
+            global,
             directory_path,
             checkpoint_limits,
             open_disposition,
@@ -97,6 +103,7 @@ impl<Schema, Program> ServingHomeState<Schema, Program> {
         WorthQueryApplicationHome::from_inner(HomeInner {
             attachment,
             query,
+            global,
             directory,
             directory_path,
             checkpoint_limits,

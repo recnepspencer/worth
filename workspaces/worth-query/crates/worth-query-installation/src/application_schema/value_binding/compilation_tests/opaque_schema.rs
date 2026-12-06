@@ -3,6 +3,7 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 pub(super) struct OpaqueSchema;
 impl Fragment for OpaqueSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "OpaqueSchema";
     type Bindings = Bindings;
     type Members = (OpaqueEntity,);
@@ -33,6 +34,7 @@ impl Scalar<String> for Bindings {
 }
 pub(super) struct OpaqueEntity;
 impl fragment::Entity for OpaqueEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "OpaqueEntity";
     type Aspects = (OpaqueAspect,);
     type Relations = ();

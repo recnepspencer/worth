@@ -35,6 +35,13 @@ type InitialStateFn<'authoring, Schema> = Box<
         + 'authoring,
 >;
 
+pub(super) type GlobalInitialStateFn<'authoring, S> = Box<
+    dyn FnOnce(
+            &mut worth_query_execution::facade::application_installation::GlobalInitialState<'_, S>,
+        ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
+        + 'authoring,
+>;
+
 /// Configuration for [`super::WorthQueryApplicationHome::open_directory`] and
 /// [`super::WorthQueryApplicationHome::open_memory`].
 pub struct WorthQueryHomeConfig<'authoring, Schema, Program>
@@ -73,6 +80,7 @@ where
     pub(super) branch_authorization: Option<super::branch_catalog::BranchAuthorization<Schema>>,
     pub(super) fork_authorization: Option<super::environment_fork::ForkAuthorization<Schema>>,
     pub(super) initial_state: InitialStateFn<'authoring, Schema>,
+    pub(super) global_initial_state: Option<GlobalInitialStateFn<'authoring, Schema>>,
     initial_state_rows: u64,
 }
 
@@ -122,6 +130,7 @@ where
             branch_authorization: None,
             fork_authorization: None,
             initial_state: Box::new(|_, _, _| Ok(())),
+            global_initial_state: None,
             initial_state_rows: 0,
         }
     }
@@ -335,6 +344,19 @@ where
     /// installed execution policy.
     pub const fn with_initial_state_rows(mut self, rows: u64) -> Self {
         self.initial_state_rows = rows;
+        self
+    }
+
+    /// Seeds the Home's global records in one commit before it begins serving.
+    /// A reopened Home with a published global commit skips this callback.
+    pub fn with_global_initial_state(
+        mut self,
+        seed: impl FnOnce(
+                &mut worth_query_execution::facade::application_installation::GlobalInitialState<'_, Schema>,
+            ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
+            + 'authoring,
+    ) -> Self {
+        self.global_initial_state = Some(Box::new(seed));
         self
     }
 

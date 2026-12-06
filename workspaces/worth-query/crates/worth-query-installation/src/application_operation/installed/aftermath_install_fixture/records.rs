@@ -2,6 +2,7 @@
 use worth_query_declaration::facade::application_schema::{fragment::*, *};
 pub(crate) struct AftermathFields;
 impl Fragment for AftermathFields {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "aftermath_fields";
     type Bindings = Bindings;
     type Members = (Account, OtherAccount);
@@ -21,12 +22,14 @@ impl Scalar<u64> for Bindings {
 }
 pub(crate) struct Account;
 impl Entity for Account {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (State, OtherState);
     type Relations = ();
 }
 pub(crate) struct OtherAccount;
 impl Entity for OtherAccount {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "OtherAccount";
     type Aspects = (OtherAccountState,);
     type Relations = ();

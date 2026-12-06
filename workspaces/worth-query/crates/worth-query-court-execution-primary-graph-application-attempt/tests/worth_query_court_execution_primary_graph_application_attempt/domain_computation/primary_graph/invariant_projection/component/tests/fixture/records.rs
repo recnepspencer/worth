@@ -4,6 +4,7 @@ use worth_query_declaration::facade::application_schema::fragment::{self, *};
 use worth_query_declaration::facade::authentication::*;
 pub struct ComponentRecords;
 impl fragment::Fragment for ComponentRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "component_records";
     type Bindings = ComponentRecordsBindings;
     type Members = (Node, Mapping, Principal);
@@ -35,6 +36,7 @@ impl fragment::Scalar<WorthQueryPrincipalMappingStatus> for ComponentRecordsBind
 }
 pub struct Node;
 impl fragment::Entity for Node {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (NodeData,);
     type Relations = (A, B);
@@ -46,6 +48,7 @@ impl Node {
 }
 pub struct Mapping;
 impl fragment::Entity for Mapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingData,);
     type Relations = (super::principal_binding::MappingTarget,);
@@ -53,6 +56,7 @@ impl fragment::Entity for Mapping {
 
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalData,);
     type Relations = ();
