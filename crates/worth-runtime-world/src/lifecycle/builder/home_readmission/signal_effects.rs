@@ -102,25 +102,25 @@ where
                 WorldOpenComponentIntent::SignalOnly
                 | WorldOpenComponentIntent::RelationalAndSignal => {}
             }
-            let occurrence = recovered
-                .occurrences
-                .values()
-                .find(|row| &row.open().association == association);
-            match occurrence {
-                Some(row) => {
-                    if !row
-                        .owners()
-                        .signal()
-                        .is_some_and(|signal| signal.point().reference() == effect.reference())
-                    {
-                        return ControlFlow::Break(D::OccurrenceEvidenceMismatch);
-                    }
-                }
-                // No occurrence: the original is readmitted with its actual
-                // Signal effect, with or without a recorded disposition.
-                None => {
-                    return admit(&mut effects.points, &association.attempt(), signal, point, request);
-                }
+            let Some(head) = recovered.history.get(&open.commit) else {
+                // An unpublished original retains its actual Signal effect.
+                return admit(&mut effects.points, &association.attempt(), signal, point, request);
+            };
+            // Occurrence admission binds this commit to the journal position
+            // of its evidence. Resolve both keys once per associated advance.
+            if !head.represents_open(open.open()) {
+                return ControlFlow::Break(D::OccurrenceEvidenceMismatch);
+            }
+            let Some(occurrence) = recovered.occurrences.get(&head.event_position()) else {
+                return ControlFlow::Break(D::OccurrenceEvidenceMismatch);
+            };
+            if occurrence.open() != open.open()
+                || !occurrence
+                    .owners()
+                    .signal()
+                    .is_some_and(|signal| signal.point().reference() == effect.reference())
+            {
+                return ControlFlow::Break(D::OccurrenceEvidenceMismatch);
             }
             ControlFlow::Continue(())
         })
