@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use sha2::{Digest, Sha256};
 
 use super::super::super::{
@@ -24,10 +26,11 @@ pub(in crate::physical_runtime) enum PhysicalWalFrameCompletionBinding {
 impl PhysicalExecutorCommand {
     /// `payload_digest` is the SHA-256 of `payload`; the backend's digest of
     /// the bytes it wrote must equal it before the frame's completion binds.
+    /// The payload is the frame's shared allocation, never a copy of it.
     pub(in crate::physical_runtime) fn wal_frame_write(
         work: ResourceAdmittedPhysicalWork,
         artifact: worth_store_physical_backend::ArtifactTreeFile,
-        payload: impl Into<Box<[u8]>>,
+        payload: Arc<[u8]>,
         payload_digest: [u8; 32],
     ) -> Result<Self, PhysicalExecutorCommandDenial> {
         require_family(&work, PhysicalWorkOperationFamily::WalAppend)?;
@@ -36,7 +39,6 @@ impl PhysicalExecutorCommand {
             .scope()
             .wal_append_target()
             .ok_or(PhysicalExecutorCommandDenial::WalAppendCommandRequiresWalScope)?;
-        let payload = payload.into();
         if payload.len() as u64 != scope.byte_count() {
             return Err(PhysicalExecutorCommandDenial::PayloadLengthMismatch);
         }
@@ -95,7 +97,7 @@ impl PhysicalExecutorCommand {
         work: ResourceAdmittedPhysicalWork,
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         range: worth_store_physical_backend::ArtifactNewWriteRange,
-        payload: Box<[u8]>,
+        payload: Arc<[u8]>,
     ) -> Result<Self, PhysicalExecutorCommandDenial> {
         require_retry_range(&work, 0, range.byte_count())?;
         let digest = Sha256::digest(&payload).into();
@@ -106,7 +108,7 @@ impl PhysicalExecutorCommand {
         work: ResourceAdmittedPhysicalWork,
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         range: worth_store_physical_backend::ArtifactAppendRange,
-        payload: Box<[u8]>,
+        payload: Arc<[u8]>,
     ) -> Result<Self, PhysicalExecutorCommandDenial> {
         require_retry_range(&work, range.offset(), range.byte_count())?;
         let digest = Sha256::digest(&payload).into();

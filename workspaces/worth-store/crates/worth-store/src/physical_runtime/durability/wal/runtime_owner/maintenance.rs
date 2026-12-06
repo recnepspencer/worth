@@ -5,7 +5,7 @@ impl PhysicalWalRuntimeOwner {
     pub(in crate::physical_runtime) fn plan_maintenance_frame(
         &self,
         payload: &[u8],
-    ) -> Result<(ArtifactTreeFile, u64, u64, u64, Vec<u8>), ()> {
+    ) -> Result<(ArtifactTreeFile, u64, u64, u64, std::sync::Arc<[u8]>), ()> {
         let mut state = self
             .shared
             .lock()
@@ -70,7 +70,7 @@ impl PhysicalWalRuntimeOwner {
         if planned.resulting_frontier().valid_prefix_bytes() > byte_limit {
             return Err(());
         }
-        let bytes = planned.frame().encoded_frame().to_vec();
+        let bytes = planned.frame().shared_encoded_frame();
         let frame = worth_store_physical_format::wal_frame::decode_bounded_wal_frame_v1(&bytes)
             .map_err(|_| ())?;
         let header = frame.header();

@@ -15,6 +15,11 @@ mod append_planner_tests;
 mod offline_segment_verification_tests;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use worth_store_physical_format::wal_frame::{
+    EncodedWalFrameV1, WalFrameV1Assembly, WalFrameV1Coordinates,
+};
 
 #[cfg(feature = "certification-authority")]
 pub use append_planner::{WalAppendPlanner, WalAppendPlannerDenial};
@@ -57,8 +62,7 @@ pub enum WalArtifactStoreDenial {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalFrameAppendPlan {
-    relative_path: PathBuf,
-    frame: worth_store_physical_format::wal_frame::EncodedWalFrameV1,
+    frame: EncodedWalFrameV1,
     valid_prefix_bytes: u64,
     observed_file_bytes: u64,
     prefix_bytes_scanned: u64,
@@ -83,6 +87,32 @@ pub fn prepare_wal_frame_append(
         payload,
         prefix,
     )
+}
+
+/// Seals a frame assembled in the writer's buffer at an already-observed
+/// frontier, then shares its bytes.
+pub(crate) fn seal_wal_frame_at_frontier(
+    coordinates: [u64; 4],
+    declared_digest: &str,
+    assembly: WalFrameV1Assembly<'_>,
+    valid_prefix_bytes: u64,
+    last_lsn_end: Option<u64>,
+) -> Result<WalFrameAppendPlan, WalArtifactStoreDenial> {
+    let [segment_id, generation, lsn_start, lsn_end] = coordinates;
+    if last_lsn_end.is_some_and(|last| last != lsn_start) {
+        return Err(WalArtifactStoreDenial::NonContiguousLsn);
+    }
+    let coordinates = WalFrameV1Coordinates::new(segment_id, generation, lsn_start, lsn_end)
+        .map_err(map_wal_frame_denial)?;
+    let sealed = assembly
+        .seal(coordinates, declared_digest.as_bytes())
+        .map_err(map_wal_frame_denial)?;
+    Ok(WalFrameAppendPlan {
+        frame: sealed.share(),
+        valid_prefix_bytes,
+        observed_file_bytes: valid_prefix_bytes,
+        prefix_bytes_scanned: 0,
+    })
 }
 
 pub(crate) fn encode_wal_frame_at_frontier(
@@ -133,7 +163,6 @@ fn encode_append(
     )
     .map_err(map_wal_frame_denial)?;
     Ok(WalFrameAppendPlan {
-        relative_path: segment_inventory::wal_segment_relative_path(segment_id, generation)?,
         frame: worth_store_physical_format::wal_frame::encode_admitted_wal_frame_v1(request),
         valid_prefix_bytes: prefix.valid_prefix_bytes,
         observed_file_bytes: prefix.observed_file_bytes,
@@ -160,12 +189,20 @@ fn map_wal_frame_denial(
 }
 
 impl WalFrameAppendPlan {
-    pub fn relative_path(&self) -> &Path {
-        &self.relative_path
+    /// Renders the segment artifact path the frame's header names.
+    pub fn relative_path(&self) -> PathBuf {
+        let header = self.frame.header();
+        segment_inventory::wal_segment_relative_path(header.segment_id(), header.generation())
+            .expect("an encoded frame header names a nonzero segment and generation")
     }
 
     pub fn encoded_frame(&self) -> &[u8] {
         self.frame.bytes()
+    }
+
+    /// Another handle on the encoded frame's one allocation.
+    pub fn shared_encoded_frame(&self) -> Arc<[u8]> {
+        self.frame.shared_bytes()
     }
 
     /// The header the encoder wrote into `encoded_frame`.

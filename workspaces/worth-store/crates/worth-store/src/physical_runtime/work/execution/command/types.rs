@@ -66,12 +66,12 @@ pub(in crate::physical_runtime) enum PhysicalRetryPayload {
     WalSegmentCreate {
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         range: worth_store_physical_backend::ArtifactNewWriteRange,
-        payload: Box<[u8]>,
+        payload: std::sync::Arc<[u8]>,
     },
     WalAppend {
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         range: worth_store_physical_backend::ArtifactAppendRange,
-        payload: Box<[u8]>,
+        payload: std::sync::Arc<[u8]>,
     },
     WalBarrier {
         artifact: worth_store_physical_backend::ArtifactTreeFile,
@@ -127,7 +127,7 @@ pub struct PhysicalWalSegmentCreateExecutorCommand {
     pub(in crate::physical_runtime) work: ResourceAdmittedPhysicalWork,
     pub(in crate::physical_runtime) artifact: worth_store_physical_backend::ArtifactTreeFile,
     pub(in crate::physical_runtime) range: worth_store_physical_backend::ArtifactNewWriteRange,
-    pub(in crate::physical_runtime) payload: Box<[u8]>,
+    pub(in crate::physical_runtime) payload: std::sync::Arc<[u8]>,
     pub(in crate::physical_runtime) payload_digest: [u8; 32],
 }
 
@@ -135,7 +135,7 @@ pub struct PhysicalWalAppendExecutorCommand {
     pub(in crate::physical_runtime) work: ResourceAdmittedPhysicalWork,
     pub(in crate::physical_runtime) artifact: worth_store_physical_backend::ArtifactTreeFile,
     pub(in crate::physical_runtime) range: worth_store_physical_backend::ArtifactAppendRange,
-    pub(in crate::physical_runtime) payload: Box<[u8]>,
+    pub(in crate::physical_runtime) payload: std::sync::Arc<[u8]>,
     pub(in crate::physical_runtime) payload_digest: [u8; 32],
 }
 

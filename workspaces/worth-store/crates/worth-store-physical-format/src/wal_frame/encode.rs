@@ -1,16 +1,14 @@
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
-use super::header::write_header;
+use super::assembly::{WalFrameV1Assembly, WalFrameV1Coordinates};
 use super::{
-    decode_wal_frame_v1_header, wal_frame_v1_declared_identity_digest, WalFrameV1Denial,
-    WalFrameV1Header, WalSegmentIdentity, WAL_FRAME_V1_FOOTER_BYTES, WAL_FRAME_V1_HEADER_BYTES,
+    WalFrameV1Denial, WalFrameV1Header, WalSegmentIdentity, WAL_FRAME_V1_FOOTER_BYTES,
+    WAL_FRAME_V1_HEADER_BYTES,
 };
 
 /// Descriptive request for canonical WAL v1 byte construction.
 pub struct WalFrameV1EncodeRequest<'a> {
-    identity: WalSegmentIdentity,
-    lsn_start: u64,
-    lsn_end: u64,
+    coordinates: WalFrameV1Coordinates,
     declared_identity: &'a [u8],
     payload: &'a [u8],
 }
@@ -24,24 +22,16 @@ impl<'a> WalFrameV1EncodeRequest<'a> {
         declared_identity: &'a [u8],
         payload: &'a [u8],
     ) -> Result<Self, WalFrameV1Denial> {
-        if segment_id == 0 {
-            return Err(WalFrameV1Denial::InvalidSegmentIdentity);
-        }
-        if generation == 0 {
-            return Err(WalFrameV1Denial::InvalidGeneration);
-        }
-        let identity = WalSegmentIdentity::new(segment_id, generation)
-            .expect("nonzero WAL segment coordinates form canonical identity");
-        if lsn_start >= lsn_end {
-            return Err(WalFrameV1Denial::InvalidLsnRange);
-        }
+        let coordinates =
+            match WalFrameV1Coordinates::new(segment_id, generation, lsn_start, lsn_end) {
+                Ok(coordinates) => coordinates,
+                Err(denial) => return Err(denial),
+            };
         if payload.is_empty() {
             return Err(WalFrameV1Denial::EmptyPayload);
         }
         Ok(Self {
-            identity,
-            lsn_start,
-            lsn_end,
+            coordinates,
             declared_identity,
             payload,
         })
@@ -68,20 +58,35 @@ impl<'a> WalFrameV1EncodeRequest<'a> {
 /// One canonical WAL v1 frame with the header and whole-frame digest its
 /// encoder established while writing it. Only the encoder constructs one, so
 /// the header and digest describe exactly these bytes without a re-decode.
+/// The bytes are one immutable allocation: every reader, including the
+/// effect that writes them, shares it instead of copying the frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EncodedWalFrameV1 {
-    bytes: Vec<u8>,
+    bytes: Arc<[u8]>,
     header: WalFrameV1Header,
     frame_digest: [u8; 32],
 }
 
 impl EncodedWalFrameV1 {
+    pub(super) const fn from_sealed(
+        bytes: Arc<[u8]>,
+        header: WalFrameV1Header,
+        frame_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            bytes,
+            header,
+            frame_digest,
+        }
+    }
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
 
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
+    /// Another handle on the same frame allocation.
+    pub fn shared_bytes(&self) -> Arc<[u8]> {
+        Arc::clone(&self.bytes)
     }
 
     /// The checksum-consistent header these bytes carry.
@@ -96,47 +101,39 @@ impl EncodedWalFrameV1 {
 }
 
 pub fn encode_wal_frame_v1(request: WalFrameV1EncodeRequest<'_>) -> Vec<u8> {
-    encode_admitted_wal_frame_v1(request).into_bytes()
+    let mut frame = frame_buffer(request.payload.len());
+    assemble(&mut frame, &request);
+    frame
 }
 
 /// Encodes one frame in one pass over header and payload: the footer is the
 /// digest of `header ‖ payload`, and the whole-frame digest continues that
 /// same state over the footer.
 pub fn encode_admitted_wal_frame_v1(request: WalFrameV1EncodeRequest<'_>) -> EncodedWalFrameV1 {
-    let identity_digest = wal_frame_v1_declared_identity_digest(request.declared_identity);
-    let payload_digest = Sha256::digest(request.payload).into();
-    let header_bytes = write_header(
-        request.identity.segment().get(),
-        request.identity.generation().get(),
-        request.lsn_start,
-        request.lsn_end,
-        identity_digest,
-        payload_digest,
-        request.payload.len(),
-    );
-    let mut frame = Vec::with_capacity(
-        WAL_FRAME_V1_HEADER_BYTES + request.payload.len() + WAL_FRAME_V1_FOOTER_BYTES,
-    );
-    frame.extend_from_slice(&header_bytes);
-    frame.extend_from_slice(request.payload);
-    let mut digest = Sha256::new();
-    digest.update(&frame);
-    let footer: [u8; WAL_FRAME_V1_FOOTER_BYTES] = digest.clone().finalize().into();
-    frame.extend_from_slice(&footer);
-    digest.update(footer);
-    let header = decode_wal_frame_v1_header(&header_bytes)
-        .expect("an admitted encode request writes an admissible header");
-    EncodedWalFrameV1 {
-        bytes: frame,
-        header,
-        frame_digest: digest.finalize().into(),
-    }
+    let mut frame = frame_buffer(request.payload.len());
+    assemble(&mut frame, &request).share()
+}
+
+fn frame_buffer(payload_bytes: usize) -> Vec<u8> {
+    Vec::with_capacity(WAL_FRAME_V1_HEADER_BYTES + payload_bytes + WAL_FRAME_V1_FOOTER_BYTES)
+}
+
+fn assemble<'b>(
+    frame: &'b mut Vec<u8>,
+    request: &WalFrameV1EncodeRequest<'_>,
+) -> super::SealedWalFrameV1<'b> {
+    let mut assembly = WalFrameV1Assembly::begin(frame);
+    assembly.payload_writer().extend_from_slice(request.payload);
+    assembly
+        .seal(request.coordinates, request.declared_identity)
+        .expect("an admitted encode request carries a nonempty payload")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::wal_frame::decode_bounded_wal_frame_v1;
+    use sha2::{Digest, Sha256};
 
     #[test]
     fn admitted_header_and_frame_digest_match_the_bounded_decode_of_the_bytes() {
