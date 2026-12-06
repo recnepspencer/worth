@@ -205,7 +205,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
         } else {
             continue;
         };
-        let mut checkpoint =
+        let checkpoint =
             super::super::application_checkpoint::accepted_output::decode(&row.payload, execution)
                 .map_err(|_| Denial::MalformedFrame)?;
         if checkpoint.producer.as_str() != row.producer
@@ -217,16 +217,6 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
             ) != row.scope
         {
             return Err(Denial::ObligationSubjectMismatch);
-        }
-        if source_scope_owned && checkpoint.origin_commit.is_none() {
-            use super::super::application_output_demand::WorthQueryAcceptedOutputCheckpointPosture;
-            if checkpoint.posture != WorthQueryAcceptedOutputCheckpointPosture::Performed {
-                continue;
-            }
-            let Some(commit) = originals.recorded_native_commit(row.commit) else {
-                continue;
-            };
-            checkpoint.origin_commit = Some(commit);
         }
         let correspondence = application
             .inner

@@ -180,6 +180,18 @@ impl super::super::RelationalInstalledApplicationPublicationAuthority {
             );
         }
         self.require_current_ownership_storage(basis, scope)?;
+        basis
+            .demand_head_partition(execution, scope.partition_id)
+            .map_err(|failure| {
+                worth_relational_branch::internal_port::authority::commit::preparation::storage_denial::storage_read_denial(basis, failure)
+            })?;
+        if !basis
+            .get_current_partition(scope.partition_id)
+            .and_then(|head| head.entity_arena().get(&scope))
+            .is_some_and(|slot| slot.is_live())
+        {
+            return Ok(());
+        }
         let roster = crate::publication::ownership::select_current(
             execution,
             basis,

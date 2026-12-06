@@ -47,10 +47,10 @@ impl WorthQueryApplicationOutputLineage {
         let route = (family.to_owned(), key.1, key.2);
         self.recovered_owned.routes.insert(route);
         let rows = self.recovered_owned.by_origin.entry(key).or_default();
-        if let Some(prior) = rows
-            .iter_mut()
-            .find(|prior| prior.checkpoint.producer == row.checkpoint.producer)
-        {
+        if let Some(prior) = rows.iter_mut().find(|prior| {
+            prior.checkpoint.producer == row.checkpoint.producer
+                && prior.checkpoint.source == row.checkpoint.source
+        }) {
             // A prepared seed may later acquire its authenticated facts.
             if prior.checkpoint.producer_facts.is_none() && row.checkpoint.producer_facts.is_some()
             {
@@ -186,3 +186,6 @@ impl WorthQueryApplicationOutputLineage {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests;

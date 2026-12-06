@@ -128,25 +128,17 @@ pub fn read(
     cursor: &mut CheckpointCursor<'_>,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<WorthQueryAcceptedOutputCheckpointIdentity, CheckpointDecodeDenial> {
-    // The legacy body starts with the producer length. Its first byte is zero
-    // because that length is bounded by MAXIMUM_PRODUCER_IDENTITY_BYTES.
-    let origin_commit = match cursor.remaining.first().copied() {
-        Some(0) => None,
-        Some(FORMAT) => {
-            cursor.next_byte()?;
-            let origin_posture = cursor.next_byte()?;
-            match (origin_posture, cursor.next_u64()?) {
-                (0, 0) => None,
-                (1, commit) => Some(worth_relational::facade::history::CommitId(commit)),
-                _ => {
-                    return Err("checkpoint publication origin is malformed"
-                        .to_owned()
-                        .into())
-                }
-            }
-        }
+    if cursor.next_byte()? != FORMAT {
+        return Err("unsupported accepted output checkpoint format"
+            .to_owned()
+            .into());
+    }
+    let origin_posture = cursor.next_byte()?;
+    let origin_commit = match (origin_posture, cursor.next_u64()?) {
+        (0, 0) => None,
+        (1, commit) => Some(worth_relational::facade::history::CommitId(commit)),
         _ => {
-            return Err("unsupported accepted output checkpoint format"
+            return Err("checkpoint publication origin is malformed"
                 .to_owned()
                 .into())
         }
