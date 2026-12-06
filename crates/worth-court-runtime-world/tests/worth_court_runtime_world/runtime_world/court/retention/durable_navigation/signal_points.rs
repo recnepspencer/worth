@@ -2,6 +2,7 @@
 use super::super::owner_evidence::mixed_definition;
 use super::*;
 
+mod cost;
 mod cross_fork;
 
 #[test]
