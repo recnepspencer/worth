@@ -129,6 +129,52 @@ fn cold_directory_reopens_replay_the_original_at_later_heads() {
 }
 
 #[test]
+fn one_shot_key_modes_publish_across_directory_reopens() {
+    let directory = TestDirectory::new("one-shot-key-modes");
+    let path = directory.path();
+
+    let home = open(Some(path));
+    let first = {
+        let session = session(&home);
+        let commit = session.run(set(1, 10)).unwrap();
+        assert_eq!(head(&session).selected_commit(), commit.revision());
+        RecordedCommitIdentity::from(*commit.revision())
+    };
+    close(home);
+
+    let home = open(Some(path));
+    let second = {
+        let session = session(&home);
+        let before = head(&session);
+        assert_eq!(
+            RecordedCommitIdentity::from(*before.selected_commit()),
+            first
+        );
+        let commit = session.run_with_key(set(2, 20), &41).unwrap();
+        assert_eq!(head(&session).selected_commit(), commit.revision());
+        RecordedCommitIdentity::from(*commit.revision())
+    };
+    close(home);
+
+    let home = open(Some(path));
+    {
+        let session = session(&home);
+        let before = head(&session);
+        assert_eq!(
+            RecordedCommitIdentity::from(*before.selected_commit()),
+            second
+        );
+        let commit = session
+            .run_with_key_at_head(set(1, 30), &42, before)
+            .unwrap();
+        let after = head(&session);
+        assert_eq!(after.selected_commit(), commit.revision());
+        assert_eq!(after.generation(), before.generation() + 1);
+    }
+    close(home);
+}
+
+#[test]
 fn competing_fresh_keys_can_publish_only_one_successor() {
     let directory = TestDirectory::new("keyed-head-competition");
     for path in [None, Some(directory.path())] {
