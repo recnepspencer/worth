@@ -67,15 +67,13 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             .map_err(|stop| selected_basis::selection_lookup_denial(stop, Family::IDENTITY))?;
         if let Some(product) = product
             && candidates.is_empty()
-            && self
-                .readmit_owned_output_candidate(
+            && lineage
+                .readmit_selected_owned_output(
                     execution,
+                    self.authority_identity().as_u64(),
+                    &self.installed_schema.binding_identity(),
                     product,
-                    lineage_scope,
-                    source.partition_identity(),
-                    &output_bindings,
                     &publication,
-                    &mut lineage,
                 )
                 .map_err(|stop| selected_basis::selection_lookup_denial(stop, Family::IDENTITY))?
         {

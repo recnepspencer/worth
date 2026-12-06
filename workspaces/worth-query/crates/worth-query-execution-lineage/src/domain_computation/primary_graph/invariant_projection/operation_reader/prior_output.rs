@@ -244,26 +244,18 @@ where
         let generation = self.reader.selected_product_generation.ok_or_else(|| {
             WorthQueryPriorOutputDenial::new(WorthQueryPriorOutputDenialKind::Unavailable, subject)
         })?;
-        let partition = self
-            .reader
-            .selected_source_partition_identity
-            .ok_or_else(|| {
-                WorthQueryPriorOutputDenial::new(
-                    WorthQueryPriorOutputDenialKind::Unavailable,
-                    subject,
-                )
-            })?;
+        let partition = self.reader.selected_source_partition_identity;
         // Nothing a commit's touches lower to addresses this.
         self.reader.native.untracked();
         self.require_role_budget(1, subject)?;
         let selection = {
-            let lineage = self
+            let mut lineage = self
                 .reader
                 .output_lineage
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            self.select_prior_publication(&lineage, binding_type, &scope, partition)
-                .and_then(|publication| {
+            self.select_prior_publication(&mut lineage, binding_type, &scope, partition)
+                .and_then(|(partition, publication)| {
                     lineage.resolve_selected_binding::<Binding>(
                         self.reader.execution,
                         &scope,

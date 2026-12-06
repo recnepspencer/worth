@@ -143,6 +143,18 @@ impl RelationalPreparedOutputPublications {
             })
     }
 
+    pub fn origin_commit_for(
+        &self,
+        producer: &str,
+        meaning: &contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputPublicationMeaning,
+    ) -> Option<contracts::history::data::coordinates::CommitId> {
+        self.selected
+            .elements()
+            .iter()
+            .find(|p| p.origin.producer == producer && p.origin.meaning.same_route(meaning))
+            .map(|p| p.origin.commit.commit_id)
+    }
+
     /// The original prepared origin determines its durable retention posture.
     pub fn source_scope_owned(
         &self,

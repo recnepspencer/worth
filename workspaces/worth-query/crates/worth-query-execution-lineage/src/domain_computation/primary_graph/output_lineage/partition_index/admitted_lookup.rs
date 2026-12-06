@@ -25,7 +25,7 @@ impl OutputPartitionIndex {
         self.latest_admitted_matching(execution, source, coordinate, partition, |_, _| Ok(true))
     }
 
-    pub(super) fn latest_admitted_matching(
+    pub(in super::super) fn latest_admitted_matching(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         source: &SemanticSource,

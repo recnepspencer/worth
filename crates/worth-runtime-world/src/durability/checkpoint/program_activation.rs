@@ -167,6 +167,18 @@ impl WorldProgramActivationHistory {
         }
         Ok(None)
     }
+    /// The Native effect published by this exact original World occurrence.
+    pub fn recorded_native_commit(
+        &self,
+        commit: DurableCompositeCommitIdentity,
+    ) -> Option<worth_relational::facade::history::CommitId> {
+        let entry = self.recorded_entry(commit)?;
+        let occurrence = self.image.occurrences.get(&entry.head.event_position())?;
+        Some(worth_relational::facade::history::CommitId(
+            occurrence.relational()?.commit,
+        ))
+    }
+
     /// Descriptive history only: this neither mints a live commit nor admits use.
     pub fn recorded_entry(
         &self,

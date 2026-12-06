@@ -6,12 +6,11 @@ use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as 
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 pub mod current_verification;
-mod owned_recovery;
 mod retained_candidates;
 pub use current_verification::VerifiedAppliedParent;
 
 impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    pub fn select_output_producer_with_remaining_core<Family>(
+    pub(super) fn select_output_producer_with_remaining_core<Family>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         source: &WorthQueryObservedSource<

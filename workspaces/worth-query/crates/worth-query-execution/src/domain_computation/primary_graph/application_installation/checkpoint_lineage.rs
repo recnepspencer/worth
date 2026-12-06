@@ -13,6 +13,7 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::WorldCheckpointBranchStatus;
 
 mod accepted_output_records;
+mod owned_checkpoints;
 mod settlement_recovery;
 
 pub(super) fn restore<Schema: ApplicationSchema>(
@@ -39,17 +40,20 @@ pub(super) fn restore<Schema: ApplicationSchema>(
     // This is one pass over bounded, installed-producer-readmitted checkpoint records.
     // Current-output reads stay indexed and check these facts at their selected basis.
     for recovered in (&application.inner.outputs.recovered_outputs).iter() {
-        let Some(observation) = recovered.observation.as_ref().or(checkpoint_observation) else {
-            continue;
-        };
         let checkpoint = &recovered.checkpoint;
         if application
             .inner
             .installed_producers
             .is_source_scope_owned(&checkpoint.producer)
         {
+            lineage
+                .index_owned_checkpoint(recovered)
+                .map_err(owned_checkpoints::denial)?;
             continue;
         }
+        let Some(observation) = recovered.observation.as_ref().or(checkpoint_observation) else {
+            continue;
+        };
         let (Some(binding), Some(bytes)) = (
             recovered.correspondence.binding_type(),
             checkpoint.producer_facts.as_deref(),
@@ -89,6 +93,8 @@ pub(super) fn restore<Schema: ApplicationSchema>(
             None,
         );
     }
+    drop(lineage);
+    owned_checkpoints::readmit_at_heads(application, execution)?;
     Ok(())
 }
 
@@ -199,7 +205,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
         } else {
             continue;
         };
-        let checkpoint =
+        let mut checkpoint =
             super::super::application_checkpoint::accepted_output::decode(&row.payload, execution)
                 .map_err(|_| Denial::MalformedFrame)?;
         if checkpoint.producer.as_str() != row.producer
@@ -211,6 +217,16 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
             ) != row.scope
         {
             return Err(Denial::ObligationSubjectMismatch);
+        }
+        if source_scope_owned && checkpoint.origin_commit.is_none() {
+            use super::super::application_output_demand::WorthQueryAcceptedOutputCheckpointPosture;
+            if checkpoint.posture != WorthQueryAcceptedOutputCheckpointPosture::Performed {
+                continue;
+            }
+            let Some(commit) = originals.recorded_native_commit(row.commit) else {
+                continue;
+            };
+            checkpoint.origin_commit = Some(commit);
         }
         let correspondence = application
             .inner

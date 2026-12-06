@@ -1,4 +1,4 @@
-use super::{edit::*, producer::*, schema::*};
+use super::{edit::*, producer::*, reader::*, schema::*};
 use std::{path::Path, time::Duration};
 use worth_query_decl::facade::{
     application_program::*,
@@ -23,7 +23,7 @@ worth_query_decl::facade::worth_query_principal_issuer!(Issuer);
 
 #[derive(WorthQueryFeature)]
 #[worth_query(schema = Schema, identity = "derived-output-history.input", provides(InputPort),
-    actions((SetInputBinding, InputSet)))]
+    actions((SetInputBinding, InputSet), (ObserveSetBinding, SetObserved)))]
 pub struct Authored;
 
 pub struct InputPort;
@@ -130,6 +130,14 @@ impl Registration<Schema> for Contracts {
                     .finish(),
             )
             .application_mutation_binding::<SetInputBinding>()
+            .declared_operation::<ObserveSetOp>(
+                ObserveSetOp::reference()
+                    .definition()
+                    .no_external_effect()
+                    .no_aftermath()
+                    .finish(),
+            )
+            .application_mutation_binding::<ObserveSetBinding>()
             .declared_operation::<CreateSetOp>(
                 CreateSetOp::reference()
                     .definition()
@@ -173,6 +181,7 @@ impl WorthQueryApplicationContribution<Schema> for Contribution {
         setup: &mut WorthQueryApplicationContributionSetup<'_, Schema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<SetInputBinding, _>(SetInputHandler)?;
+        setup.handler::<ObserveSetBinding, _>(ObserveSetHandler)?;
         setup.handler::<CreateSetBinding, _>(Provider)?;
         setup.handler::<RefreshSetBinding, _>(Provider)?;
         setup.producer::<Initial>(Provider)?;
@@ -213,14 +222,16 @@ fn seed(
         identity(),
         WorthQueryPrincipalMappingStatus::Enabled,
     )?;
-    graph.bind_entity(
-        WorthQueryApplicationEntitySeed::new(
-            Input::reference(),
-            WorthQueryApplicationEntityKey::new("input").unwrap(),
-        )
-        .field(InputRow::COL.id, 1_u64)
-        .field(InputRow::COL.value, 0_u64),
-    )?;
+    for id in [super::INPUT, super::factless::UPSTREAM] {
+        graph.bind_entity(
+            WorthQueryApplicationEntitySeed::new(
+                Input::reference(),
+                WorthQueryApplicationEntityKey::new(format!("input-{id}")).unwrap(),
+            )
+            .field(InputRow::COL.id, id)
+            .field(InputRow::COL.value, 0_u64),
+        )?;
+    }
     Ok(())
 }
 

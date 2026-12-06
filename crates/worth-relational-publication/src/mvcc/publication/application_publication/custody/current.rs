@@ -141,6 +141,37 @@ impl super::super::RelationalInstalledApplicationPublicationAuthority {
         scope: contracts::identity::data::record_ids::EntityId,
         partition: &[u8; 32],
     ) -> Result<Option<RelationalRequiredOutputPublication>, TransactionCommitError> {
+        let mut selected = None;
+        self.visit_owned_outputs(execution, basis, family, scope, Some(partition), |output| {
+            selected = Some(output);
+        })?;
+        Ok(selected)
+    }
+
+    /// The selected publications of a family at the admitted source scope.
+    pub fn owned_outputs_at(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        basis: &AdmittedRelationalBranchBasis,
+        family: &str,
+        scope: contracts::identity::data::record_ids::EntityId,
+    ) -> Result<Vec<RelationalRequiredOutputPublication>, TransactionCommitError> {
+        let mut selected = Vec::new();
+        self.visit_owned_outputs(execution, basis, family, scope, None, |output| {
+            selected.push(output);
+        })?;
+        Ok(selected)
+    }
+
+    fn visit_owned_outputs(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        basis: &AdmittedRelationalBranchBasis,
+        family: &str,
+        scope: contracts::identity::data::record_ids::EntityId,
+        partition: Option<&[u8; 32]>,
+        mut visit: impl FnMut(RelationalRequiredOutputPublication),
+    ) -> Result<(), TransactionCommitError> {
         if basis.descriptor().runtime_instance_id() != self.runtime_instance_id {
             return Err(
                 contracts::transactions::data::outcomes::transaction_commit_error::origin_denial(
@@ -154,7 +185,7 @@ impl super::super::RelationalInstalledApplicationPublicationAuthority {
             basis,
             &[RecordRef::Entity(scope)],
         )?;
-        let selected = execution
+        execution
             .run_native_with_checkpoint(|context| {
                 for (origin, ordinal) in roster.coordinates() {
                     checkpoint(
@@ -164,7 +195,9 @@ impl super::super::RelationalInstalledApplicationPublicationAuthority {
                     .map_err(execution_stop)?;
                     if origin.meaning.family != family
                         || origin.meaning.source_scope != scope
-                        || origin.meaning.source_partition.bytes() != partition
+                        || partition.is_some_and(|partition| {
+                            origin.meaning.source_partition.bytes() != partition
+                        })
                     {
                         continue;
                     }
@@ -182,13 +215,21 @@ impl super::super::RelationalInstalledApplicationPublicationAuthority {
                             ),
                         ));
                     }
-                    return Ok(Some((Arc::clone(origin), ordinal)));
+                    visit(issue(
+                        self,
+                        basis,
+                        Arc::clone(&roster),
+                        Arc::clone(origin),
+                        ordinal,
+                    ));
+                    if partition.is_some() {
+                        break;
+                    }
                 }
-                Ok(None)
+                Ok(())
             })
             .map_err(execution_stop)?
-            .0?;
-        Ok(selected.map(|(origin, ordinal)| issue(self, basis, roster, origin, ordinal)))
+            .0
     }
 }
 

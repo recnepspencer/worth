@@ -1,7 +1,10 @@
 //! Demand the selected publication and read its owned items across workspace navigation.
 mod edit;
+mod factless;
 mod producer;
 mod program;
+mod publication_identity;
+mod reader;
 mod schema;
 
 use self::{edit::SetInput, producer::Demand, program::*, schema::ReadSet};
@@ -226,9 +229,11 @@ fn edit_and_publish(home: &DirectoryHome, session: &Session<'_, Program>, value:
 }
 
 fn assert_items(session: &Session<'_, Program>, expected: u64) {
-    let rows = session
-        .query(ReadSet { id: INPUT })
-        .expect("read committed items");
+    assert_items_at(session, INPUT, expected);
+}
+
+fn assert_items_at(session: &Session<'_, Program>, id: u64, expected: u64) {
+    let rows = session.query(ReadSet { id }).expect("read committed items");
     let [set] = rows.as_slice() else {
         panic!("the committed output set is present");
     };
@@ -242,27 +247,41 @@ fn assert_items(session: &Session<'_, Program>, expected: u64) {
 }
 
 fn demand(home: &DirectoryHome, session: &Session<'_, Program>) -> Result<(), String> {
+    demand_at(home, session, INPUT).map(|_| ())
+}
+
+fn demand_at(
+    home: &DirectoryHome,
+    session: &Session<'_, Program>,
+    id: u64,
+) -> Result<usize, String> {
     let compute = session.compute();
     let scope = session.fresh_scope();
     let mut demand = session
         .request(&scope)
-        .demand(Demand(INPUT))
+        .demand(Demand(id))
         .controls(WorthQueryOutputDemandControls::host_policy())
         .start_in_program::<_, OutputGraph>(home.runtime())
-        .map_err(|denial| format!("{denial:?}"))?
+        .map_err(|denial| format!("start: {denial:?}"))?
         .into_continuation();
     for _ in 0..16 {
         match compute
             .advance_demand(&mut demand)
-            .map_err(|denial| format!("{denial:?}"))?
+            .map_err(|denial| format!("advance: {denial:?}"))?
         {
-            WorthQueryApplicationOutputDemandProgress::Settled(_) => {
+            WorthQueryApplicationOutputDemandProgress::Settled(settled) => {
                 demand.close();
-                return Ok(());
+                return Ok(settled.producer_contacts_in_this_demand());
             }
             WorthQueryApplicationOutputDemandProgress::Progressed
             | WorthQueryApplicationOutputDemandProgress::Pending => {}
         }
     }
     panic!("the derived output demand did not settle");
+}
+
+fn undo_edit(session: &Session<'_, Program>) {
+    let undo = session.undo();
+    let undone = undo.undo(undo.cursor().unwrap().head).unwrap();
+    undo.undo(undone.current_head).unwrap();
 }

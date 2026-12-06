@@ -4,9 +4,12 @@ use super::super::certified_correspondence::{
 };
 use super::*;
 use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
-use crate::domain_computation::primary_graph::output_lineage::ProductCoordinate;
+use crate::domain_computation::primary_graph::output_lineage::{
+    current_selection::owned::OwnedFamilyFrontier, ProductCoordinate,
+};
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
@@ -60,34 +63,54 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             .selection_publication_image(&selected_native_root)
             .map_err(|stop| self.current_selection_stop(stop, Family::IDENTITY))?;
         self.require_current_output_budget(1, Family::IDENTITY)?;
-        let resolution = self
-            .reader
-            .output_lineage
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .resolve_current_family_overlaid(
-                execution,
-                self.runtime_authority.as_u64(),
-                self.binding_identity,
-                worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
-                    producer.entity_id(),
-                ),
-                Family::IDENTITY,
-                occurrence,
-                generation,
-                replaced,
-            )
-            .map_err(|stop| {
-                if let worth_relational::facade::mvcc::CompanionPreflightStop::Execution(cause) = stop {
-                    return WorthQueryCurrentOutputDenial::new(
-                        WorthQueryCurrentOutputDenialKind::ExecutionRequest(cause), Family::IDENTITY);
+        let (resolution, owned) = (|| {
+            let mut lineage = self.reader.output_lineage.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
+                producer.entity_id(),
+            );
+            let mut owned = None;
+            if let Some(product) = self.selected_product {
+                owned = lineage.select_owned_family(
+                    execution, self.reader.application_publication, self.reader.layout,
+                    product.relational_basis(), Family::IDENTITY, scope,
+                )?;
+                if let Some(partitions) = &owned {
+                    for selection in partitions.values() {
+                        lineage.readmit_selected_owned_output(
+                            execution, self.runtime_authority.as_u64(), self.binding_identity,
+                            product.observation(), selection,
+                        )?;
+                    }
                 }
-                self.reader.work_budget.mark_exceeded();
-                WorthQueryCurrentOutputDenial::new(
-                    WorthQueryCurrentOutputDenialKind::WorkBudgetExceeded,
-                    Family::IDENTITY,
-                )
-            })?;
+            }
+            let resolution = lineage.resolve_current_family_overlaid(
+                execution, self.runtime_authority.as_u64(), self.binding_identity,
+                scope, Family::IDENTITY, occurrence, generation, replaced,
+                |partition, row| {
+                    let Some(owned) = &owned else { return Ok(true) };
+                    let Some(selection) = partition.and_then(|partition| owned.get(&partition)) else {
+                        return Ok(false);
+                    };
+                    selection.admits(execution, row)
+                },
+            )?;
+            let frontier = owned.map(|selected| OwnedFamilyFrontier::observe(
+                &self.reader.application_publication.expect("Native selected an installed owned family").native,
+                selected,
+            ));
+            Ok((resolution, frontier))
+        })()
+        .map_err(|stop| {
+            if let worth_relational::facade::mvcc::CompanionPreflightStop::Execution(cause) = stop {
+                return WorthQueryCurrentOutputDenial::new(
+                    WorthQueryCurrentOutputDenialKind::ExecutionRequest(cause), Family::IDENTITY);
+            }
+            self.reader.work_budget.mark_exceeded();
+            WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::WorkBudgetExceeded, Family::IDENTITY,
+            )
+        })?;
         if !resolution.family_installed {
             return Err(WorthQueryCurrentOutputDenial::new(
                 WorthQueryCurrentOutputDenialKind::FamilyUnavailable,
@@ -191,6 +214,7 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             publication_image.as_deref(),
             &self.reader.invalidation_owner,
             &self.reader.output_lineage,
+            owned,
         );
         let selected = CertifiedFamilySelection {
             correspondences: current,

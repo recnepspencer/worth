@@ -22,6 +22,21 @@ pub trait ApplicationOutputLineageInternalPort {
 
     fn install_owned_output_families(&mut self, families: impl Iterator<Item = String>);
 
+    fn index_owned_checkpoint(
+        &mut self,
+        row: &crate::domain_computation::primary_graph::application_output_demand::WorthQueryReadmittedAcceptedOutput,
+    ) -> Result<(), worth_relational::facade::mvcc::CompanionPreflightStop>;
+
+    fn recovered_owned_routes(
+        &self,
+    ) -> impl Iterator<
+        Item = &(
+            String,
+            worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
+            [u8; 32],
+        ),
+    >;
+
     fn register_fork(
         &mut self,
         source: &worth_runtime_world::facade::ProductBranchObservation,
@@ -68,6 +83,25 @@ impl ApplicationOutputLineageInternalPort for WorthQueryApplicationOutputLineage
     fn install_owned_output_families(&mut self, families: impl Iterator<Item = String>) {
         self.owned_families
             .extend(families.map(OutputFamilyIdentity::from));
+    }
+
+    fn index_owned_checkpoint(
+        &mut self,
+        row: &crate::domain_computation::primary_graph::application_output_demand::WorthQueryReadmittedAcceptedOutput,
+    ) -> Result<(), worth_relational::facade::mvcc::CompanionPreflightStop> {
+        Self::index_owned_checkpoint(self, row)
+    }
+
+    fn recovered_owned_routes(
+        &self,
+    ) -> impl Iterator<
+        Item = &(
+            String,
+            worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
+            [u8; 32],
+        ),
+    > {
+        Self::recovered_owned_routes(self)
     }
 
     fn register_fork(

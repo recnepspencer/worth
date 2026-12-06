@@ -7,9 +7,6 @@ use crate::domain_computation::primary_graph::application_checkpoint::facts::{
 };
 use crate::domain_computation::primary_graph::application_query::AppliedQuerySource;
 use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
-use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as AttemptDenial;
 use worth_relational::facade::{
     identity::EntityId,
@@ -144,15 +141,13 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
             )
             .map_err(|stop| selected_basis::selection_lookup_denial(stop, F::IDENTITY))?;
         if candidates.is_empty()
-            && self
-                .readmit_owned_output_candidate(
+            && lineage
+                .readmit_selected_owned_output(
                     execution,
+                    self.authority_identity().as_u64(),
+                    &self.installed_schema.binding_identity(),
                     observation,
-                    scope,
-                    source.partition(),
-                    &bindings,
                     &selection,
-                    &mut lineage,
                 )
                 .map_err(|stop| selected_basis::selection_lookup_denial(stop, F::IDENTITY))?
         {

@@ -55,8 +55,8 @@ pub struct CreateSet {
     result = UnitApplicationValueBinding, decision = RefreshTargets,
     outputs = RefreshOutputs, require_from_query = ReadInputQuery,
     access(
-        read_entities: [OutputSet, OutputItem];
-        read_fields: [ItemRow::COL.value];
+        read_entities: [Input, OutputSet, OutputItem];
+        read_fields: [InputRow::COL.id, ItemRow::COL.value];
         writes: [ItemRow::COL.value];
     )
 )]
@@ -235,9 +235,25 @@ impl OperationHandler<Schema, RefreshSetBinding> for Provider {
 
     fn decide(
         &self,
-        _: &RefreshSet,
+        input: &RefreshSet,
         reader: &mut DecisionReader<'_, '_, '_, Schema, RefreshSetBinding>,
     ) -> Result<RefreshTargets, Failure> {
+        if input.id == super::INPUT
+            && matches!(
+                input.value,
+                super::factless::FIRST_VALUE | super::factless::SECOND_VALUE
+            )
+        {
+            let upstream = reader
+                .resolve_entity(InputRow::COL.id, super::factless::UPSTREAM)
+                .map_err(execution)?;
+            let WorthQueryCurrentOutputSelection::Unique(_) = reader
+                .current_output::<OutputFamily, _>(&upstream)
+                .map_err(execution)?
+            else {
+                panic!("the dependent publication requires a current upstream set");
+            };
+        }
         let set = reader.prior_output_preserved_or_created::<RefreshSetBinding, PreservedSet, CreateSetBinding, CreatedSet>().map_err(execution)?;
         let set = reader.mutation_target(&set).map_err(execution)?;
         let mut items = Vec::new();

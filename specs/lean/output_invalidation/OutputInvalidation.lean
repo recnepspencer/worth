@@ -28,11 +28,11 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/retirement.rs:274-316 sha256:951b0b1ac9862febb7cc726eb241e7cd5783e4bf3c541e4367860053166e9cdd
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution.rs:60-283 sha256:8d5e403a860d991ca6ac7edcc7eb0533ea460710418fa72251de592600671711
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/cardinality.rs:4-24 sha256:fd6c7d61f90bab97a54aae5930e48ca973c18db2002253e0f73381c72c4e04b1
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/correspondences.rs:14-205 sha256:1cf2ab7ae6b681d9dc1dedfe75f678fa6656dd8d596d58c78570b14bcbce2663
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/correspondences.rs:14-230 sha256:46bfe93e66c35a2ac54d78d9216159861ffb469d54ef11bfbe6694413368e3c2
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/selection_fact.rs:14-53 sha256:535dc83d0c10a72307304ee01e29c1959210a166b3b4ee2ba6bbfd7a6efaf766
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:37-45 sha256:d08ca46dfe9e25ca1cf2c731a4c1b1ffd8eddc9fd8163ab4fb57c6f7849b1d90
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:96-376 sha256:b894da3f386ef63cf2ed922b1ff53a9a8396f531ec7d8442db4924ef3688265c
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:94-189 sha256:fb1373356910e45a0a5d6fe462089206523af45f29cf4facaae0aaaa07846744
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:39-47 sha256:d08ca46dfe9e25ca1cf2c731a4c1b1ffd8eddc9fd8163ab4fb57c6f7849b1d90
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:98-395 sha256:a2ac0abd64db820cd32b17b0d259a41a79c9399342d1b28f29ab028f4ab08708
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:96-198 sha256:d5e9fcb6474778c3183d9562c703537135320d936c97da55fd6d32342c90d6e5
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:17-196 sha256:68873196eb33c04fa6d8ab61dedb11446950b387db407d717d0da51506df8314
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:46-66 sha256:cd3ebcde2f1b466152b19d35c8bfbe331f5fd0936c0e8d8433c685bcb65269b6
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/publication.rs:153-200 sha256:ef515516851de0492cf92b01bd5471acce89d444646a88482a694850e1f5621e
@@ -529,6 +529,17 @@ def selectFamily (currentEntities : List Nat) : Selection :=
   | [] => .missing
   | [entity] => .unique entity
   | first :: second :: remaining => .ambiguous first second remaining
+
+/-- Native selects one publishing commit per owned partition. The retained
+ledger may include identical observations from displaced or sibling commits. -/
+def ownedCandidates (native : Nat → Option Nat) (retained : List (Nat × Nat)) :=
+  retained.filter fun (partition, origin) => decide (native partition = some origin)
+
+theorem ownedCandidateUsesSelectedOrigin (native : Nat → Option Nat)
+    (retained : List (Nat × Nat)) (partition origin : Nat)
+    (h : (partition, origin) ∈ ownedCandidates native retained) :
+    native partition = some origin := by
+  exact of_decide_eq_true (List.mem_filter.mp h).2
 
 /-- `placed` is a completion that names its commit generation and source
 partition (`Completed(Some(partition))`). A plain completion or readmission

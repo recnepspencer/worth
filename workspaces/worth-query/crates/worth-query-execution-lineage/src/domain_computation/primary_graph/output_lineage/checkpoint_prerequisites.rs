@@ -13,13 +13,14 @@ impl WorthQueryApplicationOutputLineage {
         &self,
         identity: &RecordedSettlementIdentity,
     ) -> Result<Option<Identity>, Denial> {
-        self.checkpoint_output(identity)
+        self.capture_checkpoint_output(identity, false)
             .map(|output| output.map(|output| output.checkpoint))
     }
 
-    pub fn checkpoint_output(
+    pub fn capture_checkpoint_output(
         &self,
         identity: &RecordedSettlementIdentity,
+        recovered_only: bool,
     ) -> Result<Option<WorthQueryReadmittedAcceptedOutput>, Denial> {
         let coordinate = identity.coordinate();
         let record = self
@@ -35,7 +36,16 @@ impl WorthQueryApplicationOutputLineage {
                 "original output settlement differs from its selected row",
             ));
         }
-        let Some(locator) = record.native_prior_checkpoint.as_ref() else {
+        let direct = record.native_prior_checkpoint.as_ref();
+        let recovered = direct.and_then(|locator| locator.recovered());
+        if recovered_only && recovered.is_none() {
+            return Ok(None);
+        }
+        let locator = direct.or_else(|| {
+            let original = record.performed_origin.as_ref()?.get()?;
+            original.native_prior_checkpoint.as_ref()
+        });
+        let Some(locator) = locator else {
             // Ordinary source/staged writers share the publication group but
             // are not accepted producer outputs.
             return if record.producing_implementation.is_none() {
@@ -46,10 +56,11 @@ impl WorthQueryApplicationOutputLineage {
                 ))
             };
         };
-        let mut retained = if let Some(known) = locator.recovered() {
+        let mut retained = if let Some(known) = recovered {
             known.clone()
         } else {
             Identity {
+                origin_commit: record.checkpoint_origin_commit(),
                 implementation: record.producing_implementation.ok_or_else(|| {
                     unavailable("producer implementation identity is unavailable")
                 })?,

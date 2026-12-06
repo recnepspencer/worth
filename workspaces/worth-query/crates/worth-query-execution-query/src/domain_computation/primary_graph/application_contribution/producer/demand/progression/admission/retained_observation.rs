@@ -148,27 +148,50 @@ where
         // the demand's declared source-currentness work.
 
         let observation = at.product().observation();
-        let outputs = self
-            .primary_provider
-            .graph_ref()
-            .output_lineage_ref()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .outputs_at_observation(
-                self.authority_identity().as_u64(),
-                &self.installed_schema.binding_identity(),
-                WorthQueryOperationScopeEntityBinding::from_entity(observed_source.source_root()),
+        let outputs = (|| {
+            let graph = self.primary_provider.graph_ref();
+            let mut lineage = graph
+                .output_lineage_ref()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let scope =
+                WorthQueryOperationScopeEntityBinding::from_entity(observed_source.source_root());
+            let authority = self.authority_identity().as_u64();
+            let schema = self.installed_schema.binding_identity();
+            let partition = observed_source.partition_identity();
+            let selection = lineage.select_output_publication(
+                execution,
+                graph.application_publication_ref().map(Arc::as_ref),
+                graph.layout_ref(),
+                at.product().relational_basis(),
+                Family::IDENTITY,
+                scope,
+                &partition,
+            )?;
+            lineage.readmit_selected_owned_output(
+                execution,
+                authority,
+                &schema,
+                observation,
+                &selection,
+            )?;
+            lineage.outputs_at_observation(
+                authority,
+                &schema,
+                scope,
                 observation,
                 &self.installed_producers.family_output_bindings::<Family>(),
-                observed_source.partition_identity(),
+                partition,
                 execution,
+                &selection,
             )
-            .map_err(|stop| {
-                crate::domain_computation::primary_graph::output_reuse::retained_fact_denial(
-                    crate::domain_computation::primary_graph::output_reuse::preflight_stop(stop),
-                    "native retained output selection unavailable",
-                )
-            })?;
+        })()
+        .map_err(|stop| {
+            crate::domain_computation::primary_graph::output_reuse::retained_fact_denial(
+                crate::domain_computation::primary_graph::output_reuse::preflight_stop(stop),
+                "native retained output selection unavailable",
+            )
+        })?;
         let snapshot = at.request_basis().application_basis().snapshot_handle();
         let mut current = None;
         for output in outputs {
