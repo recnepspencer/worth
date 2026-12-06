@@ -105,43 +105,91 @@ pub fn readmit_successor(
             ),
         );
     }
-    installed.require_current_ownership_storage(basis, meaning.source_scope)?;
-    let roster = crate::publication::ownership::select_current(
-        execution,
-        basis,
-        &[RecordRef::Entity(meaning.source_scope)],
-    )?;
-    let selected = execution
-        .run_native_with_checkpoint(|context| {
-            for (origin, ordinal) in roster.coordinates() {
-                checkpoint(
-                    context,
-                    (origin.meaning.family.len() + meaning.family.len() + 1) as u64,
-                )
-                .map_err(execution_stop)?;
-                if !origin.meaning.same_route(meaning) {
-                    continue;
-                }
-                checkpoint(
-                    context,
-                    (origin.producer.len() + running_producer.len() + 96) as u64,
-                )
-                .map_err(execution_stop)?;
-                if !owner_matches(installed, basis, &roster, origin, kind) {
-                    return Err(TransactionCommitError::publication(
-                        PublicationError::authored_retirement(
-                            Cause::CorruptPublication,
-                            RecordRef::Entity(meaning.source_scope),
-                        ),
-                    ));
-                }
-                return Ok(Some((Arc::clone(origin), ordinal)));
+    installed
+        .owned_output_at(
+            execution,
+            basis,
+            &meaning.family,
+            meaning.source_scope,
+            meaning.source_partition.bytes(),
+        )
+        .and_then(|publication| match publication {
+            Some(publication)
+                if installed
+                    .source_scope_ownership
+                    .scope_kind(publication.producer())
+                    != Some(kind) =>
+            {
+                Err(TransactionCommitError::publication(
+                    PublicationError::authored_retirement(
+                        Cause::CorruptPublication,
+                        RecordRef::Entity(meaning.source_scope),
+                    ),
+                ))
             }
-            Ok(None)
+            publication => Ok(publication),
         })
-        .map_err(execution_stop)?
-        .0?;
-    Ok(selected.map(|(origin, ordinal)| issue(installed, basis, roster, origin, ordinal)))
+}
+
+impl super::super::RelationalInstalledApplicationPublicationAuthority {
+    /// The exact Native-owned publication of a route at the admitted image.
+    pub fn owned_output_at(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        basis: &AdmittedRelationalBranchBasis,
+        family: &str,
+        scope: contracts::identity::data::record_ids::EntityId,
+        partition: &[u8; 32],
+    ) -> Result<Option<RelationalRequiredOutputPublication>, TransactionCommitError> {
+        if basis.descriptor().runtime_instance_id() != self.runtime_instance_id {
+            return Err(
+                contracts::transactions::data::outcomes::transaction_commit_error::origin_denial(
+                    "foreign selected publication owner",
+                ),
+            );
+        }
+        self.require_current_ownership_storage(basis, scope)?;
+        let roster = crate::publication::ownership::select_current(
+            execution,
+            basis,
+            &[RecordRef::Entity(scope)],
+        )?;
+        let selected = execution
+            .run_native_with_checkpoint(|context| {
+                for (origin, ordinal) in roster.coordinates() {
+                    checkpoint(
+                        context,
+                        (origin.meaning.family.len() + family.len() + 1) as u64,
+                    )
+                    .map_err(execution_stop)?;
+                    if origin.meaning.family != family
+                        || origin.meaning.source_scope != scope
+                        || origin.meaning.source_partition.bytes() != partition
+                    {
+                        continue;
+                    }
+                    checkpoint(context, (origin.producer.len() + 96) as u64)
+                        .map_err(execution_stop)?;
+                    let valid = self
+                        .source_scope_ownership
+                        .scope_kind(&origin.producer)
+                        .is_some_and(|kind| owner_matches(self, basis, &roster, origin, kind));
+                    if !valid {
+                        return Err(TransactionCommitError::publication(
+                            PublicationError::authored_retirement(
+                                Cause::CorruptPublication,
+                                RecordRef::Entity(scope),
+                            ),
+                        ));
+                    }
+                    return Ok(Some((Arc::clone(origin), ordinal)));
+                }
+                Ok(None)
+            })
+            .map_err(execution_stop)?
+            .0?;
+        Ok(selected.map(|(origin, ordinal)| issue(self, basis, roster, origin, ordinal)))
+    }
 }
 
 fn owner_matches(
@@ -152,7 +200,6 @@ fn owner_matches(
     kind: KindId,
 ) -> bool {
     installed.runtime_instance_id == basis.descriptor().runtime_instance_id()
-        && basis.is_current()
         && roster.basis.as_ref() == Some(basis.descriptor())
         && origin.source_scope_owned
         && installed

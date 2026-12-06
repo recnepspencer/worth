@@ -8,13 +8,11 @@ use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPo
 use worth_query_execution_lineage::facade::ports::ApplicationOutputLineageInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
-use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::WorldCheckpointBranchStatus;
 
 mod accepted_output_records;
-mod adopted_output;
 mod settlement_recovery;
 
 pub(super) fn restore<Schema: ApplicationSchema>(
@@ -45,6 +43,13 @@ pub(super) fn restore<Schema: ApplicationSchema>(
             continue;
         };
         let checkpoint = &recovered.checkpoint;
+        if application
+            .inner
+            .installed_producers
+            .is_source_scope_owned(&checkpoint.producer)
+        {
+            continue;
+        }
         let (Some(binding), Some(bytes)) = (
             recovered.correspondence.binding_type(),
             checkpoint.producer_facts.as_deref(),
@@ -164,6 +169,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
     settlement_recovery::readmit(application, originals, execution, &mut observe_head)?;
     let records = accepted_output_records::read(support.lifecycle(), execution)?;
     let mut decoded = Vec::new();
+    let mut accepted = Vec::new();
     for row in records {
         let source_scope_owned = application
             .inner
@@ -173,7 +179,9 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
             .branch_status_for_commit(row.commit, &row.branch, execution)
             .map_err(Denial::Execution)?
             .ok_or(Denial::ObligationSubjectMismatch)?;
-        let observation = if status == WorldCheckpointBranchStatus::Live {
+        let observation = if source_scope_owned {
+            None
+        } else if status == WorldCheckpointBranchStatus::Live {
             let target = branches
                 .branches()
                 .iter()
@@ -187,27 +195,9 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
             if target.unsettled_workspace_gesture_parent().is_some() {
                 continue;
             }
-            observe_head(target.lifecycle_incarnation())?
+            Some(observe_head(target.lifecycle_incarnation())?)
         } else {
-            if !source_scope_owned {
-                continue;
-            }
-            let receiver = observe_head(application.current_world().occurrence())?;
-            if !receiver.is_workspace_navigation() {
-                continue;
-            }
-            let Some(observation) = adopted_output::observe(
-                originals,
-                &world,
-                execution,
-                &receiver,
-                row.commit,
-                &row.branch,
-            )?
-            else {
-                continue;
-            };
-            observation
+            continue;
         };
         let checkpoint =
             super::super::application_checkpoint::accepted_output::decode(&row.payload, execution)
@@ -227,18 +217,24 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
             .installed_producers
             .readmit_checkpoint_output(&application.inner.installed_schema, &checkpoint, execution)
             .map_err(|_| Denial::ObligationSubjectMismatch)?;
-        let keep_other_bindings = source_scope_owned
-            && (status != WorldCheckpointBranchStatus::Live
-                || observation.is_workspace_navigation());
-        decoded.push(accepted_output_records::Decoded {
-            commit: row.commit,
-            branch: row.branch,
-            producer: row.producer,
-            observation,
-            checkpoint,
-            correspondence,
-            keep_other_bindings,
-        });
+        if let Some(observation) = observation {
+            decoded.push(accepted_output_records::Decoded {
+                commit: row.commit,
+                branch: row.branch,
+                producer: row.producer,
+                observation,
+                checkpoint,
+                correspondence,
+            });
+        } else {
+            accepted.push(
+                super::super::application_output_demand::WorthQueryReadmittedAcceptedOutput {
+                    observation: None,
+                    checkpoint,
+                    correspondence,
+                },
+            );
+        }
     }
     let lineage = application
         .inner
@@ -247,7 +243,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
         .output_lineage_ref()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let accepted = accepted_output_records::latest(decoded, &lineage)?;
+    accepted.extend(accepted_output_records::latest(decoded, &lineage)?);
     drop(lineage);
     application
         .inner

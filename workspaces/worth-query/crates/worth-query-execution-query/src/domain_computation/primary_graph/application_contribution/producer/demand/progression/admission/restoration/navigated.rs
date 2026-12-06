@@ -15,6 +15,7 @@ pub(super) fn capture<Query>(
     lineage: &Mutex<WorthQueryApplicationOutputLineage>,
     source: &WorthQueryObservedSource<Query>,
     settlement: &RecordedSettlementIdentity,
+    recovered_at_selected_head: bool,
 ) -> Result<Option<WorthQueryReadmittedAcceptedOutput>, WorthQueryOutputDemandDenial> {
     let Some(occurrence) = source.selected_product_occurrence() else {
         return Ok(None);
@@ -22,7 +23,7 @@ pub(super) fn capture<Query>(
     let observation = world
         .observe_product_branch_occurrence(occurrence)
         .map_err(|_| missing_verified_root())?;
-    if !observation.is_workspace_navigation()
+    if (!recovered_at_selected_head && !observation.is_workspace_navigation())
         || source.selected_product_commit() != Some(observation.selected_commit())
     {
         return Ok(None);

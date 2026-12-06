@@ -58,20 +58,6 @@ pub(super) fn bind(
         Ok(())
     })?;
     let scope = attempt.affinity().operation_scope();
-    let (family, head) = provider
-        .graph
-        .output_lineage_ref()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .required_publication_head(
-            required.native_publication_family(),
-            attempt.output_binding_type().ok_or_else(overflow)?,
-            scope,
-            product.lifecycle_incarnation(),
-            product.reference_generation().get(),
-            partition,
-        )
-        .map_err(native_output_witness_stop)?;
     let (producer, source_epoch) = required.native_prior_checkpoint_input();
     let (roles, all_created) =
         crate::domain_computation::primary_graph::provider::native_publication_roles::collect(
@@ -85,7 +71,7 @@ pub(super) fn bind(
             .idempotency()
             .producing_implementation()
             .ok_or_else(mismatch)?,
-        family,
+        family: required.native_publication_family().to_owned(),
         source_scope: worth_relational::facade::identity::EntityId::new(
             worth_relational::facade::identity::PartitionId::new(source_scope.partition_id()),
             source_scope.local_slot(),
@@ -105,12 +91,35 @@ pub(super) fn bind(
             )
         })
         .map_err(transaction_commit_stop)?;
-    let warm = required
-        .selected_read_predecessor()
-        .or(retired)
-        .or_else(|| head.as_ref().and_then(|head| head.warm_publication()));
-    // A cold Query memo may predate a later Native-owned publication. Native's
-    // current roster owns succession; old checkpoint correspondence does not.
+    let owned = publisher.native.is_source_scope_owned_producer(producer);
+    let head = if owned {
+        None
+    } else {
+        provider
+            .graph
+            .output_lineage_ref()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .required_publication_head(
+                required.native_publication_family(),
+                attempt.output_binding_type().ok_or_else(overflow)?,
+                scope,
+                product.lifecycle_incarnation(),
+                product.reference_generation().get(),
+                partition,
+            )
+            .map(|(_, head)| head)
+            .map_err(native_output_witness_stop)?
+    };
+    // The Native roster selects owned succession at this exact image.
+    let warm = if owned {
+        retired
+    } else {
+        required
+            .selected_read_predecessor()
+            .or(retired)
+            .or_else(|| head.as_ref().and_then(|head| head.warm_publication()))
+    };
     let warm = match warm {
         Some(publication) => Some(
             provider

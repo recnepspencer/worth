@@ -57,6 +57,7 @@ pub use required_settlement::BoundCurrentAcceptedOutput;
 pub use required_settlement::CurrentAcceptedResult;
 pub use required_settlement::CurrentAcceptedStop;
 pub use required_settlement::RequiredSettlementStop;
+pub mod owned_selection;
 pub mod resolution;
 pub mod resources;
 pub mod restoration;
@@ -125,6 +126,7 @@ pub struct WorthQueryApplicationOutputLineage {
     origins: BTreeMap<worth_runtime_world::facade::ProductBranchIncarnation, ProductCoordinate>,
     live_occurrences: BTreeSet<worth_runtime_world::facade::ProductBranchIncarnation>,
     cancelled_slots: Option<Box<prepared_slot::CancelledLineageSlot>>,
+    owned_families: BTreeSet<OutputFamilyIdentity>,
     output_families: BTreeMap<OutputFamilyIdentity, Vec<(TypeId, String)>>,
     source_publication_coverage: source_publication::SourcePublicationCoverage,
     pending_coupled: Vec<pending_coupled::PendingCoupledOutputRecord>,

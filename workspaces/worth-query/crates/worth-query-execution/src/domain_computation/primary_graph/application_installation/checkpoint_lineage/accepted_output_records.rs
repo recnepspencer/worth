@@ -40,6 +40,7 @@ pub(super) fn read(
                 checkpoint.scope.generation(),
             ),
             partition: checkpoint.source_partition,
+            source_scope_owned: false,
             payload,
         });
     }
@@ -53,7 +54,6 @@ pub(super) struct Decoded {
     pub(super) observation: ProductBranchObservation,
     pub(super) checkpoint: WorthQueryAcceptedOutputCheckpointIdentity,
     pub(super) correspondence: Arc<WorthQueryApplicationOutputCorrespondence>,
-    pub(super) keep_other_bindings: bool,
 }
 
 pub(super) fn latest(
@@ -111,7 +111,6 @@ pub(super) fn latest(
         observation,
         checkpoint,
         correspondence,
-        keep_other_bindings,
     } in decoded.into_iter().rev()
     {
         let slot_key = (
@@ -138,9 +137,7 @@ pub(super) fn latest(
                 checkpoint.source_partition,
                 entity,
             );
-            if !keep_other_bindings
-                && latest_family.get(&family_key).copied() != Some(commit.ordinal())
-            {
+            if latest_family.get(&family_key).copied() != Some(commit.ordinal()) {
                 continue;
             }
         }

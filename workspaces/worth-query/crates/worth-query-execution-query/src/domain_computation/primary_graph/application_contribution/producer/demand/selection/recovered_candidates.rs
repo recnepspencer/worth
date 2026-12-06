@@ -39,6 +39,12 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                     })?;
             }
             let checkpoint = &recovered.checkpoint;
+            if self
+                .installed_producers
+                .is_source_scope_owned(&checkpoint.producer)
+            {
+                continue;
+            }
             let Some(binding) = recovered.correspondence.binding_type() else {
                 continue;
             };

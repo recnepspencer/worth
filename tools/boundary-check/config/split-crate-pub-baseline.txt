@@ -4645,7 +4645,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_cont
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::applied
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::applied::VerifiedAppliedParent
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::applied::VerifiedAppliedParent::retained_as
-worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::applied::custody::matches
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::applied::expectations::retain
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::applied::qualification::holds
 worth_query_execution_query::domain_computation::primary_graph::application_contribution::producer::demand::selection::native_selection::current_verification::exact_source_contract

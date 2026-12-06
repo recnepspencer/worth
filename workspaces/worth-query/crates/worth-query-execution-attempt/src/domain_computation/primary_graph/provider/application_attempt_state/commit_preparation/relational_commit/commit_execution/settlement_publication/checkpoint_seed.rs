@@ -116,6 +116,7 @@ impl WorthQueryReservedSettlementCommit {
                         identity.scope.generation(),
                     ),
                     partition: identity.source_partition,
+                    source_scope_owned: publications.source_scope_owned(producer, meaning),
                     payload,
                 })
             })

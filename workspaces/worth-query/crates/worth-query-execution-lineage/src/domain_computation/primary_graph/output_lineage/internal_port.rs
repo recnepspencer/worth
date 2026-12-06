@@ -20,6 +20,8 @@ pub trait ApplicationOutputLineageInternalPort {
         families: BTreeMap<OutputFamilyIdentity, Vec<(TypeId, String)>>,
     );
 
+    fn install_owned_output_families(&mut self, families: impl Iterator<Item = String>);
+
     fn register_fork(
         &mut self,
         source: &worth_runtime_world::facade::ProductBranchObservation,
@@ -61,6 +63,11 @@ impl ApplicationOutputLineageInternalPort for WorthQueryApplicationOutputLineage
         families: BTreeMap<OutputFamilyIdentity, Vec<(TypeId, String)>>,
     ) {
         Self::install_output_families(self, families)
+    }
+
+    fn install_owned_output_families(&mut self, families: impl Iterator<Item = String>) {
+        self.owned_families
+            .extend(families.map(OutputFamilyIdentity::from));
     }
 
     fn register_fork(

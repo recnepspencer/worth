@@ -143,6 +143,19 @@ impl RelationalPreparedOutputPublications {
             })
     }
 
+    /// The original prepared origin determines its durable retention posture.
+    pub fn source_scope_owned(
+        &self,
+        producer: &str,
+        meaning: &contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputPublicationMeaning,
+    ) -> bool {
+        self.selected
+            .elements()
+            .iter()
+            .find(|p| p.origin.producer == producer && p.origin.meaning.same_route(meaning))
+            .is_some_and(|p| p.origin.source_scope_owned)
+    }
+
     /// Only the actual performed result can complete this preparation. No new
     /// request work or allocation can refuse after that result's World effect.
     pub fn finish(self, performed: &CommitResult) -> Option<RelationalPerformedOutputPublications> {

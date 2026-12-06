@@ -53,6 +53,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                     retention_exhausted: false,
                     native_read_stop: None,
                     realized_scope: WorthQueryRealizedProjectionScope::default(),
+                    application_publication: self.graph.application_publication().map(Arc::as_ref),
                     output_lineage: self.graph.output_lineage.clone(),
                     invalidation_owner: Arc::clone(&self.graph.source_owner.invalidation_owner),
                     selected_product_occurrence: None,

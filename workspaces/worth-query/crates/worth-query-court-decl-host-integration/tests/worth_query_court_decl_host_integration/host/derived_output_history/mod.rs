@@ -24,41 +24,61 @@ const LABEL: &str = "Change input";
 
 #[test]
 fn the_derived_output_remains_demandable_after_undoing_an_adopted_gesture() {
-    demand_across_history(1, |home, session| {
-        let before = session.undo().cursor().unwrap().head;
-        let owner = session.clone().into_owned();
-        let gesture = owner.begin_gesture(LABEL).unwrap();
-        for value in [11, 12, CHANGED] {
-            gesture.with_session(|fork| {
-                edit_and_publish(home, fork, value);
-            });
-            assert_eq!(session.undo().cursor().unwrap().head, before);
-        }
-        let WorkspaceGestureAdoption::AdoptedWithPin { receipt, snapshot } = gesture
-            .adopt_and_pin()
-            .unwrap_or_else(|(_, cause)| panic!("{cause:?}"))
-        else {
-            panic!("the adopted revision pins");
-        };
-        assert_eq!(snapshot.selected_commit(), &receipt.commit);
-    });
+    demand_across_history(true, BASELINE);
 }
 
 #[test]
 fn the_derived_output_remains_demandable_after_undoing_an_ordinary_edit() {
     // A decoupled publication and an ordinary input edit are separate commits.
-    demand_across_history(2, |home, session| edit_and_publish(home, session, CHANGED));
+    demand_across_history(false, BASELINE);
 }
 
-fn demand_across_history(steps: usize, edit: impl FnOnce(&DirectoryHome, &Session<'_, Program>)) {
+#[test]
+fn undoing_an_ordinary_edit_restores_the_earlier_preserved_output() {
+    demand_across_history(false, 12);
+}
+
+#[test]
+fn undoing_an_adopted_gesture_restores_the_earlier_preserved_output() {
+    demand_across_history(true, 12);
+}
+
+fn publish_edit(home: &DirectoryHome, session: &Session<'_, Program>, value: u64, gesture: bool) {
+    if !gesture {
+        edit_and_publish(home, session, value);
+        return;
+    }
+    let before = session.undo().cursor().unwrap().head;
+    let owner = session.clone().into_owned();
+    let gesture = owner.begin_gesture(LABEL).unwrap();
+    for value in [value + 100, value + 200, value] {
+        gesture.with_session(|fork| edit_and_publish(home, fork, value));
+        assert_eq!(session.undo().cursor().unwrap().head, before);
+    }
+    let WorkspaceGestureAdoption::AdoptedWithPin { receipt, snapshot } = gesture
+        .adopt_and_pin()
+        .unwrap_or_else(|(_, cause)| panic!("{cause:?}"))
+    else {
+        panic!("the adopted revision pins");
+    };
+    assert_eq!(snapshot.selected_commit(), &receipt.commit);
+}
+
+fn demand_across_history(gesture: bool, restored: u64) {
+    let steps = if gesture { 1 } else { 2 };
     let directory = worth_harness::tooling::fixture_path::unique_path("derived-output-history");
     let clock = WorthQueryAdmissionClock::system();
     let home = open(&directory, &clock);
     let session = home.local_session(local_principal(), &clock).unwrap();
 
     edit_and_publish(&home, &session, BASELINE);
+    if restored != BASELINE {
+        publish_edit(&home, &session, restored, gesture);
+    }
+    drop(session);
+    let session = home.local_session(local_principal(), &clock).unwrap();
     let baseline = session.undo().cursor().unwrap().head;
-    edit(&home, &session);
+    publish_edit(&home, &session, CHANGED, gesture);
     drop(session);
     let session = home.local_session(local_principal(), &clock).unwrap();
     demand(&home, &session).expect("demand on the edited head");
@@ -81,7 +101,7 @@ fn demand_across_history(steps: usize, edit: impl FnOnce(&DirectoryHome, &Sessio
     assert!(undone.cursor.can_redo);
     let live = owner
         .with_session(|session| {
-            assert_items(session, BASELINE);
+            assert_items(session, restored);
             demand(&home, session).and_then(|()| demand(&home, session))
         })
         .unwrap();
@@ -100,7 +120,7 @@ fn demand_across_history(steps: usize, edit: impl FnOnce(&DirectoryHome, &Sessio
         (*baseline.selected_commit()).into()
     );
     assert!(reopened.can_redo);
-    assert_items(&session, BASELINE);
+    assert_items(&session, restored);
     let cold = demand(&home, &session).and_then(|()| demand(&home, &session));
     assert_eq!(session.undo().cursor().unwrap(), reopened);
 
@@ -127,6 +147,74 @@ fn demand_across_history(steps: usize, edit: impl FnOnce(&DirectoryHome, &Sessio
         live.is_ok() && cold.is_ok() && redo_demand.is_ok(),
         "demand after undo: live {live:?}, cold {cold:?}; demand after redo: {redo_demand:?}"
     );
+}
+
+#[test]
+fn an_edit_after_ordinary_undo_uses_the_restored_output() {
+    demand_after_diverging(false);
+}
+
+#[test]
+fn an_edit_after_gesture_undo_uses_the_restored_output() {
+    demand_after_diverging(true);
+}
+
+fn demand_after_diverging(gesture: bool) {
+    let warm = edit_after_undo(gesture, false);
+    let cold = edit_after_undo(gesture, true);
+    assert!(
+        warm.is_ok() && cold.is_ok(),
+        "diverged demand: warm {warm:?}, cold {cold:?}"
+    );
+}
+
+fn edit_after_undo(gesture: bool, reopen: bool) -> Result<(), String> {
+    const DIVERGED: u64 = 20;
+    let directory = worth_harness::tooling::fixture_path::unique_path("derived-output-divergence");
+    let clock = WorthQueryAdmissionClock::system();
+    let mut home = open(&directory, &clock);
+    let session = home.local_session(local_principal(), &clock).unwrap();
+    edit_and_publish(&home, &session, BASELINE);
+    let baseline = session.undo().cursor().unwrap().head;
+    publish_edit(&home, &session, CHANGED, gesture);
+    drop(session);
+    let session = home.local_session(local_principal(), &clock).unwrap();
+    let undo = session.undo();
+    let mut undone = undo.undo(undo.cursor().unwrap().head).unwrap();
+    if !gesture {
+        undone = undo.undo(undone.current_head).unwrap();
+    }
+    assert_eq!(
+        undone.current_head.selected_commit(),
+        baseline.selected_commit()
+    );
+    session
+        .run(SetInput {
+            id: INPUT,
+            value: DIVERGED,
+        })
+        .unwrap();
+    assert!(!session.undo().cursor().unwrap().can_redo);
+    drop(session);
+
+    if reopen {
+        drop(home);
+        home = open(&directory, &clock);
+        assert_eq!(
+            home.open_disposition(),
+            WorthQueryHomeOpenDisposition::Opened
+        );
+    }
+    let session = home.local_session(local_principal(), &clock).unwrap();
+    assert_items(&session, BASELINE);
+    let result = demand(&home, &session);
+    if result.is_ok() {
+        assert_items(&session, DIVERGED);
+    }
+    drop(session);
+    drop(home);
+    std::fs::remove_dir_all(directory).unwrap();
+    result
 }
 
 fn edit_and_publish(home: &DirectoryHome, session: &Session<'_, Program>, value: u64) {

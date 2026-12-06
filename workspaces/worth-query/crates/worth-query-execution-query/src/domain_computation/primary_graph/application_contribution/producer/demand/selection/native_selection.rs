@@ -6,6 +6,8 @@ use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as 
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 pub mod current_verification;
+mod owned_recovery;
+mod retained_candidates;
 pub use current_verification::VerifiedAppliedParent;
 
 impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -77,6 +79,41 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         } else {
             None
         };
+        let owned = self.installed_producers.entries.values().any(|entry| {
+            entry.declaration.output_family_type
+                == crate::equality_type_id::EqualityTypeId::of::<Family>()
+                && entry.declaration.owned_scope_entity.is_some()
+        });
+        let owned_selection = if owned && selected_override.is_none() && program_selection.is_none()
+        {
+            Some(
+                self.on_branch(observation.product_branch())
+                    .select_with_request(execution)
+                    .map_err(|cause| {
+                        WorthQueryOutputDemandDenial::product_selection(cause, Family::IDENTITY)
+                    })?,
+            )
+        } else {
+            None
+        };
+        let product = selected_override
+            .map(|shared| shared.selected())
+            .or(program_selection.as_ref())
+            .or(owned_selection.as_ref())
+            .map(|selected| selected.product().observation());
+        if owned
+            && !source_basis_is_admitted(
+                observation,
+                product.expect("owned output has an admitted Product basis"),
+                retained_program_basis.is_some(),
+            )
+        {
+            return Err(WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::Superseded,
+                Family::IDENTITY,
+            )
+            .with_recovery_posture(WorthQueryOutputDemandRecoveryPosture::Retryable));
+        }
         let lifecycle_observation = selected_override
             .map(|shared| shared.selected())
             .or(program_selection.as_ref())
@@ -86,7 +123,6 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 )
             });
         let lifecycle_observation = lifecycle_observation.as_ref().unwrap_or(observation);
-        let output_bindings = self.installed_producers.family_output_bindings::<Family>();
         let cutoff = self.installed_producers.split_family_history_cutoff(
             crate::equality_type_id::EqualityTypeId::of::<Family>(),
             lifecycle_observation.output_history_cutoff(),
@@ -94,93 +130,33 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         let mut needs_fresh = cutoff.is_some();
         let mut lifecycle = WorthQueryProducerLifecyclePosture::Initial;
         let scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(source.source_root());
-        // Lineage is registered by the admitted mutation scope, which the
-        // Source expectation binds to the query scope. A projected row can
-        // have a different root; that root still identifies the demand below.
-        let lineage_scope = worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(source.model_root());
-        let mut lineage = self
-            .primary_provider
-            .graph_ref()
-            .output_lineage_ref()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.record_recovered_output_candidates(
-            None,
-            source.partition_identity(),
-            &source.checkpoint_identity().bytes(),
+        let (mut candidates, owned_publication) = self.retained_lifecycle_candidates::<Family>(
+            execution,
+            source,
             lifecycle_observation,
-            lineage_scope,
-            &output_bindings,
-            &mut lineage,
-        )
-        .map_err(|stop| selected_basis::selection_lookup_denial(stop, Family::IDENTITY))?;
-        let mut candidates = lineage
-            .retained_output_candidates_metered(
-                self.authority_identity().as_u64(),
-                &self.installed_schema.binding_identity(),
-                lineage_scope,
-                lifecycle_observation.lifecycle_incarnation(),
-                lifecycle_observation.reference_generation().get(),
-                &output_bindings,
-                source.partition_identity(),
-                execution,
-            )
-            .map_err(|stop| selected_basis::selection_lookup_denial(stop, Family::IDENTITY))?;
-        drop(lineage);
-        if candidates.is_empty()
-            && self.installed_producers.entries.values().any(|entry| {
-                entry.declaration.output_family_type
-                    == crate::equality_type_id::EqualityTypeId::of::<Family>()
-                    && entry.declaration.owned_scope_entity.is_some()
-            })
-        {
-            let newly_selected = if selected_override.is_none() && program_selection.is_none() {
-                Some(
-                    self.on_branch(observation.product_branch())
-                        .select_with_request(execution)
-                        .map_err(|cause| {
-                            WorthQueryOutputDemandDenial::product_selection(cause, Family::IDENTITY)
-                        })?,
-                )
-            } else {
-                None
-            };
+            product.filter(|_| owned),
+        )?;
+        if candidates.is_empty() && owned {
             let selected = selected_override
                 .map(|shared| shared.selected())
                 .or(program_selection.as_ref())
-                .or(newly_selected.as_ref())
-                .expect("Native restored prior lookup owns one selected product");
-            if !source_basis_is_admitted(
-                observation,
-                selected.product().observation(),
-                retained_program_basis.is_some(),
-            ) {
-                return Err(WorthQueryOutputDemandDenial::new(
-                    WorthQueryOutputDemandDenialKind::Superseded,
-                    Family::IDENTITY,
-                )
-                .with_recovery_posture(WorthQueryOutputDemandRecoveryPosture::Retryable));
-            }
+                .or(owned_selection.as_ref())
+                .expect("owned output has an admitted Product basis");
             self.record_native_restored_output_prior::<Family>(
                 execution, source, selected, native,
             )?;
-            candidates = self
-                .primary_provider
-                .graph_ref()
-                .output_lineage_ref()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .retained_output_candidates_metered(
-                    self.authority_identity().as_u64(),
-                    &self.installed_schema.binding_identity(),
-                    lineage_scope,
-                    lifecycle_observation.lifecycle_incarnation(),
-                    lifecycle_observation.reference_generation().get(),
-                    &output_bindings,
-                    source.partition_identity(),
-                    execution,
-                )
-                .map_err(|stop| selected_basis::selection_lookup_denial(stop, Family::IDENTITY))?;
+            (candidates, _) = self.retained_lifecycle_candidates::<Family>(
+                execution,
+                source,
+                lifecycle_observation,
+                product,
+            )?;
+        }
+        if owned_publication && candidates.is_empty() {
+            return Err(WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
+                Family::IDENTITY,
+            ));
         }
         let mut live_candidates = Vec::new();
         for candidate in candidates {
@@ -195,8 +171,8 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             // Debit basis admission and lifecycle visits before entering that
             // phase. The caller's remainder survives all subsequent failures.
 
-            let newly_selected = if program_selection.is_some() {
-                program_selection
+            let newly_selected = if program_selection.is_some() || owned_selection.is_some() {
+                program_selection.or(owned_selection)
             } else if selected_override.is_none() {
                 Some(
                     self.on_branch(observation.product_branch())

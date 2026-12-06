@@ -1,6 +1,5 @@
 //! Native liveness, producing build, source facts and witness form one verdict.
 use super::*;
-mod owned_publication;
 use crate::domain_computation::primary_graph::output_lineage::current_output::retained_candidates::WorthQueryRetainedOutputCandidate;
 
 pub fn verify<Schema, Family>(
@@ -38,15 +37,7 @@ where
     let navigated = selected.product().observation().is_workspace_navigation();
     let mut current = Vec::with_capacity(live_candidates.len());
     for (candidate, entity) in live_candidates {
-        let live = retained_liveness::read(execution, &view, *entity)?
-            && (!navigated
-                || owned_publication::matches::<Schema, Family>(
-                    application,
-                    execution,
-                    runtime,
-                    selected.product().relational_basis(),
-                    candidate,
-                )?);
+        let live = retained_liveness::read(execution, &view, *entity)?;
         let navigated_owned = live
             && navigated
             && candidate

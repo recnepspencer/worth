@@ -22,12 +22,7 @@ impl QueryObligationHistory {
         if self.state().journal.as_ref().is_some_and(|journal| {
             ledger_inspect::output(&journal.ledger)
                 .accepted
-                .get(&(
-                    row.branch.clone(),
-                    row.producer.clone(),
-                    row.scope,
-                    row.partition,
-                ))
+                .get(&row.slot())
                 .is_some_and(|existing| {
                     existing == &row
                         || (existing.commit.owner().home() == row.commit.owner().home()
@@ -73,19 +68,11 @@ impl QueryObligationHistory {
             !rows.is_empty()
                 && !output.prepared_settlements.contains_key(&rows[0].commit)
                 && rows.iter().all(|row| {
-                    output
-                        .accepted
-                        .get(&(
-                            row.branch.clone(),
-                            row.producer.clone(),
-                            row.scope,
-                            row.partition,
-                        ))
-                        .is_some_and(|existing| {
-                            existing == row
-                                || (existing.commit.owner() == row.commit.owner()
-                                    && existing.commit.ordinal() > row.commit.ordinal())
-                        })
+                    output.accepted.get(&row.slot()).is_some_and(|existing| {
+                        existing == row
+                            || (existing.commit.owner() == row.commit.owner()
+                                && existing.commit.ordinal() > row.commit.ordinal())
+                    })
                 })
         });
         if already_known {

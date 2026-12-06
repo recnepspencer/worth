@@ -12,7 +12,13 @@ impl WorthQueryApplicationOutputLineage {
         partition: [u8; 32],
     ) -> Result<WorthQueryPriorOutputBindingResolution, Stop> {
         Self::resolve_binding_succession::<Preserve, Create>(
-            self, execution, scope, occurrence, generation, partition,
+            self,
+            execution,
+            scope,
+            occurrence,
+            generation,
+            partition,
+            &super::OutputPublicationSelection::Latest,
         )
     }
 }

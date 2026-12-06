@@ -50,9 +50,14 @@ where
         let recovered = self
             .outputs
             .recovered_outputs
-            .matching_source_partition(source_scope, observed_source.partition_identity())
+            .matching_source_epoch(
+                source_scope,
+                observed_source.partition_identity(),
+                checkpoint_source.bytes(),
+            )
             .find(|readmitted| matches_output(readmitted));
-        let navigated = if recovered.is_none()
+        let raw_owned_checkpoint = recovered.is_some_and(|row| row.observation.is_none());
+        let captured = if (recovered.is_none() || raw_owned_checkpoint)
             && self.installed_producers.is_source_scope_owned(producer)
             && let Some(settlement) = &output.settlement
         {
@@ -61,12 +66,13 @@ where
                 self.primary_provider.graph_ref().output_lineage_ref(),
                 observed_source,
                 settlement,
+                raw_owned_checkpoint,
             )?
             .filter(matches_output)
         } else {
             None
         };
-        let Some(readmitted) = recovered.or(navigated.as_ref()) else {
+        let Some(readmitted) = captured.as_ref().or(recovered) else {
             return Ok(None);
         };
         let observation = readmitted
@@ -193,7 +199,7 @@ where
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         // A warm capture has no row at its moved head. Publish its verified
         // correspondence at that address before giving the registry its identity.
-        let settlement = if navigated.is_some() {
+        let settlement = if captured.is_some() {
             lineage.record_restoration(
                 output.binding, self.authority_identity().as_u64(), self.installed_schema.binding_identity(),
                 source_scope, observation, std::sync::Arc::clone(&readmitted.correspondence),
@@ -229,6 +235,7 @@ where
             },
             settlement,
             verified_at,
+            already_recorded: captured.is_some(),
         }))
     }
 
@@ -379,6 +386,7 @@ pub struct ReadmittedOutput {
     pub settlement: std::sync::Arc<
         crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
     >,
+    pub already_recorded: bool,
     pub verified_at: Option<worth_relational::facade::runtime::PositionedRelationalSnapshot>,
 }
 

@@ -258,6 +258,7 @@ pub(in crate::query_obligations) fn encode_accepted(
     bytes.extend_from_slice(&row.scope.1.to_le_bytes());
     bytes.extend_from_slice(&row.scope.2.to_le_bytes());
     bytes.extend_from_slice(&row.partition);
+    bytes.push(u8::from(row.source_scope_owned));
     bytes.extend_from_slice(&row.payload.sha256);
     bytes.extend_from_slice(&row.payload.bytes.to_le_bytes());
 }
@@ -273,6 +274,11 @@ pub(in crate::query_obligations) fn decode_accepted(
         u32::from_le_bytes(reader.take()?),
     );
     let partition = reader.take()?;
+    let source_scope_owned = match reader.take::<1>()?[0] {
+        0 => false,
+        1 => true,
+        _ => return Err(Denial::MalformedFrame),
+    };
     let payload = QueryOutputBlob {
         sha256: reader.take()?,
         bytes: u64::from_le_bytes(reader.take()?),
@@ -283,6 +289,7 @@ pub(in crate::query_obligations) fn decode_accepted(
         producer,
         scope,
         partition,
+        source_scope_owned,
         payload,
     })
 }

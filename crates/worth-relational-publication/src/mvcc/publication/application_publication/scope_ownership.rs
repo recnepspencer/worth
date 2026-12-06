@@ -47,6 +47,10 @@ impl RelationalInstalledApplicationPublicationAuthority {
         self
     }
 
+    pub fn is_source_scope_owned_producer(&self, producer: &str) -> bool {
+        self.source_scope_ownership.scope_kind(producer).is_some()
+    }
+
     /// Whether this installed publisher owns any producer's source scope. Only
     /// then can a graph selection meet producer custody that it must restore.
     pub fn owns_source_scopes(&self) -> bool {

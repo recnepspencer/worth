@@ -104,6 +104,8 @@ pub struct QueryAcceptedOutputRecord<Payload = Vec<u8>> {
     pub producer: String,
     pub scope: (u32, u64, u32),
     pub partition: [u8; 32],
+    /// An owned publication can be selected again by Native branch navigation.
+    pub source_scope_owned: bool,
     pub payload: Payload,
 }
 
@@ -117,7 +119,25 @@ pub struct QueryOutputBlob {
 
 pub type QueryAcceptedOutputReference = QueryAcceptedOutputRecord<QueryOutputBlob>;
 
+type AcceptedOutputSlot = (
+    String,
+    String,
+    (u32, u64, u32),
+    [u8; 32],
+    Option<DurableCompositeCommitIdentity>,
+);
+
 impl<Payload> QueryAcceptedOutputRecord<Payload> {
+    pub fn slot(&self) -> AcceptedOutputSlot {
+        (
+            self.branch.clone(),
+            self.producer.clone(),
+            self.scope,
+            self.partition,
+            self.source_scope_owned.then_some(self.commit),
+        )
+    }
+
     pub fn try_map_payload<Output, Error>(
         self,
         map: impl FnOnce(Payload) -> Result<Output, Error>,
@@ -128,6 +148,7 @@ impl<Payload> QueryAcceptedOutputRecord<Payload> {
             producer: self.producer,
             scope: self.scope,
             partition: self.partition,
+            source_scope_owned: self.source_scope_owned,
             payload: map(self.payload)?,
         })
     }

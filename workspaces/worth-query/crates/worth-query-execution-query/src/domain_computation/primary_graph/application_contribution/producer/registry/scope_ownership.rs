@@ -44,10 +44,11 @@ where
 }
 
 impl<S: ApplicationSchema> WorthQueryInstalledApplicationProducerRegistry<S> {
-    pub fn is_source_scope_owned(&self, producer: &str) -> bool {
-        self.entries
-            .get(producer)
-            .is_some_and(|entry| entry.declaration.owned_scope_entity.is_some())
+    pub fn source_scope_owned_families(&self) -> impl Iterator<Item = String> + '_ {
+        self.entries.values().filter_map(|entry| {
+            entry.declaration.owned_scope_entity.as_ref()?;
+            Some(entry.declaration.output_family.clone())
+        })
     }
 
     pub fn source_scope_owned_producers(&self) -> impl Iterator<Item = (&str, &str)> {
@@ -58,6 +59,14 @@ impl<S: ApplicationSchema> WorthQueryInstalledApplicationProducerRegistry<S> {
                 .as_deref()
                 .map(|entity| (entry.declaration.identity.as_str(), entity))
         })
+    }
+}
+
+impl<S> WorthQueryInstalledApplicationProducerRegistry<S> {
+    pub fn is_source_scope_owned(&self, producer: &str) -> bool {
+        self.entries
+            .get(producer)
+            .is_some_and(|entry| entry.declaration.owned_scope_entity.is_some())
     }
 }
 

@@ -61,18 +61,24 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             .ok_or_else(unavailable)?;
         // Nothing a commit's touches lower to addresses this.
         self.reader.native.untracked();
-        let selected = self
-            .reader
-            .output_lineage
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .resolve_binding_succession::<Preserve, Create>(
-                self.reader.execution,
-                scope,
-                occurrence,
-                generation,
-                partition,
-            );
+        let selected = {
+            let lineage = self
+                .reader
+                .output_lineage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.select_prior_publication(&lineage, TypeId::of::<Preserve>(), scope, partition)
+                .and_then(|publication| {
+                    lineage.resolve_binding_succession::<Preserve, Create>(
+                        self.reader.execution,
+                        scope,
+                        occurrence,
+                        generation,
+                        partition,
+                        &publication,
+                    )
+                })
+        };
         let selected = selected.map_err(|stop| {
             // The enclosing projection's ordinary completion projects this
             // exact native stop before it can return any handler result.
@@ -93,6 +99,35 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         } else {
             Err(unavailable())
         }
+    }
+
+    pub(super) fn select_prior_publication<'a>(
+        &'a self,
+        lineage: &crate::domain_computation::primary_graph::output_lineage::WorthQueryApplicationOutputLineage,
+        binding: TypeId,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
+        partition: [u8; 32],
+    ) -> Result<crate::domain_computation::primary_graph::output_lineage::owned_selection::OutputPublicationSelection<'a>, CompanionPreflightStop>{
+        use crate::domain_computation::primary_graph::output_lineage::owned_selection::OutputPublicationSelection;
+        let Some(product) = self.selected_product else {
+            return Ok(OutputPublicationSelection::Latest);
+        };
+        let Some((family, _)) = lineage
+            .checkpoint_family_role(Some(binding))
+            .map_err(|_| CompanionPreflightStop::SelectedSourceMismatch)?
+        else {
+            return Ok(OutputPublicationSelection::Latest);
+        };
+        use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+        lineage.select_output_publication(
+            self.reader.execution,
+            self.reader.application_publication,
+            self.reader.layout,
+            product.relational_basis(),
+            family,
+            scope.scope(),
+            &partition,
+        )
     }
 
     fn project_succession_role<Role>(
