@@ -60,10 +60,10 @@ the production codec.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/page_wal_basis.rs:70-106 sha256:cf2cea1dd9dde5716541eb38e67bc8543f9a79fec684602327209dc57b74e004
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/page_wal_basis.rs:129-142 sha256:6a64892734308106b526697c245a7a0e35a557efa0af21717d108ab9c251eb98
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/frame_identity.rs:76-96 sha256:163a44e0df043f3d2842267aab9b31f65690dca24462751eaf9e777fd8df6e08
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/admitted_frame.rs:5-62 sha256:b8731954c5f78d9f83ace38e45cb7bb3cc2da04e1d0bfb717b2075457dfc714c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/admitted_frame.rs:7-71 sha256:cc1088586f6d024d49e3f7b79f1c6e6f659882dea213d6e5fe3e4371ae91d656
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:49-78 sha256:911f794946211e810132becd09c4cebc2fec83d09f0b897f05ff3dc717fffa3c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:202-258 sha256:40807be3a4ba865202050015ec8933178370f8579007ce69f4954e8e9fe33fac
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:296-314 sha256:2783faa30e864f22ee707ac62e0cfd645d9c2e0c84e662a0a05aa563ab1284fc
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:206-262 sha256:40807be3a4ba865202050015ec8933178370f8579007ce69f4954e8e9fe33fac
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:300-318 sha256:2783faa30e864f22ee707ac62e0cfd645d9c2e0c84e662a0a05aa563ab1284fc
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/durable_frame.rs:162-321 sha256:0e01a791dfecd9fc1b7a71a2d1418ba7dd48350318b5438cb0037eb78bbc2bb4
 
 namespace PageWalStamp

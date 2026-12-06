@@ -185,9 +185,12 @@ impl WalRangeReservedPhysicalMutation {
         self.basis.frame.frame().encoded_frame()
     }
 
-    /// The frame's one allocation, shared with the effect that writes it.
-    pub(in crate::physical_runtime) fn shared_encoded_frame(&self) -> std::sync::Arc<[u8]> {
-        self.basis.frame.frame().shared_encoded_frame()
+    /// The sealed frame; a clone shares its one allocation and its sealed
+    /// digest with the effect that writes it.
+    pub(in crate::physical_runtime) fn sealed_frame(
+        &self,
+    ) -> &worth_store_physical_format::wal_frame::EncodedWalFrameV1 {
+        self.basis.frame.frame().sealed_frame()
     }
 
     fn encoded_attempt_binding(&self) -> &[u8] {

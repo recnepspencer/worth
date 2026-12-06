@@ -97,7 +97,7 @@ pub enum PersistedPhysicalRecoveryPayload {
 pub struct PersistedPhysicalRecoveryFrame {
     subject: PersistedPhysicalDataFrameSubject,
     coordinate: RecordFrameCoordinate,
-    bytes: Box<[u8]>,
+    bytes: std::sync::Arc<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

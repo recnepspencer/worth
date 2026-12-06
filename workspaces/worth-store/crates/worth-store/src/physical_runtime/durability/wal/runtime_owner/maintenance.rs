@@ -5,7 +5,16 @@ impl PhysicalWalRuntimeOwner {
     pub(in crate::physical_runtime) fn plan_maintenance_frame(
         &self,
         payload: &[u8],
-    ) -> Result<(ArtifactTreeFile, u64, u64, u64, std::sync::Arc<[u8]>), ()> {
+    ) -> Result<
+        (
+            ArtifactTreeFile,
+            u64,
+            u64,
+            u64,
+            worth_store_physical_format::wal_frame::EncodedWalFrameV1,
+        ),
+        (),
+    > {
         let mut state = self
             .shared
             .lock()
@@ -70,9 +79,10 @@ impl PhysicalWalRuntimeOwner {
         if planned.resulting_frontier().valid_prefix_bytes() > byte_limit {
             return Err(());
         }
-        let bytes = planned.frame().shared_encoded_frame();
-        let frame = worth_store_physical_format::wal_frame::decode_bounded_wal_frame_v1(&bytes)
-            .map_err(|_| ())?;
+        let sealed = planned.frame().sealed_frame().clone();
+        let frame =
+            worth_store_physical_format::wal_frame::decode_bounded_wal_frame_v1(sealed.bytes())
+                .map_err(|_| ())?;
         let header = frame.header();
         let payload_digest: [u8; 32] = Sha256::digest(payload).into();
         if header.segment_id() != state.frontier.segment().get()
@@ -93,7 +103,7 @@ impl PhysicalWalRuntimeOwner {
             payload_digest,
             frame_identity_digest: header.identity_digest(),
             frame_payload_digest: header.payload_digest(),
-            bytes: bytes.clone(),
+            frame_bytes: sealed.bytes().len() as u64,
             frontier: planned.resulting_frontier(),
             segment: state.frontier.segment(),
             generation: state.frontier.generation(),
@@ -106,7 +116,7 @@ impl PhysicalWalRuntimeOwner {
             segment,
             generation,
             offset,
-            bytes,
+            sealed,
         ))
     }
 
@@ -124,7 +134,7 @@ impl PhysicalWalRuntimeOwner {
             planned.lsn_range.start().get(),
             planned.lsn_range.end_exclusive().get(),
             state.frontier.valid_prefix_bytes(),
-            planned.bytes.len() as u64,
+            planned.frame_bytes,
         ))
     }
 
@@ -203,7 +213,7 @@ impl PhysicalWalRuntimeOwner {
             worth_store_wal::WalSegmentArtifactIdentity::new(planned.segment, planned.generation);
         if state
             .segments
-            .record_completed_append(identity, planned.lsn_range, planned.bytes.len() as u64)
+            .record_completed_append(identity, planned.lsn_range, planned.frame_bytes)
             .is_err()
         {
             state.sealed = true;
@@ -214,9 +224,7 @@ impl PhysicalWalRuntimeOwner {
             .expect("the bounded WAL segment inventory fits its declared counter");
         state.frontier = planned.frontier;
         state.appended_frames = state.appended_frames.saturating_add(1);
-        state.appended_bytes = state
-            .appended_bytes
-            .saturating_add(planned.bytes.len() as u64);
+        state.appended_bytes = state.appended_bytes.saturating_add(planned.frame_bytes);
         state.in_flight = false;
         let start = planned.lsn_range.start().get();
         let end = planned.lsn_range.end_exclusive().get();

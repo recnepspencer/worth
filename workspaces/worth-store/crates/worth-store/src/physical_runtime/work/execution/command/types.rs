@@ -1,5 +1,6 @@
 use super::checkpoint::PhysicalCheckpointCommandPayload;
 use worth_store_buffer_pool::PhysicalWritebackClaim;
+use worth_store_physical_format::wal_frame::EncodedWalFrameV1;
 use worth_store_physical_format::RecordFrameCoordinate;
 
 use super::super::super::{PhysicalWorkOperationFamily, ResourceAdmittedPhysicalWork};
@@ -66,12 +67,12 @@ pub(in crate::physical_runtime) enum PhysicalRetryPayload {
     WalSegmentCreate {
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         range: worth_store_physical_backend::ArtifactNewWriteRange,
-        payload: std::sync::Arc<[u8]>,
+        frame: EncodedWalFrameV1,
     },
     WalAppend {
         artifact: worth_store_physical_backend::ArtifactTreeFile,
         range: worth_store_physical_backend::ArtifactAppendRange,
-        payload: std::sync::Arc<[u8]>,
+        frame: EncodedWalFrameV1,
     },
     WalBarrier {
         artifact: worth_store_physical_backend::ArtifactTreeFile,
@@ -123,20 +124,20 @@ pub struct PhysicalPublicationExecutorCommand {
     pub(in crate::physical_runtime) effect: PhysicalPublicationEffect,
 }
 
+/// A WAL frame command carries the sealed frame itself: its bytes and the
+/// digest its encoder established over them travel as one value.
 pub struct PhysicalWalSegmentCreateExecutorCommand {
     pub(in crate::physical_runtime) work: ResourceAdmittedPhysicalWork,
     pub(in crate::physical_runtime) artifact: worth_store_physical_backend::ArtifactTreeFile,
     pub(in crate::physical_runtime) range: worth_store_physical_backend::ArtifactNewWriteRange,
-    pub(in crate::physical_runtime) payload: std::sync::Arc<[u8]>,
-    pub(in crate::physical_runtime) payload_digest: [u8; 32],
+    pub(in crate::physical_runtime) frame: EncodedWalFrameV1,
 }
 
 pub struct PhysicalWalAppendExecutorCommand {
     pub(in crate::physical_runtime) work: ResourceAdmittedPhysicalWork,
     pub(in crate::physical_runtime) artifact: worth_store_physical_backend::ArtifactTreeFile,
     pub(in crate::physical_runtime) range: worth_store_physical_backend::ArtifactAppendRange,
-    pub(in crate::physical_runtime) payload: std::sync::Arc<[u8]>,
-    pub(in crate::physical_runtime) payload_digest: [u8; 32],
+    pub(in crate::physical_runtime) frame: EncodedWalFrameV1,
 }
 
 pub struct PhysicalWalBarrierExecutorCommand {
@@ -267,13 +268,13 @@ impl PhysicalRetryCommand {
             PhysicalRetryPayload::WalSegmentCreate {
                 artifact,
                 range,
-                payload,
-            } => PhysicalExecutorCommand::retry_wal_segment_create(work, artifact, range, payload),
+                frame,
+            } => PhysicalExecutorCommand::retry_wal_segment_create(work, artifact, range, frame),
             PhysicalRetryPayload::WalAppend {
                 artifact,
                 range,
-                payload,
-            } => PhysicalExecutorCommand::retry_wal_append(work, artifact, range, payload),
+                frame,
+            } => PhysicalExecutorCommand::retry_wal_append(work, artifact, range, frame),
             PhysicalRetryPayload::WalBarrier {
                 artifact,
                 binding_digest,

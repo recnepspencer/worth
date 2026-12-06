@@ -1,4 +1,3 @@
-use sha2::{Digest, Sha256};
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::{ArtifactTreeFailure, ArtifactTreeFile};
@@ -83,7 +82,7 @@ impl CompletedArtifactAppend {
         store: StableStoreIdentity,
         artifact: ArtifactTreeFile,
         range: ArtifactAppendRange,
-        bytes: &[u8],
+        payload_digest: [u8; 32],
         operation: MediaOperationIdentity,
     ) -> Self {
         Self {
@@ -91,7 +90,7 @@ impl CompletedArtifactAppend {
             store,
             artifact,
             range,
-            payload_digest: Sha256::digest(bytes).into(),
+            payload_digest,
             operation,
         }
     }
@@ -128,7 +127,7 @@ impl IndeterminateArtifactAppend {
         store: StableStoreIdentity,
         artifact: ArtifactTreeFile,
         range: ArtifactAppendRange,
-        bytes: &[u8],
+        payload_digest: [u8; 32],
         completed_bytes: u64,
         operation: MediaOperationIdentity,
     ) -> Self {
@@ -138,7 +137,7 @@ impl IndeterminateArtifactAppend {
             store,
             artifact,
             range,
-            payload_digest: Sha256::digest(bytes).into(),
+            payload_digest,
             completed_bytes,
             operation,
         }
@@ -184,6 +183,11 @@ impl CompletedScheduledArtifactAppend {
 
     pub const fn queue(&self) -> BackendQueueExecutionCompletion {
         self.queue
+    }
+
+    /// The physical receipt and queue completion, without cloning the receipt.
+    pub fn into_parts(self) -> (CompletedArtifactAppend, BackendQueueExecutionCompletion) {
+        (self.physical, self.queue)
     }
 }
 

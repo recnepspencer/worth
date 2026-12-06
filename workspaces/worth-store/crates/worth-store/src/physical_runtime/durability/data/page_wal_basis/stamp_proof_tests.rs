@@ -5,7 +5,8 @@
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
     certification_crc32c_invocations, decode_data_frame_page_lsn, encode_data_frame_page_lsn,
-    DurableFrameKind, PhysicalPageLsn, PhysicalRecordFormatDeclaration,
+    DurableFrameKind, PersistedPhysicalRecoveryFrame, PhysicalPageLsn,
+    PhysicalRecordFormatDeclaration,
 };
 
 use super::causal_extension_tests::{admitted_target, delta, encoded_target, materialized_prior};
@@ -104,5 +105,65 @@ fn untrusted_frames_are_refused_at_admission_and_never_reach_the_stamp() {
             AdmittedDataFrame::admit(target, format, untrusted).is_none(),
             "only verified frames are admitted"
         );
+    }
+}
+
+#[test]
+fn a_shared_projection_frame_is_the_copied_one_and_survives_a_restamp() {
+    let (target, prior) = materialized_prior(10);
+    let mut frame = admitted_target(target, 10);
+    let before_stamp = frame.bytes().to_vec();
+    let shared = PersistedPhysicalRecoveryFrame::shared(
+        target.persisted_subject(),
+        target.coordinate(),
+        frame.shared_bytes(),
+    )
+    .expect("an admitted frame is a valid projection frame of its target");
+    let copied = PersistedPhysicalRecoveryFrame::new(
+        target.persisted_subject(),
+        target.coordinate(),
+        frame.bytes(),
+    )
+    .expect("the copying constructor admits the same frame");
+    assert_eq!(shared, copied);
+    assert_eq!(
+        shared.bytes().as_ptr(),
+        frame.bytes().as_ptr(),
+        "not copied"
+    );
+
+    // A restamp while the projection holds the bytes writes a private copy:
+    // the projection keeps the bytes it was planned from.
+    PageWalBasis::stamp_frame(prior, delta(&[(0, 11)]), &mut frame).unwrap();
+    assert_eq!(shared.bytes(), before_stamp.as_slice());
+    assert_ne!(frame.bytes(), before_stamp.as_slice());
+    assert_eq!(frame.page_lsn(), PhysicalPageLsn::new(11));
+
+    // An unshared frame is restamped in place.
+    let unshared = frame.bytes().as_ptr();
+    drop(shared);
+    frame.restamp(PhysicalPageLsn::new(12));
+    assert_eq!(frame.bytes().as_ptr(), unshared);
+    assert_eq!(
+        decode_data_frame_page_lsn(frame.bytes(), DurableFrameKind::InlinePage),
+        Ok(PhysicalPageLsn::new(12))
+    );
+}
+
+#[test]
+fn a_shared_projection_frame_is_refused_where_the_copied_one_is() {
+    let (target, _) = materialized_prior(10);
+    let frame = admitted_target(target, 10);
+    let mut short = frame.bytes().to_vec();
+    short.pop();
+    let mut long = frame.bytes().to_vec();
+    long.push(0);
+    for bytes in [short, long] {
+        let (subject, coordinate) = (target.persisted_subject(), target.coordinate());
+        let copied = PersistedPhysicalRecoveryFrame::new(subject, coordinate, &bytes);
+        let shared =
+            PersistedPhysicalRecoveryFrame::shared(subject, coordinate, std::sync::Arc::new(bytes));
+        assert_eq!(copied, None);
+        assert_eq!(shared, None);
     }
 }

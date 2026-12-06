@@ -84,11 +84,6 @@ impl EncodedWalFrameV1 {
         &self.bytes
     }
 
-    /// Another handle on the same frame allocation.
-    pub fn shared_bytes(&self) -> Arc<[u8]> {
-        Arc::clone(&self.bytes)
-    }
-
     /// The checksum-consistent header these bytes carry.
     pub const fn header(&self) -> WalFrameV1Header {
         self.header

@@ -1,7 +1,5 @@
 //! Frame assembly writes exactly the bytes, header and digest of the
 //! copy-then-hash encoder it replaced, and refuses what that encoder refused.
-use std::sync::Arc;
-
 use sha2::{Digest, Sha256};
 
 use super::super::header::write_header;
@@ -113,13 +111,17 @@ fn sharing_copies_the_frame_once_and_every_handle_reads_that_copy() {
     for length in [1_000, 10_000] {
         let bytes = payload(length, 2);
         let frame = assembled([3, 3, 1, 2], b"identity", &bytes);
-        let first = frame.shared_bytes();
-        let second = frame.shared_bytes();
-        assert!(Arc::ptr_eq(&first, &second));
-        assert_eq!(first.as_ptr(), frame.bytes().as_ptr());
-        assert_eq!(Arc::strong_count(&first), 3, "payload {length}");
+        let first = frame.clone();
+        let second = frame.clone();
+        assert_eq!(first.bytes().as_ptr(), second.bytes().as_ptr());
         assert_eq!(
-            first.len(),
+            first.bytes().as_ptr(),
+            frame.bytes().as_ptr(),
+            "payload {length}"
+        );
+        assert_eq!(first.frame_digest(), frame.frame_digest());
+        assert_eq!(
+            first.bytes().len(),
             WAL_FRAME_V1_HEADER_BYTES + length + WAL_FRAME_V1_FOOTER_BYTES
         );
     }

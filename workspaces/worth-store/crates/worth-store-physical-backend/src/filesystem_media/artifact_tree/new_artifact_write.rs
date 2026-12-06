@@ -1,6 +1,6 @@
-use sha2::{Digest, Sha256};
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
+use super::artifact_write_payload::ArtifactWritePayload;
 use super::{
     range_io::ArtifactTreeCreateFileOutcome, ArtifactTreeFailure, ArtifactTreeFailureKind,
     ArtifactTreeFile, ArtifactTreeMedia,
@@ -107,6 +107,16 @@ impl ArtifactTreeMedia<'_> {
         range: ArtifactNewWriteRange,
         bytes: &[u8],
     ) -> ArtifactNewWriteOutcome {
+        self.write_new_payload(artifact, range, ArtifactWritePayload::raw(bytes))
+    }
+
+    fn write_new_payload(
+        &self,
+        artifact: &ArtifactTreeFile,
+        range: ArtifactNewWriteRange,
+        payload: ArtifactWritePayload<'_>,
+    ) -> ArtifactNewWriteOutcome {
+        let bytes = payload.bytes();
         if range.byte_count() != bytes.len() as u64 {
             return ArtifactNewWriteOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
@@ -125,7 +135,7 @@ impl ArtifactTreeMedia<'_> {
                         self.store,
                         artifact.clone(),
                         range,
-                        bytes,
+                        payload.receipt_digest(),
                         operation,
                     ),
                 );
@@ -139,7 +149,7 @@ impl ArtifactTreeMedia<'_> {
                     self.store,
                     artifact.clone(),
                     range,
-                    bytes,
+                    payload.receipt_digest(),
                     create_operation,
                     write_operation,
                 ))
@@ -151,7 +161,7 @@ impl ArtifactTreeMedia<'_> {
                     self.store,
                     artifact.clone(),
                     range,
-                    bytes,
+                    payload.receipt_digest(),
                     0,
                     create_operation,
                     None,
@@ -167,7 +177,7 @@ impl ArtifactTreeMedia<'_> {
                 self.store,
                 artifact.clone(),
                 range,
-                bytes,
+                payload.receipt_digest(),
                 completed_bytes,
                 create_operation,
                 Some(operation),
@@ -183,6 +193,23 @@ impl ArtifactTreeMedia<'_> {
         binding: BackendQueueExecutionPlanBinding,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactNewWriteOutcome {
+        self.write_scheduled_new_payload(
+            artifact,
+            range,
+            ArtifactWritePayload::raw(bytes),
+            binding,
+            adaptation,
+        )
+    }
+
+    pub(super) fn write_scheduled_new_payload(
+        &self,
+        artifact: &ArtifactTreeFile,
+        range: ArtifactNewWriteRange,
+        payload: ArtifactWritePayload<'_>,
+        binding: BackendQueueExecutionPlanBinding,
+        adaptation: BackendQueueExecutionAdaptation,
+    ) -> ScheduledArtifactNewWriteOutcome {
         let ticket = match crate::BackendQueueExecutionAuthority::store_owned().issue_ticket(
             binding,
             self.execution_capability,
@@ -195,7 +222,7 @@ impl ArtifactTreeMedia<'_> {
                 );
             }
         };
-        match self.write_new_exact(artifact, range, bytes) {
+        match self.write_new_payload(artifact, range, payload) {
             ArtifactNewWriteOutcome::Completed(physical) => {
                 ScheduledArtifactNewWriteOutcome::Completed(Box::new(
                     CompletedScheduledArtifactNewWrite {
@@ -221,7 +248,7 @@ impl CompletedArtifactNewWrite {
         store: StableStoreIdentity,
         artifact: ArtifactTreeFile,
         range: ArtifactNewWriteRange,
-        bytes: &[u8],
+        payload_digest: [u8; 32],
         create_operation: MediaOperationIdentity,
         write_operation: MediaOperationIdentity,
     ) -> Self {
@@ -230,7 +257,7 @@ impl CompletedArtifactNewWrite {
             store,
             artifact,
             range,
-            payload_digest: Sha256::digest(bytes).into(),
+            payload_digest,
             create_operation,
             write_operation,
         }
@@ -269,6 +296,10 @@ impl CompletedScheduledArtifactNewWrite {
     pub const fn queue(&self) -> BackendQueueExecutionCompletion {
         self.queue
     }
+    /// The physical receipt and queue completion, without cloning the receipt.
+    pub fn into_parts(self) -> (CompletedArtifactNewWrite, BackendQueueExecutionCompletion) {
+        (self.physical, self.queue)
+    }
 }
 
 impl IndeterminateArtifactNewWrite {
@@ -279,7 +310,7 @@ impl IndeterminateArtifactNewWrite {
         store: StableStoreIdentity,
         artifact: ArtifactTreeFile,
         range: ArtifactNewWriteRange,
-        bytes: &[u8],
+        payload_digest: [u8; 32],
         create_operation: MediaOperationIdentity,
     ) -> Self {
         Self::new(
@@ -288,7 +319,7 @@ impl IndeterminateArtifactNewWrite {
             store,
             artifact,
             range,
-            bytes,
+            payload_digest,
             0,
             create_operation,
             None,
@@ -302,7 +333,7 @@ impl IndeterminateArtifactNewWrite {
         store: StableStoreIdentity,
         artifact: ArtifactTreeFile,
         range: ArtifactNewWriteRange,
-        bytes: &[u8],
+        payload_digest: [u8; 32],
         completed_bytes: u64,
         create_operation: MediaOperationIdentity,
         write_operation: Option<MediaOperationIdentity>,
@@ -313,7 +344,7 @@ impl IndeterminateArtifactNewWrite {
             store,
             artifact,
             range,
-            payload_digest: Sha256::digest(bytes).into(),
+            payload_digest,
             completed_bytes,
             create_operation,
             write_operation,

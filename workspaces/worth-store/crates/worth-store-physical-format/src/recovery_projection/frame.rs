@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 
 impl PersistedPhysicalRecoveryFrame {
@@ -13,6 +15,19 @@ impl PersistedPhysicalRecoveryFrame {
             &mut decode_storage::UnrestrictedDecodeStorage,
         )
         .ok()
+    }
+    /// The frame `new` admits for these bytes, sharing their allocation
+    /// instead of copying it: same subject, coordinate and length checks.
+    pub fn shared(
+        subject: PersistedPhysicalDataFrameSubject,
+        coordinate: RecordFrameCoordinate,
+        bytes: Arc<Vec<u8>>,
+    ) -> Option<Self> {
+        frame_matches(subject, coordinate, Some(bytes.len())).then_some(Self {
+            subject,
+            coordinate,
+            bytes,
+        })
     }
     pub(super) fn new_with_storage<S: PhysicalRecoveryDecodeStorage>(
         subject: PersistedPhysicalDataFrameSubject,
@@ -35,13 +50,14 @@ impl PersistedPhysicalRecoveryFrame {
             .len()
             .checked_add(zeros)
             .and_then(|length| length.checked_add(parts[1].len()));
-        if length != Some(coordinate.length() as usize) || !subject_matches(subject, coordinate) {
+        if !frame_matches(subject, coordinate, length) {
             return Err(PhysicalRecoveryProjectionDenial::InvalidFrame.into());
         }
+        let bytes = decode_storage::copy_box_joined(parts, zeros, storage)?;
         Ok(Self {
             subject,
             coordinate,
-            bytes: decode_storage::copy_box_joined(parts, zeros, storage)?,
+            bytes: Arc::new(bytes.into_vec()),
         })
     }
     pub const fn subject(&self) -> PersistedPhysicalDataFrameSubject {
@@ -90,6 +106,15 @@ impl PersistedPhysicalRecoveryManifest {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
+}
+
+/// A frame of `length` bytes may name `subject` at `coordinate`.
+fn frame_matches(
+    subject: PersistedPhysicalDataFrameSubject,
+    coordinate: RecordFrameCoordinate,
+    length: Option<usize>,
+) -> bool {
+    length == Some(coordinate.length() as usize) && subject_matches(subject, coordinate)
 }
 
 fn subject_matches(

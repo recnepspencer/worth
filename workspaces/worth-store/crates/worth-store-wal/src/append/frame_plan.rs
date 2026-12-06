@@ -257,8 +257,12 @@ mod tests {
                 copied.frame().relative_path()
             );
             assert_eq!(
-                shared.frame().shared_encoded_frame().as_ptr(),
+                shared.frame().sealed_frame().clone().bytes().as_ptr(),
                 shared.frame().encoded_frame().as_ptr()
+            );
+            assert_eq!(
+                shared.frame().sealed_frame().frame_digest(),
+                shared.frame().frame_digest()
             );
         }
     }

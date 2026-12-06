@@ -35,10 +35,10 @@ Both counts are independent of how many readers hold the frame
 -/
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal_frame/assembly.rs:60-109 sha256:bdcd88a21d83f4f8f1edfc866e5685b2c3ce073a06b93afb7edd71ae6e5bf220
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal_frame/assembly.rs:132-136 sha256:e99952ec15353a97f7a3620f92f5058b44f619ede61899fea6aa27b617e3c39a
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal_frame/assembly_tests.rs:16-32 sha256:d5ed55f1709a354fe8966d8c31649a59bbd4d94d8ff349ab5ab470b2d53076ac
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal_frame/assembly_tests.rs:14-30 sha256:d5ed55f1709a354fe8966d8c31649a59bbd4d94d8ff349ab5ab470b2d53076ac
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/group_reservation/member_planning/payload_prefix.rs:14-42 sha256:e28ea43bc4ed893a2fe60a1bffeba5169a9ffb926e411431284dd5cb7bc84c98
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/port.rs:222-229 sha256:1fe9aa80066f23a32923800205b8083f4ab4b24cadb4e0359098fd0ef97c8e54
--- proof-mirror: workspaces/worth-store/crates/worth-store-wal/src/artifact_store/mod.rs:192-206 sha256:4e7735b028a1731b40a46e249636ab77bfde6fe56106827e89a34298e214fed3
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/port.rs:222-228 sha256:2887364f379c6a2dcd1b4995d92e55c3bc50de053dabefc275d503ddd1edaf05
+-- proof-mirror: workspaces/worth-store/crates/worth-store-wal/src/artifact_store/mod.rs:191-207 sha256:9a372cfbecdd1a27b7e427662aa7f27f53e2189dadabd3e0518ef8827192efca
 import Std
 
 namespace WalFrameAssembly

@@ -255,6 +255,9 @@ fn plan_member(
     let frame = match frame {
         Ok(frame) => frame,
         Err(denial) => {
+            // Release the projection's share of the frame bytes first, so
+            // the unbinding restamp writes them in place.
+            drop(projection);
             let prepared = release_planning(binding, redo, data, root, context);
             return Err((
                 AdmittedPhysicalDurabilityGroupMember::from_parts(prepared, group),

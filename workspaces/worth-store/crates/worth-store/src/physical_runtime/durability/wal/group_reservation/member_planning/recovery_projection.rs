@@ -87,10 +87,10 @@ pub(super) fn recovery_projection(
         .iter()
         .map(|frame| {
             let target = frame.basis().target();
-            PersistedPhysicalRecoveryFrame::new(
+            PersistedPhysicalRecoveryFrame::shared(
                 target.persisted_subject(),
                 target.coordinate(),
-                frame.bytes(),
+                frame.shared_bytes(),
             )
             .expect("the WAL-bound frame retains its exact admitted materialization")
         })

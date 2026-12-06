@@ -197,6 +197,10 @@ impl WalBoundPhysicalDataFrame {
     pub(in crate::physical_runtime) fn bytes(&self) -> &[u8] {
         self.frame.bytes()
     }
+
+    pub(in crate::physical_runtime) fn shared_bytes(&self) -> std::sync::Arc<Vec<u8>> {
+        self.frame.shared_bytes()
+    }
 }
 
 fn bind_frames(

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use worth_store_physical_format::{
     restamp_data_frame_page_lsn, DurableFrameKind, PhysicalPageLsn, PhysicalRecordFormatDeclaration,
 };
@@ -8,11 +10,12 @@ use super::{PhysicalDataFrameIdentity, PhysicalDataFrameKind};
 /// CRC32C, kind, format, length and the target's page or chunk identity.
 /// The bytes are private and change only through `restamp`, which keeps a
 /// verified frame verified, so they decode to exactly `page_lsn` for as long
-/// as this value lives.
+/// as this value lives. A recovery projection may share the allocation
+/// read-only; a restamp while it does writes a private copy.
 pub(in crate::physical_runtime) struct AdmittedDataFrame {
     target: PhysicalDataFrameIdentity,
     page_lsn: PhysicalPageLsn,
-    bytes: Vec<u8>,
+    bytes: Arc<Vec<u8>>,
 }
 
 impl AdmittedDataFrame {
@@ -27,7 +30,7 @@ impl AdmittedDataFrame {
         Some(Self {
             target,
             page_lsn,
-            bytes,
+            bytes: Arc::new(bytes),
         })
     }
 
@@ -44,11 +47,17 @@ impl AdmittedDataFrame {
         &self.bytes
     }
 
+    /// The same bytes as one shared allocation, for a read-only projection.
+    pub(in crate::physical_runtime) fn shared_bytes(&self) -> Arc<Vec<u8>> {
+        Arc::clone(&self.bytes)
+    }
+
     /// Writes `page_lsn` without reading the payload: the restamp carries the
     /// checksum by the field's own change, so the admitted frame stays
     /// verified and now decodes to `page_lsn`.
     pub(super) fn restamp(&mut self, page_lsn: PhysicalPageLsn) {
-        restamp_data_frame_page_lsn(&mut self.bytes, durable_kind(self.target.kind()), page_lsn)
+        let bytes = Arc::make_mut(&mut self.bytes);
+        restamp_data_frame_page_lsn(bytes, durable_kind(self.target.kind()), page_lsn)
             .expect("an admitted frame has the envelope it was admitted with");
         self.page_lsn = page_lsn;
     }
