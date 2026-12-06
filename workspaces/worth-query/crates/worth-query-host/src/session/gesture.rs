@@ -28,8 +28,8 @@ use crate::application_home::gesture_authorization::{authorize, GestureAction};
 use crate::application_home::owned_holds::OwnedRuntimeHolds;
 use crate::application_home::{
     fresh_preview_scope, with_default_preview_deadline, DetachedPreviewFork, HomeInner,
-    WorthQueryApplicationHome, WorthQueryPreviewAdoptDenial, WorthQueryPreviewDiscardDenial,
-    WorthQueryPreviewForkDenial,
+    PreviewAdoption, SettledPreview, WorthQueryApplicationHome, WorthQueryPreviewAdoptDenial,
+    WorthQueryPreviewDiscardDenial, WorthQueryPreviewForkDenial,
 };
 use crate::program::InstallableProgram;
 use worth_runtime_world::facade::CompositeCommitIdentity;
@@ -205,7 +205,19 @@ where
     /// fork base. Returns the exact adopted commit and attempts to close the
     /// superseded branch. A close refusal leaves the adoption committed. A
     /// refused adoption leaves the fork's live previews open.
-    pub fn adopt(mut self) -> Result<WorkspaceHeadReceipt, (Self, WorkspaceGestureAdoptDenial)>
+    pub fn adopt(self) -> Result<WorkspaceHeadReceipt, (Self, WorkspaceGestureAdoptDenial)>
+    where
+        Program: InstallableProgram<Schema = Schema>,
+    {
+        self.adopt_preview(false)
+            .map(|settled| settled.head)
+            .map_err(|denial| *denial)
+    }
+
+    fn adopt_preview(
+        mut self,
+        pin: bool,
+    ) -> Result<SettledPreview, Box<(Self, WorkspaceGestureAdoptDenial)>>
     where
         Program: InstallableProgram<Schema = Schema>,
     {
@@ -218,10 +230,10 @@ where
         .on_branch(self.parent);
         let principal = session.call_principal();
         if principal.is_expired() {
-            return Err((self, Denial::AuthenticationExpired));
+            return Err((self, Denial::AuthenticationExpired).into());
         }
         if home.active_branch() != self.parent {
-            return Err((self, Denial::ParentBranchAdvanced { actual: None }));
+            return Err((self, Denial::ParentBranchAdvanced { actual: None }).into());
         }
         let scope = fresh_preview_scope(home.graph_runtime().runtime_clock().admission_clock())
             .bounded_by(principal.valid_until());
@@ -231,27 +243,41 @@ where
                 return Err((
                     self,
                     Denial::Adoption(WorthQueryPreviewAdoptDenial::Advancement(cause)),
-                ))
+                )
+                    .into())
             }
         };
         let preview = match self.take_preview().resume(&home) {
             Ok(preview) => preview,
             Err(preview) => {
                 self.preview = Some(preview);
-                return Err((self, Denial::Fork(WorthQueryPreviewForkDenial::ForeignHome)));
+                return Err((self, Denial::Fork(WorthQueryPreviewForkDenial::ForeignHome)).into());
             }
         };
-        let branch = preview.selected_branch();
+        let mode = if pin {
+            let identity = principal.identity();
+            PreviewAdoption::PinnedGesture {
+                holds: &self.previews,
+                principal: crate::application_home::branch_catalog::reference_move_digest([
+                    identity.issuer().as_bytes(),
+                    identity.subject().as_bytes(),
+                ]),
+            }
+        } else {
+            PreviewAdoption::Gesture
+        };
         let failure = match home.adopt_preview_with_head(
             preview,
             &scope,
             worth_execution::ExecutionAllocationPolicy::Execution(&lease),
             |phase| authorize(&session, &principal, &scope, phase, GestureAction::Adopt),
-            "adopt_gesture",
+            mode,
         ) {
-            Ok((previous, commit)) => {
-                let _ = home.close_branch(previous);
-                return Ok(WorkspaceHeadReceipt { branch, commit });
+            Ok(settled) => {
+                if let Some(previous) = settled.previous {
+                    let _ = home.close_branch(previous);
+                }
+                return Ok(settled);
             }
             Err(failure) => failure,
         };
@@ -267,13 +293,13 @@ where
                 SessionWorkspaceDenial::AuthenticationExpired
             )
         ) {
-            return Err((self, Denial::AuthenticationExpired));
+            return Err((self, Denial::AuthenticationExpired).into());
         }
         if denial.is_stale_head() {
             let actual = self.observe_head();
-            return Err((self, Denial::ParentBranchAdvanced { actual }));
+            return Err((self, Denial::ParentBranchAdvanced { actual }).into());
         }
-        Err((self, Denial::Adoption(denial)))
+        Err((self, Denial::Adoption(denial)).into())
     }
 
     /// Discard the fork in O(1); the parent branch is untouched. Its live
@@ -328,7 +354,7 @@ where
                 let selected = graph.on_branch(branch).select(&phase).ok()?;
                 Some(WorkspaceHeadReceipt {
                     branch,
-                    commit: selected.retain_application_read().selected_commit().clone(),
+                    commit: *selected.retain_application_read().selected_commit(),
                 })
             })
             .ok()

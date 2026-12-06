@@ -63,12 +63,15 @@ pub enum WorthQueryPreviewAdoptDenial {
     Authorization(crate::session::workspace::SessionWorkspaceDenial),
     Advancement(WorthQueryAdvancementDenial),
     Adoption(WorthQueryExpectedProductBranchAdoptionDenial),
+    /// An unchanged gesture could not finish retiring its private fork.
+    RetireUnchanged(WorthQueryPreviewDiscardDenial),
 }
 
 impl WorthQueryPreviewAdoptDenial {
     /// Returns `true` when adoption was refused because the Home's active head
     /// advanced or its committed source basis changed since this preview forked.
     pub fn is_stale_head(&self) -> bool {
+        use worth_query_execution::facade::product::WorthQueryProductBranchCloseDenial;
         use worth_relational::facade::branch::RelationalBranchBasisDenial as Basis;
         matches!(
             self,
@@ -81,7 +84,13 @@ impl WorthQueryPreviewAdoptDenial {
                             | Basis::EmptyCommittedTargetMismatch
                             | Basis::UnavailableRetainedTarget
                     )
-            )
+            ) | Self::RetireUnchanged(WorthQueryPreviewDiscardDenial::Close(
+                WorthQueryApplicationProductBranchCloseDenial::Product(
+                    WorthQueryProductBranchCloseDenial::Protection(
+                        worth_runtime_world::facade::BranchProtectionDenial::StaleAuthority
+                    )
+                )
+            ))
         )
     }
 }
@@ -185,6 +194,7 @@ worth_query_admission::query_denial_report!(
         Self::Authorization(cause) => (from cause),
         Self::ReadOverlay => (Authorization),
         Self::Adoption(_) => (Conflict),
+        Self::RetireUnchanged(cause) => (from cause),
     }
 );
 

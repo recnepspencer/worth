@@ -14,6 +14,7 @@ fn workspace_publication_continuity_reopens_after_retiring_the_replaced_roots() 
 
     let (first, first_receipt) = gesture(&f, &request, &original, "first");
     let (second, _) = gesture(&f, &request, &first, "second");
+    drop(fork_gesture(&f, &request, &second, "unsettled"));
     let origins = [(&original, root_receipt), (&first, first_receipt)].map(|(branch, receipt)| {
         (
             branch.lifecycle_incarnation().ordinal(),
@@ -35,6 +36,7 @@ fn workspace_publication_continuity_reopens_after_retiring_the_replaced_roots() 
     let f = reopen_selected(f, &request);
     let serving = head(&f);
     assert_eq!(serving.lifecycle_incarnation().ordinal(), selected);
+    let unsettled = named(&f, &request, "unsettled");
     let side = named(&f, &request, "side");
     let observations = f.world.observation_port();
     // The old roots are retired, so read back their actual occurrence data
@@ -54,28 +56,30 @@ fn workspace_publication_continuity_reopens_after_retiring_the_replaced_roots() 
         assert_eq!(original.native_receipt(), &receipt);
         assert_eq!(original.product_incarnation().ordinal(), ordinal);
         assert_eq!(original.product_generation().get(), generation);
-        assert!(observations
-            .continues_workspace_publication(
-                serving.lifecycle_incarnation(),
-                original.product_incarnation(),
-                generation
-            )
-            .unwrap());
-        let selected = observations
-            .observe_original_publication_ancestor(
-                &request,
-                &serving,
-                &worth_foundational::facade::RecordedProductBranchReference::Home(
-                    original.after().clone(),
-                ),
-                NonZeroUsize::new(16),
-            )
-            .unwrap();
-        assert_eq!(selected.selected_commit(), original.composite_commit());
-        assert_eq!(
-            selected.lifecycle_incarnation(),
-            serving.lifecycle_incarnation()
-        );
+        for receiver in [&serving, &unsettled] {
+            assert!(observations
+                .continues_workspace_publication(
+                    receiver.lifecycle_incarnation(),
+                    original.product_incarnation(),
+                    generation
+                )
+                .unwrap());
+            let selected = observations
+                .observe_original_publication_ancestor(
+                    &request,
+                    receiver,
+                    &worth_foundational::facade::RecordedProductBranchReference::Home(
+                        original.after().clone(),
+                    ),
+                    NonZeroUsize::new(16),
+                )
+                .unwrap();
+            assert_eq!(selected.selected_commit(), original.composite_commit());
+            assert_eq!(
+                selected.lifecycle_incarnation(),
+                receiver.lifecycle_incarnation()
+            );
+        }
     }
     assert!(!observations
         .continues_workspace_publication(
@@ -84,7 +88,7 @@ fn workspace_publication_continuity_reopens_after_retiring_the_replaced_roots() 
             side.reference_generation().get()
         )
         .unwrap());
-    drop((serving, side));
+    drop((serving, side, unsettled));
     f.finish(&request);
 }
 
@@ -94,6 +98,27 @@ fn gesture(
     parent: &ProductBranchObservation,
     name: &str,
 ) -> (ProductBranchObservation, RelationalCommitReceipt) {
+    let fork = fork_gesture(f, request, parent, name);
+    let identity = fork.branch_identity().clone();
+    let receipt = native_receipt(publish(f, request, fork, name));
+    let candidate = f
+        .world
+        .observation_port()
+        .observe_product_branch(&identity)
+        .unwrap();
+    f.world
+        .branch_port()
+        .adopt_workspace_root(request, parent, &candidate, Some(name))
+        .unwrap();
+    (candidate, receipt)
+}
+
+fn fork_gesture(
+    f: &Fixture,
+    request: &ExecutionRequest<'_, '_>,
+    parent: &ProductBranchObservation,
+    name: &str,
+) -> ProductBranchObservation {
     let plans = ProductBranchCreationPlans::new(
         RelationalBranchCreationPlan::ForkExact {
             target: BranchId(format!("{name}-native")),
@@ -118,17 +143,7 @@ fn gesture(
     else {
         panic!("workspace fork {name} must commit");
     };
-    let identity = fork.branch_identity().clone();
-    let receipt = native_receipt(publish(f, request, fork, name));
-    let candidate = f
-        .world
-        .observation_port()
-        .observe_product_branch(&identity)
-        .unwrap();
-    branches
-        .adopt_workspace_root(request, parent, &candidate, Some(name))
-        .unwrap();
-    (candidate, receipt)
+    fork
 }
 
 fn native_receipt(outcome: WorldDurablePublicationOutcome) -> RelationalCommitReceipt {

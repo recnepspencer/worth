@@ -18,6 +18,8 @@ use super::WorthQueryApplicationHome;
 use crate::session::workspace::SessionWorkspaceDenial;
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 
+mod adoption;
+pub(crate) use adoption::{PreviewAdoption, SettledPreview};
 mod creation;
 mod denials;
 mod detached;
@@ -275,95 +277,6 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         let label = label.into();
         let expected = continue_expected_recovery(self, recovery, scope)?;
         Ok(WorthQueryPreviewFork::new(label, mode, expected))
-    }
-
-    /// Atomically adopts a preview fork as the World's root if
-    /// and only if the source head has not moved since the preview was forked.
-    ///
-    /// On success returns the previous active branch; subsequent
-    /// [`Self::session`] calls target the adopted branch. Reopening a Directory
-    /// Home starts on the acknowledged adopted branch. On refusal returns the
-    /// preview fork intact alongside the exact adoption denial (check
-    /// [`WorthQueryPreviewAdoptDenial::is_stale_head`]).
-    pub fn adopt_preview<'home>(
-        &'home self,
-        preview: WorthQueryPreviewFork<'home, Schema>,
-    ) -> Result<WorthQueryProductBranch, WorthQueryPreviewAdoptFailure<'home, Schema>> {
-        let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
-        self.adopt_preview_with_head(
-            preview,
-            &scope,
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-            |_| Ok(()),
-            "adopt_preview",
-        )
-        .map(|(previous, _)| previous)
-    }
-
-    pub(crate) fn adopt_preview_with_head<'home>(
-        &'home self,
-        preview: WorthQueryPreviewFork<'home, Schema>,
-        scope: &WorthQueryRequestScope,
-        funding: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        admit: impl FnOnce(&WorthQueryAdvancementPhase<'_>) -> Result<(), SessionWorkspaceDenial>,
-        operation: &str,
-    ) -> Result<
-        (
-            WorthQueryProductBranch,
-            worth_runtime_world::facade::CompositeCommitIdentity,
-        ),
-        WorthQueryPreviewAdoptFailure<'home, Schema>,
-    > {
-        if preview.mode == PreviewMode::ReadOverlay {
-            return Err(WorthQueryPreviewAdoptFailure {
-                preview,
-                denial: WorthQueryPreviewAdoptDenial::ReadOverlay,
-            });
-        }
-        let source = preview.expected_source().lifecycle_incarnation().ordinal();
-        let observed_tip = self
-            .environments
-            .branch_custody()
-            .redo_tip(source)
-            .ok()
-            .flatten();
-        let graph = self.graph_runtime();
-        let result = graph.with_funded_application_completion(scope, funding, |phase| {
-            let _root_change = self.lock_root_change();
-            admit(&phase).map_err(WorthQueryPreviewAdoptDenial::Authorization)?;
-            let adopted = preview
-                .expected
-                .adopt_product_root(&phase, Some(preview.label()));
-            if let Some(head) = adopted.adopted_head() {
-                if let (Some(tip), Ok(execution)) = (
-                    observed_tip,
-                    phase.checked_execution_request_for(graph.product_runtime()),
-                ) {
-                    let _ = self
-                        .environments
-                        .branch_custody()
-                        .release_observed_redo_tip(&execution, source, tip);
-                }
-                if self.transaction_taps.is_active() {
-                    use super::diagnostics::{SettledHead, TransactionKind, WorkLedgerSummary};
-                    Self::record_head_transition(
-                        &self.transaction_taps,
-                        graph,
-                        TransactionKind::BranchOperation,
-                        operation,
-                        SettledHead::Reference(head),
-                        WorkLedgerSummary::default(),
-                    );
-                }
-            }
-            adopted
-                .into_outcome()
-                .map_err(WorthQueryPreviewAdoptDenial::Adoption)
-        });
-        result
-            .map_err(WorthQueryPreviewAdoptDenial::Advancement)
-            .and_then(|adopted| adopted)
-            .map_err(|denial| WorthQueryPreviewAdoptFailure { preview, denial })
     }
 
     /// Closes a previously replaced branch (such as the branch returned by

@@ -69,8 +69,8 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     }
 
     /// Pins the commit an original recovered receipt names, including a
-    /// receipt recovered across workspace gesture adoptions. The commit must
-    /// still be in this session branch's retained history.
+    /// receipt inherited by a workspace gesture or recovered across workspace
+    /// adoptions. The commit must still be in this branch's retained history.
     pub fn snapshot_at_original_receipt(
         &self,
         receipt: &WorthQueryRecoveredApplicationCommitReceipt,

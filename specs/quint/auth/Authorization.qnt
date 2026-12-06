@@ -1,5 +1,5 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/gesture_authorization.rs:21-81 sha256:d16d4ff088337685d7f4036f88be5fe43d02d31471d9b6f80ab1eb53e656d98a
-// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/gesture.rs:208-277 sha256:a739ef00af2a36208fb3da541512af8c34bf4665e1d174660157715a236ef11e
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/gesture.rs:208-303 sha256:30e6ca057a27e9d1490cff3b4c511ce1600f6f9f5f1bc70f624c031059e69f7c
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/schedule.rs:118-166 sha256:42660b917745ba5954e36a3040ce6895aa6f3460faca724035f2e5c177f1a3a5
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/temporal_contribution/catch_up.rs:186-335 sha256:fd284f2704fa7e6261982b9ed559dbcc561f7fdc0ccf342d9c0b9329a308b139
 // proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:19-40 sha256:f636576ff66767b77d0061e46864fbc2f31ef4b505d256160d0b8c8f1c9d3506

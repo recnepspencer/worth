@@ -6,9 +6,12 @@ use super::{ProductBranchReferenceCell, ProductBranchReferenceCellDenial};
 use super::{ProductBranchReferenceImage, ProductMovementPhase};
 use crate::branch::FrontierTag;
 use crate::identity::ProductBranchIncarnation;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
+
+mod workspace_lineage;
+use workspace_lineage::WorkspacePublicationLineage;
 
 /// The serving root and the revisions of installed references share a leaf
 /// lock so an authority check sees both at the same instant.
@@ -21,9 +24,7 @@ struct ReferenceRevisionState {
     /// The root is being replaced, or its replacement's fate is not known.
     root_moving: bool,
     installed: HashMap<u64, u64>,
-    /// For the current root, the final generation of each predecessor in
-    /// its chain of workspace adoptions. Rebuilt from settled root movements.
-    workspace_predecessors: BTreeMap<ProductBranchIncarnation, u64>,
+    workspace_lineage: WorkspacePublicationLineage,
 }
 
 #[derive(Debug)]
@@ -56,11 +57,9 @@ impl ReferenceRevisions {
         workspace_predecessor: Option<(ProductBranchIncarnation, u64)>,
     ) {
         let mut state = self.lock();
-        if let Some((predecessor, generation)) = workspace_predecessor {
-            state.workspace_predecessors.insert(predecessor, generation);
-        } else {
-            state.workspace_predecessors.clear();
-        }
+        state
+            .workspace_lineage
+            .select(occurrence, workspace_predecessor);
         state.root = Some(SelectedProductRoot {
             occurrence,
             adopted,
@@ -84,7 +83,7 @@ impl ReferenceRevisions {
             .is_some_and(|root| root.adopted && root.occurrence == occurrence)
     }
 
-    /// One lookup in the current workspace lineage, independent of commit history.
+    /// Indexed workspace lineage admission, independent of commit history.
     pub(crate) fn continues_workspace_publication(
         &self,
         receiver: ProductBranchIncarnation,
@@ -97,10 +96,24 @@ impl ReferenceRevisions {
                 .root
                 .as_ref()
                 .is_some_and(|root| root.occurrence == receiver)
+            && state.workspace_lineage.covers(
+                receiver.ordinal(),
+                source.ordinal(),
+                source_generation,
+            )
+    }
+
+    pub(crate) fn continues_workspace_fork_publication(
+        &self,
+        parent_ordinal: u64,
+        source: ProductBranchIncarnation,
+        source_generation: u64,
+    ) -> bool {
+        let state = self.lock();
+        !state.root_moving
             && state
-                .workspace_predecessors
-                .get(&source)
-                .is_some_and(|replaced_generation| source_generation <= *replaced_generation)
+                .workspace_lineage
+                .covers(parent_ordinal, source.ordinal(), source_generation)
     }
 
     fn serving_revision(&self, authority: u64) -> Option<u64> {

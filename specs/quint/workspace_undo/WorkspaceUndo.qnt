@@ -3,7 +3,8 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/execution.rs:83-114 sha256:6b20089613ba998cf7651f4fec31d2db39aa2a96981706b8c6fb1635487793e3
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/transaction_tap.rs:32-113 sha256:3b69c4f8c5ae5959fcc9daaf9fdad3e6d4a81a468245627687a39b71aad49fac
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step/labels.rs:11-49 sha256:4f8e9d5d9d44183ad81c1e50cd8951dcdd9379f83be155cae0efdc33f08e8222
-// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/preview.rs:323-362 sha256:41e3659f87f1b4709b0fc3b67b7493ba011581e3d67e2427f63ec89f4edf4632
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/preview/adoption.rs:79-130 sha256:68f4f441afc4b3fbc4d67d9992cdcaf4e9823576b5f1fe0e4561e806fba46681
+// proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/preview/adoption.rs:137-216 sha256:8194340d72c5b70e93c578905850637edf1a7a0514eb42ad49bcf8fb52d87cd7
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/decision.rs:104-140 sha256:588fb197cbf1838d7627baca3d7085ffdd64fa0395d60879118432b2c330e8ce
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:140-165 sha256:040d73f661cc09dd38d44134ed80d79d84983bbc2efc5ecd97eb706d3c990426
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/promotion/import.rs:126-141 sha256:fd311afdc3fb9bd811a7f0bb026a77c9119495519ae9f03bea8744f74150eaea
@@ -28,7 +29,7 @@ module WorkspaceUndo {
   var now: Step
 
   val writes = Set("action", "batch", "workflow", "gesture_adopt", "preview_adopt", "writeback")
-  val operations = writes.union(Set("undo", "redo", "refused", "cancel"))
+  val operations = writes.union(Set("undo", "redo", "refused", "cancel", "gesture_unchanged"))
 
   action init: bool = now' = {
     op: "init", depth: 0, redoDepth: 0, generation: 0,
@@ -37,7 +38,7 @@ module WorkspaceUndo {
   }
 
   action take(op: str): bool = {
-    val write = writes.contains(op)
+    val write = writes.contains(op) or (op == "gesture_unchanged" and MUTANT == "adopt_unchanged")
     val undo = op == "undo" and now.depth > 0
     val redo = op == "redo" and now.redoDepth > 0
     val move = write or undo or redo
@@ -78,9 +79,13 @@ module WorkspaceUndo {
   val RedoTipReleasedAtomicallyOnEveryWrite: bool =
     now.wrote implies (not(now.redoPin) and now.woke)
 
+  val UnchangedGesturePreservesHead: bool =
+    now.op == "gesture_unchanged" implies not(now.moved)
+
   val inv = and {
     EveryHeadTransitionEmitsExactlyOneTapEvent,
     RedoTipReleasedAtomicallyOnEveryWrite,
+    UnchangedGesturePreservesHead,
     now.moved == now.woke,
     now.redoPin == (now.redoDepth > 0),
   }

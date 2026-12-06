@@ -328,7 +328,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
 }
 
 /// Each part's length precedes it, so no two lists of parts share a digest.
-fn digest<const N: usize>(parts: [&[u8]; N]) -> [u8; 32] {
+pub(crate) fn digest<const N: usize>(parts: [&[u8]; N]) -> [u8; 32] {
     let mut digest = Sha256Digest::default();
     for part in parts {
         digest.update(&(part.len() as u64).to_le_bytes());

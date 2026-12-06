@@ -2,9 +2,9 @@ use super::*;
 use crate::identity::ProductBranchIncarnation;
 
 impl RuntimeWorldObservationPort {
-    /// Whether the source publication's reference was replaced by a recorded
-    /// chain of workspace adoptions ending at the current serving reference.
-    /// The source generation must be covered by the head that was replaced.
+    /// Whether a publication is in the serving workspace's recorded adoption
+    /// lineage or in an active workspace fork's inherited lineage.
+    /// Generation bounds come from the replaced heads and the exact fork base.
     pub fn continues_workspace_publication(
         &self,
         receiver: ProductBranchIncarnation,
@@ -17,7 +17,7 @@ impl RuntimeWorldObservationPort {
     }
 
     /// Pin the exact retained first-parent commit of an original publication.
-    /// Cross-branch selection requires recorded workspace adoption continuity.
+    /// Cross-branch selection requires workspace adoption or fork continuity.
     pub fn observe_original_publication_ancestor(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

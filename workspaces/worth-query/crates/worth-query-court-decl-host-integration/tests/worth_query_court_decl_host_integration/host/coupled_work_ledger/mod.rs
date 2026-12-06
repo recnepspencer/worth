@@ -13,7 +13,8 @@ use std::convert::Infallible;
 use worth_query_host::{
     facade::{
         admission::authenticated_principal::WorthQueryAdmissionClock,
-        application_entry::WorthQueryEditEnvelopeOutcome, SessionBatch, WorthQueryHomeCloseOptions,
+        application_entry::{WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome},
+        SessionBatch, WorthQueryHomeCloseOptions,
     },
     Home, Session,
 };
@@ -55,8 +56,17 @@ fn coupled_producer_counts_follow_input_changes_after_cold_reopen() {
 }
 
 fn close(home: Home<Program>) {
+    use worth_query_host::facade::WorthQueryHomeClosePolicyRefused;
     home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
-        .unwrap_or_else(|denial| panic!("the Home closes: {denial:?}"))
+        .unwrap_or_else(|denial| match &denial {
+            WorthQueryHomeClosePolicyRefused::Close(refusal) => {
+                panic!(
+                    "the Home closes: {denial:?}, query cause: {:?}",
+                    refusal.query_denial()
+                );
+            }
+            _ => panic!("the Home closes: {denial:?}"),
+        })
         .reclaim();
 }
 
@@ -92,9 +102,18 @@ fn assert_changes(home: &Home<Program>, clock: &WorthQueryAdmissionClock) {
 fn publish(
     batch: SessionBatch<'_, '_, schema::Schema, Program>,
     key: u64,
-    (input, value): (u64, Option<u64>),
+    input: (u64, Option<u64>),
     override_value: Option<u64>,
 ) -> WorthQueryEditEnvelopeOutcome {
+    try_publish(batch, key, input, override_value).unwrap()
+}
+
+fn try_publish(
+    batch: SessionBatch<'_, '_, schema::Schema, Program>,
+    key: u64,
+    (input, value): (u64, Option<u64>),
+    override_value: Option<u64>,
+) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial> {
     batch
         .ordered()
         .run(key, |batch| {
@@ -110,8 +129,7 @@ fn publish(
             });
             Ok::<(), Infallible>(())
         })
-        .unwrap()
-        .unwrap()
+        .map(|authored| authored.unwrap())
 }
 
 fn outputs(session: &Session<'_, Program>) -> [u64; 2] {

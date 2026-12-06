@@ -191,8 +191,34 @@ impl ProductBranchRegistry {
         source: ProductBranchIncarnation,
         source_generation: u64,
     ) -> bool {
-        self.revisions
+        if source.owner_identity() != receiver.owner_identity() {
+            return false;
+        }
+        if self
+            .revisions
             .continues_workspace_publication(receiver, source, source_generation)
+        {
+            return true;
+        }
+        let Some(cell) = self.branch_cell_by_lifecycle(receiver) else {
+            return false;
+        };
+        let super::ProductBranchPurpose::WorkspaceGesture { parent_ordinal } = cell.purpose()
+        else {
+            return false;
+        };
+        if cell.is_retired_or_retiring() || self.served_as_root(receiver) {
+            return false;
+        }
+        if source.ordinal() == parent_ordinal {
+            // Creation starts the fork one reference generation above its exact source.
+            return source_generation < cell.initial_generation().get();
+        }
+        self.revisions.continues_workspace_fork_publication(
+            parent_ordinal,
+            source,
+            source_generation,
+        )
     }
 
     pub(crate) fn set_root_moving(&self, moving: bool) {

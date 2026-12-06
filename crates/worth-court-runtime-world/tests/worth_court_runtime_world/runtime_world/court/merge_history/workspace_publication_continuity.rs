@@ -20,12 +20,15 @@ fn only_settled_workspace_predecessors_carry_publications_to_the_serving_root() 
             )
             .unwrap()
     };
-    assert!(!continues(&first, &root));
+    assert!(continues(&first, &root));
+    assert!(!continues(&first, &unrelated));
     branches
         .adopt_workspace_root(&request, &root, &first, Some("First"))
         .unwrap();
     assert!(continues(&first, &root));
     let late = publish(&court, &root, "9");
+    assert!(continues(&unadopted, &root));
+    assert!(!continues(&unadopted, &late));
 
     let second = publish(&court, &gesture(&court, &request, &first, "second"), "10");
     branches
@@ -37,19 +40,45 @@ fn only_settled_workspace_predecessors_carry_publications_to_the_serving_root() 
     assert!(!continues(&second, &unadopted));
     assert!(!continues(&second, &late));
     assert!(!continues(&first, &root));
+    let outstanding = gesture(&court, &request, &second, "outstanding");
     let next = fork(&court, &request, &second, "ordinary");
     branches
         .adopt_product_root(&request, &second, &next)
         .unwrap();
     assert!(!continues(&next, &root));
     assert!(!continues(&next, &second));
+    let next_gesture = gesture(&court, &request, &next, "next-gesture");
+    assert!(!continues(&next_gesture, &root));
+    assert!(!continues(&next_gesture, &second));
+    assert!(continues(&outstanding, &root));
+    assert!(continues(&outstanding, &first));
+    assert!(continues(&outstanding, &second));
+    assert!(!continues(&outstanding, &next));
 
     close(
         &court,
         &request,
-        &[&late, &first, &second, &unrelated, &unadopted],
+        &[
+            &outstanding,
+            &next_gesture,
+            &late,
+            &first,
+            &second,
+            &unrelated,
+            &unadopted,
+        ],
     );
-    drop((root, unrelated, first, unadopted, late, second, next));
+    drop((
+        root,
+        unrelated,
+        first,
+        unadopted,
+        late,
+        second,
+        next,
+        outstanding,
+        next_gesture,
+    ));
     court.finish();
 }
 

@@ -4,7 +4,10 @@ use worth_query_execution::facade::application_home_integration::home_world_port
 use worth_query_host::facade::{
     application_entry::WorthQueryApplicationRequestMutationDenial,
     branches::{BranchEntry, BranchName},
-    primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind,
+    primary_graph::{
+        WorthQueryApplicationIdempotencyResolutionDenial,
+        WorthQueryApplicationIdempotencyResolutionDenialKind,
+    },
     product::WorthQueryProductBranch,
     WorthQueryApplicationHome,
 };
@@ -30,11 +33,29 @@ fn an_inherited_sibling_receipt_stays_foreign_after_workspace_adoption() {
             else {
                 panic!("the sibling recovers its own original receipt");
             };
+            let batch = publish(session.batch(), 7, (SHARED, Some(21)), Some(101));
+            assert!(matches!(batch, Outcome::Committed(_)), "{batch:?}");
             (fork(&session, "inherited"), original)
         };
         // The serving reference takes a descendant of the sibling's head.
         // This makes the key visible while the publishing sibling never serves.
+        let sibling_reader = home
+            .local_session(local_principal(), &clock)
+            .unwrap()
+            .on_branch(inherited.branch());
+        assert_foreign_receipt(&sibling_reader, &original);
+        drop(sibling_reader);
         select_ordinary_root(&home, &inherited);
+        let owner = home
+            .local_session(local_principal(), &clock)
+            .unwrap()
+            .into_owned();
+        let gesture = owner.begin_gesture("Retry inherited change").unwrap();
+        gesture.with_session(|session| assert_foreign_receipt(session, &original));
+        gesture
+            .cancel()
+            .unwrap_or_else(|(_, cause)| panic!("{cause:?}"));
+        drop(owner);
         adopt_from(
             home.local_session(local_principal(), &clock).unwrap(),
             2,
@@ -53,28 +74,49 @@ fn an_inherited_sibling_receipt_stays_foreign_after_workspace_adoption() {
         };
         let session = home.local_session(local_principal(), &clock).unwrap();
         let serving = head(&session);
-        let retry = session.run_with_key(direct_input(21), &1);
-        let Err(RunDenial::Request(denial)) = retry else {
-            panic!("the visible sibling key must refuse: {retry:?}");
-        };
-        let WorthQueryApplicationRequestMutationDenial::Idempotency(denial) = *denial else {
-            panic!("expected a refusal from idempotency admission: {denial:?}");
-        };
-        assert_eq!(
-            denial.kind(),
-            WorthQueryApplicationIdempotencyResolutionDenialKind::ForeignAdmission
-        );
-        assert!(matches!(
-            session.snapshot_at_original_receipt(&original, NonZeroUsize::new(16).unwrap()),
-            Err(WorthQuerySessionHistoricalSnapshotDenial::History(
-                WorthQueryApplicationHistorySelectionDenial::CommitUnavailable,
-            )),
-        ));
+        assert_foreign_receipt(&session, &original);
         assert_eq!(head(&session), serving);
         assert_eq!(outputs(&session), [22, 101]);
         drop(session);
         close_integration_home(home);
     });
+}
+
+fn assert_foreign_receipt(session: &Session<'_, Program>, original: &Original) {
+    let before = head(session);
+    let (batch, work) = session
+        .with_work_ledger()
+        .record(|session| try_publish(session.batch(), 7, (SHARED, Some(21)), Some(101)));
+    let batch = batch.expect_err("a visible batch receipt from a foreign publication must refuse");
+    let denial = std::iter::successors(Some(batch.cause() as &dyn std::error::Error), |cause| {
+        cause.source()
+    })
+    .find_map(|cause| cause.downcast_ref::<WorthQueryApplicationIdempotencyResolutionDenial>())
+    .unwrap_or_else(|| panic!("expected a refusal from batch idempotency admission: {batch:?}"));
+    assert_eq!(
+        denial.kind(),
+        WorthQueryApplicationIdempotencyResolutionDenialKind::ForeignAdmission
+    );
+    assert_eq!(work.producer_evals::<Producer>(), 0);
+    assert_eq!(head(session), before);
+
+    let retry = session.run_with_key(direct_input(21), &1);
+    let Err(RunDenial::Request(denial)) = retry else {
+        panic!("the visible sibling key must refuse: {retry:?}");
+    };
+    let WorthQueryApplicationRequestMutationDenial::Idempotency(denial) = *denial else {
+        panic!("expected a refusal from idempotency admission: {denial:?}");
+    };
+    assert_eq!(
+        denial.kind(),
+        WorthQueryApplicationIdempotencyResolutionDenialKind::ForeignAdmission
+    );
+    assert!(matches!(
+        session.snapshot_at_original_receipt(original, NonZeroUsize::new(16).unwrap()),
+        Err(WorthQuerySessionHistoricalSnapshotDenial::History(
+            WorthQueryApplicationHistorySelectionDenial::CommitUnavailable,
+        )),
+    ));
 }
 
 fn fork(session: &Session<'_, Program>, name: &str) -> BranchEntry {
