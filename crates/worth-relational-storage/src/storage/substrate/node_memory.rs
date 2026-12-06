@@ -60,19 +60,40 @@ pub(super) fn scoped<R>(
     if !needed.get() {
         return unique;
     }
+    checkpointed(request, write)
+}
+
+/// Run one write that spans several persistent structures (a record birth
+/// pushes every column of its row) with all of their nodes reserving inside
+/// a single checkpoint of the original request. Unlike `scoped` it runs once:
+/// earlier columns change before a later one reserves, so it cannot stop and
+/// rerun. A refusal inside keeps its exact cause, as `scoped` does.
+pub(super) fn shared<R, E: From<Cause>>(
+    request: Option<&ExecutionRequest<'_, '_>>,
+    write: impl FnOnce(Option<NodeScope<'_>>) -> Result<R, E>,
+) -> Result<R, E> {
+    match request {
+        Some(&request) => checkpointed(request, write),
+        None => write(None), // Existing ordinary image/maintenance construction.
+    }
+}
+
+/// Run `write` once with every node sharing one checkpoint of `request`.
+fn checkpointed<R, E: From<Cause>>(
+    request: ExecutionRequest<'_, '_>,
+    write: impl FnOnce(Option<NodeScope<'_>>) -> Result<R, E>,
+) -> Result<R, E> {
+    #[cfg(test)]
+    CHECKPOINTS.set(CHECKPOINTS.get() + 1);
     let mut written = None;
     let outcome = request.run_native_with_checkpoint(|context| {
-        written = Some(
-            context
-                .poll()
-                .map_err(|stop| Cause::from(WorkCeilingDenial::Stopped(stop)))
-                .and_then(|()| {
-                    write(Some(NodeScope {
-                        request,
-                        admission: Admission::Shared(context),
-                    }))
-                }),
-        );
+        written = Some(match context.poll() {
+            Err(stop) => Err(Cause::from(WorkCeilingDenial::Stopped(stop)).into()),
+            Ok(()) => write(Some(NodeScope {
+                request,
+                admission: Admission::Shared(context),
+            })),
+        });
     });
     match (outcome, written) {
         (Ok(_), Some(written)) => written,
@@ -81,7 +102,7 @@ pub(super) fn scoped<R>(
         (Err(WorkCeilingDenial::Stopped(MapKernelStop::NestedStopped)), Some(Err(cause))) => {
             Err(cause)
         }
-        (Err(cause), _) => Err(cause.into()),
+        (Err(cause), _) => Err(Cause::from(cause).into()),
         (Ok(_), None) => unreachable!("a completed checkpoint runs its write"),
     }
 }
@@ -119,4 +140,10 @@ pub(super) fn reserve_for_request(
 
 pub(super) fn array<T>(count: usize) -> Option<u64> {
     u64::try_from(std::alloc::Layout::array::<T>(count).ok()?.size()).ok()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Checkpoints this thread's node writes opened; a unit court reads it.
+    pub(super) static CHECKPOINTS: Cell<usize> = const { Cell::new(0) };
 }

@@ -37,17 +37,24 @@ impl<K: RecordKind> RecordArena<K> {
                 "record extra cannot construct its native metadata",
             ))?;
         let metadata = prepare(metadata)?;
+        // Each run of row columns is one write: its column nodes reserve
+        // inside a single checkpoint instead of one per column. The slot
+        // directory, history column and presence bits keep their own, so
+        // every admission keeps its order and sees the same open controller.
+        use crate::storage::substrate::node_memory::shared;
         if let Some(request) = request {
             self.slots
                 .insert_for_request(logical_slot as u64, request)?;
         } else {
             self.slots.insert(logical_slot as u64)?;
         }
-        self.partition_ids.push_value_using(partition_id, request)?;
-        self.generations.push_value_using(generation, request)?;
-        self.lifecycle
-            .push_value_using(RecordLifecycleState::Live, request)?;
-        self.kind_ids.push_value_using(Some(kind_id), request)?;
+        shared(request, |scope| {
+            self.partition_ids.push_value_in(partition_id, scope)?;
+            self.generations.push_value_in(generation, scope)?;
+            self.lifecycle
+                .push_value_in(RecordLifecycleState::Live, scope)?;
+            self.kind_ids.push_value_in(Some(kind_id), scope)
+        })?;
         let input_memory = crate::storage::substrate::node_memory::reserve_for_request(
             request,
             crate::storage::substrate::node_memory::array::<K::Meta>(1),
@@ -59,21 +66,19 @@ impl<K: RecordKind> RecordArena<K> {
             values.into()
         };
         drop(input_memory);
-        self.metadata_history.push_value_using(history, request)?;
-        self.history_prefixes.push_value_using(None, request)?;
-        self.created_at.push_value_using(version_id, request)?;
-        self.retired_at.push_value_using(None, request)?;
-        if let Some(request) = request {
-            self.extra.push_shared_for_request(extra, request)?;
-        } else {
-            self.extra.push_shared(extra);
-        }
-        self.aspect_versions
-            .push_value_using(Default::default(), request)?;
-        self.field_revisions
-            .push_value_using(Some(Default::default()), request)?;
-        self.diagnostics_enrichment
-            .push_value_using(std::collections::BTreeMap::new(), request)?;
+        shared(request, |scope| {
+            self.metadata_history.push_value_in(history, scope)?;
+            self.history_prefixes.push_value_in(None, scope)?;
+            self.created_at.push_value_in(version_id, scope)?;
+            self.retired_at.push_value_in(None, scope)?;
+            self.extra.push_in(&mut Some(extra), scope)?;
+            self.aspect_versions
+                .push_value_in(Default::default(), scope)?;
+            self.field_revisions
+                .push_value_in(Some(Default::default()), scope)?;
+            self.diagnostics_enrichment
+                .push_value_in(std::collections::BTreeMap::new(), scope)
+        })?;
         self.branch_pins.push(0);
         self.replay_pins.push(0);
         self.snapshot_pins.push(0);
