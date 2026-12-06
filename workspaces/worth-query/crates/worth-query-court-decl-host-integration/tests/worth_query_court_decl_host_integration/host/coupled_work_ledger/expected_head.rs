@@ -1,4 +1,5 @@
 //! Exact-head submission and replay of a coupled edit envelope.
+mod discovered_outputs;
 mod wire;
 
 use super::{
@@ -295,6 +296,15 @@ fn recover_original(
     original: &worth_query_host::facade::primary_graph::WorthQueryApplicationCommitReceipt,
 ) -> WorthQueryRecoveredApplicationCommitReceipt {
     let receipt = replay(session, initial);
+    assert_original_receipt(&receipt, original);
+    assert_state(session, serving, values);
+    receipt
+}
+
+fn assert_original_receipt(
+    receipt: &WorthQueryRecoveredApplicationCommitReceipt,
+    original: &worth_query_host::facade::primary_graph::WorthQueryApplicationCommitReceipt,
+) {
     assert_eq!(receipt.commit_reference(), original.commit_reference());
     assert_eq!(
         Some(receipt.outcome_identity()),
@@ -308,6 +318,4 @@ fn recover_original(
         receipt.new_product_head().selected_commit(),
         RecordedCommitIdentity::from(*original.committed_product_publication().composite_commit())
     );
-    assert_state(session, serving, values);
-    receipt
 }
