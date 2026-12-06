@@ -67,6 +67,11 @@ pub enum ValidatedMutationTouch {
     UnrepresentableRelationMutation {
         kind: KindId,
     },
+    /// A supplied field on a newly created entity.
+    InitializeEntityField {
+        kind: KindId,
+        locator: AspectFieldLocator,
+    },
 }
 
 impl ValidatedMutationTouch {
@@ -75,6 +80,7 @@ impl ValidatedMutationTouch {
             Self::CreateEntity { kind }
             | Self::DeleteEntity { kind }
             | Self::WriteEntityField { kind, .. }
+            | Self::InitializeEntityField { kind, .. }
             | Self::LinkRelation { kind }
             | Self::InitializeRelationField { kind, .. }
             | Self::WriteRelationField { kind, .. }
@@ -227,6 +233,7 @@ pub fn project_applied_intents(
                             kind,
                             &spec.aspect_patch,
                             &mut sink,
+                            false,
                         );
                     }
                     _ => intent_projection::project_intent(intent, state, &mut sink, &mut work)

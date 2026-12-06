@@ -37,6 +37,11 @@ pub enum InstalledProgramTarget {
         aspect: String,
         path: worth_foundational::facade::CanonicalFieldPath,
     },
+    InitializeField {
+        entity: String,
+        aspect: String,
+        path: worth_foundational::facade::CanonicalFieldPath,
+    },
     RemoveAspect {
         entity: String,
         aspect: String,
@@ -142,6 +147,13 @@ pub fn installed_program_targets(
                 aspect: scope.contract().key().as_str().to_owned(),
                 path: scope.field_path().clone(),
             },
+            WorthQueryOperationTouchScope::InitializeField(scope) => {
+                InstalledProgramTarget::InitializeField {
+                    entity: scope.entity().to_owned(),
+                    aspect: scope.contract().key().as_str().to_owned(),
+                    path: scope.field_path().clone(),
+                }
+            }
             WorthQueryOperationTouchScope::RemoveAspect(scope) => {
                 InstalledProgramTarget::RemoveAspect {
                     entity: scope.entity().to_owned(),

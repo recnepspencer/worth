@@ -58,6 +58,10 @@ impl ClosureIndex<'_> {
             } => self
                 .fields
                 .contains(&(entity.as_str(), aspect.as_str(), field.as_str())),
+            ApplicationOperationProgramTarget::InitializeField { entity, aspect, field } => self
+                .fields
+                .contains(&(entity.as_str(), aspect.as_str(), field.as_str()))
+                && self.creations.contains(&(operation, entity.as_str())),
             ApplicationOperationProgramTarget::Link { relation, from, to }
             | ApplicationOperationProgramTarget::Unlink { relation, from, to } => self
                 .relations

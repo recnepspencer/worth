@@ -183,7 +183,12 @@ fn compile_touch(
                 entity: entity.clone(),
             })
         }
-        ApplicationOperationProgramTarget::Write {
+        ApplicationOperationProgramTarget::InitializeField {
+            entity,
+            aspect,
+            field,
+        }
+        | ApplicationOperationProgramTarget::Write {
             entity,
             aspect,
             field,
@@ -193,12 +198,29 @@ fn compile_touch(
                 .field(field)
                 .cloned()
                 .ok_or(WorthQueryPortableOperationContractSpineDenialKind::MissingNativeField)?;
-            Ok(WorthQueryPortableOperationTouchScope::WriteField {
-                schema,
-                entity: entity.clone(),
-                contract: native.contract().clone(),
-                field_path: CanonicalFieldPath::single(field),
-            })
+            let entity = entity.clone();
+            let contract = native.contract().clone();
+            let field_path = CanonicalFieldPath::single(field);
+            Ok(
+                if matches!(
+                    target,
+                    ApplicationOperationProgramTarget::InitializeField { .. }
+                ) {
+                    WorthQueryPortableOperationTouchScope::InitializeField {
+                        schema,
+                        entity,
+                        contract,
+                        field_path,
+                    }
+                } else {
+                    WorthQueryPortableOperationTouchScope::WriteField {
+                        schema,
+                        entity,
+                        contract,
+                        field_path,
+                    }
+                },
+            )
         }
         ApplicationOperationProgramTarget::Link { relation, from, to } => {
             Ok(WorthQueryPortableOperationTouchScope::LinkRelation {

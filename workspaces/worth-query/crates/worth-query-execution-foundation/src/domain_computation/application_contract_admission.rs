@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus;
 use worth_query_installation::facade::{
     ApplicationOperationDecisionReadTarget, ApplicationOperationProgramTarget,
     WorthQueryCompiledApplicationOperationContracts, WorthQueryOperationGraphReadContract,
@@ -83,6 +84,23 @@ pub fn application_contract_admits_program_target(
     }
 }
 
+pub fn application_contract_admits_initial_field(
+    contracts: &WorthQueryCompiledApplicationOperationContracts,
+    field: &ApplicationFieldBindingLocus,
+) -> bool {
+    contracts
+        .touches()
+        .scopes()
+        .iter()
+        .any(|scope| match scope {
+            WorthQueryOperationTouchScope::InitializeField(scope)
+            | WorthQueryOperationTouchScope::WriteField(scope) => {
+                field_scope_matches(scope, field.entity(), field.aspect(), field.field())
+            }
+            _ => false,
+        })
+}
+
 pub fn application_contract_exactly_matches_program_targets(
     contracts: &WorthQueryCompiledApplicationOperationContracts,
     targets: &[ApplicationOperationProgramTarget],
@@ -157,15 +175,15 @@ fn touch_scope_admits_target(
                 aspect,
                 field,
             },
-        ) => {
-            scope.entity() == entity
-                && scope.contract().key().as_str() == aspect
-                && scope
-                    .field_path()
-                    .fields()
-                    .first()
-                    .is_some_and(|field_key| field_key.as_str() == field)
-        }
+        )
+        | (
+            WorthQueryOperationTouchScope::InitializeField(scope),
+            ApplicationOperationProgramTarget::InitializeField {
+                entity,
+                aspect,
+                field,
+            },
+        ) => field_scope_matches(scope, entity, aspect, field),
         (
             WorthQueryOperationTouchScope::LinkRelation(scope),
             ApplicationOperationProgramTarget::Link { relation, from, to },
@@ -203,4 +221,19 @@ fn touch_scope_admits_target(
         }
         _ => false,
     }
+}
+
+fn field_scope_matches(
+    scope: &worth_query_installation::facade::WorthQueryOperationFieldTouchScope,
+    entity: &str,
+    aspect: &str,
+    field: &str,
+) -> bool {
+    scope.entity() == entity
+        && scope.contract().key().as_str() == aspect
+        && scope
+            .field_path()
+            .fields()
+            .first()
+            .is_some_and(|key| key.as_str() == field)
 }

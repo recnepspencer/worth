@@ -20,12 +20,25 @@ pub(super) fn append_operation_target(
             basis.text(format!("{prefix}.action"), "delete");
             basis.text(format!("{prefix}.entity"), entity);
         }
-        ApplicationOperationProgramTarget::Write {
+        ApplicationOperationProgramTarget::InitializeField {
+            entity,
+            aspect,
+            field,
+        }
+        | ApplicationOperationProgramTarget::Write {
             entity,
             aspect,
             field,
         } => {
-            basis.text(format!("{prefix}.action"), "write");
+            let action = if matches!(
+                target,
+                ApplicationOperationProgramTarget::InitializeField { .. }
+            ) {
+                "initialize-field"
+            } else {
+                "write"
+            };
+            basis.text(format!("{prefix}.action"), action);
             basis.text(format!("{prefix}.entity"), entity);
             basis.text(format!("{prefix}.aspect"), aspect);
             basis.text(format!("{prefix}.field"), field);

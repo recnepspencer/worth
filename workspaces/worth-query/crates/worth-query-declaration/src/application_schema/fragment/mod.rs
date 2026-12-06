@@ -28,6 +28,7 @@ mod record_optional;
 pub(crate) mod record_presence;
 mod record_scalar;
 mod record_value;
+mod record_write_bundle;
 mod references;
 mod refusal;
 mod relation_field_selection;
@@ -42,6 +43,8 @@ pub use catalog::{
     AspectDefinition, FragmentCatalog, FragmentDefinition, RecordFieldDefinition,
     RelationDefinition,
 };
+#[doc(hidden)]
+pub use column::WritableRecordColumn;
 pub use column::{column_member, Column, ColumnKey, OptionalRecordColumn, RecordColumnMember};
 #[doc(hidden)]
 pub use column_identity::ColumnIdentity;
@@ -82,6 +85,8 @@ pub use owned_relation::{OwnedRelation, RelationFrom};
 pub use provenance::RecordBinding;
 pub use record::{field, no_fields, BindingSet, Record, Scalar, Shape};
 pub use record_fields::Then;
+#[doc(hidden)]
+pub use record_write_bundle::{RecordWriteBundle, RecordWriteColumns};
 pub use references::{entity, entity_type, relation, relation_type};
 pub use refusal::{RecordRefusal, RecordRefusalKind};
 pub use relation_field_selection::{

@@ -1,8 +1,8 @@
-//! The new portable touch appends tag7; field writes retain tag3 and their payload.
+//! Field initialization, field updates, and aspect removal have distinct wire tags.
 use super::*;
 use worth_foundational::facade::*;
 #[test]
-fn portable_aspect_removal_round_trips_exact_contract_with_appended_tag() {
+fn portable_field_effects_round_trip_their_exact_contract_and_tag() {
     let shape = aspects()
         .struct_fields()
         .required("left", ScalarAspectType::UInt64)
@@ -28,13 +28,19 @@ fn portable_aspect_removal_round_trips_exact_contract_with_appended_tag() {
             contract: contract.clone(),
             field_path: CanonicalFieldPath::single(FieldKey::new("left").unwrap()),
         },
+        Scope::InitializeField {
+            schema: "S".into(),
+            entity: "E".into(),
+            contract: contract.clone(),
+            field_path: CanonicalFieldPath::single(FieldKey::new("left").unwrap()),
+        },
         Scope::RemoveAspect {
             schema: "S".into(),
             entity: "E".into(),
             contract,
         },
     ];
-    for (scope, tag) in scopes.into_iter().zip([3u16, 7]) {
+    for (scope, tag) in scopes.into_iter().zip([3u16, 9, 7]) {
         let mut output = crate::binary_output::BinaryOutput::with_capacity(1024);
         write(&mut output, &scope).unwrap();
         let bytes = output.into_bytes();

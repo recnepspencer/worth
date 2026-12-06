@@ -193,6 +193,11 @@ pub fn program_target(target: &ApplicationOperationProgramTarget) -> String {
             aspect,
             field,
         } => format!("write:{entity}/{aspect}/{field}"),
+        ApplicationOperationProgramTarget::InitializeField {
+            entity,
+            aspect,
+            field,
+        } => format!("initialize:{entity}/{aspect}/{field}"),
         ApplicationOperationProgramTarget::RemoveAspect { entity, aspect } => {
             format!("remove-aspect:{entity}/{aspect}")
         }
@@ -230,7 +235,7 @@ pub fn expected<'a>(values: &'a [&'a str]) -> BTreeSet<&'a str> {
 
 fn expected_target(target: &str) -> String {
     if let Some((kind, locus)) = target.split_once(':')
-        && matches!(kind, "field" | "write" | "remove-aspect")
+        && matches!(kind, "field" | "write" | "initialize" | "remove-aspect")
     {
         let mut parts = locus.split('/');
         let entity = parts.next().unwrap();

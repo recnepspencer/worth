@@ -34,6 +34,12 @@ pub enum WorthQueryPortableOperationTouchScope {
         contract: AspectContract,
         field_path: CanonicalFieldPath,
     },
+    InitializeField {
+        schema: String,
+        entity: String,
+        contract: AspectContract,
+        field_path: CanonicalFieldPath,
+    },
     LinkRelation {
         schema: String,
         relation: String,
@@ -59,6 +65,7 @@ impl WorthQueryPortableOperationTouchScope {
             Self::CreateEntity { schema, .. }
             | Self::DeleteEntity { schema, .. }
             | Self::WriteField { schema, .. }
+            | Self::InitializeField { schema, .. }
             | Self::LinkRelation { schema, .. }
             | Self::UnlinkRelation { schema, .. } => schema,
             Self::InitializeRelationField { schema, .. }
@@ -84,8 +91,20 @@ impl WorthQueryPortableOperationTouchScope {
                         contract: left_contract,
                         field_path: left_field,
                         ..
+                    }
+                    | Self::InitializeField {
+                        entity: left_entity,
+                        contract: left_contract,
+                        field_path: left_field,
+                        ..
                     },
                     Self::WriteField {
+                        entity: right_entity,
+                        contract: right_contract,
+                        field_path: right_field,
+                        ..
+                    }
+                    | Self::InitializeField {
                         entity: right_entity,
                         contract: right_contract,
                         field_path: right_field,
@@ -197,5 +216,6 @@ fn portable_touch_rank(scope: &WorthQueryPortableOperationTouchScope) -> u8 {
         WorthQueryPortableOperationTouchScope::InitializeRelationField { .. } => 5,
         WorthQueryPortableOperationTouchScope::RemoveAspect { .. } => 6,
         WorthQueryPortableOperationTouchScope::WriteRelationField { .. } => 7,
+        WorthQueryPortableOperationTouchScope::InitializeField { .. } => 8,
     }
 }

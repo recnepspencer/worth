@@ -3,6 +3,7 @@ use crate::application_schema::*;
 use crate::facade::application_schema::fragment::select_field;
 mod fragments;
 mod generic;
+mod record_columns;
 
 use crate::application_schema::fragment::{self, FieldSelection};
 pub(super) struct Schema;
@@ -111,6 +112,13 @@ impl fragment::Registration<Schema> for Contracts {
             )
             .declared_operation::<fragments::GenericRestock>(
                 fragments::GenericRestock::reference::<Schema>()
+                    .definition()
+                    .no_external_effect()
+                    .no_aftermath()
+                    .finish(),
+            )
+            .declared_operation::<record_columns::Save>(
+                record_columns::Save::reference()
                     .definition()
                     .no_external_effect()
                     .no_aftermath()

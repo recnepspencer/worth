@@ -70,7 +70,10 @@ fn resolve_installed_touch(
             .entity_kind(scope.entity())
             .map(ResolvedApplicationTouch::DeleteEntity)
             .ok_or(()),
-        WorthQueryOperationTouchScope::WriteField(scope) => {
+        WorthQueryOperationTouchScope::WriteField(field)
+        | WorthQueryOperationTouchScope::InitializeField(field) => {
+            let initializing = matches!(scope, WorthQueryOperationTouchScope::InitializeField(_));
+            let scope = field;
             if layout.aspect_contract(scope.entity(), scope.contract().key())
                 != Some(scope.contract())
                 || scope.field_path().fields().len() != 1
@@ -90,7 +93,11 @@ fn resolve_installed_touch(
             if locator.field_path() != scope.field_path() {
                 return Err(());
             }
-            Ok(ResolvedApplicationTouch::WriteEntityField(kind, locator))
+            Ok(if initializing {
+                ResolvedApplicationTouch::InitializeEntityField(kind, locator)
+            } else {
+                ResolvedApplicationTouch::WriteEntityField(kind, locator)
+            })
         }
         WorthQueryOperationTouchScope::LinkRelation(scope) => {
             resolve_relation_touch(layout, scope, true)

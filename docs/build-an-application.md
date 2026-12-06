@@ -1128,6 +1128,51 @@ Edit the access clause when adding a field or relation. The generated Rust
 capabilities and schema registration follow that declaration; native admission
 checks the handler's actual reads and effects against it.
 
+#### Initialize and update record columns
+
+Pass a derived row type with `fragment` and `entity` to `init_records` to grant
+initialization of its scalar columns on a newly created entity. Add
+`write_records` to grant updates to its writable scalar columns. The bundle
+omits fields marked `read_only` and unique equality keys. A scalar codec can
+also make its columns read-only, which the installed grant respects.
+Use `Row::WRITABLE_COLS` with the write grant and `Row::COL` for
+initialization, reads, or an explicit `writes` grant. Both bundles follow the
+same branch or global truth class as individual columns.
+
+<!-- illustrative -->
+```rust,ignore
+// Attribute on a WorthQueryAction with a declared scope.
+#[worth_query(access(
+    creates: [Entry];
+    init_records: [EntryRow];
+    write_records: [EntryRow];
+    read_fields: [EntryRow::COL.key, EntryRow::COL.title, EntryRow::COL.alias];
+))]
+```
+
+Resolve the existing row in the decision, observing each field the handler may
+change. In the candidate, choose the target once. The same upsert calls then
+work for both target lifecycles.
+
+<!-- illustrative -->
+```rust,ignore
+let target = match decision.existing {
+    Some(ref observed) => writer.projected_entity(observed)?,
+    None => {
+        let target = writer.create_entity(Entry::reference(), entity_key)?;
+        writer.initialize_field(&target, EntryRow::COL.key, input.key.clone())?;
+        writer.initialize_optional_field(&target, EntryRow::COL.source, input.source)?;
+        target
+    }
+};
+writer.upsert_field(&target, EntryRow::WRITABLE_COLS.title, input.title)?;
+writer.upsert_optional_field(&target, EntryRow::WRITABLE_COLS.alias, input.alias)?;
+```
+
+`None` leaves an optional column absent on creation or clears it on update.
+Declare and make a `DecisionReader::entity` observation before deleting an
+entity.
+
 #### Reuse access with fragments
 
 When several operations share the same access, such as every stock posting

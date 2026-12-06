@@ -35,7 +35,7 @@ pub(crate) fn emit(
                 #model::ApplicationOperationRef::from_declaration()
             }
         }
-        #decl::worth_query_operation!(@generic_action
+        #decl::worth_query_operation!(@generic_action []
             ([#parameters] [#constraints] [#name #arguments]) [#schema];
             access { #access principal_only: []; }
         );

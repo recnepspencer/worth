@@ -39,6 +39,7 @@ pub(super) fn record(input: &DeriveInput, record: &RecordDeclaration) -> TokenSt
         }
     });
     let columns = super::selectors::columns(&header, record);
+    let write_bundle = super::selectors::write_bundle(&header, record);
     let aspect_marker = if header.generics.params.is_empty() {
         quote!(#vis struct #aspect;)
     } else {
@@ -73,5 +74,6 @@ pub(super) fn record(input: &DeriveInput, record: &RecordDeclaration) -> TokenSt
         }
         #declared
         #columns
+        #write_bundle
     }
 }

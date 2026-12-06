@@ -16,6 +16,7 @@ pub enum WorthQueryOperationTouchScope {
     WriteRelationField(super::WorthQueryOperationRelationFieldTouchScope),
     DeclaredDomain(WorthQueryDeclaredDomainTouchScopeIdentity),
     RemoveAspect(super::WorthQueryOperationAspectRemovalScope),
+    InitializeField(WorthQueryOperationFieldTouchScope),
 }
 
 impl WorthQueryOperationTouchScope {
@@ -28,7 +29,8 @@ impl WorthQueryOperationTouchScope {
                     Self::CreateEntity(right) | Self::DeleteEntity(right),
                 ) => compare_binding(left.schema(), right.schema())
                     .then_with(|| left.entity().cmp(right.entity())),
-                (Self::WriteField(left), Self::WriteField(right)) => {
+                (Self::WriteField(left), Self::WriteField(right))
+                | (Self::InitializeField(left), Self::InitializeField(right)) => {
                     compare_binding(left.schema(), right.schema())
                         .then_with(|| left.entity().cmp(right.entity()))
                         .then_with(|| {
@@ -77,6 +79,7 @@ fn touch_rank(scope: &WorthQueryOperationTouchScope) -> u8 {
         WorthQueryOperationTouchScope::InitializeRelationField(_) => 6,
         WorthQueryOperationTouchScope::RemoveAspect(_) => 7,
         WorthQueryOperationTouchScope::WriteRelationField(_) => 8,
+        WorthQueryOperationTouchScope::InitializeField(_) => 9,
     }
 }
 

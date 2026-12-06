@@ -88,7 +88,7 @@ fn publish(
             "only the source Create and its name field are application authored"
         );
         assert!(authored.touches().iter().any(|touch| matches!(touch, ValidatedMutationTouch::CreateEntity { kind } if *kind == KindId(1))));
-        assert!(authored.touches().iter().any(|touch| matches!(touch, ValidatedMutationTouch::WriteEntityField { kind, .. } if *kind == KindId(1))));
+        assert!(authored.touches().iter().any(|touch| matches!(touch, ValidatedMutationTouch::InitializeEntityField { kind, .. } if *kind == KindId(1))));
         assert!(authored.struct_touches().is_empty());
     }
     let candidate = runtime

@@ -51,13 +51,23 @@ pub(super) fn write(output: &mut dyn BinaryEncodingSink, scope: &Scope) -> Resul
         }
         Scope::CreateEntity { schema, entity } => tagged_entity(output, 1, schema, entity),
         Scope::DeleteEntity { schema, entity } => tagged_entity(output, 2, schema, entity),
-        Scope::WriteField {
+        Scope::InitializeField {
+            schema,
+            entity,
+            contract,
+            field_path,
+        }
+        | Scope::WriteField {
             schema,
             entity,
             contract,
             field_path,
         } => {
-            output.u16(3)?;
+            output.u16(if matches!(scope, Scope::InitializeField { .. }) {
+                9
+            } else {
+                3
+            })?;
             output.text(schema)?;
             output.text(entity)?;
             super::super::foundational_aspect::write_aspect_contract(output, contract)?;
@@ -104,6 +114,12 @@ pub(super) fn decode(
             entity: input.text()?.to_owned(),
         },
         3 => Scope::WriteField {
+            schema: input.text()?.to_owned(),
+            entity: input.text()?.to_owned(),
+            contract: super::super::foundational_aspect::decode_aspect_contract(input, budget)?,
+            field_path: super::super::foundational_aspect::decode_field_path(input, budget)?,
+        },
+        9 => Scope::InitializeField {
             schema: input.text()?.to_owned(),
             entity: input.text()?.to_owned(),
             contract: super::super::foundational_aspect::decode_aspect_contract(input, budget)?,
@@ -156,6 +172,9 @@ fn same_variant_order(left: &Scope, right: &Scope) -> Ordering {
             },
         ) => (schema, entity).cmp(&(other_schema, other_entity)),
         (Scope::WriteField { .. }, Scope::WriteField { .. }) => write_field_order(left, right),
+        (Scope::InitializeField { .. }, Scope::InitializeField { .. }) => {
+            write_field_order(left, right)
+        }
         (
             Scope::InitializeRelationField {
                 schema,
@@ -220,21 +239,33 @@ fn same_variant_order(left: &Scope, right: &Scope) -> Ordering {
 }
 
 fn write_field_order(left: &Scope, right: &Scope) -> Ordering {
-    let Scope::WriteField {
+    let (Scope::InitializeField {
         schema,
         entity,
         contract,
         field_path,
-    } = left
+    }
+    | Scope::WriteField {
+        schema,
+        entity,
+        contract,
+        field_path,
+    }) = left
     else {
         return Ordering::Equal;
     };
-    let Scope::WriteField {
+    let (Scope::InitializeField {
         schema: other_schema,
         entity: other_entity,
         contract: other_contract,
         field_path: other_path,
-    } = right
+    }
+    | Scope::WriteField {
+        schema: other_schema,
+        entity: other_entity,
+        contract: other_contract,
+        field_path: other_path,
+    }) = right
     else {
         return Ordering::Equal;
     };
@@ -315,8 +346,9 @@ const fn rank(scope: &Scope) -> u8 {
         Scope::InitializeRelationField { .. } => 6,
         Scope::RemoveAspect { .. } => 7,
         Scope::WriteRelationField { .. } => 8,
+        Scope::InitializeField { .. } => 9,
     }
 }
 
 #[cfg(test)]
-mod removal_encoding;
+mod field_effect_encoding;

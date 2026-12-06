@@ -62,6 +62,7 @@ enum ResolvedApplicationTouch {
     WriteRelationField(KindId, AspectFieldLocator),
     UnlinkRelation(KindId),
     RemoveEntityAspect(KindId, worth_foundational::facade::AspectKey),
+    InitializeEntityField(KindId, AspectFieldLocator),
 }
 
 pub fn admit_validated_application_touches(
@@ -140,7 +141,16 @@ fn admit_projected_touches(
         let Some(key) = validated_application_touch(actual, layout)? else {
             continue;
         };
-        let touch_index = installed.get(&key).copied().ok_or(())?;
+        let touch_index = installed
+            .get(&key)
+            .copied()
+            .or_else(|| match key {
+                ResolvedApplicationTouch::InitializeEntityField(kind, locator) => installed
+                    .get(&ResolvedApplicationTouch::WriteEntityField(kind, locator))
+                    .copied(),
+                _ => None,
+            })
+            .ok_or(())?;
         validated_application_touches = validated_application_touches.checked_add(1).ok_or(())?;
         read_touch_overlaps = read_touch_overlaps
             .checked_add(overlap.touch_overlap_count(touch_index).ok_or(())?)
@@ -200,6 +210,13 @@ fn validated_application_touch(
             *kind,
             ResolvedApplicationTouch::WriteEntityField(*kind, locator.clone()),
         ),
+        ValidatedMutationTouch::InitializeEntityField { kind, locator } => {
+            application_entity_touch(
+                layout,
+                *kind,
+                ResolvedApplicationTouch::InitializeEntityField(*kind, locator.clone()),
+            )
+        }
         ValidatedMutationTouch::LinkRelation { kind } => {
             application_relation_touch(layout, *kind, ResolvedApplicationTouch::LinkRelation(*kind))
         }

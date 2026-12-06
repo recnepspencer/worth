@@ -139,7 +139,8 @@ fn read_intersects_touch(
         ) => read.schema() == touch.schema() && read.semantic_key() == touch.entity(),
         (
             WorthQueryOperationGraphReadScope::NativeProjection(read),
-            WorthQueryOperationTouchScope::WriteField(touch),
+            WorthQueryOperationTouchScope::WriteField(touch)
+            | WorthQueryOperationTouchScope::InitializeField(touch),
         ) => {
             read.schema() == touch.schema()
                 && read.entity().semantic_key() == touch.entity()
@@ -200,7 +201,7 @@ fn query_intersects_touch(
             })
     };
     match touch {
-        Touch::WriteField(write) => {
+        Touch::WriteField(write) | Touch::InitializeField(write) => {
             write.schema() == schema
                 && (query.has_extended_read_scope()
                     || field_read(

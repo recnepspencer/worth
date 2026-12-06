@@ -73,7 +73,13 @@ pub(crate) fn install_portable_graph_touches(
                     WorthQueryOperationEntityTouchScope::new(binding.clone(), entity.clone()),
                 ))
             }
-            WorthQueryPortableOperationTouchScope::WriteField {
+            WorthQueryPortableOperationTouchScope::InitializeField {
+                entity,
+                contract,
+                field_path,
+                ..
+            }
+            | WorthQueryPortableOperationTouchScope::WriteField {
                 entity,
                 contract,
                 field_path,
@@ -83,14 +89,22 @@ pub(crate) fn install_portable_graph_touches(
                 if installed.contract() != contract {
                     return Err(());
                 }
-                Ok(WorthQueryOperationTouchScope::WriteField(
-                    WorthQueryOperationFieldTouchScope::new(
-                        binding.clone(),
-                        entity.clone(),
-                        installed,
-                        field_path.clone(),
-                    ),
-                ))
+                let field = WorthQueryOperationFieldTouchScope::new(
+                    binding.clone(),
+                    entity.clone(),
+                    installed,
+                    field_path.clone(),
+                );
+                Ok(
+                    if matches!(
+                        scope,
+                        WorthQueryPortableOperationTouchScope::InitializeField { .. }
+                    ) {
+                        WorthQueryOperationTouchScope::InitializeField(field)
+                    } else {
+                        WorthQueryOperationTouchScope::WriteField(field)
+                    },
+                )
             }
             WorthQueryPortableOperationTouchScope::LinkRelation {
                 relation, from, to, ..

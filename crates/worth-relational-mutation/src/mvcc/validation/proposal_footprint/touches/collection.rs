@@ -54,16 +54,13 @@ impl<'p> TouchCollection<'p, '_> {
             backing.touches.push(touch);
         }
     }
-    pub fn field(&mut self, kind: KindId, locator: &AspectFieldLocator) {
+    pub fn field(&mut self, kind: KindId, locator: &AspectFieldLocator, initializing: bool) {
         if self.reach(locator.owned_retained_bytes(), false)
             && let Some(backing) = &mut self.backing
         {
             backing
                 .touches
-                .push(ValidatedMutationTouch::WriteEntityField {
-                    kind,
-                    locator: locator.clone(),
-                });
+                .push(entity_field(kind, locator.clone(), initializing));
         }
     }
     pub fn selected_field(
@@ -74,6 +71,17 @@ impl<'p> TouchCollection<'p, '_> {
     ) {
         self.selected_patch_field(kind, basis, field, |kind, locator| {
             ValidatedMutationTouch::WriteEntityField { kind, locator }
+        });
+    }
+
+    pub fn selected_initial_field(
+        &mut self,
+        kind: KindId,
+        basis: &PortableAspectContractBasis,
+        field: &FieldKey,
+    ) {
+        self.selected_patch_field(kind, basis, field, |kind, locator| {
+            ValidatedMutationTouch::InitializeEntityField { kind, locator }
         });
     }
 
@@ -141,6 +149,18 @@ impl<'p> TouchCollection<'p, '_> {
         {
             backing.structs.push(touch);
         }
+    }
+}
+
+fn entity_field(
+    kind: KindId,
+    locator: AspectFieldLocator,
+    initializing: bool,
+) -> ValidatedMutationTouch {
+    if initializing {
+        ValidatedMutationTouch::InitializeEntityField { kind, locator }
+    } else {
+        ValidatedMutationTouch::WriteEntityField { kind, locator }
     }
 }
 pub(super) fn capacity() -> Error {

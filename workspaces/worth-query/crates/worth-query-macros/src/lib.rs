@@ -162,6 +162,19 @@ pub fn derive_worth_query(input: TokenStream) -> TokenStream {
 /// Use a relation field as `access(writes: [SelectionType => selection()];)`
 /// and include the relation in `read_relations`. The derive supplies the
 /// write marker and registers the selected field.
+///
+/// Use record bundles to grant scalar initialization and updates together.
+/// A handler can initialize a key with `EntryRow::COL.key` and upsert mutable
+/// fields using `EntryRow::WRITABLE_COLS`. The action scope sets the truth class
+/// for both grants.
+///
+/// ```ignore
+/// #[worth_query(access(
+///     creates: [Entry];
+///     init_records: [EntryRow];
+///     write_records: [EntryRow];
+/// ))]
+/// ```
 #[proc_macro_derive(WorthQueryAction, attributes(worth_query, worth_query_action_defaults))]
 pub fn derive_worth_query_action(input: TokenStream) -> TokenStream {
     expand(input, action::expand)

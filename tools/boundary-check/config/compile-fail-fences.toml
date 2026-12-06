@@ -11,6 +11,15 @@ expected_codes = ["E0277"]
 law = "A branch action can declare writes only to branched columns."
 
 [[fences]]
+id = "query.record_write_bundle_fences"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-decl/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-decl/src/truth_class_contract/record_writes.rs"
+expected_codes = ["E0271", "E0609"]
+law = "A branch action may write only branched record bundles, and the bundle omits read-only keys."
+
+[[fences]]
 id = "p1.global_branched_member_mix"
 runner = "rustdoc"
 workspace_manifest = "workspaces/worth-query/Cargo.toml"

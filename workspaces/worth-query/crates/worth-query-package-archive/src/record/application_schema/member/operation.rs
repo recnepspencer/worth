@@ -221,12 +221,26 @@ fn write_program_target(
         }
         ApplicationOperationProgramTarget::Create { entity } => tagged_text(output, 1, entity),
         ApplicationOperationProgramTarget::Delete { entity } => tagged_text(output, 2, entity),
-        ApplicationOperationProgramTarget::Write {
+        ApplicationOperationProgramTarget::InitializeField {
+            entity,
+            aspect,
+            field,
+        }
+        | ApplicationOperationProgramTarget::Write {
             entity,
             aspect,
             field,
         } => {
-            output.u16(3)?;
+            output.u16(
+                if matches!(
+                    target,
+                    ApplicationOperationProgramTarget::InitializeField { .. }
+                ) {
+                    10
+                } else {
+                    3
+                },
+            )?;
             write_three_texts(output, entity, aspect, field)
         }
         ApplicationOperationProgramTarget::Link { relation, from, to } => {
@@ -280,6 +294,11 @@ fn decode_program_target(
             entity: input.text()?.to_owned(),
         },
         3 => ApplicationOperationProgramTarget::Write {
+            entity: input.text()?.to_owned(),
+            aspect: input.text()?.to_owned(),
+            field: input.text()?.to_owned(),
+        },
+        10 => ApplicationOperationProgramTarget::InitializeField {
             entity: input.text()?.to_owned(),
             aspect: input.text()?.to_owned(),
             field: input.text()?.to_owned(),
@@ -370,6 +389,6 @@ fn write_three_texts(
 }
 
 #[cfg(test)]
-mod removal_encoding;
+mod field_effect_encoding;
 
 pub(super) const INBOUND_WITH_COMPLETION_TAG: u16 = 64;

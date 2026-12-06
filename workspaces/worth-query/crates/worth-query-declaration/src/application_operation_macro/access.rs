@@ -162,11 +162,27 @@ macro_rules! __worth_query_operation_access {
     (@register_scoped [$scope:expr] writes $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write_in_scope($operation, $scope, $Member))*
     };
-    (@register_scoped $scope:tt $kind:ident $schema:ident $operation:ident [$($Member:tt)*]) => {
-        $crate::__worth_query_operation_access!(@register $kind $schema $operation [$($Member)*])
-    };
     (@register writes $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write($operation, $Member))*
+    };
+    (@capabilities write_records $Operation:tt [$($Row:ty),* $(,)?]) => {
+        $crate::__worth_query_operation_access!(@capability $Operation OperationWrites [$($Row),*]);
+    };
+    (@register_scoped [$scope:expr] write_records $schema:ident $operation:ident [$($Row:ty),* $(,)?]) => {
+        $schema$(.operation_write_record_columns_in_scope::<_, _, _, $Row>($operation, $scope))*
+    };
+    (@register write_records $schema:ident $operation:ident [$($Row:ty),* $(,)?]) => {
+        $schema$(.operation_write_record_columns::<_, _, $Row>($operation))*
+    };
+    (@capabilities init_records $Operation:tt [$($Row:ty),* $(,)?]) => {};
+    (@register_scoped [$scope:expr] init_records $schema:ident $operation:ident [$($Row:ty),* $(,)?]) => {
+        $schema$(.operation_initialize_record_columns_in_scope::<_, _, _, $Row>($operation, $scope))*
+    };
+    (@register init_records $schema:ident $operation:ident [$($Row:ty),* $(,)?]) => {
+        $schema$(.operation_initialize_record_columns::<_, _, $Row>($operation))*
+    };
+    (@register_scoped $scope:tt $kind:ident $schema:ident $operation:ident [$($Member:tt)*]) => {
+        $crate::__worth_query_operation_access!(@register $kind $schema $operation [$($Member)*])
     };
     (@capabilities writes_relation_fields $Operation:tt [$($Member:ty => $field:expr),* $(,)?]) => {};
     (@register writes_relation_fields $schema:ident $operation:ident [$($Member:ty => $field:expr),* $(,)?]) => {

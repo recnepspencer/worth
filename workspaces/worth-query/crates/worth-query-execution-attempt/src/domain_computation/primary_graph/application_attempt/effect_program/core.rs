@@ -206,6 +206,23 @@ pub(super) fn admit_target(
         ))
     }
 }
+
+pub(super) fn admit_initial_field(
+    contracts: &WorthQueryCompiledApplicationOperationContracts,
+    operation: &str,
+    field: &ApplicationFieldBindingLocus,
+) -> Result<(), WorthQueryApplicationAttemptDenial> {
+    use crate::domain_computation::application_contract_admission::application_contract_admits_initial_field;
+    if application_contract_admits_initial_field(contracts, field) {
+        Ok(())
+    } else {
+        Err(denial(
+            WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
+            operation,
+        ))
+    }
+}
+
 pub fn field_locator(
     layout: &super::super::super::schema_layout::WorthQueryPrimaryGraphLayout,
     entity: &str,

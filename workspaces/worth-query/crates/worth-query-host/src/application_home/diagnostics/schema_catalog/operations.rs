@@ -115,7 +115,12 @@ fn record_program_target(summary: &mut OperationContractSummary, target: &Progra
     match target {
         ProgramTarget::Create { entity } => summary.creates_entities.push(entity.clone()),
         ProgramTarget::Delete { entity } => summary.deletes_entities.push(entity.clone()),
-        ProgramTarget::Write {
+        ProgramTarget::InitializeField {
+            entity,
+            aspect,
+            field,
+        }
+        | ProgramTarget::Write {
             entity,
             aspect,
             field,
