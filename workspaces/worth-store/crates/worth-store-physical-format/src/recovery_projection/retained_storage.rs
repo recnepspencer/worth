@@ -130,8 +130,11 @@ mod tests {
         );
     }
 
-    #[test]
-    fn bounded_decode_admits_frame_shared_backing_covering_owned_heap_bytes() {
+    fn encoded_single_frame_projection() -> (
+        Vec<u8>,
+        PhysicalRecoveryProjectionDecodeLimits,
+        crate::PhysicalRecordFormatDeclaration,
+    ) {
         let identity = PersistedRecordIdentity::new([7; 16], 9).expect("identity");
         let extent = crate::PhysicalGenerationAuthority::for_canonical_physical_format()
             .record_extent_cell(crate::PhysicalExtentId::from_raw(3).expect("extent"))
@@ -179,7 +182,6 @@ mod tests {
             vec![],
         )
         .expect("projection");
-        let encoded = projection.encode();
         let limits = PhysicalRecoveryProjectionDecodeLimits {
             frames: 1,
             record_identities: 1,
@@ -189,6 +191,62 @@ mod tests {
             total_entries: 2,
             inline_allocations: 0,
         };
+        (projection.encode(), limits, format)
+    }
+
+    #[test]
+    fn joined_frame_decode_admits_shared_backing_before_payload_buffer() {
+        let payload = [1u8, 2, 3, 4];
+        let (subject, coordinate) = extent_subject_and_coord(payload.len() as u32);
+        let backing = PersistedPhysicalRecoveryFrame::SHARED_BACKING_BYTES as u64;
+        let expected = backing + payload.len() as u64;
+        assert!((payload.len() as u64) < backing);
+
+        let mut payload_only = BoundedDecodeStorage::new(payload.len() as u64);
+        assert!(matches!(
+            PersistedPhysicalRecoveryFrame::joined_with_storage(
+                subject,
+                coordinate,
+                [&payload, &[]],
+                0,
+                &mut payload_only,
+            ),
+            Err(PhysicalRecoveryDecodeFailure::Allocation(
+                DecodeStorageBudgetExceeded { .. }
+            ))
+        ));
+        assert_eq!(payload_only.used_bytes(), 0);
+
+        let mut short = BoundedDecodeStorage::new(expected - 1);
+        assert!(matches!(
+            PersistedPhysicalRecoveryFrame::joined_with_storage(
+                subject,
+                coordinate,
+                [&payload, &[]],
+                0,
+                &mut short,
+            ),
+            Err(PhysicalRecoveryDecodeFailure::Allocation(
+                DecodeStorageBudgetExceeded { .. }
+            ))
+        ));
+
+        let mut exact = BoundedDecodeStorage::new(expected);
+        let decoded = PersistedPhysicalRecoveryFrame::joined_with_storage(
+            subject,
+            coordinate,
+            [&payload, &[]],
+            0,
+            &mut exact,
+        )
+        .expect("exact backing + payload budget admits frame");
+        assert_eq!(decoded.bytes(), &payload);
+        assert_eq!(exact.used_bytes(), expected);
+    }
+
+    #[test]
+    fn bounded_decode_admits_exact_owned_heap_and_uniqueness_scratch() {
+        let (encoded, limits, format) = encoded_single_frame_projection();
         let mut storage = BoundedDecodeStorage::new(1 << 20);
         let decoded = PersistedPhysicalRecoveryProjection::decode_with_storage(
             &encoded,
@@ -198,14 +256,13 @@ mod tests {
         )
         .expect("decode under ample budget");
         let owned = decoded.owned_heap_bytes().expect("owned heap bytes");
-        assert!(
-            storage.used_bytes() >= owned,
-            "admitted {} must cover owned_heap_bytes {}",
-            storage.used_bytes(),
-            owned
-        );
-        let exact = storage.used_bytes();
-        let mut tight = BoundedDecodeStorage::new(exact - 1);
+        let scratch = std::mem::size_of::<PersistedRecordIdentity>() as u64
+            + std::mem::size_of::<(PersistedPhysicalDataFrameSubject, RecordFrameCoordinate)>()
+                as u64;
+        let expected = owned + scratch;
+        assert_eq!(storage.used_bytes(), expected);
+
+        let mut tight = BoundedDecodeStorage::new(expected - 1);
         assert!(matches!(
             PersistedPhysicalRecoveryProjection::decode_with_storage(
                 &encoded, limits, format, &mut tight,
