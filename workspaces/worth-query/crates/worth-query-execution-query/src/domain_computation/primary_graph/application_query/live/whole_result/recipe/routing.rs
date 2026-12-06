@@ -67,10 +67,10 @@ impl LiveFactRecipe {
             match fact_keys::visit(fact, |key| {
                 SourceFactsAllocation::work(execution, 1).map_err(map_cause)?;
                 allocation.claim(execution, 384).map_err(map_cause)?;
-                let digest = scope_digest(key);
-                if let Some(keys) = &mut publication_keys {
-                    keys.insert(execution, digest)?;
-                }
+                let digest = match &mut publication_keys {
+                    Some(keys) => keys.include_key(execution, key)?,
+                    None => scope_digest(key),
+                };
                 subscriptions.push(PartitionSubscription::exact(scope(digest)));
                 Ok(())
             }) {
@@ -185,24 +185,33 @@ impl LiveFactRecipe {
 /// have moved. Pull still verifies the actual facts and admits disclosure.
 pub(in super::super) struct PublicationTouchKeys {
     scopes: BTreeSet<u64>,
+    requires_index_row_touches: bool,
     allocation: Arc<SourceFactsAllocation>,
 }
 
 impl PublicationTouchKeys {
-    fn new(execution: &ExecutionRequest<'_, '_>) -> Result<Self, FootprintStop> {
+    pub(in super::super) fn new(
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<Self, FootprintStop> {
         let allocation = SourceFactsAllocation::open(execution).map_err(map_cause)?;
         allocation.claim_arc::<Self>(execution).map_err(map_cause)?;
         Ok(Self {
             scopes: BTreeSet::new(),
+            requires_index_row_touches: false,
             allocation,
         })
     }
 
-    fn insert(
+    pub(in super::super) fn include_key(
         &mut self,
         execution: &ExecutionRequest<'_, '_>,
-        digest: u64,
-    ) -> Result<(), FootprintStop> {
+        key: FactPostingKey,
+    ) -> Result<u64, FootprintStop> {
+        self.requires_index_row_touches |= matches!(
+            key,
+            FactPostingKey::ReachabilityRow(..) | FactPostingKey::AggregateTarget(..)
+        );
+        let digest = scope_digest(key);
         let len = self.scopes.len();
         SourceFactsAllocation::work(
             execution,
@@ -215,7 +224,29 @@ impl PublicationTouchKeys {
                 .map_err(map_cause)?;
             self.scopes.insert(digest);
         }
-        Ok(())
+        Ok(digest)
+    }
+
+    pub(in super::super) fn include_field(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+        entity: worth_relational::facade::identity::EntityId,
+        field: &worth_foundational::facade::AspectFieldLocator,
+    ) -> Result<(), FootprintStop> {
+        let bytes = u64::try_from(field.owned_retained_bytes())
+            .map_err(|_| FootprintStop::Execution(Cause::ChargedBytesOverflow))?;
+        let scratch = SourceFactsAllocation::open(execution).map_err(map_cause)?;
+        scratch.claim(execution, bytes).map_err(map_cause)?;
+        SourceFactsAllocation::work(execution, bytes).map_err(map_cause)?;
+        self.include_key(
+            execution,
+            FactPostingKey::FieldRevision {
+                entity,
+                aspect: field.aspect().aspect_key().clone(),
+                path: field.field_path().clone(),
+            },
+        )
+        .map(|_| ())
     }
 
     fn include_authority(
@@ -232,7 +263,7 @@ impl PublicationTouchKeys {
         SourceFactsAllocation::work(execution, key_bytes).map_err(map_cause)?;
         scratch.claim(execution, key_bytes).map_err(map_cause)?;
         for key in authorization.scope_keys() {
-            self.insert(execution, scope_digest(key))?;
+            self.include_key(execution, key)?;
         }
         let facts = authorization
             .principal
@@ -252,7 +283,7 @@ impl PublicationTouchKeys {
             })?;
         for fact in &facts {
             check_interruption(request)?;
-            match fact_keys::visit(fact, |key| self.insert(execution, scope_digest(key))) {
+            match fact_keys::visit(fact, |key| self.include_key(execution, key).map(|_| ())) {
                 Ok(()) => {}
                 Err(fact_keys::FactKeyProjectionStop::Admission(stop)) => return Err(stop),
                 Err(fact_keys::FactKeyProjectionStop::FullVerificationRequired(_)) => {
@@ -263,22 +294,31 @@ impl PublicationTouchKeys {
         Ok(true)
     }
 
-    /// O(T log F) for T lowered touch addresses and F observed addresses.
-    pub(in super::super) fn may_touch(&self, commit: &CommitResult) -> bool {
+    /// O(T log(F + P)) for T touch addresses, F observed addresses and P
+    /// installed policy addresses.
+    pub(in super::super) fn may_touch(&self, commit: &CommitResult, policy: Option<&Self>) -> bool {
         let envelope = commit.envelope();
         let Some(touches) = envelope.descriptive_touches().exact_touches() else {
             return true;
         };
         let matched = |key| {
-            if self.scopes.contains(&scope_digest(key)) {
+            let digest = scope_digest(key);
+            if self.scopes.contains(&digest)
+                || policy.is_some_and(|policy| policy.scopes.contains(&digest))
+            {
                 Err(())
             } else {
                 Ok(())
             }
         };
-        touches
-            .iter()
-            .any(|touch| touch_keys::visit(touch, matched).is_err())
+        let matches_touch = |touch| touch_keys::visit(touch, matched).is_err();
+        let requires_index_rows = self.requires_index_row_touches
+            || policy.is_some_and(|policy| policy.requires_index_row_touches);
+        touches.iter().any(matches_touch)
+            || (requires_index_rows
+                && envelope
+                    .index_row_touches()
+                    .is_none_or(|rows| rows.iter().any(matches_touch)))
             || envelope
                 .lineage_events()
                 .iter()

@@ -24,6 +24,7 @@ use worth_query_host::facade::{
 };
 use worth_query_host::InstallableProgram;
 
+use super::live_principal::{WatchDocumentBinding, WatchDocumentQuery};
 use super::roles::*;
 use super::schema::*;
 
@@ -41,6 +42,7 @@ worth_query_application_program! {
         feature: QmsFeature => QmsDefinition / QmsRuntime {
             identity: "rebac.qms.dx.feature.v1",
             query(SiteDocumentsBinding) { definition: SiteDocumentsQuery::definition(); };
+            query(WatchDocumentBinding) { definition: WatchDocumentQuery::definition(); };
             body_action(ApproveDocumentBinding, DocumentApproved) as ApproveAction {
                 operation: approve_document_operation();
             };

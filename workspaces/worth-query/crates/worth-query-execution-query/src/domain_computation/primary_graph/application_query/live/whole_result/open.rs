@@ -1,14 +1,16 @@
 //! Opening a whole-result live subscription: metered commit-aligned subscription
 //! open, initial authorized whole-result read, footprint capture, and managed
 //! bridge basis admission.
-use super::wake_selection::WholeResultWakeSelection;
+use super::wake_selection::{WakePolicyEvidence, WholeResultWakeSelection};
 use std::marker::PhantomData;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_declaration::facade::{
     application_query::ApplicationQueryParameterSet, application_schema::ApplicationSchema,
 };
-use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_attempt::facade::ports::{
+    AuthenticatedPrincipalInternalPort as _, PrimaryGraphProviderInternalPort as _,
+};
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
     ProductBranchLeaseInternalPort as _, ProductRuntimeBranchLifecycleInternalPort as _,
@@ -125,18 +127,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let retained_product = request.product.retained_clone();
         let opening_branch = retained_product.observation().branch_identity().clone();
         let opening_incarnation = retained_product.observation().lifecycle_incarnation();
-        let public_authority = request.pending_governance.is_none()
-            && matches!(
-                request.query.authorization(),
-                WorthQueryInstalledApplicationQueryAuthorization::Public
-            );
-        let wake_selection = WholeResultWakeSelection::open(
-            &execution,
-            request.controls.observation(),
-            public_authority,
-            retained_product.relational_basis().identity().branch_id(),
-        )
-        .map_err(|stop| map_open_footprint_stop(stop, request.query.name()))?;
+        use WorthQueryInstalledApplicationQueryAuthorization::{Public, RowAbility};
+        let wake_selection = match request.query.authorization() {
+            RowAbility(_) => None,
+            authorization => WholeResultWakeSelection::open(
+                &execution,
+                request.controls.observation(),
+                matches!(authorization, Public) && request.pending_governance.is_none(),
+                retained_product.relational_basis().identity().branch_id(),
+            )
+            .map_err(|stop| map_open_footprint_stop(stop, request.query.name()))?,
+        };
         let selected = retained_product.observation();
         let subscription = self
             .primary_provider
@@ -252,6 +253,21 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         )
         .map_err(|stop| map_open_footprint_stop(stop, request.query.name()))?;
         if let Some(selection) = &wake_selection {
+            selection
+                .record_current_authority(
+                    &execution,
+                    &self.authorization_clock,
+                    request.principal.clock(),
+                    request.principal.valid_until(),
+                    WakePolicyEvidence {
+                        registry: &self.authorization,
+                        read: &completed.authorization,
+                        governance: &completed.governance,
+                        principal: request.principal.principal_entity_id(),
+                        scope: request.scope.entity_id(),
+                    },
+                )
+                .map_err(|stop| map_open_footprint_stop(stop, request.query.name()))?;
             selection.install(&footprint);
         }
         let (rows, observed_sources, result_set_observation, receipt) =

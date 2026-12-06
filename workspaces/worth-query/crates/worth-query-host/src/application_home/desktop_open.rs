@@ -32,8 +32,9 @@ use super::{
     WorthQueryApplicationHomeOpenRefused, WorthQueryApplicationHomeRequest, WorthQueryHomeConfig,
 };
 
-/// Explicit finite work ceiling used by default Host opening, session, and
-/// clean-close operations. A declared initial state adds work only to opening.
+/// Finite work ceiling for the default desktop Home's opening, sessions, and
+/// clean close. Sessions inherit a configured finite Home work ceiling.
+/// A declared initial state adds work only to opening.
 ///
 /// Reopening a Directory Home rebuilds its admission image from retained
 /// history, and the first requests after a reopen may admit more of it. That
