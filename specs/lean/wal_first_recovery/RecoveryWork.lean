@@ -1,7 +1,6 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/progression/planned/basis/derivation/pending.rs:93-120 sha256:50737bb9619c28dace3ae84a68dffb02232835aa4f5ce62f5fa72cf4e65ddb02
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/recovery.rs:10-19 sha256:b384c5fa602a924bf7f92ee86148ee56a0ef7195d83b0ba1a95196c9885bc247
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-runtime/src/orchestration/publication.rs:18-65 sha256:0e996363ad202d17178a671aa256aac1856c9debd5d403eb3ad767465206cb96
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first/successor_frames.rs:8-91 sha256:642b76cc9ee3d293c276c73268a8b6e4ea46b64242a0c56744f4b1ac7fcc6635
 -- proof-mirror: workspaces/worth-store/crates/worth-store-recovery-physics/src/redo_replay/plan/admission.rs:275-310 sha256:d27f44446c40dfae9d62c116d53dc962a2dd8ff6fab1d6effe7d60ed37dd88b1
 import Std
 
@@ -61,47 +60,5 @@ theorem member_intervals_visit_each_decision_once (start : Nat) (widths : List N
   | nil => rfl
   | cons width later ih =>
     simp [closeIntervals, decisionVisits, ih]
-
-/-- Sum the packed levels above a lone level of already-produced blocks. -/
-def upperLevels (fanout : Nat) : Nat → Nat → Nat
-  | 0, _ => 0
-  | fuel + 1, blocks =>
-    if blocks ≤ 1 then 0
-    else
-      let parents := (blocks + fanout - 1) / fanout
-      parents + upperLevels fanout fuel parents
-
-/-- The live root level has at most one old block, irrespective of the leaf count. -/
-def pathBound (heightBelowRoot updatedKeys rootLevelBlocks upper : Nat) : Nat :=
-  2 * heightBelowRoot * updatedKeys + rootLevelBlocks + upper
-
-/-- One touched source path per key, with at most one extra block per key. -/
-def lowerWrites (levels : List (Nat × Nat)) : Nat :=
-  match levels with
-  | [] => 0
-  | (copies, extra) :: rest => copies + extra + lowerWrites rest
-
-theorem lower_levels_fit (levels : List (Nat × Nat)) (keys : Nat)
-    (perLevel : ∀ level ∈ levels, level.1 ≤ keys ∧ level.2 ≤ keys) :
-    lowerWrites levels ≤ 2 * levels.length * keys := by
-  induction levels with
-  | nil => simp [lowerWrites]
-  | cons current rest ih =>
-    have currentBound := perLevel current (by simp)
-    have restBound := ih (fun entry member => perLevel entry (by simp [member]))
-    simp only [lowerWrites, List.length_cons, Nat.mul_succ, Nat.add_mul]
-    omega
-
-theorem successor_headroom_covers_path_writes
-    (levels : List (Nat × Nat)) (keys actualRoot actualUpper rootLevelBound fanout : Nat)
-    (perLevel : ∀ level ∈ levels, level.1 ≤ keys ∧ level.2 ≤ keys)
-    (root : actualRoot ≤ rootLevelBound)
-    (upper : actualUpper ≤ upperLevels fanout rootLevelBound rootLevelBound) :
-    lowerWrites levels + actualRoot + actualUpper
-      ≤ pathBound levels.length keys rootLevelBound
-          (upperLevels fanout rootLevelBound rootLevelBound) := by
-  have lower := lower_levels_fit levels keys perLevel
-  unfold pathBound
-  omega
 
 end WalFirstRecovery

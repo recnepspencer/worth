@@ -7,7 +7,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/selected_manifest_pins.rs:145-155 sha256:9f114a39db071dd183f5aaf6295833f7b6f168cc24d9e997241ce03bc17d6d33
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture/publication_cutover.rs:98-128 sha256:70ae22591f37af853525a1ef42801597b14ca4350f2f5c8966e35ff076a6c960
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture/execution.rs:27-59 sha256:e27093e64a5ad3b3c082b494198f08da1331d406b6a238902b0a61be77ee959c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:114-187 sha256:b666579df095a47a5bcac81b24e68d7b03d303a0f5daffd1f656414678e70574
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:132-205 sha256:b666579df095a47a5bcac81b24e68d7b03d303a0f5daffd1f656414678e70574
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:41-74 sha256:d6677d438d56f17cca62e3a900edb320c2e6d8107d64646bf74f49c37219e083
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:93-100 sha256:fd752d82f098e699c0a052ec0e3ecbb73517da2164414da32cca0464359c0d4e
 /-

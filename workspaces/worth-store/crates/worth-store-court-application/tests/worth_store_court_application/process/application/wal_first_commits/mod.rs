@@ -2,6 +2,7 @@
 //! through its physical serving runtime: a commit is acknowledged after the
 //! WAL barrier its `StoreCommitDurability` names, only checkpoint publishes
 //! roots, and every acknowledged commit survives a crash.
+mod batch_successor_bound;
 mod collapse_failure;
 mod commit_durability;
 mod committed_snapshot_reader;
