@@ -7,6 +7,7 @@ mod collapse_failure;
 mod commit_durability;
 mod committed_snapshot_reader;
 mod dirty_frame_ceiling;
+mod durable_pins;
 mod exact_retry;
 mod group_commit;
 mod inline_chain_recovery;

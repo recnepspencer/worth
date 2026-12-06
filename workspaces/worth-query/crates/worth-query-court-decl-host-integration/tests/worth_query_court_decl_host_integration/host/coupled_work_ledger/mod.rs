@@ -1,4 +1,5 @@
 //! Coupled outputs report exactly the producer evaluations an authored batch causes.
+mod crash_reopen;
 mod direct_input;
 mod expected_head;
 mod gesture;
