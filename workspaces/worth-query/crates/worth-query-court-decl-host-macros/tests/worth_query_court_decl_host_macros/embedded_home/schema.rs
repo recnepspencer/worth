@@ -7,7 +7,10 @@ use worth_query_decl::facade::{
     worth_query_structured_value_binding, WorthQuery, WorthQueryAction, WorthQueryRecord,
     WorthQueryRelation, WorthQueryRow, WorthQuerySchema,
 };
-use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
+use worth_query_host::facade::primary_graph::{
+    WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial,
+};
+use worth_query_host::facade::worth_query_actions;
 
 use super::NotebookSchema;
 
@@ -123,6 +126,29 @@ pub struct Update {
 pub struct Remove {
     #[worth_query(scope = NoteRow::COL.id)]
     pub id: u64,
+}
+
+pub const FIRST_NOTE: u64 = 11;
+pub const SECOND_NOTE: u64 = 12;
+type NoteDecision = WorthQueryOperationBodyDecision<NotebookSchema, Note>;
+
+worth_query_actions! {
+    schema = NotebookSchema, context = Desktop, namespace = NOTEBOOK, member, program,
+    scope = NoteRow::COL.id, scope_const = FIRST_NOTE;
+
+    #[derive(Clone, Debug, Deserialize, Serialize, WorthQueryAction)]
+    #[worth_query(body, decision = NoteDecision, principal_only,
+        access(read_fields: [NoteRow::COL.id]; writes: [NoteRow::COL.priority];))]
+    pub struct PrioritizeFirst {
+        pub priority: u64,
+    }
+
+    #[derive(Clone, Debug, Deserialize, Serialize, WorthQueryAction)]
+    #[worth_query(body, decision = NoteDecision, principal_only, scope_const = SECOND_NOTE,
+        access(read_fields: [NoteRow::COL.id]; writes: [NoteRow::COL.priority];))]
+    pub struct PrioritizeSecond {
+        pub priority: u64,
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]

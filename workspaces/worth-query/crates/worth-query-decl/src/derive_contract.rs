@@ -113,6 +113,33 @@
 //! let selector = Rename::<4>::action_selector();
 //! assert_eq!(selector.composition_instance(), "root");
 //! assert!(matches!(selector.delivery(), ApplicationActionDeliveryDeclaration::RetainedCommit { .. }));
+//!
+//! const TASKS: ApplicationIdentityNamespace = worth_query_identity_namespace!("doc.board.tasks.v1");
+//! const DEFAULT_TASK: u64 = 1;
+//! worth_query_actions! {
+//!     schema = Schema, context = Context, namespace = TASKS, member, program,
+//!     scope = TaskRow::COL.task_key, scope_const = DEFAULT_TASK;
+//!
+//!     #[derive(Clone, Debug, serde::Serialize, WorthQueryAction)]
+//!     #[worth_query(decision = (), authorize(RenameTaskAbility),
+//!         access(read_fields: [TaskRow::COL.task_key]; writes: [TaskRow::COL.title];))]
+//!     pub struct Retitle {
+//!         pub title: String,
+//!     }
+//!
+//!     #[derive(Clone, Debug, serde::Serialize, WorthQueryAction)]
+//!     #[worth_query(decision = (), authorize(RenameTaskAbility), scope_const = 2, result = Done,
+//!         access(read_fields: [TaskRow::COL.task_key]; writes: [TaskRow::COL.due];))]
+//!     pub struct SetDue {
+//!         pub due: CanonicalDate,
+//!     }
+//! }
+//!
+//! fn action_result<Binding: ApplicationMutationBinding<Schema, ResultBinding = R>, R>() {}
+//! action_result::<RetitleBinding, UnitApplicationValueBinding>();
+//! action_result::<SetDueBinding, Done>();
+//! assert_eq!(RetitleOp::reference().name(), "RetitleOp");
+//! let _ = (RetitleInput, RetitleDelivery);
 //! ```
 //!
 //! `validate` names a `fn(&Action) -> Result<(), &'static str>`, exactly as

@@ -6,6 +6,8 @@
 //! Declare application meaning with the unified derive & program macros:
 //! - `#[derive(WorthQuerySchema)]`, `#[derive(WorthQueryRecord)]`,
 //!   `#[derive(WorthQueryRelation)]`, `#[derive(WorthQueryAction)]`
+//! - [`worth_query_actions!`](facade::worth_query_actions) shares coordinates
+//!   across actions while each action declares its authorization, access and decision.
 //! - `#[derive(WorthQueryRow)]` / `#[derive(WorthQueryProjection)]` (directly
 //!   usable as `result = MyRow` on queries)
 //! - `#[derive(WorthQuery)]` supporting `where_equal` / `where_not_equal` /

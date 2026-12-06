@@ -79,6 +79,16 @@ worth_query_home_program! {
                 operation: RemoveOp::reference().typed_body()
                     .delete(Note::reference()).finish_pure_definition();
             };
+            body_action(PrioritizeFirstBinding, PrioritizeFirstDelivery) {
+                operation: PrioritizeFirstOp::reference().typed_body()
+                    .assign_input(NoteRow::COL.priority, PrioritizeFirst::priority_input())
+                    .finish_pure_definition();
+            };
+            body_action(PrioritizeSecondBinding, PrioritizeSecondDelivery) {
+                operation: PrioritizeSecondOp::reference().typed_body()
+                    .assign_input(NoteRow::COL.priority, PrioritizeSecond::priority_input())
+                    .finish_pure_definition();
+            };
             invariant(NonzeroPriority) {
                 definition: priority_rule::definition();
                 rule: priority_rule::resolve;
@@ -249,6 +259,30 @@ fn close(home: Home<Notebook>) {
 fn memory_home_commits_typed_edits_and_rolls_back_a_refused_batch() {
     let home = open(None);
     edit_notebook(&home);
+    close(home);
+}
+
+#[test]
+fn grouped_actions_run_with_default_companions_and_distinct_scopes() {
+    let home = open(None);
+    let editor = session(&home, "editor");
+    for id in [FIRST_NOTE, SECOND_NOTE] {
+        editor
+            .run(Add {
+                editor: 1,
+                id,
+                priority: 1,
+            })
+            .unwrap();
+    }
+
+    editor.run(PrioritizeFirst { priority: 5 }).unwrap();
+    assert_eq!(priority(&editor, FIRST_NOTE), 5);
+    assert_eq!(priority(&editor, SECOND_NOTE), 1);
+
+    editor.run(PrioritizeSecond { priority: 9 }).unwrap();
+    assert_eq!(priority(&editor, FIRST_NOTE), 5);
+    assert_eq!(priority(&editor, SECOND_NOTE), 9);
     close(home);
 }
 

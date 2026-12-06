@@ -309,9 +309,9 @@ fn input_fields(input: &DeriveInput, action: &ActionDeclaration) -> Option<Token
     })
 }
 
-fn delivery(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenStream> {
+fn delivery(input: &DeriveInput, action: &ActionDeclaration) -> TokenStream {
     let decl = declaration();
-    let delivery = action.delivery.as_ref()?;
+    let delivery = &action.delivery;
     let header = Header::new(input);
     let (parameters, arguments, constraints) = header.split();
     let marker = header.companion(delivery);
@@ -335,7 +335,7 @@ fn delivery(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenStre
             }
         }
     });
-    Some(quote! {
+    quote! {
         #marker
         impl #parameters #decl::application_program::ApplicationActionDelivery<#schema, #binding #arguments>
             for #delivery #arguments #constraints
@@ -344,5 +344,5 @@ fn delivery(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenStre
             const IDENTITY: &'static str = #completion;
         }
         #composition
-    })
+    }
 }

@@ -13,6 +13,11 @@ Start with the unified application facade:
 - Show any refusal to an end user with [`WorthQueryUserFacingRefusal`]
   (`denial.user_message()`), keeping `{denial:?}` for developer logs.
 
+Use [`worth_query_actions!`] to share schema, context, namespace and scope
+defaults for actions registered with the program. For example, `Retitle`
+supplies `RetitleOp`, `RetitleBinding` and `RetitleDelivery` for registration.
+After installation, call `session.run(Retitle { title })`.
+
 Ordinary action owners retain the authentic installed runtime and complete installed action
 beyond construction. Applications keep their own runtime handle for fresh requests; operation
 keepalive grants no admission or cleanup. Bind initial workflow vocabulary before retaining

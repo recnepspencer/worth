@@ -1,19 +1,18 @@
 //! Action keys, capability lists and the one scope every action declares.
-use super::serde_names::{container_rename_rule, field_wire_name};
 use super::DERIVE;
+use crate::action_group::{ActionDefaults, FixedScopeDefaults};
 use crate::facade_paths::{declaration, fragment, host};
-use crate::grammar::{
-    flag, option_inner, token_group, type_list, unknown_key, value, visit_keys, Once,
-};
+use crate::grammar::{flag, token_group, type_list, unknown_key, value, visit_keys, Once};
 use crate::identity_member::{parse_member, DeclaredNamespace, RawMember};
 use proc_macro2::TokenStream;
-use std::collections::BTreeSet;
 use syn::meta::ParseNestedMeta;
-use syn::{DeriveInput, Expr, FieldsNamed, Ident, LitStr, Path, Type, Visibility};
+use syn::{DeriveInput, Expr, FieldsNamed, Ident, Path, Type};
 
 use crate::grammar::access_writes;
 mod identity;
+mod input_fields;
 mod scope;
+pub(super) use input_fields::InputField;
 pub(super) use scope::Scope;
 use scope::StructScopeKeys;
 
@@ -71,7 +70,7 @@ pub(super) struct ActionDeclaration {
     pub(super) operation: Ident,
     pub(super) identities: identity::ActionIdentities,
     pub(super) binding: Ident,
-    pub(super) delivery: Option<Ident>,
+    pub(super) delivery: Ident,
     pub(super) delivery_mode: Option<Type>,
     pub(super) composition: Option<(Type, Type)>,
     pub(super) result: Type,
@@ -96,15 +95,6 @@ pub(super) struct ActionDeclaration {
     pub(super) scope: Scope,
     /// Named fields of the input struct, each receiving a typed `<field>_input()`.
     pub(super) input_fields: Vec<InputField>,
-}
-
-pub(super) struct InputField {
-    pub(super) vis: Visibility,
-    pub(super) member: Ident,
-    pub(super) wire_name: LitStr,
-    /// The scalar value type (`T` for both `T` and `Option<T>`).
-    pub(super) value_ty: Type,
-    pub(super) optional: bool,
 }
 
 /// Every struct-level key, each written at most once.
@@ -132,8 +122,8 @@ struct Keys {
     scope: StructScopeKeys,
     validate: Once<Path>,
     workflow_requirements: Once<Expr>,
-    body: bool,
-    program: bool,
+    body: Once<bool>,
+    program: Once<bool>,
     capabilities: Vec<(Ident, Vec<Type>)>,
 }
 
@@ -141,18 +131,22 @@ impl ActionDeclaration {
     pub(super) fn parse(input: &DeriveInput, fields: Option<&FieldsNamed>) -> syn::Result<Self> {
         let mut keys = Keys::new();
         visit_keys(&input.attrs, |key, meta| keys.read(key, meta))?;
-        keys.delivery_mode.refuse_unless(
-            keys.delivery.is_set(),
-            "an action without a delivery marker",
-        )?;
-        keys.composition.refuse_unless(
-            keys.delivery.is_set(),
-            "an action without a delivery marker",
-        )?;
+        let defaults = ActionDefaults::from_attributes(&input.attrs)?;
+        let missing = input.ident.span();
+        if defaults.is_some() {
+            keys.require_group_contract(missing)?;
+        }
         keys.workflow_requirements.refuse_unless(
-            !keys.program,
+            !keys.program.is_set(),
             "an action marked `program`, which workflow requirements already imply",
         )?;
+        let program = keys.program.is_set()
+            || (!keys.workflow_requirements.is_set()
+                && defaults
+                    .as_ref()
+                    .is_some_and(|defaults| defaults.program.is_set()));
+        let default_scope = defaults.map(|defaults| keys.inherit_coordinates(defaults));
+        let body = keys.body.is_set();
         let (access, relation_markers) =
             access_writes::lower_relation_writes(keys.access.optional())?;
         let generic = !input.generics.params.is_empty();
@@ -173,64 +167,29 @@ impl ActionDeclaration {
                 "declare authorization once with authorize(...) or requires_abilities",
             ));
         }
-        let missing = input.ident.span();
-        let scope = scope::scope(input, fields, keys.scope.resolve()?)?;
+        let scope = scope::scope(input, fields, keys.scope, default_scope)?;
         let schema = keys.schema.required(missing, DERIVE)?;
-        let (result, decision) = if keys.body {
+        let decl = declaration();
+        let result = keys.result.optional().unwrap_or_else(
+            || syn::parse_quote!(#decl::application_schema::UnitApplicationValueBinding),
+        );
+        let decision = if body {
             let (selection, _) = scope.selected_column();
-            let (decl, host, frag) = (declaration(), host(), fragment());
-            (
-                keys.result.optional().unwrap_or_else(
-                    || syn::parse_quote!(#decl::application_schema::UnitApplicationValueBinding),
-                ),
-                keys.decision.optional().unwrap_or_else(|| {
-                    syn::parse_quote!(#host::primary_graph::WorthQueryOperationBodyDecision<
-                        #schema, <#selection as #frag::RecordSelection>::Entity
-                    >)
-                }),
-            )
+            let (host, frag) = (host(), fragment());
+            keys.decision.optional().unwrap_or_else(|| {
+                syn::parse_quote!(#host::primary_graph::WorthQueryOperationBodyDecision<
+                    #schema, <#selection as #frag::RecordSelection>::Entity
+                >)
+            })
         } else {
-            (
-                keys.result.required(missing, DERIVE)?,
-                keys.decision.required(missing, DERIVE)?,
-            )
+            keys.decision.required(missing, DERIVE)?
         };
-        let rename_rule = container_rename_rule(&input.attrs)?;
-        let mut input_fields = Vec::new();
-        let mut seen_wires = BTreeSet::new();
-        if let Some(named) = fields {
-            for field in &named.named {
-                if crate::grammar::is_phantom_data(&field.ty) {
-                    continue;
-                }
-                let Some(wire_name) = field_wire_name(field, rename_rule)? else {
-                    continue;
-                };
-                if !seen_wires.insert(wire_name.value()) {
-                    return Err(syn::Error::new(
-                        wire_name.span(),
-                        format!(
-                            "duplicate serialized input member name `{}`",
-                            wire_name.value()
-                        ),
-                    ));
-                }
-                let Some(member) = field.ident.clone() else {
-                    continue;
-                };
-                let (optional, value_ty) = match option_inner(&field.ty) {
-                    Some(inner) => (true, inner.clone()),
-                    None => (false, field.ty.clone()),
-                };
-                input_fields.push(InputField {
-                    vis: field.vis.clone(),
-                    member,
-                    wire_name,
-                    value_ty,
-                    optional,
-                });
-            }
-        }
+        let intent = &input.ident;
+        let input_name = identity::companion_name(intent, keys.input.optional(), "Input");
+        let operation = identity::companion_name(intent, keys.operation.optional(), "Op");
+        let binding = identity::companion_name(intent, keys.binding.optional(), "Binding");
+        let delivery = identity::companion_name(intent, keys.delivery.optional(), "Delivery");
+        identity::require_distinct_names(intent, &[&input_name, &operation, &binding, &delivery])?;
         Ok(Self {
             scope,
             schema,
@@ -240,11 +199,11 @@ impl ActionDeclaration {
                 keys.member.optional(),
                 &input.ident,
             )?,
-            input: keys.input.required(missing, DERIVE)?,
-            operation: keys.operation.required(missing, DERIVE)?,
+            input: input_name,
+            operation,
             identities: keys.identities.finish(),
-            binding: keys.binding.required(missing, DERIVE)?,
-            delivery: keys.delivery.optional(),
+            binding,
+            delivery,
             delivery_mode: keys.delivery_mode.optional(),
             composition: keys.composition.optional(),
             result,
@@ -254,14 +213,14 @@ impl ActionDeclaration {
             require_from_query: keys.require_from_query.optional(),
             inspection_disclosure: keys.inspection_disclosure.optional(),
             validate: keys.validate.optional(),
-            body: keys.body,
-            program: keys.program,
+            body,
+            program,
             workflow_requirements: keys.workflow_requirements.optional(),
             access,
             abilities: keys.abilities.optional().unwrap_or_default(),
             principal_only,
             capabilities,
-            input_fields,
+            input_fields: input_fields::parse(&input.attrs, fields)?,
         })
     }
 }
@@ -292,8 +251,8 @@ impl Keys {
             scope: StructScopeKeys::new(),
             validate: Once::new("validate"),
             workflow_requirements: Once::new("workflow_requirements"),
-            body: false,
-            program: false,
+            body: Once::new("body"),
+            program: Once::new("program"),
             capabilities: Vec::new(),
         }
     }
@@ -333,12 +292,47 @@ impl Keys {
             "scope_const" => self.scope.constant.set(meta, value(meta)?),
             "scope_column" => self.scope.column.set(meta, value(meta)?),
             "validate" => self.validate.set(meta, validator(meta)?),
-            "body" => flag(meta).map(|body| self.body = body),
-            "program" => flag(meta).map(|program| self.program = program),
+            "body" => self.body.set(meta, flag(meta)?),
+            "program" => self.program.set(meta, flag(meta)?),
             "workflow_requirements" => self.workflow_requirements.set(meta, value(meta)?),
             _ if CAPABILITIES.contains(&key) => self.capability(meta, key),
             _ => Err(unknown_key(meta, DERIVE, STRUCT_KEYS)),
         }
+    }
+
+    fn require_group_contract(&self, span: proc_macro2::Span) -> syn::Result<()> {
+        for (present, required) in [
+            (
+                self.abilities.is_set() || self.principal_only.is_set(),
+                "`authorize(...)` or `principal_only`",
+            ),
+            (self.access.is_set(), "`access(...)`"),
+            (self.decision.is_set(), "`decision = ..`"),
+        ] {
+            if !present {
+                return Err(syn::Error::new(
+                    span,
+                    format!("a grouped action requires {required}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn inherit_coordinates(&mut self, defaults: ActionDefaults) -> FixedScopeDefaults {
+        if !self.schema.is_set() {
+            self.schema = defaults.schema;
+        }
+        if !self.context.is_set() {
+            self.context = defaults.context;
+        }
+        if !self.namespace.is_set() {
+            self.namespace = defaults.namespace;
+        }
+        if !self.member.is_set() {
+            self.member = defaults.member;
+        }
+        defaults.scope
     }
 
     /// `reads(Task, ..)` and the other inline capability lists, once each.
