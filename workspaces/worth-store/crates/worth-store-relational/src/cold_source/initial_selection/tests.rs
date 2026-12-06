@@ -8,7 +8,7 @@ use worth_relational::facade::durability::{
     RelationalDurableColdSource, RelationalDurableMemberLocator,
 };
 use worth_store::physical_runtime::{
-    AnchoredRecordMember, AnchoredRecordPublication, AnchoredRecordPublished,
+    AnchoredRecordMember, AnchoredRecordName, AnchoredRecordPublication, AnchoredRecordPublished,
     PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
 

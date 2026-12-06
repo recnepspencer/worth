@@ -7,7 +7,7 @@ use worth_relational::facade::durability::{
     RelationalDurableRecoverySource,
 };
 use worth_store::physical_runtime::{
-    AnchoredRecordMember, AnchoredRecordPublication, OrderedJournalPublication,
+    AnchoredRecordMember, AnchoredRecordName, AnchoredRecordPublication, OrderedJournalPublication,
     PhysicalMutationDeadline,
 };
 
