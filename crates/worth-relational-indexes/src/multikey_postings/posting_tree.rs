@@ -64,18 +64,7 @@ impl<R: Copy + Ord> PostingTree<R> {
 
     fn insert_split(&self, entry: PostingEntry<R>) -> (Link<R>, Option<Link<R>>) {
         match &self.node {
-            PostingNode::Leaf(block) => {
-                let mut entries = block.entries.clone();
-                match entries.binary_search_by_key(&entry.row_id, |value| value.row_id) {
-                    Ok(position) => entries[position] = entry,
-                    Err(position) => entries.insert(position, entry),
-                }
-                let split = (entries.len() > POSTING_BLOCK_SIZE).then(|| {
-                    let right = entries.split_off(entries.len() / 2);
-                    Self::leaf(PostingBlock::from_entries(right))
-                });
-                (Self::leaf(PostingBlock::from_entries(entries)), split)
-            }
+            PostingNode::Leaf(block) => Self::insert_leaf(block, entry),
             PostingNode::Branch(children) => {
                 let position = child_position(children, entry.row_id);
                 let (updated, split) = children[position].insert_split(entry);
@@ -87,6 +76,39 @@ impl<R: Copy + Ord> PostingTree<R> {
                 (Self::branch(children), None)
             }
         }
+    }
+
+    fn insert_leaf(block: &PostingBlock<R>, entry: PostingEntry<R>) -> (Link<R>, Option<Link<R>>) {
+        let (position, tail_start) = match block
+            .entries
+            .binary_search_by_key(&entry.row_id, |value| value.row_id)
+        {
+            Ok(position) => (position, position + 1),
+            Err(position) => (position, position),
+        };
+        let (head, tail) = (&block.entries[..position], &block.entries[tail_start..]);
+        let len = head.len() + 1 + tail.len();
+        let mut entries = head
+            .iter()
+            .copied()
+            .chain(std::iter::once(entry))
+            .chain(tail.iter().copied());
+        let left_len = if len > POSTING_BLOCK_SIZE {
+            len / 2
+        } else {
+            len
+        };
+        let left = Self::copy_leaf(entries.by_ref().take(left_len), left_len);
+        let right = (left_len < len).then(|| Self::copy_leaf(entries, len - left_len));
+        (left, right)
+    }
+
+    // Each leaf is immutable. Allocate its final extent directly so historical
+    // roots never retain capacity for an insertion that must copy the leaf.
+    fn copy_leaf(entries: impl Iterator<Item = PostingEntry<R>>, len: usize) -> Link<R> {
+        let mut block = Vec::with_capacity(len);
+        block.extend(entries);
+        Self::leaf(PostingBlock::from_entries(block))
     }
 
     /// Copy one path and, on underflow, at most one sibling at each level.
@@ -115,9 +137,11 @@ impl<R: Copy + Ord> PostingTree<R> {
                 if block.entries.len() == 1 {
                     return None;
                 }
-                let mut entries = block.entries.clone();
-                entries.remove(position);
-                Some(Self::leaf(PostingBlock::from_entries(entries)))
+                let entries = block.entries[..position]
+                    .iter()
+                    .chain(&block.entries[position + 1..])
+                    .copied();
+                Some(Self::copy_leaf(entries, block.entries.len() - 1))
             }
             PostingNode::Branch(children) => {
                 let mut children = children.clone();

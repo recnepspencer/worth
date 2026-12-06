@@ -16,8 +16,44 @@ impl<T: Clone> CloneFence<u8> for T {}
 // Adding a Clone implementation makes inference ambiguous here.
 const _: fn() = <MultikeyPostingIndex<u32, u64> as CloneFence<_>>::require_non_clone;
 
+// The allocator counters are process-global, so the measurement runs alone in
+// a child test process instead of beside other tests in this binary.
 #[test]
 fn posting_update_allocation_across_retained_snapshots() {
+    let output = worth_harness::facade::process_deadline::output(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .arg(
+                concat!(module_path!(), "::isolated_posting_update_allocation_probe")
+                    .split_once("::")
+                    .unwrap()
+                    .1,
+            )
+            .arg("--exact")
+            .arg("--test-threads=1")
+            .env("WORTH_POSTING_UPDATE_ALLOCATION_PROBE", "1"),
+    )
+    .expect("isolated posting allocation probe starts");
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{report}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        report.contains("1 passed"),
+        "isolated probe ran no test:\n{report}"
+    );
+}
+
+#[test]
+fn isolated_posting_update_allocation_probe() {
+    if std::env::var_os("WORTH_POSTING_UPDATE_ALLOCATION_PROBE").is_none() {
+        return;
+    }
+    // Over 64 updates a tenfold corpus adds O(log n) path copies, measured at
+    // about 126 KiB. Twice that still rejects copying the 10k-entry posting
+    // list on each update, which costs megabytes.
+    const EXTRA_PATH_COPY_BYTES: usize = 256 << 10;
     for retained in [1, 10, 100] {
         let small = measure_updates(1_000, retained);
         let large = measure_updates(10_000, retained);
@@ -26,7 +62,9 @@ fn posting_update_allocation_across_retained_snapshots() {
             4 * (large.allocations + large.reallocations)
                 <= 5 * (small.allocations + small.reallocations)
         );
-        assert!(4 * large.bytes_allocated <= 5 * small.bytes_allocated);
+        assert!(
+            large.bytes_allocated.saturating_sub(small.bytes_allocated) <= EXTRA_PATH_COPY_BYTES
+        );
         assert!(4 * large.bytes_reallocated <= 5 * small.bytes_reallocated);
     }
 }
