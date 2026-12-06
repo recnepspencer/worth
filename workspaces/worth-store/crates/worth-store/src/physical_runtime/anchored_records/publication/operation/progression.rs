@@ -271,7 +271,14 @@ pub(super) fn settle_accepted(
     match state.kind {
         AnchoredRecordStepKind::Members { .. } => {
             if completed.persisted_records().len() != state.contents.len() {
-                return Err(append_failure_locked(&state, crate::physical_runtime::record_serving::DurableRecordAppendFailure::CompletedWithoutRecords).into());
+                let failure = append_failure_locked(
+                    &state,
+                    crate::physical_runtime::record_serving::DurableRecordAppendFailure::CompletedWithoutRecords,
+                );
+                let staging_open = retire_failed(&mut state);
+                drop(state);
+                drop(staging_open);
+                return Err(failure.into());
             }
             let contents = std::mem::take(&mut state.contents);
             state
@@ -295,12 +302,17 @@ pub(super) fn settle_accepted(
                 .is_some_and(|plan| plan.ledger.is_some());
             let selected = completed.persisted_records();
             if selected.len() != super::anchor_step::anchor_records(ledger) {
+                let staging_open = retire_failed(&mut state);
+                drop(state);
+                drop(staging_open);
                 return Err(AnchoredRecordPublicationFailure::CompletedWithoutRecord.into());
             }
-            let plan = state
-                .final_selection
-                .take()
-                .ok_or(AnchoredRecordOperationFailure::Stopped)?;
+            let Some(plan) = state.final_selection.take() else {
+                let staging_open = retire_failed(&mut state);
+                drop(state);
+                drop(staging_open);
+                return Err(AnchoredRecordOperationFailure::Stopped);
+            };
             let membership = plan.membership.bind_selected(SelectedRecord {
                 record: selected[0],
                 record_sha256: plan.record_sha256,

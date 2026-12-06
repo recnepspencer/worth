@@ -111,7 +111,7 @@ impl AnchoredRecords<'_> {
             return Err(Failure::Staging(AnchoredRecordStagingRefusal::ReservedLedger).into());
         }
         let owner = self.runtime.anchored_publication_owner();
-        {
+        let (active_publication, busy) = {
             let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
             if state.unresolved.contains(&publication.name.anchor())
                 || (publication.staging.is_some()
@@ -119,22 +119,24 @@ impl AnchoredRecords<'_> {
             {
                 return Err(Failure::Unresolved.into());
             }
-            let active = state
-                .active
+            let active_publication = state.active.as_ref().and_then(Weak::upgrade);
+            let active = active_publication
                 .as_ref()
-                .and_then(Weak::upgrade)
-                .is_some_and(|active| {
-                    let state = active.state();
-                    state.live
-                });
-            if state.admitting || active {
-                return Err(AnchoredRecordOperationFailure::Busy);
+                .is_some_and(|active| active.state().live);
+            let busy = state.admitting || active;
+            if !busy {
+                state.admitting = true;
             }
-            state.admitting = true;
+            (active_publication, busy)
+        };
+        if busy {
+            drop(active_publication);
+            return Err(AnchoredRecordOperationFailure::Busy);
         }
         let _reservation = AdmissionReservation {
             owner: owner.clone(),
         };
+        drop(active_publication);
         let name = publication.name;
         let capacity = BatchCapacity::of(self.runtime, publication.placement);
         let members = AdmittedMembers::admit(publication.members, capacity)?;
