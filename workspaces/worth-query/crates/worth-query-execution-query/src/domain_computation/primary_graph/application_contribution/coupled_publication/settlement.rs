@@ -93,15 +93,10 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                 continue;
             };
             let completion = prepared.completion();
-            let provider = &self.application.primary_provider;
             let effected = published.is_some()
                 || unpublished.is_some()
                 || prepared.has_original_completion()
-                || provider
-                    .inspect_pending_application_idempotency(
-                        self.before.observation().lifecycle_incarnation(),
-                    )
-                    .is_some();
+                || self.has_resumable_publication();
             let outcome = if effected {
                 writer.producer.coupled_executor().complete_coupled_writer(
                     execution,

@@ -22,6 +22,7 @@ pub(super) fn application_commit_cause(
         | Kind::DomainValueRejected
         | Kind::WorkflowSettlementDenied { .. }
         | Kind::ProductBasisStale
+        | Kind::ExpectedHeadMoved
         | Kind::UniqueIndexUnavailable
         | Kind::ActiveSnapshotCapacityExhausted { .. }
         | Kind::RetentionCapacityExhausted

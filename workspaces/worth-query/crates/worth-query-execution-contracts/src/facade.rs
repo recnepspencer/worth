@@ -26,6 +26,7 @@ pub use crate::conditional_owner::*;
 pub use crate::dispatch_journal_denial::*;
 pub use crate::entity_key::*;
 pub use crate::entity_resolution_denial::*;
+pub use crate::expected_head::WorthQueryExpectedHead;
 pub use crate::generated_output_invariant_denial::*;
 pub use crate::home_retirement_owner::*;
 pub use crate::keyed_entity_refusal::*;

@@ -53,6 +53,7 @@ where
         prepared: super::super::authorization::PreparedMutation<Schema, Intent::Binding>,
         decision_work: &mut worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
     ) -> Result<
         HandlerPreparation<'request, Schema, Intent::Binding>,
         WorthQueryApplicationRequestMutationDenial,
@@ -65,13 +66,27 @@ where
         {
             return Ok(HandlerPreparation::Settled(outcome));
         }
+        if expected_head.is_some_and(|expected| !admission.matches_expected_head(expected)) {
+            use worth_query_execution::facade::primary_graph::{
+                WorthQueryApplicationCommitDenial, WorthQueryApplicationUncommitted,
+            };
+            return Ok(HandlerPreparation::Settled(
+                WorthQueryApplicationMutationOutcome::Commit(
+                    WorthQueryApplicationUncommitted::Denied(
+                        WorthQueryApplicationCommitDenial::expected_head_moved(),
+                    ),
+                ),
+            ));
+        }
         if let Some(pending) = prepared.pending_source {
             pending
                 .consume_into(self.request.application, phase, &mut admission)
                 .map_err(WorthQueryApplicationRequestMutationDenial::SourceExpectation)?;
         }
         let workflow_authority = self.workflow_authority().and_then(|slot| slot.take());
-        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE.requires_workflow_authority() {
+        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE
+            .requires_workflow_authority()
+        {
             workflow_authority
                 .as_ref()
                 .ok_or(WorthQueryApplicationRequestMutationDenial::WorkflowAuthoritySpent)?

@@ -27,6 +27,7 @@ struct PhysicalResidencyWorkAccess {
     writeback: FrameWritebackPort,
     lifecycle: Arc<crate::physical_runtime::lifecycle::LifecycleState>,
     carried_inline_page: super::carried_inline_page_slot::CarriedInlinePageSlot,
+    carried_manifest: super::carried_manifest_slot::CarriedManifestSlot,
 }
 
 const _: () =
@@ -93,6 +94,7 @@ impl PhysicalResidencyWorkPort {
                 writeback,
                 lifecycle,
                 carried_inline_page: Default::default(),
+                carried_manifest: Default::default(),
             }),
             source,
         }
@@ -123,6 +125,21 @@ impl PhysicalResidencyWorkPort {
         &self,
     ) -> Option<crate::physical_runtime::integrity::CarriedInlinePageAdmission> {
         self.access.carried_inline_page.take()
+    }
+
+    /// Carries a committed member's staged manifest blocks to the next
+    /// commit's reads, replacing the previous commit's; `None` clears them.
+    pub(in crate::physical_runtime::record_serving) fn carry_manifest_frames(
+        &self,
+        carried: Option<crate::physical_runtime::integrity::CarriedManifestFrames>,
+    ) {
+        self.access.carried_manifest.replace(carried);
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn carried_manifest_frames(
+        &self,
+    ) -> Option<Arc<crate::physical_runtime::integrity::CarriedManifestFrames>> {
+        self.access.carried_manifest.snapshot()
     }
 
     pub(in crate::physical_runtime::record_serving) fn for_scan(mut self) -> Self {

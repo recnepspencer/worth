@@ -5,6 +5,7 @@ use super::producer::{
     execution, registry, synchronous_outputs, WorthQueryOutputDemandDenial,
     WorthQueryOutputDemandDenialKind,
 };
+use crate::domain_computation::primary_graph::provider::pending_application_publication::WorthQueryPendingApplicationIdempotency;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::CleanupRequiredInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -290,6 +291,19 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             && self.denial.borrow().is_none()
             && self.abort_failures.borrow().is_empty()
     }
+    fn has_resumable_publication(&self) -> bool {
+        // A reserved slot only fences preparation. Member completion can
+        // resume publication once the root installs the performed custody.
+        matches!(
+            self.application
+                .primary_provider
+                .inspect_pending_application_idempotency(
+                    self.before.observation().lifecycle_incarnation(),
+                ),
+            Some(WorthQueryPendingApplicationIdempotency::Pending(_))
+        )
+    }
+
     pub fn settle_writers(
         &self, execution: &worth_execution::ExecutionRequest<'_, '_>,
         root: crate::domain_computation::primary_graph::application_attempt::WorthQueryProviderProgressionOutcome,
@@ -306,14 +320,9 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                 unreachable!("whole candidate prepares each writer before World")
             };
             let completion = prepared.completion();
-            let provider = &self.application.primary_provider;
             let effected = unpublished.is_some()
                 || prepared.has_original_completion()
-                || provider
-                    .inspect_pending_application_idempotency(
-                        self.before.observation().lifecycle_incarnation(),
-                    )
-                    .is_some();
+                || self.has_resumable_publication();
             let outcome = if effected {
                 writer.producer.coupled_executor().complete_coupled_writer(
                     execution,

@@ -33,8 +33,8 @@ The decided vectors are reproduced by the Rust court
 `record_framing/crc32c_equivalence.rs`
 (`checksum_reproduces_the_lean_model_vectors`).
 -/
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c.rs:25-55 sha256:f221e7155331731ed81d394e1e9483ed291d689cc19d6e049704df43ca7107b5
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c.rs:70-109 sha256:27f926f142d76af3dab352a829c15b961db754256e1c1c99593083edca73797b
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c.rs:25-55 sha256:7ac1d33b6a16d8aa24ae61dd313c0bdf818d5f2c380f523b1fb3ddb450761d46
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c.rs:70-106 sha256:e1bcd95bb6a708b01a37c6f2ffbf5a4b41422a10456cfaf1183da8e375f50bd5
 
 namespace Crc32cSlicing
 
@@ -303,7 +303,7 @@ theorem wordRound_eq (c : Reg) (w0 w1 w2 w3 w4 w5 w6 w7 : Byte) :
   ac_nf
 
 
-/-- `update`: eight-byte rounds over `chunks_exact(8)`, then one byte round
+/-- `update`: eight-byte rounds over `as_chunks::<8>()`, then one byte round
     per remainder byte. -/
 def update : Reg → List Byte → Reg
   | c, w0 :: w1 :: w2 :: w3 :: w4 :: w5 :: w6 :: w7 :: rest =>

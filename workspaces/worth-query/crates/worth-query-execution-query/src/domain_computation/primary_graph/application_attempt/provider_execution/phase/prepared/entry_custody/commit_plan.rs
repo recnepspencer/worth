@@ -50,6 +50,7 @@ enum CommitKind<'a, Schema> {
 struct OrdinaryCommit<'a, Schema> {
     lane: PublicationLane<'a, Schema>,
     causality: ApplicationCommitCausality,
+    expected_head: Option<&'a worth_query_execution_contracts::facade::WorthQueryExpectedHead>,
     observation: OutputObservation,
     client: ClientObservation,
 }
@@ -97,6 +98,7 @@ impl<'a, Schema> CommitPlan<'a, Schema> {
             kind: CommitKind::Ordinary(OrdinaryCommit {
                 lane: PublicationLane::Direct,
                 causality: ApplicationCommitCausality::Ordinary,
+                expected_head: None,
                 observation: OutputObservation::Discard,
                 client: ClientObservation::Discard,
             }),
@@ -127,6 +129,16 @@ impl<'a, Schema> CommitPlan<'a, Schema> {
     pub fn causality(mut self, causality: ApplicationCommitCausality) -> Self {
         if let CommitKind::Ordinary(ordinary) = &mut self.kind {
             ordinary.causality = causality;
+        }
+        self
+    }
+
+    pub fn at_expected_head(
+        mut self,
+        expected: &'a worth_query_execution_contracts::facade::WorthQueryExpectedHead,
+    ) -> Self {
+        if let CommitKind::Ordinary(ordinary) = &mut self.kind {
+            ordinary.expected_head = Some(expected);
         }
         self
     }

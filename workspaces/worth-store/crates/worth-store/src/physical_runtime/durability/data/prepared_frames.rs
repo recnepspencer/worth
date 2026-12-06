@@ -1,13 +1,10 @@
 use worth_proof::CanonicalVec;
-use worth_store_physical_format::{
-    encode_data_frame_page_lsn, DurableFrameKind, PhysicalRecordFormatDeclaration,
-    PhysicalRewriteRedo,
-};
+use worth_store_physical_format::{PhysicalRecordFormatDeclaration, PhysicalRewriteRedo};
 use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use super::page_wal_basis::PageWalStampDenial;
 use super::{
-    CertifiedPriorPageBasis, PageWalBasis, PhysicalDataFrameIdentity, PhysicalDataFrameKind,
+    AdmittedDataFrame, CertifiedPriorPageBasis, PageWalBasis, PhysicalDataFrameIdentity,
     PhysicalRedoLsn, PhysicalRedoTargetClaim,
 };
 
@@ -26,10 +23,9 @@ pub enum PhysicalDataPlanBindingDenial {
 }
 
 pub(in crate::physical_runtime) struct PreparedPhysicalDataFrame {
-    target: PhysicalDataFrameIdentity,
     prior: CertifiedPriorPageBasis,
     redo_ordinals: CanonicalVec<u32>,
-    bytes: Vec<u8>,
+    frame: AdmittedDataFrame,
 }
 
 pub(in crate::physical_runtime) struct PreparedFrameDataPlan {
@@ -40,7 +36,7 @@ pub(in crate::physical_runtime) struct PreparedFrameDataPlan {
 
 pub(in crate::physical_runtime) struct WalBoundPhysicalDataFrame {
     basis: PageWalBasis,
-    bytes: Vec<u8>,
+    frame: AdmittedDataFrame,
 }
 
 pub(in crate::physical_runtime) struct WalBoundFrameDataPlan {
@@ -51,9 +47,9 @@ pub(in crate::physical_runtime) struct WalBoundFrameDataPlan {
 }
 
 impl PreparedPhysicalDataFrame {
-    /// Admits one candidate data frame with a single decode: `admits_bytes`
+    /// Admits one candidate data frame with a single decode: admission
     /// verifies framing, CRC32C, kind, format, length, and the target's page
-    /// or chunk identity, and returns the verified embedded page LSN so this
+    /// or chunk identity, and carries the verified embedded page LSN so this
     /// check ties the frame bytes to `prior.page_lsn()` without decoding twice.
     pub(in crate::physical_runtime) fn new(
         target: PhysicalDataFrameIdentity,
@@ -62,21 +58,21 @@ impl PreparedPhysicalDataFrame {
         bytes: Vec<u8>,
         format: PhysicalRecordFormatDeclaration,
     ) -> Result<Self, PhysicalDataPlanBindingDenial> {
-        if !prior.admits_target(target)
-            || target.admits_bytes(format, &bytes) != Some(prior.page_lsn())
-        {
+        if !prior.admits_target(target) {
             return Err(PhysicalDataPlanBindingDenial::InvalidFrame);
         }
+        let frame = AdmittedDataFrame::admit(target, format, bytes)
+            .filter(|frame| frame.page_lsn() == prior.page_lsn())
+            .ok_or(PhysicalDataPlanBindingDenial::InvalidFrame)?;
         let redo_ordinals = CanonicalVec::try_from_sorted(redo_ordinals)
             .map_err(|_| PhysicalDataPlanBindingDenial::EmptyRedoDelta)?;
         if redo_ordinals.as_slice().is_empty() {
             return Err(PhysicalDataPlanBindingDenial::EmptyRedoDelta);
         }
         Ok(Self {
-            target,
             prior,
             redo_ordinals,
-            bytes,
+            frame,
         })
     }
 }
@@ -84,7 +80,7 @@ impl PreparedPhysicalDataFrame {
 impl PreparedFrameDataPlan {
     pub(in crate::physical_runtime) fn frame_count_and_bytes(&self) -> (u64, u64) {
         let bytes = self.frames.iter().fold(0u64, |acc, frame| {
-            acc.saturating_add(frame.bytes.len() as u64)
+            acc.saturating_add(frame.frame.bytes().len() as u64)
         });
         (self.frames.len() as u64, bytes)
     }
@@ -131,7 +127,8 @@ impl PreparedFrameDataPlan {
             u64,
         >::new();
         for frame in &self.frames {
-            let artifact = frame.target.coordinate().artifact();
+            let target = frame.frame.target();
+            let artifact = target.coordinate().artifact();
             if !matches!(
                 artifact,
                 worth_store_physical_format::RecordArtifactFile::Segment { .. }
@@ -140,7 +137,7 @@ impl PreparedFrameDataPlan {
                 continue;
             }
             let entry = charges.entry(artifact).or_insert(0);
-            *entry = entry.saturating_add(u64::from(frame.target.coordinate().length()));
+            *entry = entry.saturating_add(u64::from(target.coordinate().length()));
         }
         charges.into_iter().collect()
     }
@@ -182,33 +179,8 @@ impl WalBoundFrameDataPlan {
         self.rewrite
     }
 
-    pub(in crate::physical_runtime) fn into_prepared(mut self) -> PreparedFrameDataPlan {
-        let frames = self
-            .frames
-            .drain(..)
-            .map(|mut frame| {
-                encode_data_frame_page_lsn(
-                    &mut frame.bytes,
-                    durable_kind(frame.basis.target().kind()),
-                    frame.basis.prior().page_lsn(),
-                )
-                .expect("a WAL-bound frame was admitted from this exact durable frame");
-                PreparedPhysicalDataFrame {
-                    target: frame.basis.target(),
-                    prior: frame.basis.prior(),
-                    redo_ordinals: CanonicalVec::try_from_sorted(
-                        frame
-                            .basis
-                            .delta()
-                            .iter()
-                            .map(|redo| redo.ordinal())
-                            .collect(),
-                    )
-                    .expect("the bound delta preserves canonical nonempty ordinals"),
-                    bytes: frame.bytes,
-                }
-            })
-            .collect();
+    pub(in crate::physical_runtime) fn into_prepared(self) -> PreparedFrameDataPlan {
+        let frames = self.frames.into_iter().map(unbind_frame).collect();
         PreparedFrameDataPlan {
             frames,
             record_count: self.record_count,
@@ -223,7 +195,7 @@ impl WalBoundPhysicalDataFrame {
     }
 
     pub(in crate::physical_runtime) fn bytes(&self) -> &[u8] {
-        &self.bytes
+        self.frame.bytes()
     }
 }
 
@@ -248,28 +220,22 @@ fn bind_frames(
         };
         // The stamp leaves the bytes unchanged when it refuses, so the
         // restored frame is exactly the frame that was admitted.
-        let basis =
-            match PageWalBasis::stamp_frame(frame.target, frame.prior, delta, &mut frame.bytes) {
-                Ok(basis) => basis,
-                Err(denial) => {
-                    let denial = match denial {
-                        PageWalStampDenial::NotCausalExtension => {
-                            PhysicalDataPlanBindingDenial::InvalidWalBasis
-                        }
-                        PageWalStampDenial::InvalidFrame => {
-                            PhysicalDataPlanBindingDenial::InvalidFrame
-                        }
-                    };
-                    return Err((restore(bound, frame, remaining), denial));
-                }
-            };
-        let claim = PhysicalRedoTargetClaim::new(frame.target, basis.resulting_payload_digest());
+        let basis = match PageWalBasis::stamp_frame(frame.prior, delta, &mut frame.frame) {
+            Ok(basis) => basis,
+            Err(PageWalStampDenial::NotCausalExtension) => {
+                return Err((
+                    restore(bound, frame, remaining),
+                    PhysicalDataPlanBindingDenial::InvalidWalBasis,
+                ));
+            }
+        };
+        let claim = PhysicalRedoTargetClaim::new(basis.target(), basis.resulting_payload_digest());
         for ordinal in frame.redo_ordinals.as_slice() {
             targets[*ordinal as usize].push(claim);
         }
         bound.push(WalBoundPhysicalDataFrame {
             basis,
-            bytes: frame.bytes,
+            frame: frame.frame,
         });
     }
     let mut redo_targets = Vec::with_capacity(targets.len());
@@ -328,15 +294,11 @@ fn restore(
         .collect()
 }
 
+/// Restamps the prior page LSN the frame was admitted at, restoring the
+/// admitted bytes exactly.
 fn unbind_frame(mut frame: WalBoundPhysicalDataFrame) -> PreparedPhysicalDataFrame {
-    encode_data_frame_page_lsn(
-        &mut frame.bytes,
-        durable_kind(frame.basis.target().kind()),
-        frame.basis.prior().page_lsn(),
-    )
-    .expect("a WAL-bound frame was admitted from this exact durable frame");
+    frame.frame.restamp(frame.basis.prior().page_lsn());
     PreparedPhysicalDataFrame {
-        target: frame.basis.target(),
         prior: frame.basis.prior(),
         redo_ordinals: CanonicalVec::try_from_sorted(
             frame
@@ -347,13 +309,6 @@ fn unbind_frame(mut frame: WalBoundPhysicalDataFrame) -> PreparedPhysicalDataFra
                 .collect(),
         )
         .expect("the bound delta preserves canonical nonempty ordinals"),
-        bytes: frame.bytes,
-    }
-}
-
-const fn durable_kind(kind: PhysicalDataFrameKind) -> DurableFrameKind {
-    match kind {
-        PhysicalDataFrameKind::InlinePage => DurableFrameKind::InlinePage,
-        PhysicalDataFrameKind::ExtentChunk => DurableFrameKind::Extent,
+        frame: frame.frame,
     }
 }

@@ -25,6 +25,7 @@ pub use recovery_wal_admission::{
     IntegrityAdmittedRecoveryWalSegmentBuilder, PhysicalRecoveryWalInventoryBacking,
     RecoveryWalAllocationDenial, RecoveryWalIntegrityAdmissionDenial,
 };
+pub(in crate::physical_runtime) use resident_admission::carried_manifest::CarriedManifestFrames;
 pub(in crate::physical_runtime) use resident_admission::carried_page::{
     CarriedInlinePageAdmission, CarriedInlinePageProjection,
 };

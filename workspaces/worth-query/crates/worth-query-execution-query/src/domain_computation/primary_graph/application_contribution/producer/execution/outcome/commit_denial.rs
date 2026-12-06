@@ -21,7 +21,7 @@ pub fn stopped(
     use WorthQueryApplicationCommitDenialKind as Kind;
     let execution = cause.map(|cause| (stage, cause));
     let failure = match (execution, kind) {
-        (_, Kind::ProductBasisStale) => denial(
+        (_, Kind::ProductBasisStale | Kind::ExpectedHeadMoved) => denial(
             WorthQueryOutputDemandDenialKind::PublicationStale,
             identity.to_owned(),
         )

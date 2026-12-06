@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableFreeSpaceManifestHeader, FreeSpaceBlockReference,
+    sealed_frame_artifact_checksum, DurableFreeSpaceManifestHeader, FreeSpaceBlockReference,
     FreeSpaceKey, PhysicalFreeSpaceMembershipBlock, RecordArtifactFile,
     RecordFreeSpaceManifestEntry,
 };
@@ -378,7 +378,12 @@ impl<S: FreeSpaceBlockSource> FreeSpacePlanner<'_, S> {
 
     fn stage(&mut self, block: PhysicalFreeSpaceMembershipBlock) -> FreeSpaceBlockReference {
         let bytes = block.encode(self.format.declaration());
-        let reference = block.reference(durable_artifact_checksum(&bytes));
+        // The block was just sealed, so the checksum of every byte follows
+        // from its stored frame checksum without a second pass.
+        let reference = block.reference(
+            sealed_frame_artifact_checksum(&bytes)
+                .expect("an encoded membership block is a sealed frame"),
+        );
         self.blocks.push((
             RecordArtifactFile::FreeSpaceMembershipBlock {
                 generation: self.generation,

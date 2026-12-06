@@ -33,8 +33,8 @@ use worth_query_publication::facade::application_entry::{
 use crate::application_home::WorthQueryApplicationHome;
 
 mod action;
-pub(crate) mod global;
 mod audit;
+pub(crate) mod global;
 pub use audit::{SessionAudit, SessionAuditDenial};
 mod authority;
 pub use authority::{PrincipalModel, SessionAuthority};
@@ -382,6 +382,7 @@ worth_query_admission::query_denial_report!(
         Self::DomainDenied(cause) => (from cause.as_ref()),
         Self::Uncommitted(cause) => (from cause.as_ref()),
         Self::AlreadyCommitted(_) | Self::RecoveredCommitted(_) | Self::IdempotencyIntentDrift => (Conflict),
+        Self::HeadMoved => (Conflict),
         Self::AutoIdempotencyKeysExhausted => (Exhausted),
         Self::Cancelled => (Cancelled),
         Self::DeadlineExceeded => (DeadlineElapsed),

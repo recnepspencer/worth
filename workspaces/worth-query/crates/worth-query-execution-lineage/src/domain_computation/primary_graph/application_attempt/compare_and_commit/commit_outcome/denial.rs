@@ -69,6 +69,8 @@ pub enum WorthQueryApplicationCommitDenialKind {
     },
     /// The product basis the attempt relied on was no longer current.
     ProductBasisStale,
+    /// The branch head differs from the caller's required head.
+    ExpectedHeadMoved,
     /// A write of a unique field names a value another live entity holds, or
     /// the program writes one value twice; `detail()` names the field.
     UniqueValueTaken,
@@ -213,6 +215,14 @@ pub struct WorthQueryApplicationCommitDenial {
 }
 
 impl WorthQueryApplicationCommitDenial {
+    pub fn expected_head_moved() -> Self {
+        Self {
+            kind: WorthQueryApplicationCommitDenialKind::ExpectedHeadMoved,
+            stage: WorthQueryApplicationCommitDenialStage::BasisAdmission,
+            detail: None,
+            cause: None,
+        }
+    }
     pub const fn stale_incarnation() -> Self {
         Self {
             kind: WorthQueryApplicationCommitDenialKind::StaleIncarnation,

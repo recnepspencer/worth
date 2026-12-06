@@ -6,7 +6,7 @@ use worth_store_physical_format::{
 };
 use worth_store_wal::LogSequenceNumber;
 
-use super::{PageWalBasis, PageWalStampDenial, PhysicalRedoLsn};
+use super::{AdmittedDataFrame, PageWalBasis, PageWalStampDenial, PhysicalRedoLsn};
 use crate::physical_runtime::durability::{
     CertifiedPriorPageBasis, PhysicalDataFrameIdentity, PhysicalDataFrameSubject,
 };
@@ -14,8 +14,8 @@ use crate::physical_runtime::durability::{
 #[test]
 fn bounded_delta_is_a_strict_causal_extension_of_its_certified_prior() {
     let (target, prior) = materialized_prior(10);
-    let mut bytes = encoded_target(target, 10);
-    let basis = PageWalBasis::stamp_frame(target, prior, delta(&[(0, 11), (1, 12)]), &mut bytes)
+    let mut frame = admitted_target(target, 10);
+    let basis = PageWalBasis::stamp_frame(prior, delta(&[(0, 11), (1, 12)]), &mut frame)
         .expect("a strictly advancing new delta must be admitted");
 
     assert_eq!(basis.resulting_page_lsn(), PhysicalPageLsn::new(12));
@@ -32,13 +32,14 @@ fn empty_duplicate_regressing_and_lifetime_deltas_are_rejected_before_the_stamp(
         &[(0, 12), (1, 11)][..],
         &[(0, 4), (1, 11)][..],
     ] {
-        let mut bytes = submitted.clone();
+        let mut frame = admitted_target(target, 10);
         assert_eq!(
-            PageWalBasis::stamp_frame(target, prior, delta(entries), &mut bytes),
+            PageWalBasis::stamp_frame(prior, delta(entries), &mut frame),
             Err(PageWalStampDenial::NotCausalExtension)
         );
         assert_eq!(
-            bytes, submitted,
+            frame.bytes(),
+            submitted.as_slice(),
             "a refused stamp leaves the frame unchanged"
         );
     }
@@ -47,28 +48,27 @@ fn empty_duplicate_regressing_and_lifetime_deltas_are_rejected_before_the_stamp(
 #[test]
 fn stamped_page_lsn_is_the_delta_result_and_prior_identity_cannot_be_substituted() {
     let (target, prior) = materialized_prior(10);
-    let mut ahead = encoded_target(target, 13);
-    let basis = PageWalBasis::stamp_frame(target, prior, delta(&[(0, 11), (1, 12)]), &mut ahead)
-        .expect("the basis, not the submitted pageLSN, decides the stamp");
+    let mut frame = admitted_target(target, 10);
+    let basis = PageWalBasis::stamp_frame(prior, delta(&[(0, 11), (1, 12)]), &mut frame)
+        .expect("the delta decides the stamp");
     assert_eq!(
-        decode_data_frame_page_lsn(&ahead, DurableFrameKind::InlinePage),
+        decode_data_frame_page_lsn(frame.bytes(), DurableFrameKind::InlinePage),
         Ok(basis.resulting_page_lsn())
     );
-    assert_eq!(ahead, encoded_target(target, 12));
+    assert_eq!(frame.bytes(), encoded_target(target, 12).as_slice());
 
-    let (_, foreign_prior) = materialized_prior_for_page(2, 10);
-    let exact = encoded_target(target, 10);
-    let mut bytes = exact.clone();
-    assert_eq!(
-        PageWalBasis::stamp_frame(
-            target,
-            foreign_prior,
-            delta(&[(0, 11), (1, 12)]),
-            &mut bytes,
-        ),
-        Err(PageWalStampDenial::NotCausalExtension)
-    );
-    assert_eq!(bytes, exact);
+    for (substituted, admitted_lsn) in [(materialized_prior_for_page(2, 10).1, 10), (prior, 13)] {
+        let mut frame = admitted_target(target, admitted_lsn);
+        assert_eq!(
+            PageWalBasis::stamp_frame(substituted, delta(&[(0, 14), (1, 15)]), &mut frame),
+            Err(PageWalStampDenial::NotCausalExtension),
+            "a foreign prior, or a frame admitted at another page LSN, is refused"
+        );
+        assert_eq!(
+            frame.bytes(),
+            encoded_target(target, admitted_lsn).as_slice()
+        );
+    }
 }
 
 pub(super) fn materialized_prior(
@@ -140,6 +140,17 @@ pub(super) fn encoded_target(target: PhysicalDataFrameIdentity, page_lsn: u64) -
     )
     .expect("target pageLSN");
     bytes
+}
+
+pub(super) fn admitted_target(
+    target: PhysicalDataFrameIdentity,
+    page_lsn: u64,
+) -> AdmittedDataFrame {
+    let format = PhysicalRecordFormatDeclaration::builder()
+        .admit()
+        .expect("test format");
+    AdmittedDataFrame::admit(target, format, encoded_target(target, page_lsn))
+        .expect("an encoded target page is admitted")
 }
 
 pub(super) fn delta(entries: &[(u32, u64)]) -> CanonicalVec<PhysicalRedoLsn> {

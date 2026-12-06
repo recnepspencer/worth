@@ -135,10 +135,26 @@ where
     ) -> super::WorthQueryApplicationMutationAttemptReport<
         WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result>,
     > {
+        self.commit_report_with_expected_head(phase, allocation_policy, None)
+    }
+
+    pub(super) fn commit_report_with_expected_head(
+        self,
+        phase: &AdvancementPhase<'_>,
+        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
+    ) -> super::WorthQueryApplicationMutationAttemptReport<
+        WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result>,
+    > {
         let work = self.candidate.decision_work;
         super::WorthQueryApplicationMutationAttemptReport::new(
-            self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::Publish)
-                .into_mutation_outcome(),
+            self.resolve_in_advancement(
+                phase,
+                allocation_policy,
+                ProgramMutationMode::Publish,
+                expected_head,
+            )
+            .into_mutation_outcome(),
             work,
         )
     }
@@ -150,7 +166,7 @@ where
         phase: &AdvancementPhase<'_>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationRetainedMutationOutcome<Binding::Denial, Binding::Result> {
-        self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::Retain)
+        self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::Retain, None)
     }
 
     /// Run the installed candidate's commit-boundary checks and discard it.
@@ -160,7 +176,7 @@ where
         phase: &AdvancementPhase<'_>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationMutationOutcome<Binding::Denial, Binding::Result> {
-        self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::DryRun)
+        self.resolve_in_advancement(phase, allocation_policy, ProgramMutationMode::DryRun, None)
             .into_mutation_outcome()
     }
 
@@ -169,6 +185,7 @@ where
         phase: &AdvancementPhase<'_>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
         mode: ProgramMutationMode,
+        expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
     ) -> WorthQueryApplicationRetainedMutationOutcome<Binding::Denial, Binding::Result> {
         use WorthQueryApplicationRetainedMutationOutcome as Retained;
         if let Err(cause) =
@@ -188,9 +205,15 @@ where
         } = self.candidate;
         let binding = WorthQueryMutationCommitBinding::new(&identities, extension);
         let outcome = match self.selected_owner {
-            Some(owner) => {
-                advance_program_action(&owner, phase, program, &binding, allocation_policy, mode)
-            }
+            Some(owner) => advance_program_action(
+                &owner,
+                phase,
+                program,
+                &binding,
+                allocation_policy,
+                mode,
+                expected_head,
+            ),
             None => advance_program_action(
                 self.application,
                 phase,
@@ -198,6 +221,7 @@ where
                 &binding,
                 allocation_policy,
                 mode,
+                expected_head,
             ),
         };
         match outcome {
@@ -241,6 +265,7 @@ fn advance_program_action<Schema, Binding>(
     binding: &WorthQueryMutationCommitBinding<'_, '_, Schema, Binding>,
     allocation: ExecutionAllocationPolicy<'_, '_>,
     mode: ProgramMutationMode,
+    expected_head: Option<&worth_query_execution::facade::product::WorthQueryExpectedHead>,
 ) -> WorthQueryApplicationRetainedCommitOutcome
 where
     Schema: ApplicationSchema,
@@ -248,22 +273,31 @@ where
     Binding::Input: Clone + Send + Sync,
 {
     let extend = |idempotency| binding.extension().apply(idempotency);
-    let outcome = match mode {
-        ProgramMutationMode::Publish => owner.commit_program_action_in_advancement(
+    let outcome = match (mode, expected_head) {
+        (ProgramMutationMode::Publish, Some(expected)) => owner
+            .commit_program_action_at_head_in_advancement(
+                phase,
+                program,
+                binding.identities(),
+                extend,
+                expected,
+                allocation,
+            ),
+        (ProgramMutationMode::Publish, None) => owner.commit_program_action_in_advancement(
             phase,
             program,
             binding.identities(),
             extend,
             allocation,
         ),
-        ProgramMutationMode::DryRun => owner.dry_run_program_action_in_advancement(
+        (ProgramMutationMode::DryRun, _) => owner.dry_run_program_action_in_advancement(
             phase,
             program,
             binding.identities(),
             extend,
             allocation,
         ),
-        ProgramMutationMode::Retain => {
+        (ProgramMutationMode::Retain, _) => {
             return owner.commit_program_action_retained_in_advancement(
                 phase,
                 program,

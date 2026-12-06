@@ -24,6 +24,8 @@ pub(in crate::physical_runtime::record_serving) struct FreeSpaceReader<'media> {
         crate::physical_runtime::integrity::resident_admission::load::ResidentAdmissionContext<
             'media,
         >,
+    /// The free-space blocks the last commit staged; a serving reader only.
+    carried: Option<std::sync::Arc<crate::physical_runtime::integrity::CarriedManifestFrames>>,
 }
 
 impl<'media> FreeSpaceReader<'media> {
@@ -118,6 +120,7 @@ impl<'media> FreeSpaceReader<'media> {
             header,
             store: media.store_identity(),
             admission: crate::physical_runtime::integrity::resident_admission::load::ResidentAdmissionContext::new(lifecycle, counters),
+            carried: None,
         }
     }
 
@@ -129,6 +132,7 @@ impl<'media> FreeSpaceReader<'media> {
     ) -> Self {
         let admission = residency.resident_admission_context();
         let store = residency.store_identity();
+        let carried = residency.carried_manifest_frames();
         Self {
             artifacts: RecordFrameReader::serving(residency),
             format,
@@ -136,6 +140,7 @@ impl<'media> FreeSpaceReader<'media> {
             header,
             store,
             admission,
+            carried,
         }
     }
 
@@ -254,6 +259,17 @@ impl<'media> FreeSpaceReader<'media> {
                 frame_load_failure(failure)
             })?;
         counters.observe_block(bytes.len(), bytes.work_trace());
+        if let Some(block) = self.carried.as_ref().and_then(|carried| {
+            carried.admit_free_space_block(
+                &self.admission,
+                &bytes,
+                self.header.tree_identity(),
+                reference,
+                self.header.node_capacity(),
+            )
+        }) {
+            return Ok((block, bytes.len() as u64));
+        }
         let Some(tree) = PhysicalTreeIdentity::new(self.header.tree_identity()) else {
             bytes.reject_projection_failure();
             return Err(ManifestLookupFailure::Damaged);

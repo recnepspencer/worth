@@ -6,6 +6,9 @@ Mirrors
     candidate_frame_residency.rs                     (`CandidateFrame::new`)
     candidate_frame_residency/write_progression.rs   (`retain_submitted_frame`,
                                                       `verify_retained_frame`)
+    candidate_frame_residency/stage_progression.rs   (`stage_wal_bound_frame`)
+  .../record_serving/publication/director/committed_staging.rs
+                                                     (`stage_wal_durable_data`)
 
 Every candidate frame a publication stages or writes (WAL-first data pages,
 manifest blocks, the root manifest, checkpoint writeback) is copied into the
@@ -34,6 +37,26 @@ copy is verified, so the Store now compares the bytes themselves
   * `compare_steps_bounded`: the comparison visits at most `n` positions and
     stops at the first difference.
 
+Staged payload digest. A WAL-first data frame's effect settlement carries the
+SHA-256 of the staged resident payload, which writeback settlement compares
+with the digest the frame's WAL basis computed when it stamped the frame
+(`PageWalBasis::stamp_frame`, `resulting_payload_digest`). Staging used to
+hash the resident copy again (`digest_resident_payload`). The candidate it
+stages is built from exactly the stamped bytes, and the exact check above
+admits only a copy equal to them, so the basis digest already is the
+resident payload's digest; staging now carries it.
+
+  * `basis_digest_is_resident_digest`: for every admitted copy and every
+    digest function, the basis digest equals the digest of the resident
+    bytes.
+  * `carried_digest_matches_prior`: the settlement digest staging now carries
+    is the one it used to compute, so every settlement verdict is unchanged.
+  * `staging_digest_bytes`: the bytes hashed while staging a commit's data
+    frames drop from their total to zero.
+
+The digest is any function of the bytes (SHA-256 in production); nothing
+about it is assumed.
+
 The checksum is the CRC32C bit-at-a-time definition the slicing proof
 (`specs/lean/crc32c_slicing`) shows production computes. The Rust courts
 `retained_copy_proof.rs` (`faithful_retained_copy_is_proved_without_a_checksum_pass`,
@@ -43,6 +66,8 @@ run the same five-byte collision against the production session.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency.rs:148-168 sha256:f1f898c8b7d78bb83e8ed8a89265ef88338a8a1a881ecc8db6f700ecba32c895
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/write_progression.rs:138-152 sha256:c9e3242a4d86be081fbdc13b39940ceda75fc93673ff15537150537147442809
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/write_progression.rs:209-252 sha256:3d90512da1bc1b6aee29a978d7f022a0df5098ab5fb63be9ba1e9e3fc251af40
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/candidate_frame_residency/stage_progression.rs:49-68 sha256:36f81785b4338538c57ace93290c013c1ec32fa8de64ea651b2d3d2e7e5a9f4c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:115-128 sha256:25d5bb9dd9473be974e7d59b8e375a0a8b5e6a2afa7f18610f3ef3198bac2ddb
 
 namespace RetainedCopyProof
 
@@ -170,5 +195,38 @@ theorem compare_steps_bounded (submitted resident : List Byte) :
       split
       · have := ih bs; omega
       · omega
+
+/-! ## Staged payload digest -/
+
+/-- `stage_wal_bound_frame`: the candidate is the stamped bytes. -/
+def stagedCandidate (stamped : List Byte) : List Byte := stamped
+
+/-- The prior settlement digest: hash the resident copy again. -/
+def priorStagedDigest {D : Type} (hash : List Byte → D) (_stamped resident : List Byte) : D :=
+  hash resident
+
+/-- The settlement digest now: the WAL basis's digest of the stamped bytes. -/
+def carriedStagedDigest {D : Type} (hash : List Byte → D) (stamped _resident : List Byte) : D :=
+  hash stamped
+
+theorem basis_digest_is_resident_digest {D : Type} (hash : List Byte → D)
+    (stamped resident : List Byte)
+    (h : exactAdmits (stagedCandidate stamped) resident = true) :
+    hash stamped = hash resident := by
+  rw [admitted_copy_is_bit_identical _ _ h, stagedCandidate]
+
+theorem carried_digest_matches_prior {D : Type} (hash : List Byte → D)
+    (stamped resident : List Byte)
+    (h : exactAdmits (stagedCandidate stamped) resident = true) :
+    carriedStagedDigest hash stamped resident = priorStagedDigest hash stamped resident :=
+  basis_digest_is_resident_digest hash stamped resident h
+
+/-- Bytes hashed while staging data frames of the given lengths. -/
+def priorStagingDigestBytes (frames : List Nat) : Nat := frames.sum
+def carriedStagingDigestBytes (_frames : List Nat) : Nat := 0
+
+theorem staging_digest_bytes (frames : List Nat) :
+    priorStagingDigestBytes frames = frames.sum ∧ carriedStagingDigestBytes frames = 0 :=
+  ⟨rfl, rfl⟩
 
 end RetainedCopyProof

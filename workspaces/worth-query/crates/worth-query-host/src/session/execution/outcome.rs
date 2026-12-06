@@ -38,9 +38,9 @@ impl<ResultValue> WorthQuerySessionCommit<ResultValue> {
     }
 }
 
-/// Every non-fresh-commit outcome from [`WorthQueryHostSession::run`] and
-/// [`WorthQueryHostSession::run_with_key`], preserving typed denials and
-/// uncommitted recovery custody without hiding any case.
+/// Typed refusal or recovery from [`crate::session::WorthQueryHostSession::run`],
+/// [`crate::session::WorthQueryHostSession::run_with_key`] or
+/// [`crate::session::WorthQueryHostSession::run_with_key_at_head`].
 #[derive(Debug)]
 pub enum WorthQuerySessionRunDenial<DomainDenial> {
     Request(Box<WorthQueryApplicationRequestMutationDenial>),
@@ -48,6 +48,8 @@ pub enum WorthQuerySessionRunDenial<DomainDenial> {
     AlreadyCommitted(Box<WorthQueryApplicationCommitReceipt>),
     RecoveredCommitted(WorthQueryRecoveredApplicationCommitReceipt),
     IdempotencyIntentDrift,
+    /// A fresh caller-keyed mutation required a different branch head.
+    HeadMoved,
     /// All bounded deterministic auto-idempotency probe slots were already occupied.
     AutoIdempotencyKeysExhausted,
     Cancelled,

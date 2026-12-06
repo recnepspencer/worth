@@ -27,6 +27,7 @@ impl<DomainDenial: WorthQueryDomainRefusalCarrier> WorthQuerySessionRunDenial<Do
             | Self::AlreadyCommitted(_)
             | Self::RecoveredCommitted(_)
             | Self::IdempotencyIntentDrift
+            | Self::HeadMoved
             | Self::AutoIdempotencyKeysExhausted
             | Self::Cancelled
             | Self::DeadlineExceeded => None,

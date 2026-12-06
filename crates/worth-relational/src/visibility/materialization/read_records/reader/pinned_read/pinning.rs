@@ -256,15 +256,12 @@ impl VisibilityReadContext<'_> {
                 .map_err(|failure| denied(Denial::Request(failure.into())))?;
         }
         let indexes = PinnedIndexes::pin(definitions, |index, definition| {
-            self.runtime
-                .indexes
-                .exact_generation(
-                    index,
-                    definition.branch_scoped.then_some(basis.branch_id()),
-                    basis.version_id(),
-                    schema,
-                )
-                .map(Into::into)
+            self.runtime.indexes.select_exact_generation(
+                index,
+                definition.branch_scoped.then_some(basis.branch_id()),
+                basis.version_id(),
+                schema,
+            )
         });
         Ok((basis, indexes))
     }

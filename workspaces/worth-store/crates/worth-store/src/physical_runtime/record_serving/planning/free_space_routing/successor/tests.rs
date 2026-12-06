@@ -1,7 +1,7 @@
 use super::*;
 use crate::physical_runtime::record_serving::RecordAppendDenial;
 use std::cell::Cell;
-use worth_store_physical_format::PhysicalRecordFormatDeclaration;
+use worth_store_physical_format::{durable_artifact_checksum, PhysicalRecordFormatDeclaration};
 
 struct CanonicalBlocks {
     blocks: Vec<(FreeSpaceBlockReference, PhysicalFreeSpaceMembershipBlock)>,

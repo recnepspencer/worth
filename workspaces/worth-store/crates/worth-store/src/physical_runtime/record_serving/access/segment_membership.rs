@@ -29,6 +29,8 @@ pub(in crate::physical_runtime::record_serving) struct SegmentMembershipReader<'
         crate::physical_runtime::integrity::resident_admission::load::ResidentAdmissionContext<
             'media,
         >,
+    /// The membership blocks the last commit staged; a serving reader only.
+    carried: Option<std::sync::Arc<crate::physical_runtime::integrity::CarriedManifestFrames>>,
 }
 
 impl<'media> SegmentMembershipReader<'media> {
@@ -48,6 +50,7 @@ impl<'media> SegmentMembershipReader<'media> {
             root: root.clone(),
             store: media.store_identity(),
             admission: crate::physical_runtime::integrity::resident_admission::load::ResidentAdmissionContext::new(lifecycle, counters),
+            carried: None,
         }
     }
 
@@ -59,6 +62,7 @@ impl<'media> SegmentMembershipReader<'media> {
     ) -> SegmentMembershipReader<'static> {
         let admission = residency.resident_admission_context();
         let store = residency.store_identity();
+        let carried = residency.carried_manifest_frames();
         SegmentMembershipReader {
             artifacts: RecordFrameReader::serving(residency),
             format,
@@ -66,6 +70,7 @@ impl<'media> SegmentMembershipReader<'media> {
             root,
             store,
             admission,
+            carried,
         }
     }
 
@@ -148,6 +153,17 @@ impl<'media> SegmentMembershipReader<'media> {
                 frame_load_failure(failure)
             })?;
         counters.observe_block(bytes.len(), bytes.work_trace());
+        if let Some(block) = self.carried.as_ref().and_then(|carried| {
+            carried.admit_membership_block(
+                &self.admission,
+                &bytes,
+                self.root.tree_identity(),
+                reference,
+                self.root.node_capacity(),
+            )
+        }) {
+            return Ok((block, bytes.len() as u64));
+        }
         let Some(tree) = PhysicalTreeIdentity::new(self.root.tree_identity()) else {
             bytes.reject_projection_failure();
             return Err(ManifestLookupFailure::Damaged);
