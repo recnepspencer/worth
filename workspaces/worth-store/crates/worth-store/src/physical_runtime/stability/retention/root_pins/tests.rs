@@ -116,3 +116,19 @@ fn an_unrestored_pin_table_protects_every_root_and_admits_no_pin() {
         Err(RootPinDenial::PinsUnavailable)
     );
 }
+
+#[test]
+fn failed_root_publication_releases_the_tentative_pin() {
+    let (_lifecycle, registry) = registry();
+    let pins = registry.pins();
+    let pin = pins.pin(&root(5), None, RETAIN, Vec::new()).unwrap();
+    assert!(protects_root(&registry, 5));
+
+    assert_eq!(
+        pins.require_published_root(pin, Err(RootPinDenial::StorageUnavailable)),
+        Err(RootPinDenial::StorageUnavailable)
+    );
+    assert_eq!(pins.state(pin), Some(RootPinState::Expired));
+    assert!(pins.live_pin_ids().is_empty());
+    assert!(!protects_root(&registry, 5));
+}

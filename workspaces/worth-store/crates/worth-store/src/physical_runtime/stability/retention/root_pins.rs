@@ -220,6 +220,16 @@ impl RootPinTable {
         self.with_restored(|core| core.acquire_exact(pin, root.generation(), None, policy, pinned))
     }
 
+    /// A failed root publication precludes the acquire entry, so release
+    /// the tentative pin even if the Store must recover the root publication.
+    pub(in crate::physical_runtime) fn require_published_root(
+        &self,
+        pin: RootPinId,
+        publication: Result<(), RootPinDenial>,
+    ) -> Result<(), RootPinDenial> {
+        publication.inspect_err(|_| self.withdraw(pin))
+    }
+
     /// Undo an in-memory pin whose durable record proved to have no effect.
     pub(in crate::physical_runtime) fn withdraw(&self, pin: RootPinId) {
         let _ = self.with_restored(|core| {

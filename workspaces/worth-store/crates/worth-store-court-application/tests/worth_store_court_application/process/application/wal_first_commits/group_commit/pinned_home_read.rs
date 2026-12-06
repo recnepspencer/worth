@@ -1,3 +1,5 @@
+mod reopen;
+
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use std::{num::NonZeroUsize, path::Path};

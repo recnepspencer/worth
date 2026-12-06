@@ -12,6 +12,9 @@
 //! unpublished WAL-first commits into one root, so a root that only those
 //! commits reached would not survive an abort: `pin_current` publishes the
 //! committed chain, which writes every pinned root, before its entry.
+//! A successor pin travels in the mutation's WAL member. Its admission
+//! publishes the predecessor chain first and requires the successor root
+//! to reach media before acknowledging the mutation and pin.
 //!
 //! Ordering keeps protection conservative across any crash: a pin takes effect
 //! in memory before its durable entry, while `Expiring` and `Expired` steps
@@ -109,10 +112,7 @@ impl<'runtime> PhysicalRootPins<'runtime> {
         let (pin, root) = self
             .serving
             .pin_current_root(parent, policy, payload.clone())?;
-        if let Err(denial) = self.serving.publish_pinned_roots() {
-            pins.withdraw(pin);
-            return Err(denial);
-        }
+        pins.require_published_root(pin, self.serving.publish_pinned_roots())?;
         let event = RootPinEvent::Acquire {
             pin,
             root: root.generation(),

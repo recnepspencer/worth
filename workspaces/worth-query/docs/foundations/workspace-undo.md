@@ -63,6 +63,17 @@ A step is one commit, or one adopted modal group.
   leaves the undo history as it was. While a group is open, an undo refuses
   with `RewindBlocked(ActiveGroupInFlight)`.
 
+### Workspace publication lineage
+
+World indexes adopted workspace predecessors in
+`WorkspacePublicationLineage`. Live adoption and Directory readmission feed
+the same index. The branch registry uses it to admit original publications
+on the serving branch or through a live gesture's fork base. Idempotency
+replay and original-receipt snapshot reads use that registry decision.
+Snapshot reads also check commit ancestry to confirm the exact revision is
+still reachable. Gesture settlement supplies the predecessor only after
+checking the exact parent head.
+
 ## Redo
 
 The first undo from the tip pins that tip in the Home's Store, before the

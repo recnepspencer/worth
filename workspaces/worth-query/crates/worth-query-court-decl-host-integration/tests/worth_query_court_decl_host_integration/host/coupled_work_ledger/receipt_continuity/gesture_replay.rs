@@ -157,3 +157,48 @@ fn assert_replayed_output(
     assert_eq!(&replayed, original);
     assert_eq!(work.producer_evals::<Producer>(), 0);
 }
+
+#[test]
+fn a_replay_only_gesture_refuses_adoption_after_its_parent_advances() {
+    with_media("stale-replay-only-gesture", |path| {
+        let clock = WorthQueryAdmissionClock::system();
+        let home = open(path, &clock);
+        let parent = home.local_session(local_principal(), &clock).unwrap();
+        let original = commit_serving_batch(&parent);
+        let owner = parent.clone().into_owned();
+        let gesture = owner.begin_gesture(REPLAY_LABEL).unwrap();
+        let fork_head = gesture.with_session(|fork| {
+            let before = head(fork);
+            assert_replayed_output(fork, 1, 11, &original);
+            assert_eq!(head(fork), before);
+            before
+        });
+
+        let outcome = publish(parent.batch(), 2, (SHARED, Some(12)), Some(102));
+        assert!(matches!(outcome, Outcome::Committed(_)), "{outcome:?}");
+        drop(outcome);
+        let serving = parent.undo().cursor().unwrap();
+        let Err((
+            gesture,
+            worth_query_host::facade::WorkspaceGestureAdoptDenial::ParentBranchAdvanced {
+                actual: Some(actual),
+            },
+        )) = gesture.adopt_and_pin()
+        else {
+            panic!("the replay-only fork must return custody when its parent advances");
+        };
+        assert_eq!(actual.branch, parent.branch());
+        assert_eq!(&actual.commit, serving.head.selected_commit());
+        assert_eq!(gesture.with_session(head), fork_head);
+        assert_eq!(gesture.with_session(outputs), [11, 101]);
+        assert_eq!(parent.undo().cursor().unwrap(), serving);
+        assert_eq!(outputs(&parent), [12, 102]);
+        gesture
+            .cancel()
+            .unwrap_or_else(|(_, cause)| panic!("{cause:?}"));
+        assert!(owner.workspace().unsettled_gestures().unwrap().is_empty());
+
+        drop((parent, owner));
+        close(home);
+    });
+}
