@@ -3,11 +3,15 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::{
     inspect_coupled_application, register_coupled_application, InspectedCoupledWriter,
 };
+use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_relational::facade::{
     mvcc::{RelationalAuthoredCoupledCandidate, RelationalCoupledProducerPosture},
     runtime::{RelationalAppliedCandidateReadIdentity, RelationalPinnedRead},
     transactions::WorkerIntentBatch,
 };
+
+mod relation_reconciliation;
 
 pub struct PreparedCoupledWriter<'run, Schema> {
     pub writer: InspectedCoupledWriter<'run, Schema>,
@@ -234,7 +238,7 @@ where
             &execution, phase, runtime, prepared,
         )
         .map_err(|outcome| coupled_preparation::preparation_denial(Binding::IDENTITY, outcome))?;
-        let (writer, publication, batch, content, naming) = inspect_coupled_application::<
+        let (writer, publication, mut batch, content, naming) = inspect_coupled_application::<
             Schema,
             Binding,
         >(
@@ -247,6 +251,25 @@ where
             predecessor,
         )
         .map_err(|outcome| coupled_preparation::preparation_denial(Binding::IDENTITY, outcome))?;
+        if Binding::FRESH_EVALUATION
+            && let Err(stop) = relation_reconciliation::replace(
+                &execution,
+                self.mutation.operation().contracts().touches().scopes(),
+                &publication,
+                &mut batch,
+                |name| {
+                    runtime
+                        .primary_provider
+                        .graph_ref()
+                        .layout_ref()
+                        .relation(name)
+                        .map(|relation| relation.kind)
+                },
+            )
+        {
+            writer.abort(&execution, phase, runtime);
+            return Err(stop);
+        }
         Ok(PreparedCoupledWriter {
             writer,
             publication,

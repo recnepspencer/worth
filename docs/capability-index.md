@@ -194,7 +194,11 @@ leaves the branch head unchanged and the settlement can be retried. Recovery
 finishes an interrupted publication once. Subscriber callbacks run after branch
 coordination is released. A family can install a `merge_only` fresh producer
 for each applicability whose ordinary operation reconciles identity using a
-predecessor or prior output relation. Declare
+predecessor or prior output relation. The fresh operation can replace its own
+relation sets during coupled settlement or standalone publication by declaring
+their kinds in `unlinks` and emitting the complete desired links through
+`writer.link`.
+Declare
 `settled_upstream_families = &[UpstreamFamily::IDENTITY]` on the settlement-only
 producer and connect its strict prerequisite using the output graph. Call
 `reader.current_output::<UpstreamFamily, _>(&upstream_scope)` before reading its

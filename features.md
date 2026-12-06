@@ -332,6 +332,9 @@ When two branches independently create, amend, split, or retire persistently nam
 ### Causal Derived-Output Recompute & Impact Preview
 Instead of field-merging derived outputs (like CAD geometry or computed risk scores), WORTH merges authored inputs algebraically and then causally recomputes only the affected derived outputs and conditional arms (retiring inactive arms) for producers with a pure fresh-evaluation contract — failing closed on history-dependent producers. `preview_merge_impact` explains which downstream queries and invariants would change if a branch merges, governed by scoped disclosure and ReBAC.
 
+Coupled settlement and standalone fresh output publication can atomically
+replace declared producer-owned link sets while preserving keyed output identities.
+
 Authored changes and settlement-coupled derived outputs publish atomically in one composite commit on all six settlement paths. These are `merge_reviewed` (through `merge`), `approve_merge`, `cherry_pick`, `revert_commit`, `reapply_undone` (through `reapply_undone_merge`), and `promote_from_fork`. A coupled producer refusal leaves the branch head unchanged, and recovery can finish an interrupted publication once. Remaining uncoupled outputs can be recomputed separately. Lean 4 proofs and Quint models cover the atomic publication contract, with Memory and Directory conformance traces. See [Atomic derived settlement](docs/capability-index.md#atomic-derived-settlement).
 
 A family with an ordinary identity-reconciling producer can install a separate `merge_only` fresh producer for atomic settlement. The fresh operation computes from merged authored inputs. Set

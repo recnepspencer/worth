@@ -104,7 +104,7 @@ pub(super) fn install(
         let settlement_commands = sources
             .settlement_sources()
             .map(|_| {
-                settlement_commands::RevalidationWriters::capture(
+                settlement_commands::SettlementCommandOwners::capture(
                     execution, envelope, &group, context,
                 )
             })
@@ -198,7 +198,7 @@ pub(super) fn install(
             dependent_sources.sort_unstable();
             dependent_sources.dedup();
             *body_commands = settlement_commands
-                .expect("settlement retains its revalidation writers")
+                .expect("settlement retains its command custody")
                 .body_positions(envelope, &participants, context)?;
         }
         let event = CanonicalCoupledAuthoredPublication {

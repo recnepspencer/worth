@@ -1,5 +1,7 @@
 //! Reconstruct provenance from authenticated history before replay installs output ownership.
+use std::collections::BTreeSet;
 use std::sync::Arc;
+use crate::identity::data::RelationId;
 use worth_execution::{ExecutionRequest, MapKernelContext};
 
 use super::history_request::{RetirementHistoryInputs, RuntimeHistoryRequest};
@@ -17,6 +19,7 @@ pub fn authenticate(
     durable: &CanonicalCommitEnvelopeBody,
     predecessor: &AdmittedRelationalBranchBasis,
     inputs: RetirementHistoryInputs<'_>,
+    mut settlement_predecessor_relations: Option<&mut BTreeSet<RelationId>>,
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<(), Stop> {
     let runtime = RuntimeHistoryRequest::new(inputs, execution);
@@ -92,6 +95,12 @@ pub fn authenticate(
                     .ok_or("recorded output predecessor is absent")?;
                 let prior = frame.output_origin_for_route(&origin.meaning, context)?;
                 super::publication_succession::validate_route(&runtime, current, prior, context)?;
+                if matches!(origin.publication, Preserve { .. })
+                    && let Some(relations) = settlement_predecessor_relations.as_deref_mut()
+                {
+                    charge(context, prior.relations.len())?;
+                    relations.extend(prior.relations.iter().map(|edge| edge.id));
+                }
             }
             if let Some(restoration) = durable.authored_source_restoration() {
                 let retirement =

@@ -9,6 +9,7 @@
 //! consumes) exactly the recorded record allocations. Envelope parity then
 //! binds every replayed ownership row to the durable one, so a recorded
 //! publication grants nothing its durable commit did not already publish.
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis;
@@ -61,7 +62,7 @@ impl RecordedOutputPublication {
         if !has_publication {
             return Ok(None);
         }
-        authenticate_origins(execution, durable, predecessor, history)?;
+        let predecessor_relations = authenticate_origins(execution, durable, predecessor, history)?;
         if let Some(retirement) = durable.authored_source_retirement() {
             validate_authored_births(execution, predecessor, history, retirement)?;
         }
@@ -78,7 +79,7 @@ impl RecordedOutputPublication {
                         execution,
                         event,
                         sources,
-                        body_commands,
+                        (body_commands, &predecessor_relations),
                         prior_endpoints,
                     )?;
                 }
@@ -105,7 +106,7 @@ impl RecordedOutputPublication {
         request: &ExecutionRequest<'_, '_>,
         event: &CanonicalCoupledAuthoredPublication,
         sources: &[EntityId],
-        body_commands: &[u64],
+        (body_commands, predecessor_relations): (&[u64], &BTreeSet<RelationId>),
         mut prior_endpoints: impl FnMut(
             RelationId,
         )
@@ -120,6 +121,7 @@ impl RecordedOutputPublication {
                 let positions = settlement_body::authored_positions(
                     body,
                     &event.participants,
+                    predecessor_relations,
                     |position, _| {
                         while recorded.next_if(|&earlier| earlier < position).is_some() {}
                         Ok(recorded.next_if_eq(&position).is_some())
@@ -218,7 +220,10 @@ fn authenticate_origins(
     durable: &CanonicalCommitEnvelopeBody,
     predecessor: &AdmittedRelationalBranchBasis,
     history: RetirementHistoryInputs<'_>,
-) -> Result<(), RelationalRecoveryStop> {
+) -> Result<BTreeSet<RelationId>, RelationalRecoveryStop> {
+    let mut predecessor_relations = BTreeSet::new();
+    let settlement = durable.owner_coupled_authored_publication().as_ref()
+        .is_some_and(|event| event.sources.settlement_sources().is_some());
     let expected = predecessor
         .descriptor()
         .in_canonical_frame()
@@ -249,7 +254,8 @@ fn authenticate_origins(
                 }
             }
             worth_relational_branch::internal_port::history::data::codec_retirement_closure::replay_lineage::authenticate(
-                execution, durable, predecessor, history, context,
+                execution, durable, predecessor, history,
+                settlement.then_some(&mut predecessor_relations), context,
             )
             .map_err(|cause| {
                 use worth_relational_branch::internal_port::history::data::codec_retirement_closure::CodecRetirementClosureStop as Stop;
@@ -261,7 +267,8 @@ fn authenticate_origins(
             })
         })
         .map_err(|stop| RelationalRecoveryStop::Request(stop.into()))?
-        .0
+        .0?;
+    Ok(predecessor_relations)
 }
 
 fn authenticate_live_sources(
