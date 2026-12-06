@@ -166,4 +166,29 @@ fn a_shared_projection_frame_is_refused_where_the_copied_one_is() {
         assert_eq!(copied, None);
         assert_eq!(shared, None);
     }
+    let wrong_segment = worth_store_physical_format::RecordFrameCoordinate::new(
+        worth_store_physical_format::RecordArtifactFile::Segment {
+            segment: 99,
+            generation: 1,
+        },
+        0,
+        frame.bytes().len() as u32,
+    )
+    .expect("foreign segment coordinate");
+    assert_eq!(
+        PersistedPhysicalRecoveryFrame::new(
+            target.persisted_subject(),
+            wrong_segment,
+            frame.bytes()
+        ),
+        None
+    );
+    assert_eq!(
+        PersistedPhysicalRecoveryFrame::shared(
+            target.persisted_subject(),
+            wrong_segment,
+            frame.shared_bytes()
+        ),
+        None
+    );
 }

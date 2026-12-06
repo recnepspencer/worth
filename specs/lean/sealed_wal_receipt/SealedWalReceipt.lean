@@ -76,8 +76,8 @@ constructor without `frame_matches` admits a frame the copying one refuses
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/admitted_frame.rs:50-63 sha256:4d9d7531150bf5b7dd31dc70a088c61f1e34ffa5c19a800aca27ccc8755697e2
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/group_reservation/member_planning/recovery_projection.rs:84-97 sha256:6f6691d87d1f7349db37017adb81d8862aeca70a4e969049935b12c891764c6f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/group_reservation/member_planning.rs:255-267 sha256:30fccd8b31ff42a5ef12945035e9edc9ce330328ee345f37d05edc816976957c
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:19-31 sha256:9f733ff2ea68e5a36144a1b074dd49275a1dd820e6ac491843dcf59fa9a95069
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:111-118 sha256:1f7840e0ea144443448c503836aef4b05a658aa3f8969f599e1af441ba552a83
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:24-36 sha256:9f733ff2ea68e5a36144a1b074dd49275a1dd820e6ac491843dcf59fa9a95069
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:117-124 sha256:1f7840e0ea144443448c503836aef4b05a658aa3f8969f599e1af441ba552a83
 import Std
 
 namespace SealedWalReceipt

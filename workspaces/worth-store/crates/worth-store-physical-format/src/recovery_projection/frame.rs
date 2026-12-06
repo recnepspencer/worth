@@ -3,6 +3,11 @@ use std::sync::Arc;
 use super::*;
 
 impl PersistedPhysicalRecoveryFrame {
+    /// Heap wrapper size of `Arc<Vec<u8>>`: strong/weak counts plus the
+    /// `Vec<u8>` header (`ArcInner<Vec<u8>>`), excluding the byte buffer.
+    pub(super) const SHARED_BACKING_BYTES: usize =
+        2 * std::mem::size_of::<usize>() + std::mem::size_of::<Vec<u8>>();
+
     pub fn new(
         subject: PersistedPhysicalDataFrameSubject,
         coordinate: RecordFrameCoordinate,
@@ -53,6 +58,7 @@ impl PersistedPhysicalRecoveryFrame {
         if !frame_matches(subject, coordinate, length) {
             return Err(PhysicalRecoveryProjectionDenial::InvalidFrame.into());
         }
+        decode_storage::admit_reservation::<u8, S>(Self::SHARED_BACKING_BYTES, storage)?;
         let bytes = decode_storage::copy_box_joined(parts, zeros, storage)?;
         Ok(Self {
             subject,
