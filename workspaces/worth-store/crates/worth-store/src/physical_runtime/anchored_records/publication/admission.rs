@@ -30,11 +30,10 @@ impl AdmittedMembers {
             });
         }
         for (index, member) in members.iter().enumerate() {
-            let (key, bytes, isolated) = match member {
-                AnchoredRecordMember::New { key, bytes } => (key, bytes, false),
-                AnchoredRecordMember::NewIsolated { key, bytes } => (key, bytes, true),
-                AnchoredRecordMember::Carried { .. } => continue,
+            let Some(written) = member.written() else {
+                continue;
             };
+            let (key, bytes, isolated) = (written.key, written.bytes, written.isolated);
             let length = bytes.len() as u64;
             if length > capacity.bytes
                 || !capacity.wal.fits(
@@ -46,7 +45,7 @@ impl AdmittedMembers {
             {
                 return Err(Failure::MemberTooLarge { index });
             }
-            if <[u8; 32]>::from(Sha256::digest(bytes)) != *key {
+            if <[u8; 32]>::from(Sha256::digest(bytes)) != key {
                 return Err(Failure::MemberKeyMismatch { index });
             }
         }
@@ -69,7 +68,10 @@ impl AdmittedMembers {
     ) -> impl Iterator<Item = worth_store_physical_format::PersistedRecordIdentity> + '_ {
         self.members.iter().filter_map(|member| match member {
             AnchoredRecordMember::Carried { locator } => Some(locator.record().persisted()),
-            AnchoredRecordMember::New { .. } | AnchoredRecordMember::NewIsolated { .. } => None,
+            AnchoredRecordMember::New { .. }
+            | AnchoredRecordMember::NewIsolated { .. }
+            | AnchoredRecordMember::Shared { .. }
+            | AnchoredRecordMember::SharedIsolated { .. } => None,
         })
     }
 
@@ -113,10 +115,11 @@ impl AdmittedMembers {
         sha.update((self.members.len() as u64).to_le_bytes());
         for member in &self.members {
             let (key, length) = member.content();
-            let kind = match member {
-                AnchoredRecordMember::New { .. } => 0,
-                AnchoredRecordMember::Carried { .. } => 1,
-                AnchoredRecordMember::NewIsolated { .. } => 2,
+            // Custody is not content: owned and shared members hash alike.
+            let kind = match member.written() {
+                Some(written) if !written.isolated => 0,
+                None => 1,
+                Some(_) => 2,
             };
             sha.update([kind]);
             sha.update(key);

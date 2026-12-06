@@ -1,6 +1,12 @@
 //! Request-funded opaque physical transport, preserving canonical locator order.
+//!
+//! New members leave as shared handles on the checkpoint's own byte custody:
+//! no member byte is copied here. The transport bills what it adds: its
+//! member table, and only those payload bytes no owner has funded yet.
 use super::RelationalSectionCheckpointDenial as Denial;
-use worth_execution::{ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionRequest};
+use worth_execution::{
+    ExecutionImmutableBytes, ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionRequest,
+};
 use worth_relational::facade::durability::{
     RelationalCheckpointMember, RelationalDurableMemberLocator as Key,
 };
@@ -11,6 +17,10 @@ enum TransportMember {
     Carried(AnchoredRecordMemberLocator),
     New(usize),
 }
+type Transport = (
+    Vec<AnchoredRecordMember>,
+    Option<ExecutionMemoryReservation>,
+);
 fn allocation(cause: worth_execution::ExecutionOrderedMapDenial) -> Denial {
     Denial::MemberSelection(crate::RelationalStoreMemberSelectionDenial::Allocation(
         cause,
@@ -21,13 +31,60 @@ pub(super) fn prepare(
     retained: &crate::cold_source::RetainedMemberPublication,
     previous: &[AnchoredRecordMemberLocator],
     execution: &ExecutionRequest<'_, '_>,
-) -> Result<
-    (
-        Vec<AnchoredRecordMember>,
-        Option<ExecutionMemoryReservation>,
-    ),
-    Denial,
-> {
+) -> Result<Transport, Denial> {
+    transport(
+        checkpoint.members(),
+        checkpoint.managed_index_member(),
+        retained.member_locators(),
+        previous,
+        execution,
+    )
+}
+
+/// Plans the canonical member order, admits its bill, then emits each member.
+fn transport(
+    members: &[RelationalCheckpointMember],
+    managed_index: Option<Key>,
+    retained: impl Iterator<Item = Key>,
+    previous: &[AnchoredRecordMemberLocator],
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<Transport, Denial> {
+    let plan = plan(members, retained, previous, execution)?;
+    let memory = execution
+        .reserve_retained_memory(bill(&plan, members)?)
+        .map_err(Denial::Execution)?;
+    let mut result = Vec::new();
+    result
+        .try_reserve_exact(plan.len())
+        .map_err(Denial::Allocation)?;
+    for member in plan.values() {
+        execution.consult().map_err(Denial::Execution)?;
+        result.push(match member {
+            TransportMember::Carried(locator) => {
+                AnchoredRecordMember::Carried { locator: *locator }
+            }
+            TransportMember::New(index) => {
+                let (locator, bytes) = new_member(members, *index)?;
+                let (key, bytes) = (locator.sha256, bytes.clone());
+                if managed_index == Some(locator) {
+                    AnchoredRecordMember::SharedIsolated { key, bytes }
+                } else {
+                    AnchoredRecordMember::Shared { key, bytes }
+                }
+            }
+        });
+    }
+    Ok((result, memory))
+}
+
+/// Every member of the next value in locator order: carried where the
+/// previous value already holds it, new otherwise.
+fn plan(
+    members: &[RelationalCheckpointMember],
+    retained: impl Iterator<Item = Key>,
+    previous: &[AnchoredRecordMemberLocator],
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<ExecutionOrderedMap<Key, TransportMember>, Denial> {
     let mut old = ExecutionOrderedMap::default();
     for member in previous {
         old.insert_cloned_native_for_request(
@@ -41,7 +98,7 @@ pub(super) fn prepare(
         .map_err(allocation)?;
     }
     let mut plan = ExecutionOrderedMap::default();
-    for (index, member) in checkpoint.members().iter().enumerate() {
+    for (index, member) in members.iter().enumerate() {
         let key = member.locator();
         let placed = if let Some(original) = old.get(&key) {
             TransportMember::Carried(*original)
@@ -56,7 +113,7 @@ pub(super) fn prepare(
         plan.insert_cloned_native_for_request(&key, &placed, *execution)
             .map_err(allocation)?;
     }
-    for key in retained.member_locators() {
+    for key in retained {
         execution.consult().map_err(Denial::Execution)?;
         if !plan.contains_key(&key) {
             let placed =
@@ -65,61 +122,41 @@ pub(super) fn prepare(
                 .map_err(allocation)?;
         }
     }
-    let backing = std::alloc::Layout::array::<AnchoredRecordMember>(plan.len())
+    Ok(plan)
+}
+
+/// The bytes this transport newly retains: the member table, plus each new
+/// member's payload bytes that no owner already funds. A shared handle on
+/// funded bytes adds no payload: those bytes stay billed to their owner.
+fn bill(
+    plan: &ExecutionOrderedMap<Key, TransportMember>,
+    members: &[RelationalCheckpointMember],
+) -> Result<u64, Denial> {
+    let table = std::alloc::Layout::array::<AnchoredRecordMember>(plan.len())
         .map_err(|_| Denial::SizeLimit)?
         .size() as u64;
-    let payload = plan
-        .values()
-        .try_fold(0u64, |total, member| match member {
-            TransportMember::Carried(_) => Some(total),
-            TransportMember::New(index) => match &checkpoint.members()[*index] {
-                RelationalCheckpointMember::New { bytes, .. } => {
-                    total.checked_add(bytes.len() as u64)
-                }
-                RelationalCheckpointMember::Carried { .. } => None,
-            },
-        })
-        .ok_or(Denial::SizeLimit)?;
-    let memory = execution
-        .reserve_retained_memory(backing.checked_add(payload).ok_or(Denial::SizeLimit)?)
-        .map_err(Denial::Execution)?;
-    let mut result = Vec::new();
-    result
-        .try_reserve_exact(plan.len())
-        .map_err(Denial::Allocation)?;
-    for member in plan.values() {
-        execution.consult().map_err(Denial::Execution)?;
-        result.push(match member {
-            TransportMember::Carried(locator) => {
-                AnchoredRecordMember::Carried { locator: *locator }
-            }
-            TransportMember::New(index) => {
-                let RelationalCheckpointMember::New { locator, bytes } =
-                    &checkpoint.members()[*index]
-                else {
-                    return Err(Denial::MissingCarriedMember);
-                };
-                let mut copied = Vec::new();
-                copied
-                    .try_reserve_exact(bytes.len())
-                    .map_err(Denial::Allocation)?;
-                for chunk in bytes.chunks(16 * 1024) {
-                    execution.consult().map_err(Denial::Execution)?;
-                    copied.extend_from_slice(chunk);
-                }
-                if checkpoint.managed_index_member() == Some(*locator) {
-                    AnchoredRecordMember::NewIsolated {
-                        key: locator.sha256,
-                        bytes: copied,
-                    }
-                } else {
-                    AnchoredRecordMember::New {
-                        key: locator.sha256,
-                        bytes: copied,
-                    }
-                }
-            }
-        });
-    }
-    Ok((result, memory))
+    plan.values().try_fold(table, |total, member| match member {
+        TransportMember::Carried(_) => Ok(total),
+        TransportMember::New(index) => total
+            .checked_add(unfunded_payload(new_member(members, *index)?.1))
+            .ok_or(Denial::SizeLimit),
+    })
 }
+
+/// Payload bytes a shared handle keeps alive that no owner has billed.
+fn unfunded_payload(bytes: &ExecutionImmutableBytes) -> u64 {
+    (bytes.len() as u64).saturating_sub(bytes.charged_payload_bytes().unwrap_or(0))
+}
+
+fn new_member(
+    members: &[RelationalCheckpointMember],
+    index: usize,
+) -> Result<(Key, &ExecutionImmutableBytes), Denial> {
+    match &members[index] {
+        RelationalCheckpointMember::New { locator, bytes } => Ok((*locator, bytes)),
+        RelationalCheckpointMember::Carried { .. } => Err(Denial::MissingCarriedMember),
+    }
+}
+
+#[cfg(test)]
+mod tests;

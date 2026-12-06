@@ -19,6 +19,7 @@ use super::super::{
 };
 use super::admission::AdmittedMembers;
 use super::batch_capacity::BatchCapacity;
+use super::member_payload::MemberPayload;
 use crate::physical_runtime::record_serving::{DurableRecordAppend, DurableRecordAppendFailure};
 use crate::physical_runtime::{
     AdmittedRecordPlacementPolicy, PhysicalMutationDeadline, RecordAppendBatch,
@@ -70,7 +71,7 @@ struct PlannedMemberBatch {
     contents: Vec<([u8; 32], u64)>,
 }
 
-type MemberContents = Vec<([u8; 32], Vec<u8>)>;
+type MemberContents = Vec<([u8; 32], MemberPayload)>;
 
 /// Unique new contents, grouped into batches within the batch capacity.
 #[derive(Default)]
@@ -85,7 +86,7 @@ struct BatchGrouping {
 impl MemberWritePlan {
     /// Plans and builds every member batch. Refuses only before any effect.
     ///
-    /// Cost: O(members + new member bytes moved, not copied).
+    /// Cost: O(members); owned bytes move and shared bytes stay shared.
     pub(super) fn plan(
         members: AdmittedMembers,
         name: AnchoredRecordName,
@@ -100,10 +101,9 @@ impl MemberWritePlan {
         let members = members.into_members();
         let isolated = members
             .iter()
-            .filter_map(|member| match member {
-                AnchoredRecordMember::NewIsolated { key, .. } => Some(*key),
-                _ => None,
-            })
+            .filter_map(AnchoredRecordMember::written)
+            .filter(|written| written.isolated)
+            .map(|written| written.key)
             .collect::<BTreeSet<_>>();
         for member in members {
             let (key, bytes) = match member {
@@ -112,7 +112,13 @@ impl MemberWritePlan {
                     continue;
                 }
                 AnchoredRecordMember::New { key, bytes }
-                | AnchoredRecordMember::NewIsolated { key, bytes } => (key, bytes),
+                | AnchoredRecordMember::NewIsolated { key, bytes } => {
+                    (key, MemberPayload::Owned(bytes))
+                }
+                AnchoredRecordMember::Shared { key, bytes }
+                | AnchoredRecordMember::SharedIsolated { key, bytes } => {
+                    (key, MemberPayload::shared(bytes))
+                }
             };
             let next = written.len();
             let index = *written.entry(key).or_insert(next);
@@ -173,7 +179,7 @@ impl BatchGrouping {
     fn push(
         &mut self,
         key: [u8; 32],
-        bytes: Vec<u8>,
+        bytes: MemberPayload,
         capacity: BatchCapacity,
         isolated: bool,
     ) -> Result<(), Failure> {
@@ -231,7 +237,7 @@ impl PlannedMemberBatch {
         let mut keys = Vec::with_capacity(contents.len());
         for (key, bytes) in contents {
             keys.push((key, bytes.len() as u64));
-            builder = builder.push_owned(bytes);
+            builder = bytes.append_to(builder);
         }
         let mut batch = builder.build().map_err(Failure::Batch)?;
         batch.anchored_member_extent_budget = true;
@@ -299,7 +305,12 @@ mod tests {
         let mut grouped = BatchGrouping::default();
         for (key, length) in [(1, 97), (2, 16273), (3, 97)] {
             grouped
-                .push([key; 32], vec![key; length], capacity, false)
+                .push(
+                    [key; 32],
+                    MemberPayload::Owned(vec![key; length]),
+                    capacity,
+                    false,
+                )
                 .unwrap();
         }
         let batches = grouped.into_batches();
@@ -336,7 +347,12 @@ mod tests {
         let mut grouped = BatchGrouping::default();
         for (key, isolated) in [(1, false), (2, true), (3, false), (4, false)] {
             grouped
-                .push([key; 32], vec![key; 97], capacity, isolated)
+                .push(
+                    [key; 32],
+                    MemberPayload::Owned(vec![key; 97]),
+                    capacity,
+                    isolated,
+                )
                 .unwrap();
         }
         assert_eq!(

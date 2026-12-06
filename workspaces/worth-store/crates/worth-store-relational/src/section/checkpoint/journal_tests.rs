@@ -1,6 +1,5 @@
 //! Real Store journal producer, selected original members and uncovered tail.
-use crate::cold_source::selected_replacement::read_expected;
-use crate::cold_source::{test_store, StoreColdSource};
+use crate::cold_source::{selected_replacement::read_expected, test_store, StoreColdSource};
 use std::sync::Arc;
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_relational::facade::{
@@ -200,9 +199,10 @@ fn journal_checkpoint_selection_rehomes_covered_history_and_preserves_uncovered_
     assert!(absent(prepared.bytes(), &original.bytes));
     assert!(absent(prepared.bytes(), &original.first_chunk));
     for member in &members {
-        if let AnchoredRecordMember::New { bytes, .. } = member {
-            assert!(absent(bytes, &original.bytes));
-            assert!(absent(bytes, &original.first_chunk));
+        if let AnchoredRecordMember::Shared { bytes, .. }
+        | AnchoredRecordMember::SharedIsolated { bytes, .. } = member
+        {
+            assert!(absent(bytes, &original.bytes) && absent(bytes, &original.first_chunk));
         }
     }
     let published = serving

@@ -1,6 +1,7 @@
 //! Members of an anchored value: content-addressed records published with the
 //! value in its root decision and carried, not rewritten, by later values.
 
+use worth_execution::ExecutionImmutableBytes;
 use worth_store_physical_format::PersistedRecordIdentity;
 
 use crate::physical_runtime::PhysicalRecordId;
@@ -70,11 +71,28 @@ impl AnchoredRecordMemberLocator {
 }
 
 /// One member of a requested anchored value, in the caller's order.
+///
+/// New content has two custodies with different costs. An owned member's
+/// bytes move into its record batch without a copy. A shared member's bytes
+/// stay with the owner that admitted them and every other observer; the
+/// request holds one more handle, never a second copy, and the bytes stream
+/// once into their record batch when it is prepared. Custody never changes a
+/// member's content identity, kind or written bytes.
 pub enum AnchoredRecordMember {
     /// Content to write. `key` must be the SHA-256 of `bytes`.
     New { key: [u8; 32], bytes: Vec<u8> },
     /// Rebuildable content placed outside inline pages shared with other records.
     NewIsolated { key: [u8; 32], bytes: Vec<u8> },
+    /// Content to write from shared custody. `key` must be the SHA-256 of `bytes`.
+    Shared {
+        key: [u8; 32],
+        bytes: ExecutionImmutableBytes,
+    },
+    /// Shared rebuildable content placed as `NewIsolated` is.
+    SharedIsolated {
+        key: [u8; 32],
+        bytes: ExecutionImmutableBytes,
+    },
     /// A member of the anchor's current value, kept without rewriting.
     Carried {
         locator: AnchoredRecordMemberLocator,
@@ -88,25 +106,53 @@ impl AnchoredRecordMember {
             Self::New { key, bytes } | Self::NewIsolated { key, bytes } => {
                 (*key, bytes.len() as u64)
             }
+            Self::Shared { key, bytes } | Self::SharedIsolated { key, bytes } => {
+                (*key, bytes.len() as u64)
+            }
             Self::Carried { locator } => (locator.sha256, locator.length),
         }
     }
+
+    /// The content a new member writes, whatever its custody; `None` for a
+    /// carried member.
+    pub(super) fn written(&self) -> Option<WrittenMemberContent<'_>> {
+        let (key, bytes, isolated): (_, &[u8], _) = match self {
+            Self::New { key, bytes } => (key, bytes, false),
+            Self::NewIsolated { key, bytes } => (key, bytes, true),
+            Self::Shared { key, bytes } => (key, bytes, false),
+            Self::SharedIsolated { key, bytes } => (key, bytes, true),
+            Self::Carried { .. } => return None,
+        };
+        Some(WrittenMemberContent {
+            key: *key,
+            bytes,
+            isolated,
+        })
+    }
+}
+
+/// The custody-independent content of one new member.
+pub(super) struct WrittenMemberContent<'member> {
+    pub(super) key: [u8; 32],
+    pub(super) bytes: &'member [u8],
+    /// Placed outside inline pages shared with other records.
+    pub(super) isolated: bool,
 }
 
 impl std::fmt::Debug for AnchoredRecordMember {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NewIsolated { bytes, .. } => f
-                .debug_struct("NewIsolated")
-                .field("bytes", &bytes.len())
-                .finish_non_exhaustive(),
-            Self::New { bytes, .. } => f
-                .debug_struct("New")
-                .field("bytes", &bytes.len())
-                .finish_non_exhaustive(),
+        let name = match self {
             Self::Carried { locator } => {
-                f.debug_struct("Carried").field("locator", locator).finish()
+                return f.debug_struct("Carried").field("locator", locator).finish();
             }
-        }
+            Self::New { .. } => "New",
+            Self::NewIsolated { .. } => "NewIsolated",
+            Self::Shared { .. } => "Shared",
+            Self::SharedIsolated { .. } => "SharedIsolated",
+        };
+        let length = self.written().map_or(0, |written| written.bytes.len());
+        f.debug_struct(name)
+            .field("bytes", &length)
+            .finish_non_exhaustive()
     }
 }
