@@ -41,6 +41,7 @@ pub use reclamation::AnchoredRecordStagingReclamation;
 pub use refusal::AnchoredRecordStagingRefusal;
 pub(in crate::physical_runtime::anchored_records) use role::{LedgerAdvance, StagingRole};
 pub use session::AnchoredRecordStagingSession;
+pub(in crate::physical_runtime::anchored_records) use session::OpenStaging;
 
 #[cfg(test)]
 mod tests;

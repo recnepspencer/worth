@@ -32,9 +32,12 @@ impl AnchoredRecordStagingSession {
     ) -> AnchoredRecordPublicationStart {
         match self.adopting(records, publication) {
             Ok(publication) => {
-                let start = records.admit_publication(publication, Some(Arc::new(interruption)));
-                self.settle_custody(&start);
-                start
+                let start = records.admit_staged_publication(
+                    publication,
+                    Some(Arc::new(interruption)),
+                    &mut self.open,
+                );
+                self.finish_start(records, start)
             }
             Err(failure) => AnchoredRecordPublicationStart::Refused(
                 AnchoredRecordOperationFailure::Publication(failure),
@@ -49,9 +52,17 @@ impl AnchoredRecordStagingSession {
         publication: AnchoredRecordPublication,
     ) -> Result<AnchoredRecordPublished, Failure> {
         let publication = self.adopting(records, publication)?;
-        let published = records.publish_observing(publication, None)?;
-        self.terminate(StagingDisposition::Finalized);
-        Ok(published)
+        let start = records.admit_staged_publication(publication, None, &mut self.open);
+        match self.finish_start(records, start) {
+            AnchoredRecordPublicationStart::Ready {
+                operation,
+                recovery: _recovery,
+            } => records.drive_to_completion(operation),
+            AnchoredRecordPublicationStart::AlreadyPublished(receipt) => Ok(receipt),
+            AnchoredRecordPublicationStart::Refused(cause) => Err(
+                super::super::publication::refusal_to_publication_failure(cause),
+            ),
+        }
     }
 
     /// Binds `publication` to this session after checking it names the
@@ -78,14 +89,41 @@ impl AnchoredRecordStagingSession {
         )
     }
 
-    /// An admitted or already durable final value ends the session's custody.
-    fn settle_custody(&mut self, start: &AnchoredRecordPublicationStart) {
+    /// An admitted final value transfers the staging slot to its operation and
+    /// ends session custody. An already durable value empties any unused
+    /// staged chunks from this session's ledger before ending custody.
+    fn finish_start(
+        &mut self,
+        records: &AnchoredRecords<'_>,
+        start: AnchoredRecordPublicationStart,
+    ) -> AnchoredRecordPublicationStart {
         match start {
-            AnchoredRecordPublicationStart::Ready { .. }
-            | AnchoredRecordPublicationStart::AlreadyPublished(_) => {
+            AnchoredRecordPublicationStart::Ready { .. } => {
                 self.terminate(StagingDisposition::Finalized);
+                start
             }
-            AnchoredRecordPublicationStart::Refused(_) => {}
+            AnchoredRecordPublicationStart::AlreadyPublished(_) => {
+                if self.staged > 0 {
+                    match records.empty_ledger(
+                        Some((self.token, self.ledger_generation)),
+                        self.placement,
+                        self.deadline,
+                    ) {
+                        Ok((_, generation)) => {
+                            self.ledger_generation = generation;
+                            self.staged = 0;
+                        }
+                        Err(failure) => {
+                            return AnchoredRecordPublicationStart::Refused(
+                                AnchoredRecordOperationFailure::Publication(failure),
+                            );
+                        }
+                    }
+                }
+                self.terminate(StagingDisposition::Finalized);
+                start
+            }
+            AnchoredRecordPublicationStart::Refused(_) => start,
         }
     }
 }

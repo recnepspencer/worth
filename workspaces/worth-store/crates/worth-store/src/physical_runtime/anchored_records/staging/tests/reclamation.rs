@@ -201,3 +201,76 @@ fn reopening_after_uncommitted_staging_keeps_the_value_and_reclaims_the_ledger()
     assert!(!routed(&serving, live.members()[0].record()));
     drop(stale_session);
 }
+
+#[test]
+fn finalize_hitting_already_published_empties_its_unused_staged_ledger() {
+    use crate::physical_runtime::AnchoredRecordPublished;
+
+    let directory = tempfile::tempdir().unwrap();
+    let serving = initialize(directory.path());
+    let records = serving.anchored_records().unwrap();
+    let mut session = records
+        .begin_staging(target(), 0, placement(), deadline())
+        .unwrap();
+    let c1 = session
+        .stage(&records, isolated_chunk(31, CHUNK), None)
+        .unwrap();
+    let c2 = session
+        .stage(&records, isolated_chunk(32, CHUNK), None)
+        .unwrap();
+    let staged_ledger = ledger_records(&serving);
+    assert_eq!(staged_ledger.len(), 4);
+
+    // Another writer publishes the exact same content before session.finalize.
+    let published = records
+        .publish(value(
+            0,
+            b"identical",
+            vec![isolated_chunk(31, CHUNK), isolated_chunk(32, CHUNK)],
+        ))
+        .unwrap();
+    let live_members = published.members().to_vec();
+
+    let receipt = session
+        .finalize(
+            &records,
+            value(
+                0,
+                b"identical",
+                vec![
+                    AnchoredRecordMember::Staged { member: c1 },
+                    AnchoredRecordMember::Staged { member: c2 },
+                ],
+            ),
+        )
+        .unwrap();
+    assert!(matches!(
+        receipt,
+        AnchoredRecordPublished::AlreadyPublished(_)
+    ));
+    assert_eq!(ledger_members(&serving), 0);
+    for locator in staged_ledger {
+        assert!(
+            !routed(&serving, locator.record()),
+            "unused staged records must be emptied on AlreadyPublished finalize"
+        );
+    }
+    assert_eq!(
+        records
+            .reclaim_abandoned_staging(placement(), deadline())
+            .unwrap(),
+        Reclamation::Nothing
+    );
+    assert_eq!(
+        records
+            .read_member(target(), live_members[0], 1 << 20)
+            .unwrap(),
+        bytes(31, CHUNK)
+    );
+    assert_eq!(
+        records
+            .read_member(target(), live_members[1], 1 << 20)
+            .unwrap(),
+        bytes(32, CHUNK)
+    );
+}

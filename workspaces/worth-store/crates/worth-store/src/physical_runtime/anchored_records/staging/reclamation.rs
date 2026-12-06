@@ -2,7 +2,10 @@
 //! that was dropped or whose runtime crashed or was reopened before it ended.
 use std::collections::BTreeSet;
 
-use super::super::{AnchoredRecordPublication, AnchoredRecordPublicationFailure, AnchoredRecords};
+use super::super::{
+    AnchoredRecordPublication, AnchoredRecordPublicationFailure, AnchoredRecordPublished,
+    AnchoredRecords,
+};
 use super::ledger::{ledger_name, EMPTY_LEDGER_PAYLOAD};
 use super::member::StagingToken;
 use super::role::StagingRole;
@@ -82,9 +85,15 @@ impl AnchoredRecords<'_> {
             Failure::GenerationConflict { .. } => Failure::Staging(Refusal::Superseded),
             failure => failure,
         })?;
-        Ok((
-            AnchoredRecordStagingReclamation::Released { records },
-            receipt.version().generation(),
-        ))
+        let reclaimed = match receipt {
+            AnchoredRecordPublished::Published(_) => {
+                AnchoredRecordStagingReclamation::Released { records }
+            }
+            AnchoredRecordPublished::AlreadyPublished(_) => match owned {
+                Some(_) => return Err(Failure::Staging(Refusal::Superseded)),
+                None => AnchoredRecordStagingReclamation::Nothing,
+            },
+        };
+        Ok((reclaimed, receipt.version().generation()))
     }
 }

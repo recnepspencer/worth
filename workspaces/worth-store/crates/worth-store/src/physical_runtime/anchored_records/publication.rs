@@ -152,23 +152,23 @@ impl AnchoredRecords<'_> {
         publication: AnchoredRecordPublication,
         interruption: Option<std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<AnchoredRecordPublished, Failure> {
-        use operation::{
-            AnchoredRecordOperationFailure as Cause, AnchoredRecordPublicationStart as Start,
-            AnchoredRecordPublicationStep as Step,
-        };
-        let mut operation = match self.admit_publication(publication, interruption) {
+        use operation::AnchoredRecordPublicationStart as Start;
+        let operation = match self.admit_publication(publication, interruption) {
             Start::Ready {
                 operation,
                 recovery: _recovery,
             } => operation,
             Start::AlreadyPublished(receipt) => return Ok(receipt),
-            Start::Refused(Cause::Publication(failure)) => return Err(failure),
-            Start::Refused(Cause::Busy) => return Err(Failure::PublicationBusy),
-            Start::Refused(Cause::OriginalRequestStopped(stop)) => {
-                return Err(Failure::Interrupted(stop))
-            }
-            Start::Refused(_) => return Err(Failure::Unresolved),
+            Start::Refused(cause) => return Err(refusal_to_publication_failure(cause)),
         };
+        self.drive_to_completion(operation)
+    }
+
+    pub(super) fn drive_to_completion(
+        &self,
+        mut operation: operation::AnchoredRecordPublicationOperation,
+    ) -> Result<AnchoredRecordPublished, Failure> {
+        use operation::AnchoredRecordPublicationStep as Step;
         loop {
             match operation.drive(self, None) {
                 Step::Pending(pending) => {
@@ -183,6 +183,18 @@ impl AnchoredRecords<'_> {
                 Step::Failed(failure) => return Err(failure.into_publication_failure()),
             }
         }
+    }
+}
+
+pub(super) fn refusal_to_publication_failure(
+    cause: operation::AnchoredRecordOperationFailure,
+) -> Failure {
+    use operation::AnchoredRecordOperationFailure as Cause;
+    match cause {
+        Cause::Publication(failure) => failure,
+        Cause::Busy => Failure::PublicationBusy,
+        Cause::OriginalRequestStopped(stop) => Failure::Interrupted(stop),
+        _ => Failure::Unresolved,
     }
 }
 

@@ -68,11 +68,14 @@ impl RelationalCheckpointStaging {
         bytes: ExecutionImmutableBytes,
         interruption: Option<ExecutionInterruptionView>,
     ) -> Result<(), RelationalCheckpointStagingDenial> {
-        if self.staged.contains_key(&locator) {
-            return Ok(());
-        }
         if bytes.len() as u64 != locator.length {
             return Err(RelationalCheckpointStagingDenial::LengthMismatch);
+        }
+        self.session
+            .verify_open(records)
+            .map_err(RelationalCheckpointStagingDenial::Store)?;
+        if self.staged.contains_key(&locator) {
+            return Ok(());
         }
         let chunk = AnchoredRecordMember::SharedIsolated {
             key: locator.sha256,

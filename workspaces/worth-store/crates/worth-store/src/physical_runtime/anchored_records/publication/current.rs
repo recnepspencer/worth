@@ -69,6 +69,11 @@ impl AnchoredRecords<'_> {
             },
             None => None,
         };
+        let adoption = match role {
+            Some(StagingRole::Adopt(adoption)) => Some(adoption),
+            Some(StagingRole::Ledger) | None => None,
+        };
+        let ledger = self.decide_adoption(&reader, adoption, members)?;
         if let Some(value) = current_value.as_ref().filter(|value| {
             value.selected.generation == target
                 && value.holds_content(payload.sha256, payload.bytes, members.contents())
@@ -88,11 +93,6 @@ impl AnchoredRecords<'_> {
             _ => None,
         };
         members.require_carried_current(current_value.as_deref(), frame)?;
-        let adoption = match role {
-            Some(StagingRole::Adopt(adoption)) => Some(adoption),
-            Some(StagingRole::Ledger) | None => None,
-        };
-        let ledger = self.decide_adoption(&reader, adoption, members)?;
         let released = match (current, current_value.as_deref()) {
             (Some(anchor), Some(value)) => released_records(anchor, value, members),
             _ => Vec::new(),

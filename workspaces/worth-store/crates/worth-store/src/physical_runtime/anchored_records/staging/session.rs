@@ -38,7 +38,7 @@ type StagingResource =
     LinearResource<StagingToken, StagingDisposition, AnchoredStagingCustodyAuthority>;
 
 /// Marks this runtime's single staging session open; clears it when dropped.
-pub(super) struct OpenStaging {
+pub(in crate::physical_runtime::anchored_records) struct OpenStaging {
     owner: Weak<Mutex<AnchoredRecordState>>,
 }
 impl OpenStaging {
@@ -86,14 +86,14 @@ pub struct AnchoredRecordStagingSession {
     pub(super) expected_generation: u64,
     descriptor: Vec<u8>,
     pub(super) token: StagingToken,
-    placement: AdmittedRecordPlacementPolicy,
-    deadline: PhysicalMutationDeadline,
+    pub(super) placement: AdmittedRecordPlacementPolicy,
+    pub(super) deadline: PhysicalMutationDeadline,
     /// The ledger generation this session last observed or wrote.
     pub(super) ledger_generation: u64,
     pub(super) staged: usize,
     custody: Option<StagingResource>,
     /// Held until the session ends: finalized, aborted or dropped.
-    open: Option<OpenStaging>,
+    pub(super) open: Option<OpenStaging>,
 }
 
 impl AnchoredRecords<'_> {
@@ -255,13 +255,22 @@ impl AnchoredRecordStagingSession {
         Ok(members)
     }
 
-    /// Refuses a receiver of another runtime or incarnation.
+    /// Verifies that this session is still open and belongs to `records`.
+    pub fn verify_open(&self, records: &AnchoredRecords<'_>) -> Result<(), Failure> {
+        self.require_receiver(records)
+    }
+
+    /// Refuses a receiver of another runtime or incarnation, or an already
+    /// finalized or aborted session.
     pub(super) fn require_receiver(&self, records: &AnchoredRecords<'_>) -> Result<(), Failure> {
         let owner = records.runtime.anchored_publication_owner();
         if self.runtime != records.runtime.runtime_identity()
             || !Weak::ptr_eq(&self.owner, &Arc::downgrade(&owner))
         {
             return Err(Failure::Staging(Refusal::ForeignSession));
+        }
+        if self.custody.is_none() {
+            return Err(Failure::Staging(Refusal::Superseded));
         }
         Ok(())
     }

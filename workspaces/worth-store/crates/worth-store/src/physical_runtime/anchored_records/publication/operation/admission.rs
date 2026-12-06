@@ -1,6 +1,8 @@
 //! Admission and planning may read the selected value and hash all input bytes.
 //! They hold only a short owner reservation, never its mutex across that work.
-use super::super::super::staging::{ledger_name, AnchoredRecordStagingRefusal, StagingRole};
+use super::super::super::staging::{
+    ledger_name, AnchoredRecordStagingRefusal, OpenStaging, StagingRole,
+};
 use super::super::{
     admission::AdmittedMembers,
     batch_capacity::BatchCapacity,
@@ -65,7 +67,18 @@ impl AnchoredRecords<'_> {
         publication: AnchoredRecordPublication,
         interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> AnchoredRecordPublicationStart {
-        match self.plan_publication(publication, interruption) {
+        match self.plan_publication(publication, interruption, None) {
+            Ok(start) => start,
+            Err(failure) => AnchoredRecordPublicationStart::Refused(failure),
+        }
+    }
+    pub(in crate::physical_runtime::anchored_records) fn admit_staged_publication(
+        &self,
+        publication: AnchoredRecordPublication,
+        interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+        staging_open: &mut Option<OpenStaging>,
+    ) -> AnchoredRecordPublicationStart {
+        match self.plan_publication(publication, interruption, Some(staging_open)) {
             Ok(start) => start,
             Err(failure) => AnchoredRecordPublicationStart::Refused(failure),
         }
@@ -74,6 +87,7 @@ impl AnchoredRecords<'_> {
         &self,
         publication: AnchoredRecordPublication,
         interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+        staging_open: Option<&mut Option<OpenStaging>>,
     ) -> Result<AnchoredRecordPublicationStart, AnchoredRecordOperationFailure> {
         type Failure = AnchoredRecordPublicationFailure;
         if let Some(stop) = interruption
@@ -217,6 +231,7 @@ impl AnchoredRecords<'_> {
                 stopped: false,
                 live: true,
                 interruption,
+                staging_open: staging_open.and_then(Option::take),
                 returned_custody: None,
             }),
         });

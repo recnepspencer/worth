@@ -41,11 +41,13 @@ The reachability and anchor-locality invariant holds across every operation
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:173-203 sha256:808026451ad9147afe72e2bae327d3d600d4b70c3a97e7b59c348451c1fbeb06
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:206-221 sha256:dbbd64007bafde6546be350d134d7e161a47efcf5b9bcfb76c43c5fa0ed1fd90
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:224-256 sha256:718c827dad2b6a20e7405f59c2f6c93abfad01f8cb4eb9c51ab03babe6b6e322
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/session.rs:265-276 sha256:05bad4269eee765d198c1450599a44de730b44a3c47c12d5884e31058ea72adb
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/role.rs:47-80 sha256:ac1ff37f927c1c53bb658af2f9c47b5642f74249e6b521448d03b73ed5efba2e
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/ledger.rs:33-48 sha256:e4cf2bab8d17f04ad60fdfd2fe3552ad4d4802e6d3b15fc8c6ecca5a626a5d5d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/ledger.rs:90-103 sha256:f1b7d4c81061e4df8060a3bb146fb9b0626e63526fd32ce47c226cfde27be92b
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/reclamation.rs:44-89 sha256:3fb1d85b66295cd759fab618c26a1363b57f4c5eca32d3071616e4efd0a0f123
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/finalize.rs:59-79 sha256:2dfd4d3b667eb1f90ba9f99cd3d165c2a93f97b0cfef1731a9a2a8cd5ea472e7
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/reclamation.rs:47-98 sha256:0d869497cb5081f2fd25d4df2a681733e258712a89754914615c0f7dab737208
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/staging/finalize.rs:70-128 sha256:2044b023be84ade324a5a132c8e7bd4563675420790cd20a22b69a75159b62a3
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/current.rs:72-82 sha256:b547bd706e42d712f269ec68308950db118c155c7d5cd67a5562742ad7934b77
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/operation/anchor_step.rs:31-96 sha256:7bbab5a2038264cebab2998598ac46589f56f3a700782425c0acdc23a87972a8
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/member.rs:123-134 sha256:780b04c646417dcee12bb64beaa9b761593ef2b7636892d7aa1dbcbff4356794
 -- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:93-145 sha256:62b0f8ee4b2ceceda0027c5a4da5104943d441c0cd9666e23885e0898ce546bc

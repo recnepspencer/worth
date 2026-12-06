@@ -188,3 +188,135 @@ fn staging_refuses_the_ledger_name_bad_chunks_and_a_busy_door_before_any_effect(
         .stage(&records, isolated_chunk(4, KIB), None)
         .unwrap();
 }
+
+#[test]
+fn finalized_and_started_sessions_cannot_be_reused_or_hijack_another_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let serving = initialize(directory.path());
+    let records = serving.anchored_records().unwrap();
+    let other_name = AnchoredRecordName::new("other.value").unwrap();
+
+    // Case 1: finalized empty session must not hijack a subsequent open session.
+    let mut s1 = records
+        .begin_staging(target(), 0, placement(), deadline())
+        .unwrap();
+    s1.finalize(&records, value(0, b"v1", Vec::new())).unwrap();
+
+    let mut s2 = records
+        .begin_staging(other_name, 0, placement(), deadline())
+        .unwrap();
+    assert_eq!(
+        staging(s1.stage(&records, isolated_chunk(1, 4 * KIB), None)),
+        Some(Refusal::Superseded)
+    );
+    assert_eq!(
+        staging(s1.finalize(&records, value(0, b"again", Vec::new()))),
+        Some(Refusal::Superseded)
+    );
+    assert_eq!(staging(s1.abort(&records)), Some(Refusal::Superseded));
+
+    let c2 = s2
+        .stage(&records, isolated_chunk(2, 4 * KIB), None)
+        .unwrap();
+
+    // Case 2: session handed to start_finalize cannot be re-entered even if operation drops.
+    let host = SerialRequest::from_memory(
+        SerialMemoryBudget::new(None),
+        CancellationSource::new().token(),
+        None,
+    );
+    let (view, _) = ExecutionRequest::serial(&host)
+        .run_native_with_checkpoint(|context| context.retain_interruption_view(None))
+        .unwrap();
+    let other_pub = AnchoredRecordPublication::new(
+        other_name,
+        0,
+        b"other v1".to_vec(),
+        placement(),
+        deadline(),
+    )
+    .with_members(vec![AnchoredRecordMember::Staged { member: c2 }]);
+    let AnchoredRecordPublicationStart::Ready {
+        operation,
+        recovery,
+    } = s2.start_finalize(&records, other_pub, view.unwrap())
+    else {
+        panic!("start_finalize must admit");
+    };
+    drop((operation, recovery));
+
+    assert_eq!(
+        staging(s2.stage(&records, isolated_chunk(3, 4 * KIB), None)),
+        Some(Refusal::Superseded)
+    );
+    let retry_pub = AnchoredRecordPublication::new(
+        other_name,
+        0,
+        b"other v1".to_vec(),
+        placement(),
+        deadline(),
+    );
+    assert_eq!(
+        staging(s2.finalize(&records, retry_pub)),
+        Some(Refusal::Superseded)
+    );
+    assert_eq!(staging(s2.abort(&records)), Some(Refusal::Superseded));
+}
+
+#[test]
+fn already_published_target_still_refuses_unadmitted_staged_members() {
+    let directory = tempfile::tempdir().unwrap();
+    let serving = initialize(directory.path());
+    let records = serving.anchored_records().unwrap();
+    let other_name = AnchoredRecordName::new("other.value").unwrap();
+
+    records
+        .publish(value(0, b"same", vec![isolated_chunk(7, 64 * KIB)]))
+        .unwrap();
+    let mut s1 = records
+        .begin_staging(other_name, 0, placement(), deadline())
+        .unwrap();
+    let foreign_staged = s1
+        .stage(&records, isolated_chunk(7, 64 * KIB), None)
+        .unwrap();
+    assert_eq!(
+        staging(records.publish(value(
+            0,
+            b"same",
+            vec![AnchoredRecordMember::Staged {
+                member: foreign_staged.clone(),
+            }],
+        ))),
+        Some(Refusal::StagedMemberNotAdmitted { index: 0 })
+    );
+    s1.abort(&records).unwrap();
+
+    let mut s2 = records
+        .begin_staging(other_name, 0, placement(), deadline())
+        .unwrap();
+    let _own = s2
+        .stage(&records, isolated_chunk(8, 64 * KIB), None)
+        .unwrap();
+    records
+        .publish(
+            AnchoredRecordPublication::new(
+                other_name,
+                0,
+                b"same".to_vec(),
+                placement(),
+                deadline(),
+            )
+            .with_members(vec![isolated_chunk(7, 64 * KIB)]),
+        )
+        .unwrap();
+    let wrong_session_pub =
+        AnchoredRecordPublication::new(other_name, 0, b"same".to_vec(), placement(), deadline())
+            .with_members(vec![AnchoredRecordMember::Staged {
+                member: foreign_staged,
+            }]);
+    assert_eq!(
+        staging(s2.finalize(&records, wrong_session_pub)),
+        Some(Refusal::StagedMemberNotAdmitted { index: 0 })
+    );
+    s2.abort(&records).unwrap();
+}

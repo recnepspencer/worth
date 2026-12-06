@@ -250,7 +250,9 @@ pub(super) fn settle_accepted(
                     fate.clone(),
                 ),
             );
-            retire_failed(&mut state);
+            let staging_open = retire_failed(&mut state);
+            drop(state);
+            drop(staging_open);
             return Err(failure.into());
         }
         PhysicalMutationOutcome::Indeterminate(fate) => {
@@ -260,7 +262,9 @@ pub(super) fn settle_accepted(
                     fate.clone(),
                 ),
             );
-            retire_failed(&mut state);
+            let staging_open = retire_failed(&mut state);
+            drop(state);
+            drop(staging_open);
             return Err(failure.into());
         }
     };
@@ -315,7 +319,9 @@ pub(super) fn settle_accepted(
             state.live = false;
             state.interruption = None;
             state.accepted = None;
+            let staging_open = state.staging_open.take();
             drop(state);
+            drop(staging_open);
             records.remember(plan.name, membership);
             if let Some(ledger) = emptied_ledger {
                 records.remember(super::super::super::staging::ledger_name(), ledger);
@@ -327,7 +333,9 @@ pub(super) fn settle_accepted(
         }
     }
     if let Some(cause) = terminal.settlement_failure() {
-        retire_failed(&mut state);
+        let staging_open = retire_failed(&mut state);
+        drop(state);
+        drop(staging_open);
         return Err(AnchoredRecordOperationFailure::StepSettlement(cause));
     }
     Ok(true)
@@ -351,10 +359,13 @@ fn append_failure_locked(
     }
 }
 
-fn retire_failed(state: &mut PublicationState) {
+fn retire_failed(
+    state: &mut PublicationState,
+) -> Option<super::super::super::staging::OpenStaging> {
     state.stopped = true;
     state.live = false;
     state.interruption = None;
     state.plan = None;
     state.accepted = None;
+    state.staging_open.take()
 }
