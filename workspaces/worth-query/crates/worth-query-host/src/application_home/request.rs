@@ -58,6 +58,7 @@ pub struct WorthQueryApplicationHomeRequest<
             ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
             + 'authoring,
     >,
+    pub(super) global_initial_state: Option<super::home_config::GlobalInitialStateFn<'authoring, Schema>>,
 }
 impl<'authoring, Schema, Program> WorthQueryApplicationHomeRequest<'authoring, Schema, Program>
 where
@@ -98,6 +99,7 @@ where
             fork_authorization: None,
             external_effect_transport: None,
             initial_state: Box::new(initial_state),
+            global_initial_state: None,
         }
     }
 }

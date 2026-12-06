@@ -163,6 +163,7 @@ impl<const DESTINATION: u64> worth_query_decl::facade::application_schema::fragm
     for DocumentRetentionSchema<DESTINATION>
 {
     const NAME: &'static str = "BodySchema";
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (super::program::BodyContribution<DESTINATION>,);
 }

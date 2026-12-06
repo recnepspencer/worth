@@ -72,18 +72,21 @@
 //! }
 //! struct Sheet;
 //! impl Entity for Sheet {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sheet";
 //!     type Aspects = (Samples,);
 //!     type Relations = ();
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sheet,);
 //! }
 //! struct Ledgers;
 //! impl Fragment for Ledgers {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "ledgers";
 //!     type Bindings = Bindings;
 //!     type Members = (Sheet,);
@@ -169,18 +172,21 @@
 //! }
 //! struct Sheet;
 //! impl Entity for Sheet {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sheet";
 //!     type Aspects = (Samples,);
 //!     type Relations = ();
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = Bindings;
 //!     type Members = (Sheet,);
 //! }
 //! struct Ledgers;
 //! impl Fragment for Ledgers {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "ledgers";
 //!     type Bindings = Bindings;
 //!     type Members = (Sheet,);

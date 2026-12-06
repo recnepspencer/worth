@@ -9,6 +9,7 @@
 //! };
 //! struct Sheet;
 //! impl Entity for Sheet {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sheet";
 //!     type Aspects = ();
 //!     type Relations = (Overlays,);
@@ -20,6 +21,7 @@
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = NoBindings;
 //!     type Members = (Sheet,);
@@ -42,18 +44,21 @@
 //! };
 //! struct Sheet;
 //! impl Entity for Sheet {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sheet";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Ledger;
 //! impl Entity for Ledger {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "ledger";
 //!     type Aspects = ();
 //!     type Relations = ();
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = NoBindings;
 //!     type Members = (Sheet,);
@@ -75,6 +80,7 @@
 //! };
 //! struct Sheet;
 //! impl Entity for Sheet {
+//!     type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!     const NAME: &'static str = "sheet";
 //!     type Aspects = ();
 //!     type Relations = ();
@@ -86,6 +92,7 @@
 //! }
 //! struct Drawings;
 //! impl Fragment for Drawings {
+//!     type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
 //!     const NAME: &'static str = "drawings";
 //!     type Bindings = NoBindings;
 //!     type Members = (Sheet,);

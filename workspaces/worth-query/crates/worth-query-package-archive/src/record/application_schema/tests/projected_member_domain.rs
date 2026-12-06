@@ -15,6 +15,7 @@ struct Negative;
 struct Positive;
 
 impl worth_query_declaration::facade::application_schema::fragment::Entity for Face {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = ();
@@ -328,6 +329,7 @@ fn unknown_projected_subgrammar_refuses_before_fields_and_existing_nested_budget
 
 struct FixtureRecords;
 impl worth_query_declaration::facade::application_schema::fragment::Fragment for FixtureRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "fixture_records";
     type Bindings = worth_query_declaration::facade::application_schema::fragment::NoBindings;
     type Members = (Face,);

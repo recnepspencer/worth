@@ -2,6 +2,7 @@
 use crate::facade::application_schema::{fragment, ValueDecodeAdmission};
 pub struct AbilityModel;
 impl fragment::Fragment for AbilityModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "ability_model";
     type Bindings = AbilityModelBindings;
     type Members = (Account,);
@@ -18,6 +19,7 @@ impl fragment::BindingSet for AbilityModelBindings {
 }
 pub struct Account;
 impl fragment::Entity for Account {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = ();
     type Relations = ();

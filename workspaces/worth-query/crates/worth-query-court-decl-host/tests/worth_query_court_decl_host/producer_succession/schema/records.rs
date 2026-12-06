@@ -3,6 +3,7 @@ use super::*;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 pub struct DispatchModel;
 impl Fragment for DispatchModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "dispatch_model";
     type Bindings = DispatchModelBindings;
     type Members = (Mapping, Principal, Node, Realization);
@@ -40,6 +41,7 @@ impl Scalar<String> for DispatchModelBindings {
 #[derive(Clone, Copy)]
 pub struct Mapping;
 impl Entity for Mapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (MappingTarget,);
@@ -48,6 +50,7 @@ impl Entity for Mapping {
 #[derive(Clone, Copy)]
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
@@ -56,6 +59,7 @@ impl Entity for Principal {
 #[derive(Clone, Copy)]
 pub struct Node;
 impl Entity for Node {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (Facts, Option<OutputFacts>);
     type Relations = (GeneratedBy,);
@@ -68,11 +72,13 @@ impl Node {
 #[derive(Clone, Copy)]
 pub struct Realization<const AGGREGATE: bool = { super::super::PRIVATE_AGGREGATES }>;
 impl Entity for Realization<false> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Realization";
     type Aspects = (RealizationFacts,);
     type Relations = (Realizes,);
 }
 impl Entity for Realization<true> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Realization";
     type Aspects = (RealizationFacts,);
     type Relations = (

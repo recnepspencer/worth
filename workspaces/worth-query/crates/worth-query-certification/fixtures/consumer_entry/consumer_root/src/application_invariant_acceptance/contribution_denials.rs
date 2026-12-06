@@ -55,6 +55,7 @@ impl ParameterSchemaBinding for MissingContributionSchema {}
 impl worth_query_decl::facade::application_schema::fragment::Fragment
     for MissingContributionSchema
 {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "MissingContributionSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (TopologyContribution, ParameterContribution);
@@ -79,6 +80,7 @@ impl ParameterSchemaBinding for DuplicateContributionSchema {}
 impl worth_query_decl::facade::application_schema::fragment::Fragment
     for DuplicateContributionSchema
 {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "DuplicateContributionSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (TopologyContribution, ParameterContribution);
@@ -105,6 +107,7 @@ impl TopologySchemaBinding for MissingHandlerSchema {
 }
 impl ParameterSchemaBinding for MissingHandlerSchema {}
 impl worth_query_decl::facade::application_schema::fragment::Fragment for MissingHandlerSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "MissingHandlerSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (HandlerOmissionContribution, ParameterContribution);
@@ -127,6 +130,7 @@ impl TopologySchemaBinding for ForeignMemberSchema {
 }
 impl ParameterSchemaBinding for ForeignMemberSchema {}
 impl worth_query_decl::facade::application_schema::fragment::Fragment for ForeignMemberSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ForeignMemberSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (TopologyContribution, ForeignMemberContribution);

@@ -10,6 +10,7 @@ use worth_query_decl::facade::application_schema::fragment::{self, *};
 #[derive(Clone, Copy)]
 pub struct Schema;
 impl Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "cell_history";
     type Bindings = NoBindings;
     type Members = (Contribution,);

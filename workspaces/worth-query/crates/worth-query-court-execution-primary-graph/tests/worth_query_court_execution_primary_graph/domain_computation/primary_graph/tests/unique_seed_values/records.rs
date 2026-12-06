@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct UniqueRecords;
 impl fragment::Fragment for UniqueRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "unique_records";
     type Bindings = UniqueRecordsBindings;
     type Members = (Member,);
@@ -27,6 +28,7 @@ impl fragment::Scalar<u64> for UniqueRecordsBindings {
 }
 pub struct Member;
 impl fragment::Entity for Member {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Member";
     type Aspects = (MemberProfile,);
     type Relations = ();

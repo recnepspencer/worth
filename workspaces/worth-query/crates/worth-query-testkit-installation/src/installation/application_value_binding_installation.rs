@@ -15,6 +15,7 @@ use worth_query_declaration::facade::application_schema::{fragment::*, *};
 
 pub struct BindingSchema;
 impl Fragment for BindingSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "BindingSchema";
     type Bindings = Bindings;
     type Members = (Component,);
@@ -42,6 +43,7 @@ impl Scalar<u64> for Bindings {
 }
 pub struct Component;
 impl Entity for Component {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Component";
     type Aspects = (Measurement,);
     type Relations = ();

@@ -2,7 +2,8 @@
 
 use worth_store_ordered_journal::facade::PHYSICAL_ROOT_PINS;
 use worth_store_ordered_journal::facade::{
-    OrderedJournalRegistry, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+    OrderedJournalRegistry, GLOBAL_RELATIONAL_CANONICAL_COMMITS, RELATIONAL_BRANCH_TRANSITIONS,
+    RELATIONAL_CANONICAL_COMMITS,
 };
 
 pub(crate) const HOME_ANCHOR: &str = "home";
@@ -12,6 +13,7 @@ pub(crate) const RELATIONAL_INITIAL_INPUTS_ANCHOR: &str = "relational.initial-in
 #[derive(Clone, Copy)]
 pub(crate) enum HomeJournalAdmission {
     Native,
+    GlobalNative,
     Signal,
     World,
     Transition,
@@ -30,7 +32,7 @@ pub(crate) struct HomeJournal {
     pub(crate) admission: HomeJournalAdmission,
 }
 
-pub(crate) const HOME_JOURNALS: [HomeJournal; 14] = [
+pub(crate) const HOME_JOURNALS: [HomeJournal; 15] = [
     HomeJournal {
         name: "home.transitions",
         admission: HomeJournalAdmission::Transition,
@@ -38,6 +40,10 @@ pub(crate) const HOME_JOURNALS: [HomeJournal; 14] = [
     HomeJournal {
         name: RELATIONAL_CANONICAL_COMMITS,
         admission: HomeJournalAdmission::Native,
+    },
+    HomeJournal {
+        name: GLOBAL_RELATIONAL_CANONICAL_COMMITS,
+        admission: HomeJournalAdmission::GlobalNative,
     },
     HomeJournal {
         name: RELATIONAL_BRANCH_TRANSITIONS,
@@ -97,6 +103,7 @@ pub(crate) fn registry() -> OrderedJournalRegistry {
             HOME_ANCHOR,
             CHECKPOINT_ANCHOR,
             RELATIONAL_INITIAL_INPUTS_ANCHOR,
+            worth_store_relational::GLOBAL_RELATIONAL_CHECKPOINT_ANCHOR,
         ],
     )
     .expect("the application registry declares unique disjoint names")

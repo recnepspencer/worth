@@ -149,6 +149,7 @@ impl Registration<DispatchHomeSchema> for AtomicNotice {
 /// Source slots share their parent contribution's ownership closure.
 pub struct InboundSourceSlots;
 impl Fragment for InboundSourceSlots {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "InboundSourceSlots";
     type Bindings = NoBindings;
     type Members = (

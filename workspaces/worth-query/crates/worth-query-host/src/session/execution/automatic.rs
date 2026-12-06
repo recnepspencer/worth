@@ -43,7 +43,7 @@ where
     where
         Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
         Intent::Binding:
-            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+            BranchedMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey:
             WorthQueryAutoIdempotencyKey,
@@ -78,7 +78,7 @@ where
     where
         Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
         Intent::Binding:
-            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+            BranchedMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey:
             WorthQueryAutoIdempotencyKey,
@@ -99,7 +99,7 @@ where
     where
         Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
         Intent::Binding:
-            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+            BranchedMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey:
             WorthQueryAutoIdempotencyKey,

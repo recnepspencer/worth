@@ -9,7 +9,7 @@ pub use crate::frame::{
 };
 pub use crate::head_memo::{FramedHead, JournalHeadMemo};
 pub use crate::name::{
-    OrderedJournalName, OrderedJournalNameDenial, PHYSICAL_ROOT_PINS,
+    OrderedJournalName, OrderedJournalNameDenial, GLOBAL_RELATIONAL_CANONICAL_COMMITS, PHYSICAL_ROOT_PINS,
     RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
 };
 pub use crate::registry::{OrderedJournalRegistry, OrderedJournalRegistryDenial};

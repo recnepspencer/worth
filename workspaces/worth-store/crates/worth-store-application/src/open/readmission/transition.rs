@@ -112,6 +112,7 @@ pub(crate) fn require_no_pending_home_journals(
             // The concrete World-readmitted Home has already admitted these
             // owners, including Signal's framed authored source before World.
             HomeJournalAdmission::Native
+            | HomeJournalAdmission::GlobalNative
             | HomeJournalAdmission::Signal
             | HomeJournalAdmission::World
             | HomeJournalAdmission::RootPins => {}

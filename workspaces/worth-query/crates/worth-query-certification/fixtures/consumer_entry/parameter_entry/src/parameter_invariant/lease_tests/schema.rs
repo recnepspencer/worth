@@ -14,6 +14,7 @@ use worth_query_decl::facade::application_schema::fragment::{self, *};
 #[derive(Clone, Copy)]
 pub struct LeaseSchema;
 impl Fragment for LeaseSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "LeaseSchema";
     type Bindings = NoBindings;
     type Members = (crate::ParameterContribution, LeaseAuthorizationContribution);

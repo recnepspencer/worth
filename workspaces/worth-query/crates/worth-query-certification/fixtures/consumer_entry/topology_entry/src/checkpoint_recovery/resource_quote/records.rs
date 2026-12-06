@@ -5,12 +5,14 @@ use worth_query_decl::facade::application_schema::fragment::{self, *};
 
 pub struct QuoteRecords;
 impl Fragment for QuoteRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "quote_records";
     type Bindings = TopologyRecordsBindings;
     type Members = (ExternalPrincipalMapping, Body);
 }
 pub struct Body;
 impl Entity for Body {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Body";
     type Aspects = (PlanarPosition, QuoteSourceFacts, QuoteOutputFacts);
     type Relations = (FixtureScopeOwner,);

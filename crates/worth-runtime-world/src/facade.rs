@@ -215,3 +215,9 @@ pub use crate::lifecycle::{
 };
 
 pub use crate::retention::{RetentionObligationDenial, RetentionTransferDenial};
+pub use crate::global_relational::{
+    ExpectedSubstrateRev, GlobalRelationalCommit, GlobalRelationalDenial, GlobalRelationalWorld,
+    GlobalRelationalRecoveryDenial, GlobalRelationalWrite, SubstrateDenial, SubstrateReadLoan,
+    SubstrateSeq, SubstrateWritePosture, GlobalRelationalRead, GlobalAuthorizationObservationDenial,
+    GlobalAuthorizationSubject,
+};

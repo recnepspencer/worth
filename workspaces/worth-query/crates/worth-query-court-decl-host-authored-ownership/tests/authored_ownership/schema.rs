@@ -243,6 +243,7 @@ impl fragment::Relation for Peer {
 
 pub struct OwnershipRoot<S, const CONTENT: bool = true>(pub PhantomData<fn() -> S>);
 impl<S: Scenario, const CONTENT: bool> Fragment for OwnershipRoot<S, CONTENT> {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Model";
     type Bindings = NoBindings;
     type Members = (Contribution<CONTENT>,);

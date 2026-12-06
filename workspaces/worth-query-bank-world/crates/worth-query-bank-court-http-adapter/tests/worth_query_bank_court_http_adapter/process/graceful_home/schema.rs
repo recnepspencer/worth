@@ -32,6 +32,7 @@ worth_query_decl::facade::worth_query_principal_issuer!(IssuerExampleIssuer);
 
 pub struct RailHomeSchema;
 impl Fragment for RailHomeSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RailHomeSchema";
     type Bindings = NoBindings;
     type Members = (RailSurface,);

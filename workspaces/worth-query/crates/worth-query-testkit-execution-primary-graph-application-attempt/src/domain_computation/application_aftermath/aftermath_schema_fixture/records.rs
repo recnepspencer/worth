@@ -8,6 +8,7 @@ use worth_query_declaration::facade::{
 };
 pub struct Fixture;
 impl Fragment for Fixture {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "aftermath";
     type Bindings = Bindings;
     type Members = (FixtureEntity,);
@@ -48,6 +49,7 @@ impl Scalar<Balance> for Bindings {
 #[derive(Clone, Copy)]
 pub struct FixtureEntity;
 impl Entity for FixtureEntity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "FixtureEntity";
     type Aspects = (IdentityAspect,);
     type Relations = (MappingTarget,);

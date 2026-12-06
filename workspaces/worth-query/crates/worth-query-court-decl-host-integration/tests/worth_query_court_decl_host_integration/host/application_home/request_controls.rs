@@ -51,6 +51,7 @@ struct ControlsFeature;
 worth_query_decl::facade::worth_query_principal_issuer!(ControlsIssuer);
 
 impl Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RequestControls";
     type Bindings = NoBindings;
     type Members = (Surface,);

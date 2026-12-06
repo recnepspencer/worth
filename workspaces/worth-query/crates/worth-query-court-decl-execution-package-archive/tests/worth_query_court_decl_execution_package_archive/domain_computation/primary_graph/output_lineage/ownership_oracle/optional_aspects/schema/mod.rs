@@ -11,6 +11,7 @@ impl<const R: bool> Fragment for NodeRecords<R>
 where
     OutputNode<R>: Entity,
 {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "birth_nodes";
     type Bindings = NodeBindings;
     type Members = (OutputNode<R>, PresentNode, FieldlessNode, StrictNode);
@@ -31,11 +32,13 @@ impl Scalar<String> for NodeBindings {
 #[derive(Clone, Copy, Debug)]
 pub struct OutputNode<const REQUIRED: bool = false>;
 impl Entity for OutputNode<false> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "OutputNode";
     type Aspects = (Option<NodeFacts>,);
     type Relations = (Incidence,);
 }
 impl Entity for OutputNode<true> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "OutputNode";
     type Aspects = (NodeFacts,);
     type Relations = (Incidence,);
@@ -48,6 +51,7 @@ impl OutputNode {
 #[derive(Clone, Copy, Debug)]
 pub struct PresentNode;
 impl Entity for PresentNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "PresentNode";
     type Aspects = (PresentFacts,);
     type Relations = ();
@@ -60,6 +64,7 @@ impl PresentNode {
 #[derive(Clone, Copy, Debug)]
 pub struct FieldlessNode;
 impl Entity for FieldlessNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "FieldlessNode";
     type Aspects = ();
     type Relations = ();
@@ -72,6 +77,7 @@ impl FieldlessNode {
 #[derive(Clone, Copy, Debug)]
 pub struct StrictNode;
 impl Entity for StrictNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "StrictNode";
     type Aspects = (Option<StrictFacts>,);
     type Relations = ();

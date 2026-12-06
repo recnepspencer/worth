@@ -4,6 +4,7 @@ use super::{IdentifierEntity, ProgramEntity};
 use crate::application_schema::fragment;
 pub(super) struct Fixture;
 impl fragment::Fragment for Fixture {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "fixture";
     type Bindings = Bindings;
     type Members = (Entity,);
@@ -23,6 +24,7 @@ impl fragment::Scalar<u64> for Bindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Entity for Entity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Entity";
     type Aspects = (Aspect,);
     type Relations = ();
@@ -36,23 +38,27 @@ pub(super) fn selected_field() -> fragment::FieldSelection<Fixture, Entity, Aspe
 }
 
 impl fragment::Entity for ProgramEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ProgramEntity";
     type Aspects = ();
     type Relations = ();
 }
 pub(super) struct ProgramFixture;
 impl fragment::Fragment for ProgramFixture {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "program";
     type Bindings = fragment::NoBindings;
     type Members = (ProgramEntity,);
 }
 impl fragment::Entity for IdentifierEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "IdentifierEntity";
     type Aspects = ();
     type Relations = ();
 }
 pub(super) struct Identifiers;
 impl fragment::Fragment for Identifiers {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "identifiers";
     type Bindings = fragment::NoBindings;
     type Members = (IdentifierEntity,);

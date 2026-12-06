@@ -44,12 +44,14 @@ pub struct Entity;
 pub struct WrongEntity;
 
 impl worth_query_declaration::facade::application_schema::fragment::Entity for Entity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "entity";
     type Aspects = ();
     type Relations = ();
 }
 
 impl worth_query_declaration::facade::application_schema::fragment::Entity for WrongEntity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "wrong-entity";
     type Aspects = ();
     type Relations = ();

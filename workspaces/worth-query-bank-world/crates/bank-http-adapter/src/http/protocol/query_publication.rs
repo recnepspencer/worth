@@ -11,6 +11,7 @@ pub enum BankHttpQueryCapabilityPurpose {
 #[serde(rename_all = "snake_case")]
 pub enum BankHttpQueryBasisPosture {
     SelectedProduct,
+    Withheld,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -28,6 +29,7 @@ pub struct BankHttpQueryBasis {
 pub enum BankHttpQueryDisclosurePosture {
     Public,
     Governed,
+    RowScoped,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

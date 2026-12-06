@@ -101,6 +101,7 @@ const OVERALLOC_NS: ApplicationIdentityNamespace =
 #[derive(Clone, Copy)]
 pub struct ScalarSchema;
 impl Fragment for ScalarSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "custom_scalar_budget";
     type Bindings = NoBindings;
     type Members = (ScalarContribution,);
@@ -118,6 +119,7 @@ impl ApplicationSchemaComposition for ScalarSchema {
 #[derive(Clone, Copy)]
 pub struct ScalarFrag;
 impl Fragment for ScalarFrag {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "scalar_frag";
     type Bindings = ScalarBindings;
     type Members = (SExtMap, SPrin, SBox, SItem);
@@ -151,6 +153,7 @@ macro_rules! ent {
         #[derive(Clone, Copy)]
         pub struct $n;
         impl Entity for $n {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($n);
             type Aspects = $a;
             type Relations = $r;

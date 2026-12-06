@@ -166,6 +166,7 @@ where
             Ok((view, report)) => {
                 let fork = Fork::from_parts(
                     view,
+                    self.global,
                     self.custody,
                     self.branch_authorization,
                     self.fork_authorization,

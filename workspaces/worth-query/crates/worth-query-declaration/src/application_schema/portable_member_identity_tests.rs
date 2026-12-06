@@ -18,6 +18,7 @@ struct QueryEntity;
 struct QueryParameters;
 
 impl fragment::Entity for QueryEntity {
+    type Placement = fragment::Inherited;
     type Aspects = ();
     type Relations = ();
     const NAME: &'static str = "QueryEntity";
@@ -25,12 +26,14 @@ impl fragment::Entity for QueryEntity {
 
 struct PortableEntity;
 impl fragment::Entity for PortableEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "PortableEntity";
     type Aspects = ();
     type Relations = ();
 }
 struct PortableRecords;
 impl fragment::Fragment for PortableRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "portable";
     type Bindings = fragment::NoBindings;
     type Members = (PortableEntity,);
@@ -338,6 +341,7 @@ mod module_moves;
 
 struct QueryRecords;
 impl fragment::Fragment for QueryRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "query_records";
     type Bindings = fragment::NoBindings;
     type Members = (QueryEntity,);

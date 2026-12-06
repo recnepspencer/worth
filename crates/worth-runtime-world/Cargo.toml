@@ -16,6 +16,7 @@ serde_json = { version = "1", features = ["raw_value"] }
 serde = { version = "1", features = ["derive", "rc"] }
 worth-foundational = { path = "../worth-foundational" }
 worth-foundational-identities = { path = "../worth-foundational-identities" }
+worth-global-substrate = { path = "../worth-global-substrate" }
 worth-proof = { path = "../worth-proof" }
 worth-execution = { path = "../worth-execution" }
 worth-relational = { path = "../worth-relational" }

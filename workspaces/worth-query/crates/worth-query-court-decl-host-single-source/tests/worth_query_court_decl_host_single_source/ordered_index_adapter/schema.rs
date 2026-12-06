@@ -12,6 +12,7 @@ pub use worth_query_testkit_document_retention::facade::managed_probe_binding::{
 #[derive(Clone, Copy)]
 pub struct DaymarkSchema;
 impl Fragment for DaymarkSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "OrderedIndexAdapterSchema";
     type Bindings = NoBindings;
     type Members = (super::Contribution,);
@@ -31,6 +32,7 @@ impl ApplicationSchemaComposition for DaymarkSchema {
 #[derive(Clone, Copy)]
 pub struct Daymark;
 impl Fragment for Daymark {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "daymark";
     type Bindings = Codecs;
     type Members = (ExternalMapping, Principal, Workspace, TaskItem);
@@ -49,6 +51,7 @@ macro_rules! entity_decl {
         #[derive(Clone, Copy)]
         pub struct $name;
         impl Entity for $name {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($name);
             type Aspects = $aspects;
             type Relations = $relations;

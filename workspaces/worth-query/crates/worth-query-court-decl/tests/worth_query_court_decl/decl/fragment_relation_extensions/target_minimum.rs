@@ -2,18 +2,21 @@
 use super::*;
 struct Target;
 impl Entity for Target {
+    type Placement = Inherited;
     const NAME: &'static str = "target";
     type Aspects = ();
     type Relations = ();
 }
 struct Targets;
 impl Fragment for Targets {
+    type Truth = Branched;
     const NAME: &'static str = "targets";
     type Bindings = Bindings;
     type Members = (Target,);
 }
 struct Local<Members, Relations>(PhantomData<(Members, Relations)>);
 impl<M: 'static, R: 'static> Fragment for Local<M, R> {
+    type Truth = Branched;
     const NAME: &'static str = "local";
     type Bindings = Bindings;
     type Members = (M, Extend<Item, (), R>);
@@ -77,6 +80,7 @@ fn an_owned_target_never_permits_a_positive_source_minimum() {
 }
 struct Sibling;
 impl Fragment for Sibling {
+    type Truth = Branched;
     const NAME: &'static str = "local_sibling";
     type Bindings = Bindings;
     type Members = (Target,);

@@ -17,11 +17,11 @@
 //! }
 //! impl Scalar<u64> for Values { type Binding = U64ApplicationValueBinding; }
 //! struct Entry;
-//! impl Entity for Entry { const NAME: &'static str = "entry"; type Aspects = (Quantity,); type Relations = (); }
+//! impl Entity for Entry { type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited; const NAME: &'static str = "entry"; type Aspects = (Quantity,); type Relations = (); }
 //! struct Quantity;
 //! impl Aspect for Quantity { const NAME: &'static str = "quantity"; type Row = u64; }
 //! struct Example;
-//! impl Fragment for Example { const NAME: &'static str = "example"; type Bindings = Values; type Members = (Entry,); }
+//! impl Fragment for Example { type Truth = worth_query_declaration::facade::application_schema::fragment::Branched; const NAME: &'static str = "example"; type Bindings = Values; type Members = (Entry,); }
 //! impl ApplicationSchema for Example {
 //!     const NAME: &'static str = "example";
 //!     fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> { fragment::declare(Self) }

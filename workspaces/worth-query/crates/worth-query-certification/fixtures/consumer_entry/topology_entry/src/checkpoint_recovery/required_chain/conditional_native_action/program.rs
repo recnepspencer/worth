@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct JointSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for JointSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "JointSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (TopologyContribution,);

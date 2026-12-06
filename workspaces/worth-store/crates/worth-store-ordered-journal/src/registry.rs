@@ -40,8 +40,8 @@ impl OrderedJournalRegistry {
         }
         let mut names = BTreeSet::new();
         for name in journals {
-            let name = RecordAnchorName::new(name).ok_or(Denial::MalformedName)?;
-            if !names.insert(name) {
+            let name = OrderedJournalName::new(name).map_err(|_| Denial::MalformedName)?;
+            if !names.insert(name.anchor()) {
                 return Err(Denial::DuplicateName);
             }
         }
@@ -71,6 +71,20 @@ impl OrderedJournalRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn global_journal_reserves_its_physical_anchor() {
+        let logical = crate::name::GLOBAL_RELATIONAL_CANONICAL_COMMITS;
+        let journal = OrderedJournalName::new(logical).unwrap();
+        assert_eq!(journal.as_str(), logical);
+        let physical = journal.anchor();
+        assert!(OrderedJournalName::new(physical.as_str()).is_err());
+        assert_eq!(
+            OrderedJournalRegistry::declare(1, &[logical], &[physical.as_str()]),
+            Err(OrderedJournalRegistryDenial::AnchoredRecordCollision),
+        );
+        let registry = OrderedJournalRegistry::declare(1, &[logical], &[]).unwrap();
+        assert!(registry.contains(journal));
+    }
     #[test]
     fn home_registry_refuses_malformed_duplicate_and_overlapping_names() {
         use OrderedJournalRegistryDenial::*;

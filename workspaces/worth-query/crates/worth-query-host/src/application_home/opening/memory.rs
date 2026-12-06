@@ -17,6 +17,10 @@ where
 {
     use OpenFailure as Phase;
     use WorthQueryApplicationHomeOpenRefused as Refused;
+    let global = super::global_relational::memory::<Schema>(
+        &phase.execution_request(), request.global_initial_state,
+    )
+        .map_err(|cause| Refused::from_phase(Phase::GlobalDefinition(cause)))?;
     let retention = super::memory_retention::MemoryFrontierRetention::new();
     let limits = request
         .limits
@@ -65,6 +69,7 @@ where
                 attachment: Default::default(),
                 environments,
                 query,
+                global: global.map(std::sync::Arc::new),
                 directory: None,
                 directory_path: std::sync::OnceLock::new(),
                 checkpoint_limits: request.checkpoint_limits,

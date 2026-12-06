@@ -18,7 +18,7 @@ use crate::session::{
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
-        NoApplicationMutationSource,
+        BranchedMutationBinding, NoApplicationMutationSource,
     },
     application_program::ApplicationProgramDefinition,
     application_schema::ApplicationSchema,
@@ -95,7 +95,7 @@ where
     where
         Intent: ApplicationMutationIntent<S> + Clone + Send + Sync,
         Intent::Binding:
-            ApplicationMutationBinding<S, SourceExpectation = NoApplicationMutationSource>,
+            BranchedMutationBinding<S, SourceExpectation = NoApplicationMutationSource>,
         <Intent::Binding as ApplicationMutationBinding<S>>::Input: Clone + Send + Sync,
         <Intent::Binding as ApplicationMutationBinding<S>>::IdempotencyKey:
             WorthQueryAutoIdempotencyKey,

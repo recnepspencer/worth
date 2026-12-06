@@ -9,6 +9,7 @@ use worth_query_decl::facade::{application_schema::*, authentication::*};
 #[derive(Clone, Copy)]
 pub struct Schema;
 impl Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "related_absence_board";
     type Bindings = NoBindings;
     type Members = (Contribution,);
@@ -98,6 +99,7 @@ impl Registration<Schema> for PrincipalBinding {
 #[derive(Clone, Copy)]
 pub struct Board;
 impl Fragment for Board {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "board";
     type Bindings = BoardBindings;
     type Members = (ExternalMapping, Principal, Project, Task);
@@ -142,6 +144,7 @@ macro_rules! entity {
         #[derive(Clone, Copy)]
         pub struct $name;
         impl Entity for $name {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($name);
             type Aspects = $aspects;
             type Relations = $relations;

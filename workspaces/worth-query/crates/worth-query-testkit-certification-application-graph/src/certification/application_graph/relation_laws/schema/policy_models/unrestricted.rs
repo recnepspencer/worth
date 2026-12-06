@@ -2,6 +2,7 @@
 use super::super::*;
 pub struct UnrestrictedRecords;
 impl Fragment for UnrestrictedRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "graph_records";
     type Bindings = GraphBindings;
     type Members = (ExternalMapping, Principal, Leaf, Node);

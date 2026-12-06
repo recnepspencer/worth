@@ -34,6 +34,7 @@ worth_query_host::facade::worth_query_authentication_method!(pub LocalProcessMet
 
 pub struct Catalog;
 impl Fragment for Catalog {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Catalog";
     type Bindings = NoBindings;
     type Members = (Contribution,);

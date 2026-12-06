@@ -1,6 +1,7 @@
 //! Relational native section, journal placement and cold demand reads.
 //! Physical lifecycle and checkpoint selection belong to Store Application.
 mod cold_source;
+mod global_section;
 mod journal_medium;
 #[cfg(debug_assertions)]
 mod physical_owner_labels;

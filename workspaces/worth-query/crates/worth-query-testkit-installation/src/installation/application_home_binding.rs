@@ -25,11 +25,13 @@ struct Successor;
 struct OtherSuccessor;
 
 impl fragment::Entity for Record {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Record";
     type Aspects = ();
     type Relations = ();
 }
 impl Fragment for HomeSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "HomeSchema";
     type Bindings = NoBindings;
     type Members = (Record,);

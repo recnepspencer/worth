@@ -9,6 +9,7 @@ use worth_query_declaration::facade::application_schema::fragment::{self};
 #[derive(Clone, Copy)]
 pub struct RefusalSchema;
 impl Fragment for RefusalSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RefusalSchema";
     type Bindings = NoBindings;
     type Members = (RefusalSchemaRecords, Contracts);

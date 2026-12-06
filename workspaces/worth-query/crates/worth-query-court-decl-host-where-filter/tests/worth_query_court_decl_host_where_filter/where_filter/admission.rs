@@ -216,6 +216,7 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
         const WRITABLE: bool = true;
     }
     impl worth_query_decl::facade::application_schema::fragment::Entity for Beam {
+        type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
         const NAME: &'static str = "Beam";
         type Aspects = (BeamFacts,);
         type Relations = ();
@@ -307,11 +308,13 @@ fn literal_type_mismatch_and_unit_bearing_literal_refuse_at_filter_admission() {
         }
     }
     impl worth_query_decl::facade::application_schema::fragment::Fragment for UnitModel {
+        type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
         const NAME: &'static str = "unit_model";
         type Bindings = UnitBindings;
         type Members = (Beam,);
     }
     impl worth_query_decl::facade::application_schema::fragment::Fragment for UnitSchema {
+        type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
         const NAME: &'static str = "unit_schema";
         type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
         type Members = (UnitModel, UnitQueries);

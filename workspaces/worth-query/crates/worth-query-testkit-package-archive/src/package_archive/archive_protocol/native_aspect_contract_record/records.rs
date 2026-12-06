@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct NativeModel;
 impl fragment::Fragment for NativeModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "native_model";
     type Bindings = NativeModelBindings;
     type Members = (NativeEntity,);
@@ -32,6 +33,7 @@ impl fragment::Scalar<String> for NativeModelBindings {
 }
 pub struct NativeEntity;
 impl fragment::Entity for NativeEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "NativeEntity";
     type Aspects = (Profile,);
     type Relations = ();

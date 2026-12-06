@@ -3,6 +3,7 @@ use super::*;
 use worth_query_host::facade::declaration::application_schema::{fragment::*, *};
 pub struct FinancialModel;
 impl Fragment for FinancialModel {
+    type Truth = Branched;
     const NAME: &'static str = "financial_model";
     type Bindings = FinancialModelBindings;
     type Members = (ExternalMapping, Principal, MarketObservation);

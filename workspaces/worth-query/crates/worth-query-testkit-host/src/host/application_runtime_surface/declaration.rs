@@ -8,6 +8,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct HostIdentitySchema;
 impl Fragment for HostIdentitySchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "HostIdentitySchema";
     type Bindings = NoBindings;
     type Members = (HostIdentitySurface,);

@@ -19,16 +19,19 @@ struct One;
 struct Two;
 struct Common;
 impl Fragment for Schema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "archive-shared";
     type Bindings = NoBindings;
     type Members = (One, Two);
 }
 impl Entity for One {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "One";
     type Aspects = ();
     type Relations = ();
 }
 impl Entity for Two {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Two";
     type Aspects = ();
     type Relations = ();

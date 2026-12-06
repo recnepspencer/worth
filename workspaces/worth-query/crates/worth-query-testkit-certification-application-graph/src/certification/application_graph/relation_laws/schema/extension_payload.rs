@@ -16,6 +16,7 @@ impl LawPolicy for ExtensionPayload {
 }
 pub struct ExtensionRecords;
 impl Fragment for ExtensionRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "graph_records";
     type Bindings = GraphBindings;
     type Members = (
@@ -28,12 +29,14 @@ impl Fragment for ExtensionRecords {
 }
 pub struct ExtensionNode;
 impl Entity for ExtensionNode {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = <Node as Entity>::Aspects;
     type Relations = (PayloadFeeds,);
 }
 pub struct PayloadRelations;
 impl Fragment for PayloadRelations {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "payload_relations";
     type Bindings = GraphBindings;
     type Members =

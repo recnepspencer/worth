@@ -18,6 +18,7 @@ use worth_query_decl::facade::{
 
 pub struct DesktopReminderSchema;
 impl Fragment for DesktopReminderSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "DesktopReminderSchema";
     type Bindings = NoBindings;
     type Members = (DesktopReminderContribution,);
@@ -65,6 +66,7 @@ impl<Schedule: 'static> ApplicationSchemaContribution<DesktopReminderSchema>
 
 pub struct ReminderModel;
 impl Fragment for ReminderModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "reminder_model";
     type Bindings = ReminderModelBindings;
     type Members = (ExternalMapping, Principal, ReminderIntent);
@@ -98,18 +100,21 @@ impl Scalar<String> for ReminderModelBindings {
 
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
 }
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
 }
 pub struct ReminderIntent;
 impl Entity for ReminderIntent {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ReminderIntent";
     type Aspects = (ReminderFacts,);
     type Relations = (ReminderTarget, ReminderEditor);

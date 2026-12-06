@@ -85,6 +85,14 @@ Beyond reading the current head, apps can open resumable exact-history cursors a
 
 ## 2. Data Model, Graph Laws & Indexing
 
+### Global Records and Branch-Local Records
+Declare global fragments for Home-wide records. Every branch reads the same
+live global state through `session.global()`. Global actions enforce native
+unique constraints and authorize against global grants. Use an exact snapshot
+revision to make a commit conditional on the global head. Sandbox sessions can
+read global records under their grants. Directory Homes recover global commits
+from their journal and checkpoints alongside branch state.
+
 ### Entities, Aspects & Partial Edits
 Records in WORTH are entities whose fields are grouped into typed "aspects" (supporting booleans, integers, exact arbitrary-precision integers & rationals, decimals, canonical finite floats, strings/interned symbols, dates/timestamps, UUIDs, inline bytes, optional records, and marker-only records). You can edit individual fields without rewriting whole rows, and every record carries a generational identity so deleted slots are never confused with newly created ones.
 - **Tie in when:** Referencing records across branches or restarts — use declared unique keys or Persistent Names rather than raw internal slot IDs.

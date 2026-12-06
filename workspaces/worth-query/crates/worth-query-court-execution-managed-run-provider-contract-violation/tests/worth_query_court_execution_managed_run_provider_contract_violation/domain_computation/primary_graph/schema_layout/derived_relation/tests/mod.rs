@@ -137,16 +137,19 @@ fn typed_ordered_event_schema_installs_exact_native_roles_and_full_physical_rost
 use worth_query_declaration::facade::application_schema::fragment;
 struct EventRecords;
 impl fragment::Fragment for EventRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "event_records";
     type Bindings = fragment::NoBindings;
     type Members = (Event, Row);
 }
 impl fragment::Entity for Event {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Event";
     type Aspects = ();
     type Relations = (Previous, Introduces, Retires);
 }
 impl fragment::Entity for Row {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Row";
     type Aspects = ();
     type Relations = ();

@@ -6,6 +6,7 @@ use worth_query_decl::facade::authentication::*;
 
 pub struct Records;
 impl Fragment for Records {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "coupled_records";
     type Bindings = Bindings;
     type Members = (Mapping, Principal, Model, ArtifactA, ArtifactB);
@@ -39,6 +40,7 @@ impl Scalar<i64> for Bindings {
 
 pub struct Mapping;
 impl Entity for Mapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (Target,);
@@ -66,6 +68,7 @@ impl Record<MappingRow> for Bindings {
 
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
@@ -90,6 +93,7 @@ impl Record<PrincipalRow> for Bindings {
 
 pub struct Model;
 impl Entity for Model {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Model";
     type Aspects = (ModelFacts,);
     type Relations = ();
@@ -117,6 +121,7 @@ impl Record<ModelRow> for Bindings {
 
 pub struct ArtifactA;
 impl Entity for ArtifactA {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ArtifactA";
     type Aspects = (ArtifactAFacts,);
     type Relations = ();
@@ -141,6 +146,7 @@ impl Record<ArtifactARow> for Bindings {
 
 pub struct ArtifactB;
 impl Entity for ArtifactB {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ArtifactB";
     type Aspects = (ArtifactBFacts,);
     type Relations = ();

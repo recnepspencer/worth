@@ -264,6 +264,7 @@ mod relation_predicate;
 use crate::application_schema::fragment;
 struct QueryModel;
 impl fragment::Fragment for QueryModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "query_model";
     type Bindings = QueryBindings;
     type Members = (Account,);
@@ -283,6 +284,7 @@ impl fragment::Scalar<u64> for QueryBindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Entity for Account {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountFacts,);
     type Relations = ();

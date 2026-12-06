@@ -1312,6 +1312,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-global-substrate"
+version = "0.1.0"
+dependencies = [
+ "worth-foundational",
+]
+
+[[package]]
 name = "worth-harness"
 version = "0.1.0"
 dependencies = [
@@ -1985,6 +1992,7 @@ dependencies = [
  "worth-execution",
  "worth-foundational",
  "worth-foundational-identities",
+ "worth-global-substrate",
  "worth-proof",
  "worth-relational",
  "worth-runtime-bridge",

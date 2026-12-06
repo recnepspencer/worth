@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub(super) struct ExactRecords;
 impl fragment::Fragment for ExactRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "exact_records";
     type Bindings = ExactRecordsBindings;
     type Members = (ExactEntity,);
@@ -38,6 +39,7 @@ impl fragment::Scalar<bool> for ExactRecordsBindings {
 }
 pub(super) struct ExactEntity;
 impl fragment::Entity for ExactEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ExactEntity";
     type Aspects = (ExactAspect,);
     type Relations = ();

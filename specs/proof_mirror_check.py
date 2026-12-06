@@ -19,6 +19,12 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+if sys.platform == "win32" and not str(ROOT).startswith("\\\\?\\"):
+    # Worktree paths can exceed MAX_PATH even on an explicitly shortened drive.
+    windows_path = str(ROOT)
+    if windows_path.startswith("\\\\"):
+        windows_path = "UNC\\" + windows_path[2:]
+    ROOT = pathlib.Path("\\\\?\\" + windows_path)
 PROOFS = ["specs/verus", "specs/lean", "specs/quint", "proofs/lean"]
 LINE = re.compile(r"proof-mirror:\s+(\S+):(\d+)-(\d+)\s+sha256:([0-9a-f]{64})")
 

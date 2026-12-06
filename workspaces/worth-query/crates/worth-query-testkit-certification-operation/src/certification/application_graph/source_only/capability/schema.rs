@@ -23,6 +23,7 @@ use worth_query_decl::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct CapabilitySchema;
 impl Fragment for CapabilitySchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "CapabilitySchema";
     type Bindings = NoBindings;
     type Members = (CapabilityContribution,);

@@ -3,6 +3,7 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 pub(super) struct NestedSchema;
 impl Fragment for NestedSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "NestedSchema";
     type Bindings = Bindings;
     type Members = (Entity,);
@@ -33,6 +34,7 @@ impl Scalar<Vec<String>> for Bindings {
 }
 pub(super) struct Entity;
 impl fragment::Entity for Entity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Entity";
     type Aspects = (Aspect,);
     type Relations = ();

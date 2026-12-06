@@ -10,6 +10,7 @@ pub struct Row {
     pub text: String,
 }
 impl Fragment for Limited {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "limited";
     type Bindings = Bindings;
     type Members = (Extend<Item, (Option<Text>,)>,);

@@ -209,6 +209,7 @@ fn path_only_subject_writes_compile_lifecycle_consequences_but_audit_context_doe
 }
 
 impl worth_query_declaration::facade::application_schema::fragment::Fragment for Schema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "lifecycle";
     type Bindings = worth_query_declaration::facade::application_schema::fragment::NoBindings;
     type Members = (LifecycleRecords,);

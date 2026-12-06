@@ -5,7 +5,7 @@ pub(super) fn finish_existing_home<Schema, Program>(
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     home: UnsharedReadmittedApplicationHome,
     query: PreparedHomeNativeMeaning<Schema, Program>,
-    serving: HomeServing<Schema>,
+    serving: HomeServing<'_, Schema>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<Schema, Program>,

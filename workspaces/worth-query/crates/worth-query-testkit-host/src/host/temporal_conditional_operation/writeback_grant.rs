@@ -12,6 +12,7 @@ use worth_query_host::facade::primary_graph::*;
 
 pub struct WritebackGrant;
 impl Entity for WritebackGrant {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "WritebackGrant";
     type Aspects = (GrantFacts,);
     type Relations = (GrantIntent,);

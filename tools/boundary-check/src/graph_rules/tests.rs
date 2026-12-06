@@ -261,3 +261,4 @@ fn explicit_testkits_allow_dev_edges_and_refuse_normal_and_build_edges() {
         }
     }
 }
+mod global_substrate;

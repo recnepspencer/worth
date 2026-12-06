@@ -3,6 +3,7 @@ use super::*;
 use worth_query_decl::facade::application_schema::fragment;
 pub struct ClassModel;
 impl fragment::Fragment for ClassModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "class_model";
     type Bindings = ClassModelBindings;
     type Members = (Mapping, Principal, Record);
@@ -39,6 +40,7 @@ impl fragment::Scalar<String> for ClassModelBindings {
 }
 pub struct Mapping;
 impl fragment::Entity for Mapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (MappingTarget,);
@@ -46,6 +48,7 @@ impl fragment::Entity for Mapping {
 
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
@@ -53,6 +56,7 @@ impl fragment::Entity for Principal {
 
 pub struct Record;
 impl fragment::Entity for Record {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Record";
     type Aspects = (Identity, Classes);
     type Relations = ();

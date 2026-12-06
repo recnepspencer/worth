@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct CompleteModel;
 impl fragment::Fragment for CompleteModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "complete_model";
     type Bindings = CompleteModelBindings;
     type Members = (CompleteEntity,);
@@ -27,6 +28,7 @@ impl fragment::Scalar<String> for CompleteModelBindings {
 }
 pub struct CompleteEntity;
 impl fragment::Entity for CompleteEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "CompleteEntity";
     type Aspects = (Profile,);
     type Relations = ();

@@ -1,5 +1,6 @@
 //! Relation members lower their payload records through the existing flat contract.
 use super::{Builder, Denial, Lowering};
+use crate::application_schema::fragment::truth_requirements::RelationTarget;
 use crate::application_schema::{
     fragment::{self, Aspect, Entity, Record, Relation, Shape},
     ApplicationRelationFieldDefinition, ApplicationSchemaMember, AspectIdentity,
@@ -9,6 +10,8 @@ use crate::archive_decode_authority::ARCHIVE_DECODE;
 use worth_foundational::facade::AbsenceLaw;
 
 pub trait RelationMember<S, Set, Witness> {
+    type TruthRequirements;
+
     fn lower(
         builder: Builder<S>,
         prefix: &str,
@@ -20,6 +23,8 @@ impl<S, Set, Members, W> RelationMember<S, Set, super::NestedWitness<W>> for Mem
 where
     Members: super::RelationMembers<S, Set, W>,
 {
+    type TruthRequirements = Members::TruthRequirements;
+
     fn lower(
         builder: Builder<S>,
         prefix: &str,
@@ -55,6 +60,8 @@ fn relation<S, R: Relation>(
     Ok(builder)
 }
 impl<S, Set, R: Relation> RelationMember<S, Set, ()> for R {
+    type TruthRequirements = RelationTarget<R::To>;
+
     fn lower(
         builder: Builder<S>,
         prefix: &str,
@@ -64,11 +71,14 @@ impl<S, Set, R: Relation> RelationMember<S, Set, ()> for R {
         relation::<S, R>(builder, prefix, entity, state)
     }
 }
-impl<S, Set, R: Relation, Members, W> RelationMember<S, Set, fragment::PayloadWitness<W>>
+impl<S, Set, R, Members, W> RelationMember<S, Set, fragment::PayloadWitness<W>>
     for fragment::WithAspects<R, Members>
 where
+    R: Relation,
     Members: PayloadMembers<S, Set, R, W>,
 {
+    type TruthRequirements = RelationTarget<R::To>;
+
     fn lower(
         builder: Builder<S>,
         prefix: &str,

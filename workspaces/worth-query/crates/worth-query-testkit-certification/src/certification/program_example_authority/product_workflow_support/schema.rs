@@ -26,6 +26,7 @@ use worth_query_decl::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct TemporalHostSchema;
 impl Fragment for TemporalHostSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "TemporalHostSchema";
     type Bindings = NoBindings;
     type Members = (TemporalHostContribution,);

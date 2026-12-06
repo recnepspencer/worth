@@ -10,6 +10,7 @@ mod grants;
 
 pub struct Authentication;
 impl Fragment for Authentication {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "authentication";
     type Bindings = Bindings;
     type Members = (
@@ -25,6 +26,7 @@ impl Fragment for Authentication {
 }
 pub struct Mapping;
 impl Entity for Mapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "mapping";
     type Aspects = (MappingIdentity,);
     type Relations = (MapsTo,);
@@ -41,6 +43,7 @@ impl Relation for MapsTo {
 }
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "principal";
     type Aspects = (Identity,);
     type Relations = (OwnsItem, OwnsOptional);
@@ -52,6 +55,7 @@ impl Aspect for Identity {
 }
 pub struct OptionalItem;
 impl Entity for OptionalItem {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "optional_item";
     type Aspects = (OptionalIdentity, Option<Exclusive<OptionalForm>>);
     type Relations = ();

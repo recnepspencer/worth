@@ -9,6 +9,7 @@ use worth_query_host::facade::primary_graph::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct MixedSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for MixedSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "MixedSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (TopologyContribution,);

@@ -3,6 +3,7 @@ use super::*;
 use worth_query_decl::facade::application_schema::{fragment::*, *};
 pub struct TemporalModel;
 impl Fragment for TemporalModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "temporal_model";
     type Bindings = TemporalModelBindings;
     type Members = (ExternalMapping, Principal, TemporalIntent, UnrelatedRecord);
@@ -44,6 +45,7 @@ impl Scalar<String> for TemporalModelBindings {
 #[derive(Clone, Copy)]
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -56,6 +58,7 @@ impl ExternalMapping {
 #[derive(Clone, Copy)]
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
@@ -68,6 +71,7 @@ impl Principal {
 #[derive(Clone, Copy)]
 pub struct TemporalIntent;
 impl Entity for TemporalIntent {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "TemporalIntent";
     type Aspects = (IntentFacts,);
     type Relations = (TemporalIntentEditor,);
@@ -92,6 +96,7 @@ impl TemporalIntentEditor {
 #[derive(Clone, Copy)]
 pub struct UnrelatedRecord;
 impl Entity for UnrelatedRecord {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "UnrelatedRecord";
     type Aspects = (UnrelatedFacts,);
     type Relations = ();

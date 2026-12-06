@@ -39,6 +39,7 @@ impl ApplicationOperationMarkerIdentity<TestSchema> for Op {
 
 pub(super) struct TestModel;
 impl Fragment for TestModel {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "test_model";
     type Bindings = TestBindings;
     type Members = (Owner, Member);
@@ -67,12 +68,14 @@ impl Scalar<u64> for TestBindings {
 }
 pub(super) struct Owner;
 impl Entity for Owner {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Owner";
     type Aspects = (OwnerAuth,);
     type Relations = (Gov,);
 }
 pub(super) struct Member;
 impl Entity for Member {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Member";
     type Aspects = (MemberIdentity,);
     type Relations = ();

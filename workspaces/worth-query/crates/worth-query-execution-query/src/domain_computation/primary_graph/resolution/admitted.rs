@@ -9,10 +9,17 @@ use worth_relational::facade::runtime::VisibilityProjectionView;
 use super::super::authenticated_principal::WorthQueryResolvedPrincipalEvidence;
 use super::super::freshness::WorthQueryPrincipalFreshnessEvidence;
 
-use super::admitted_lookup::AdmittedPrincipalLookupStop;
+use super::super::observations::{
+    WorthQueryPrincipalMappingObservation, WorthQueryPrincipalTargetObservation,
+};
+use super::admitted_lookup::{AdmittedPrincipalLookupStop, PrincipalLookup};
 use super::admitted_observations::AdmittedPrincipalObservationStop;
 use super::WorthQueryPrincipalSnapshotResolution;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind;
+use worth_relational::facade::indexes::{
+    BoundedEntityFieldLookupDenial, BoundedEntityFieldLookupOutcome,
+    BoundedEntityFieldSelectedLookup, BoundedIndexParityMode,
+};
 
 #[derive(Debug)]
 pub enum AdmittedPrincipalResolutionStop {
@@ -63,20 +70,19 @@ where
     PrincipalIdentity: 'static,
 {
     use AdmittedPrincipalResolutionStop as Stop;
-    let checked = super::admitted_lookup::resolve_unique_mapping_candidate(
-        runtime, execution, view, resolution,
-    )?;
-    let mapping = super::admitted_observations::observe_mapping(execution, &checked)?;
-    if !mapping.enabled {
-        return Err(Stop::Semantic(
-            WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::DisabledPrincipal),
-        ));
-    }
-    let target = super::admitted_observations::observe_target(
+    let (mapping, target, examined_candidate_count) = resolve_mapping_and_target(
         execution,
         view,
-        mapping.entity_id,
-        resolution.layout,
+        PrincipalLookup {
+            layout: resolution.layout,
+            expected_identity: resolution.expected_identity,
+            mode: resolution.mode,
+        },
+        |lookup, parity| {
+            runtime
+                .index_access()
+                .execute_bounded_entity_field_lookup(lookup, parity, execution)
+        },
     )?;
 
     let principal_identity = installed_binding
@@ -100,7 +106,39 @@ where
         mapping_entity_id,
         target_relation_id,
         freshness,
-        examined_candidate_count: checked.examined_count(),
+        examined_candidate_count,
         resolution_snapshot: None,
     })
+}
+
+pub(super) fn resolve_mapping_and_target(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    view: &VisibilityProjectionView,
+    lookup: PrincipalLookup<'_>,
+    find: impl FnOnce(
+        BoundedEntityFieldSelectedLookup<'_>,
+        BoundedIndexParityMode,
+    ) -> Result<BoundedEntityFieldLookupOutcome, BoundedEntityFieldLookupDenial>,
+) -> Result<
+    (
+        WorthQueryPrincipalMappingObservation,
+        WorthQueryPrincipalTargetObservation,
+        usize,
+    ),
+    AdmittedPrincipalResolutionStop,
+> {
+    let checked = super::admitted_lookup::resolve_unique_mapping_candidate(view, &lookup, find)?;
+    let mapping = super::admitted_observations::observe_mapping(execution, &checked)?;
+    if !mapping.enabled {
+        return Err(AdmittedPrincipalResolutionStop::Semantic(
+            WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::DisabledPrincipal),
+        ));
+    }
+    let target = super::admitted_observations::observe_target(
+        execution,
+        view,
+        mapping.entity_id,
+        lookup.layout,
+    )?;
+    Ok((mapping, target, checked.examined_count()))
 }

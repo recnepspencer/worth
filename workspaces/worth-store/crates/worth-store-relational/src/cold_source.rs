@@ -24,9 +24,13 @@ mod home_retirement;
 mod initial_inputs;
 mod initial_selection;
 pub(crate) use home_retirement::{RetiredStoreColdSource, StoreColdSourceClose};
+mod construction;
 mod member_custody;
 mod member_read;
 mod owned_read;
+mod placement;
+pub(crate) use placement::RelationalStorePlacement;
+pub use placement::GLOBAL_RELATIONAL_CHECKPOINT_ANCHOR;
 mod read_protection;
 mod selected_read;
 pub(crate) mod selected_replacement;
@@ -41,6 +45,7 @@ mod tests;
 pub(crate) use member_custody::RetainedMemberPublication;
 
 pub(crate) struct StoreColdSource {
+    pub(crate) placement: RelationalStorePlacement,
     weak_self: Weak<Self>,
     members: RwLock<selection::SelectedMembers>,
     custody: member_custody::MemberCustodyRegistry,
@@ -88,44 +93,6 @@ impl StoreColdSource {
             .is_some_and(|original| Arc::ptr_eq(original, serving))
     }
 
-    pub(crate) fn new(serving: Arc<ServingPhysicalRuntime>) -> Arc<Self> {
-        Self::new_admitted(serving, None, None)
-    }
-    pub(crate) fn new_for_request(
-        serving: Arc<ServingPhysicalRuntime>,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Arc<Self>, worth_execution::WorkCeilingDenial> {
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("fixed Source allocation layout fits")
-            .0
-            .pad_to_align();
-        let memory = request.reserve_retained_memory(layout.size() as u64)?;
-        Ok(Self::new_admitted(serving, memory, None))
-    }
-    fn new_admitted(
-        serving: Arc<ServingPhysicalRuntime>,
-        memory: Option<worth_execution::ExecutionMemoryReservation>,
-        observer: Option<
-            Box<dyn Fn(PatchStreamPosition, RelationalStoreColdReadCounters) + Send + Sync>,
-        >,
-    ) -> Arc<Self> {
-        Arc::new_cyclic(|weak_self| Self {
-            weak_self: weak_self.clone(),
-            members: RwLock::new(Default::default()),
-            custody: Default::default(),
-            member_reads: AtomicU64::new(0),
-            region_member_reads: AtomicU64::new(0),
-            commit_reads: AtomicU64::new(0),
-            #[cfg(test)]
-            canonical_journal_positions: std::sync::Mutex::new(Vec::new()),
-            commit_read_observer: observer,
-            #[cfg(debug_assertions)]
-            physical_owner_label: Some(crate::physical_owner_labels::register::<Self>(&serving)),
-            serving: Some(serving),
-            _allocation_memory: memory,
-        })
-    }
     #[cfg(test)]
     fn record_canonical_journal_attempt(&self, position: PatchStreamPosition) {
         self.canonical_journal_positions
@@ -143,27 +110,6 @@ impl StoreColdSource {
             .iter()
             .filter(|position| **position <= covered)
             .count()
-    }
-    #[cfg(feature = "certification-test-authority")]
-    pub(crate) fn new_with_commit_read_observer(
-        serving: Arc<ServingPhysicalRuntime>,
-        observer: impl Fn(PatchStreamPosition, RelationalStoreColdReadCounters) + Send + Sync + 'static,
-    ) -> Arc<Self> {
-        Self::new_admitted(serving, None, Some(Box::new(observer)))
-    }
-    #[cfg(feature = "certification-test-authority")]
-    pub(crate) fn new_with_owned_observer_for_request(
-        serving: Arc<ServingPhysicalRuntime>,
-        observer: Box<dyn Fn(PatchStreamPosition, RelationalStoreColdReadCounters) + Send + Sync>,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Arc<Self>, worth_execution::WorkCeilingDenial> {
-        let layout = std::alloc::Layout::new::<[usize; 2]>()
-            .extend(std::alloc::Layout::new::<Self>())
-            .expect("fixed Source allocation layout fits")
-            .0
-            .pad_to_align();
-        let memory = request.reserve_retained_memory(layout.size() as u64)?;
-        Ok(Self::new_admitted(serving, memory, Some(observer)))
     }
     pub(crate) fn protect_member_selection_for_request(
         &self,
@@ -355,7 +301,7 @@ impl RelationalDurableColdSource for StoreColdSource {
         self.record_canonical_journal_attempt(position);
         let bytes = self
             .serving()
-            .canonical_commits()
+            .ordered_journal(self.placement.canonical())
             .map_err(|_| Cause::SourceUnavailable)?
             .read(position.0, limit)
             .map(|record| record.into_bytes())

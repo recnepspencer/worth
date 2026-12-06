@@ -11,6 +11,7 @@ pub use roles::{GroupRole, MemberRole, SeamRole};
 #[derive(Clone, Copy, Debug)]
 pub struct Schema;
 impl Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Schema";
     type Bindings = NoBindings;
     type Members = (Contribution,);

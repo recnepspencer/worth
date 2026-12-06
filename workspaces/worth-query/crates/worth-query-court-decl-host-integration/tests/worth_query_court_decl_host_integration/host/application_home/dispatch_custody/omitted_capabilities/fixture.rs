@@ -35,6 +35,7 @@ pub(super) type Scope = ApplicationMutationFieldScope<Number>;
 
 pub(super) struct OmittedSchema;
 impl Fragment for OmittedSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "OmittedExternalCapabilitySchema";
     type Bindings = NoBindings;
     type Members = (super::OmittedSurface,);

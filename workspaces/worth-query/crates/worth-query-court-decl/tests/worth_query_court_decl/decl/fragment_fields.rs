@@ -21,6 +21,7 @@ impl<S> Registration<S> for WrongFieldType {
 }
 struct WrongTypeSchema;
 impl Fragment for WrongTypeSchema {
+    type Truth = Branched;
     const NAME: &'static str = "wrong_type";
     type Bindings = Bindings;
     type Members = (Item, WrongFieldType);
@@ -35,6 +36,7 @@ fn field_handle_lookup_checks_the_value_type_at_schema_build() {
 
 struct Entry;
 impl Entity for Entry {
+    type Placement = Inherited;
     const NAME: &'static str = "entry";
     type Aspects = (Label, Option<Metrics>);
     type Relations = ();
@@ -42,6 +44,7 @@ impl Entity for Entry {
 impl OperationCreates<SetMetric> for Entry {}
 struct Consumers<const MODE: u8>;
 impl<const MODE: u8> Fragment for Consumers<MODE> {
+    type Truth = Branched;
     const NAME: &'static str = "fixture";
     type Bindings = Bindings;
     type Members = (Item, Entry, FieldConsumers<MODE>);

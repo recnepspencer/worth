@@ -13,6 +13,7 @@ pub(super) struct ProposalInput;
 use crate::application_schema::fragment::{self, *};
 pub(super) struct WorkflowActors;
 impl Fragment for WorkflowActors {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "workflow_actors";
     type Bindings = ActorBindings;
     type Members = (Principal, ExternalMapping);
@@ -41,6 +42,7 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for ActorBindings {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Principal;
 impl Entity for Principal {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();
@@ -48,6 +50,7 @@ impl Entity for Principal {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (MappingFacts,);
     type Relations = (MappingTarget,);

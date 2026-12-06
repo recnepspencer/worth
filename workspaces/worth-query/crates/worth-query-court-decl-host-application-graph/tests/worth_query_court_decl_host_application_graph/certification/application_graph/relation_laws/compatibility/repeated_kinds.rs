@@ -2,12 +2,14 @@
 use super::*;
 pub struct RepeatedRecords;
 impl Fragment for RepeatedRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "graph_records";
     type Bindings = GraphBindings;
     type Members = (ExternalMapping, Principal, Leaf, RepeatedNode);
 }
 pub struct RepeatedNode;
 impl Entity for RepeatedNode {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = <Node as Entity>::NAME;
     type Aspects = <Node as Entity>::Aspects;
     type Relations = (RepeatedPrecedes, RepeatedFeeds);

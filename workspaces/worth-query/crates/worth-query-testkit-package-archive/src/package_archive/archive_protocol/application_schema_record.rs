@@ -20,6 +20,7 @@ pub struct Schema;
 pub struct Entity;
 
 impl worth_query_declaration::facade::application_schema::fragment::Entity for Entity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Item";
     type Aspects = ();
     type Relations = ();
@@ -82,6 +83,7 @@ pub use worth_query_installation::facade::WorthQueryPortablePackageReconstructio
 
 struct FixtureRecords;
 impl worth_query_declaration::facade::application_schema::fragment::Fragment for FixtureRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "fixture_records";
     type Bindings = worth_query_declaration::facade::application_schema::fragment::NoBindings;
     type Members = (Entity,);

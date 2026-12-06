@@ -3,6 +3,7 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 pub(super) struct UnmarkedSchema;
 impl Fragment for UnmarkedSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "UnmarkedSchema";
     type Bindings = Bindings;
     type Members = (UnmarkedEntity,);
@@ -33,6 +34,7 @@ impl Scalar<String> for Bindings {
 }
 pub(super) struct UnmarkedEntity;
 impl fragment::Entity for UnmarkedEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "UnmarkedEntity";
     type Aspects = (UnmarkedAspect,);
     type Relations = ();

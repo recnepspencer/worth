@@ -6,6 +6,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct IdentityModel;
 impl Fragment for IdentityModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "identity_model";
     type Bindings = IdentityModelBindings;
     type Members = (ExternalMapping, Principal, Account);
@@ -42,6 +43,7 @@ impl Scalar<String> for IdentityModelBindings {
 }
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -53,6 +55,7 @@ impl ExternalMapping {
 }
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = (
@@ -67,6 +70,7 @@ impl Principal {
 }
 pub struct Account;
 impl Entity for Account {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountIdentity,);
     type Relations = ();

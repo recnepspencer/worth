@@ -1,6 +1,7 @@
 use super::capabilities::{
     OperationCreates, OperationDeletes, OperationEmits, OperationLinks, OperationUnlinks,
 };
+use super::fragment::{truth::WriteInTruth, Branched, Fragment, RecordSelection};
 use super::references::{
     ApplicationEffectRef, ApplicationEntityRef, ApplicationOperationRef, ApplicationRelationRef,
 };
@@ -34,7 +35,35 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
     }
 
     #[inline(always)]
-    pub fn operation_write<Operation, Input, Field: super::fragment::RecordSelection>(
+    pub fn operation_write<Operation, Input, Field: RecordSelection>(
+        self,
+        operation: ApplicationOperationRef<Schema, Operation, Input>,
+        field: Field,
+    ) -> Self
+    where
+        <Field::Fragment as Fragment>::Truth: WriteInTruth<Branched>,
+    {
+        self.write_column(operation, field)
+    }
+
+    #[doc(hidden)]
+    #[inline(always)]
+    pub fn operation_write_in_scope<Operation, Input, Scope, Field>(
+        self,
+        operation: ApplicationOperationRef<Schema, Operation, Input>,
+        _: Scope,
+        field: Field,
+    ) -> Self
+    where
+        Scope: RecordSelection,
+        Field: RecordSelection,
+        <Field::Fragment as Fragment>::Truth: WriteInTruth<<Scope::Fragment as Fragment>::Truth>,
+    {
+        self.write_column(operation, field)
+    }
+
+    #[inline(always)]
+    fn write_column<Operation, Input, Field: RecordSelection>(
         mut self,
         operation: ApplicationOperationRef<Schema, Operation, Input>,
         field: Field,

@@ -7,6 +7,7 @@ use worth_query_host::facade::primary_graph::WorthQueryApplicationEffectEntity;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 pub struct SupportRecords;
 impl Fragment for SupportRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "generated_support";
     type Bindings = SupportBindings;
     type Members = (GeneratedSupport,);
@@ -31,6 +32,7 @@ impl Scalar<u64> for SupportBindings {
 }
 pub struct GeneratedSupport;
 impl Entity for GeneratedSupport {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "GeneratedSupport";
     type Aspects = (SupportPayload,);
     type Relations = ();

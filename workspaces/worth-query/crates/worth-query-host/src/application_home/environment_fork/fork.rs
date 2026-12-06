@@ -4,7 +4,6 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
 use std::sync::Arc;
-
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -16,7 +15,7 @@ use worth_query_execution::facade::{
         branch_obligations_open, home_branch_observation, home_product_branch,
         lock_branch_obligation_fence,
     },
-    application_installation::WorthQueryProgramApplicationRuntime,
+    application_installation::{GlobalQueryApplication, WorthQueryProgramApplicationRuntime},
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::WorthQueryProductBranch,
 };
@@ -94,6 +93,7 @@ use crate::session::{SessionHome, WorthQueryHostSession};
 #[must_use = "dropping the handle keeps the fork; discard it to release it"]
 pub struct Fork<P: InstallableProgram, Posture, Promotion = Promotable> {
     pub(super) runtime: WorthQueryProgramApplicationRuntime<P::Schema, P>,
+    pub(super) global: Option<Arc<GlobalQueryApplication<P::Schema>>>,
     pub(super) custody: ForkCustody,
     /// The abilities its Home's configuration installed for its branches.
     pub(super) branch_authorization: Option<Arc<BranchAuthorization<P::Schema>>>,
@@ -237,12 +237,14 @@ pub(super) fn require_forker<S>(
 impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
     pub(super) fn from_parts(
         runtime: WorthQueryProgramApplicationRuntime<P::Schema, P>,
+        global: Option<Arc<GlobalQueryApplication<P::Schema>>>,
         custody: ForkCustody,
         branch_authorization: Option<Arc<BranchAuthorization<P::Schema>>>,
         fork_authorization: Option<Arc<ForkAuthorization<P::Schema>>>,
     ) -> Self {
         Self {
             runtime,
+            global,
             custody,
             branch_authorization,
             fork_authorization,
@@ -300,6 +302,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
         let session = WorthQueryHostSession::in_environment(
             SessionHome::of_runtime(
                 &self.runtime,
+                self.global.as_ref(),
                 self.custody.close_lease.owner(),
                 &self.custody.commit_watch,
                 &self.custody.transaction_taps,

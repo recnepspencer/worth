@@ -21,6 +21,7 @@ pub use worth_query_host::facade::inspect_installed_graph_obligations;
 
 pub struct HostileConsumerSchema;
 impl Fragment for HostileConsumerSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "HostileConsumerSchema";
     type Bindings = Bindings;
     type Members = (Record, RecordQuery);
@@ -49,6 +50,7 @@ impl Scalar<u64> for Bindings {
 }
 pub struct Record;
 impl Entity for Record {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Record";
     type Aspects = (RecordFacts,);
     type Relations = ();

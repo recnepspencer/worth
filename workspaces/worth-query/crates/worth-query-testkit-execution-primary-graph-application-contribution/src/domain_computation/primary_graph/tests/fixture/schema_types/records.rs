@@ -16,6 +16,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct ExecutionRecords;
 impl fragment::Fragment for ExecutionRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "execution_records";
     type Bindings = ExecutionRecordsBindings;
     type Members = (

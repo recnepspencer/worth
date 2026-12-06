@@ -5,6 +5,7 @@ use worth_query_decl::facade::application_schema::{
 use worth_query_topology_entry::{TopologyContribution, TopologySchemaBinding};
 struct ConsumerSchema;
 impl Fragment for ConsumerSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ConsumerSchema";
     type Bindings = NoBindings;
     type Members = (TopologyContribution,);
@@ -19,6 +20,7 @@ impl ApplicationSchema for ConsumerSchema {
 }
 struct ForeignSchema;
 impl Fragment for ForeignSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ForeignSchema";
     type Bindings = NoBindings;
     type Members = ();

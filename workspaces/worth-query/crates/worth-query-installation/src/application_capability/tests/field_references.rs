@@ -5,6 +5,7 @@ use worth_query_declaration::facade::application_schema::{fragment as records, *
 use worth_query_declaration::facade::authentication::*;
 pub(super) struct CapabilityFields;
 impl records::Fragment for CapabilityFields {
+    type Truth = records::Branched;
     const NAME: &'static str = "capability_fields";
     type Bindings = Bindings;
     type Members = (Grant, Resource, Principal);
@@ -31,16 +32,19 @@ impl records::Scalar<WorthQueryPrincipalMappingStatus> for Bindings {
     type Binding = WorthQueryPrincipalMappingStatusBinding;
 }
 impl records::Entity for Grant {
+    type Placement = records::Inherited;
     const NAME: &'static str = "Grant";
     type Aspects = (Facts,);
     type Relations = (ResourceRelation, ScopedRelation, Parent, MapsToPrincipal);
 }
 impl records::Entity for Resource {
+    type Placement = records::Inherited;
     const NAME: &'static str = "Resource";
     type Aspects = (ResourceFacts,);
     type Relations = ();
 }
 impl records::Entity for Principal {
+    type Placement = records::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = (PrincipalResource, Grantor, Grantee);

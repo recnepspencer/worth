@@ -15,12 +15,14 @@ worth_query_declaration::worth_query_structured_value_binding!(pub InputBinding 
 
 struct Model;
 impl schema::fragment::Fragment for Model {
+    type Truth = schema::fragment::Branched;
     const NAME: &'static str = "PredecessorModel";
     type Bindings = schema::fragment::NoBindings;
     type Members = (InputEntity,);
 }
 struct InputEntity;
 impl schema::fragment::Entity for InputEntity {
+    type Placement = schema::fragment::Inherited;
     const NAME: &'static str = "InputEntity";
     type Aspects = ();
     type Relations = ();

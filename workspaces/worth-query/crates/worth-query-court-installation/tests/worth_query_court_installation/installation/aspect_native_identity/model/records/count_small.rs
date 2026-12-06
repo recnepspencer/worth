@@ -1,16 +1,19 @@
 //! The existing small growth samples use the same typed record facts.
 use super::*;
 impl<const F: usize> Fragment for Records<2, F, false> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "native_records";
     type Bindings = Set;
     type Members = (Record<0, F>, Record<1, F>, Contracts<2, F, false>);
 }
 impl<const F: usize> Fragment for Records<2, F, true> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "native_records";
     type Bindings = Set;
     type Members = (Record<1, F>, Record<0, F>, Contracts<2, F, true>);
 }
 impl<const F: usize> Fragment for Records<4, F, false> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "native_records";
     type Bindings = Set;
     type Members = (
@@ -22,6 +25,7 @@ impl<const F: usize> Fragment for Records<4, F, false> {
     );
 }
 impl<const F: usize> Fragment for Records<4, F, true> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "native_records";
     type Bindings = Set;
     type Members = (

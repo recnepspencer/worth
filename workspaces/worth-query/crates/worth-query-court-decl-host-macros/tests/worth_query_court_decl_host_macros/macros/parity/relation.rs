@@ -195,6 +195,7 @@ fn derived_relation_matches_manual_relation_integrity_and_reference() {
         #[derive(Clone, Copy)]
         pub struct Parent;
         impl Entity for Parent {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = "Parent";
             type Aspects = (ParentFacts,);
             type Relations = (Owns,);

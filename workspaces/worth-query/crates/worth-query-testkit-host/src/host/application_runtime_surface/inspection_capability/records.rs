@@ -9,6 +9,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct InspectionGrants;
 impl Fragment for InspectionGrants {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "inspection_grants";
     type Bindings = InspectionGrantsBindings;
     type Members = (InspectionGrant,);
@@ -40,6 +41,7 @@ impl Scalar<u64> for InspectionGrantsBindings {
 }
 pub struct InspectionGrant;
 impl Entity for InspectionGrant {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "InspectionGrant";
     type Aspects = (InspectionGrantFacts,);
     type Relations = (GrantResource, GrantParent);

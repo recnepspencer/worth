@@ -71,7 +71,7 @@ impl RelationalStoreSection {
     }
 }
 
-pub(super) fn prepare_ordinary_source(
+pub(crate) fn prepare_ordinary_source(
     cold_source: &crate::cold_source::StoreColdSource,
     selected: Option<(&[u8], &AnchoredRecordMembership)>,
     execution: &ExecutionRequest<'_, '_>,

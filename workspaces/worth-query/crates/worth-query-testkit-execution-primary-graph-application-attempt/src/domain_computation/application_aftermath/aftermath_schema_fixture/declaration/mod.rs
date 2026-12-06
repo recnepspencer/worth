@@ -181,6 +181,7 @@ fn mapping_target(
 
 use worth_query_declaration::facade::application_schema::fragment;
 impl fragment::Fragment for AftermathFixtureSchema {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "AftermathFixtureSchema";
     type Bindings = fragment::NoBindings;
     type Members = (Fixture, Contracts);

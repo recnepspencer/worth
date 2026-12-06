@@ -13,6 +13,7 @@ impl<Operation> OperationRequiresAbility<Operation> for FixtureAbility {}
 
 pub(crate) struct FixtureAuthority;
 impl records::Fragment for FixtureAuthority {
+    type Truth = records::Branched;
     const NAME: &'static str = "FixtureAuthority";
     type Bindings = Bindings;
     type Members = (ExternalMapping, Principal);

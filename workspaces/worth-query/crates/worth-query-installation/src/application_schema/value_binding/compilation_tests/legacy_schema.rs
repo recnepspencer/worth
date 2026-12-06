@@ -3,6 +3,7 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 pub(super) struct LegacySchema;
 impl Fragment for LegacySchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "LegacySchema";
     type Bindings = Bindings;
     type Members = (LegacyEntity,);
@@ -33,6 +34,7 @@ impl Scalar<u64> for Bindings {
 }
 pub(super) struct LegacyEntity;
 impl fragment::Entity for LegacyEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "LegacyEntity";
     type Aspects = (LegacyAspect,);
     type Relations = ();

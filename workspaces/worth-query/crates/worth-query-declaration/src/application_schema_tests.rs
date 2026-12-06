@@ -47,11 +47,13 @@ impl ApplicationOperationMarkerIdentity<ProgramSchema> for ProgramOperation {
 struct MacroNamespacedSchema;
 struct MacroNamespacedEntity;
 impl fragment::Entity for MacroNamespacedEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "MacroNamespacedEntity";
     type Aspects = ();
     type Relations = ();
 }
 impl Fragment for MacroNamespacedSchema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "namespaced";
     type Bindings = NoBindings;
     type Members = (MacroNamespacedEntity,);

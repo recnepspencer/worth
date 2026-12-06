@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub(super) struct CardinalitySchema;
 impl Fragment for CardinalitySchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "CardinalitySchema";
     type Bindings = Bindings;
     type Members = (Parent, Child, OptionalChildQuery, ManyChildrenQuery);
@@ -39,6 +40,7 @@ impl Scalar<u64> for Bindings {
 }
 pub(super) struct Parent;
 impl Entity for Parent {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Parent";
     type Aspects = (ParentFacts,);
     type Relations = (ParentChild,);
@@ -50,6 +52,7 @@ impl Parent {
 }
 pub(super) struct Child;
 impl Entity for Child {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Child";
     type Aspects = (ChildFacts,);
     type Relations = ();

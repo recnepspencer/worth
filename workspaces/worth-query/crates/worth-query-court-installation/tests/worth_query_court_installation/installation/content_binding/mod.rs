@@ -27,6 +27,7 @@ impl<const MODE: u8> ApplicationSchema for Schema<MODE> {
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 struct ContentRecords<const MODE: u8>;
 impl<const MODE: u8> Fragment for ContentRecords<MODE> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "content_records";
     type Bindings = ContentBindings<MODE>;
     type Members = (Entity,);
@@ -55,6 +56,7 @@ impl<const MODE: u8> Scalar<ContentRefId> for ContentBindings<MODE> {
 }
 struct Entity;
 impl fragment::Entity for Entity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Entity";
     type Aspects = (Samples,);
     type Relations = ();

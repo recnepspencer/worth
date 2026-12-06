@@ -16,6 +16,7 @@ use worth_query_decl::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct CanonicalSchema;
 impl Fragment for CanonicalSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "CanonicalSchema";
     type Bindings = NoBindings;
     type Members = (CanonicalContribution,);

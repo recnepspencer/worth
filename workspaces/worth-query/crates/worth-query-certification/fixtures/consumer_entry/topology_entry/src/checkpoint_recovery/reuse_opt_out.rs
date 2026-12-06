@@ -20,6 +20,7 @@ use program::{FinalConnection, NoReuseProgram};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct NoReuseSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for NoReuseSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "NoReuseSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (TopologyContribution,);

@@ -11,6 +11,7 @@ use crate::application_schema::{ApplicationRelationIntegrity, ApplicationRelatio
 struct Cad;
 struct Face;
 impl Entity for Face {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = ();

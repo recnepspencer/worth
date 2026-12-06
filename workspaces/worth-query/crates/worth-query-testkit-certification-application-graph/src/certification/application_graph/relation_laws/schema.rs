@@ -171,6 +171,7 @@ impl<L: LawPolicy> ApplicationSchema for GraphSchema<L> {
     }
 }
 impl<L: LawPolicy> Fragment for GraphSchema<L> {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RelationGraph";
     type Bindings = NoBindings;
     type Members = (super::program::GraphContribution<L>,);

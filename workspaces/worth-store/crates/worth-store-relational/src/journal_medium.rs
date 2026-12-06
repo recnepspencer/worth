@@ -19,7 +19,6 @@ use worth_store::physical_runtime::{
     AdmittedRecordPlacementPolicy, OrderedJournalPublication, PhysicalMutationDeadline,
     ServingPhysicalRuntime,
 };
-use worth_store_ordered_journal::facade::OrderedJournalName;
 
 /// How long one journal publication may take before Store refuses it.
 const PUBLICATION_DEADLINE_MILLIS: u64 = 30_000;
@@ -101,7 +100,8 @@ impl StoreJournalMedium {
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
     ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
-        if let Err(denial) = self.serving().canonical_commits() {
+        let journal = self.cold_source.as_ref().expect("serving medium owns its source").placement.canonical();
+        if let Err(denial) = self.serving().ordered_journal(journal) {
             return publication_failure::unavailable(denial);
         }
         // A large entry needs time for each additional batch of record
@@ -122,7 +122,7 @@ impl StoreJournalMedium {
             deadline,
         );
         match self.serving().publish_led(
-            OrderedJournalName::relational_canonical_commits(),
+            journal,
             publication,
             (
                 artifact.commit_id().0,

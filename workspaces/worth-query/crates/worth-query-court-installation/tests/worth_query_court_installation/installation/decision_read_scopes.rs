@@ -30,10 +30,12 @@ impl OperationReads<Read> for Common {}
 impl OperationReads<Inspect> for Common {}
 impl OperationReads<Inspect> for Allowed {}
 macro_rules! entities { ($($entity:ident),*) => { $(impl fragment::Entity for $entity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = stringify!($entity); type Aspects = (); type Relations = ();
 })* }; }
 entities!(Allowed, Inline, Outside);
 impl fragment::Fragment for Records {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "Records";
     type Bindings = fragment::NoBindings;
     type Members = (Allowed, Inline, Outside, Principals);

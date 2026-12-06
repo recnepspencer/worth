@@ -34,6 +34,7 @@ use worth_query_host::facade::{
 };
 struct Item;
 impl Entity for Item {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = ();
     type Relations = ();
@@ -45,12 +46,14 @@ impl Relation for Annotates {
 }
 struct Classifications;
 impl Fragment for Classifications {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "classifications";
     type Bindings = NoBindings;
     type Members = (Item,);
 }
 struct Annotations;
 impl Fragment for Annotations {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "annotations";
     type Bindings = NoBindings;
     type Members = (Extend<Item, (), (Annotates,)>,);

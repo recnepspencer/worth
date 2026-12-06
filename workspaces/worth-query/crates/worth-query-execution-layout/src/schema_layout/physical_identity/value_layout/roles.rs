@@ -6,21 +6,25 @@ pub(super) struct Zulu<const EXTRA_EDGE: bool, const ORBIT: bool>;
 pub(super) struct Lookalike;
 pub(super) struct Earlier;
 impl<const ORBIT: bool> Entity for Zulu<false, ORBIT> {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Zulu";
     type Aspects = ();
     type Relations = (Next<false, ORBIT>,);
 }
 impl<const ORBIT: bool> Entity for Zulu<true, ORBIT> {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Zulu";
     type Aspects = ();
     type Relations = (Next<true, ORBIT>, EarlierEdge<ORBIT>);
 }
 impl Entity for Lookalike {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "worth-query-provider-idempotency";
     type Aspects = ();
     type Relations = ();
 }
 impl Entity for Earlier {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Earlier";
     type Aspects = ();
     type Relations = ();
@@ -42,48 +46,56 @@ impl<const ORBIT: bool> Relation for EarlierEdge<ORBIT> {
 }
 pub(super) struct BaseRoles;
 impl Fragment for BaseRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (Zulu<false, false>, Lookalike);
 }
 pub(super) struct EarlierRoles;
 impl Fragment for EarlierRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (Zulu<false, false>, Lookalike, Earlier);
 }
 pub(super) struct ExtraEdgeRoles;
 impl Fragment for ExtraEdgeRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (Zulu<true, false>, Lookalike);
 }
 pub(super) struct ExtendedRoles;
 impl Fragment for ExtendedRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (Zulu<true, false>, Lookalike, Earlier);
 }
 pub(super) struct OrbitRoles;
 impl Fragment for OrbitRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (Zulu<false, true>, Lookalike);
 }
 pub(super) struct EarlierOrbitRoles;
 impl Fragment for EarlierOrbitRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (Zulu<false, true>, Lookalike, Earlier);
 }
 pub(super) struct ExtraEdgeOrbitRoles;
 impl Fragment for ExtraEdgeOrbitRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (Zulu<true, true>, Lookalike);
 }
 pub(super) struct ExtendedOrbitRoles;
 impl Fragment for ExtendedOrbitRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (Zulu<true, true>, Lookalike, Earlier);
@@ -92,6 +104,7 @@ pub(super) struct SameNamedRoles;
 pub(super) struct SameNamedZulu;
 pub(super) struct SameNamedEdge;
 impl Entity for SameNamedZulu {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Zulu";
     type Aspects = ();
     type Relations = (SameNamedEdge,);
@@ -101,6 +114,7 @@ impl Relation for SameNamedEdge {
     type To = SameNamedZulu;
 }
 impl Fragment for SameNamedRoles {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RoleAllocation";
     type Bindings = NoBindings;
     type Members = (SameNamedZulu,);

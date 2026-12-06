@@ -10,6 +10,7 @@ use worth_query_decl::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct WorkflowGrants;
 impl Fragment for WorkflowGrants {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "workflow_grants";
     type Bindings = WorkflowGrantsBindings;
     type Members = (WorkflowAuthoringGrant,);
@@ -38,6 +39,7 @@ impl Scalar<u64> for WorkflowGrantsBindings {
 #[derive(Clone, Copy)]
 pub struct WorkflowAuthoringGrant;
 impl Entity for WorkflowAuthoringGrant {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "WorkflowAuthoringGrant";
     type Aspects = (WorkflowAuthoringGrantFacts,);
     type Relations = (

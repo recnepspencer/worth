@@ -48,6 +48,7 @@ macro_rules! __worth_query_scope_access_schema {
         #[derive(Clone, Copy)]
         pub struct ScopeGrantRecords;
         impl Fragment for ScopeGrantRecords {
+            type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
             const NAME: &'static str = "worth_scope_grant_records";
             type Bindings = ScopeGrantBindings;
             type Members = (
@@ -134,6 +135,7 @@ macro_rules! __worth_query_scope_access_schema {
         #[derive(Clone, Copy)]
         pub struct ScopeAccessMembers;
         impl Fragment for ScopeAccessMembers {
+            type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
             const NAME: &'static str = "worth_scope_access_members";
             type Bindings = NoBindings;
             type Members = (ScopeGrantRecords, ScopeAccessRegistrations);

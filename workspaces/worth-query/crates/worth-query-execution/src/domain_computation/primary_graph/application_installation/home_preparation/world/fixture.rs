@@ -18,6 +18,7 @@ use records::*;
 
 pub(super) struct Catalog;
 impl Fragment for Catalog {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Catalog";
     type Bindings = NoBindings;
     type Members = (Contribution,);

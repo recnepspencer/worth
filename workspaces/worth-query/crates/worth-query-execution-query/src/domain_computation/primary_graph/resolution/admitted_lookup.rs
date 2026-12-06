@@ -2,13 +2,15 @@
 
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_relational::facade::identity::EntityId;
-use worth_relational::facade::indexes::BoundedEntityFieldLookupDenialKind;
-use worth_relational::facade::indexes::BoundedIndexParityMode;
-use worth_relational::facade::runtime::RelationalRuntime;
+use worth_relational::facade::indexes::{
+    BoundedEntityFieldLookupDenial, BoundedEntityFieldLookupDenialKind,
+    BoundedEntityFieldLookupOutcome, BoundedEntityFieldSelectedLookup, BoundedIndexParityMode,
+};
 use worth_relational::facade::runtime::VisibilityProjectionView;
 
+use super::WorthQueryPrimaryPrincipalBindingLayout;
 use super::WorthQueryPrincipalResolutionMode;
-use super::WorthQueryPrincipalSnapshotResolution;
+use worth_foundational::facade::AspectValue;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenialKind;
 
 #[derive(Debug)]
@@ -22,9 +24,15 @@ pub enum AdmittedPrincipalLookupStop {
 /// the immediately following mapping observation.
 pub struct CheckedMappingCandidate<'view, 'resolution, 'identity> {
     view: &'view VisibilityProjectionView,
-    resolution: &'resolution WorthQueryPrincipalSnapshotResolution<'identity>,
+    resolution: &'resolution PrincipalLookup<'identity>,
     mapping: EntityId,
     examined_count: usize,
+}
+
+pub(super) struct PrincipalLookup<'a> {
+    pub layout: &'a WorthQueryPrimaryPrincipalBindingLayout,
+    pub expected_identity: &'a AspectValue,
+    pub mode: WorthQueryPrincipalResolutionMode,
 }
 
 impl<'view, 'resolution, 'identity> CheckedMappingCandidate<'view, 'resolution, 'identity> {
@@ -32,7 +40,7 @@ impl<'view, 'resolution, 'identity> CheckedMappingCandidate<'view, 'resolution, 
         self.view
     }
 
-    pub fn resolution(&self) -> &'resolution WorthQueryPrincipalSnapshotResolution<'identity> {
+    pub(super) fn resolution(&self) -> &'resolution PrincipalLookup<'identity> {
         self.resolution
     }
 
@@ -49,31 +57,30 @@ impl<'view, 'resolution, 'identity> CheckedMappingCandidate<'view, 'resolution, 
 /// this same admission. The issued selected view avoids copying a snapshot or
 /// rebuilding a second principal/index authority.
 pub fn resolve_unique_mapping_candidate<'view, 'resolution, 'identity>(
-    runtime: &RelationalRuntime,
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
     view: &'view VisibilityProjectionView,
-    resolution: &'resolution WorthQueryPrincipalSnapshotResolution<'identity>,
+    resolution: &'resolution PrincipalLookup<'identity>,
+    find: impl FnOnce(
+        BoundedEntityFieldSelectedLookup<'_>,
+        BoundedIndexParityMode,
+    ) -> Result<BoundedEntityFieldLookupOutcome, BoundedEntityFieldLookupDenial>,
 ) -> Result<CheckedMappingCandidate<'view, 'resolution, 'identity>, AdmittedPrincipalLookupStop> {
     use AdmittedPrincipalLookupStop as Stop;
     let parity = match resolution.mode {
         WorthQueryPrincipalResolutionMode::Ordinary => BoundedIndexParityMode::Production,
         WorthQueryPrincipalResolutionMode::Certification => BoundedIndexParityMode::Certification,
     };
-    let lookup = runtime
-        .index_access()
-        .execute_bounded_entity_field_lookup(
-            worth_relational::facade::indexes::BoundedEntityFieldSelectedLookup::new(
-                view,
-                resolution.layout.index_id,
-                resolution.layout.mapping_kind,
-                resolution.layout.identity_locator(),
-                resolution.expected_identity,
-                2,
-            ),
-            parity,
-            execution,
-        )
-        .map_err(|denial| Stop::Index(denial.kind()))?;
+    let lookup = find(
+        BoundedEntityFieldSelectedLookup::new(
+            view,
+            resolution.layout.index_id,
+            resolution.layout.mapping_kind,
+            resolution.layout.identity_locator(),
+            resolution.expected_identity,
+            2,
+        ),
+        parity,
+    )
+    .map_err(|denial| Stop::Index(denial.kind()))?;
     if lookup.overflowed() || lookup.candidate_entity_ids().len() > 1 {
         return Err(Stop::Semantic(
             WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::AmbiguousPrincipal),

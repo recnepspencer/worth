@@ -93,12 +93,14 @@ struct DriftedSchema;
 struct AddedEntity;
 
 impl worth_query_declaration::facade::application_schema::fragment::Entity for AddedEntity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "AddedEntity";
     type Aspects = ();
     type Relations = ();
 }
 struct DriftedFields;
 impl worth_query_declaration::facade::application_schema::fragment::Fragment for DriftedFields {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "drifted_fields";
     type Bindings = worth_query_declaration::facade::application_schema::fragment::NoBindings;
     type Members = (InstallationFields, AddedEntity);

@@ -10,6 +10,7 @@ use crate::facade::application_schema::fragment::select_field;
 
 pub struct IdentitySchema;
 impl Fragment for IdentitySchema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "IdentitySchema";
     type Bindings = NoBindings;
     type Members = (IdentityModel, Contracts);
@@ -26,6 +27,7 @@ impl ApplicationSchema for IdentitySchema {
 }
 pub struct IdentityModel;
 impl Fragment for IdentityModel {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "identity_model";
     type Bindings = IdentityBindings;
     type Members = (ExternalMapping, Principal);
@@ -53,12 +55,14 @@ impl Scalar<u64> for IdentityBindings {
 }
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
 }
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentity,);
     type Relations = ();

@@ -7,12 +7,14 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 pub struct OrbitRecords<const ORBIT: bool = true>;
 impl<const O: bool> Fragment for OrbitRecords<O> {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "orbit_model";
     type Bindings = OrbitBindings;
     type Members = (ExternalMapping, Principal, Node<O>, Spare);
 }
 pub struct GrantRecords;
 impl Fragment for GrantRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "orbit_grants";
     type Bindings = GrantBindings;
     type Members = (Grant,);
@@ -70,6 +72,7 @@ impl Scalar<u64> for GrantBindings {
 #[derive(Clone, Copy, Debug)]
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -115,6 +118,7 @@ pub type MappingStatusField = FieldSelection<
 #[derive(Clone, Copy, Debug)]
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = (Holder, Issuer);
@@ -146,6 +150,7 @@ pub type PrincipalKey = FieldSelection<OrbitRecords, Principal, PrincipalFacts, 
 #[derive(Clone, Copy, Debug)]
 pub struct Node<const O: bool = true>;
 impl<const O: bool> Entity for Node<O> {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (NodeData,);
     type Relations = (
@@ -185,6 +190,7 @@ pub type Marked = FieldSelection<OrbitRecords, Node, NodeData, bool>;
 #[derive(Clone, Copy, Debug)]
 pub struct Spare;
 impl Entity for Spare {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Spare";
     type Aspects = (SpareData,);
     type Relations = (SpareCoupling,);
@@ -216,6 +222,7 @@ pub type SpareKey = FieldSelection<OrbitRecords, Spare, SpareData, u64>;
 #[derive(Clone, Copy, Debug)]
 pub struct Grant;
 impl Entity for Grant {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Grant";
     type Aspects = (GrantFacts,);
     type Relations = (Resource, ParentGrant);

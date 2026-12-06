@@ -272,6 +272,7 @@ pub fn admit_home(
             .expect("the new checkpoint owner binds its branch custody once");
         let mut context = HomeContext {
             _upkeep_drop: crate::checkpoint::HomeUpkeepDropGuard::new(&checkpoint),
+            global_relational: None,
             forks,
             branch_custody,
             query_corrections,

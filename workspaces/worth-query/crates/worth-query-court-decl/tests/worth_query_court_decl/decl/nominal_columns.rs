@@ -4,6 +4,7 @@ use worth_query_testkit_decl::fragment_fixture::*;
 
 struct Model;
 impl Fragment for Model {
+    type Truth = Branched;
     const NAME: &'static str = "typed_columns";
     type Bindings = ColumnBindings;
     type Members = (Sample,);
@@ -22,6 +23,7 @@ impl ApplicationSchema for Model {
 
 struct Sample;
 impl Entity for Sample {
+    type Placement = Inherited;
     const NAME: &'static str = "sample";
     type Aspects = (Facts,);
     type Relations = ();

@@ -26,6 +26,7 @@ use crate::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct AbilitySchema;
 impl Fragment for AbilitySchema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "AbilitySchema";
     type Bindings = NoBindings;
     type Members = (AbilityModel, Contracts);

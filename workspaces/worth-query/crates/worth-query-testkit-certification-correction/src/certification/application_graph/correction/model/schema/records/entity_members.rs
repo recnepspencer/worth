@@ -3,6 +3,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
@@ -15,6 +16,7 @@ impl ExternalMapping {
 #[derive(Clone, Copy)]
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = (GrantGrantee, GrantGrantor);
@@ -27,6 +29,7 @@ impl Principal {
 #[derive(Clone, Copy)]
 pub struct Number;
 impl Entity for Number {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Number";
     type Aspects = (
         Option<WriteFacts>,
@@ -46,6 +49,7 @@ impl Number {
 #[derive(Clone, Copy)]
 pub struct Grant;
 impl Entity for Grant {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Grant";
     type Aspects = (GrantFacts,);
     type Relations = (GrantResource, GrantParent);

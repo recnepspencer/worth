@@ -33,6 +33,7 @@ use worth_query_publication::facade::application_entry::{
 use crate::application_home::WorthQueryApplicationHome;
 
 mod action;
+pub(crate) mod global;
 mod audit;
 pub use audit::{SessionAudit, SessionAuditDenial};
 mod authority;

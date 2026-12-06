@@ -31,6 +31,7 @@ use worth_query_decl::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct NumericSchema;
 impl Fragment for NumericSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "NumericSchema";
     type Bindings = NoBindings;
     type Members = (NumericContribution,);

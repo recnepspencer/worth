@@ -12,6 +12,7 @@ use worth_query_host::facade::primary_graph::*;
 #[derive(Clone, Copy)]
 pub struct RosterSchema;
 impl Fragment for RosterSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "where_filter_roster_width";
     type Bindings = NoBindings;
     type Members = (RosterContribution,);
@@ -37,6 +38,7 @@ impl ApplicationSchemaContribution<RosterSchema> for RosterContribution {
 #[derive(Clone, Copy)]
 pub struct RosterBoard;
 impl Fragment for RosterBoard {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "roster";
     type Bindings = Bindings;
     type Members = (ExternalMapping, Principal, Group, NarrowItem, WideItem);
@@ -73,6 +75,7 @@ macro_rules! entity {
         #[derive(Clone, Copy)]
         pub struct $name;
         impl Entity for $name {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($name);
             type Aspects = $aspects;
             type Relations = $relations;
@@ -254,7 +257,6 @@ impl Registration<RosterSchema> for RosterPrincipalBinding {
         Ok(builder.principal_binding(Self::reference()))
     }
 }
-
 pub struct Params;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct KeyRow(pub u64);
@@ -267,7 +269,6 @@ worth_query_application_query!(pub NarrowQuery for RosterSchema, identity "roste
     parameters ParamsBinding, result KeyRowBinding, scope Group => "Group", name "narrow_filter");
 worth_query_application_query!(pub WideQuery for RosterSchema, identity "roster.wide.v1",
     parameters ParamsBinding, result KeyRowBinding, scope Group => "Group", name "wide_filter");
-
 impl WorthQueryApplicationProjection<RosterSchema, NarrowQuery> for KeyRow {
     fn project(
         row: &WorthQueryApplicationProjectionRow<'_, RosterSchema, NarrowQuery>,
@@ -384,7 +385,6 @@ macro_rules! item_query {
             .order_by(key_ref, ApplicationQueryOrderingDirection::Ascending)
     }};
 }
-
 pub struct RosterQueries;
 impl Registration<RosterSchema> for RosterQueries {
     fn register(

@@ -31,7 +31,8 @@ pub(in crate::application_home) fn finish_service<
         branch_authorization,
         fork_authorization,
         external_effect_transport,
-    }: HomeServing<Schema>,
+        global_initial_state,
+    }: HomeServing<'_, Schema>,
     open_disposition: WorthQueryHomeOpenDisposition,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
@@ -88,12 +89,20 @@ pub(in crate::application_home) fn finish_service<
             )),
         }
     })?;
-    let (query, dir_home) = settled.consume(|SettledHomeService { query, home }| {
+    let (query, mut dir_home) = settled.consume(|SettledHomeService { query, home }| {
         (
             query.into_home_program_runtime(),
             home.into_no_pending_home(),
         )
     });
+    let global = match super::global_relational::directory::<Schema>(
+        &mut dir_home, &phase.execution_request(), global_initial_state,
+    ) {
+        Ok(global) => global.map(std::sync::Arc::new),
+        Err(cause) => return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
+            OpenFailure::GlobalReadmission { query, home: dir_home, cause: Box::new(cause) }
+        )),
+    };
     let retained_branch_custody = match super::super::historical_cursor::branch_custody::reconcile_persisted_historical_branches_on_open(
         phase,
         query.runtime(),
@@ -125,6 +134,7 @@ pub(in crate::application_home) fn finish_service<
     let home = WorthQueryApplicationHome::from_inner(super::super::runtime::HomeInner {
         attachment: Default::default(),
         query,
+        global,
         directory: Some(super::super::runtime::ErasedDirectoryHome::new(dir_home)),
         directory_path: std::sync::OnceLock::new(),
         checkpoint_limits,

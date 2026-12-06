@@ -73,6 +73,7 @@ fn history_contract_selection_retains_the_actual_relation_record_owner() {
 }
 struct Other;
 impl Fragment for Other {
+    type Truth = Branched;
     const NAME: &'static str = "other";
     type Bindings = <Linked as Fragment>::Bindings;
     type Members = (Origin,);

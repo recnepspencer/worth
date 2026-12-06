@@ -5,6 +5,7 @@ use worth_query_testkit_decl::fragment_fixture::*;
 
 struct RelationAnnotations;
 impl Fragment for RelationAnnotations {
+    type Truth = Branched;
     const NAME: &'static str = "annotations";
     type Bindings = Bindings;
     type Members = ((Extend<Item, (), (WithAspects<Annotates, (Option<EdgeWeight>,)>,)>,),);
@@ -12,6 +13,7 @@ impl Fragment for RelationAnnotations {
 type Denial = ApplicationSchemaDeclarationDenial;
 struct Root<M>(PhantomData<M>);
 impl<M: 'static> Fragment for Root<M> {
+    type Truth = Branched;
     const NAME: &'static str = "root";
     type Bindings = Bindings;
     type Members = M;
@@ -24,6 +26,7 @@ impl ApplicationSchema for Root<()> {
 }
 struct Owner;
 impl Fragment for Owner {
+    type Truth = Branched;
     const NAME: &'static str = "owner";
     type Bindings = Bindings;
     type Members = (
@@ -61,6 +64,7 @@ fn extension_relations_from_two_fragments_land_on_the_shared_entity() {
     assert!(field.checked().is_ok());
     struct Nested;
     impl Fragment for Nested {
+        type Truth = Branched;
         const NAME: &'static str = "nested";
         type Bindings = Bindings;
         type Members = ((Extend<Item, (), (WithAspects<Annotates, (Option<EdgeWeight>,)>,)>,),);
@@ -76,6 +80,7 @@ fn extension_relations_from_two_fragments_land_on_the_shared_entity() {
 }
 struct Addition<R>(PhantomData<R>);
 impl<R: 'static> Fragment for Addition<R> {
+    type Truth = Branched;
     const NAME: &'static str = "addition";
     type Bindings = Bindings;
     type Members = (Extend<Item, (), R>,);
@@ -191,12 +196,14 @@ fn extension_relation_source_target_and_pair_minimums_are_refused_with_the_path(
 }
 struct Node<R>(PhantomData<R>);
 impl<R: 'static> Entity for Node<R> {
+    type Placement = Inherited;
     const NAME: &'static str = "node";
     type Aspects = ();
     type Relations = R;
 }
 struct Model<R>(PhantomData<R>);
 impl<R: 'static> Fragment for Model<R> {
+    type Truth = Branched;
     const NAME: &'static str = "model";
     type Bindings = Bindings;
     type Members = (Node<R>, Item);
@@ -216,6 +223,7 @@ impl Relation for Policies {
 }
 struct Feature;
 impl Fragment for Feature {
+    type Truth = Branched;
     const NAME: &'static str = "feature";
     type Bindings = Bindings;
     type Members = (Extend<Node<()>, (), (WithAspects<Policies, (EdgeWeight,)>,)>,);
@@ -273,6 +281,7 @@ fn extension_member_collisions_across_aspects_and_relations_name_both_paths() {
     }
     struct Later;
     impl Fragment for Later {
+        type Truth = Branched;
         const NAME: &'static str = "later";
         type Bindings = Bindings;
         type Members = (Extend<Item, (Option<RelationName>,)>,);

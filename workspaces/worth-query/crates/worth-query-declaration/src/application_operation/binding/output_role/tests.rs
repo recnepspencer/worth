@@ -31,6 +31,7 @@ impl ApplicationSchema for CadSchema {
 
 struct Face;
 impl fragment::Entity for Face {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = ();

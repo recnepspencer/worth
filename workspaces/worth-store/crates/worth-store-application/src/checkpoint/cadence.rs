@@ -1,6 +1,7 @@
 //! Count-first scheduling reads only bounded descriptive suffix headers.
 use worth_store_ordered_journal::facade::{
-    OrderedJournalName, RELATIONAL_BRANCH_TRANSITIONS, RELATIONAL_CANONICAL_COMMITS,
+    OrderedJournalName, GLOBAL_RELATIONAL_CANONICAL_COMMITS, RELATIONAL_BRANCH_TRANSITIONS,
+    RELATIONAL_CANONICAL_COMMITS,
 };
 mod memo;
 use super::{ApplicationHomeCheckpointDenial as Denial, ApplicationHomeCheckpointLimits as Limits};
@@ -36,7 +37,7 @@ pub(crate) fn inspect(
         uncovered_payload_bytes: None,
     });
     let mut count_due = home_trigger_due(serving, uncovered_wal_bytes, limits);
-    // Check ALL five counts before requesting any suffix header. One count
+    // Check all counts before requesting any suffix header. One count
     // trigger therefore avoids byte inspection even in another journal.
     for (index, observation) in observations.iter_mut().enumerate() {
         request.consult().map_err(Denial::Execution)?;
@@ -60,7 +61,7 @@ pub(crate) fn inspect(
         });
     }
     // Every uncovered payload byte waits in the same physical WAL tail, so
-    // the byte trigger compares the total across all five journals.
+    // the byte trigger compares the total across all journals.
     let mut total = 0u64;
     for observation in &mut observations {
         let journal = serving
@@ -112,14 +113,15 @@ const JOURNAL_NAMES: &[&str] = &[
     WorldDurableJournal::Branches.name(),
     WorldDurableJournal::Custody.name(),
     WorldDurableJournal::Occurrences.name(),
+    GLOBAL_RELATIONAL_CANONICAL_COMMITS,
 ];
 pub(super) const JOURNAL_COUNT: usize = JOURNAL_NAMES.len();
 
 fn names() -> [&'static str; JOURNAL_COUNT] {
     std::array::from_fn(|slot| JOURNAL_NAMES[slot])
 }
-pub(super) fn coverage(native: [u64; 2], world: [u64; 3]) -> [u64; JOURNAL_COUNT] {
-    let mut positions = native.into_iter().chain(world);
+pub(super) fn coverage(native: [u64; 2], world: [u64; 3], global: u64) -> [u64; JOURNAL_COUNT] {
+    let mut positions = native.into_iter().chain(world).chain([global]);
     std::array::from_fn(|_| {
         positions
             .next()

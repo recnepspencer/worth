@@ -188,6 +188,7 @@ where
             branch_authorization: self.branch_authorization,
             fork_authorization: self.fork_authorization,
             external_effect_transport: self.external_effect_transport,
+            global_initial_state: self.global_initial_state,
         };
         Ok(Box::new(match select_home_program_opening(admitted) {
             ApplicationHomeProgramOpening::Current(home) => {
@@ -227,7 +228,7 @@ enum PreparedHomeProgramOpening<
 > {
     Current {
         query: PreparedHomeApplication<B, BP>, home: worth_proof::HomeAdmitted<AdmittedApplicationHome>,
-        serving: HomeServing<B>, observation: ApplicationHomeOpeningObservation,
+        serving: HomeServing<'a, B>, observation: ApplicationHomeOpeningObservation,
         initial_state: Box<dyn FnOnce(&WorthQueryBootstrapAdvancementPhase<'_>, &mut worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphBootstrap<B>, &worth_query_installation::facade::WorthQueryInstalledApplicationSchema<B>) -> Result<(), worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial> + 'a>,
     },
     Transition {
@@ -235,7 +236,7 @@ enum PreparedHomeProgramOpening<
         home: worth_proof::HomeAdmitted<AdmittedApplicationHome>, author: Author,
         resources: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
         workflow_dispositions: Option<worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions>,
-        serving: HomeServing<B>, observation: ApplicationHomeOpeningObservation,
+        serving: HomeServing<'a, B>, observation: ApplicationHomeOpeningObservation,
     },
 }
 enum ReadyHomeProgramOpening<
@@ -255,7 +256,7 @@ enum ReadyHomeProgramOpening<
         resources: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
         workflow_dispositions:
             Option<worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions>,
-        serving: HomeServing<B>,
+        serving: HomeServing<'a, B>,
         observation: ApplicationHomeOpeningObservation,
     },
 }

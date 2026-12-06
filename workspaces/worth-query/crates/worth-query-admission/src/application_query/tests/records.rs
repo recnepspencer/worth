@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct PlanningModel;
 impl fragment::Fragment for PlanningModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "planning_model";
     type Bindings = PlanningModelBindings;
     type Members = (Account, Activity);
@@ -27,6 +28,7 @@ impl fragment::Scalar<u64> for PlanningModelBindings {
 }
 pub struct Account;
 impl fragment::Entity for Account {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountFacts,);
     type Relations = (AccountActivity, AccountNext);
@@ -38,6 +40,7 @@ impl Account {
 }
 pub struct Activity;
 impl fragment::Entity for Activity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Activity";
     type Aspects = (ActivityFacts,);
     type Relations = ();

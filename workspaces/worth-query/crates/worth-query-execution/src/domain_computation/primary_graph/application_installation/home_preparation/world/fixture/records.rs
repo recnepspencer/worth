@@ -3,6 +3,7 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment;
 pub struct IdentityRecords;
 impl Fragment for IdentityRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "identity";
     type Bindings = IdentityBindings;
     type Members = (Mapping, Principal);
@@ -31,12 +32,14 @@ impl Scalar<u64> for IdentityBindings {
 }
 pub struct Mapping;
 impl Entity for Mapping {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (Target,);
 }
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (Facts,);
     type Relations = ();

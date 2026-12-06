@@ -41,6 +41,7 @@
 /// use worth_query_declaration::facade::application_schema::fragment::*;
 /// struct Edge;
 /// impl Entity for Edge {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Edge";
 ///     type Aspects = ();
 ///     type Relations = ();

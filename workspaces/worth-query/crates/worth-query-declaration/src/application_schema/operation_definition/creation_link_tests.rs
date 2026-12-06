@@ -4,6 +4,7 @@ struct Schema;
 use crate::application_schema::fragment::{self, *};
 struct Node;
 impl Entity for Node {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = ();
     type Relations = (Children,);
@@ -14,6 +15,7 @@ impl Node {
     }
 }
 impl Fragment for Schema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "creation";
     type Bindings = NoBindings;
     type Members = (Node,);

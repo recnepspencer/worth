@@ -13,6 +13,7 @@ use worth_query_declaration::{
 
 pub(super) struct SelfRefSchema;
 impl Fragment for SelfRefSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "SelfRefSchema";
     type Bindings = Bindings;
     type Members = (
@@ -70,6 +71,7 @@ macro_rules! entity_decl {
     ($name:ident, aspects = $a:ty, rels = $r:ty) => {
         pub(super) struct $name;
         impl Entity for $name {
+            type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($name);
             type Aspects = $a;
             type Relations = $r;

@@ -79,6 +79,7 @@ where
     let installed_fork = session.home.installed_fork_authorization();
     Ok(Fork::from_parts(
         session.home.runtime().clone(),
+        session.home.global().cloned(),
         custody,
         installed_branch,
         installed_fork,

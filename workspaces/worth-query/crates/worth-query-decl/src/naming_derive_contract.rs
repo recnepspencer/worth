@@ -19,6 +19,7 @@
 //!     ($kind:ident) => {
 //!         struct $kind;
 //!         impl Entity for $kind {
+//!             type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
 //!             const NAME: &'static str = stringify!($kind);
 //!             type Aspects = ();
 //!             type Relations = ();

@@ -147,6 +147,7 @@ use worth_query_declaration::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct InboundTestSchema;
 impl Fragment for InboundTestSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "InboundTestSchema";
     type Bindings = NoBindings;
     type Members = (InboundModel, Contracts);

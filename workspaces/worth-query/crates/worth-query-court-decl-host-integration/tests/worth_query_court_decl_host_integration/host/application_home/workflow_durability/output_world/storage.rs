@@ -7,6 +7,7 @@ use worth_query_host::facade::application_contribution::{
 };
 pub struct Schema;
 impl fragment::Fragment for Schema {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "workflow_output";
     type Bindings = fragment::NoBindings;
     type Members = (Contribution,);

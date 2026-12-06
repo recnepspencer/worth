@@ -142,7 +142,7 @@ impl<F, E, A, T> sealed::Sealed for FieldSelection<F, E, A, T> {}
 /// A field selected from an owned record. The constructor proves membership;
 /// declaration or installed metadata proves the path and the exact value codec.
 pub trait RecordSelection: sealed::Sealed + Copy + Send + Sync + 'static {
-    type Fragment;
+    type Fragment: Fragment;
     type Entity;
     type Aspect;
     type Value: 'static;

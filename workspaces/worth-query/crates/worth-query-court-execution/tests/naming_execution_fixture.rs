@@ -54,24 +54,25 @@ pub struct Seam;
 pub struct RoomGroup;
 
 impl fragment::Entity for Face {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = (Seam,);
 }
 
 impl fragment::Entity for Edge {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Edge";
     type Aspects = ();
     type Relations = ();
 }
-
 impl fragment::Relation for Seam {
     const NAME: &'static str = "Seam";
     type To = Face;
 }
-
 pub struct CadNamingFragment;
 impl fragment::Fragment for CadNamingFragment {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "CadNaming";
     type Bindings = fragment::NoBindings;
     type Members = (Face, Edge);
@@ -109,7 +110,6 @@ worth_query_declaration::worth_query_name_discriminator! {
         }
     }
 }
-
 pub struct CadNamingSchema;
 impl ApplicationSchema for CadNamingSchema {
     const OWNER: &'static str = "worth.tests.execution.naming";

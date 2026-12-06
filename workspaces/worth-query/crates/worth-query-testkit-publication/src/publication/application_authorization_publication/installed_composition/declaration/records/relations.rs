@@ -132,6 +132,7 @@ impl ActionResource {
 
 pub struct GrantRecords;
 impl Fragment for GrantRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "publication_grants";
     type Bindings = GrantBindings;
     type Members = (CapabilityGrant,);

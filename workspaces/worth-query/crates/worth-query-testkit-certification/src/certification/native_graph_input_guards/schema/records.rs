@@ -6,6 +6,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct InputModel;
 impl Fragment for InputModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "input_model";
     type Bindings = InputModelBindings;
     type Members = (

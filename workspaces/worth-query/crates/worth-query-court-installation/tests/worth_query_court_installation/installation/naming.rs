@@ -13,18 +13,21 @@ struct Seam;
 struct MissingEntity;
 
 impl fragment::Entity for Face {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = (Seam,);
 }
 
 impl fragment::Entity for Edge {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Edge";
     type Aspects = ();
     type Relations = ();
 }
 
 impl fragment::Entity for MissingEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "MissingEntity";
     type Aspects = ();
     type Relations = ();
@@ -37,6 +40,7 @@ impl fragment::Relation for Seam {
 
 struct CadFragment;
 impl fragment::Fragment for CadFragment {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "Cad";
     type Bindings = fragment::NoBindings;
     type Members = (Face, Edge);

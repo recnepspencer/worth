@@ -33,6 +33,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct ParameterModel;
 impl Fragment for ParameterModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "parameter";
     type Bindings = ParameterBindings;
     type Members = (Parameter,);
@@ -52,6 +53,7 @@ impl Scalar<PositiveCount> for ParameterBindings {
 }
 pub struct Parameter;
 impl Entity for Parameter {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Parameter";
     type Aspects = (ParameterValue,);
     type Relations = ();

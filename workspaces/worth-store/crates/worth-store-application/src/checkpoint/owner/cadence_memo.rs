@@ -30,11 +30,21 @@ impl HomeCheckpointOwner {
         let Ok(world) = world.acknowledged_positions() else {
             return false;
         };
+        let Some(global) = self.global_coverage() else {
+            return false;
+        };
         memo.proves_not_due(
             serving,
-            crate::checkpoint::cadence::coverage(native, world),
+            crate::checkpoint::cadence::coverage(native, world, global),
             self.uncovered_wal_bytes(serving),
             limits,
         )
+    }
+
+    pub(in crate::checkpoint) fn global_coverage(&self) -> Option<u64> {
+        match self.global_relational.get().and_then(std::sync::Weak::upgrade) {
+            Some(global) => global.covered_position(),
+            None => Some(0),
+        }
     }
 }

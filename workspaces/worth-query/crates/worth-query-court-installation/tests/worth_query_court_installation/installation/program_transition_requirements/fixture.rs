@@ -15,16 +15,19 @@ struct TargetProgram;
 struct CurrentProgram;
 
 impl fragment::Entity for Record {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Record";
     type Aspects = ();
     type Relations = ();
 }
 impl Fragment for Before {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Before";
     type Bindings = NoBindings;
     type Members = (Record,);
 }
 impl Fragment for After {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "After";
     type Bindings = NoBindings;
     type Members = (Record,);

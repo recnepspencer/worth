@@ -3,6 +3,7 @@ use super::*;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 pub struct BoxGrantRecords;
 impl fragment::Fragment for BoxGrantRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "box_grant_records";
     type Bindings = BoxGrantRecordsBindings;
     type Members = (BoxGrant,);
@@ -29,6 +30,7 @@ impl fragment::Scalar<u64> for BoxGrantRecordsBindings {
 }
 pub struct BoxGrant;
 impl fragment::Entity for BoxGrant {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "BoxGrant";
     type Aspects = (BoxGrantFacts,);
     type Relations = (GrantResource, GrantParent);

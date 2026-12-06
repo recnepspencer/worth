@@ -5,6 +5,7 @@ use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
 pub struct CorrectionGrantRecords;
 impl Fragment for CorrectionGrantRecords {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "correction_grants";
     type Bindings = CorrectionGrantBindings;
     type Members = (CorrectionGrant,);
@@ -31,6 +32,7 @@ impl Scalar<String> for CorrectionGrantBindings {
 }
 pub struct CorrectionGrant;
 impl Entity for CorrectionGrant {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "CorrectionGrant";
     type Aspects = (CorrectionGrantFacts,);
     type Relations = (CorrectionResource, CorrectionParent);

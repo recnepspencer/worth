@@ -9,7 +9,7 @@ macro_rules! __worth_query_operation_access {
         $($crate::__worth_query_operation_access!(@recurring_hook $kind);)*
         $markers!($Operation $($kind: [$($Member)*];)*);
         $crate::__worth_query_operation_access!($Operation $($operation)*
-            { $($kind: [$($Member)*];)* $($authorization)* }
+            [] { $($kind: [$($Member)*];)* $($authorization)* }
         );
     };
     (@recurring_hook principal_only) => {
@@ -19,15 +19,15 @@ macro_rules! __worth_query_operation_access {
         compile_error!("a recurring hook declares authorization on its rule");
     };
     (@recurring_hook $kind:ident) => {};
-    (@generic_action $header:tt [$Schema:ty];
+    (@generic_action $scope:tt $header:tt [$Schema:ty];
         { $($kind:ident: [$($Member:tt)*];)* }
     ) => {
         $($crate::__worth_query_operation_access!(@capabilities $kind $header [$($Member)*]);)*
-        $crate::__worth_query_operation_access!(@generic_action_impl $header [$Schema];
+        $crate::__worth_query_operation_access!(@generic_action_impl $scope $header [$Schema];
             { $($kind: [$($Member)*];)* }
         );
     };
-    (@generic_action_impl ([$($parameters:tt)*] [$($constraints:tt)*] [$Operation:ty]) [$Schema:ty];
+    (@generic_action_impl $scope:tt ([$($parameters:tt)*] [$($constraints:tt)*] [$Operation:ty]) [$Schema:ty];
         { $($kind:ident: [$($Member:tt)*];)* }
     ) => {
         impl $($parameters)* $crate::facade::application_schema::ApplicationDeclaredOperation<$Schema>
@@ -39,7 +39,7 @@ macro_rules! __worth_query_operation_access {
                 schema.operation_access_set(|schema| {
                     let operation = Self::reference();
                     $(let schema = $crate::__worth_query_operation_access!(
-                        @register $kind schema operation [$($Member)*]
+                        @register_scoped $scope $kind schema operation [$($Member)*]
                     );)*
                     let _ = operation;
                     schema
@@ -89,7 +89,7 @@ macro_rules! __worth_query_operation_access {
             }
         }
     };
-    ($Operation:ident for $Schema:ty, input $InputBinding:path;
+    ($Operation:ident for $Schema:ty, input $InputBinding:path; $scope:tt
         { $($kind:ident: [$($Member:tt)*];)* }
     ) => {
         $( $crate::__worth_query_operation_access!(@capabilities $kind $Operation [$($Member)*]); )*
@@ -102,7 +102,7 @@ macro_rules! __worth_query_operation_access {
                 schema.operation_access_set(|schema| {
                     let operation = Self::reference();
                     $( let schema = $crate::__worth_query_operation_access!(
-                        @register $kind schema operation [$($Member)*]
+                        @register_scoped $scope $kind schema operation [$($Member)*]
                     ); )*
                     let _ = operation;
                     schema
@@ -159,6 +159,12 @@ macro_rules! __worth_query_operation_access {
         ))*
     };
     (@capabilities writes $Operation:tt [$($Member:expr),* $(,)?]) => {};
+    (@register_scoped [$scope:expr] writes $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
+        $schema$(.operation_write_in_scope($operation, $scope, $Member))*
+    };
+    (@register_scoped $scope:tt $kind:ident $schema:ident $operation:ident [$($Member:tt)*]) => {
+        $crate::__worth_query_operation_access!(@register $kind $schema $operation [$($Member)*])
+    };
     (@register writes $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_write($operation, $Member))*
     };

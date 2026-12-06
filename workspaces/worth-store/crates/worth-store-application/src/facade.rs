@@ -21,6 +21,8 @@ pub use crate::descriptor::ApplicationHomeDescriptorDenial;
 pub use crate::discard::{
     discard_home, ApplicationHomeDiscard, ApplicationHomeDiscardDenial, ApplicationHomeDiscardStage,
 };
+pub use crate::global_relational::GlobalDirectoryOpenDenial;
+pub use crate::global_relational::checkpoint::GlobalDirectoryCheckpointDenial;
 pub use crate::historical_cursor::{
     capture_relational_branch_revision, compute_chunk_semantic_commitment,
     compute_root_semantic_commitment, compute_row_history_digest, consolidate_chunk,

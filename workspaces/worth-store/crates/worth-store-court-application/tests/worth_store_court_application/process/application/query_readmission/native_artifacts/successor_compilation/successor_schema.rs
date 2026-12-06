@@ -10,16 +10,19 @@ pub(super) struct SuccessorSchema;
 pub(super) struct Account;
 pub(super) struct LaterRecord;
 impl fragment::Entity for Account {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = ();
     type Relations = ();
 }
 impl fragment::Entity for LaterRecord {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "LaterRecord";
     type Aspects = ();
     type Relations = ();
 }
 impl Fragment for SuccessorSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "SuccessorSchema";
     type Bindings = NoBindings;
     type Members = (SuccessorSurface,);

@@ -10,6 +10,7 @@ use worth_query_execution::facade::application_installation::WorthQueryProgramAp
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OptionalSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for OptionalSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "OptionalSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (Members,);
@@ -43,6 +44,7 @@ impl worth_query_decl::facade::application_schema::ApplicationSchemaComposition 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RequiredSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for RequiredSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "RequiredSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (Members,);
@@ -76,6 +78,7 @@ impl worth_query_decl::facade::application_schema::ApplicationSchemaComposition 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReuseSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for ReuseSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ReuseSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (Members,);

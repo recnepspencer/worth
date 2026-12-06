@@ -210,12 +210,14 @@ impl OneOf for Reordered {
 }
 pub struct Root<G>(PhantomData<G>);
 impl<G: OneOf> Fragment for Root<G> {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "large_cases";
     type Bindings = Bindings;
     type Members = (Entry<G>, Inspect<G>, super::principal::Authentication);
 }
 pub struct Entry<G>(PhantomData<G>);
 impl<G: OneOf> Entity for Entry<G> {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "entry";
     type Aspects = (Identity, Exclusive<G>);
     type Relations = ();

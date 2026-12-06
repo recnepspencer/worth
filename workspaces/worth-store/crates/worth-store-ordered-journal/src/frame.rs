@@ -117,8 +117,7 @@ impl JournalRecordHeader {
     fn encode_header(&self, payload_capacity: usize) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(self.encoded_bytes() + payload_capacity);
         bytes.extend_from_slice(&MAGIC);
-        bytes.extend_from_slice(self.journal.as_str().as_bytes());
-        bytes.resize(8 + 32, 0);
+        bytes.extend_from_slice(self.journal.anchor().padded_bytes());
         bytes.extend_from_slice(&self.position.to_le_bytes());
         bytes.extend_from_slice(self.payload_sha256.bytes());
         bytes.extend_from_slice(&self.payload_bytes.to_le_bytes());

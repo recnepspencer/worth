@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct AggregateSchemaRecords;
 impl fragment::Fragment for AggregateSchemaRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "aggregate_schema_records";
     type Bindings = AggregateSchemaRecordsBindings;
     type Members = (
@@ -52,6 +53,7 @@ impl fragment::Scalar<i64> for AggregateSchemaRecordsBindings {
 }
 pub struct AggregateExternalMapping;
 impl fragment::Entity for AggregateExternalMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "AggregateExternalMapping";
     type Aspects = (AggregateExternalIdentity,);
     type Relations = (AggregateMappingTarget,);
@@ -59,6 +61,7 @@ impl fragment::Entity for AggregateExternalMapping {
 
 pub struct AggregatePrincipal;
 impl fragment::Entity for AggregatePrincipal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "AggregatePrincipal";
     type Aspects = (AggregatePrincipalIdentity,);
     type Relations = ();
@@ -66,6 +69,7 @@ impl fragment::Entity for AggregatePrincipal {
 
 pub struct AggregateSource;
 impl fragment::Entity for AggregateSource {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "AggregateSource";
     type Aspects = (SourceFacts,);
     type Relations = (AggregateContribution,);
@@ -77,6 +81,7 @@ impl AggregateSource {
 }
 pub struct AggregateTarget;
 impl fragment::Entity for AggregateTarget {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "AggregateTarget";
     type Aspects = (TargetFacts,);
     type Relations = ();

@@ -13,6 +13,7 @@ use worth_query_declaration::facade::application_schema::{
 
 struct OwnerEntity;
 impl Entity for OwnerEntity {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Owner";
     type Aspects = ();
     type Relations = ();

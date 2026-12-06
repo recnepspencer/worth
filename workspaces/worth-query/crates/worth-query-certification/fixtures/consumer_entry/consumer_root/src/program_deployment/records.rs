@@ -6,6 +6,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct DeploymentRecords;
 impl fragment::Fragment for DeploymentRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "deployment_records";
     type Bindings = DeploymentRecordsBindings;
     type Members = (ProgramDeploymentScope, ProgramDeploymentGrant);
@@ -32,6 +33,7 @@ impl fragment::Scalar<u64> for DeploymentRecordsBindings {
 }
 pub struct ProgramDeploymentScope;
 impl fragment::Entity for ProgramDeploymentScope {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ProgramDeploymentScope";
     type Aspects = (ProgramDeploymentScopeFacts,);
     type Relations = ();
@@ -43,6 +45,7 @@ impl ProgramDeploymentScope {
 }
 pub struct ProgramDeploymentGrant;
 impl fragment::Entity for ProgramDeploymentGrant {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ProgramDeploymentGrant";
     type Aspects = (ProgramDeploymentGrantFacts,);
     type Relations = (ProgramDeploymentGrantResource, ProgramDeploymentGrantParent);
@@ -270,12 +273,14 @@ impl ProgramDeploymentGrantGrantee {
 /// The final application owns the principal's complete relation roster.
 pub struct ConsumerPrincipalRecords;
 impl fragment::Fragment for ConsumerPrincipalRecords {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "principal_records";
     type Bindings = worth_query_topology_entry::TopologyRecordsBindings;
     type Members = (ConsumerPrincipal,);
 }
 pub struct ConsumerPrincipal;
 impl fragment::Entity for ConsumerPrincipal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = <Principal as fragment::Entity>::NAME;
     type Aspects = <Principal as fragment::Entity>::Aspects;
     type Relations = (

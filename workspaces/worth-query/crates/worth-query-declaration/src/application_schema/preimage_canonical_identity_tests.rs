@@ -266,6 +266,7 @@ fn complete_fields_require_one_retired_output_and_have_distinct_canonical_meanin
 use super::fragment;
 struct Fixture;
 impl fragment::Fragment for Fixture {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "fixture";
     type Bindings = Bindings;
     type Members = (Entity, OtherEntity);
@@ -286,11 +287,13 @@ impl fragment::Scalar<u64> for Bindings {
     type Binding = super::U64ApplicationValueBinding;
 }
 impl fragment::Entity for Entity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Entity";
     type Aspects = (Aspect, OtherAspect);
     type Relations = ();
 }
 impl fragment::Entity for OtherEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "OtherEntity";
     type Aspects = (Aspect,);
     type Relations = ();

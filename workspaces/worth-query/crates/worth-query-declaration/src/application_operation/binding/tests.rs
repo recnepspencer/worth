@@ -171,6 +171,7 @@ use crate::facade::application_schema::{
 #[derive(Clone, Copy)]
 pub struct MutationSchema;
 impl Fragment for MutationSchema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "MutationSchema";
     type Bindings = NoBindings;
     type Members = (MutationModel, Contracts);

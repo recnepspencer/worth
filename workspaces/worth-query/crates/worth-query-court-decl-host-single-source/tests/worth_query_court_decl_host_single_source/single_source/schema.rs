@@ -14,6 +14,7 @@ use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
 #[derive(Clone, Copy)]
 pub struct Schema;
 impl Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "single_source_board";
     type Bindings = NoBindings;
     type Members = (super::program::Contribution, super::program::Pinning);
@@ -37,6 +38,7 @@ pub const BOARD: ApplicationIdentityNamespace =
 #[derive(Clone, Copy)]
 pub struct Board;
 impl Fragment for Board {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "board";
     type Bindings = Codecs;
     type Members = (ExternalMapping, Principal, Task);
@@ -55,6 +57,7 @@ macro_rules! entity {
         #[derive(Clone, Copy)]
         pub struct $name;
         impl Entity for $name {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($name);
             type Aspects = $aspects;
             type Relations = $relations;

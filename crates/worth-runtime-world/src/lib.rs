@@ -17,6 +17,7 @@ mod branch;
 mod budget;
 mod denial_report;
 mod durability;
+mod global_relational;
 mod history;
 mod identity;
 mod lifecycle;

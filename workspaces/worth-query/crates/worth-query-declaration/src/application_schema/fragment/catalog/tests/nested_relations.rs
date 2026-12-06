@@ -3,6 +3,7 @@ use crate::application_schema::{fragment::*, *};
 struct Suite;
 struct Node;
 impl Fragment for Suite {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "nested_relations";
     type Bindings = NoBindings;
     type Members = (Node,);
@@ -18,6 +19,7 @@ impl ApplicationSchema for Suite {
     }
 }
 impl Entity for Node {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "node";
     type Aspects = ();
     type Relations = ((A, B, C, D, E, F, G, H), I);

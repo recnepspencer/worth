@@ -3,6 +3,7 @@ use super::*;
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 pub(super) struct TreeSchema;
 impl Fragment for TreeSchema {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "TreeSchema";
     type Bindings = Bindings;
     type Members = (Node,);
@@ -31,6 +32,7 @@ impl Scalar<Tree> for Bindings {
 }
 pub(super) struct Node;
 impl fragment::Entity for Node {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Node";
     type Aspects = (Facts,);
     type Relations = ();

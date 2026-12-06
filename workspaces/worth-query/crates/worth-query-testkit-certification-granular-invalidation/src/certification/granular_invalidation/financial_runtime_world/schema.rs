@@ -21,6 +21,7 @@ use worth_query_host::facade::declaration::application_schema::{
 #[derive(Clone, Copy)]
 pub struct FinancialHostSchema;
 impl Fragment for FinancialHostSchema {
+    type Truth = Branched;
     const NAME: &'static str = "FinancialHostSchema";
     type Bindings = NoBindings;
     type Members = (FinancialModel, Contracts);

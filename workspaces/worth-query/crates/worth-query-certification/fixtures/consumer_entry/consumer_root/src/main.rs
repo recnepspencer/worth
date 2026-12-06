@@ -37,6 +37,7 @@ use worth_query_topology_entry::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ConsumerSchema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for ConsumerSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ConsumerSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (

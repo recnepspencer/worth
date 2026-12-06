@@ -13,6 +13,7 @@ use super::{
 };
 struct StableAspectSchema;
 impl Fragment for StableAspectSchema {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "StableAspectSchema";
     type Bindings = Bindings;
     type Members = (Account,);
@@ -41,6 +42,7 @@ impl Scalar<u64> for Bindings {
 }
 struct Account;
 impl Entity for Account {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountFacts,);
     type Relations = ();

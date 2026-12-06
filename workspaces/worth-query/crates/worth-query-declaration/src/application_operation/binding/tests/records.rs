@@ -6,6 +6,7 @@ use crate::facade::application_schema::{
 };
 pub struct MutationModel;
 impl fragment::Fragment for MutationModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "mutation_model";
     type Bindings = MutationModelBindings;
     type Members = (ExternalMapping, Account);
@@ -37,12 +38,14 @@ impl fragment::Scalar<u64> for MutationModelBindings {
 }
 pub struct ExternalMapping;
 impl fragment::Entity for ExternalMapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentity,);
     type Relations = (MappingTarget,);
 }
 pub struct Account;
 impl fragment::Entity for Account {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Account";
     type Aspects = (AccountIdentity,);
     type Relations = ();

@@ -13,6 +13,7 @@ pub use queries::*;
 #[derive(Clone, Copy)]
 pub struct GovSchema;
 impl Fragment for GovSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "related_absence_governed";
     type Bindings = NoBindings;
     type Members = (GovContribution,);
@@ -38,6 +39,7 @@ impl ApplicationSchemaContribution<GovSchema> for GovContribution {
 #[derive(Clone, Copy)]
 pub struct GovModel;
 impl Fragment for GovModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "gov_model";
     type Bindings = GovBindings;
     type Members = (ExternalMapping, Principal, Project, Task, BoardGrant);
@@ -74,6 +76,7 @@ macro_rules! gov_entity {
         #[derive(Clone, Copy)]
         pub struct $name;
         impl Entity for $name {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($name);
             type Aspects = $aspects;
             type Relations = $relations;

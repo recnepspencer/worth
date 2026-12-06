@@ -30,12 +30,14 @@ fn capability_dimension_schema_identity_survives_rust_module_moves() {
     mod original_location {
         pub(super) struct Entity;
         impl crate::application_schema::fragment::Entity for Entity {
+            type Placement = crate::application_schema::fragment::Inherited;
             const NAME: &'static str = "Entity";
             type Aspects = ();
             type Relations = ();
         }
         pub(super) struct Records;
         impl crate::application_schema::fragment::Fragment for Records {
+            type Truth = crate::application_schema::fragment::Branched;
             const NAME: &'static str = "relocated";
             type Bindings = crate::application_schema::fragment::NoBindings;
             type Members = (Entity,);
@@ -58,12 +60,14 @@ fn capability_dimension_schema_identity_survives_rust_module_moves() {
     mod moved_location {
         pub(super) struct Entity;
         impl crate::application_schema::fragment::Entity for Entity {
+            type Placement = crate::application_schema::fragment::Inherited;
             const NAME: &'static str = "Entity";
             type Aspects = ();
             type Relations = ();
         }
         pub(super) struct Records;
         impl crate::application_schema::fragment::Fragment for Records {
+            type Truth = crate::application_schema::fragment::Branched;
             const NAME: &'static str = "relocated";
             type Bindings = crate::application_schema::fragment::NoBindings;
             type Members = (Entity,);

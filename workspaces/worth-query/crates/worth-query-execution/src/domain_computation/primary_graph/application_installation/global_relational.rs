@@ -1,0 +1,129 @@
+//! Install the global declaration without a branch or a product graph.
+mod action;
+mod authorization;
+mod initial_state;
+mod row;
+mod typed_read;
+use super::WorthQueryApplicationPreparationDenial;
+use crate::domain_computation::primary_graph::root::index_installation::install_primary_graph_indexes;
+use crate::domain_computation::{
+    authorization::WorthQueryInstalledAuthorizationRegistry,
+    execution_runtime::WorthQueryExecutionRuntimeInstaller,
+    primary_graph::WorthQueryPrimaryGraphLayout,
+};
+pub use action::{GlobalAction, GlobalActionBuilder, GlobalCommitReceipt};
+pub use authorization::GlobalQueryDenial;
+pub use initial_state::GlobalInitialState;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationSchema, ApplicationSchemaDeclarationDenial,
+};
+use worth_query_installation::facade::{
+    WorthQueryInstallationAdmissionProfile, WorthQueryInstallationGeneration,
+    WorthQueryInstalledApplicationSchema, WorthQueryPortableDomainIdentity,
+    WorthQueryPortableDomainPackage,
+};
+use worth_relational::facade::{
+    runtime::{RelationalRuntimeApi, RelationalRuntimeDefinition},
+    schema::RelationalSchemaRegistry,
+};
+use worth_runtime_world::facade::GlobalRelationalWorld;
+
+pub struct GlobalQueryApplication<S> {
+    installation: GlobalQueryInstallation<S>,
+    world: std::sync::Arc<GlobalRelationalWorld>,
+}
+
+impl<S> GlobalQueryApplication<S> {
+    pub fn new(
+        installation: GlobalQueryInstallation<S>,
+        world: std::sync::Arc<GlobalRelationalWorld>,
+    ) -> Self {
+        Self {
+            installation,
+            world,
+        }
+    }
+
+    pub fn world(&self) -> &GlobalRelationalWorld {
+        &self.world
+    }
+}
+
+pub struct GlobalQueryInstallation<S> {
+    pub(super) schema: WorthQueryInstalledApplicationSchema<S>,
+    pub(super) layout: WorthQueryPrimaryGraphLayout,
+    pub(super) authorization: WorthQueryInstalledAuthorizationRegistry,
+}
+
+#[derive(Debug)]
+pub enum GlobalQueryInstallationDenial {
+    Declaration(ApplicationSchemaDeclarationDenial),
+    Installation(WorthQueryApplicationPreparationDenial),
+    Layout(worth_query_execution_layout::facade::WorthQuerySchemaLayoutDenial),
+    Authorization(crate::facade::primary_graph::WorthQueryOperationAuthorizationDenial),
+    Index(String),
+    InitialState(crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial),
+    InitialCommit(worth_runtime_world::facade::GlobalRelationalDenial),
+    InitialSnapshotRelease(
+        worth_relational::facade::branch::RelationalCommitResultSnapshotReleaseDenial,
+    ),
+}
+
+impl<S: ApplicationSchema> GlobalQueryInstallation<S> {
+    pub fn prepare(
+    ) -> Result<Option<(Self, RelationalRuntimeDefinition)>, GlobalQueryInstallationDenial> {
+        use GlobalQueryInstallationDenial as Denial;
+        use WorthQueryApplicationPreparationDenial as ApplicationDenial;
+        let Some(declaration) = S::global_declaration().map_err(Denial::Declaration)? else {
+            return Ok(None);
+        };
+        let schema = (|| {
+            let package = WorthQueryPortableDomainPackage::new(
+                WorthQueryPortableDomainIdentity::new(S::OWNER, S::MAJOR, S::MINOR),
+            )
+            .application_schema(declaration)
+            .validate()
+            .map_err(ApplicationDenial::Package)?;
+            let admitted = WorthQueryInstallationAdmissionProfile::new(
+                "global-relational",
+                "application-schema",
+            )
+            .admit(package)
+            .map_err(ApplicationDenial::Admission)?;
+            let (runtime, _authority) = WorthQueryExecutionRuntimeInstaller::new()
+                .install(WorthQueryInstallationGeneration::initial(), [admitted])
+                .map_err(ApplicationDenial::Runtime)?
+                .into_parts();
+            runtime
+                .installed_packages()
+                .bind_global_application_schema::<S>()
+                .map_err(ApplicationDenial::Schema)
+        })()
+        .map_err(Denial::Installation)?;
+        let (layout, registry) = worth_query_execution_layout::facade::lowering::lower_layout(
+            schema.installed_declaration(),
+            schema.native_contracts(),
+            &RelationalSchemaRegistry::new(),
+            schema.value_bindings(),
+        )
+        .map_err(Denial::Layout)?;
+        let authorization = WorthQueryInstalledAuthorizationRegistry::compile(&schema, &layout)
+            .map_err(Denial::Authorization)?;
+        Ok(Some((
+            Self {
+                schema,
+                layout,
+                authorization,
+            },
+            RelationalRuntimeApi::builder()
+                .schema_registry(registry)
+                .resolve(),
+        )))
+    }
+
+    pub fn bind_indexes(&mut self, world: &mut GlobalRelationalWorld) -> Result<(), String> {
+        install_primary_graph_indexes(&mut self.layout, |definition| {
+            world.install_index(definition)
+        })
+    }
+}

@@ -4,12 +4,14 @@ use crate::installation::aspect_native_identity::model::records::{Records, Set};
 use fragment::{Aspect, Entity, Fragment, Relation};
 pub struct Authorization;
 impl Fragment for Authorization {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "authorization";
     type Bindings = Set;
     type Members = (Records<2, 1, false>, Principals);
 }
 pub struct Principals;
 impl Fragment for Principals {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "principals";
     type Bindings = Set;
     type Members = (Mapping, Principal);
@@ -21,11 +23,13 @@ pub struct External;
 pub struct PrincipalFacts;
 pub struct MappingTarget;
 impl Entity for Mapping {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (External,);
     type Relations = (MappingTarget,);
 }
 impl Entity for Principal {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = ();

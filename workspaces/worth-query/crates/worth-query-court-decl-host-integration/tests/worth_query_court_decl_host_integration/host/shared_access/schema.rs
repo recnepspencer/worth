@@ -36,6 +36,7 @@ use super::query::{ProjectStateQuery, ProjectStateReadBinding, ProjectUpdatedEff
 pub struct SharedProjectSchema;
 
 impl Fragment for SharedProjectSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "SharedProjectSchema";
     type Bindings = NoBindings;
     type Members = (SharedProjectSurface,);
@@ -106,6 +107,7 @@ impl ApplicationSchemaContribution<SharedProjectSchema> for SharedProjectSurface
 
 pub struct SharedModel;
 impl Fragment for SharedModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "shared_model";
     type Bindings = SharedModelBindings;
     type Members = (ExternalMapping, Principal, Project, ProjectGrant);
@@ -161,6 +163,7 @@ impl Scalar<bool> for SharedModelBindings {
 
 pub struct ExternalMapping;
 impl Entity for ExternalMapping {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ExternalMapping";
     type Aspects = (ExternalIdentityAspect,);
     type Relations = (MappingTarget,);
@@ -203,6 +206,7 @@ impl Record<ExternalIdentityRow> for SharedModelBindings {
 
 pub struct Principal;
 impl Entity for Principal {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalIdentityAspect,);
     type Relations = (Grantor, Grantee);
@@ -236,6 +240,7 @@ impl Record<PrincipalIdentityRow> for SharedModelBindings {
 
 pub struct Project;
 impl Entity for Project {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Project";
     type Aspects = (ProjectStateAspect,);
     type Relations = (ProjectLiveSelf,);
@@ -256,7 +261,6 @@ impl ProjectLiveSelf {
         relation(SharedModel, Project, Self)
     }
 }
-
 pub struct ProjectStateAspect;
 impl Aspect for ProjectStateAspect {
     const NAME: &'static str = "ProjectStateAspect";
@@ -288,9 +292,9 @@ impl Record<ProjectStateRecord> for SharedModelBindings {
             )
     }
 }
-
 pub struct ProjectGrant;
 impl Entity for ProjectGrant {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "ProjectGrant";
     type Aspects = (ProjectGrantAspect,);
     type Relations = (GrantResource, GrantParent);
@@ -300,7 +304,6 @@ impl ProjectGrant {
         entity(SharedModel, Self)
     }
 }
-
 pub struct ProjectGrantAspect;
 impl Aspect for ProjectGrantAspect {
     const NAME: &'static str = "ProjectGrantAspect";

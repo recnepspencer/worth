@@ -98,6 +98,7 @@ impl ApplicationReadableScalarValueBinding for OtherNativeCodec {
 use worth_query_declaration::facade::application_schema::fragment::{self, *};
 struct HostileRecords;
 impl Fragment for HostileRecords {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <ExecutionRecords as Fragment>::NAME;
     type Bindings = HostileBindings;
     type Members = (Account,);

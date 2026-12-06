@@ -12,6 +12,7 @@ use worth_query_decl::facade::authentication::*;
 #[derive(Clone, Copy)]
 pub struct Schema;
 impl Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Schema";
     type Bindings = NoBindings;
     type Members = (Contribution,);

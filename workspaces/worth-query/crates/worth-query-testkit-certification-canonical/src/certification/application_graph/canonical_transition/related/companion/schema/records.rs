@@ -4,6 +4,7 @@ use worth_query_decl::facade::application_schema::{fragment::*, *};
 #[derive(Clone, Copy)]
 pub struct CompanionModel;
 impl Fragment for CompanionModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "companion";
     type Bindings = CompanionModelBindings;
     type Members = (Companion,);
@@ -26,6 +27,7 @@ impl Scalar<String> for CompanionModelBindings {
 #[derive(Clone, Copy)]
 pub struct Companion;
 impl Entity for Companion {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Companion";
     type Aspects = (CompanionFacts,);
     type Relations = (CompanionLink,);

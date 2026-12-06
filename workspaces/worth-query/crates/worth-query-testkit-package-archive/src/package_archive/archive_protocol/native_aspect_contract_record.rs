@@ -90,6 +90,7 @@ pub fn assert_decode_kind(bytes: &[u8], expected: WorthQueryPackageArchiveDenial
 }
 
 impl fragment::Fragment for NativeSchema {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "NativeSchema";
     type Bindings = NoBindings;
     type Members = (NativeModel,);

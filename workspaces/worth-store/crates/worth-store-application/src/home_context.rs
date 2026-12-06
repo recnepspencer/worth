@@ -70,6 +70,7 @@ pub(crate) struct HomeContext {
     // First: drops before every other part, so a Home dropped without close
     // cancels and joins background upkeep while it still owns its parts.
     pub(crate) _upkeep_drop: crate::checkpoint::HomeUpkeepDropGuard,
+    pub(crate) global_relational: Option<Arc<crate::global_relational::DirectoryGlobalRelationalWorld>>,
     pub(crate) query_corrections: Arc<crate::query_corrections::ApplicationQueryCorrections>,
     pub(crate) query_obligations: Arc<crate::query_obligations::ApplicationQueryObligations>,
     pub(crate) query_dispatch: Arc<crate::query_dispatch::ApplicationHomeDispatchJournal>,

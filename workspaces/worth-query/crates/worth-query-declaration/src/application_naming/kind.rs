@@ -22,6 +22,7 @@ use crate::application_schema::fragment;
 ///
 /// struct Face;
 /// impl Entity for Face {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Face";
 ///     type Aspects = ();
 ///     type Relations = ();
@@ -49,6 +50,7 @@ use crate::application_schema::fragment;
 ///
 /// struct Face;
 /// impl Entity for Face {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Face";
 ///     type Aspects = ();
 ///     type Relations = ();

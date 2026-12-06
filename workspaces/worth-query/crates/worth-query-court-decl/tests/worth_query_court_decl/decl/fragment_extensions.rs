@@ -27,6 +27,7 @@ fn independent_extensions_land_on_one_entity_after_its_owner_is_declared() {
 
 struct Composition<Members>(std::marker::PhantomData<Members>);
 impl<M: 'static> Fragment for Composition<M> {
+    type Truth = Branched;
     const NAME: &'static str = "composition";
     type Bindings = Bindings;
     type Members = M;
@@ -40,12 +41,14 @@ impl<M: 'static> ApplicationSchema for Composition<M> {
 }
 struct Owner;
 impl Fragment for Owner {
+    type Truth = Branched;
     const NAME: &'static str = "owner";
     type Bindings = Bindings;
     type Members = (Item,);
 }
 struct Extension;
 impl Fragment for Extension {
+    type Truth = Branched;
     const NAME: &'static str = "extension";
     type Bindings = Bindings;
     type Members = (Extend<Item, (Option<Metrics>,)>,);
@@ -91,6 +94,7 @@ fn extension_cannot_repeat_an_owner_or_another_extensions_aspect_name() {
     );
     struct Repeated;
     impl Fragment for Repeated {
+        type Truth = Branched;
         const NAME: &'static str = "repeated";
         type Bindings = Bindings;
         type Members = (Extend<Item, (Option<Classified>,)>,);
@@ -113,6 +117,7 @@ fn extension_cannot_repeat_an_owner_or_another_extensions_aspect_name() {
 fn repeated_names_inside_one_extension_keep_the_extension_denial() {
     struct Repeated;
     impl Fragment for Repeated {
+        type Truth = Branched;
         const NAME: &'static str = "repeated";
         type Bindings = Bindings;
         type Members = (Extend<Item, (Option<Classified>, Option<Classified>)>,);
@@ -135,6 +140,7 @@ fn repeated_names_inside_one_extension_keep_the_extension_denial() {
 fn an_extension_requires_another_fragment_and_the_exact_entity_marker() {
     struct SelfExtension;
     impl Fragment for SelfExtension {
+        type Truth = Branched;
         const NAME: &'static str = "self_extension";
         type Bindings = Bindings;
         type Members = (Item, Extend<Item, (Option<Classified>,)>);
@@ -150,12 +156,14 @@ fn an_extension_requires_another_fragment_and_the_exact_entity_marker() {
     );
     struct Impostor;
     impl Entity for Impostor {
+        type Placement = Inherited;
         const NAME: &'static str = "item";
         type Aspects = ();
         type Relations = ();
     }
     struct WrongMarker;
     impl Fragment for WrongMarker {
+        type Truth = Branched;
         const NAME: &'static str = "wrong_marker";
         type Bindings = Bindings;
         type Members = (Extend<Impostor, (Option<Classified>,)>,);
@@ -177,18 +185,21 @@ fn an_extension_requires_another_fragment_and_the_exact_entity_marker() {
 fn extension_identity_revision_and_physical_name_match_the_owners_optional_aspect() {
     struct Node<A>(std::marker::PhantomData<A>);
     impl<A: 'static> Entity for Node<A> {
+        type Placement = Inherited;
         const NAME: &'static str = "node";
         type Aspects = A;
         type Relations = ();
     }
     struct Model<A>(std::marker::PhantomData<A>);
     impl<A: 'static> Fragment for Model<A> {
+        type Truth = Branched;
         const NAME: &'static str = "model";
         type Bindings = Bindings;
         type Members = (Node<A>,);
     }
     struct Addition;
     impl Fragment for Addition {
+        type Truth = Branched;
         const NAME: &'static str = "addition";
         type Bindings = Bindings;
         type Members = (Extend<Node<()>, (Option<Classified>,)>,);
@@ -214,24 +225,28 @@ fn a_principal_requirement_accepts_an_identity_field_selected_from_an_extension(
     use worth_query_testkit_decl::fragment_auth_fixture::{IdentityValueBinding, ItemIdentity};
     struct Principal;
     impl Entity for Principal {
+        type Placement = Inherited;
         const NAME: &'static str = "extended_principal";
         type Aspects = ();
         type Relations = ();
     }
     struct Model;
     impl Fragment for Model {
+        type Truth = Branched;
         const NAME: &'static str = "principal_model";
         type Bindings = Bindings;
         type Members = (Principal,);
     }
     struct Identity;
     impl Fragment for Identity {
+        type Truth = Branched;
         const NAME: &'static str = "identity";
         type Bindings = Bindings;
         type Members = (Extend<Principal, (Option<ItemIdentity>,)>,);
     }
     struct Mapping;
     impl Entity for Mapping {
+        type Placement = Inherited;
         const NAME: &'static str = "mapping";
         type Aspects = (worth_query_testkit_decl::fragment_auth_fixture::MappingIdentity,);
         type Relations = (MapsTo,);
@@ -243,6 +258,7 @@ fn a_principal_requirement_accepts_an_identity_field_selected_from_an_extension(
     }
     struct Authentication;
     impl Fragment for Authentication {
+        type Truth = Branched;
         const NAME: &'static str = "extension_authentication";
         type Bindings = Bindings;
         type Members = (Mapping,);

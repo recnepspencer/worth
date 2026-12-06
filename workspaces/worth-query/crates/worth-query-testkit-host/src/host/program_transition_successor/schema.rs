@@ -27,6 +27,7 @@ pub use later_records::*;
 
 pub struct SuccessorSchema;
 impl Fragment for SuccessorSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "HomeIdentitySchema";
     type Bindings = NoBindings;
     type Members = (ExtendedSurface,);

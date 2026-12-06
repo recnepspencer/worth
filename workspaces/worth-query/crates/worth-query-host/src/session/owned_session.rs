@@ -71,7 +71,10 @@ pub(crate) struct OwnedRuntime<Schema, Program> {
 
 enum OwnedSessionView<Schema, Program> {
     Home(HomeAttachment<Schema, Program>),
-    Fork(WorthQueryProgramApplicationRuntime<Schema, Program>),
+    Fork {
+        runtime: WorthQueryProgramApplicationRuntime<Schema, Program>,
+        global: Option<Arc<worth_query_execution::facade::application_installation::GlobalQueryApplication<Schema>>>,
+    },
 }
 
 impl<Schema, Program> OwnedRuntime<Schema, Program> {
@@ -84,7 +87,7 @@ impl<Schema, Program> OwnedRuntime<Schema, Program> {
             .as_ref()?
         {
             OwnedSessionView::Home(home) => home.attached(),
-            OwnedSessionView::Fork(_) => None,
+            OwnedSessionView::Fork { .. } => None,
         }
     }
 }
@@ -128,7 +131,10 @@ where
         let home = self.home.home();
         let view = match home {
             Some(home) => OwnedSessionView::Home(home.attach_owned()),
-            None => OwnedSessionView::Fork(self.home.runtime().clone()),
+            None => OwnedSessionView::Fork {
+                runtime: self.home.runtime().clone(),
+                global: self.home.global().cloned(),
+            },
         };
         let custody = Arc::new(OwnedRuntime {
             view: Mutex::new(Some(view)),
@@ -239,14 +245,16 @@ where
                 .view
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(OwnedSessionView::Fork(runtime)) = view.as_ref() else {
+            let Some(OwnedSessionView::Fork { runtime, global }) = view.as_ref() else {
                 return Err(WorthQueryOwnedSessionDenial::HomeClosed);
             };
             let runtime = runtime.clone();
+            let global = global.clone();
             drop(view);
             return Ok(body(&WorthQueryHostSession {
                 home: SessionHome::of_runtime(
                     &runtime,
+                    global.as_ref(),
                     &self.holds,
                     &self.commit_watch,
                     &self.transaction_taps,

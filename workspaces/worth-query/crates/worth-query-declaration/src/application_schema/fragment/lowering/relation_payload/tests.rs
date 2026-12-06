@@ -15,6 +15,7 @@ impl<const UNIQUE: bool> ApplicationSchema for Schema<UNIQUE> {
 }
 
 impl<const UNIQUE: bool> Fragment for Schema<UNIQUE> {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = <Self as ApplicationSchema>::NAME;
     type Bindings = Columns<UNIQUE>;
     type Members = (Node,);
@@ -22,6 +23,7 @@ impl<const UNIQUE: bool> Fragment for Schema<UNIQUE> {
 
 struct Node;
 impl Entity for Node {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "node";
     type Aspects = ();
     type Relations = (WithAspects<Link, (Payload,)>,);

@@ -24,11 +24,13 @@ struct LinkFacts;
 struct Link;
 
 impl Fragment for Measurements {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "measurements";
     type Bindings = Values;
     type Members = (Reading,);
 }
 impl Entity for Reading {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Reading";
     type Aspects = (ReadingFacts,);
     type Relations = (WithAspects<Link, (LinkFacts,)>,);

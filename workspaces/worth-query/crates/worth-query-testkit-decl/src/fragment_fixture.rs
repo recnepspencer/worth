@@ -6,6 +6,7 @@ pub use worth_query_decl::facade::application_schema::{fragment::*, *};
 
 pub struct Fixture;
 impl Fragment for Fixture {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "fixture";
     type Bindings = Bindings;
     type Members = (
@@ -26,6 +27,7 @@ impl Fragment for Fixture {
 
 pub struct Item;
 impl Entity for Item {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (
         Metrics,

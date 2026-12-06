@@ -19,6 +19,7 @@ mod source;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Schema;
 impl worth_query_decl::facade::application_schema::fragment::Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Schema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (installation::Contribution,);

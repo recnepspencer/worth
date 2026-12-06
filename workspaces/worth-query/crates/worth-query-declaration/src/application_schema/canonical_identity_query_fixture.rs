@@ -65,6 +65,7 @@ pub(super) fn application_query(output_name: &'static str) -> ApplicationSchemaM
 use crate::application_schema::fragment;
 pub(super) struct QueryModel;
 impl fragment::Fragment for QueryModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "query_model";
     type Bindings = QueryBindings;
     type Members = (QueryEntity,);
@@ -84,6 +85,7 @@ impl fragment::Scalar<u64> for QueryBindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Entity for QueryEntity {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "QueryEntity";
     type Aspects = (QueryAspect,);
     type Relations = ();

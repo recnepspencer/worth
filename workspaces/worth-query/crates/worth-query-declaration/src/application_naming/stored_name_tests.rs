@@ -19,11 +19,13 @@ struct Face;
 struct Edge;
 struct Seam;
 impl Entity for Face {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Face";
     type Aspects = ();
     type Relations = (Seam,);
 }
 impl Entity for Edge {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Edge";
     type Aspects = ();
     type Relations = ();

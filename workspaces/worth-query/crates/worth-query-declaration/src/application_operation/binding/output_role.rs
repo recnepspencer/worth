@@ -76,6 +76,7 @@ pub use name::WorthQueryApplicationOutputRoleNameDenial;
 /// }
 /// struct Account;
 /// impl worth_query_declaration::facade::application_schema::fragment::Entity for Account {
+///     type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
 ///     const NAME: &'static str = "Account";
 ///     type Aspects = ();
 ///     type Relations = ();

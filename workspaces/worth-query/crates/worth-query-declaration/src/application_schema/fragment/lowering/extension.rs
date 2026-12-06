@@ -1,6 +1,8 @@
 //! Resolve extensions after all entity declarations, independent of tuple order.
 use super::{AspectMembers, Builder, Denial, FragmentMember, Lowering, RelationMembers};
-use crate::application_schema::fragment::{Entity, Extend, OptionalExtensionMembers};
+use crate::application_schema::fragment::{
+    truth_requirements::EntityMember, Entity, Extend, OptionalExtensionMembers,
+};
 use std::marker::PhantomData;
 
 #[doc(hidden)]
@@ -12,6 +14,8 @@ where
     Members: OptionalExtensionMembers<E> + AspectMembers<S, Set, A>,
     Relations: RelationMembers<S, Set, R>,
 {
+    type TruthRequirements = (EntityMember<E>, Relations::TruthRequirements);
+
     fn lower(builder: Builder<S>, _: &str, _: &mut Lowering) -> Result<Builder<S>, Denial> {
         Ok(builder)
     }

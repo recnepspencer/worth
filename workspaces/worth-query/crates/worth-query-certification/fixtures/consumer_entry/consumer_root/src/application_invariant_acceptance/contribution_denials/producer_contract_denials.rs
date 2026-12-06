@@ -310,12 +310,14 @@ fn foreign_source_selector_is_denied_before_initial_state() {
 }
 
 impl worth_query_decl::facade::application_schema::fragment::Fragment for ForeignOperationSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "ForeignOperationSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (TopologyContribution, ForeignOperationContribution);
 }
 
 impl worth_query_decl::facade::application_schema::fragment::Fragment for MissingInvariantSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "MissingInvariantSchema";
     type Bindings = worth_query_decl::facade::application_schema::fragment::NoBindings;
     type Members = (MissingInvariantContribution, ParameterContribution);

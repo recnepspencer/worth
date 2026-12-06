@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub struct InboundModel;
 impl fragment::Fragment for InboundModel {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "inbound_model";
     type Bindings = InboundModelBindings;
     type Members = (Mapping, Principal, Target);
@@ -50,6 +51,7 @@ impl fragment::Scalar<String> for InboundModelBindings {
 }
 pub struct Mapping;
 impl fragment::Entity for Mapping {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Mapping";
     type Aspects = (MappingFacts,);
     type Relations = (MappingTarget,);
@@ -57,6 +59,7 @@ impl fragment::Entity for Mapping {
 
 pub struct Principal;
 impl fragment::Entity for Principal {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
     type Relations = (NotificationTarget,);
@@ -75,6 +78,7 @@ impl NotificationTarget {
 
 pub struct Target;
 impl fragment::Entity for Target {
+    type Placement = fragment::Inherited;
     const NAME: &'static str = "Target";
     type Aspects = (TargetFacts,);
     type Relations = ();

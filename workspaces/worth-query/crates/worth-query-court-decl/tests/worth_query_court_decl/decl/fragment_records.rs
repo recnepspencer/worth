@@ -102,6 +102,7 @@ fn nested_decode_uses_the_owners_checked_constructor() {
 
 struct RepeatedEntity;
 impl Fragment for RepeatedEntity {
+    type Truth = Branched;
     const NAME: &'static str = "repeated";
     type Bindings = Bindings;
     type Members = (Item, (Item,));
@@ -116,12 +117,14 @@ fn duplicate_members_refuse_even_without_a_membership_inference() {
 
 struct RepeatedAspectEntity;
 impl Entity for RepeatedAspectEntity {
+    type Placement = Inherited;
     const NAME: &'static str = "repeated_aspect";
     type Aspects = (Metrics, (Metrics,));
     type Relations = ();
 }
 struct RepeatedAspect;
 impl Fragment for RepeatedAspect {
+    type Truth = Branched;
     const NAME: &'static str = "repeated";
     type Bindings = Bindings;
     type Members = (RepeatedAspectEntity,);
@@ -207,12 +210,14 @@ fn one_of_cases_are_members_through_their_group() {
 
 struct OptionalFormItem;
 impl Entity for OptionalFormItem {
+    type Placement = Inherited;
     const NAME: &'static str = "item";
     type Aspects = (Metrics, Option<Label>, Option<Exclusive<Form>>);
     type Relations = (Next,);
 }
 struct OptionalFormSchema;
 impl Fragment for OptionalFormSchema {
+    type Truth = Branched;
     const NAME: &'static str = "fixture";
     type Bindings = Bindings;
     type Members = (OptionalFormItem,);
@@ -328,6 +333,7 @@ impl ApplicationSchema for OptionalFormSchema {
 
 struct RepeatedRegistration;
 impl Fragment for RepeatedRegistration {
+    type Truth = Branched;
     const NAME: &'static str = "repeated_registration";
     type Bindings = Bindings;
     type Members = (Item, SetMetric, (SetMetric,));

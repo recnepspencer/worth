@@ -7,6 +7,7 @@ use worth_query_decl::facade::application_schema::{
 worth_query_decl::facade::worth_query_value_binding!(pub(crate) WrongIdentityBinding for PositiveLength { identity: "worth.query.certification.foreign-length.v1", scalar: UInt64, unit: "Metre", frame: "worth.frames.model-local.v1", encode: PositiveLength::get, decode: PositiveLength::new, });
 pub(crate) struct Schema;
 impl Fragment for Schema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "Schema";
     type Bindings = Bindings;
     type Members = (Body,);
@@ -34,6 +35,7 @@ impl Scalar<PositiveLength> for Bindings {
 }
 pub(crate) struct Body;
 impl Entity for Body {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "Body";
     type Aspects = (Geometry,);
     type Relations = ();

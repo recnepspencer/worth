@@ -14,11 +14,13 @@ impl<const I: usize> ApplicationSchema for Application<I> {
     }
 }
 impl Fragment for Records {
+    type Truth = worth_query_declaration::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "records";
     type Bindings = Set;
     type Members = (Item,);
 }
 impl Entity for Item {
+    type Placement = worth_query_declaration::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (
         (

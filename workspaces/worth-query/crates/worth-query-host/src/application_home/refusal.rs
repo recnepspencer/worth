@@ -68,6 +68,12 @@ pub(super) enum OpenFailure<Schema: ApplicationSchemaComposition, Program> {
     },
 
     Preparation(WorthQueryApplicationPreparationDenial),
+    GlobalDefinition(super::opening::GlobalHomeOpenDenial),
+    GlobalReadmission {
+        query: worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>,
+        home: DirectoryHome,
+        cause: Box<super::opening::GlobalHomeOpenDenial>,
+    },
     SignalProgramPreparation {
         home: PreparedQueryHomeSource,
         query: Box<QueryHomeSignalProgramPreparationRefused<Schema, Program>>,
@@ -306,6 +312,8 @@ impl<Schema: ApplicationSchemaComposition, Program> OpenFailure<Schema, Program>
                 ..
             } => Some(cause),
             Self::Preparation(cause) => Some(cause),
+            Self::GlobalDefinition(cause) => Some(cause),
+            Self::GlobalReadmission { cause, .. } => Some(cause.as_ref()),
             Self::SignalProgramPreparation { query, .. } => Some(query.reason()),
             Self::NativeInstallation { query, .. } => Some(query.reason()),
             Self::NativeReadmission { home, .. } => Some(home.reason()),

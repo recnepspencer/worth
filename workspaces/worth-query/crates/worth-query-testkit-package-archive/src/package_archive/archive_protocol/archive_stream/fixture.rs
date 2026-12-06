@@ -113,6 +113,7 @@ pub fn conditional_binding(
 }
 
 impl fragment::Fragment for CompleteSchema {
+    type Truth = fragment::Branched;
     const NAME: &'static str = "CompleteSchema";
     type Bindings = NoBindings;
     type Members = (CompleteModel, Contracts);

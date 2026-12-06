@@ -27,6 +27,7 @@ retains those registrations' existing definition builders.
 ```rust
 pub struct Item;
 impl Entity for Item {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (Metrics, Option<Label>, Exclusive<Form>);
     type Relations = (Next,);

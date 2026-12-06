@@ -9,6 +9,7 @@ use worth_query_decl::facade::application_schema::{
 };
 pub struct BodyModel;
 impl Fragment for BodyModel {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "body_model";
     type Bindings = BodyModelBindings;
     type Members = (

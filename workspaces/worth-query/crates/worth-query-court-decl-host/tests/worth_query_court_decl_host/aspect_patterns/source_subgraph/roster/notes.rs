@@ -4,6 +4,7 @@ use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::*;
 pub struct Note;
 impl Entity for Note {
+    type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "AuthoredNote";
     type Aspects = (NoteFacts,);
     type Relations = (NotedBy,);

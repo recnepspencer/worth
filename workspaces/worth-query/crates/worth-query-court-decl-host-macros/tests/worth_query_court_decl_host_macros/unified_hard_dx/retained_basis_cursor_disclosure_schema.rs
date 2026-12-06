@@ -17,6 +17,7 @@ worth_query_disclosure_classification!(pub HiddenRankDisclosure);
 #[derive(Clone, Copy)]
 pub struct HiddenSchema;
 impl Fragment for HiddenSchema {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "hidden_order_vault";
     type Bindings = NoBindings;
     type Members = (HiddenOrderContribution,);
@@ -36,6 +37,7 @@ impl ApplicationSchemaComposition for HiddenSchema {
 #[derive(Clone, Copy)]
 pub struct VaultFrag;
 impl Fragment for VaultFrag {
+    type Truth = worth_query_decl::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "vault";
     type Bindings = VaultBindings;
     type Members = (ExtMap, Prin, Vault, Item, VaultGrant);
@@ -69,6 +71,7 @@ macro_rules! ent {
         #[derive(Clone, Copy)]
         pub struct $n;
         impl Entity for $n {
+            type Placement = worth_query_decl::facade::application_schema::fragment::Inherited;
             const NAME: &'static str = stringify!($n);
             type Aspects = $a;
             type Relations = $r;

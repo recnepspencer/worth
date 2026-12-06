@@ -13,11 +13,13 @@ struct Row<const N: usize> {
 }
 struct Bindings;
 impl<const N: usize> Fragment for Suite<N> {
+    type Truth = crate::facade::application_schema::fragment::Branched;
     const NAME: &'static str = "insertion";
     type Bindings = Bindings;
     type Members = (Item<N>,);
 }
 impl<const N: usize> Entity for Item<N> {
+    type Placement = crate::facade::application_schema::fragment::Inherited;
     const NAME: &'static str = "item";
     type Aspects = (Values<N>,);
     type Relations = ();
