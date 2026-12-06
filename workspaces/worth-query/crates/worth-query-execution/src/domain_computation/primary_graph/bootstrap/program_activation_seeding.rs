@@ -11,6 +11,7 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
+use worth_relational::facade::history::CommitId;
 use worth_relational::facade::identity::PartitionId;
 use worth_relational::facade::symbols::ClientKey;
 use worth_relational::facade::transactions::{
@@ -54,14 +55,14 @@ pub(super) fn commit_initial_program_activation(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     graph: &WorthQueryPrimaryGraph,
     seed: WorthQueryProgramActivationSeed,
-) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+) -> Result<CommitId, WorthQueryPrimaryGraphInstallationDenial> {
     let layout = graph.layout_ref().program_activation().clone();
     let created = CreatedEntityRef {
         partition_id: PartitionId::main(),
         kind_id: layout.entity_kind,
         client_key: ClientKey::raw(ACTIVATION_CLIENT_KEY),
     };
-    let identity = graph
+    let (identity, commit_id) = graph
         .integration_handle()
         .with_runtime(execution, |runtime| {
             let main_identity = runtime.main_branch_identity();
@@ -98,18 +99,25 @@ pub(super) fn commit_initial_program_activation(
                 runtime,
                 &committed.snapshot,
             );
-            identity.ok_or_else(|| {
-                activation_denial("Relational bound no identity to the program activation record")
-            })
+            identity
+                .map(|identity| (identity, committed.commit.commit_id))
+                .ok_or_else(|| {
+                    activation_denial(
+                        "Relational bound no identity to the program activation record",
+                    )
+                })
         })?;
-    seed.cell.publish(identity).map_err(|published| {
-        activation_denial(format!(
-            "program activation was already published as {}:{}:{}",
-            published.partition_value(),
-            published.local_slot_value(),
-            published.generation_value()
-        ))
-    })
+    seed.cell
+        .publish(identity)
+        .map(|()| commit_id)
+        .map_err(|published| {
+            activation_denial(format!(
+                "program activation was already published as {}:{}:{}",
+                published.partition_value(),
+                published.local_slot_value(),
+                published.generation_value()
+            ))
+        })
 }
 
 fn activation_denial(subject: impl Into<String>) -> WorthQueryPrimaryGraphInstallationDenial {

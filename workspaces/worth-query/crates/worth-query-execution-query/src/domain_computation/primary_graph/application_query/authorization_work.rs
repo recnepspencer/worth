@@ -6,6 +6,7 @@ use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 /// records and edges inspected, and product-branch security resolutions.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WorthQueryApplicationAuthorizationWorkEvidence {
+    principal_sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
     requirement_count: usize,
     paths_evaluated: usize,
     adjacency_lists_read: usize,
@@ -21,6 +22,18 @@ pub struct WorthQueryApplicationAuthorizationWorkEvidence {
 }
 
 impl WorthQueryApplicationAuthorizationWorkEvidence {
+    pub(crate) fn with_principal_sequence(
+        mut self,
+        sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
+    ) -> Self {
+        self.principal_sequence = sequence;
+        self
+    }
+
+    pub const fn principal_sequence(self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.principal_sequence
+    }
+
     pub(crate) fn with_admission_security_product_resolution(mut self) -> Self {
         self.admission_security_product_resolutions += 1;
         self

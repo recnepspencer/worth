@@ -139,6 +139,7 @@ fn cold_principal_link_must_match_the_declared_direction() {
         },
         Member::PrincipalBinding {
             binding: "actor".into(),
+            global_source: None,
             mapping_entity: "Mapping".into(),
             identity_aspect: "Facts".into(),
             identity_field: "Identity".into(),

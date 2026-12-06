@@ -34,6 +34,7 @@ pub struct WorthQueryInstalledPrincipalBinding<
     /// index's own key shape so per-read validation borrows it.
     schema_key: (String, String),
     binding: String,
+    global_source: Option<String>,
     mapping_entity: String,
     identity_aspect: String,
     identity_field: String,
@@ -75,6 +76,7 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
     pub(crate) fn from_installed_schema(
         schema: &WorthQueryInstalledApplicationSchema<Schema>,
         binding: &str,
+        global_source: Option<&str>,
         mapping_entity: &str,
         identity_aspect: &str,
         identity_field: &str,
@@ -112,6 +114,7 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
             binding_identity,
             schema_key: (schema.owner().to_string(), schema.schema_name().to_string()),
             binding: binding.to_string(),
+            global_source: global_source.map(str::to_owned),
             mapping_entity: mapping_entity.to_string(),
             identity_aspect: identity_aspect.to_string(),
             identity_field: identity_field.to_string(),
@@ -150,6 +153,9 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
 
     pub fn binding(&self) -> &str {
         &self.binding
+    }
+    pub fn global_source(&self) -> Option<&str> {
+        self.global_source.as_deref()
     }
 
     pub fn mapping_entity(&self) -> &str {
@@ -220,6 +226,7 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
             member,
             ApplicationSchemaMember::PrincipalBinding {
                 binding,
+                global_source,
                 mapping_entity,
                 identity_aspect,
                 identity_field,
@@ -232,6 +239,7 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
                 principal_identity_scalar_family,
                 principal_identity_value_type,
             } if binding == &self.binding
+                && global_source == &self.global_source
                 && mapping_entity == &self.mapping_entity
                 && identity_aspect == &self.identity_aspect
                 && identity_field == &self.identity_field

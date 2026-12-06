@@ -13,6 +13,7 @@ use worth_query_host::facade::{
 };
 
 pub use super::access::*;
+pub use super::global_registry::*;
 
 pub const QMS: ApplicationIdentityNamespace = worth_query_identity_namespace!("rebac.qms.dx.v1");
 
@@ -21,7 +22,8 @@ pub const QMS: ApplicationIdentityNamespace = worth_query_identity_namespace!("r
     schema,
     owner = "worth.rebac.qms.dx",
     name = "rebac_qms_dx",
-    members(super::program::QmsContribution)
+    members(super::program::QmsContribution),
+    global_fragments(GlobalRecords, accounts::RegistryMembers, GlobalAccess)
 )]
 pub struct QmsSchema;
 
@@ -139,16 +141,48 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_registry! {
     pub mod accounts for QmsSchema {
-        context: Qms {
+        context: Accounts {
             idempotency: u64 = worth_query_identity!(QMS, idempotency),
             denial: BodyDenial,
         },
-        principal: Operator => OperatorRow::COL.operator_id,
-        directory: Site => SiteRow::COL.site_id,
-        onboarding: ManageOperators,
+        principal: GlobalOperator => GlobalOperatorRow::COL.operator_id,
+        directory: Directory => DirectoryRow::COL.site_id,
+        onboarding: AdministerDirectory,
     }
 }
-pub use accounts::Qms;
+pub struct Qms;
+
+impl ApplicationBindingContext<QmsSchema> for Qms {
+    type PrincipalBinding = Self;
+    type Mapping = accounts::PrincipalAccount;
+    type Principal = Operator;
+    type PrincipalIdentity = u64;
+    type PrincipalIdentityBinding = U64ApplicationValueBinding;
+    type IdempotencyKey = u64;
+    type DenialBinding = BodyDenial;
+    const IDEMPOTENCY_IDENTITY: &'static str = worth_query_identity!(QMS, idempotency);
+
+    fn principal_binding() -> ApplicationPrincipalBindingRef<
+        QmsSchema,
+        Self,
+        accounts::PrincipalAccount,
+        Operator,
+        u64,
+        U64ApplicationValueBinding,
+    > {
+        accounts::Registry::reference()
+            .branch_subject("OperatorGrants", OperatorRow::COL.operator_id)
+    }
+}
+
+impl Registration<QmsSchema> for Qms {
+    fn register(
+        builder: ApplicationSchemaDeclarationBuilder<QmsSchema>,
+    ) -> Result<ApplicationSchemaDeclarationBuilder<QmsSchema>, ApplicationSchemaDeclarationDenial>
+    {
+        Ok(builder.principal_binding(Self::principal_binding()))
+    }
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = QmsSchema, root = Document, namespace = QMS, member)]

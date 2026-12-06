@@ -35,6 +35,11 @@ pub(in crate::application_home) fn finish_service<
     }: HomeServing<'_, Schema>,
     open_disposition: WorthQueryHomeOpenDisposition,
     observation: ApplicationHomeOpeningObservation,
+    migrated_global: Option<
+        std::sync::Arc<
+            worth_query_execution::facade::application_installation::GlobalQueryApplication<Schema>,
+        >,
+    >,
 ) -> Result<
     WorthQueryApplicationHome<Schema, Program>,
     WorthQueryApplicationHomeOpenRefused<Schema, Program>,
@@ -95,14 +100,28 @@ pub(in crate::application_home) fn finish_service<
             home.into_no_pending_home(),
         )
     });
-    let global = match super::global_relational::directory::<Schema>(
-        &mut dir_home, &phase.execution_request(), global_initial_state,
-    ) {
-        Ok(global) => global.map(std::sync::Arc::new),
-        Err(cause) => return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
-            OpenFailure::GlobalReadmission { query, home: dir_home, cause: Box::new(cause) }
-        )),
+    let global = match migrated_global {
+        Some(global) => Some(global),
+        None => match super::global_relational::directory::<Schema>(
+            &mut dir_home,
+            &phase.execution_request(),
+            global_initial_state,
+        ) {
+            Ok(global) => global.map(std::sync::Arc::new),
+            Err(cause) => {
+                return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
+                    OpenFailure::GlobalReadmission {
+                        query,
+                        home: dir_home,
+                        cause: Box::new(cause),
+                    },
+                ))
+            }
+        },
     };
+    if let Some(global) = &global {
+        global.bind_principal_source(query.runtime());
+    }
     let retained_branch_custody = match super::super::historical_cursor::branch_custody::reconcile_persisted_historical_branches_on_open(
         phase,
         query.runtime(),

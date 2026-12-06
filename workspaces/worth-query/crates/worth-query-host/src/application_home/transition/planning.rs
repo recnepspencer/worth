@@ -6,6 +6,7 @@ use worth_query_execution::facade::{
     application_home_integration::{
         WorthQueryHomeProgramTransitionReadSource, WorthQueryHomeProgramTransitionTarget,
     },
+    application_installation::PreparedPrincipalRegistryMigration,
 };
 use worth_relational::facade::{
     durability::ReadmittedRelationalHomeProgramCatalogs, indexes::DerivedIndexMaintenanceBudget,
@@ -25,6 +26,7 @@ pub(super) struct PlannedHomeProgramTransition<
     pub(super) origin: PlannedHomeProgramTransitionOrigin,
     pub(super) signal_handoff: worth_runtime_bridge::facade::BridgePreparedAuthoredProgrammeHandoff,
     pub(super) resources: DerivedIndexMaintenanceBudget,
+    pub(super) principal_registry: Option<PreparedPrincipalRegistryMigration<B>>,
 }
 
 /// Whether this plan starts an original intent or recomputes a recorded one.
@@ -46,7 +48,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
     pub(super) fn plan<Author>(
         self,
         phase: &WorthQueryBootstrapAdvancementPhase<'_>,
-        author: Author,
+        author: super::request::TransitionAuthor<Author>,
         resources: DerivedIndexMaintenanceBudget,
         workflow_dispositions: Option<
             &worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions,
@@ -135,7 +137,21 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                     (lens, Some(catalogs))
                 }
             };
-            let mut plan = author(&lens, &target.authoring_target()).map_err(Denial::Author)?;
+            let principal_registry = author
+                .principal_registry
+                .as_ref()
+                .map(|migration| {
+                    PreparedPrincipalRegistryMigration::<B>::prepare(
+                        migration,
+                        &lens,
+                        native,
+                        &home.world().observation_port(),
+                    )
+                })
+                .transpose()
+                .map_err(Denial::PrincipalRegistry)?;
+            let mut plan =
+                (author.plan)(&lens, &target.authoring_target()).map_err(Denial::Author)?;
             let count = u32::try_from(plan.steps.len()).map_err(|_| Denial::InvalidPlan)?;
             if count == 0 || plan.target >= count {
                 return Err(Denial::InvalidPlan);
@@ -185,7 +201,15 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let recomputed = RecomputedHomeProgramTransitionPlan {
-                digest: plan.digest(&bodies, signal_handoff.program_digest()),
+                digest: plan.digest(
+                    &bodies,
+                    signal_handoff.program_digest(),
+                    principal_registry
+                        .as_ref()
+                        .map(|migration| migration.digest(&request))
+                        .transpose()
+                        .map_err(Denial::PrincipalRegistry)?,
+                ),
                 steps: count,
                 target: target
                     .native_contracts()
@@ -210,11 +234,11 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
                     catalogs,
                 },
             };
-            Ok((plan, origin, signal_handoff))
+            Ok((plan, origin, signal_handoff, principal_registry))
         })();
         // A resumed plan's catalogs now hold the planning root.
         drop(compilation);
-        let (plan, origin, signal_handoff) = match prepared {
+        let (plan, origin, signal_handoff, principal_registry) = match prepared {
             Ok(parts) => parts,
             Err(cause) => return Err(owners.refused(cause)),
         };
@@ -225,6 +249,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
             origin,
             signal_handoff,
             resources,
+            principal_registry,
         })
     }
 }

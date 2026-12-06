@@ -54,6 +54,9 @@ where
             query
         })
         .map(|query| {
+            if let Some(global) = &global {
+                global.bind_principal_source(query.runtime());
+            }
             if let Some(transport) = request.external_effect_transport {
                 query
                     .runtime()

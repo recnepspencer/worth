@@ -3,5 +3,7 @@
 //! `Row::COL.field` selectors, and onboarding, status changes and the
 //! account's uniqueness behave as with legacy selectors.
 mod courts;
+mod legacy;
+mod migration_courts;
 mod program;
 mod schema;

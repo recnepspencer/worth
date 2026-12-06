@@ -3,12 +3,16 @@ use super::{validate_field_locus, validate_simple_identifier, ApplicationSchemaD
 
 pub(super) fn validate(
     binding: &str,
+    global_source: Option<&str>,
     mapping: &str,
     relation: &str,
     principal: &str,
     fields: [(&str, &str, &str); 3],
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
-    for identifier in [binding, mapping, relation, principal] {
+    for identifier in global_source
+        .into_iter()
+        .chain([binding, mapping, relation, principal])
+    {
         validate_simple_identifier(identifier)?;
     }
     for (entity, aspect, field) in fields {

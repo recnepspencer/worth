@@ -394,7 +394,7 @@ pub use program::{
 pub use session::PrincipalModel;
 pub use worth_query_execution::facade::application_installation::GlobalInitialState;
 pub use session::global::{
-    ExpectedSubstrateRev, GlobalAction, GlobalActionBuilder, GlobalCommitReceipt, GlobalQueryDenial, GlobalSnapshotReader,
-    SessionGlobal, SessionGlobalDenial, SubstrateDenial, SubstrateSeq,
+    ExpectedSubstrateRev, GlobalAction, GlobalActionBuilder, GlobalCommitReceipt, GlobalFieldRead,
+    GlobalQueryDenial, GlobalSnapshotReader, SessionGlobal, SessionGlobalDenial, SubstrateDenial, SubstrateSeq,
 };
 pub use worth_execution::MonotonicDeadline;

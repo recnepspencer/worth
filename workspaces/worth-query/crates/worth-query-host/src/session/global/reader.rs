@@ -35,7 +35,7 @@ impl<S: ApplicationSchema, P> GlobalSnapshotReader<'_, '_, S, P> {
         &self,
         scope: B::ScopeBinding,
         field: F,
-    ) -> Result<Option<F::Value>, SessionGlobalDenial>
+    ) -> Result<GlobalFieldRead<F::Value>, SessionGlobalDenial>
     where
         B: ApplicationMutationBinding<S>,
         B::ScopeBinding: ApplicationMutationScopeResolution<S, B::PrincipalIdentity>,

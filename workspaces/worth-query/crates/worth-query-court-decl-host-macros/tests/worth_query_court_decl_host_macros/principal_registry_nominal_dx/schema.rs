@@ -19,13 +19,15 @@ pub const STOCK: ApplicationIdentityNamespace =
     schema,
     owner = "worth.principal-registry.nominal.dx",
     name = "principal_registry_nominal_dx",
-    members(super::program::StockContribution)
+    members(super::program::StockContribution),
+    global_fragments(Records, accounts::RegistryMembers, Access)
 )]
 pub struct StockSchema;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(
     fragment,
+    truth = Global,
     name = "principal_registry_nominal_dx",
     bindings = Codecs,
     members(Clerk, Catalog)
@@ -33,6 +35,21 @@ pub struct StockSchema;
 pub struct Records;
 
 worth_query_native_scalar_bindings!(pub Codecs);
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(fragment, bindings = Codecs, members(Shelf))]
+pub struct Shelves;
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(entity, aspects(ShelfFacts))]
+pub struct Shelf;
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = ShelfFacts, fragment = Shelves, entity = Shelf)]
+pub struct ShelfRow {
+    pub label: String,
+}
+
 
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(entity, aspects(ClerkFacts), reference(StockSchema, Records))]
@@ -74,6 +91,10 @@ worth_query_principal_registry! {
 
 worth_query_ability!(pub ManageClerks scoped_to Catalog, in StockSchema);
 worth_query_policy!(pub ClerkPolicy in StockSchema);
+
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(fragment, truth = Global, members(StockAccess))]
+pub struct Access;
 
 /// A clerk manages the catalog its account joined.
 pub struct StockAccess;

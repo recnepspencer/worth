@@ -14,7 +14,7 @@ pub(super) fn transition<A, AP, B, BP, Author>(
     before: ReadmittedExistingHomeNativeMeaning<A, AP>,
     after: PreparedHomeApplication<B, BP>,
     home: UnsharedReadmittedApplicationHome,
-    author: Author,
+    author: super::request::TransitionAuthor<Author>,
     resources: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
     workflow_dispositions: Option<
         worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions,

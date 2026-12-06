@@ -1,71 +1,15 @@
 //! `worth_query_principal_registry!`: one declaration owns how runtime users
 //! map to principals: the account record whose identity is `unique` by
 //! construction, the principal binding and its context, and ability-gated
-//! onboarding and status actions over an open Home.
+//! onboarding and status actions over an open Home's global records.
 
 mod actions_macro;
 mod records_macro;
 
-/// Why a registry onboarding or status change refused before any effect.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryPrincipalRegistryRefusal {
-    /// An account already maps this external identity.
-    IdentityAlreadyOnboarded,
-    /// A principal already holds this principal identity.
-    PrincipalIdentityTaken,
-    /// No account maps this external identity.
-    IdentityNotOnboarded,
-    /// The identity is too long to key its account and principal.
-    InvalidAccountKey,
-}
-
-impl WorthQueryPrincipalRegistryRefusal {
-    const ALL: [Self; 4] = [
-        Self::IdentityAlreadyOnboarded,
-        Self::PrincipalIdentityTaken,
-        Self::IdentityNotOnboarded,
-        Self::InvalidAccountKey,
-    ];
-
-    /// The stable domain refusal code a caller matches.
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::IdentityAlreadyOnboarded => "principal_identity_already_onboarded",
-            Self::PrincipalIdentityTaken => "principal_identity_taken",
-            Self::IdentityNotOnboarded => "principal_identity_not_onboarded",
-            Self::InvalidAccountKey => "principal_account_key_invalid",
-        }
-    }
-
-    pub const fn message(self) -> &'static str {
-        match self {
-            Self::IdentityAlreadyOnboarded => "An account already maps this identity.",
-            Self::PrincipalIdentityTaken => "A principal already holds this principal identity.",
-            Self::IdentityNotOnboarded => "No account maps this identity.",
-            Self::InvalidAccountKey => "This identity cannot key an account.",
-        }
-    }
-
-    /// The registry refusal a run's domain refusal carries, if it is one.
-    pub fn of(refusal: &crate::refusal_summary::WorthQueryDomainRefusal) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|candidate| candidate.code() == refusal.code())
-    }
-
-    /// The handler outcome reporting this refusal to the caller unchanged.
-    #[doc(hidden)]
-    pub fn into_handler_failure(
-        self,
-    ) -> worth_query_execution::facade::primary_graph::HandlerFailure<
-        worth_query_execution::facade::primary_graph::WorthQueryOperationBodyDenial,
-    > {
-        worth_query_execution::facade::primary_graph::HandlerFailure::domain_refusal(
-            self.code(),
-            self.message(),
-        )
-    }
-}
+pub use worth_query_execution::facade::application_installation::{
+    PrincipalRegistryKindTransfer, PrincipalRegistryMigration, PrincipalRegistryMigrationDenial,
+    WorthQueryPrincipalRegistryRefusal,
+};
 
 /// Declares a schema's runtime principal registry in module `module`.
 ///
@@ -88,7 +32,8 @@ impl WorthQueryPrincipalRegistryRefusal {
 /// key column scopes every onboarding: who may onboard into it is the
 /// `onboarding` ability, which must be scoped to that entity and have an
 /// installed policy. Each column is a record's nominal `Row::COL.field`
-/// selector.
+/// selector. Declare both the principal and the directory in global fragments
+/// and declare the onboarding policy over global records.
 /// The module contains:
 ///
 /// - `PrincipalAccount` with `PrincipalAccountFacts { external_identity,
@@ -100,27 +45,22 @@ impl WorthQueryPrincipalRegistryRefusal {
 /// - `Registry`, the installed principal binding, and the `context` named
 ///   above, which implements `ApplicationBindingContext` for every action,
 ///   query and eligibility question of the schema.
-/// - `OnboardPrincipal` (`OnboardPrincipalBinding`, `PrincipalOnboarded`,
-///   `OnboardPrincipalHandler`): creates the principal with its identity and
-///   an enabled account in one commit.
-/// - `SetPrincipalStatus` (`SetPrincipalStatusBinding`,
-///   `PrincipalStatusSet`, `SetPrincipalStatusHandler`): enables or disables
-///   an account; a disabled identity no longer authenticates or acts.
-/// - `RegistryMembers`: records, binding and onboarding requirements. Add it
-///   to the contribution members and both actions as contribution `action`s.
+/// - `OnboardPrincipal` commits the principal, its enabled account and its
+///   directory enrollment together.
+/// - `SetPrincipalStatus` enables or disables an account.
+/// - `RegistryMembers` supplies the global records, binding and operations.
+///   Add it to the schema's `global_fragments`.
 ///
 /// Each account belongs to one directory: status changes name it and refuse
 /// `IdentityNotOnboarded` for an account of any other directory, exactly as
 /// for an unknown identity, so one directory's operators learn nothing about
 /// another's accounts. External identities stay globally unique, so
 /// onboarding one already mapped anywhere refuses `IdentityAlreadyOnboarded`.
-/// Seed accounts with `seed_principal(graph, installed, directory, key,
-/// principal, identity, status)`: `bind_principal` plus the same directory
-/// enrollment onboarding commits.
-/// Refusals reach the caller as domain refusals; recover them with
-/// [`WorthQueryPrincipalRegistryRefusal::of`].
-/// The principal entity is created with only its identity field: its other
-/// aspects must be optional or written by a later action.
+/// Build an action with `command.action(&session.global())` and submit it
+/// with `session.global().run(action)`. Registry refusals carry
+/// [`WorthQueryPrincipalRegistryRefusal`].
+/// Seed accounts using `seed_principal` in the Home's global initial state.
+/// The principal's other fields must be optional or supplied by a later action.
 #[macro_export]
 macro_rules! worth_query_principal_registry {
     // Each column lowers to its selection type, its selector value, and (for
@@ -163,12 +103,12 @@ macro_rules! worth_query_principal_registry {
             $crate::__worth_query_principal_registry_records!(
                 $Schema, $Context, $Key, $key_identity, $Denial,
                 $Principal, [$($PrincipalKey)+], [$($principal_id)+],
-                $Directory, $Onboarding
+                $Directory
             );
             $crate::__worth_query_principal_registry_actions!(
                 $Schema, $Context,
                 $Principal, [$($PrincipalKey)+], [$($principal_id)+],
-                $Directory, [$($DirectoryKey)+], [$($directory_id)+], [$($directory_scope)+]
+                $Directory, [$($DirectoryKey)+], [$($directory_id)+], [$($directory_scope)+], $Onboarding
             );
         }
     };
@@ -188,12 +128,3 @@ macro_rules! worth_query_principal_registry {
         );
     };
 }
-
-worth_query_admission::query_denial_report!(
-    WorthQueryPrincipalRegistryRefusal, "query.host.principal_registry", "The principal registry refused the request.",
-    match {
-        Self::IdentityAlreadyOnboarded | Self::PrincipalIdentityTaken => (Conflict),
-        Self::IdentityNotOnboarded => (NotFound),
-        Self::InvalidAccountKey => (InvalidInput),
-    }
-);

@@ -251,6 +251,11 @@ impl WorthQueryApplicationQueryAccessReceipt {
         self.authorization_work
     }
 
+    /// Global registry revision used to admit the reader.
+    pub const fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.authorization_work.principal_sequence()
+    }
+
     pub const fn examined_candidate_count(&self) -> usize {
         self.examined_candidate_count
     }

@@ -110,6 +110,21 @@ where
     Program: ApplicationProgramDefinition<Schema>,
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
+    /// Supply the initial global records before the Home begins serving.
+    pub fn with_global_initial_state(
+        mut self,
+        seed: impl FnOnce(
+                &mut worth_query_execution::facade::application_installation::GlobalInitialState<
+                    '_,
+                    Schema,
+                >,
+            ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
+            + 'authoring,
+    ) -> Self {
+        self.global_initial_state = Some(Box::new(seed));
+        self
+    }
+
     /// Count or payload bytes in any one Native/World journal make a checkpoint
     /// due. Both thresholds are finite and nonzero; the original request still
     /// controls all work and memory. Defaults are 4096 entries or 64 MiB.

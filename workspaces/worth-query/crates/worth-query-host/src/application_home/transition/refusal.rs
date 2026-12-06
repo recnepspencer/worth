@@ -25,6 +25,10 @@ pub enum WorthQueryHomeProgramTransitionDenial {
     BindingAdmission(worth_query_installation::facade::WorthQueryHomeBindingDenial),
     FiniteResourcesRequired,
     InvalidPlan,
+    PrincipalRegistry(
+        worth_query_execution::facade::application_installation::PrincipalRegistryMigrationDenial,
+    ),
+    PrincipalRegistryDestination(worth_store_application::GlobalDirectoryOpenDenial),
     Author(WorthQueryPrimaryGraphInstallationDenial),
     AuthoredBody(WorthQueryHomeProgramTransitionBodyDenial),
     PlanningRequest(worth_store_application::ApplicationHomeTransitionPlanningRequestDenial),
@@ -325,11 +329,11 @@ worth_query_admission::query_denial_report!(
         Self::UnopenedStep(cause) => (from cause),
         Self::DirectoryRequired | Self::FiniteResourcesRequired | Self::InvalidPlan
         | Self::Author(_) | Self::AuthoredBody(_) | Self::PlanningRequest(_) => (InvalidInput),
-        Self::BindingAdmission(_) | Self::Source(_) | Self::Workflow(_) | Self::Binding(_) | Self::AuthoredSignalPreservation { .. } => (Conflict),
+        Self::BindingAdmission(_) | Self::Source(_) | Self::Workflow(_) | Self::Binding(_) | Self::AuthoredSignalPreservation { .. } | Self::PrincipalRegistry(_) => (Conflict),
         Self::IntentOutcome(_) | Self::Open(_) | Self::Publication(_) |
         Self::Completion(_) | Self::Resumption(_) | Self::ResumedOpen(_) | Self::Continuation(_) => (Indeterminate),
         Self::Native(_) | Self::Body(_) | Self::Staging(_) | Self::Indexes(_)
-        | Self::Intent(_) | Self::Plan(_) | Self::Composition(_) | Self::BridgeProgramme(_) => (Unavailable),
+        | Self::Intent(_) | Self::Plan(_) | Self::Composition(_) | Self::BridgeProgramme(_) | Self::PrincipalRegistryDestination(_) => (Unavailable),
     }
 );
 

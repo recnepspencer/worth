@@ -272,6 +272,10 @@ impl<Schema, Operation, Input, Scope>
         self.core.original_mutation_binding()
     }
 
+    pub(crate) fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.core.principal_sequence()
+    }
+
     #[inline]
     pub(crate) fn retain_original_inspection_disclosure(
         &mut self,

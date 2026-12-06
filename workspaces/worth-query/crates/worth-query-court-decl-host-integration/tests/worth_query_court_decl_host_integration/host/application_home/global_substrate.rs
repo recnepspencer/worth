@@ -97,6 +97,33 @@ fn native_uniqueness_refuses_duplicate_global_values_without_advancing() {
 }
 
 #[test]
+fn global_receipts_distinguish_principal_revision_from_pinned_data_revision() {
+    for path in [None, Some(directory())] {
+        let world = World::open(path.as_deref(), true);
+        let branch = world.cut_branch().branch();
+        let actor = world.session(OWNER).on_branch(branch);
+        let pinned = actor.global().snapshot().unwrap();
+        let before = pinned.rev().sequence();
+        let receipt = actor
+            .global()
+            .run(set(&actor, KEYS[0], WRITTEN[0]))
+            .unwrap();
+        assert_eq!(receipt.principal_sequence(), before);
+
+        let old = setting(&pinned, KEYS[0]);
+        assert_eq!(old.value, Some(INITIAL[0]));
+        assert_eq!(old.sequence, before);
+        assert_eq!(old.principal_sequence, receipt.sequence());
+
+        let fresh = actor.global().snapshot().unwrap();
+        let current = setting(&fresh, KEYS[0]);
+        assert_eq!(current.value, Some(WRITTEN[0]));
+        assert_eq!(current.sequence, receipt.sequence());
+        assert_eq!(current.principal_sequence, receipt.sequence());
+    }
+}
+
+#[test]
 fn a_grant_committed_in_an_existing_branch_cannot_authorize_global_writes() {
     for path in [None, Some(directory())] {
         let world = World::open(path.as_deref(), true);

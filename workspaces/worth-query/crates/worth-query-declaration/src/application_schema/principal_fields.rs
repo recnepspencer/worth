@@ -8,14 +8,20 @@ pub(super) struct PrincipalFieldExpectations {
     fields: Vec<(String, ApplicationFieldBindingRecipe, bool, bool)>,
 }
 impl PrincipalFieldExpectations {
-    pub(super) fn expect(&mut self, binding: &str, fields: [&ApplicationFieldBindingRecipe; 3]) {
-        for (field, writable, equality) in [
+    pub(super) fn expect(
+        &mut self,
+        binding: &str,
+        fields: [&ApplicationFieldBindingRecipe; 3],
+        global_subject: bool,
+    ) {
+        let fields = [
             (fields[0], false, true),
             (fields[1], true, false),
             (fields[2], false, true),
-        ] {
+        ];
+        for (field, writable, equality) in &fields[if global_subject { 2 } else { 0 }..] {
             self.fields
-                .push((binding.to_owned(), field.clone(), writable, equality));
+                .push((binding.to_owned(), (*field).clone(), *writable, *equality));
         }
     }
     pub(super) fn validate(
@@ -27,12 +33,14 @@ impl PrincipalFieldExpectations {
             self.expect(
                 descriptor.principal().name(),
                 descriptor.principal().field_expectations(),
+                descriptor.principal().global_source().is_some(),
             );
         }
         for descriptor in provenance.query_bindings() {
             self.expect(
                 descriptor.principal().name(),
                 descriptor.principal().field_expectations(),
+                descriptor.principal().global_source().is_some(),
             );
         }
         let bindings = provenance.field_bindings();

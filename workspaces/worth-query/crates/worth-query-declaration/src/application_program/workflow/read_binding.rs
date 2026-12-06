@@ -102,6 +102,7 @@ impl ApplicationWorkflowReadBindingDeclaration {
         use crate::application_schema::ApplicationSchemaMember;
         let ApplicationSchemaMember::PrincipalBinding {
             binding,
+            global_source: None,
             mapping_entity,
             identity_aspect,
             identity_field,

@@ -2,6 +2,8 @@
 mod action;
 mod authorization;
 mod initial_state;
+mod migration;
+mod registry;
 mod row;
 mod typed_read;
 use super::WorthQueryApplicationPreparationDenial;
@@ -14,6 +16,12 @@ use crate::domain_computation::{
 pub use action::{GlobalAction, GlobalActionBuilder, GlobalCommitReceipt};
 pub use authorization::GlobalQueryDenial;
 pub use initial_state::GlobalInitialState;
+pub use migration::{
+    PreparedPrincipalRegistryMigration, PrincipalRegistryKindTransfer, PrincipalRegistryMigration,
+    PrincipalRegistryMigrationDenial, PrincipalRegistryMigrationPublication,
+};
+pub use registry::WorthQueryPrincipalRegistryRefusal;
+pub use typed_read::GlobalFieldRead;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaDeclarationDenial,
 };
@@ -125,5 +133,27 @@ impl<S: ApplicationSchema> GlobalQueryInstallation<S> {
         install_primary_graph_indexes(&mut self.layout, |definition| {
             world.install_index(definition)
         })
+    }
+}
+
+impl<S: ApplicationSchema> GlobalQueryApplication<S> {
+    /// Supply application-wide identity to the ordinary branch runtime.
+    pub fn bind_principal_source(
+        &self,
+        runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>,
+    ) {
+        use worth_query_execution_query::facade::domain_computation::primary_graph::resolution::GlobalPrincipalSource;
+        let bindings = self
+            .installation
+            .layout
+            .principal_bindings()
+            .map(|(name, layout)| (name.to_owned(), layout.clone()))
+            .collect();
+        runtime
+            .inner()
+            .bind_global_principals(GlobalPrincipalSource::new(
+                std::sync::Arc::downgrade(&self.world),
+                bindings,
+            ));
     }
 }

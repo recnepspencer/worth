@@ -56,6 +56,21 @@ impl<'runtime, Schema: ApplicationSchema>
             .installed_packages()
             .validate_principal_binding(installed_binding)
             .map_err(|denial| principal_binding_resolution_denial(denial.kind(), binding))?;
+        if installed_binding.global_source().is_some() {
+            return match self.resolve_global_subject(
+                execution,
+                native,
+                installed_binding,
+                identity,
+                WorthQueryPrincipalResolutionMode::Ordinary,
+            ) {
+                Ok(evidence) => Ok(Ok(evidence.principal_entity_id)),
+                Err(denial) => match WorthQueryCandidatePrincipalRefusal::of(denial.kind()) {
+                    Some(refusal) => Ok(Err(refusal)),
+                    None => Err(denial),
+                },
+            };
+        }
         let (graph, layout) = principal_graph_binding(runtime, binding)?;
         if graph.binding_identity() != installed_binding.binding_identity() {
             return Err(resolution_denial(
@@ -111,7 +126,7 @@ impl<'runtime, Schema: ApplicationSchema>
     }
 
     /// The selected snapshot's truth, projected under this request.
-    fn project_candidate_view(
+    pub(super) fn project_candidate_view(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         relational: &worth_relational::facade::runtime::RelationalRuntime,
@@ -144,7 +159,7 @@ impl<'runtime, Schema: ApplicationSchema>
 
     /// Brings the identity index current at the selected root, as admission
     /// does before retrying an exact-generation lookup.
-    fn admit_identity_index(
+    pub(super) fn admit_identity_index(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         relational: &worth_relational::facade::runtime::RelationalRuntime,

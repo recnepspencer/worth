@@ -83,6 +83,7 @@ pub(super) fn lower_principal_bindings(
     for member in schema.members() {
         let ApplicationSchemaMember::PrincipalBinding {
             binding,
+            global_source: None,
             mapping_entity,
             identity_aspect,
             identity_field,

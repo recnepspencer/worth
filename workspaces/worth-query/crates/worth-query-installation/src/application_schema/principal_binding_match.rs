@@ -31,6 +31,7 @@ pub(super) fn principal_binding_matches<
         member,
         ApplicationSchemaMember::PrincipalBinding {
             binding,
+            global_source,
             mapping_entity,
             identity_aspect,
             identity_field,
@@ -43,6 +44,7 @@ pub(super) fn principal_binding_matches<
             principal_identity_scalar_family,
             principal_identity_value_type,
         } if binding == reference.name()
+            && global_source.as_deref() == reference.global_source()
             && mapping_entity == reference.mapping_entity()
             && identity_aspect == reference.identity_aspect()
             && identity_field == reference.identity_field()

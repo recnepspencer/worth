@@ -28,6 +28,7 @@ pub(super) fn members(contract: ErasedContract) -> Vec<ApplicationSchemaMember> 
         },
         ApplicationSchemaMember::PrincipalBinding {
             binding: "PrincipalBinding".to_string(),
+            global_source: None,
             mapping_entity: "Grant".to_string(),
             identity_aspect: crate::application_schema::capability_member_closure_tests::field_binding_fixture::field("Action").aspect().to_string(),
             identity_field: "Action".to_string(),

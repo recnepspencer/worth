@@ -128,6 +128,7 @@ pub struct WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
 pub struct WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
     fields: Box<WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>>,
     pub(crate) principal_read_reuse: super::resolution::principal_read_reuse::PrincipalReadReuse,
+    pub(crate) global_principals: std::sync::OnceLock<super::resolution::GlobalPrincipalSource>,
 }
 
 impl<Schema: 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
@@ -135,6 +136,7 @@ impl<Schema: 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
         Self {
             fields: Box::new(fields),
             principal_read_reuse: Default::default(),
+            global_principals: std::sync::OnceLock::new(),
         }
     }
 }
@@ -159,6 +161,13 @@ pub type WorthQueryPrimaryGraphApplicationRuntime<Schema> =
     WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
+    pub fn bind_global_principals(&self, source: super::resolution::GlobalPrincipalSource) {
+        assert!(
+            self.global_principals.set(source).is_ok(),
+            "Home global principal source is already bound"
+        );
+    }
+
     pub fn operation_requires_application_program<Operation: 'static>(&self) -> bool {
         self.program_support.is_some()
             || self

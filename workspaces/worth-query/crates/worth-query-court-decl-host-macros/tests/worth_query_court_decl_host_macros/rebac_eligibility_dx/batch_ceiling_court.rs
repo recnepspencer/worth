@@ -99,13 +99,8 @@ fn batch_verdicts_in_a_fork_equal_point_verdicts_under_its_ceiling() {
     let in_fork_admin = fork
         .session(&forker, &scope)
         .expect("admin acts in its fork");
-    in_fork_admin
-        .run(accounts::OnboardPrincipal {
-            directory: SITE.to_owned(),
-            identity: identity("frank"),
-            principal: 10,
-        })
-        .expect("frank joins inside the fork only");
+    super::registry_court::onboard(&admin, "frank", 10)
+        .expect("frank joins the application after the fork");
     assign(&in_fork_admin, "fork-frank-d1", 10, "approver", "D1");
     let in_fork = |subject: &str| {
         let principal = fork
@@ -122,15 +117,8 @@ fn batch_verdicts_in_a_fork_equal_point_verdicts_under_its_ceiling() {
         documents_agree(&alice, &["D1", "D2"]),
         [Verdict::Eligible, Verdict::Denied]
     );
-    // Frank holds approver on D1 in the fork, but the live Home has no frank:
-    // batch and point refuse him identically, before any scope is judged.
-    let batch = frank
-        .eligible_scopes(&approve_scopes(), &["D1".to_owned()])
-        .expect_err("frank is outside the fork's ceiling");
-    let point = frank
-        .eligibility(&approve("D1"))
-        .expect_err("frank is outside the fork's ceiling");
-    assert_eq!(format!("{batch:?}"), format!("{point:?}"));
+    // Frank's global account is enabled, and only the sandbox grants D1.
+    assert_eq!(documents_agree(&frank, &["D1"]), [Verdict::Denied]);
     // Alice acts on her own record: the forker is judged on its own record.
     assert_eq!(
         operators_agree(&alice, &[alice_id, admin_id, bob_id]),

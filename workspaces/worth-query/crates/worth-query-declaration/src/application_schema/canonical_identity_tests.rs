@@ -338,6 +338,7 @@ fn field(
 fn principal_binding(binding: &str) -> ApplicationSchemaMember {
     ApplicationSchemaMember::PrincipalBinding {
         binding: binding.to_string(),
+        global_source: None,
         mapping_entity: "ExternalPrincipalMapping".to_string(),
         identity_aspect: "ExternalIdentity".to_string(),
         identity_field: "ExternalIdentityField".to_string(),

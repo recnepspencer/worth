@@ -52,6 +52,7 @@ impl<Intent> std::fmt::Debug for WorthQueryPageCursor<Intent> {
 /// One page of typed rows and the cursor for the next, if rows remain.
 pub struct WorthQueryPage<Row, Intent> {
     rows: Vec<Row>,
+    principal_sequence: Option<worth_runtime_world::facade::SubstrateSeq>,
     next_cursor: Option<WorthQueryPageCursor<Intent>>,
 }
 
@@ -66,6 +67,11 @@ impl<Row: std::fmt::Debug, Intent> std::fmt::Debug for WorthQueryPage<Row, Inten
 }
 
 impl<Row, Intent> WorthQueryPage<Row, Intent> {
+    /// Global registry revision used to admit this page's reader.
+    pub const fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.principal_sequence
+    }
+
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }
@@ -156,9 +162,9 @@ where
         Some(cursor) => WorthQueryApplicationRootWindow::after(cursor.boundary.clone(), width),
         None => WorthQueryApplicationRootWindow::first(width),
     };
-    let rows = intent
-        .execute_in_session(session, at, Some(window.clone()), None)?
-        .into_rows();
+    let published = intent.execute_in_session(session, at, Some(window.clone()), None)?;
+    let principal_sequence = published.receipt().principal_sequence();
+    let rows = published.into_rows();
     // A kernel that did not page reports no progress: never present its
     // complete rows as a page.
     let progress = window
@@ -166,6 +172,7 @@ where
         .ok_or(WorthQueryApplicationRequestQueryDenial::RequestMode)?;
     Ok(WorthQueryPage {
         rows,
+        principal_sequence,
         next_cursor: progress.into_next().map(|boundary| WorthQueryPageCursor {
             boundary,
             _intent: PhantomData,

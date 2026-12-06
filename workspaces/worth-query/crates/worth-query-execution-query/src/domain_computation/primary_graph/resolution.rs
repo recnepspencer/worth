@@ -50,9 +50,13 @@ struct WorthQueryPrincipalSnapshotResolution<'a> {
 
 #[path = "resolution/admitted.rs"]
 mod admitted;
+mod branch_subject;
 mod global;
-pub use global::resolve_global_actor;
 pub use admitted::AdmittedPrincipalResolutionStop;
+pub use global::{
+    lookup_global_registry_account, lookup_global_registry_directory, resolve_global_principal,
+    GlobalPrincipalSource, GlobalRegistryAccount, ResolvedGlobalPrincipal,
+};
 #[path = "resolution/admitted_lookup.rs"]
 mod admitted_lookup;
 #[path = "resolution/admitted_observations.rs"]
@@ -76,14 +80,7 @@ fn principal_graph_binding<'a>(
     ),
     WorthQueryPrincipalResolutionDenial,
 > {
-    let graph = runtime.primary_graph().ok_or_else(|| {
-        resolution_denial(
-            WorthQueryPrincipalResolutionDenialKind::Refused(
-                PrincipalRefusal::PrimaryGraphNotInstalled,
-            ),
-            binding,
-        )
-    })?;
+    let graph = principal_graph(runtime, binding)?;
 
     let layout = graph
         .layout_ref()
@@ -203,6 +200,7 @@ impl ResolvedPrincipalMapping {
             freshness: WorthQueryPrincipalFreshnessEvidence::new(mapping, target),
             examined_candidate_count,
             resolution_snapshot,
+            global: None,
         })
     }
 }
@@ -360,4 +358,18 @@ fn validate_principal_clock(
             binding,
         ))
     }
+}
+
+fn principal_graph<'a>(
+    runtime: &'a WorthQueryExecutionRuntime,
+    binding: &str,
+) -> Result<&'a WorthQueryPrimaryGraph, WorthQueryPrincipalResolutionDenial> {
+    runtime.primary_graph().ok_or_else(|| {
+        resolution_denial(
+            WorthQueryPrincipalResolutionDenialKind::Refused(
+                PrincipalRefusal::PrimaryGraphNotInstalled,
+            ),
+            binding,
+        )
+    })
 }

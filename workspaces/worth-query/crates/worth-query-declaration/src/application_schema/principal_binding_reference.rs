@@ -13,6 +13,7 @@ pub struct ApplicationPrincipalBindingRef<
     PrincipalIdentityBinding,
 > {
     name: &'static str,
+    global_source: Option<&'static str>,
     mapping_entity: &'static str,
     identity_aspect: String,
     identity_field: String,
@@ -51,6 +52,7 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
     fn clone(&self) -> Self {
         Self {
             name: self.name,
+            global_source: self.global_source,
             mapping_entity: self.mapping_entity,
             identity_aspect: self.identity_aspect.clone(),
             identity_field: self.identity_field.clone(),
@@ -98,6 +100,7 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
         } = requirements;
         Self {
             name,
+            global_source: None,
             mapping_entity: mapping_identity.entity,
             identity_aspect: mapping_identity.aspect,
             identity_field: mapping_identity.field,
@@ -117,6 +120,52 @@ impl<Schema, Binding, Mapping, Principal, PrincipalIdentity, PrincipalIdentityBi
 
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+
+    /// Bind this global principal's stable identity to a branch record used by
+    /// resource grants. The branch record carries a key and local relations.
+    pub fn branch_subject<BranchBinding, Subject, Field>(
+        self,
+        name: &'static str,
+        key: Field,
+    ) -> ApplicationPrincipalBindingRef<
+        Schema,
+        BranchBinding,
+        Mapping,
+        Subject,
+        PrincipalIdentity,
+        PrincipalIdentityBinding,
+    >
+    where
+        Field: super::fragment::RecordSelection<
+            Entity = Subject,
+            Value = PrincipalIdentity,
+            Binding = PrincipalIdentityBinding,
+        >,
+        Field::Fragment: super::fragment::Fragment<Truth = super::fragment::Branched>,
+    {
+        ApplicationPrincipalBindingRef {
+            name,
+            global_source: Some(self.name),
+            mapping_entity: self.mapping_entity,
+            identity_aspect: self.identity_aspect,
+            identity_field: self.identity_field,
+            status_aspect: self.status_aspect,
+            status_field: self.status_field,
+            target_relation: self.target_relation,
+            principal_entity: key.entity(),
+            principal_identity_aspect: key.aspect().to_owned(),
+            principal_identity_field: key.field().to_owned(),
+            principal_identity_scalar_family: key.scalar_family(),
+            principal_identity_value_type: key.value_type_name(),
+            principal_identity_binding_recipe: key.expected_recipe(),
+            mapping_field_bindings: self.mapping_field_bindings,
+            _marker: PhantomData,
+        }
+    }
+
+    pub const fn global_source(&self) -> Option<&'static str> {
+        self.global_source
     }
 
     pub const fn mapping_entity(&self) -> &'static str {

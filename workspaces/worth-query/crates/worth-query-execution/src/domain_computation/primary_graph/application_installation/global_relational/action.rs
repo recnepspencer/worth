@@ -1,4 +1,5 @@
 //! An installed global operation builds a typed record mutation.
+use super::registry::RegistryChange;
 use super::{GlobalQueryApplication, GlobalQueryDenial};
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
@@ -29,12 +30,33 @@ type IntentBuilder<S, B> = TypedMutationIntentBuilder<
     <B as ApplicationMutationBinding<S>>::Input,
 >;
 
-/// A mutation of one global record, bound to its installed operation.
+/// A mutation bound to its installed global operation.
 pub struct GlobalAction<S: ApplicationSchema, B: ApplicationMutationBinding<S>> {
-    pub(super) edits: Intent<S, B>,
-    pub(super) scope: B::ScopeBinding,
-    pub(super) entity: &'static str,
-    pub(super) creation_key: Option<String>,
+    edits: Intent<S, B>,
+    scope: B::ScopeBinding,
+    mutation: GlobalMutation,
+}
+
+enum GlobalMutation {
+    Record {
+        entity: &'static str,
+        creation_key: Option<String>,
+    },
+    Registry(RegistryChange),
+}
+
+impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> GlobalAction<S, B> {
+    pub(super) fn registry(
+        edits: Intent<S, B>,
+        scope: B::ScopeBinding,
+        change: RegistryChange,
+    ) -> Self {
+        Self {
+            edits,
+            scope,
+            mutation: GlobalMutation::Registry(change),
+        }
+    }
 }
 
 pub struct GlobalActionBuilder<S: ApplicationSchema, B: ApplicationMutationBinding<S>, E> {
@@ -48,11 +70,17 @@ pub struct GlobalActionBuilder<S: ApplicationSchema, B: ApplicationMutationBindi
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GlobalCommitReceipt {
     sequence: SubstrateSeq,
+    principal_sequence: SubstrateSeq,
 }
 
 impl GlobalCommitReceipt {
     pub const fn sequence(&self) -> SubstrateSeq {
         self.sequence
+    }
+
+    /// The global revision that supplied the committing principal and grants.
+    pub const fn principal_sequence(&self) -> SubstrateSeq {
+        self.principal_sequence
     }
 }
 
@@ -84,8 +112,10 @@ where
         Ok(GlobalAction {
             edits: self.edits.build()?,
             scope: self.scope,
-            entity: self.entity.name(),
-            creation_key: self.creation_key,
+            mutation: GlobalMutation::Record {
+                entity: self.entity.name(),
+                creation_key: self.creation_key,
+            },
         })
     }
 }
@@ -131,14 +161,26 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         }
         self.require_direct_operation::<B>()?;
         let selected = write.read();
-        let scope =
+        let authorization =
             self.authorize::<B>(request, selected, selected, principal, &[], action.scope)?;
         if let Some(expected) = expected {
             write
                 .require_revision(expected)
                 .map_err(Denial::Substrate)?;
         }
-        let batch = self.stage(action.edits, action.entity, action.creation_key, scope)?;
+        let batch = match action.mutation {
+            GlobalMutation::Record {
+                entity,
+                creation_key,
+            } => self.stage(action.edits, entity, creation_key, authorization.scope)?,
+            GlobalMutation::Registry(change) => self.stage_registry::<B>(
+                request,
+                selected,
+                action.edits.operation(),
+                authorization.scope,
+                change,
+            )?,
+        };
         let commit = write
             .commit(request, batch, request.allocation_policy())
             .map_err(Denial::from)?;
@@ -146,7 +188,10 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         commit
             .release()
             .map_err(|cause| Denial::CommittedSnapshotRelease { sequence, cause })?;
-        Ok(GlobalCommitReceipt { sequence })
+        Ok(GlobalCommitReceipt {
+            sequence,
+            principal_sequence: authorization.principal_sequence,
+        })
     }
 
     fn require_direct_operation<B: ApplicationMutationBinding<S>>(

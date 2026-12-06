@@ -21,6 +21,9 @@ pub fn validate_freshness_at_snapshot<Schema, Principal, PrincipalIdentity>(
     layout: &super::WorthQueryPrimaryPrincipalBindingLayout,
     expected_identity: &worth_foundational::facade::AspectValue,
 ) -> Result<(), worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionDenial> {
+    if let Some(global) = &principal.global {
+        return global.validate(execution, runtime, snapshot, principal.binding());
+    }
     super::freshness::validate_freshness_fields_at_snapshot(
         execution,
         runtime,
@@ -76,6 +79,7 @@ pub struct WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity
     pub(crate) freshness: WorthQueryPrincipalFreshnessEvidence,
     pub(crate) examined_candidate_count: usize,
     resolution_snapshot: Option<worth_relational::facade::snapshots::SnapshotHandle>,
+    global: Option<GlobalPrincipalCurrentness>,
 }
 
 pub struct WorthQueryResolvedPrincipalEvidence<PrincipalIdentity> {
@@ -89,6 +93,7 @@ pub struct WorthQueryResolvedPrincipalEvidence<PrincipalIdentity> {
     pub freshness: WorthQueryPrincipalFreshnessEvidence,
     pub examined_candidate_count: usize,
     pub resolution_snapshot: Option<worth_relational::facade::snapshots::SnapshotHandle>,
+    pub global: Option<GlobalPrincipalCurrentness>,
 }
 
 impl<Schema, Principal, PrincipalIdentity>
@@ -113,6 +118,7 @@ impl<Schema, Principal, PrincipalIdentity>
             freshness: evidence.freshness,
             examined_candidate_count: evidence.examined_candidate_count,
             resolution_snapshot: evidence.resolution_snapshot,
+            global: evidence.global,
         }
     }
 
@@ -152,6 +158,16 @@ impl<Schema, Principal, PrincipalIdentity>
         snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
     ) -> bool {
         self.resolution_snapshot.as_ref() == Some(snapshot)
+    }
+
+    pub fn substrate_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.global
+            .as_ref()
+            .map(GlobalPrincipalCurrentness::sequence)
+    }
+
+    pub fn global_currentness(&self) -> Option<&GlobalPrincipalCurrentness> {
+        self.global.as_ref()
     }
 
     pub fn binding_identity(&self) -> &ApplicationSchemaBindingIdentity {
@@ -273,6 +289,8 @@ impl<Schema, Principal, PrincipalIdentity> std::fmt::Debug
 }
 
 mod court_doors_for_test;
+mod global_currentness;
+pub use global_currentness::GlobalPrincipalCurrentness;
 
 pub mod command_pin;
 pub use command_pin::*;

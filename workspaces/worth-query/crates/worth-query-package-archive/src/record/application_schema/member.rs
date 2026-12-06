@@ -245,9 +245,11 @@ pub(super) fn decode(
             definition: super::super::operation_component_read::decode(input, budget)?,
         }),
         38 => component_set::decode(input, budget),
-        tag @ (1..=5 | 25..=26 | 52..=54 | schema::CANONICAL_FIELD_TAG) => {
-            schema::decode(tag, input, budget)
-        }
+        tag @ (1..=5
+        | 25..=26
+        | 52..=54
+        | schema::CANONICAL_FIELD_TAG
+        | schema::GLOBAL_SUBJECT_BINDING_TAG) => schema::decode(tag, input, budget),
         tag @ (6..=10 | 33 | 59) => capability::decode(tag, input, budget),
         tag @ 11..=14
         | tag @ 16..=18
@@ -309,7 +311,8 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
             26
         }
         ApplicationSchemaMember::Relation { .. } => 4,
-        ApplicationSchemaMember::PrincipalBinding { .. } => 5,
+        ApplicationSchemaMember::PrincipalBinding { global_source: Some(_), .. } => schema::GLOBAL_SUBJECT_BINDING_TAG,
+        ApplicationSchemaMember::PrincipalBinding { global_source: None, .. } => 5,
         ApplicationSchemaMember::ApplicationQuery { .. } => 6,
         ApplicationSchemaMember::ApplicationCapability { contract } => {
             capability::capability_member_tag(contract)

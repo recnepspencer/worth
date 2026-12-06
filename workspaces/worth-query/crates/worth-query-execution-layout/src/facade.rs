@@ -8,6 +8,7 @@ pub use crate::workflow_actor_fields::{WorkflowActorFields, WorkflowEndingActorF
 pub use crate::workflow_read_indexes::WorkflowReadIndexes;
 
 pub mod schema_layout {
+    pub use crate::schema_layout::GlobalPrincipalSubjectLayout;
     pub use crate::schema_layout::*;
 }
 

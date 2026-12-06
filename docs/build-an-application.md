@@ -367,8 +367,10 @@ set the authorized columns, and call `build()`. Use `session.global().run(action
 to commit. The receipt's `sequence()` gives the global commit sequence.
 
 Use `session.global().snapshot()?` for a pinned revision and read declared
-columns with `snapshot.field::<Binding, _>(scope, Record::COL.field)`. Each
-new snapshot sees the latest committed global data on any branch. Use
+columns with `snapshot.field::<Binding, _>(scope, Record::COL.field)`. The
+returned observation carries `value`, the data `sequence`, and the current
+`principal_sequence` used for admission. Each new snapshot sees the latest
+committed global data on any branch. Use
 `session.global().run_cas(snapshot.rev(), action)` when a write should depend
 on that entire revision. A stale token returns `SubstrateHeadMoved`. Regular
 `run` uses native record validation and unique indexes.
@@ -4193,8 +4195,8 @@ schema's role matrix.
 
 #### Onboard principals at runtime
 
-`worth_query_principal_registry!` declares how runtime users map to
-principals in one place:
+`worth_query_principal_registry!` gives a Home one registry for its external
+identities, principals, and directory enrollments.
 
 <!-- illustrative -->
 ```rust,ignore
@@ -4215,21 +4217,26 @@ worth_query_principal_registry! {
 
 Each column is the record's nominal `Row::COL.field` selector.
 
-It generates the `PrincipalAccount` record, whose external identity is
-declared `unique` so no write path can map one identity twice; the `Registry`
-principal binding and its context; and the `OnboardPrincipal` and
-`SetPrincipalStatus` actions with their handlers. Both actions require the
-`onboarding` ability on the named directory entity. Add
-`accounts::RegistryMembers` to the contribution members and both actions to a
-feature, then onboard on an open Home with
-`admin.run(accounts::OnboardPrincipal { directory, identity, principal })`.
-Onboarding an already-mapped identity, or a principal identity already held,
-refuses before any effect; recover the reason with
-`WorthQueryPrincipalRegistryRefusal::of(&refusal)` on the run's
-`domain_refusal()`. A disabled account no longer acts or asks. Grant the new
-principal authority through ordinary relationship actions; it survives
-Directory reopen like any other commit
-([registry court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/rebac_eligibility_dx/registry_court.rs)).
+Declare the principal, the directory, and the onboarding policy in global
+fragments. Add `accounts::RegistryMembers` to the schema's `global_fragments`.
+The generated `OnboardPrincipal` action commits the principal, its enabled
+account, and the directory enrollment together. Both onboarding and
+`SetPrincipalStatus` require the onboarding ability on the named directory,
+evaluated against the current global grants.
+
+<!-- illustrative -->
+```rust,ignore
+let global = admin.global();
+let action = accounts::OnboardPrincipal { directory, identity, principal }.action(&global)?;
+let receipt = global.run(action)?;
+```
+
+The account identity is unique. Duplicate identities and principal keys
+return a `WorthQueryPrincipalRegistryRefusal` without publishing a change.
+Onboarding applies to branches that already exist. Disabling the account
+takes effect on every branch, including requests using a previously pinned
+snapshot. Receipts record the global revision that supplied the principal.
+[Registry courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/rebac_eligibility_dx/registry_court.rs)
 
 Each principal belongs to the directory it joined (`PrincipalDirectory`).
 `SetPrincipalStatus` names a directory and refuses
@@ -4238,12 +4245,29 @@ an identity that exists nowhere, so one directory's operators can neither
 disable another's accounts nor learn they exist. External identities stay
 globally unique, so onboarding an identity mapped anywhere refuses
 `IdentityAlreadyOnboarded`. Seed accounts with
-`accounts::seed_principal(graph, installed, directory, key, id, identity, status)`,
-which binds the principal through `bind_principal` and enrolls it in the
-directory, the same shape onboarding commits. The
+`accounts::seed_principal(state, directory, key, id, identity, status)` in
+`with_global_initial_state`. The
 principal is created with only its identity field, so its other aspects must
 be optional or written by a later action.
 
+For branch-local resource grants, declare a branch record with a unique,
+read-only key of the same type as the global principal identity. Define its
+principal binding with `Registry::reference().branch_subject(name, key)`.
+Start the branch's authorization paths from this grant subject. The Home
+resolves the current global principal before looking up its grant subject
+and evaluating the resource's branch-local policy.
+[Branch grant declaration](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/rebac_eligibility_dx/schema.rs)
+
+For a Directory Home with a branch-scoped registry, declare its exact
+predecessor with `with_program_transition` and supply a
+`PrincipalRegistryMigration` through `with_principal_registry_migration`.
+List the legacy registry entity and relation kinds and their global
+destinations. The transition compares the selected registry records on the
+main branch and every live branch before it publishes the import. Divergence
+returns `DivergentBranchPrincipalRegistry`. Reopening resumes the recorded
+transition before serving the successor. The import initializes the
+successor's global state in place of the fresh Home seed callback. Ordinary
+principal resolution uses the declared registry of the installed program.
 
 ### Who may act: roles, abilities and ReBAC rules
 

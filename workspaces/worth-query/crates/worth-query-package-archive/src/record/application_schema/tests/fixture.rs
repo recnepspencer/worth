@@ -11,7 +11,7 @@ use capability::{application_capability, authorization_path};
 use operation::{aftermath_contract, external_effect};
 use query::application_query;
 
-pub(super) const EXPECTED_MEMBER_COUNT: usize = 27;
+pub(super) const EXPECTED_MEMBER_COUNT: usize = 28;
 
 pub(super) fn complete_untrusted_schema_record() -> WorthQueryPortableApplicationSchemaRecord {
     schema_record_with_projection_budget(Some(11))
@@ -83,7 +83,7 @@ fn members(projection_work: Option<usize>) -> Vec<ApplicationSchemaMember> {
             to: text("Other"),
             integrity: worth_query_installation::facade::ApplicationRelationIntegrity::same_context_unbounded_retain_dangling().into(),
         },
-        principal_binding(),
+        principal_binding("PrincipalBinding", None),
         ApplicationSchemaMember::ApplicationQuery {
             definition: application_query(),
         },
@@ -190,12 +190,14 @@ fn members(projection_work: Option<usize>) -> Vec<ApplicationSchemaMember> {
             },
         );
     }
+    members.push(principal_binding("BranchGrantSubject", Some("PrincipalBinding")));
     members
 }
 
-fn principal_binding() -> ApplicationSchemaMember {
+fn principal_binding(binding: &str, source: Option<&str>) -> ApplicationSchemaMember {
     ApplicationSchemaMember::PrincipalBinding {
-        binding: text("PrincipalBinding"),
+        binding: text(binding),
+        global_source: source.map(text),
         mapping_entity: text("Mapping"),
         identity_aspect: text("Identity"),
         identity_field: text("external"),

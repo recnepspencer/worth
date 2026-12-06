@@ -1,8 +1,5 @@
 use std::collections::BTreeSet;
 
-use crate::authentication::{
-    WorthQueryExternalPrincipalIdentity, WorthQueryPrincipalMappingStatus,
-};
 use super::authorization_policy::{
     ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect,
     ApplicationAuthorizationTraversalDirection, ApplicationAuthorizationTraversalMode,
@@ -32,11 +29,6 @@ use member_collections::{
     collect_abilities, collect_aspects, collect_creations, collect_effects, collect_entities,
     collect_fields, collect_operations, collect_policies, collect_principal_entities,
     collect_relations, collect_units,
-};
-use principal_binding::{
-    PrincipalBindingClosureRequirements, PrincipalBindingEqualityPosture,
-    PrincipalBindingFieldRequirement, PrincipalBindingRelationRequirement,
-    PrincipalBindingWritePosture,
 };
 
 pub(super) fn validate_member_closure(
@@ -142,53 +134,8 @@ impl<'a> ClosureIndex<'a> {
             {
                 Err(ApplicationSchemaDeclarationDenial::MissingEntity)
             }
-            ApplicationSchemaMember::PrincipalBinding {
-                mapping_entity,
-                identity_aspect,
-                identity_field,
-                status_aspect,
-                status_field,
-                target_relation,
-                principal_entity,
-                principal_identity_aspect,
-                principal_identity_field,
-                principal_identity_scalar_family,
-                principal_identity_value_type,
-                ..
-            } if !self.principal_binding_dependencies_exist(PrincipalBindingClosureRequirements {
-                mapping_identity: PrincipalBindingFieldRequirement {
-                    entity: mapping_entity,
-                    aspect: identity_aspect,
-                    field: identity_field,
-                    scalar_family: worth_foundational::facade::ScalarAspectType::String,
-                    value_type: <WorthQueryExternalPrincipalIdentity as crate::portable_identity::WorthQueryPortableType>::PORTABLE_TYPE_IDENTITY.as_str(),
-                    write: PrincipalBindingWritePosture::ReadOnly,
-                    equality: PrincipalBindingEqualityPosture::Required,
-                },
-                mapping_status: PrincipalBindingFieldRequirement {
-                    entity: mapping_entity,
-                    aspect: status_aspect,
-                    field: status_field,
-                    scalar_family: worth_foundational::facade::ScalarAspectType::Bool,
-                    value_type: <WorthQueryPrincipalMappingStatus as crate::portable_identity::WorthQueryPortableType>::PORTABLE_TYPE_IDENTITY.as_str(),
-                    write: PrincipalBindingWritePosture::Writable,
-                    equality: PrincipalBindingEqualityPosture::Unconstrained,
-                },
-                target: PrincipalBindingRelationRequirement {
-                    relation: target_relation,
-                    from: mapping_entity,
-                    to: principal_entity,
-                },
-                principal_identity: PrincipalBindingFieldRequirement {
-                    entity: principal_entity,
-                    aspect: principal_identity_aspect,
-                    field: principal_identity_field,
-                    scalar_family: *principal_identity_scalar_family,
-                    value_type: principal_identity_value_type,
-                    write: PrincipalBindingWritePosture::ReadOnly,
-                    equality: PrincipalBindingEqualityPosture::Required,
-                },
-            }) =>
+            ApplicationSchemaMember::PrincipalBinding { .. }
+                if !self.principal_binding_dependencies_exist(member) =>
             {
                 Err(ApplicationSchemaDeclarationDenial::MissingPrincipalBindingDependency)
             }
