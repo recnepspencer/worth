@@ -62,7 +62,7 @@ pub struct WorthQuerySelectedApplicationProducer {
     pub(crate) applicability: WorthQueryProducerApplicability,
     pub(crate) exact_retained_output: bool,
     pub(crate) retained_idempotency_key: Option<[u8; 32]>,
-    pub(crate) retained_output_binding: Option<TypeId>,
+    pub(crate) retained_output_binding: Option<RetainedOutputBinding>,
     // An exact selection whose producer declares no Preserve posture reuses
     // the live output it was selected for and never executes over it.
     pub(crate) reuses_live_output_only: bool,
@@ -74,7 +74,7 @@ impl WorthQuerySelectedApplicationProducer {
         candidate: &crate::domain_computation::primary_graph::output_lineage::current_output::retained_candidates::WorthQueryRetainedOutputCandidate,
     ) {
         self.retained_idempotency_key = Some(candidate.idempotency_key_identity);
-        self.retained_output_binding = Some(candidate.binding);
+        self.retained_output_binding = Some(RetainedOutputBinding::from_candidate(candidate));
     }
 }
 
@@ -272,7 +272,7 @@ mod court_doors_for_test {
                 applicability,
                 exact_retained_output,
                 retained_idempotency_key,
-                retained_output_binding,
+                retained_output_binding: retained_output_binding.map(Into::into),
                 reuses_live_output_only,
             }
         }
@@ -292,5 +292,35 @@ where
     ) -> Option<super::super::super::application_output_demand::WorthQueryOutputDemandInterest>
     {
         self.interest.take()
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RetainedOutputBinding {
+    pub(crate) binding: TypeId,
+    pub(crate) settlement: Option<
+        std::sync::Arc<
+            crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
+        >,
+    >,
+}
+
+impl RetainedOutputBinding {
+    fn from_candidate(
+        candidate: &crate::domain_computation::primary_graph::output_lineage::current_output::retained_candidates::WorthQueryRetainedOutputCandidate,
+    ) -> Self {
+        Self {
+            binding: candidate.binding,
+            settlement: Some(std::sync::Arc::clone(&candidate.settlement_identity)),
+        }
+    }
+}
+
+impl From<TypeId> for RetainedOutputBinding {
+    fn from(binding: TypeId) -> Self {
+        Self {
+            binding,
+            settlement: None,
+        }
     }
 }

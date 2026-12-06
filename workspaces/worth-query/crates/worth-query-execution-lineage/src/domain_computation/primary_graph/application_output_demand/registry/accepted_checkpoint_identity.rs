@@ -7,6 +7,7 @@ pub enum WorthQueryAcceptedOutputCheckpointPosture {
 #[derive(Clone, Debug)]
 pub struct WorthQueryAcceptedOutputCheckpointIdentity {
     pub implementation: worth_relational::facade::mvcc::RequiredOutputProducingImplementation,
+    pub origin_commit: Option<worth_relational::facade::history::CommitId>,
     pub producer: std::sync::Arc<String>,
     pub posture:
         WorthQueryAcceptedOutputCheckpointPosture,
@@ -41,6 +42,7 @@ impl WorthQueryAcceptedOutputCheckpointIdentity {
             .then_with(|| self.scope.cmp(&other.scope))
             .then_with(|| self.source_partition.cmp(&other.source_partition))
             .then_with(|| self.producer_dependency.cmp(&other.producer_dependency))
+            .then_with(|| self.origin_commit.cmp(&other.origin_commit))
             .then_with(|| self.idempotency_key.cmp(&other.idempotency_key))
             .then_with(|| self.roles.cmp(&other.roles))
     }

@@ -244,31 +244,43 @@ where
         let generation = self.reader.selected_product_generation.ok_or_else(|| {
             WorthQueryPriorOutputDenial::new(WorthQueryPriorOutputDenialKind::Unavailable, subject)
         })?;
-        let partition = self
-            .reader
-            .selected_source_partition_identity
-            .ok_or_else(|| {
-                WorthQueryPriorOutputDenial::new(
-                    WorthQueryPriorOutputDenialKind::Unavailable,
-                    subject,
-                )
-            })?;
+        let partition = self.reader.selected_source_partition_identity;
         // Nothing a commit's touches lower to addresses this.
         self.reader.native.untracked();
         self.require_role_budget(1, subject)?;
-        let selection = self
-            .reader
-            .output_lineage
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .resolve_binding::<Binding>(&scope, occurrence, generation, partition)
-            .map_err(|_| {
-                self.reader.work_budget.mark_exceeded();
-                WorthQueryPriorOutputDenial::new(
-                    WorthQueryPriorOutputDenialKind::WorkBudgetExceeded,
-                    subject,
-                )
-            })?;
+        let selection = {
+            let mut lineage = self
+                .reader
+                .output_lineage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.select_prior_publication(&mut lineage, binding_type, &scope, partition)
+                .and_then(|(partition, publication)| {
+                    lineage.resolve_selected_binding::<Binding>(
+                        self.reader.execution,
+                        &scope,
+                        occurrence,
+                        generation,
+                        partition,
+                        &publication,
+                    )
+                })
+        }
+        .map_err(|stop| {
+            use worth_relational::facade::mvcc::CompanionPreflightStop as Stop;
+            let kind = match stop {
+                Stop::Execution(cause) => {
+                    self.reader.native_read_stop.get_or_insert(cause);
+                    WorthQueryPriorOutputDenialKind::Unavailable
+                }
+                Stop::WorkCounterOverflow => {
+                    self.reader.work_budget.mark_exceeded();
+                    WorthQueryPriorOutputDenialKind::WorkBudgetExceeded
+                }
+                _ => WorthQueryPriorOutputDenialKind::Unavailable,
+            };
+            WorthQueryPriorOutputDenial::new(kind, subject)
+        })?;
         let Some(correspondence) = selection.correspondence else {
             return Ok(None);
         };

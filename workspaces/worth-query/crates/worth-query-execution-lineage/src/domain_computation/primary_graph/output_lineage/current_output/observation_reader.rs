@@ -1,5 +1,6 @@
 //! The outputs a reader at a retained observation selects.
 
+use super::super::owned_selection::OutputPublicationSelection;
 use super::*;
 use crate::domain_computation::primary_graph::output_lineage::consumed_output::ConsumedOutputEvidence;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
@@ -31,6 +32,7 @@ impl WorthQueryApplicationOutputLineage {
         output_bindings: &[TypeId],
         source_partition_identity: [u8; 32],
         execution: &worth_execution::ExecutionRequest<'_, '_>,
+        selection: &OutputPublicationSelection<'_>,
     ) -> Result<Vec<ObservedRetainedOutput>, CompanionPreflightStop> {
         let mut outputs = Vec::new();
         for output_binding in output_bindings {
@@ -55,7 +57,24 @@ impl WorthQueryApplicationOutputLineage {
                     .map_err(|stop| CompanionPreflightStop::Execution(stop.into()))?;
                 let cell = self
                     .partition_index
-                    .latest_admitted(execution, &source, coordinate, source_partition_identity)?
+                    .latest_admitted_matching(
+                        execution,
+                        &source,
+                        coordinate,
+                        source_partition_identity,
+                        |generation, slot| {
+                            selection.admits(
+                                execution,
+                                self.recorded_at_partition_slot(
+                                    &source,
+                                    coordinate.occurrence,
+                                    generation,
+                                    Some(source_partition_identity),
+                                    slot,
+                                ),
+                            )
+                        },
+                    )?
                     .map(|(generation, slot)| {
                         self.cell_at_partition_slot(
                             &source,

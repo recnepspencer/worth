@@ -77,6 +77,7 @@ impl NativePriorCheckpointOutput<'_> {
         }
         Ok(Some(
             crate::domain_computation::primary_graph::application_output_demand::WorthQueryAcceptedOutputCheckpointIdentity {
+                origin_commit: recorded.checkpoint_origin_commit(),
                 implementation,
                 producer: producer.into(),
                 posture: crate::domain_computation::primary_graph::application_output_demand::WorthQueryAcceptedOutputCheckpointPosture::Performed,

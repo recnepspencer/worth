@@ -118,7 +118,8 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         );
         support.lifecycle().record_accepted_output(execution, crate::domain_computation::primary_graph::query_obligations::QueryAcceptedOutputRecord {
             commit, branch, producer: identity.producer.as_ref().clone(),
-            scope: (identity.scope.partition_id(),identity.scope.local_slot(),identity.scope.generation()), partition: identity.source_partition, payload,
+            scope: (identity.scope.partition_id(),identity.scope.local_slot(),identity.scope.generation()), partition: identity.source_partition,
+            source_scope_owned: self.installed_producers.is_source_scope_owned(&identity.producer), payload,
         }).map_err(|cause| WorthQueryOutputDemandDenial::new(WorthQueryOutputDemandDenialKind::ObligationPublication(cause), "accepted output retention"))
     }
 }
@@ -198,6 +199,7 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
                                         item.identity.scope.generation(),
                                     ),
                                     partition: item.identity.source_partition,
+                                    source_scope_owned: self.installed_producers.is_source_scope_owned(&item.identity.producer),
                                     payload,
                                 }
                             );

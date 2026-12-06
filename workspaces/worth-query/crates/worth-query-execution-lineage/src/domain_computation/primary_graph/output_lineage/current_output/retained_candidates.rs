@@ -67,6 +67,31 @@ impl WorthQueryApplicationOutputLineage {
         source_partition_identity: [u8; 32],
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Vec<WorthQueryRetainedOutputCandidate>, CompanionPreflightStop> {
+        self.selected_retained_output_candidates(
+            runtime_authority,
+            schema,
+            scope,
+            occurrence,
+            generation,
+            output_bindings,
+            source_partition_identity,
+            execution,
+            &super::super::owned_selection::OutputPublicationSelection::Latest,
+        )
+    }
+
+    pub fn selected_retained_output_candidates(
+        &self,
+        runtime_authority: u64,
+        schema: &ApplicationSchemaBindingIdentity,
+        scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding,
+        occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+        generation: u64,
+        output_bindings: &[TypeId],
+        source_partition_identity: [u8; 32],
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        selection: &super::super::owned_selection::OutputPublicationSelection<'_>,
+    ) -> Result<Vec<WorthQueryRetainedOutputCandidate>, CompanionPreflightStop> {
         let mut candidates = Vec::new();
         for output_binding in output_bindings {
             let source = SemanticSource {
@@ -88,19 +113,14 @@ impl WorthQueryApplicationOutputLineage {
                 execution
                     .consult()
                     .map_err(|stop| CompanionPreflightStop::Execution(stop.into()))?;
-                let recorded = self
-                    .partition_index
-                    .latest_admitted(execution, &source, coordinate, source_partition_identity)?
-                    .map(|(generation, slot)| {
-                        self.recorded_at_partition_slot(
-                            &source,
-                            coordinate.occurrence,
-                            generation,
-                            Some(source_partition_identity),
-                            slot,
-                        )
-                    });
-                if let Some(recorded) = recorded {
+                let recorded = self.latest_selected_output(
+                    execution,
+                    &source,
+                    coordinate,
+                    source_partition_identity,
+                    selection,
+                )?;
+                if let Some((_, recorded)) = recorded {
                     let completed = recorded
                         .completed_computation_record()
                         .ok_or(CompanionPreflightStop::SelectedSourceMismatch)?;

@@ -1,5 +1,5 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/query_obligations/output_blobs.rs:144-167 sha256:fc28c4f366eed3d1d0f5d6eb99ff717a30ff8d3bf0b3d8fab3b6b64bd2acfc4a
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/accepted_output.rs:225-243 sha256:e16c7944d3c810f5b466094129465bb4b671bcea9610cc45be95e34173d79261
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/accepted_output.rs:212-230 sha256:e16c7944d3c810f5b466094129465bb4b671bcea9610cc45be95e34173d79261
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-103 sha256:57c9c16c5689f3cd8182d8ba22e983a7f6584f707d3b1efc19b68f70e678d2ac
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_evacuation.rs:114-154 sha256:764083e56e7daa755471f9b771d95f99d9b01aa665470521ac98a4d822241490
 // Anchor membership precedes an obligation reference. Only a complete fold

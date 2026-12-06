@@ -123,6 +123,7 @@ mod tests {
             commit: DurableCompositeCommitIdentity::from_recorded(owner, ordinal),
             branch: "main".to_owned(),
             identity: WorthQueryAcceptedOutputCheckpointIdentity {
+                origin_commit: None,
                 implementation: RequiredOutputProducingImplementation::new(
                     ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111")
                         .unwrap(),

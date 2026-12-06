@@ -86,6 +86,7 @@ impl WorthQueryAcceptedOutputCheckpointIdentity {
         crate::domain_computation::primary_graph::application_checkpoint::CheckpointMetadataFunding>>,
     ) -> Self {
         Self {
+            origin_commit: None,
             implementation,
             producer,
             posture,

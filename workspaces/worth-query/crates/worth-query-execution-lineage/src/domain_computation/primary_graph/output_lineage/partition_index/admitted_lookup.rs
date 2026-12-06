@@ -22,6 +22,17 @@ impl OutputPartitionIndex {
         coordinate: ProductCoordinate,
         partition: [u8; 32],
     ) -> Result<Option<(u64, usize)>, CompanionPreflightStop> {
+        self.latest_admitted_matching(execution, source, coordinate, partition, |_, _| Ok(true))
+    }
+
+    pub(in super::super) fn latest_admitted_matching(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        source: &SemanticSource,
+        coordinate: ProductCoordinate,
+        partition: [u8; 32],
+        mut matches: impl FnMut(u64, usize) -> Result<bool, CompanionPreflightStop>,
+    ) -> Result<Option<(u64, usize)>, CompanionPreflightStop> {
         execution
             .consult()
             .map_err(|stop| CompanionPreflightStop::Execution(stop.into()))?;
@@ -40,7 +51,9 @@ impl OutputPartitionIndex {
                 .consult()
                 .map_err(|stop| CompanionPreflightStop::Execution(stop.into()))?;
 
-            if let Some(slot) = slot.get() {
+            if let Some(slot) = slot.get()
+                && matches(*generation, *slot)?
+            {
                 return Ok(Some((*generation, *slot)));
             }
         }
@@ -49,6 +62,43 @@ impl OutputPartitionIndex {
 }
 
 impl WorthQueryApplicationOutputLineage {
+    pub(in super::super) fn latest_selected_output(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        source: &SemanticSource,
+        coordinate: ProductCoordinate,
+        partition: [u8; 32],
+        selection: &super::super::owned_selection::OutputPublicationSelection<'_>,
+    ) -> Result<Option<(u64, &RecordedOutput)>, CompanionPreflightStop> {
+        if matches!(
+            selection,
+            super::super::owned_selection::OutputPublicationSelection::Owned {
+                publication: None,
+                ..
+            }
+        ) {
+            return Ok(None);
+        }
+        let row_at = |generation, slot| {
+            self.recorded_at_partition_slot(
+                source,
+                coordinate.occurrence,
+                generation,
+                Some(partition),
+                slot,
+            )
+        };
+        self.partition_index
+            .latest_admitted_matching(
+                execution,
+                source,
+                coordinate,
+                partition,
+                |generation, slot| selection.admits(execution, row_at(generation, slot)),
+            )
+            .map(|answer| answer.map(|(generation, slot)| (generation, row_at(generation, slot))))
+    }
+
     /// The cell is the retained record owner, including its custody tickets.
     /// Pinning it copies one Arc pointer and never copies the receipt payload.
     pub fn recorded_cell_at_partition_slot_admitted(

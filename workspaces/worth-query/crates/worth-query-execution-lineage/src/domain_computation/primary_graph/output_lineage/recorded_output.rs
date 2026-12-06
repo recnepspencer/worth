@@ -118,6 +118,20 @@ impl RecordedOutputMutable {
 }
 
 impl RecordedOutput {
+    pub(crate) fn checkpoint_origin_commit(
+        &self,
+    ) -> Option<worth_relational::facade::history::CommitId> {
+        self.required_publication
+            .as_ref()
+            .map(|origin| origin.origin_commit())
+            .or_else(|| {
+                self.native_prior_checkpoint
+                    .as_ref()?
+                    .recovered()?
+                    .origin_commit
+            })
+    }
+
     /// Actual completed computation support is separate from canonical Native
     /// publication provenance. An adopting execution owns fresh support; an
     /// ordinary cutoff alias still borrows its original completed computation.

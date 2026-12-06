@@ -21,6 +21,20 @@ impl WorthQueryApplicationOutputLineage {
         source: &SemanticSource,
         coordinate: ProductCoordinate,
     ) -> Result<Vec<(Option<[u8; 32]>, FamilyPublicationHead<'_>)>, CompanionPreflightStop> {
+        self.family_partition_heads_matching(execution, source, coordinate, |_, _| Ok(true))
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub(in super::super) fn family_partition_heads_matching(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        source: &SemanticSource,
+        coordinate: ProductCoordinate,
+        mut matches: impl FnMut(
+            Option<[u8; 32]>,
+            &RecordedOutput,
+        ) -> Result<bool, CompanionPreflightStop>,
+    ) -> Result<Vec<(Option<[u8; 32]>, FamilyPublicationHead<'_>)>, CompanionPreflightStop> {
         let mut heads = Vec::new();
         if let Some(partitions) = self
             .partition_index
@@ -34,6 +48,16 @@ impl WorthQueryApplicationOutputLineage {
                         .consult()
                         .map_err(|stop| CompanionPreflightStop::Execution(stop.into()))?;
                     let Some(slot) = slot.get() else { continue };
+                    let recorded = self.recorded_at_partition_slot(
+                        source,
+                        coordinate.occurrence,
+                        *generation,
+                        *partition,
+                        *slot,
+                    );
+                    if !matches(*partition, recorded)? {
+                        continue;
+                    }
                     heads.push((
                         *partition,
                         FamilyPublicationHead {
@@ -42,13 +66,7 @@ impl WorthQueryApplicationOutputLineage {
                                 generation: *generation,
                             },
                             slot: *slot,
-                            recorded: self.recorded_at_partition_slot(
-                                source,
-                                coordinate.occurrence,
-                                *generation,
-                                *partition,
-                                *slot,
-                            ),
+                            recorded,
                         },
                     ));
                     break;

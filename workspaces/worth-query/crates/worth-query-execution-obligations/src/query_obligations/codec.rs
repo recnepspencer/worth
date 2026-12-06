@@ -6,8 +6,8 @@ use worth_foundational::facade::{
     BoundaryProtocolVersion, DurableWorldOwnerIdentity, WorldOwnerSlotIdentity,
 };
 pub(super) mod business_original;
-const HOME_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(4);
-const BRANCH_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(5);
+const HOME_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(6);
+const BRANCH_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(7);
 const MAGIC: &[u8; 8] = b"WQOBL001";
 
 pub(super) fn encode(

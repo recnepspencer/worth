@@ -64,6 +64,7 @@ pub struct WorthQueryApplicationInvariantProjectionReader<'runtime, Schema> {
     pub(crate) native_read_stop:
         Option<worth_relational::facade::transactions::RelationalExecutionDenialCause>,
     pub(crate) realized_scope: WorthQueryRealizedProjectionScope,
+    pub(crate) application_publication: Option<&'runtime super::super::root::application_publication::ApplicationPublication>,
     pub(crate) output_lineage: super::super::output_lineage::SharedOutputLineage,
     pub(crate) invalidation_owner: Arc<super::super::SourceInvalidationOwner>,
     pub(crate) selected_product_occurrence:

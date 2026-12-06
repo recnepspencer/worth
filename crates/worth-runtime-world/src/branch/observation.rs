@@ -350,6 +350,13 @@ impl ProductBranchObservation {
     }
 }
 
+impl ProductBranchObservation {
+    /// This reference selected an existing commit through workspace navigation.
+    pub fn is_workspace_navigation(&self) -> bool {
+        self.snapshot().commit().is_navigated()
+    }
+}
+
 #[cfg(test)]
 #[path = "observation_tests.rs"]
 mod tests;

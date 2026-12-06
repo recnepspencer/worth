@@ -15,7 +15,8 @@ impl WorthQueryApplicationOutputLineage {
         source_partition_identity: [u8; 32],
         producer_dependency_identity: Option<[u8; 32]>,
         idempotency_key_identity: [u8; 32],
-    ) {
+    ) -> bool {
+        let native_selected = matches!(&origin, PriorOutputOrigin::SelectedCheckpoint { .. });
         let (source_identity, checkpoint, required_publication, producing_implementation) =
             match origin {
                 PriorOutputOrigin::Recovered {
@@ -26,6 +27,19 @@ impl WorthQueryApplicationOutputLineage {
                         .as_ref()
                         .map(|checkpoint| checkpoint.implementation);
                     (Some(source_identity), checkpoint, None, implementation)
+                }
+                PriorOutputOrigin::SelectedCheckpoint {
+                    source_identity,
+                    checkpoint,
+                    publication,
+                } => {
+                    let implementation = checkpoint.implementation;
+                    (
+                        Some(source_identity),
+                        Some(checkpoint),
+                        Some(publication),
+                        Some(implementation),
+                    )
                 }
                 PriorOutputOrigin::NativeRestored(publication) => {
                     let implementation = publication.meaning().implementation;
@@ -39,20 +53,42 @@ impl WorthQueryApplicationOutputLineage {
             occurrence,
             generation,
         };
-        // Recovery supplies an initial prior correspondence, never a newer
-        // publication than one already retained for this partition.
-        if self
+        if native_selected {
+            if let Some(slot) = self.partition_index.at_generation(
+                &source,
+                occurrence,
+                generation,
+                source_partition_identity,
+            ) {
+                let present = self.recorded_at_partition_slot(
+                    &source,
+                    occurrence,
+                    generation,
+                    Some(source_partition_identity),
+                    slot,
+                );
+                return present
+                    .required_publication
+                    .as_ref()
+                    .zip(required_publication.as_ref())
+                    .is_some_and(|(existing, selected)| existing.same_origin(selected))
+                    || present.checkpoint_origin_commit()
+                        == required_publication
+                            .as_ref()
+                            .map(|publication| publication.origin_commit());
+            }
+        } else if self
             .partition_index
             .latest(&source, coordinate, source_partition_identity)
             .is_some()
         {
-            return;
+            return false;
         }
         if self
             .partition_index
             .has_address(&source, coordinate, source_partition_identity)
         {
-            return;
+            return false;
         }
         let records = self
             .by_source
@@ -105,6 +141,7 @@ impl WorthQueryApplicationOutputLineage {
             slot,
         );
         self.live_occurrences.insert(occurrence);
+        true
     }
 }
 

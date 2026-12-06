@@ -7,10 +7,12 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::ports::RelationalSourceOwnerInternalPort as _;
 mod verification_denial;
-use crate::equality_type_id::EqualityTypeId as TypeId;
+use super::super::super::RetainedOutputBinding;
 use worth_query_installation::facade::ApplicationSchema;
 
 mod fact_denial;
+mod marks;
+mod navigated;
 mod source_basis;
 
 use super::denial;
@@ -23,11 +25,11 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
     Schema: ApplicationSchema + 'static,
 {
-    pub fn readmit_checkpoint_output<Query>(
+    pub(super) fn readmit_checkpoint_output<Query>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         producer: &str,
-        output_binding: TypeId,
+        output: &RetainedOutputBinding,
         expected_idempotency_key: [u8; 32],
         observed_source: &WorthQueryObservedSource<Query>,
         source_epoch: crate::domain_computation::primary_graph::application_query::WorthQueryObservedSourceEpoch,
@@ -35,19 +37,42 @@ where
         owner_retained_program_basis: bool,
     ) -> Result<Option<ReadmittedOutput>, WorthQueryOutputDemandDenial> {
         let checkpoint_source = source_epoch.checkpoint_identity();
-        let Some(readmitted) = self
-            .outputs
-            .recovered_outputs
-            .matching_source_partition(source_scope, observed_source.partition_identity())
-            .find(|readmitted| {
-                self.installed_producers
-                    .implementation_matches(producer, readmitted.checkpoint.implementation)
-                    && readmitted.checkpoint.producer.as_str() == producer
-                    && readmitted.checkpoint.source == checkpoint_source.bytes()
-                    && readmitted.checkpoint.idempotency_key == expected_idempotency_key
-                    && readmitted.correspondence.binding_type() == Some(output_binding)
-            })
-        else {
+        let matches_output = |readmitted: &crate::domain_computation::primary_graph::application_output_demand::WorthQueryReadmittedAcceptedOutput| {
+            self.installed_producers
+                .implementation_matches(producer, readmitted.checkpoint.implementation)
+                && readmitted.checkpoint.producer.as_str() == producer
+                && readmitted.checkpoint.source == checkpoint_source.bytes()
+                && readmitted.checkpoint.idempotency_key == expected_idempotency_key
+                && readmitted.correspondence.binding_type() == Some(output.binding)
+                && readmitted.observation.as_ref().is_none_or(|observation| {
+                    Some(observation.lifecycle_incarnation()) == observed_source.selected_product_occurrence()
+                })
+        };
+        let owned = self.installed_producers.is_source_scope_owned(producer);
+        let recovered = if owned {
+            None
+        } else {
+            self.outputs
+                .recovered_outputs
+                .matching_source_epoch(
+                    source_scope,
+                    observed_source.partition_identity(),
+                    checkpoint_source.bytes(),
+                )
+                .find(|readmitted| matches_output(readmitted))
+        };
+        let captured = if owned && let Some(settlement) = &output.settlement {
+            navigated::capture(
+                &self.product_runtime.owner_ref().observation_port(),
+                self.primary_provider.graph_ref().output_lineage_ref(),
+                observed_source,
+                settlement,
+            )?
+            .filter(matches_output)
+        } else {
+            None
+        };
+        let Some(readmitted) = captured.as_ref().or(recovered) else {
             return Ok(None);
         };
         let observation = readmitted
@@ -70,24 +95,6 @@ where
         {
             return Ok(None);
         }
-        // A restored row posts the settlement candidate selection recorded.
-        let Some(settlement) = self
-            .primary_provider
-            .graph_ref()
-            .output_lineage_ref()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .restored_settlement_identity(
-                output_binding,
-                self.authority_identity().as_u64(),
-                self.installed_schema.binding_identity(),
-                source_scope,
-                observation,
-                readmitted.checkpoint.source_partition,
-            )
-        else {
-            return Ok(None);
-        };
         let Some(fact_bytes) = readmitted.checkpoint.producer_facts.as_deref() else {
             return Ok(None);
         };
@@ -134,6 +141,16 @@ where
         )? {
             return Ok(None);
         }
+        if owned
+            && !navigated::matches_current(
+                self.primary_provider.graph_ref(),
+                execution,
+                selected_observation,
+                readmitted,
+            )?
+        {
+            return Ok(None);
+        }
         let current_head = self
             .product_runtime
             .owner_ref()
@@ -157,8 +174,6 @@ where
             )
         })?;
 
-        // World registry/header comparisons debit their owner-declared bounds
-        // before traversal. The remaining witness ceiling covers its execution.
         let Some(witness) = crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness::from_checkpoint_facts(&readmitted.correspondence, graph.layout(), &observed_source_facts).map_err(restoration_resource_denial)? else {
             return Ok(None);
         };
@@ -184,6 +199,37 @@ where
         if !current.map_err(verification_denial::from_stop)? {
             return Ok(None);
         }
+        let mut lineage = self
+            .primary_provider
+            .graph_ref()
+            .output_lineage_ref()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // A warm capture has no row at its moved head. Publish its verified
+        // correspondence at that address before giving the registry its identity.
+        let settlement = if captured.is_some() {
+            lineage.record_restoration(
+                output.binding, self.authority_identity().as_u64(), self.installed_schema.binding_identity(),
+                source_scope, observation, std::sync::Arc::clone(&readmitted.correspondence),
+                crate::domain_computation::primary_graph::output_lineage::RecordedSourceIdentity::Checkpoint(checkpoint_source),
+                readmitted.checkpoint.source_partition, readmitted.checkpoint.producer_dependency,
+                readmitted.checkpoint.idempotency_key, computation_source.retain_facts(observed_source_facts.clone()),
+                Some(std::sync::Arc::clone(&witness)), Some(readmitted.checkpoint.clone()), None,
+            ).map(|record| record.identity)
+        } else {
+            lineage.restored_settlement_identity(
+                output.binding,
+                self.authority_identity().as_u64(),
+                self.installed_schema.binding_identity(),
+                source_scope,
+                observation,
+                readmitted.checkpoint.source_partition,
+            )
+        };
+        let Some(settlement) = settlement else {
+            return Ok(None);
+        };
+        drop(lineage);
         Ok(Some(ReadmittedOutput {
             computation_source,
             restored: crate::domain_computation::primary_graph::application_output_demand::WorthQueryRestoredAcceptedOutput {
@@ -197,6 +243,7 @@ where
             },
             settlement,
             verified_at,
+            already_recorded: captured.is_some(),
         }))
     }
 
@@ -244,26 +291,13 @@ where
                 "checkpoint output lineage slot",
             )
         })?;
-        let result = self.establish_readmitted_marks(
+        marks::establish(
+            self.primary_provider.graph_ref(),
             execution,
             readmitted,
             &recorded.identity,
             &recorded.facts,
-        );
-        if result.is_err() {
-            let branch = restored
-                .observation
-                .basis()
-                .relational_basis()
-                .identity()
-                .branch_id();
-            self.primary_provider
-                .graph_ref()
-                .source_owner_ref()
-                .invalidation_owner
-                .retain_output_selection_visibility(branch, &recorded.identity);
-        }
-        result
+        )
     }
 
     /// A readmission of a row lineage already holds (a join of the adopted
@@ -272,7 +306,7 @@ where
     /// there. Without them the next clean demand finds no row at a forked
     /// head, discloses, and readmits the same row again without end
     /// (public #353).
-    pub fn mark_recorded_output(
+    pub(super) fn mark_recorded_output(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         readmitted: &ReadmittedOutput,
@@ -285,49 +319,13 @@ where
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .restored_facts(&readmitted.settlement)
             .ok_or_else(missing_verified_root)?;
-        self.establish_readmitted_marks(execution, readmitted, &readmitted.settlement, &facts)
-    }
-
-    /// Readmission is this output's one full comparison, made at
-    /// `verified_at` (absent when nothing was compared at the current head).
-    /// Register at that exact head before returning a ready readmission.
-    fn establish_readmitted_marks(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        readmitted: &ReadmittedOutput,
-        identity: &std::sync::Arc<
-            crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
-        >,
-        recorded_facts: &crate::domain_computation::primary_graph::output_lineage::RetainedSourceFacts,
-    ) -> Result<(), WorthQueryOutputDemandDenial> {
-        use crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop;
-        let witness = readmitted
-            .restored
-            .native_output_witness
-            .as_ref()
-            .and_then(|witness| witness.get())
-            .ok_or_else(missing_verified_root)?;
-        let head = readmitted
-            .verified_at
-            .as_ref()
-            .ok_or_else(missing_verified_root)?;
-        let facts = recorded_facts
-            .for_comparison()
-            .ok_or_else(missing_verified_root)?;
-        let source_owner = self.primary_provider.graph_ref().source_owner_ref();
-        source_owner
-            .mint_mark_cell_at_head(execution, head.branch_id())
-            .map_err(|stop| match stop {
-                HeadCellRegistrationStop::Admission(stop) => restoration_resource_denial(stop),
-                HeadCellRegistrationStop::LookupChanged
-                | HeadCellRegistrationStop::BranchIdentity(_)
-                | HeadCellRegistrationStop::Native(_) => missing_verified_root(),
-            })?;
-        let posted = source_owner
-            .invalidation_owner
-            .establish_verified_root(head, identity, &facts, witness)
-            .map_err(|stop| verification_denial::from_stop(stop.into()))?;
-        posted.then_some(()).ok_or_else(missing_verified_root)
+        marks::establish(
+            self.primary_provider.graph_ref(),
+            execution,
+            readmitted,
+            &readmitted.settlement,
+            &facts,
+        )
     }
 }
 
@@ -347,6 +345,7 @@ pub struct ReadmittedOutput {
     pub settlement: std::sync::Arc<
         crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
     >,
+    pub already_recorded: bool,
     pub verified_at: Option<worth_relational::facade::runtime::PositionedRelationalSnapshot>,
 }
 

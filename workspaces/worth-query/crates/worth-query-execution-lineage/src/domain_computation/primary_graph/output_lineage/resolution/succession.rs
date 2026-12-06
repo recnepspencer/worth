@@ -1,9 +1,10 @@
 //! A declared create/preserve pair follows its actual publication positions.
+use super::super::owned_selection::OutputPublicationSelection;
 use super::*;
 use std::cmp::Reverse;
 use worth_relational::facade::mvcc::CompanionPreflightStop as Stop;
 
-type Publication<'a> = ((Reverse<usize>, u64), &'a RecordedOutput);
+pub(super) type Publication<'a> = ((Reverse<usize>, u64), &'a RecordedOutput);
 
 impl WorthQueryApplicationOutputLineage {
     pub fn resolve_binding_succession<Preserve: 'static, Create: 'static>(
@@ -13,6 +14,7 @@ impl WorthQueryApplicationOutputLineage {
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,
         partition: [u8; 32],
+        selection: &OutputPublicationSelection<'_>,
     ) -> Result<WorthQueryPriorOutputBindingResolution, Stop> {
         execution
             .consult()
@@ -31,8 +33,10 @@ impl WorthQueryApplicationOutputLineage {
             occurrence,
             generation,
         };
-        let left = self.binding_publication(execution, scope, coordinate, partition, preserve)?;
-        let right = self.binding_publication(execution, scope, coordinate, partition, create)?;
+        let left =
+            self.binding_publication(execution, scope, coordinate, partition, preserve, selection)?;
+        let right =
+            self.binding_publication(execution, scope, coordinate, partition, create, selection)?;
         let selected = match (left, right) {
             (Some(left), Some(right)) => match left.0.cmp(&right.0) {
                 std::cmp::Ordering::Greater => Some(left.1),
@@ -47,35 +51,29 @@ impl WorthQueryApplicationOutputLineage {
         })
     }
 
-    fn binding_publication(
+    pub(super) fn binding_publication(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
         mut coordinate: ProductCoordinate,
         partition: [u8; 32],
         binding: TypeId,
+        selection: &OutputPublicationSelection<'_>,
     ) -> Result<Option<Publication<'_>>, Stop> {
+        let Some(output_binding) = self.binding_identity(binding) else {
+            return Ok(None);
+        };
         let source = SemanticSource {
             runtime_authority: scope.runtime_authority(),
             schema: scope.binding_identity().clone(),
             scope: scope.scope(),
-            output_binding: self
-                .binding_identity(binding)
-                .ok_or(Stop::SelectedSourceMismatch)?,
+            output_binding,
         };
         let mut depth = 0usize;
         loop {
-            if let Some((generation, slot)) = self
-                .partition_index
-                .latest_admitted(execution, &source, coordinate, partition)?
+            if let Some((generation, row)) =
+                self.latest_selected_output(execution, &source, coordinate, partition, selection)?
             {
-                let row = self.recorded_at_partition_slot(
-                    &source,
-                    coordinate.occurrence,
-                    generation,
-                    Some(partition),
-                    slot,
-                );
                 // Stable aliases may retain an older settlement. The locator,
                 // not that inherited settlement, is the publication position.
                 return Ok(Some(((Reverse(depth), generation), row)));

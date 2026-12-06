@@ -88,6 +88,17 @@ impl SourceInvalidationOwner {
         )
     }
 
+    /// Navigation changes the source image without delivering a canonical patch.
+    pub fn detach_branch_image(&self, branch: &BranchId) {
+        let detached = self
+            .branches
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .cells
+            .remove(branch);
+        drop(detached);
+    }
+
     pub fn release_home_retirement_marks(
         &self,
     ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial> {

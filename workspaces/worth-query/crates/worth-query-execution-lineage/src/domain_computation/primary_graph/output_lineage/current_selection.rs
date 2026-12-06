@@ -1,6 +1,8 @@
 //! The observed family answer and its producer-qualified publication frontier.
 
 use std::sync::{Arc, Weak};
+pub(crate) mod owned;
+use owned::OwnedFamilyFrontier;
 
 use worth_execution::ExecutionRequest;
 use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding as Scope;
@@ -90,6 +92,7 @@ pub(crate) struct SelectedFamilyFrontier {
     excluded: Vec<usize>,
     owner: Weak<dyn SourcePublicationReader>,
     lineage: WeakOutputLineage,
+    owned: Option<OwnedFamilyFrontier>,
 }
 
 impl SelectedFamilyFrontier {
@@ -102,6 +105,7 @@ impl SelectedFamilyFrontier {
         image: Option<&super::invalidation::mark_state::MarkState>,
         owner: &Arc<SourceInvalidationOwner>,
         lineage: &SharedOutputLineage,
+        owned: Option<OwnedFamilyFrontier>,
     ) -> Arc<Self> {
         let mut publications: Vec<_> = resolution
             .sources
@@ -133,6 +137,7 @@ impl SelectedFamilyFrontier {
             excluded,
             owner: bind_owner(owner),
             lineage: lineage.downgrade(),
+            owned,
         })
     }
 
@@ -185,6 +190,13 @@ impl SelectedFamilyFrontier {
         } else {
             u64::MAX
         };
+        let origins = match &self.owned {
+            Some(owned) => match owned.at(execution, image, &selected, &self.selected, address)? {
+                Some(origins) => Some(origins),
+                None => return Ok(false),
+            },
+            None => None,
+        };
         let resolved = lineage
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -197,6 +209,13 @@ impl SelectedFamilyFrontier {
                 self.coordinate.occurrence,
                 generation,
                 &self.replaced,
+                |partition, row| {
+                    Ok(origins.as_ref().is_none_or(|origins| {
+                        partition
+                            .and_then(|partition| origins.get(&partition).copied())
+                            .is_some_and(|origin| row.checkpoint_origin_commit() == Some(origin))
+                    }))
+                },
             )
             .map_err(publication_admission_stop)?;
         if !resolved.family_installed

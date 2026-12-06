@@ -2,6 +2,7 @@ pub(crate) mod application_entry_current_read;
 pub(crate) mod application_home;
 mod application_startup;
 mod coupled_work_ledger;
+mod derived_output_history;
 mod owned_key_lifecycle;
 pub(crate) mod program_transition;
 mod refusal_summary_stops;

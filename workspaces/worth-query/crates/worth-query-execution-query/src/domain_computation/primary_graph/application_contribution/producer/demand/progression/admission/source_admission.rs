@@ -96,7 +96,7 @@ where
                     "exact retained output has no idempotency identity",
                 )
             })?;
-            let output_binding = selected.retained_output_binding.ok_or_else(|| {
+            let output_binding = selected.retained_output_binding.as_ref().ok_or_else(|| {
                 denial(
                     WorthQueryOutputDemandDenialKind::IncompleteDependencyCoverage,
                     "exact retained output has no output binding",
@@ -129,7 +129,7 @@ where
                 // and installs its performed-obligation link for restored Ready.
                 performed_source.as_ref().or(expected_source_commit),
             )?;
-            if newly_adopted {
+            if newly_adopted && !readmitted.already_recorded {
                 self.record_restored_output(execution, source_scope, &readmitted)?;
             } else {
                 self.mark_recorded_output(execution, &readmitted)?;

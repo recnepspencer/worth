@@ -9,8 +9,7 @@ use worth_foundational::facade::HomeIdentity;
 pub struct OutputCustodyFold {
     pub prepared_settlements:
         BTreeMap<DurableCompositeCommitIdentity, Vec<QueryAcceptedOutputReference>>,
-    pub accepted:
-        BTreeMap<(String, String, (u32, u64, u32), [u8; 32]), QueryAcceptedOutputReference>,
+    pub accepted: BTreeMap<AcceptedOutputSlot, QueryAcceptedOutputReference>,
     pub sources: BTreeMap<DurableCompositeCommitIdentity, QueryOutputSourceObligation>,
     pub demands: BTreeMap<NonZeroU64, QueryOutputDemandObligation>,
     pub failures: BTreeMap<NonZeroU64, Vec<u8>>,
@@ -86,12 +85,7 @@ impl OutputCustodyFold {
         &mut self,
         row: QueryAcceptedOutputReference,
     ) {
-        let key = (
-            row.branch.clone(),
-            row.producer.clone(),
-            row.scope,
-            row.partition,
-        );
+        let key = row.slot();
         let superseded = self.accepted.get(&key).is_some_and(|existing| {
             existing.commit.owner().home() == row.commit.owner().home()
                 && existing.commit.ordinal() > row.commit.ordinal()

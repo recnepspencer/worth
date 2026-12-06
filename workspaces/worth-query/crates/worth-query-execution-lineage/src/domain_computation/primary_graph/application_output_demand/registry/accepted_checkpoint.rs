@@ -101,6 +101,12 @@ fn published_checkpoint_record(
                 idempotency.source_identity() == Some(key.source.runtime_idempotency_identity());
             Some((
                 WorthQueryAcceptedOutputCheckpointIdentity {
+                    origin_commit: Some(
+                        receipt
+                            .committed_product_publication()
+                            .relational_commit()
+                            .commit_id,
+                    ),
                     implementation: idempotency.producing_implementation()?,
                     producer: (key.producer.clone()).into(),
                     posture: WorthQueryAcceptedOutputCheckpointPosture::Performed,
@@ -129,6 +135,12 @@ fn published_checkpoint_record(
                 idempotency.source_identity() == Some(key.source.runtime_idempotency_identity());
             Some((
                 WorthQueryAcceptedOutputCheckpointIdentity {
+                    origin_commit: Some(
+                        receipt
+                            .committed_product_publication()
+                            .relational_commit()
+                            .commit_id,
+                    ),
                     implementation: idempotency.producing_implementation()?,
                     producer: (key.producer.clone()).into(),
                     posture: WorthQueryAcceptedOutputCheckpointPosture::Performed,
@@ -194,6 +206,12 @@ fn checkpoint_record_with_source(
                 idempotency.source_identity() == Some(key.source.runtime_idempotency_identity());
             Some((
                 WorthQueryAcceptedOutputCheckpointIdentity {
+                    origin_commit: Some(
+                        receipt
+                            .committed_product_publication()
+                            .relational_commit()
+                            .commit_id,
+                    ),
                     implementation: idempotency.producing_implementation()?,
                     producer: (key.producer.clone()).into(),
                     posture: WorthQueryAcceptedOutputCheckpointPosture::Performed,
@@ -221,6 +239,12 @@ fn checkpoint_record_with_source(
                 idempotency.source_identity() == Some(key.source.runtime_idempotency_identity());
             Some((
                 WorthQueryAcceptedOutputCheckpointIdentity {
+                    origin_commit: Some(
+                        receipt
+                            .committed_product_publication()
+                            .relational_commit()
+                            .commit_id,
+                    ),
                     implementation: idempotency.producing_implementation()?,
                     producer: (key.producer.clone()).into(),
                     posture: WorthQueryAcceptedOutputCheckpointPosture::Performed,
@@ -251,6 +275,7 @@ fn checkpoint_record_with_source(
                 ));
             Some((
                 WorthQueryAcceptedOutputCheckpointIdentity {
+                    origin_commit: stable.recorded().checkpoint_origin_commit(),
                     implementation: stable.producing_implementation()?,
                     producer: (key.producer.clone()).into(),
                     posture: WorthQueryAcceptedOutputCheckpointPosture::StableReused,

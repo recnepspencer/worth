@@ -30,6 +30,6 @@ impl WorthQueryApplicationOutputLineage {
             source_partition_identity,
             producer_dependency_identity,
             idempotency_key_identity,
-        )
+        );
     }
 }

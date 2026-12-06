@@ -15,6 +15,7 @@ fn accepted_row(
         producer: "producer.a".to_owned(),
         scope: (1, 2, 3),
         partition: [7; 32],
+        source_scope_owned: false,
         payload: QueryOutputBlob {
             sha256: Sha256::digest(payload).into(),
             bytes: payload.len() as u64,
@@ -39,12 +40,7 @@ fn delayed_older_accepted_output_cannot_overwrite_newer_same_slot_commit() {
     let frame3 = ledger.prepare(older, &mut generations).unwrap();
     ledger.readmit(frame3).unwrap();
 
-    let key = (
-        "main".to_owned(),
-        "producer.a".to_owned(),
-        (1, 2, 3),
-        [7; 32],
-    );
+    let key = newer.slot();
     let retained = ledger
         .output
         .accepted
@@ -71,6 +67,28 @@ fn delayed_older_accepted_output_cannot_overwrite_newer_same_slot_commit() {
         retained.payload,
         accepted_row(owner, 7, b"commit-7").payload
     );
+}
+
+#[test]
+fn accepting_an_owned_successor_retains_the_original_publication_blob() {
+    let home = HomeIdentity::from_observed_bytes([0x11; 16]).unwrap();
+    let owner =
+        DurableWorldOwnerIdentity::from_recorded(home, WorldOwnerSlotIdentity::from_recorded(1));
+    let mut ledger = QueryObligationLedger::empty(home);
+    let mut generations = QueryObligationPublicationGenerations::from_journal(&ledger);
+    let mut first = accepted_row(owner, 3, b"first");
+    first.source_scope_owned = true;
+    let mut second = accepted_row(owner, 5, b"second");
+    second.source_scope_owned = true;
+    for row in [&first, &second] {
+        let frame = ledger.prepare(row.clone(), &mut generations).unwrap();
+        ledger.readmit(frame).unwrap();
+    }
+    assert_eq!(ledger.output.accepted.get(&first.slot()), Some(&first));
+    assert_eq!(ledger.output.accepted.get(&second.slot()), Some(&second));
+    let retained = ledger.output_blob_references();
+    assert!(retained.retained().contains(&first.payload));
+    assert!(retained.retained().contains(&second.payload));
 }
 
 #[test]

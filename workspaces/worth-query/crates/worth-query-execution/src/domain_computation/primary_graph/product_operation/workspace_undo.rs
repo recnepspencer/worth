@@ -9,6 +9,7 @@
 //! fence is held until the step is installed, and the step then signals the
 //! product's publication pulse, as adopting a root does.
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
@@ -137,6 +138,27 @@ pub fn step_workspace<Schema: ApplicationSchema>(
         .branch_port()
         .navigate_workspace(&execution, head, target, Some(principal))
         .map_err(Denial::Navigation)?;
+    let before = head
+        .basis()
+        .relational_basis()
+        .descriptor()
+        .reference()
+        .target();
+    let after = moved
+        .basis()
+        .relational_basis()
+        .descriptor()
+        .reference()
+        .target();
+    if before != after {
+        application
+            .inner
+            .primary_provider
+            .graph_ref()
+            .source_owner_ref()
+            .invalidation_owner
+            .detach_branch_image(moved.basis().relational_basis().descriptor().branch_id());
+    }
     crate::domain_computation::execution_runtime::product_world::commit_pulse::note_publication();
     let wakes = live.enqueue_navigation(delivery, moved.clone());
     drop(custody);

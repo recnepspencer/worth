@@ -201,13 +201,16 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
                     .expect("actual readiness routes"),
             )
             .map_err(D::PrimaryGraph)?;
-        services
-            .provider
-            .graph_ref()
-            .output_lineage_ref()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .install_output_families(producers.output_family_bindings());
+        {
+            let mut lineage = services
+                .provider
+                .graph_ref()
+                .output_lineage_ref()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            lineage.install_output_families(producers.output_family_bindings());
+            lineage.install_owned_output_families(producers.source_scope_owned_families());
+        }
         let services = ctx.services.as_mut().expect("actual prepared services");
         services.resources = std::mem::take(
             &mut ctx

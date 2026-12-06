@@ -224,18 +224,14 @@ impl Drop for ObligationBasisPinGuard {
     }
 }
 
+mod records;
+use records::RecoveredOutputRecords;
+
 #[derive(Default)]
 pub struct WorthQueryRecoveredOutputs {
     checkpoint: RecoveredOutputRecords,
     journal: std::sync::OnceLock<RecoveredOutputRecords>,
     obligation_basis_pins: ObligationBasisPins,
-}
-#[derive(Default)]
-struct RecoveredOutputRecords {
-    records: Vec<WorthQueryReadmittedAcceptedOutput>,
-    by_source_partition: Vec<usize>,
-    // Declared last: every retained row/string/role/wire and index drops first.
-    _metadata: Option<CheckpointMetadataFunding>,
 }
 impl WorthQueryRecoveredOutputs {
     /// Journal selectors are a rebuilt cache. After World seal they must stop
@@ -334,48 +330,21 @@ impl WorthQueryRecoveredOutputs {
             .flat_map(move |rows| rows.matching_source_partition(scope, partition))
             .chain(self.checkpoint.matching_source_partition(scope, partition))
     }
-}
-impl RecoveredOutputRecords {
-    fn from_records(
-        records: Vec<WorthQueryReadmittedAcceptedOutput>,
-        mut metadata: CheckpointMetadataFunding,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Self, CheckpointDecodeDenial> {
-        let mut by_source_partition = metadata.vec::<usize>(records.len(), execution)?;
-        by_source_partition.extend(0..records.len());
-        by_source_partition.sort_unstable_by_key(|slot| {
-            (
-                records[*slot].checkpoint.scope,
-                records[*slot].checkpoint.source_partition,
-            )
-        });
-        metadata.check_live(execution)?;
-        Ok(Self {
-            records,
-            by_source_partition,
-            _metadata: Some(metadata),
-        })
-    }
-    pub fn matching_source_partition(
+    pub fn matching_source_epoch(
         &self,
         scope: WorthQueryOperationScopeEntityBinding,
         partition: [u8; 32],
+        epoch: [u8; 32],
     ) -> impl Iterator<Item = &WorthQueryReadmittedAcceptedOutput> {
-        let key = (scope, partition);
-        let start = self.by_source_partition.partition_point(|slot| {
-            (
-                self.records[*slot].checkpoint.scope,
-                self.records[*slot].checkpoint.source_partition,
-            ) < key
-        });
-        self.by_source_partition[start..]
-            .iter()
-            .map(|slot| &self.records[*slot])
-            .take_while(move |output| {
-                (output.checkpoint.scope, output.checkpoint.source_partition) == key
-            })
+        self.journal
+            .get()
+            .into_iter()
+            .flat_map(move |rows| rows.matching_source_epoch(scope, partition, epoch))
+            .chain(
+                self.checkpoint
+                    .matching_source_epoch(scope, partition, epoch),
+            )
     }
 }
-
 #[cfg(test)]
 mod tests;

@@ -17,6 +17,11 @@ pub enum PriorOutputOrigin {
         source_identity: RecordedSourceIdentity,
         checkpoint: Option<crate::domain_computation::primary_graph::application_output_demand::WorthQueryAcceptedOutputCheckpointIdentity>,
     },
+    SelectedCheckpoint {
+        source_identity: RecordedSourceIdentity,
+        checkpoint: crate::domain_computation::primary_graph::application_output_demand::WorthQueryAcceptedOutputCheckpointIdentity,
+        publication: worth_relational::facade::mvcc::RelationalRequiredOutputPublication,
+    },
     NativeRestored(worth_relational::facade::mvcc::RelationalRequiredOutputPublication),
 }
 
@@ -27,7 +32,7 @@ pub struct RestoredRecord {
 }
 
 impl WorthQueryApplicationOutputLineage {
-    fn restoration_source(
+    pub(super) fn restoration_source(
         &self,
         output_binding: TypeId,
         runtime_authority: u64,
@@ -155,7 +160,11 @@ impl WorthQueryApplicationOutputLineage {
                 original.or_else(|| checkpoint.map(|checkpoint| checkpoint.implementation))
             }
         };
-        self.invalidate_source_publication_coverage();
+        // A verified navigation readmission records an already tracked
+        // publication. Loading an unverified checkpoint can leave gaps.
+        if !observation.is_workspace_navigation() || verified_witness.is_none() {
+            self.invalidate_source_publication_coverage();
+        }
         let observed_source_facts = observed_source_facts.into();
         let source = self.restoration_source(output_binding, runtime_authority, schema, scope)?;
         let occurrence = observation.lifecycle_incarnation();

@@ -26,6 +26,11 @@ pub struct RelationalRequiredOutputPublication {
 }
 
 impl RelationalRequiredOutputPublication {
+    /// The immutable Native commit which authored this route publication.
+    pub fn origin_commit(&self) -> contracts::history::data::coordinates::CommitId {
+        self.origin.commit.commit_id
+    }
+
     pub fn producer(&self) -> &str {
         &self.origin.producer
     }

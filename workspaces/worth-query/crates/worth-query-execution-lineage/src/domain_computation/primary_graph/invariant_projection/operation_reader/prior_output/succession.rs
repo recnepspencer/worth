@@ -1,6 +1,9 @@
 //! Select publication succession before projecting a genuine live prior role.
 use super::*;
 use crate::domain_computation::primary_graph::handler::outcome::HandlerExecutionDenial;
+use crate::domain_computation::primary_graph::output_lineage::{
+    owned_selection::OutputPublicationSelection, WorthQueryApplicationOutputLineage,
+};
 use worth_query_declaration::facade::application_operation::{
     WorthQueryCreateOutput, WorthQueryExactlyOneOutput, WorthQueryPreserveOutput,
 };
@@ -55,24 +58,27 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             .reader
             .selected_product_generation
             .ok_or_else(unavailable)?;
-        let partition = self
-            .reader
-            .selected_source_partition_identity
-            .ok_or_else(unavailable)?;
+        let partition = self.reader.selected_source_partition_identity;
         // Nothing a commit's touches lower to addresses this.
         self.reader.native.untracked();
-        let selected = self
-            .reader
-            .output_lineage
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .resolve_binding_succession::<Preserve, Create>(
-                self.reader.execution,
-                scope,
-                occurrence,
-                generation,
-                partition,
-            );
+        let selected = {
+            let mut lineage = self
+                .reader
+                .output_lineage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.select_prior_publication(&mut lineage, TypeId::of::<Preserve>(), scope, partition)
+                .and_then(|(partition, publication)| {
+                    lineage.resolve_binding_succession::<Preserve, Create>(
+                        self.reader.execution,
+                        scope,
+                        occurrence,
+                        generation,
+                        partition,
+                        &publication,
+                    )
+                })
+        };
         let selected = selected.map_err(|stop| {
             // The enclosing projection's ordinary completion projects this
             // exact native stop before it can return any handler result.
@@ -93,6 +99,63 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         } else {
             Err(unavailable())
         }
+    }
+
+    pub(super) fn select_prior_publication<'a>(
+        &'a self,
+        lineage: &mut WorthQueryApplicationOutputLineage,
+        binding: TypeId,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
+        partition: Option<[u8; 32]>,
+    ) -> Result<([u8; 32], OutputPublicationSelection<'a>), CompanionPreflightStop> {
+        let latest = || {
+            partition
+                .map(|partition| (partition, OutputPublicationSelection::Latest))
+                .ok_or(CompanionPreflightStop::SelectedSourceMismatch)
+        };
+        let Some(product) = self.selected_product else {
+            return latest();
+        };
+        let Some((family, _)) = lineage
+            .checkpoint_family_role(Some(binding))
+            .map_err(|_| CompanionPreflightStop::SelectedSourceMismatch)?
+        else {
+            return latest();
+        };
+        let execution = self.reader.execution;
+        let publisher = self.reader.application_publication;
+        let layout = self.reader.layout;
+        let basis = product.relational_basis();
+        let (partition, publication) = if let Some(partition) = partition {
+            let publication = lineage.select_output_publication(
+                execution,
+                publisher,
+                layout,
+                basis,
+                family,
+                scope.scope(),
+                &partition,
+            )?;
+            (partition, publication)
+        } else {
+            let mut partitions = lineage
+                .select_owned_family(execution, publisher, layout, basis, family, scope.scope())?
+                .ok_or(CompanionPreflightStop::SelectedSourceMismatch)?;
+            if partitions.len() != 1 {
+                return Err(CompanionPreflightStop::SelectedSourceMismatch);
+            }
+            partitions
+                .pop_first()
+                .expect("one selected owned partition")
+        };
+        lineage.readmit_selected_owned_output(
+            execution,
+            self.runtime_authority.as_u64(),
+            self.binding_identity,
+            product.observation(),
+            &publication,
+        )?;
+        Ok((partition, publication))
     }
 
     fn project_succession_role<Role>(

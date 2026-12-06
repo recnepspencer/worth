@@ -1,20 +1,18 @@
 //! Existing outputs verified at this exact proposed edit, never Current or settlement.
 use super::*;
-use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
-use crate::domain_computation::primary_graph::application_checkpoint::facts::{FactPayload, FactSequence};
 use crate::domain_computation::primary_graph::application_contribution::producer::execution::denial::candidate_support_denied;
+use crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl;
+use crate::domain_computation::primary_graph::application_checkpoint::facts::{
+    FactPayload, FactSequence,
+};
 use crate::domain_computation::primary_graph::application_query::AppliedQuerySource;
 use crate::domain_computation::primary_graph::WorthQueryApplicationObservedFact as Fact;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial as AttemptDenial;
-use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::{
     identity::EntityId,
     runtime::{RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime},
     snapshots::SnapshotHandle,
 };
-mod custody;
 mod expectations;
 mod qualification;
 type Pin = RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>;
@@ -121,8 +119,16 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
             &mut lineage,
         )
         .map_err(|stop| selected_basis::selection_lookup_denial(stop, F::IDENTITY))?;
-        let candidates = lineage
-            .retained_output_candidates_metered(
+        use crate::domain_computation::primary_graph::output_lineage::owned_selection::OutputPublicationSelection;
+        let selection = match prior {
+            Some(prior) => OutputPublicationSelection::Owned {
+                publication: Some(prior.clone()),
+                layout: graph.layout_ref(),
+            },
+            None => OutputPublicationSelection::Latest,
+        };
+        let mut candidates = lineage
+            .selected_retained_output_candidates(
                 self.authority_identity().as_u64(),
                 &self.installed_schema.binding_identity(),
                 scope,
@@ -131,30 +137,43 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
                 &bindings,
                 source.partition(),
                 execution,
+                &selection,
             )
             .map_err(|stop| selected_basis::selection_lookup_denial(stop, F::IDENTITY))?;
+        if candidates.is_empty()
+            && lineage
+                .readmit_selected_owned_output(
+                    execution,
+                    self.authority_identity().as_u64(),
+                    &self.installed_schema.binding_identity(),
+                    observation,
+                    &selection,
+                )
+                .map_err(|stop| selected_basis::selection_lookup_denial(stop, F::IDENTITY))?
+        {
+            candidates = lineage
+                .selected_retained_output_candidates(
+                    self.authority_identity().as_u64(),
+                    &self.installed_schema.binding_identity(),
+                    scope,
+                    observation.lifecycle_incarnation(),
+                    observation.reference_generation().get(),
+                    &bindings,
+                    source.partition(),
+                    execution,
+                    &selection,
+                )
+                .map_err(|stop| selected_basis::selection_lookup_denial(stop, F::IDENTITY))?;
+        }
         drop(lineage);
         for candidate in candidates {
             let (_, installed) = self
                 .installed_producers
                 .select_exact::<F>(candidate.binding)?;
-            let origin_matches = match prior {
-                Some(prior) => custody::matches(
-                    graph.layout_ref(),
-                    execution,
-                    &candidate,
-                    prior,
-                    F::IDENTITY,
-                )?,
-                // Native's current route reader found no publication at C.
-                // Independent ordinary rows retain Query's original execution
-                // or authenticated checkpoint, not fabricated Native custody.
-                None => {
-                    installed.declaration.ownership
-                        == worth_foundational::facade::ProducerPublicationOwnership::Independent
-                        && candidate.required_publication.is_none()
-                }
-            };
+            let origin_matches = prior.is_some()
+                || (installed.declaration.ownership
+                    == worth_foundational::facade::ProducerPublicationOwnership::Independent
+                    && candidate.required_publication.is_none());
             if !origin_matches
                 || !source_identity_matches(
                     &candidate,

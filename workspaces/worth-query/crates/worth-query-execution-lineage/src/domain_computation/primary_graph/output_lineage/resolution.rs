@@ -8,6 +8,34 @@ use super::*;
 pub mod succession;
 
 impl WorthQueryApplicationOutputLineage {
+    pub(crate) fn resolve_selected_binding<Binding: 'static>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,
+        occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+        generation: u64,
+        partition: [u8; 32],
+        selection: &super::owned_selection::OutputPublicationSelection<'_>,
+    ) -> Result<
+        WorthQueryPriorOutputBindingResolution,
+        worth_relational::facade::mvcc::CompanionPreflightStop,
+    > {
+        let publication = self.binding_publication(
+            execution,
+            scope,
+            ProductCoordinate {
+                occurrence,
+                generation,
+            },
+            partition,
+            TypeId::of::<Binding>(),
+            selection,
+        )?;
+        Ok(WorthQueryPriorOutputBindingResolution {
+            correspondence: publication.map(|(_, row)| Arc::clone(&row.correspondence)),
+        })
+    }
+
     pub fn resolve_binding<Binding: 'static>(
         &self,
         scope: &crate::domain_computation::primary_graph::request_context::operation_scope_binding::WorthQueryOperationScopeBinding,

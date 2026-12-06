@@ -13,6 +13,7 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::WorldCheckpointBranchStatus;
 
 mod accepted_output_records;
+mod owned_checkpoints;
 mod settlement_recovery;
 
 pub(super) fn restore<Schema: ApplicationSchema>(
@@ -39,10 +40,20 @@ pub(super) fn restore<Schema: ApplicationSchema>(
     // This is one pass over bounded, installed-producer-readmitted checkpoint records.
     // Current-output reads stay indexed and check these facts at their selected basis.
     for recovered in (&application.inner.outputs.recovered_outputs).iter() {
+        let checkpoint = &recovered.checkpoint;
+        if application
+            .inner
+            .installed_producers
+            .is_source_scope_owned(&checkpoint.producer)
+        {
+            lineage
+                .index_owned_checkpoint(recovered)
+                .map_err(owned_checkpoints::denial)?;
+            continue;
+        }
         let Some(observation) = recovered.observation.as_ref().or(checkpoint_observation) else {
             continue;
         };
-        let checkpoint = &recovered.checkpoint;
         let (Some(binding), Some(bytes)) = (
             recovered.correspondence.binding_type(),
             checkpoint.producer_facts.as_deref(),
@@ -82,6 +93,8 @@ pub(super) fn restore<Schema: ApplicationSchema>(
             None,
         );
     }
+    drop(lineage);
+    owned_checkpoints::readmit_at_heads(application, execution)?;
     Ok(())
 }
 
@@ -159,32 +172,39 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
                 .discharge_output_source(execution, row.commit)?;
         }
     }
-    let mut accepted = Vec::new();
     settlement_recovery::readmit(application, originals, execution, &mut observe_head)?;
     let records = accepted_output_records::read(support.lifecycle(), execution)?;
     let mut decoded = Vec::new();
+    let mut accepted = Vec::new();
     for row in records {
+        let source_scope_owned = application
+            .inner
+            .installed_producers
+            .is_source_scope_owned(&row.producer);
         let (incarnation, status) = originals
             .branch_status_for_commit(row.commit, &row.branch, execution)
             .map_err(Denial::Execution)?
             .ok_or(Denial::ObligationSubjectMismatch)?;
-        if status != WorldCheckpointBranchStatus::Live {
+        let observation = if source_scope_owned {
+            None
+        } else if status == WorldCheckpointBranchStatus::Live {
+            let target = branches
+                .branches()
+                .iter()
+                .find(|known| {
+                    known.branch_identity().name().as_str() == row.branch
+                        && known.lifecycle_incarnation().ordinal() == incarnation.ordinal()
+                        && known.owner_identity().durable() == Some(row.commit.owner())
+                })
+                .ok_or(Denial::ObligationSubjectMismatch)?;
+            // Opening retires unsettled gestures before service.
+            if target.unsettled_workspace_gesture_parent().is_some() {
+                continue;
+            }
+            Some(observe_head(target.lifecycle_incarnation())?)
+        } else {
             continue;
-        }
-        let target = branches
-            .branches()
-            .iter()
-            .find(|known| {
-                known.branch_identity().name().as_str() == row.branch
-                    && known.lifecycle_incarnation().ordinal() == incarnation.ordinal()
-                    && known.owner_identity().durable() == Some(row.commit.owner())
-            })
-            .ok_or(Denial::ObligationSubjectMismatch)?;
-        // Opening retires unsettled gestures before service. Rebuilding their
-        // accepted-output cache would pin the very heads retirement must release.
-        if target.unsettled_workspace_gesture_parent().is_some() {
-            continue;
-        }
+        };
         let checkpoint =
             super::super::application_checkpoint::accepted_output::decode(&row.payload, execution)
                 .map_err(|_| Denial::MalformedFrame)?;
@@ -203,15 +223,24 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
             .installed_producers
             .readmit_checkpoint_output(&application.inner.installed_schema, &checkpoint, execution)
             .map_err(|_| Denial::ObligationSubjectMismatch)?;
-        let observation = observe_head(target.lifecycle_incarnation())?;
-        decoded.push((
-            row.commit,
-            row.branch,
-            row.producer,
-            observation,
-            checkpoint,
-            correspondence,
-        ));
+        if let Some(observation) = observation {
+            decoded.push(accepted_output_records::Decoded {
+                commit: row.commit,
+                branch: row.branch,
+                producer: row.producer,
+                observation,
+                checkpoint,
+                correspondence,
+            });
+        } else {
+            accepted.push(
+                super::super::application_output_demand::WorthQueryReadmittedAcceptedOutput {
+                    observation: None,
+                    checkpoint,
+                    correspondence,
+                },
+            );
+        }
     }
     let lineage = application
         .inner
@@ -220,83 +249,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
         .output_lineage_ref()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut latest_slot = std::collections::BTreeMap::new();
-    let mut latest_family = std::collections::BTreeMap::new();
-    for (commit, branch, producer, _, checkpoint, correspondence) in &decoded {
-        let slot_key = (
-            branch.clone(),
-            commit.owner(),
-            producer.clone(),
-            checkpoint.scope,
-            checkpoint.source_partition,
-        );
-        latest_slot
-            .entry(slot_key)
-            .and_modify(|max: &mut u64| *max = (*max).max(commit.ordinal()))
-            .or_insert(commit.ordinal());
-        if let Some((family, role)) = lineage
-            .checkpoint_family_role(correspondence.binding_type())
-            .map_err(|_| Denial::ObligationSubjectMismatch)?
-            && let Some(entity) = correspondence.publication_entity_for_role(role)
-        {
-            let family_key = (
-                branch.clone(),
-                commit.owner(),
-                family.to_owned(),
-                role.to_owned(),
-                checkpoint.scope,
-                checkpoint.source_partition,
-                entity,
-            );
-            latest_family
-                .entry(family_key)
-                .and_modify(|max: &mut u64| *max = (*max).max(commit.ordinal()))
-                .or_insert(commit.ordinal());
-        }
-    }
-    let mut seen_slots = std::collections::BTreeSet::new();
-    for (commit, branch, producer, observation, checkpoint, correspondence) in
-        decoded.into_iter().rev()
-    {
-        let slot_key = (
-            branch.clone(),
-            commit.owner(),
-            producer,
-            checkpoint.scope,
-            checkpoint.source_partition,
-        );
-        if latest_slot.get(&slot_key).copied() != Some(commit.ordinal()) {
-            continue;
-        }
-        if let Some((family, role)) = lineage
-            .checkpoint_family_role(correspondence.binding_type())
-            .map_err(|_| Denial::ObligationSubjectMismatch)?
-            && let Some(entity) = correspondence.publication_entity_for_role(role)
-        {
-            let family_key = (
-                branch,
-                commit.owner(),
-                family.to_owned(),
-                role.to_owned(),
-                checkpoint.scope,
-                checkpoint.source_partition,
-                entity,
-            );
-            if latest_family.get(&family_key).copied() != Some(commit.ordinal()) {
-                continue;
-            }
-        }
-        if !seen_slots.insert(slot_key) {
-            continue;
-        }
-        accepted.push(
-            super::super::application_output_demand::WorthQueryReadmittedAcceptedOutput {
-                observation: Some(observation),
-                checkpoint,
-                correspondence,
-            },
-        );
-    }
+    accepted.extend(accepted_output_records::latest(decoded, &lineage)?);
     drop(lineage);
     application
         .inner

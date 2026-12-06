@@ -30,7 +30,10 @@ pub(super) fn install<S: ApplicationSchema + 'static>(
         resources,
     } = published.consume();
     let mut graph = graph.consume();
-    let authoritative_commit_cursor = graph.bridge.latest_touch_position().map_err(publication_denial)?;
+    let authoritative_commit_cursor = graph
+        .bridge
+        .latest_touch_position()
+        .map_err(publication_denial)?;
     let conditional_operations =
         crate::domain_computation::primary_graph::conditional_operation::install_pending_bindings(
             bindings,
@@ -70,6 +73,7 @@ pub(super) fn install<S: ApplicationSchema + 'static>(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         lineage.install_output_families(producers.output_family_bindings());
+        lineage.install_owned_output_families(producers.source_scope_owned_families());
     }
     let resources = resources
         .install(

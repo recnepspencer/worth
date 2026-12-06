@@ -1,5 +1,6 @@
 //! Candidate heads for every source partition in a producer-qualified output family.
 use super::ProductCoordinate;
+use super::RecordedOutput;
 use super::SemanticSource;
 use super::WorthQueryApplicationOutputLineage;
 use super::WorthQueryCurrentOutputCandidate;
@@ -88,6 +89,7 @@ impl WorthQueryApplicationOutputLineage {
             occurrence,
             generation,
             &[],
+            |_, _| Ok(true),
         )
     }
 
@@ -101,6 +103,10 @@ impl WorthQueryApplicationOutputLineage {
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
         generation: u64,
         replaced: &[(Option<TypeId>, [u8; 32])],
+        mut admits: impl FnMut(
+            Option<[u8; 32]>,
+            &RecordedOutput,
+        ) -> Result<bool, CompanionPreflightStop>,
     ) -> Result<WorthQueryCurrentOutputFamilyResolution, CompanionPreflightStop> {
         execution
             .consult()
@@ -143,9 +149,12 @@ impl WorthQueryApplicationOutputLineage {
             let mut seen = BTreeSet::new();
             let mut ancestry_depth = 0usize;
             loop {
-                for (partition, publication) in
-                    self.family_partition_heads(execution, &source, coordinate)?
-                {
+                for (partition, publication) in self.family_partition_heads_matching(
+                    execution,
+                    &source,
+                    coordinate,
+                    &mut admits,
+                )? {
                     execution
                         .consult()
                         .map_err(|stop| CompanionPreflightStop::Execution(stop.into()))?;

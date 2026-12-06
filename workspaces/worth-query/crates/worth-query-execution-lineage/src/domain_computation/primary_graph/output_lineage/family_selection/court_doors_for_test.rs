@@ -23,6 +23,7 @@ impl WorthQueryApplicationOutputLineage {
             occurrence,
             generation,
             replaced,
+            |_, _| Ok(true),
         )
     }
 

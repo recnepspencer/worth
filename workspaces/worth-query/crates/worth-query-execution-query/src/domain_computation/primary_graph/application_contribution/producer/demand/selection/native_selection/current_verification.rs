@@ -1,8 +1,6 @@
 //! Native liveness, producing build, source facts and witness form one verdict.
 use super::*;
 use crate::domain_computation::primary_graph::output_lineage::current_output::retained_candidates::WorthQueryRetainedOutputCandidate;
-use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 pub fn verify<Schema, Family>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
@@ -36,21 +34,33 @@ where
                 Family::IDENTITY,
             )
         })?;
+    let navigated = selected.product().observation().is_workspace_navigation();
     let mut current = Vec::with_capacity(live_candidates.len());
     for (candidate, entity) in live_candidates {
         let live = retained_liveness::read(execution, &view, *entity)?;
-        let identity_current = source_identity_matches(
-            candidate,
-            source.idempotency_identity(),
-            source.checkpoint_identity(),
-        ) || candidate
-            .matches_published_source(execution, source)
-            .map_err(|cause| {
-                selected_basis::selection_lookup_denial(
-                    worth_relational::facade::mvcc::CompanionPreflightStop::Execution(cause),
-                    Family::IDENTITY,
-                )
-            })?;
+        let navigated_owned = live
+            && navigated
+            && candidate
+                .required_publication
+                .as_ref()
+                .is_some_and(|prior| {
+                    prior.meaning().source_epoch.bytes() == &source.checkpoint_identity().bytes()
+                })
+            && candidate.consumed_outputs.is_empty();
+        let identity_current = navigated_owned
+            || source_identity_matches(
+                candidate,
+                source.idempotency_identity(),
+                source.checkpoint_identity(),
+            )
+            || candidate
+                .matches_published_source(execution, source)
+                .map_err(|cause| {
+                    selected_basis::selection_lookup_denial(
+                        worth_relational::facade::mvcc::CompanionPreflightStop::Execution(cause),
+                        Family::IDENTITY,
+                    )
+                })?;
         // The source facts and the performed output witness are
         // one fact set: either half moving ends exact reuse, and a
         // live output selects Preserve. Checkpoints state the output half among their
@@ -63,15 +73,16 @@ where
             .as_ref()
             .and_then(|witness| witness.get());
         let proven = live
-            && origin_is_verified(
-                application,
-                runtime,
-                selected
-                    .request_basis()
-                    .application_basis()
-                    .snapshot_handle(),
-                candidate,
-            )?;
+            && (navigated_owned && witness.is_some()
+                || origin_is_verified(
+                    application,
+                    runtime,
+                    selected
+                        .request_basis()
+                        .application_basis()
+                        .snapshot_handle(),
+                    candidate,
+                )?);
         // Existing live output determines Preserve even when its producing
         // build cannot reuse. Identity never substitutes for native liveness.
         let implementation_current =

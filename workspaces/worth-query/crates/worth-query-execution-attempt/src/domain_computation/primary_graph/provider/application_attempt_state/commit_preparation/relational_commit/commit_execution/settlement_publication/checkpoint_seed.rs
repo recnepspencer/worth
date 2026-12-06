@@ -80,6 +80,7 @@ impl WorthQueryReservedSettlementCommit {
                 };
                 let moved = if seed.is_some() { moved } else { &[] };
                 let identity = Identity {
+                    origin_commit: publications.origin_commit_for(producer, meaning),
                     implementation: meaning.implementation,
                     producer: Arc::new(producer.to_owned()),
                     posture: WorthQueryAcceptedOutputCheckpointPosture::StableReused,
@@ -116,6 +117,7 @@ impl WorthQueryReservedSettlementCommit {
                         identity.scope.generation(),
                     ),
                     partition: identity.source_partition,
+                    source_scope_owned: publications.source_scope_owned(producer, meaning),
                     payload,
                 })
             })
