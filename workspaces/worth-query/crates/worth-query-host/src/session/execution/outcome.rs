@@ -38,10 +38,9 @@ impl<ResultValue> WorthQuerySessionCommit<ResultValue> {
     }
 }
 
-/// Every non-fresh-commit outcome from [`WorthQueryHostSession::run`] and
-/// [`WorthQueryHostSession::run_with_key`] or [`WorthQueryHostSession::run_with_key_at_head`],
-/// preserving typed denials and
-/// uncommitted recovery custody without hiding any case.
+/// Typed refusal or recovery from [`crate::session::WorthQueryHostSession::run`],
+/// [`crate::session::WorthQueryHostSession::run_with_key`] or
+/// [`crate::session::WorthQueryHostSession::run_with_key_at_head`].
 #[derive(Debug)]
 pub enum WorthQuerySessionRunDenial<DomainDenial> {
     Request(Box<WorthQueryApplicationRequestMutationDenial>),
