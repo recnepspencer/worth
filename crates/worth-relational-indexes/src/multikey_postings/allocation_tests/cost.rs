@@ -6,6 +6,42 @@ use crate::multikey_postings::{
 use worth_execution::MonotonicClock;
 
 #[test]
+fn retained_posting_leaves_keep_capacity_close_to_the_payload() {
+    const POSTINGS: [(u32, u64); 2] = [(1, 4), (2, 1)];
+    for documents in [1_000_u64, 10_000] {
+        let mut index = MultikeyPostingIndex::rebuild(
+            (1..=documents).map(|row| (row, POSTINGS.as_slice(), 40)),
+        );
+        let held = index.edit();
+        for row in (1..=documents).step_by(8) {
+            index.apply_row_delta(row, Some(&POSTINGS), None);
+        }
+        let remaining = documents - documents.div_ceil(8);
+        assert_posting_leaf_capacity(&held, documents as usize);
+        assert_posting_leaf_capacity(&index, remaining as usize);
+    }
+}
+
+fn assert_posting_leaf_capacity(index: &MultikeyPostingIndex<u32, u64>, rows_per_key: usize) {
+    for key in [1, 2] {
+        let (entries, capacity): (usize, usize) =
+            index
+                .blocks_for_key(&key)
+                .fold((0, 0), |(entries, capacity), block| {
+                    (
+                        entries + block.entries.len(),
+                        capacity + block.entries.capacity(),
+                    )
+                });
+        assert_eq!(entries, rows_per_key);
+        assert!(
+            capacity <= entries + entries / 8,
+            "posting leaves hold {entries} entries but reserve space for {capacity}",
+        );
+    }
+}
+
+#[test]
 #[ignore = "release-mode persisted page measurement"]
 fn high_cardinality_checkpoint_seal_and_reopen() {
     for (docs, skewed) in [(1000, false), (2000, false), (2000, true)] {

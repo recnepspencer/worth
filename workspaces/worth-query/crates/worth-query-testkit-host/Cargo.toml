@@ -33,5 +33,11 @@ path = "src/bin/worth_sqlite_parity_probe/main.rs"
 test = false
 doctest = false
 
+[[bin]]
+name = "worth_directory_footprint"
+path = "src/bin/worth_directory_footprint/main.rs"
+test = false
+doctest = false
+
 [lints]
 workspace = true

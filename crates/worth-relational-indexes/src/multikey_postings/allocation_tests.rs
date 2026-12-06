@@ -18,6 +18,9 @@ const _: fn() = <MultikeyPostingIndex<u32, u64> as CloneFence<_>>::require_non_c
 
 #[test]
 fn posting_update_allocation_across_retained_snapshots() {
+    // A tenfold corpus adds path copies. Measure those bytes independently
+    // of the common leaf work whose allocation both workloads share.
+    const EXTRA_PATH_COPY_BYTES: usize = 128 << 10;
     for retained in [1, 10, 100] {
         let small = measure_updates(1_000, retained);
         let large = measure_updates(10_000, retained);
@@ -26,7 +29,9 @@ fn posting_update_allocation_across_retained_snapshots() {
             4 * (large.allocations + large.reallocations)
                 <= 5 * (small.allocations + small.reallocations)
         );
-        assert!(4 * large.bytes_allocated <= 5 * small.bytes_allocated);
+        assert!(
+            large.bytes_allocated.saturating_sub(small.bytes_allocated) <= EXTRA_PATH_COPY_BYTES
+        );
         assert!(4 * large.bytes_reallocated <= 5 * small.bytes_reallocated);
     }
 }
