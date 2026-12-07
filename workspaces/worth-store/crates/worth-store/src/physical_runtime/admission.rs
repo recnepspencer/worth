@@ -6,7 +6,8 @@ use std::{
 mod budget;
 
 pub use budget::{
-    BudgetEnvelopeDenial, StorageBudgetConfig, StorageBudgetEnvelope, MIN_STORAGE_CHUNK_BYTES,
+    BudgetEnvelopeDenial, StorageBudgetConfig, StorageBudgetEnvelope, StorageBudgetMismatch,
+    MIN_STORAGE_CHUNK_BYTES,
 };
 
 use super::{
@@ -82,6 +83,7 @@ pub struct PhysicalRuntimeAdmission {
     clock: worth_execution::MonotonicClock,
     declared_root: DeclaredStoreRoot,
     storage_budget: StorageBudgetEnvelope,
+    explicit_storage_budget: bool,
 }
 
 impl PhysicalRuntimeAdmission {
@@ -96,6 +98,7 @@ impl PhysicalRuntimeAdmission {
             declared_root,
             clock,
             storage_budget: StorageBudgetEnvelope::DEFAULT,
+            explicit_storage_budget: false,
         })
     }
 
@@ -109,6 +112,7 @@ impl PhysicalRuntimeAdmission {
         self.storage_budget = StorageBudgetEnvelope::validate(budget).inspect_err(|_| {
             record_admission_denial();
         })?;
+        self.explicit_storage_budget = true;
         Ok(self)
     }
 
@@ -117,6 +121,7 @@ impl PhysicalRuntimeAdmission {
             declared_root,
             clock: _,
             storage_budget: _,
+            explicit_storage_budget: _,
         } = self;
         record_admission_cancellation();
         CancelledPhysicalRuntimeAdmission { declared_root }
@@ -161,6 +166,7 @@ fn admit_with_runtime_identity_source(
         declared_root,
         clock,
         storage_budget,
+        explicit_storage_budget,
     } = admission;
     let root_admission = RootAdmission::admit(declared_root).inspect_err(|_| {
         record_admission_denial();
@@ -175,6 +181,7 @@ fn admit_with_runtime_identity_source(
         root_admission,
         clock,
         storage_budget,
+        explicit_storage_budget,
     );
     record_admitted_incarnation();
     assembly.complete();

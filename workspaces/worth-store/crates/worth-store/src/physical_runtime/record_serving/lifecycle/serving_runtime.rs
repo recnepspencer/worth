@@ -105,6 +105,11 @@ impl ServingPhysicalRuntime {
         self.parts.core.runtime_identity()
     }
 
+    /// The coupled storage budget validated when this runtime was admitted.
+    pub const fn storage_budget(&self) -> crate::physical_runtime::StorageBudgetEnvelope {
+        self.parts.core.storage_budget()
+    }
+
     pub fn store_identity(&self) -> StableStoreIdentity {
         self.parts
             .work_runtime

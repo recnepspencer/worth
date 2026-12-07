@@ -42,7 +42,7 @@ mod work;
 pub use admission::{
     AdmissionError, BudgetEnvelopeDenial, CancelledPhysicalRuntimeAdmission,
     DeclaredStoreRootDenialKind, PhysicalRuntimeAdmission, PhysicalStore, StorageBudgetConfig,
-    StorageBudgetEnvelope, MIN_STORAGE_CHUNK_BYTES,
+    StorageBudgetEnvelope, StorageBudgetMismatch, MIN_STORAGE_CHUNK_BYTES,
 };
 pub use anchored_records::*;
 pub use availability::{CapabilityAvailability, InstalledCapabilityStatus, PhysicalCapability};

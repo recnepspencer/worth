@@ -23,7 +23,7 @@ atomic execution holds a process-local lease until completion, with no
 journal transition on the clean path.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:34-41 sha256:d3b5585843ad46be857aa8fb74b73557c1c2eb5da72ee3884fd545362f5ef0cd
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:34-41 sha256:233625f1bbb8437d82b268aee22cb49e46d07c0939ca56c700cb9b6729926369
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:51-57 sha256:f635e2f5d18e99e9a584a3df5d155dc8a1dec61d079962614fcce541d47d143d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:79-81 sha256:15a383e633cb44df67b7b6691e52a686fe882ba399343c7fcb757537aa0f865c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:83-86 sha256:6680a5f6e47d7d5db3e74c888e1949fa8acc9752f2144ab5634690fc661e8988

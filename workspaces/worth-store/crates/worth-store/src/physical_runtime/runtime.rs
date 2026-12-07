@@ -17,6 +17,7 @@ pub struct AdmittedPhysicalRuntime {
 pub(super) struct PhysicalRuntimeCore {
     clock: worth_execution::MonotonicClock,
     storage_budget: StorageBudgetEnvelope,
+    explicit_storage_budget: bool,
     runtime_identity: RuntimeIdentity,
     resource_lifecycle: ResourceLifecycle,
     diagnostics: RuntimeDiagnostics,
@@ -29,6 +30,7 @@ impl AdmittedPhysicalRuntime {
         root_admission: RootAdmission,
         clock: worth_execution::MonotonicClock,
         storage_budget: StorageBudgetEnvelope,
+        explicit_storage_budget: bool,
     ) -> Self {
         let diagnostics = RuntimeDiagnostics::admitted(runtime_identity);
         let resource_lifecycle = ResourceLifecycle::new(diagnostics.counter_cells());
@@ -37,6 +39,7 @@ impl AdmittedPhysicalRuntime {
             core: PhysicalRuntimeCore {
                 clock,
                 storage_budget,
+                explicit_storage_budget,
                 runtime_identity,
                 resource_lifecycle,
                 diagnostics,
@@ -120,6 +123,14 @@ impl PhysicalRuntimeCore {
         self.runtime_identity
     }
 
+    pub(super) const fn storage_budget(&self) -> StorageBudgetEnvelope {
+        self.storage_budget
+    }
+
+    pub(super) const fn explicit_storage_budget(&self) -> bool {
+        self.explicit_storage_budget
+    }
+
     pub(super) fn lifecycle_generation(&self) -> super::LifecycleGeneration {
         self.shutdown.lifecycle_snapshot().generation
     }
@@ -164,6 +175,7 @@ impl PhysicalRuntimeCore {
             shutdown,
             clock: _,
             storage_budget: _,
+            explicit_storage_budget: _,
         } = self;
         let closed = shutdown.close(runtime_identity);
         drop((resource_lifecycle, diagnostics));
@@ -178,6 +190,7 @@ impl PhysicalRuntimeCore {
             shutdown,
             clock: _,
             storage_budget: _,
+            explicit_storage_budget: _,
         } = self;
         let aborted = shutdown.abort(runtime_identity);
         drop((resource_lifecycle, diagnostics));

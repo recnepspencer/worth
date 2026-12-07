@@ -63,6 +63,35 @@ impl MediaOwnedPhysicalRuntime {
         self.core.runtime_identity()
     }
 
+    /// The coupled storage budget validated when this runtime was admitted.
+    pub const fn storage_budget(&self) -> crate::physical_runtime::StorageBudgetEnvelope {
+        self.core.storage_budget()
+    }
+
+    pub(in crate::physical_runtime) fn enforce_storage_budget(
+        &self,
+        access: crate::physical_runtime::AdmittedRecordAccessPolicy,
+        residency: &crate::physical_runtime::AdmittedPhysicalRecordResidencyPolicy,
+        durability: &crate::physical_runtime::AdmittedPhysicalDurabilityPolicy,
+    ) -> Result<(), crate::physical_runtime::RecordBootstrapDenial> {
+        if !self.core.explicit_storage_budget() {
+            return Ok(());
+        }
+        self.core
+            .storage_budget()
+            .check_serving_policies(
+                durability.wal_policy().segment_byte_limit().get().get(),
+                u64::from(access.append_byte_limit().get()),
+                durability
+                    .checkpoint_policy()
+                    .retained_wal_tail_limit()
+                    .get()
+                    .get(),
+                residency.resident_bytes(),
+            )
+            .map_err(crate::physical_runtime::RecordBootstrapDenial::StorageBudgetMismatch)
+    }
+
     pub(in crate::physical_runtime) fn lifecycle_state(
         &self,
     ) -> std::sync::Arc<crate::physical_runtime::lifecycle::LifecycleState> {
