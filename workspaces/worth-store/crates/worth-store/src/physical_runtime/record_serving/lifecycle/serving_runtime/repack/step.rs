@@ -110,8 +110,11 @@ impl ServingPhysicalRuntime {
         ceiling: Option<SealedGeneration>,
         scope: &mut MaintenanceScope<'_>,
     ) -> Result<RepackSelection, WorkCeilingDenial> {
+        let Ok(parts) = self.admit_parts() else {
+            return Ok(RepackSelection::Ended(End::Refused));
+        };
         scope.admit()?;
-        let candidate = match self.parts.publication.next_sealed_page_repack(ceiling) {
+        let candidate = match parts.publication.next_sealed_page_repack(ceiling) {
             Ok(SealedRepackSelection::Candidate(candidate)) => candidate,
             Ok(SealedRepackSelection::ScanExhausted) => {
                 return Ok(RepackSelection::Ended(End::BudgetExhausted));
@@ -133,12 +136,14 @@ impl ServingPhysicalRuntime {
         placement: AdmittedRecordPlacementPolicy,
         candidate: SealedRepackSource,
     ) -> bool {
+        let Ok(parts) = self.admit_parts() else {
+            return false;
+        };
         let submission = self.record_submission();
         let Some(request) = mutation_key(&submission).and_then(|key| mutation_request(&key)) else {
             return false;
         };
-        match self
-            .parts
+        match parts
             .publication
             .prepare_sealed_page_repack(placement, request, candidate)
             .into_raw()

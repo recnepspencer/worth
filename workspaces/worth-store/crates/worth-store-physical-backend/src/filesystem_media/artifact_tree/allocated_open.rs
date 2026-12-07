@@ -14,16 +14,22 @@ impl ArtifactTreeMedia<'_> {
         if !self.path_storage_is_qualified() {
             return Err(unqualified());
         }
+        let owner = self.operation_owner();
         let Some((first, remaining)) = directory.components.split_first() else {
-            return self.root(directory.root).try_clone().map_err(|error| {
-                Failure::Media(super::ArtifactTreeFailure::io(
-                    super::ArtifactTreeFailureKind::DeniedBeforeEffect,
-                    &error,
-                ))
-            });
+            return Self::root(&owner, directory.root)
+                .try_clone()
+                .map_err(|error| {
+                    Failure::Media(super::ArtifactTreeFailure::io(
+                        super::ArtifactTreeFailureKind::DeniedBeforeEffect,
+                        &error,
+                    ))
+                });
         };
-        let mut current =
-            self.open_component_with_allocator(self.root(directory.root), first, allocator)?;
+        let mut current = self.open_component_with_allocator(
+            Self::root(&owner, directory.root),
+            first,
+            allocator,
+        )?;
         for component in remaining {
             current = self.open_component_with_allocator(&current, component, allocator)?;
         }
@@ -36,10 +42,11 @@ impl ArtifactTreeMedia<'_> {
         component: &str,
         allocator: &mut A,
     ) -> Result<Dir, Failure<A::Denial>> {
+        let owner = self.operation_owner();
         let requested = super::path_storage::open_bytes(component).ok_or_else(unqualified)?;
         let backing = admit(allocator, Boundary::DirectoryOpen, requested)?;
         super::super::artifact_tree_effects::open_directory_with_backing(
-            self.owner, parent, component, backing,
+            &owner, parent, component, backing,
         )
         .map_err(Failure::Media)
     }

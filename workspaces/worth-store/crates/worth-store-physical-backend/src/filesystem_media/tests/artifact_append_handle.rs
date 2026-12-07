@@ -310,7 +310,8 @@ fn a_related_mutation_voids_an_outstanding_lease() {
     let media = qualified(&parent.path().join("leased"), MediaFaultSchedule::default());
     let (_, segment) = segment(&media);
     assert!(append(&media, &segment, 4));
-    let cache = media.artifact_tree_owner().artifact_handles().unwrap();
+    let owner = media.artifact_tree_owner();
+    let cache = owner.artifact_handles().unwrap();
     let key = segment.coordination_key();
     for (path, kept) in [
         ("families/data/00000001.dat", true),
@@ -333,7 +334,8 @@ fn lost_ownership_seals_in_flight_append_handle_restore() {
     let (_, segment) = segment(&media);
     assert!(append(&media, &segment, 4));
     let key = segment.coordination_key();
-    let cache = media.artifact_tree_owner().artifact_handles().unwrap();
+    let owner = media.artifact_tree_owner();
+    let cache = owner.artifact_handles().unwrap();
     let (lease, open) = cache.take_append(&key);
     let open = open.expect("warm append cached the segment handle");
     media.artifact_tree_owner().invalidate_mutation_authority();

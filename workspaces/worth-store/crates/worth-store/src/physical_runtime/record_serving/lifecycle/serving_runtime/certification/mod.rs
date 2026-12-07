@@ -14,14 +14,16 @@ impl ServingPhysicalRuntime {
         &self,
         stage: crate::physical_runtime::certification::CertificationReadRootCaptureStage,
     ) -> crate::physical_runtime::certification::CertificationReadRootCapturePauseGate {
-        self.parts.publication.pause_next_root_capture(stage)
+        self.certification_parts()
+            .publication
+            .pause_next_root_capture(stage)
     }
 
     pub fn certification_record_submission(
         &self,
     ) -> crate::physical_runtime::certification::CertificationPhysicalRecordSubmission {
         crate::physical_runtime::record_serving::RecordPublicationDirector::certification_submission(
-            &self.parts.publication,
+            &self.certification_parts().publication,
         )
     }
 
@@ -31,23 +33,29 @@ impl ServingPhysicalRuntime {
         &self,
         span: crate::physical_runtime::PhysicalDeadlineSpan,
     ) {
-        self.parts
+        self.certification_parts()
             .publication
             .certification_elapse_next_mutation_deadline(span);
     }
 
     /// The checkpoint-capture envelope the next capture holds, in bytes.
     pub fn certification_checkpoint_capture_envelope_bytes(&self) -> Option<u64> {
-        self.parts.publication.checkpoint_capture_envelope_bytes()
+        self.certification_parts()
+            .publication
+            .checkpoint_capture_envelope_bytes()
     }
 
     /// The standing capture reservation Serving entry funded, in bytes.
     pub fn certification_checkpoint_capture_custody_bytes(&self) -> Option<u64> {
-        self.parts.publication.checkpoint_capture_custody_bytes()
+        self.certification_parts()
+            .publication
+            .checkpoint_capture_custody_bytes()
     }
 
     pub fn certification_pending_publication_count(&self) -> usize {
-        self.parts.publication.pending_publication_count()
+        self.certification_parts()
+            .publication
+            .pending_publication_count()
     }
 
     /// Reports an exact recovered copy hold: either deferred before allocator
@@ -65,14 +73,16 @@ impl ServingPhysicalRuntime {
         else {
             return false;
         };
-        self.parts
+        self.certification_parts()
             .publication
             .certification_holds_recovered_copy_destination(range)
     }
 
     /// Retained-storage bytes currently charged against the growth ceiling.
     pub fn certification_charged_growth_bytes(&self) -> u64 {
-        self.parts.publication.charged_growth_bytes()
+        self.certification_parts()
+            .publication
+            .charged_growth_bytes()
     }
 
     /// Limits usable candidate growth so rewrite admission can be denied one-over.
@@ -80,7 +90,7 @@ impl ServingPhysicalRuntime {
     /// `usable_growth_bytes` is the allowance after progress headroom. Headroom stays
     /// at the store default (64 KiB) so one-byte-over claims remain honest.
     pub fn certification_limit_candidate_growth_bytes(&self, usable_growth_bytes: u64) {
-        self.parts
+        self.certification_parts()
             .publication
             .limit_candidate_growth_bytes(usable_growth_bytes);
     }
@@ -89,7 +99,7 @@ impl ServingPhysicalRuntime {
         &self,
         checkpoint: crate::physical_runtime::certification::CertificationPhysicalMutationCheckpoint,
     ) -> crate::physical_runtime::certification::CertificationPhysicalMutationPauseGate {
-        self.parts
+        self.certification_parts()
             .publication
             .pause_mutation_at_for_certification(checkpoint)
     }
@@ -98,7 +108,7 @@ impl ServingPhysicalRuntime {
         &self,
     ) -> crate::physical_runtime::record_serving::PhysicalResidencyCertification {
         crate::physical_runtime::record_serving::PhysicalResidencyCertification::from_parts(
-            &self.parts,
+            &self.certification_parts(),
         )
     }
 
@@ -106,24 +116,26 @@ impl ServingPhysicalRuntime {
         &self,
     ) -> crate::physical_runtime::record_serving::PhysicalResidencyCertification {
         crate::physical_runtime::record_serving::PhysicalResidencyCertification::stale_from_parts(
-            &self.parts,
+            &self.certification_parts(),
         )
     }
 
     pub fn certification_begin_lifecycle_termination(&self) {
-        self.parts.termination.begin_for_certification();
+        self.certification_parts()
+            .termination
+            .begin_for_certification();
     }
 
     pub fn certification_stale_physical_work_execution(
         &self,
     ) -> crate::physical_runtime::PhysicalWorkExecution {
         let generation = self
-            .parts
+            .certification_parts()
             .core
             .lifecycle_generation()
             .certification_predecessor();
         crate::physical_runtime::instance::PhysicalStoreWorkRuntime::execution(
-            &self.parts.work_runtime,
+            &self.certification_parts().work_runtime,
             generation,
         )
     }
@@ -136,7 +148,7 @@ impl ServingPhysicalRuntime {
         [crate::physical_runtime::PhysicalWorkEffectFate; 2],
         crate::physical_runtime::PhysicalWorkPreEffectDenial,
     > {
-        self.parts
+        self.certification_parts()
             .work_runtime
             .certification_cross_settle_physical_writes(first, second)
     }
@@ -144,7 +156,7 @@ impl ServingPhysicalRuntime {
     pub fn certification_pause_physical_command_shards_after_lock(
         &self,
     ) -> crate::physical_runtime::certification::CertificationPhysicalSubmissionPauseGate {
-        self.parts
+        self.certification_parts()
             .work_runtime
             .submission
             .pause_after_command_shard_lock_for_certification()
@@ -155,18 +167,20 @@ impl ServingPhysicalRuntime {
         checkpoint: crate::physical_runtime::certification::
             CertificationPhysicalExecutionCheckpoint,
     ) -> crate::physical_runtime::certification::CertificationPhysicalExecutionPauseGate {
-        self.parts
+        self.certification_parts()
             .work_runtime
             .executor
             .pause_at_for_certification(checkpoint)
     }
 
     pub fn certification_require_serving_inspection(&self) {
-        self.parts.work_runtime.health.revoke();
+        self.certification_parts().work_runtime.health.revoke();
     }
 
     pub fn certification_fail_next_checkpoint_admission(&self) {
-        self.parts.checkpoint.certification_fail_next_admission();
+        self.certification_parts()
+            .checkpoint
+            .certification_fail_next_admission();
     }
 
     pub fn certification_publication_summary(
@@ -175,15 +189,14 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::record_serving::PhysicalRecordPublicationSummary,
         crate::physical_runtime::record_serving::RecordCanonicalObservationDenial,
     > {
-        let (root, free_space) = self.parts.publication.planning_snapshot();
-        let allocation = self
-            .parts
+        let (root, free_space) = self.certification_parts().publication.planning_snapshot();
+        let allocation = self.certification_parts()
             .residency
             .ports()
             .begin_operation(
                 worth_store_buffer_pool::PhysicalOperationAllocationScope::Verification,
                 std::num::NonZeroU64::new(u64::from(
-                    self.parts.format.declaration().page_size().bytes(),
+                    self.certification_parts().format.declaration().page_size().bytes(),
                 ))
                 .expect("an admitted physical page size is nonzero"),
             )
@@ -191,20 +204,20 @@ impl ServingPhysicalRuntime {
                 crate::physical_runtime::record_serving::RecordCanonicalObservationDenial::ManifestUnavailable
             })?;
         let integrity_counters = self
-            .parts
+            .certification_parts()
             .residency
             .ports()
             .resident_integrity_counter_owner();
         crate::physical_runtime::record_serving::evidence::canonical_observation::observe_runtime_topology(
             crate::physical_runtime::record_serving::evidence::canonical_observation::RuntimeTopologySource {
                 allocation: &allocation,
-                media: self.parts.work_runtime.executor.record_serving_media(),
-                frame_load: self.parts.residency.ports().loader(),
-                format: self.parts.format,
-                access: self.parts.access,
+                media: self.certification_parts().work_runtime.executor.record_serving_media(),
+                frame_load: self.certification_parts().residency.ports().loader(),
+                format: self.certification_parts().format,
+                access: self.certification_parts().access,
                 root: &root,
                 free_space: &free_space,
-                lifecycle: self.parts.core.lifecycle_state(),
+                lifecycle: self.certification_parts().core.lifecycle_state(),
                 integrity_counters: integrity_counters.as_ref(),
             },
         )
@@ -213,32 +226,38 @@ impl ServingPhysicalRuntime {
     pub fn certification_frame_port_observer(
         &self,
     ) -> crate::physical_runtime::record_serving::FramePortCounterObserver {
-        self.parts.residency.ports().observer()
+        self.certification_parts().residency.ports().observer()
     }
 
     pub fn certification_reject_next_candidate_publication_after_physical_write(&self) {
-        self.parts
+        self.certification_parts()
             .residency
             .ports()
             .reject_next_candidate_publication();
     }
 
     pub fn certification_fail_next_wal_member_before_effect(&self) {
-        self.parts.publication.fail_next_wal_member_before_effect();
+        self.certification_parts()
+            .publication
+            .fail_next_wal_member_before_effect();
     }
 
     /// Fails the next checkpoint write of a committed frame before its effect.
     pub fn certification_fail_next_committed_frame_write(&self) {
-        self.parts.publication.fail_next_committed_frame_write();
+        self.certification_parts()
+            .publication
+            .fail_next_committed_frame_write();
     }
 
     /// Frames a failed checkpoint collapse parked resident.
     pub fn certification_unpublished_committed_frames(&self) -> usize {
-        self.parts.publication.unpublished_committed_frames()
+        self.certification_parts()
+            .publication
+            .unpublished_committed_frames()
     }
 
     pub fn certification_reject_next_candidate_retention_before_effect(&self) {
-        self.parts
+        self.certification_parts()
             .residency
             .ports()
             .reject_next_candidate_retention();

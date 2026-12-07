@@ -116,6 +116,7 @@ impl ArtifactTreeMedia<'_> {
         range: ArtifactNewWriteRange,
         payload: ArtifactWritePayload<'_>,
     ) -> ArtifactNewWriteOutcome {
+        let owner = self.operation_owner();
         let bytes = payload.bytes();
         if range.byte_count() != bytes.len() as u64 {
             return ArtifactNewWriteOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
@@ -131,7 +132,7 @@ impl ArtifactTreeMedia<'_> {
                 return ArtifactNewWriteOutcome::Indeterminate(
                     IndeterminateArtifactNewWrite::after_create(
                         failure,
-                        self.owner.identity(),
+                        owner.identity(),
                         self.store,
                         artifact.clone(),
                         range,
@@ -145,7 +146,7 @@ impl ArtifactTreeMedia<'_> {
         match file.write_exact_artifact_chunk(range.offset(), bytes) {
             ArtifactNewFileWriteOutcome::Completed(write_operation) => {
                 ArtifactNewWriteOutcome::Completed(CompletedArtifactNewWrite::new(
-                    self.owner.identity(),
+                    owner.identity(),
                     self.store,
                     artifact.clone(),
                     range,
@@ -157,7 +158,7 @@ impl ArtifactTreeMedia<'_> {
             ArtifactNewFileWriteOutcome::DeniedBeforeEffect(failure) => {
                 ArtifactNewWriteOutcome::Indeterminate(IndeterminateArtifactNewWrite::new(
                     failure,
-                    self.owner.identity(),
+                    owner.identity(),
                     self.store,
                     artifact.clone(),
                     range,
@@ -173,7 +174,7 @@ impl ArtifactTreeMedia<'_> {
                 operation,
             } => ArtifactNewWriteOutcome::Indeterminate(IndeterminateArtifactNewWrite::new(
                 failure,
-                self.owner.identity(),
+                owner.identity(),
                 self.store,
                 artifact.clone(),
                 range,

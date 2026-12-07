@@ -74,8 +74,8 @@ is free to take it, so no job waits behind a running one.
 -/
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/append_handle.rs:73-197 sha256:68fca0c2b3430b8a3e83787cf846b2b286be9fae5c14f43b094c5d2d1b21d86f
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_append.rs:76-146 sha256:ceca302f568a2906bec6b24ed39d0f9b38365295fa5771b914637944b6727176
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-72 sha256:3a7227ccc42a571d29df236b6418d2959f8eeb96457dd3f383771f0314b1efe5
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_append.rs:76-145 sha256:e964bd3d8c44b32afc7803bc9ccec7dee3b201d7eb7c06263f428ba4c1d18901
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-73 sha256:9562a3224ce5191e1458b903d8ec288708ea4802256c9ae8a1bbd81035e5caf1
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:7e177751a7e6ef04c49b6ff21456e82c27858d74377f3db4f2f60a13a87a91af
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:271-344 sha256:739d91d74b7fea15adfb0230b6bee9a3c9e4c246edbd18c7ae8696b5448f890f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker_pool.rs:45-146 sha256:2b57003f3f71d3f62308d336ac08b9215b9e54283031eee5e2de0a45f4167795

@@ -9,7 +9,7 @@ use super::path::ArtifactTreeRoot;
 use super::{
     ArtifactTreeDirectory, ArtifactTreeFailure, ArtifactTreeFailureKind, ArtifactTreeMedia,
 };
-use crate::filesystem_media::MediaOperationRole;
+use crate::filesystem_media::{FilesystemMediaOwner, MediaOperationRole};
 
 #[derive(Clone, Copy)]
 pub(super) enum FileAccess {
@@ -50,7 +50,8 @@ impl ArtifactTreeMedia<'_> {
         access: FileAccess,
         backing: B,
     ) -> Result<cap_std::fs::File, ArtifactTreeFailure> {
-        let open = begin(self.owner, MediaOperationRole::OpenExisting, 0);
+        let owner = self.operation_owner();
+        let open = begin(&owner, MediaOperationRole::OpenExisting, 0);
         if let Some(error) = open.fail_before_error() {
             drop(backing);
             open.denied();
@@ -94,9 +95,9 @@ impl ArtifactTreeMedia<'_> {
         &self,
         directory: &ArtifactTreeDirectory,
     ) -> Result<Option<Dir>, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         let Some((first, remaining)) = directory.components.split_first() else {
-            return self
-                .root(directory.root)
+            return Self::root(&owner, directory.root)
                 .try_clone()
                 .map(Some)
                 .map_err(|error| {
@@ -104,12 +105,12 @@ impl ArtifactTreeMedia<'_> {
                 });
         };
         let Some(mut current) =
-            open_optional_directory(self.owner, self.root(directory.root), first)?
+            open_optional_directory(&owner, Self::root(&owner, directory.root), first)?
         else {
             return Ok(None);
         };
         for component in remaining {
-            let Some(next) = open_optional_directory(self.owner, &current, component)? else {
+            let Some(next) = open_optional_directory(&owner, &current, component)? else {
                 return Ok(None);
             };
             current = next;
@@ -129,22 +130,23 @@ impl ArtifactTreeMedia<'_> {
         root: ArtifactTreeRoot,
         components: &[String],
     ) -> Result<Dir, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         let Some((first, remaining)) = components.split_first() else {
-            return self.root(root).try_clone().map_err(|error| {
+            return Self::root(&owner, root).try_clone().map_err(|error| {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
             });
         };
-        let mut current = open_directory(self.owner, self.root(root), first)?;
+        let mut current = open_directory(&owner, Self::root(&owner, root), first)?;
         for component in remaining {
-            current = open_directory(self.owner, &current, component)?;
+            current = open_directory(&owner, &current, component)?;
         }
         Ok(current)
     }
 
-    pub(super) fn root(&self, root: ArtifactTreeRoot) -> &Dir {
+    pub(super) fn root(owner: &FilesystemMediaOwner, root: ArtifactTreeRoot) -> &Dir {
         match root {
-            ArtifactTreeRoot::Families => self.owner.families().handle().directory(),
-            ArtifactTreeRoot::Staging => self.owner.staging().handle().directory(),
+            ArtifactTreeRoot::Families => owner.families().handle().directory(),
+            ArtifactTreeRoot::Staging => owner.staging().handle().directory(),
         }
     }
 }

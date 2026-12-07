@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use super::{ShutdownFenceDenial, ShutdownFlushPolicy, ShutdownReport};
 
@@ -21,6 +21,8 @@ impl ShutdownFence {
             admission: AtomicU64::new(0),
             drain: Mutex::new(Drain {
                 drained_inflight_ops: 0,
+                #[cfg(feature = "certification-test-authority")]
+                waiting_for_operations: false,
                 close: CloseState::Pending,
             }),
             changed: Condvar::new(),
@@ -31,6 +33,20 @@ impl ShutdownFence {
     pub(in crate::physical_runtime) fn enter_op(
         &self,
     ) -> Result<InFlightOpGuard<'_>, ShutdownFenceDenial> {
+        self.admit()?;
+        Ok(InFlightOpGuard { fence: self })
+    }
+
+    pub(in crate::physical_runtime) fn enter_owned(
+        self: &Arc<Self>,
+    ) -> Result<OwnedInFlightOpGuard, ShutdownFenceDenial> {
+        self.admit()?;
+        Ok(OwnedInFlightOpGuard {
+            fence: Arc::clone(self),
+        })
+    }
+
+    fn admit(&self) -> Result<(), ShutdownFenceDenial> {
         let mut admission = self.admission.load(Ordering::Acquire);
         while admission & FENCED == 0 {
             assert!(admission & INFLIGHT_MASK < INFLIGHT_MASK);
@@ -40,7 +56,7 @@ impl ShutdownFence {
                 Ordering::AcqRel,
                 Ordering::Acquire,
             ) {
-                Ok(_) => return Ok(InFlightOpGuard { fence: self }),
+                Ok(_) => return Ok(()),
                 Err(current) => admission = current,
             }
         }
@@ -79,13 +95,45 @@ impl ShutdownFence {
         Ok(attempt.complete(final_materialized_generation, durable_wal_lsn))
     }
 
-    fn wait_for_close_turn(&self) -> CloseTurn<'_> {
+    pub(in crate::physical_runtime) fn await_admitted_operations(&self) {
+        drop(self.drained());
+    }
+
+    fn drained(&self) -> std::sync::MutexGuard<'_, Drain> {
+        let mut drain = self.drain.lock().expect("shutdown drain poisoned");
+        while self.admission.load(Ordering::Acquire) & INFLIGHT_MASK != 0 {
+            #[cfg(feature = "certification-test-authority")]
+            {
+                drain.waiting_for_operations = true;
+                self.changed.notify_all();
+            }
+            drain = self.changed.wait(drain).expect("shutdown drain poisoned");
+        }
+        #[cfg(feature = "certification-test-authority")]
+        {
+            drain.waiting_for_operations = false;
+        }
+        drain
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn await_observed_drain(
+        &self,
+        timeout: std::time::Duration,
+    ) -> bool {
         let drain = self.drain.lock().expect("shutdown drain poisoned");
+        let (drain, _) = self
+            .changed
+            .wait_timeout_while(drain, timeout, |drain| !drain.waiting_for_operations)
+            .expect("shutdown drain poisoned");
+        drain.waiting_for_operations
+    }
+
+    fn wait_for_close_turn(&self) -> CloseTurn<'_> {
         let mut drain = self
             .changed
-            .wait_while(drain, |drain| {
-                self.admission.load(Ordering::Acquire) & INFLIGHT_MASK != 0
-                    || matches!(drain.close, CloseState::Closing)
+            .wait_while(self.drained(), |drain| {
+                matches!(drain.close, CloseState::Closing)
             })
             .expect("shutdown drain poisoned");
 
@@ -143,8 +191,21 @@ impl Drop for InFlightOpGuard<'_> {
     }
 }
 
+/// An operation that must keep its admission while mutating its own handle.
+pub(in crate::physical_runtime) struct OwnedInFlightOpGuard {
+    fence: Arc<ShutdownFence>,
+}
+
+impl Drop for OwnedInFlightOpGuard {
+    fn drop(&mut self) {
+        self.fence.leave_op();
+    }
+}
+
 struct Drain {
     drained_inflight_ops: u64,
+    #[cfg(feature = "certification-test-authority")]
+    waiting_for_operations: bool,
     close: CloseState,
 }
 

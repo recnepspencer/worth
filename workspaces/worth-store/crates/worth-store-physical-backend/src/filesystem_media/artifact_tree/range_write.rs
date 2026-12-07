@@ -1,3 +1,4 @@
+use super::super::artifact_tree_effects::synchronize_file_for_operation;
 use std::io::{Seek, SeekFrom};
 
 use worth_store_physical_format::RecordFrameCoordinate;
@@ -189,15 +190,15 @@ impl ArtifactTreeMedia<'_> {
     }
 
     fn write_exact(&self, request: ArtifactRangeWriteRequest<'_>) -> ArtifactRangeWriteOutcome {
+        let owner = self.operation_owner();
         let end = match request.validate() {
             Ok(end) => end,
             Err(failure) => return ArtifactRangeWriteOutcome::DeniedBeforeEffect(failure),
         };
-        if let Some(cache) = self.range_slot(request) {
+        if let Some(cache) = owner.artifact_handles().filter(|_| request.reuses_handle()) {
             return self.write_exact_reusing_handle(cache, request, end);
         }
-        let _coordination = match self
-            .owner
+        let _coordination = match owner
             .begin_artifact_mutation(vec![request.artifact.coordination_key()])
         {
             Ok(coordination) => coordination,
@@ -220,7 +221,7 @@ impl ArtifactTreeMedia<'_> {
                 ));
             }
         };
-        let sequence = match self.owner.mutation_sequence_for(&sequence_file) {
+        let sequence = match owner.mutation_sequence_for(&sequence_file) {
             Ok(sequence) => sequence,
             Err(error) => {
                 return ArtifactRangeWriteOutcome::DeniedBeforeEffect(ArtifactTreeFailure::io(
@@ -230,7 +231,7 @@ impl ArtifactTreeMedia<'_> {
             }
         };
         let _sequence = sequence.lock();
-        let effect = super::exact_write_effect::execute(self.owner, &mut file, request.bytes);
+        let effect = super::exact_write_effect::execute(&owner, &mut file, request.bytes);
         self.settle_exact_write(request, &file, effect)
     }
 
@@ -252,14 +253,15 @@ impl ArtifactTreeMedia<'_> {
         end: u64,
         file: &mut cap_std::fs::File,
     ) -> Result<(), ArtifactTreeFailure> {
-        let length = super::super::artifact_tree_effects::artifact_file_length(self.owner, file)?;
+        let owner = self.operation_owner();
+        let length = super::super::artifact_tree_effects::artifact_file_length(&owner, file)?;
         if !request.accepts_file_length(length, end) {
             return Err(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ));
         }
         if matches!(request.posture, ArtifactRangeWritePosture::CandidatePrefix) {
-            candidate_prefix::verify(self.owner, file, request.bytes, length)?;
+            candidate_prefix::verify(&owner, file, request.bytes, length)?;
         }
         file.seek(SeekFrom::Start(request.coordinate.offset()))
             .map(drop)
@@ -274,6 +276,7 @@ impl ArtifactTreeMedia<'_> {
         file: &cap_std::fs::File,
         effect: super::exact_write_effect::ExactWriteEffect,
     ) -> ArtifactRangeWriteOutcome {
+        let owner = self.operation_owner();
         match effect {
             super::exact_write_effect::ExactWriteEffect::DeniedBeforeEffect(failure) => {
                 ArtifactRangeWriteOutcome::DeniedBeforeEffect(failure)
@@ -284,7 +287,7 @@ impl ArtifactTreeMedia<'_> {
                 operation,
             } => ArtifactRangeWriteOutcome::Indeterminate(IndeterminateArtifactRangeWrite::new(
                 failure,
-                self.owner.identity(),
+                owner.identity(),
                 self.store,
                 request.coordinate,
                 request.bytes,
@@ -303,20 +306,17 @@ impl ArtifactTreeMedia<'_> {
         file: &cap_std::fs::File,
         operation: crate::filesystem_media::MediaOperationIdentity,
     ) -> ArtifactRangeWriteOutcome {
+        let owner = self.operation_owner();
         let durability = match request.durability {
             ArtifactRangeWriteDurabilityRequirement::BufferedWrite => {
                 ArtifactRangeWriteDurability::BufferedWriteCompleted
             }
             ArtifactRangeWriteDurabilityRequirement::FileDataSynchronization => {
-                if let Err(failure) =
-                    super::super::artifact_tree_effects::synchronize_file_for_operation(
-                        self.owner, file, operation,
-                    )
-                {
+                if let Err(failure) = synchronize_file_for_operation(&owner, file, operation) {
                     return ArtifactRangeWriteOutcome::Indeterminate(
                         IndeterminateArtifactRangeWrite::new(
                             failure,
-                            self.owner.identity(),
+                            owner.identity(),
                             self.store,
                             request.coordinate,
                             request.bytes,
@@ -329,7 +329,7 @@ impl ArtifactTreeMedia<'_> {
             }
         };
         let mut receipt = CompletedArtifactRangeWrite::buffered(
-            self.owner.identity(),
+            owner.identity(),
             self.store,
             request.coordinate,
             request.bytes,

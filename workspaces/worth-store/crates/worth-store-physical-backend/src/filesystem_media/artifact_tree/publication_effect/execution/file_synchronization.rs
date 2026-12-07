@@ -41,12 +41,13 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         strength: SyncStrength,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         let key = artifact.coordination_key();
-        let _coordination = match self.owner.begin_artifact_append_mutation(key.clone()) {
+        let _coordination = match owner.begin_artifact_append_mutation(key.clone()) {
             Ok(coordination) => coordination,
             Err(_) => return denied(),
         };
-        let cache = self.owner.artifact_handles();
+        let cache = owner.artifact_handles();
         let (lease, cached) = cache.map_or((None, None), |cache| {
             let (lease, cached) = cache.take_append(&key);
             (Some(lease), cached)
@@ -77,11 +78,12 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         strength: SyncStrength,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         let effect = ArtifactTreePublicationEffect::FileSynchronization(artifact.clone());
         let CachedArtifactAppend { file, sequence, .. } = open;
         let _sequence = sequence.lock();
         let Some((operation, attempt)) =
-            begin_identified(self.owner, MediaOperationRole::SynchronizeFileState, 0)
+            begin_identified(&owner, MediaOperationRole::SynchronizeFileState, 0)
         else {
             return denied();
         };
@@ -100,7 +102,7 @@ impl ArtifactTreeMedia<'_> {
                 self.indeterminate(effect, operation, None)
             }
             Ok(()) => {
-                self.owner.boundary().counters().file_sync(strength);
+                owner.boundary().counters().file_sync(strength);
                 attempt.completed(0);
                 self.completed(effect, operation)
             }

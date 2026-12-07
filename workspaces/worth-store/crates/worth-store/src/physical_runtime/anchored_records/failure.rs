@@ -276,12 +276,14 @@ pub enum AnchoredRecordMemberDamage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AnchoredRecordsDenial {
+    Shutdown(crate::physical_runtime::ShutdownFenceDenial),
     ServingRequiresInspection,
 }
 
 impl std::fmt::Display for AnchoredRecordsDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Shutdown(_) => formatter.write_str("the physical runtime is shutting down"),
             Self::ServingRequiresInspection => {
                 formatter.write_str("the physical runtime requires inspection")
             }

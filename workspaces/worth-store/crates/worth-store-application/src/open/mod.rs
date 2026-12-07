@@ -278,7 +278,6 @@ pub fn admit_home(
             query_corrections,
             query_obligations,
             query_dispatch,
-            signal_close_probe: std::sync::Mutex::new(None),
             world_preparation: None,
             opening_observation,
             transition,

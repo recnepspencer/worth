@@ -21,8 +21,7 @@ use crate::physical_runtime::{
     RetainedWalTailLimit, ServingPhysicalRuntime, WalSegmentByteLimit, WalSegmentInventoryLimit,
 };
 
-/// A fresh Store home initialized through production admission.
-fn initialize(root: &Path) -> ServingPhysicalRuntime {
+fn admit_media(root: &Path) -> crate::physical_runtime::MediaOwnedPhysicalRuntime {
     let runtime = PhysicalStore::admit(
         PhysicalRuntimeAdmission::new(MonotonicClock::system(), root).unwrap(),
     )
@@ -35,6 +34,12 @@ fn initialize(root: &Path) -> ServingPhysicalRuntime {
     else {
         panic!("filesystem media admission must succeed");
     };
+    media
+}
+
+fn initialization(
+    media: &crate::physical_runtime::MediaOwnedPhysicalRuntime,
+) -> PhysicalRecordInitialization {
     let TransitionOutcome::Success(durability) = PhysicalDurabilityDeclaration::builder()
         .group_commit(
             GroupCommitLimit::new(NonZeroU32::new(8).unwrap()),
@@ -66,7 +71,12 @@ fn initialize(root: &Path) -> ServingPhysicalRuntime {
         .admit(format)
         .unwrap();
     let access = PhysicalRecordAccessPolicy::builder().admit(format).unwrap();
-    let request = PhysicalRecordInitialization::new(format, placement, access, durability);
+    PhysicalRecordInitialization::new(format, placement, access, durability)
+}
+
+fn initialize(root: &Path) -> ServingPhysicalRuntime {
+    let media = admit_media(root);
+    let request = initialization(&media);
     let TransitionOutcome::Success(serving) = media.initialize_record_store(request).into_raw()
     else {
         panic!("record store initialization must succeed");
@@ -78,7 +88,7 @@ fn initialize(root: &Path) -> ServingPhysicalRuntime {
 fn store_close_refuses_a_queued_admission_at_once_and_awaits_the_last_permit() {
     let directory = tempfile::tempdir().unwrap();
     let serving = initialize(directory.path());
-    let executor = Arc::clone(serving.parts.dispatch_admission.executor());
+    let executor = Arc::clone(serving.admit_parts().unwrap().dispatch_admission.executor());
     let background = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
     // Fill the background share: the first bounded wait that expires proves
     // every background permit is held here.
@@ -137,4 +147,133 @@ fn store_close_refuses_a_queued_admission_at_once_and_awaits_the_last_permit() {
         executor.admit_effect(&after, &[]).err(),
         Some(ExecutorRefusal::ShuttingDown)
     );
+}
+
+#[test]
+fn fenced_close_drains_a_real_root_capture_and_reopens_with_retained_handles() {
+    use super::{ShutdownFenceDenial, ShutdownFlushPolicy};
+    use crate::physical_runtime::durability::CertificationReadRootCaptureStage;
+    use crate::physical_runtime::executor::RefusalDisposition;
+    use crate::physical_runtime::{
+        PhysicalMutationDeadline, PhysicalMutationIdempotencyIssuanceDenial,
+        PhysicalMutationIdempotencyMaterial, PhysicalMutationPreparationStale,
+        PhysicalMutationRequest, PhysicalOpenMode, PhysicalReadProtectionDenial, RecordAppendBatch,
+    };
+
+    let directory = tempfile::tempdir().unwrap();
+    let serving = Arc::new(initialize(directory.path()));
+    let store = serving.store_identity();
+    let idle = serving.clone();
+    let active = serving.clone();
+    let late = serving.clone();
+    let submission = late.record_submission();
+    let key = submission
+        .issue_idempotency_key(PhysicalMutationIdempotencyMaterial::new([8; 32]))
+        .unwrap();
+    let write = PhysicalMutationRequest::platform_durable(
+        key,
+        PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
+    );
+    let placement = PhysicalRecordPlacementPolicy::builder()
+        .manifest_capacity(ManifestEntryCapacity::new(64).unwrap())
+        .admit(AdmittedPhysicalRecordFormat::admit(
+            PhysicalRecordFormatDeclaration::builder().admit().unwrap(),
+        ))
+        .unwrap();
+    let batch = RecordAppendBatch::try_from_iter([vec![42; 96]]).unwrap();
+    let capture = serving
+        .admit_parts()
+        .unwrap()
+        .publication
+        .pause_next_root_capture(CertificationReadRootCaptureStage::BeforeRootLock);
+    let read = std::thread::spawn(move || {
+        let reader = active
+            .records()
+            .expect("the already admitted root capture completes");
+        (active, reader)
+    });
+    if !capture.await_arrival() {
+        drop(capture);
+        panic!("the physical root capture must arrive at its pause");
+    }
+    serving.begin_shutdown();
+    assert!(matches!(
+        submission
+            .prepare_durable_append(batch, placement, write)
+            .into_raw(),
+        TransitionOutcome::Stale(PhysicalMutationPreparationStale::AdmissionStopped)
+    ));
+
+    let late_write =
+        |submission: &crate::physical_runtime::PhysicalRecordSubmission| match submission
+            .issue_idempotency_key(PhysicalMutationIdempotencyMaterial::new([7; 32]))
+        {
+            Err(PhysicalMutationIdempotencyIssuanceDenial::Shutdown(denial)) => denial,
+            _ => panic!("a stale submission must refuse before issuing write authority"),
+        };
+    assert_eq!(late_write(&submission), ShutdownFenceDenial::ShuttingDown);
+    assert_eq!(
+        late_write(&late.record_submission()).disposition(),
+        RefusalDisposition::CancelledOrShuttingDown,
+    );
+    assert!(matches!(
+        idle.records(),
+        Err(PhysicalReadProtectionDenial::Shutdown(
+            ShutdownFenceDenial::ShuttingDown
+        ))
+    ));
+
+    let (send, receive) = mpsc::channel();
+    let closer = serving.clone();
+    let finish = std::thread::spawn(move || {
+        send.send(closer.finish_shutdown(ShutdownFlushPolicy::FlushAndClose))
+            .unwrap();
+    });
+    assert!(matches!(
+        receive.recv_timeout(Duration::from_millis(30)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    capture.release();
+    let (active, reader) = read.join().unwrap();
+    let report = receive
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    finish.join().unwrap();
+    assert!(!report.already_shut_down);
+    assert_eq!(report.drained_inflight_ops, 1);
+    assert_eq!(
+        idle.finish_shutdown(ShutdownFlushPolicy::ImmediateFenceClose)
+            .unwrap(),
+        super::ShutdownReport {
+            already_shut_down: true,
+            ..report.clone()
+        },
+    );
+    assert_eq!(
+        late_write(&submission),
+        ShutdownFenceDenial::AlreadyShutDown
+    );
+
+    let media = admit_media(directory.path());
+    let request = initialization(&media);
+    let reopened = PhysicalStore::open_or_recover(media, request, PhysicalOpenMode::OpenExisting)
+        .expect("the previous filesystem lease is released with every stale Arc still live");
+    assert_eq!(reopened.runtime.store_identity(), store);
+    assert_eq!(
+        reopened.report.recovered_generation,
+        report.final_materialized_generation
+    );
+    assert!(reopened.runtime.records().is_ok());
+    assert!(matches!(
+        active.records(),
+        Err(PhysicalReadProtectionDenial::Shutdown(
+            ShutdownFenceDenial::AlreadyShutDown
+        ))
+    ));
+    drop((idle, active, late, reader, serving));
+    reopened
+        .runtime
+        .finish_shutdown(ShutdownFlushPolicy::ImmediateFenceClose)
+        .unwrap();
 }

@@ -120,6 +120,13 @@ impl OrderedJournal<'_> {
         publication: &mut Option<OrderedJournalPublication>,
         interruption: &mut Option<Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<OrderedJournalPublicationStart, OrderedJournalOperationFailure> {
+        let _operation = self.runtime.enter_serving_operation().map_err(|denial| {
+            Failure::Idempotency(
+                crate::physical_runtime::PhysicalMutationIdempotencyIssuanceDenial::Shutdown(
+                    denial,
+                ),
+            )
+        })?;
         if let Some(stop) = interruption.as_ref().and_then(|v| v.check_live().err()) {
             return Err(OrderedJournalOperationFailure::OriginalRequestStopped(stop));
         }

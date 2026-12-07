@@ -33,12 +33,6 @@ pub(super) fn attach_medium(
         .signal_slot()
         .attach(image, Some(selected.clone()), request)
         .map_err(D::SignalMedium)?;
-    *home
-        .context
-        .signal_close_probe
-        .try_lock()
-        .map_err(|_| D::SignalMedium(SignalDurableMediumDenial::PublicationBusy))? =
-        Some(Arc::downgrade(&medium));
     Ok(medium)
 }
 

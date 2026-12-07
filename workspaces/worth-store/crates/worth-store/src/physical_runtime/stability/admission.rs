@@ -33,6 +33,7 @@ impl Default for PhysicalReadProtectionPolicy {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalReadProtectionDenial {
+    Shutdown(crate::physical_runtime::ShutdownFenceDenial),
     /// Every admitted acquisition slot is held by a reader or descendant session.
     ProtectionLimit,
     /// Capturing another distinct root would exceed the admitted root bound.

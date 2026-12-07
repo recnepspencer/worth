@@ -28,22 +28,20 @@ impl ArtifactTreeMedia<'_> {
         &self,
         artifact: &ArtifactTreeFile,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         let effect = ArtifactTreePublicationEffect::DurableRemoval(artifact.clone());
-        let _coordination = match self
-            .owner
-            .begin_artifact_namespace_mutation(vec![artifact.coordination_key()])
-        {
-            Ok(coordination) => coordination,
-            Err(_) => return denied(),
-        };
+        let _coordination =
+            match owner.begin_artifact_namespace_mutation(vec![artifact.coordination_key()]) {
+                Ok(coordination) => coordination,
+                Err(_) => return denied(),
+            };
         let directory = match self.open_directory(&artifact.directory) {
             Ok(directory) => directory,
             Err(failure) => {
                 return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure)
             }
         };
-        let Some((operation, attempt)) =
-            begin_identified(self.owner, MediaOperationRole::Delete, 0)
+        let Some((operation, attempt)) = begin_identified(&owner, MediaOperationRole::Delete, 0)
         else {
             return denied();
         };
@@ -59,7 +57,7 @@ impl ArtifactTreeMedia<'_> {
                 self.indeterminate(effect, operation, None)
             }
             Ok(()) => {
-                self.owner.boundary().counters().deletion();
+                owner.boundary().counters().deletion();
                 attempt.completed(0);
                 self.directory_sync_after_unlink(effect, operation, &directory)
             }
@@ -80,16 +78,17 @@ impl ArtifactTreeMedia<'_> {
         operation: crate::filesystem_media::MediaOperationIdentity,
         directory: &cap_std::fs::Dir,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         #[cfg(feature = "certification-test-authority")]
-        if self.owner.take_removal_directory_sync_failure() {
+        if owner.take_removal_directory_sync_failure() {
             return self.indeterminate(effect, operation, None);
         }
-        match synchronize_directory(self.owner, directory) {
+        match synchronize_directory(&owner, directory) {
             Ok(()) => self.completed(effect, operation),
             Err(failure) => ArtifactTreePublicationEffectOutcome::Indeterminate(
                 IndeterminateArtifactTreePublicationEffect {
                     failure,
-                    owner: self.owner.identity(),
+                    owner: owner.identity(),
                     store: self.store,
                     operation,
                     effect,

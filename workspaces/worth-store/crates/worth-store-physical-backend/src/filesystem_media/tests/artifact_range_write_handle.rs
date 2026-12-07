@@ -169,7 +169,8 @@ fn a_range_write_closes_a_related_append_handle_and_keeps_an_unrelated_one() {
             ArtifactAppendOutcome::Completed(_)
         )
     };
-    let cache = media.artifact_tree_owner().artifact_handles().unwrap();
+    let owner = media.artifact_tree_owner();
+    let cache = owner.artifact_handles().unwrap();
     assert!(appended(&segment, 4));
     assert!(write(&media, &file, 8));
     assert_eq!(

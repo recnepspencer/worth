@@ -72,6 +72,7 @@ impl ArtifactTreeMedia<'_> {
         binding: BackendQueueExecutionPlanBinding,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> ScheduledArtifactMetadataReadOutcome {
+        let owner = self.operation_owner();
         if file.file_name != artifact.file_name() {
             return denied(ArtifactTreeFailureKind::AccessLimitExceeded);
         }
@@ -95,13 +96,11 @@ impl ArtifactTreeMedia<'_> {
                 return ScheduledArtifactMetadataReadOutcome::DeniedBeforeEffect(failure)
             }
         };
-        match super::super::artifact_tree_effects::identified_artifact_file_length(
-            self.owner, &file,
-        ) {
+        match super::super::artifact_tree_effects::identified_artifact_file_length(&owner, &file) {
             Ok((operation, file_length)) => ScheduledArtifactMetadataReadOutcome::Completed(
                 CompletedScheduledArtifactMetadataRead {
                     physical: CompletedArtifactMetadataRead {
-                        owner: self.owner.identity(),
+                        owner: owner.identity(),
                         store: self.store,
                         artifact,
                         file_length,

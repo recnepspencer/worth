@@ -1,4 +1,4 @@
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush.rs:217-232 sha256:374f915fc1824ef1d0219863db7293b460f3ce311b0b1d24e905ff2ea72b1c86
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush.rs:220-235 sha256:374f915fc1824ef1d0219863db7293b460f3ce311b0b1d24e905ff2ea72b1c86
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush/mandatory.rs:18-61 sha256:21e2e997303199e3faa40981abde1b338c035b5faed4f3ffaf54b67bbbc57776
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/publication.rs:62-70 sha256:c1e5f49b89a9ab1fdc115131feff0cf48d299cdd237f66a47a1dd5d2371281bd
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/publication.rs:239-265 sha256:e770b8627d8f185cb74edb8e87d2200f4283e1ad47fdce53694846757306b676

@@ -62,6 +62,8 @@ impl RecordServingTerminalObservation {
 }
 
 pub struct ServingShutdownOutcome<Terminal> {
+    pub(in crate::physical_runtime) materialized_generation: u64,
+    pub(in crate::physical_runtime) durable_wal_lsn: u64,
     pub(in crate::physical_runtime) read_protection:
         crate::physical_runtime::PhysicalReadProtectionShutdown,
     pub(in crate::physical_runtime) media: MediaShutdownOutcome<Terminal>,

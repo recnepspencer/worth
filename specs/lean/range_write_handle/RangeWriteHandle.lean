@@ -73,9 +73,9 @@ it and after a range write into it is denied before its effect.
     denied write makes the next classification probe again.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/range_write/handle_reuse.rs:25-97 sha256:b81f56eea3cf79f221a44f8b6f7bf0417ff613fe3d647215aee38366409faac0
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/range_write.rs:191-198 sha256:3c763d94f8f37aa6c5c9e1708025916bfb8742e999edfe74a3853fcb355c4de6
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/range_write.rs:249-269 sha256:7c4dabc12669cf2a44825936bf269a1ea2c405640fe9200eb626d9b25e4b82f7
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/range_write/handle_reuse.rs:25-88 sha256:d4c9ff477c856133169850f0ba8fe82c85f58da7129c7cabff368c7adfa15b4b
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/range_write.rs:192-200 sha256:28b27e14bb6aee36ecfbe9227f36f630e726bf7a1ba737fb648669310191c088
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/range_write.rs:250-271 sha256:18650ced4ab791fef69d51a8b0f9869f51a60679ee58e8e03e7a72ed64fc198f
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/read_handle.rs:105-194 sha256:80592e97025aacd1da5d5d10bbdf1f245b39252343d0b4c50c0d24ea8f02c8f3
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:348-361 sha256:f77958b154a5798758eee6424efacd9c9cbafbff81b188b9e7d948b067a31476
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/arena_presence.rs:24-64 sha256:9137a09a7d1f5cc8b6ff2d798d0dd3d532a7294f81c008648d5df4f149bd302d

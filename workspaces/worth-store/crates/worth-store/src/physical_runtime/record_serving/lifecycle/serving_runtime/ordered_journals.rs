@@ -25,10 +25,11 @@ impl ServingPhysicalRuntime {
         &self,
         name: OrderedJournalName,
     ) -> Result<OrderedJournal<'_>, OrderedJournalDenial> {
+        let parts = self.admit_parts().map_err(OrderedJournalDenial::Shutdown)?;
         if !self.journal_registry.contains(name) {
             return Err(OrderedJournalDenial::Unregistered);
         }
-        if self.parts.work_runtime.health.requires_inspection() {
+        if parts.work_runtime.health.requires_inspection() {
             return Err(OrderedJournalDenial::ServingRequiresInspection);
         }
         Ok(OrderedJournal::new(self, name))
@@ -51,14 +52,15 @@ impl ServingPhysicalRuntime {
         &self,
         journals: [OrderedJournalName; N],
     ) -> Option<[OrderedJournalGrowth; N]> {
-        if self.parts.work_runtime.health.requires_inspection()
+        let parts = self.admit_parts().ok()?;
+        if parts.work_runtime.health.requires_inspection()
             || journals
                 .iter()
                 .any(|journal| !self.journal_registry.contains(*journal))
         {
             return None;
         }
-        let committed = self.parts.publication.committed_snapshot();
+        let committed = parts.publication.committed_snapshot();
         self.journal_growth
             .snapshot()
             .observe_all(journals, committed.record_anchor_table())
@@ -67,8 +69,11 @@ impl ServingPhysicalRuntime {
     /// Invalidates scheduling observations after a Home checkpoint is
     /// acknowledged. This resets derived counters and grants no coverage.
     pub fn reset_checkpoint_journal_growth(&self) {
+        let Ok(parts) = self.admit_parts() else {
+            return;
+        };
         let mut journals = self.ordered_journal_state();
-        let committed = self.parts.publication.committed_snapshot();
+        let committed = parts.publication.committed_snapshot();
         journals.reset_growth(std::sync::Arc::new(committed.record_anchors()));
     }
 

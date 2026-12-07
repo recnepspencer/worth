@@ -34,8 +34,6 @@ pub(crate) struct StoreJournalMedium {
     transition: Option<worth_proof::HomeProgramTransitionAuthority>,
     transition_required: Option<worth_proof::HomeProgramTransitionRequired>,
     serving: Option<Arc<ServingPhysicalRuntime>>,
-    #[cfg(debug_assertions)]
-    physical_owner_label: Option<Arc<()>>,
     placement: AdmittedRecordPlacementPolicy,
     cold_source: Option<Arc<crate::cold_source::StoreColdSource>>,
     checkpoint_selection: Arc<dyn crate::section::RelationalCheckpointSelectionSource>,
@@ -52,8 +50,6 @@ impl StoreJournalMedium {
             world_selection: None,
             transition: None,
             transition_required: None,
-            #[cfg(debug_assertions)]
-            physical_owner_label: Some(crate::physical_owner_labels::register::<Self>(&serving)),
             serving: Some(serving),
             placement,
             cold_source: Some(cold_source),
@@ -100,7 +96,12 @@ impl StoreJournalMedium {
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
     ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
-        let journal = self.cold_source.as_ref().expect("serving medium owns its source").placement.canonical();
+        let journal = self
+            .cold_source
+            .as_ref()
+            .expect("serving medium owns its source")
+            .placement
+            .canonical();
         if let Err(denial) = self.serving().ordered_journal(journal) {
             return publication_failure::unavailable(denial);
         }

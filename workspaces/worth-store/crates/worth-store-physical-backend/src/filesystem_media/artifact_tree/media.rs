@@ -12,10 +12,11 @@ use super::{
     ArtifactTreeDirectory, ArtifactTreeDirectoryEntry, ArtifactTreeFailure,
     ArtifactTreeFailureKind, ArtifactTreeFile,
 };
-use crate::filesystem_media::{FilesystemMediaOwner, MediaOperationRole, QualifiedFilesystemMedia};
+use crate::filesystem_media::qualified_owner::{ArtifactMediaAccess, ArtifactMediaOwner};
+use crate::filesystem_media::{MediaOperationRole, QualifiedFilesystemMedia};
 
 pub struct ArtifactTreeMedia<'media> {
-    pub(super) owner: &'media FilesystemMediaOwner,
+    pub(super) owner: ArtifactMediaAccess<'media>,
     pub(super) store: worth_store_physical_format::store_namespace::StableStoreIdentity,
     pub(super) execution_capability: &'media crate::AdmittedBackendCapabilityWitness,
 }
@@ -23,7 +24,7 @@ pub struct ArtifactTreeMedia<'media> {
 impl QualifiedFilesystemMedia {
     pub fn artifact_tree(&self) -> ArtifactTreeMedia<'_> {
         ArtifactTreeMedia {
-            owner: self.artifact_tree_owner(),
+            owner: ArtifactMediaAccess::Qualified(self),
             store: self.store_identity(),
             execution_capability: self.execution_capability(),
         }
@@ -31,18 +32,23 @@ impl QualifiedFilesystemMedia {
 }
 
 impl ArtifactTreeMedia<'_> {
+    pub(super) fn operation_owner(&self) -> ArtifactMediaOwner<'_> {
+        self.owner.borrow()
+    }
+
     pub fn list_bounded(
         &self,
         directory: &ArtifactTreeDirectory,
         maximum_entries: usize,
     ) -> Result<Vec<ArtifactTreeDirectoryEntry>, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         if maximum_entries == 0 {
             return Err(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ));
         }
         let directory = self.open_directory(directory)?;
-        let attempt = begin(self.owner, MediaOperationRole::ListDirectory, 0);
+        let attempt = begin(&owner, MediaOperationRole::ListDirectory, 0);
         if let Some(error) = attempt.fail_before_error() {
             attempt.denied();
             return Err(ArtifactTreeFailure::io(
@@ -71,10 +77,7 @@ impl ArtifactTreeMedia<'_> {
             }
             observed.push(super::directory_listing::classify_entry(entry)?);
         }
-        self.owner
-            .boundary()
-            .counters()
-            .listing_batch(observed.len());
+        owner.boundary().counters().listing_batch(observed.len());
         attempt.completed(0);
         Ok(observed)
     }
@@ -85,8 +88,9 @@ impl ArtifactTreeMedia<'_> {
         &self,
         directory: &ArtifactTreeDirectory,
     ) -> Result<Option<ArtifactTreeDirectoryEntry>, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         let directory = self.open_directory(directory)?;
-        let attempt = begin(self.owner, MediaOperationRole::ListDirectory, 0);
+        let attempt = begin(&owner, MediaOperationRole::ListDirectory, 0);
         if let Some(error) = attempt.fail_before_error() {
             attempt.denied();
             return Err(super::directory_listing::listing_failure(&error));
@@ -101,7 +105,7 @@ impl ArtifactTreeMedia<'_> {
             });
         match result {
             Ok(entry) => {
-                self.owner
+                owner
                     .boundary()
                     .counters()
                     .listing_batch(usize::from(entry.is_some()));
@@ -123,12 +127,13 @@ impl ArtifactTreeMedia<'_> {
     }
 
     pub fn file_exists(&self, artifact: &ArtifactTreeFile) -> Result<bool, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         let Some(directory) = self.open_optional_directory(&artifact.directory)? else {
             return Ok(false);
         };
         let mut options = OpenOptions::new();
         options.read(true).follow(FollowSymlinks::No);
-        let attempt = begin(self.owner, MediaOperationRole::OpenExisting, 0);
+        let attempt = begin(&owner, MediaOperationRole::OpenExisting, 0);
         if let Some(error) = attempt.fail_before_error() {
             attempt.denied();
             return Err(ArtifactTreeFailure::io(
@@ -159,8 +164,8 @@ impl ArtifactTreeMedia<'_> {
         &self,
         directory: &ArtifactTreeDirectory,
     ) -> Result<(), ArtifactTreeFailure> {
-        let _coordination = self
-            .owner
+        let owner = self.operation_owner();
+        let _coordination = owner
             .begin_artifact_namespace_mutation(vec![directory.coordination_key()])
             .map_err(|_| {
                 ArtifactTreeFailure::structural(ArtifactTreeFailureKind::DeniedBeforeEffect)
@@ -170,10 +175,10 @@ impl ArtifactTreeMedia<'_> {
             .split_last()
             .ok_or_else(|| ArtifactTreeFailure::structural(ArtifactTreeFailureKind::Damaged))?;
         if parent_components.is_empty() {
-            create_directory(self.owner, self.root(directory.root), name)
+            create_directory(&owner, Self::root(&owner, directory.root), name)
         } else {
             let parent = self.open_components(directory.root, parent_components)?;
-            create_directory(self.owner, &parent, name)
+            create_directory(&owner, &parent, name)
         }
     }
 
@@ -208,14 +213,14 @@ impl ArtifactTreeMedia<'_> {
         &self,
         artifact: &ArtifactTreeFile,
     ) -> Result<(), ArtifactTreeFailure> {
-        let _coordination = self
-            .owner
+        let owner = self.operation_owner();
+        let _coordination = owner
             .begin_artifact_namespace_mutation(vec![artifact.coordination_key()])
             .map_err(|_| {
                 ArtifactTreeFailure::structural(ArtifactTreeFailureKind::DeniedBeforeEffect)
             })?;
         let directory = self.open_directory(&artifact.directory)?;
-        let attempt = begin(self.owner, MediaOperationRole::Delete, 0);
+        let attempt = begin(&owner, MediaOperationRole::Delete, 0);
         if let Some(error) = attempt.fail_before_error() {
             attempt.denied();
             return Err(ArtifactTreeFailure::io(
@@ -231,9 +236,9 @@ impl ArtifactTreeMedia<'_> {
                 ))
             }
             Ok(()) => {
-                self.owner.boundary().counters().deletion();
+                owner.boundary().counters().deletion();
                 attempt.completed(0);
-                synchronize_directory(self.owner, &directory)
+                synchronize_directory(&owner, &directory)
             }
             Err(error) => {
                 attempt.denied();
@@ -250,10 +255,11 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         limit: u64,
     ) -> Result<Vec<u8>, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         let directory = self.open_directory(&artifact.directory)?;
         let mut options = OpenOptions::new();
         options.read(true).follow(FollowSymlinks::No);
-        let open = begin(self.owner, MediaOperationRole::OpenExisting, 0);
+        let open = begin(&owner, MediaOperationRole::OpenExisting, 0);
         if let Some(error) = open.fail_before_error() {
             open.denied();
             return Err(ArtifactTreeFailure::io(
@@ -276,11 +282,11 @@ impl ArtifactTreeMedia<'_> {
                 return Err(ArtifactTreeFailure::io(kind, &error));
             }
         };
-        let length = artifact_file_length(self.owner, &file)?;
+        let length = artifact_file_length(&owner, &file)?;
         if length > limit || length > usize::MAX as u64 {
             return Err(ArtifactTreeFailure::limit(length, limit));
         }
-        let read = begin(self.owner, MediaOperationRole::PositionedRead, length);
+        let read = begin(&owner, MediaOperationRole::PositionedRead, length);
         if let Some(error) = read.fail_before_error() {
             read.denied();
             return Err(ArtifactTreeFailure::io(
@@ -329,8 +335,9 @@ impl ArtifactTreeMedia<'_> {
         &self,
         directory: &ArtifactTreeDirectory,
     ) -> Result<bool, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         let directory = self.open_directory(directory)?;
-        directory_has_entries(self.owner, &directory)
+        directory_has_entries(&owner, &directory)
     }
 
     pub fn directory_has_other_entry(
@@ -338,22 +345,23 @@ impl ArtifactTreeMedia<'_> {
         directory: &ArtifactTreeDirectory,
         selected: &str,
     ) -> Result<bool, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         validate_component(selected)
             .map_err(|_| ArtifactTreeFailure::structural(ArtifactTreeFailureKind::Damaged))?;
         let directory = self.open_directory(directory)?;
-        directory_has_other_entry(self.owner, &directory, selected)
+        directory_has_other_entry(&owner, &directory, selected)
     }
 }
 
 impl<'media> ArtifactTreeMedia<'media> {
     #[cfg(feature = "recovery-runtime-owner")]
     pub(in crate::filesystem_media) fn for_recovery(
-        owner: &'media FilesystemMediaOwner,
+        owner: &'media crate::filesystem_media::FilesystemMediaOwner,
         store: worth_store_physical_format::store_namespace::StableStoreIdentity,
         execution_capability: &'media crate::AdmittedBackendCapabilityWitness,
     ) -> Self {
         Self {
-            owner,
+            owner: ArtifactMediaAccess::Recovery(owner),
             store,
             execution_capability,
         }

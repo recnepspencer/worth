@@ -38,7 +38,6 @@ struct ApplicationHomeRecoveryCustodyBody {
     descriptor: crate::descriptor::HomeDescriptor,
     checkpoint: super::checkpoint_result::HomeCloseCheckpointResult,
     physical: Option<PhysicalCloseCustody>,
-    signal_medium: Option<std::sync::Weak<crate::signal_medium::StoreSignalMedium>>,
     signal_owner_retirement:
         Option<worth_signal::facade::durability::SignalRetainedAuthoredHomeAllocation>,
     native: NativeCloseCustody,
@@ -78,10 +77,6 @@ impl ApplicationHomeRecoveryCustody {
             location: context.location,
             descriptor: context.descriptor,
             checkpoint,
-            signal_medium: context
-                .signal_close_probe
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
             signal_owner_retirement: context.signal_owner_retirement,
             physical: Some(PhysicalCloseCustody::Retained(context.serving)),
             native: NativeCloseCustody::NeverAttached,
@@ -115,10 +110,6 @@ impl ApplicationHomeRecoveryCustody {
             location: context.location,
             descriptor: context.descriptor,
             checkpoint: stored,
-            signal_medium: context
-                .signal_close_probe
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
             signal_owner_retirement: context.signal_owner_retirement,
             physical: Some(PhysicalCloseCustody::Retained(context.serving)),
             native: NativeCloseCustody::Prepared(native),
@@ -154,10 +145,6 @@ impl ApplicationHomeRecoveryCustody {
             location: context.location,
             descriptor: context.descriptor,
             checkpoint,
-            signal_medium: context
-                .signal_close_probe
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
             signal_owner_retirement: context.signal_owner_retirement,
             physical: Some(PhysicalCloseCustody::Retained(context.serving)),
             native: NativeCloseCustody::Serving(relational),

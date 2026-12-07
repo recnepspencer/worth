@@ -37,6 +37,9 @@ struct ShutdownProtocol<State, Terminate> {
     core: PhysicalRuntimeCore,
     record_owner: RecordServingOwner,
     publication_residue: RecordPublicationResidueObservation,
+    publication_flush_failed: bool,
+    materialized_generation: u64,
+    durable_wal_lsn: u64,
     mutation: crate::physical_runtime::PhysicalMutationShutdown,
     mutation_cost: crate::physical_runtime::PhysicalMutationCostSnapshot,
     checkpoint: crate::physical_runtime::PhysicalCheckpointShutdown,
@@ -133,6 +136,12 @@ impl<Terminate> ShutdownProtocol<CheckpointDrained, Terminate> {
             core,
             record_owner,
             publication_residue,
+            publication_flush_failed: publication.flush_failed,
+            materialized_generation: publication.roots.current().generation(),
+            durable_wal_lsn: publication
+                .wal_tail
+                .durable_lsn_end()
+                .map_or(0, |lsn| lsn.get()),
             mutation,
             mutation_cost,
             checkpoint,
@@ -287,6 +296,7 @@ impl<Terminate> ShutdownProtocol<ResidencyClosed, Terminate> {
                 .as_ref()
                 .expect("phase owns serving health")
                 .requires_inspection()
+                || self.publication_flush_failed
                 || !self.publication_residue.is_empty()
                 || self.mutation.requires_inspection()
                 || residency.requires_inspection(),
@@ -318,6 +328,8 @@ impl<Terminate> ShutdownProtocol<ResidencyClosed, Terminate> {
         self.progress
             .record(super::PhysicalStoreClosePhase::MediaReleased);
         ServingShutdownOutcome {
+            materialized_generation: self.materialized_generation,
+            durable_wal_lsn: self.durable_wal_lsn,
             media,
             read_protection: self.read_protection,
             records,
@@ -341,6 +353,9 @@ impl<State, Terminate> ShutdownProtocol<State, Terminate> {
             core: self.core,
             record_owner: self.record_owner,
             publication_residue: self.publication_residue,
+            publication_flush_failed: self.publication_flush_failed,
+            materialized_generation: self.materialized_generation,
+            durable_wal_lsn: self.durable_wal_lsn,
             mutation: self.mutation,
             mutation_cost: self.mutation_cost,
             checkpoint: self.checkpoint,

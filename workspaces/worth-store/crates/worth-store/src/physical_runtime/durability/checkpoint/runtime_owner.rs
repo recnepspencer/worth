@@ -33,6 +33,7 @@ pub(in crate::physical_runtime) struct PhysicalCheckpointRuntimeOwner {
 #[derive(Clone)]
 pub struct PhysicalCheckpointSubmission {
     owner: Weak<PhysicalCheckpointRuntimeOwner>,
+    fence: Option<Arc<crate::physical_runtime::shutdown::ShutdownFence>>,
 }
 
 struct PhysicalCheckpointLifecycleState {
@@ -107,6 +108,7 @@ impl PhysicalCheckpointRuntimeOwner {
     ) -> PhysicalCheckpointSubmission {
         PhysicalCheckpointSubmission {
             owner: Arc::downgrade(owner),
+            fence: None,
         }
     }
 
@@ -296,52 +298,7 @@ impl PhysicalCheckpointTerminalState {
     }
 }
 
-impl PhysicalCheckpointSubmission {
-    pub fn start_with_interruption_view(
-        &self,
-        request: PhysicalCheckpointRequest,
-        interruption: worth_execution::ExecutionInterruptionView,
-    ) -> PhysicalCheckpointStartOutcome {
-        let Some(owner) = self.owner.upgrade() else {
-            return TransitionOutcome::stale(PhysicalCheckpointStartStale::RuntimeClosing).into();
-        };
-        owner.start(request, Some(Arc::new(interruption)))
-    }
-
-    /// A checkpoint that observes the caller's cancellation and deadline
-    /// when `interruption` is present (a maintenance step or a publication
-    /// funding it on the caller's behalf).
-    pub(in crate::physical_runtime) fn start_observing(
-        &self,
-        request: PhysicalCheckpointRequest,
-        interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> PhysicalCheckpointStartOutcome {
-        let Some(owner) = self.owner.upgrade() else {
-            return TransitionOutcome::stale(PhysicalCheckpointStartStale::RuntimeClosing).into();
-        };
-        owner.start(request, interruption)
-    }
-
-    /// Observe the physical capture blocking a competing submission.
-    pub(in crate::physical_runtime) fn active_capture(&self) -> Option<PhysicalCheckpointHandle> {
-        let owner = self.owner.upgrade()?;
-        let lifecycle = owner.state();
-        if lifecycle.current_terminal {
-            return None;
-        }
-        lifecycle
-            .current
-            .as_ref()
-            .map(PhysicalCheckpointHandle::new)
-    }
-
-    pub fn start(&self, request: PhysicalCheckpointRequest) -> PhysicalCheckpointStartOutcome {
-        let Some(owner) = self.owner.upgrade() else {
-            return TransitionOutcome::stale(PhysicalCheckpointStartStale::RuntimeClosing).into();
-        };
-        owner.start(request, None)
-    }
-}
+mod submission;
 
 mod shutdown_observation;
 mod worker;

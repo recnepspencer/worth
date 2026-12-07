@@ -71,6 +71,9 @@ impl ServingPhysicalRuntime {
     /// before the call, including entries another writer is publishing, has
     /// left `Staged`.
     pub fn flush_staged_journal_entries(&self, interruption: Interruption) -> bool {
+        let Ok(_operation) = self.enter_serving_operation() else {
+            return self.staged_journal_entries() == 0;
+        };
         let Some(deadline) = self.unsettled_stage_deadline() else {
             return true;
         };

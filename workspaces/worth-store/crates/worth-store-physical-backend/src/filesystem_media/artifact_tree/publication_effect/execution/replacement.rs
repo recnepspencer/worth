@@ -39,11 +39,12 @@ impl ArtifactTreeMedia<'_> {
         source: &ArtifactTreeFile,
         destination: &ArtifactTreeFile,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         let effect = ArtifactTreePublicationEffect::Replacement {
             source: source.clone(),
             destination: destination.clone(),
         };
-        let _coordination = match self.owner.begin_artifact_namespace_mutation(vec![
+        let _coordination = match owner.begin_artifact_namespace_mutation(vec![
             source.coordination_key(),
             destination.coordination_key(),
         ]) {
@@ -88,7 +89,7 @@ impl ArtifactTreeMedia<'_> {
                 }
             };
         let Some((operation, attempt)) =
-            begin_identified(self.owner, MediaOperationRole::AtomicReplace, 0)
+            begin_identified(&owner, MediaOperationRole::AtomicReplace, 0)
         else {
             return denied();
         };
@@ -111,12 +112,12 @@ impl ArtifactTreeMedia<'_> {
             rename,
         ) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
-                self.owner.boundary().counters().replacement();
+                owner.boundary().counters().replacement();
                 attempt.indeterminate(0);
                 self.indeterminate(effect, operation, None)
             }
             Ok(()) => {
-                self.owner.boundary().counters().replacement();
+                owner.boundary().counters().replacement();
                 attempt.completed(0);
                 self.completed(effect, operation)
             }
@@ -142,7 +143,7 @@ pub(super) fn mutation_sequence(
             ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
         })?;
     media
-        .owner
+        .operation_owner()
         .mutation_sequence_for(&sequence_file)
         .map_err(|error| {
             ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)

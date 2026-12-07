@@ -30,6 +30,7 @@ impl ArtifactTreeMedia<'_> {
         current_selector: ArtifactTreeReplacement,
         bootstrap_catalog: ArtifactTreeReplacement,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         let effect = ArtifactTreePublicationEffect::RootProtocolReplacement {
             previous_selector: previous_selector.clone(),
             current_selector: current_selector.clone(),
@@ -45,7 +46,7 @@ impl ArtifactTreeMedia<'_> {
                 ]
             })
             .collect();
-        let _coordination = match self.owner.begin_artifact_namespace_mutation(keys) {
+        let _coordination = match owner.begin_artifact_namespace_mutation(keys) {
             Ok(coordination) => coordination,
             Err(_) => return denied(),
         };
@@ -59,11 +60,11 @@ impl ArtifactTreeMedia<'_> {
                 return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure)
             }
         };
-        let Some(operation) = self.owner.issue_operation_identity() else {
+        let Some(operation) = owner.issue_operation_identity() else {
             return denied();
         };
         for (index, replacement) in prepared.iter().enumerate() {
-            let attempt = self.owner.boundary().begin_operation(
+            let attempt = owner.boundary().begin_operation(
                 MediaOperationRole::AtomicReplace,
                 0,
                 MediaOperationCoordinates::for_path(operation, MediaPathRole::ArtifactOwned, None),
@@ -85,7 +86,7 @@ impl ArtifactTreeMedia<'_> {
                 attempt.indeterminate(0);
                 return self.indeterminate(effect, operation, Some(&error));
             }
-            self.owner.boundary().counters().replacement();
+            owner.boundary().counters().replacement();
             if attempt.effect_observation_is_indeterminate() {
                 attempt.indeterminate(0);
                 return self.indeterminate(effect, operation, None);

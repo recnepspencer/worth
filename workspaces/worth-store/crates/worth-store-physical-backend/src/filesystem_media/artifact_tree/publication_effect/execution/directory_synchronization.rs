@@ -35,14 +35,13 @@ impl ArtifactTreeMedia<'_> {
         &self,
         directory: &ArtifactTreeDirectory,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         let effect = ArtifactTreePublicationEffect::DirectorySynchronization(directory.clone());
-        let _coordination = match self
-            .owner
-            .begin_artifact_namespace_mutation(vec![directory.coordination_key()])
-        {
-            Ok(coordination) => coordination,
-            Err(_) => return denied(),
-        };
+        let _coordination =
+            match owner.begin_artifact_namespace_mutation(vec![directory.coordination_key()]) {
+                Ok(coordination) => coordination,
+                Err(_) => return denied(),
+            };
         let opened = if directory.components.is_empty() {
             None
         } else {
@@ -53,9 +52,11 @@ impl ArtifactTreeMedia<'_> {
                 }
             }
         };
-        let opened = opened.as_ref().unwrap_or_else(|| self.root(directory.root));
+        let opened = opened
+            .as_ref()
+            .unwrap_or_else(|| Self::root(&owner, directory.root));
         let Some((operation, attempt)) = begin_identified(
-            self.owner,
+            &owner,
             MediaOperationRole::SynchronizeDirectoryPublication,
             0,
         ) else {
@@ -78,7 +79,7 @@ impl ArtifactTreeMedia<'_> {
                 self.indeterminate(effect, operation, None)
             }
             Ok(()) => {
-                self.owner.boundary().counters().directory_sync();
+                owner.boundary().counters().directory_sync();
                 attempt.completed(0);
                 self.completed(effect, operation)
             }

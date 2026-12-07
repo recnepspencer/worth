@@ -23,17 +23,6 @@ use super::{
 };
 
 impl ArtifactTreeMedia<'_> {
-    /// The range slot `request` goes through; `None` for a candidate prefix
-    /// write and while a fault schedule is installed.
-    pub(super) fn range_slot(
-        &self,
-        request: ArtifactRangeWriteRequest<'_>,
-    ) -> Option<&ArtifactHandleCaches> {
-        self.owner
-            .artifact_handles()
-            .filter(|_| request.reuses_handle())
-    }
-
     /// Writes `request` through the range slot's handle when it names the
     /// same artifact, opening and caching one otherwise.
     pub(super) fn write_exact_reusing_handle(
@@ -42,8 +31,9 @@ impl ArtifactTreeMedia<'_> {
         request: ArtifactRangeWriteRequest<'_>,
         end: u64,
     ) -> ArtifactRangeWriteOutcome {
+        let owner = self.operation_owner();
         let key = request.artifact.coordination_key();
-        let _coordination = match self.owner.begin_artifact_range_write_mutation(key.clone()) {
+        let _coordination = match owner.begin_artifact_range_write_mutation(key.clone()) {
             Ok(coordination) => coordination,
             Err(_) => {
                 return ArtifactRangeWriteOutcome::DeniedBeforeEffect(
@@ -72,12 +62,13 @@ impl ArtifactTreeMedia<'_> {
         request: ArtifactRangeWriteRequest<'_>,
         end: u64,
     ) -> ArtifactRangeWriteOutcome {
+        let owner = self.operation_owner();
         let CachedArtifactAppend { file, sequence, .. } = open;
         let _sequence = sequence.lock();
         if let Err(failure) = self.position_write_target(request, end, file) {
             return ArtifactRangeWriteOutcome::DeniedBeforeEffect(failure);
         }
-        let effect = super::super::exact_write_effect::execute(self.owner, file, request.bytes);
+        let effect = super::super::exact_write_effect::execute(&owner, file, request.bytes);
         self.settle_exact_write(request, file, effect)
     }
 }

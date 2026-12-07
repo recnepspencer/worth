@@ -44,8 +44,6 @@ impl StoreColdSource {
             #[cfg(test)]
             canonical_journal_positions: std::sync::Mutex::new(Vec::new()),
             commit_read_observer: observer,
-            #[cfg(debug_assertions)]
-            physical_owner_label: Some(crate::physical_owner_labels::register::<Self>(&serving)),
             serving: Some(serving),
             _allocation_memory: memory,
         })

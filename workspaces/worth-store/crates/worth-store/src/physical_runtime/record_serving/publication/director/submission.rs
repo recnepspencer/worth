@@ -1,8 +1,11 @@
-use std::sync::Weak;
+use std::sync::{Arc, Weak};
+
+use crate::physical_runtime::shutdown::ShutdownFence;
 
 use worth_proof::NonEmpty;
 use worth_proof::TransitionOutcome;
 
+mod admission;
 mod blob_append;
 mod blob_reclaim;
 
@@ -22,18 +25,25 @@ use crate::physical_runtime::{
 #[derive(Clone)]
 pub struct PhysicalRecordSubmission {
     pub(super) director: Weak<RecordPublicationDirector>,
+    fence: Option<Arc<ShutdownFence>>,
 }
 
 #[cfg_attr(not(feature = "certification-test-authority"), allow(dead_code))]
 impl PhysicalRecordSubmission {
     pub(super) const fn new(director: Weak<RecordPublicationDirector>) -> Self {
-        Self { director }
+        Self {
+            director,
+            fence: None,
+        }
     }
 
     pub fn issue_idempotency_key(
         &self,
         material: PhysicalMutationIdempotencyMaterial,
     ) -> Result<PhysicalMutationIdempotencyKey, PhysicalMutationIdempotencyIssuanceDenial> {
+        let _operation = self
+            .enter()
+            .map_err(PhysicalMutationIdempotencyIssuanceDenial::Shutdown)?;
         let director = self
             .director
             .upgrade()
@@ -47,14 +57,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let director = match self.director.upgrade() {
-            Some(director) => director,
-            None => {
-                return TransitionOutcome::stale(
-                    PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-                )
-                .into()
-            }
+        let director = match self.admitted_director() {
+            Ok(admission) => admission,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_durable_append(
             batch,
@@ -71,14 +76,9 @@ impl PhysicalRecordSubmission {
         manifest_capacity_transition: PhysicalManifestCapacityTransition,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let director = match self.director.upgrade() {
-            Some(director) => director,
-            None => {
-                return TransitionOutcome::stale(
-                    PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-                )
-                .into()
-            }
+        let director = match self.admitted_director() {
+            Ok(admission) => admission,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_durable_append(batch, placement, manifest_capacity_transition, request)
     }
@@ -88,14 +88,9 @@ impl PhysicalRecordSubmission {
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {
-        let director = match self.director.upgrade() {
-            Some(director) => director,
-            None => {
-                return TransitionOutcome::stale(
-                    PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-                )
-                .into()
-            }
+        let director = match self.admitted_director() {
+            Ok(admission) => admission,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_selected_segment_rewrite(placement, request, 1)
     }
@@ -108,14 +103,9 @@ impl PhysicalRecordSubmission {
         request: PhysicalMutationRequest,
         record: super::super::super::PhysicalRecordId,
     ) -> PhysicalMutationPreparationOutcome {
-        let director = match self.director.upgrade() {
-            Some(director) => director,
-            None => {
-                return TransitionOutcome::stale(
-                    PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-                )
-                .into()
-            }
+        let director = match self.admitted_director() {
+            Ok(admission) => admission,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_extent_record_rewrite(placement, request, record.persisted())
     }
@@ -126,14 +116,9 @@ impl PhysicalRecordSubmission {
         request: PhysicalMutationRequest,
         pages: u32,
     ) -> PhysicalMutationPreparationOutcome {
-        let director = match self.director.upgrade() {
-            Some(director) => director,
-            None => {
-                return TransitionOutcome::stale(
-                    PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-                )
-                .into()
-            }
+        let director = match self.admitted_director() {
+            Ok(admission) => admission,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_selected_segment_rewrite(placement, request, pages)
     }
@@ -147,9 +132,9 @@ impl PhysicalRecordSubmission {
         Vec<super::artifact_scope::PlannedInlineRewriteArtifact>,
         super::artifact_scope::InlineArtifactRewritePlanDenial,
     > {
-        let director = self.director.upgrade().ok_or(
-            super::artifact_scope::InlineArtifactRewritePlanDenial::PublicationAuthorityReleased,
-        )?;
+        let director = self.admitted_director().map_err(|_| {
+            super::artifact_scope::InlineArtifactRewritePlanDenial::PublicationAuthorityReleased
+        })?;
         director.plan_inline_artifact_rewrites(count)
     }
 
@@ -159,14 +144,9 @@ impl PhysicalRecordSubmission {
         request: PhysicalMutationRequest,
         artifact: super::artifact_scope::PlannedInlineRewriteArtifact,
     ) -> PhysicalMutationPreparationOutcome {
-        let director = match self.director.upgrade() {
-            Some(director) => director,
-            None => {
-                return TransitionOutcome::stale(
-                    PhysicalMutationPreparationStale::PublicationAuthorityReleased,
-                )
-                .into()
-            }
+        let director = match self.admitted_director() {
+            Ok(admission) => admission,
+            Err(denial) => return TransitionOutcome::stale(denial).into(),
         };
         director.prepare_planned_inline_artifact(placement, request, artifact)
     }
@@ -175,7 +155,7 @@ impl PhysicalRecordSubmission {
         &self,
         prepared: crate::physical_runtime::PreparedPhysicalMutation,
     ) -> crate::physical_runtime::PhysicalPreSealCancellationOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalPreSealCancellationOutcome::NotCancelled {
                 prepared,
                 cause: crate::physical_runtime::PhysicalPreSealCancellationDenial::
@@ -189,7 +169,7 @@ impl PhysicalRecordSubmission {
         &self,
         members: NonEmpty<crate::physical_runtime::PreparedPhysicalMutation>,
     ) -> crate::physical_runtime::PhysicalWalGroupAppendOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalWalGroupAppendOutcome::NotAdmitted {
                 members,
                 cause: crate::physical_runtime::PhysicalWalGroupAppendFailureCause::RuntimeReleased,
@@ -213,15 +193,15 @@ impl PhysicalRecordSubmission {
         &self,
         continuation: crate::physical_runtime::PhysicalWalGroupAppendContinuation,
     ) -> crate::physical_runtime::PhysicalWalGroupAppendOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return continuation.runtime_released();
         };
         director.wal.continue_prepared_group(continuation)
     }
 
     pub fn wal_observation(&self) -> Option<crate::physical_runtime::PhysicalWalObservation> {
-        self.director
-            .upgrade()
+        self.admitted_director()
+            .ok()
             .map(|director| director.wal.observation())
     }
 
@@ -229,7 +209,7 @@ impl PhysicalRecordSubmission {
         &self,
         appended: crate::physical_runtime::SealedPhysicalDurabilityGroupMembers,
     ) -> crate::physical_runtime::PhysicalWalGroupBarrierOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalWalGroupBarrierOutcome::BarrierNotStarted {
                 appended,
                 cause:
@@ -246,7 +226,7 @@ impl PhysicalRecordSubmission {
         &self,
         durable: crate::physical_runtime::WalDurablePhysicalMutation,
     ) -> crate::physical_runtime::PhysicalDataDispatchOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalDataDispatchOutcome::NotStarted {
                 durable,
                 cause:
@@ -261,7 +241,7 @@ impl PhysicalRecordSubmission {
         basis: crate::physical_runtime::PhysicalDurabilityGroupBasis,
         members: NonEmpty<crate::physical_runtime::DataSettledPhysicalMutation>,
     ) -> crate::physical_runtime::PhysicalDataSettledGroupAdmissionOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return Err(
                 crate::physical_runtime::RejectedDataSettledPhysicalMutationMembers::
                     runtime_released(members),
@@ -289,7 +269,7 @@ impl PhysicalRecordSubmission {
         &self,
         settled: crate::physical_runtime::DataSettledPhysicalMutationMembers,
     ) -> crate::physical_runtime::PhysicalRootPublicationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalRootPublicationPreparationOutcome::
                 runtime_released(settled);
         };
@@ -302,7 +282,7 @@ impl PhysicalRecordSubmission {
         &self,
         planning: crate::physical_runtime::RootPublicationPlanningMembers,
     ) -> crate::physical_runtime::PhysicalRootPublicationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalRootPublicationPreparationOutcome::from_result(
                 Err(
                     crate::physical_runtime::durability::PhysicalRootPublicationPreparationFailure::
@@ -319,7 +299,7 @@ impl PhysicalRecordSubmission {
         &self,
         candidate: crate::physical_runtime::RootPublicationCandidatePlan,
     ) -> crate::physical_runtime::PhysicalRootPublicationPreparationOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalRootPublicationPreparationOutcome::from_result(
                 Err(
                     crate::physical_runtime::durability::PhysicalRootPublicationPreparationFailure::
@@ -336,7 +316,7 @@ impl PhysicalRecordSubmission {
         &self,
         prepared: crate::physical_runtime::RootPublicationPreparedPhysicalMutationMembers,
     ) -> crate::physical_runtime::PhysicalRootReplacementOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalRootReplacementOutcome::runtime_released(
                 prepared,
             );
@@ -348,7 +328,7 @@ impl PhysicalRecordSubmission {
         &self,
         replaced: crate::physical_runtime::RootReplacedPhysicalMutationMembers,
     ) -> crate::physical_runtime::PhysicalRootNamespaceDurabilityOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalRootNamespaceDurabilityOutcome::
                 runtime_released(replaced);
         };
@@ -359,7 +339,7 @@ impl PhysicalRecordSubmission {
         &self,
         durable: crate::physical_runtime::RootNamespaceDurablePhysicalMutationMembers,
     ) -> crate::physical_runtime::PhysicalCurrentRootAdvanceOutcome {
-        let Some(director) = self.director.upgrade() else {
+        let Ok(director) = self.admitted_director() else {
             return crate::physical_runtime::PhysicalCurrentRootAdvanceOutcome::
                 InspectionRequired(
                     crate::physical_runtime::IndeterminatePhysicalCurrentRootAdvance::

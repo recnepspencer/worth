@@ -19,7 +19,7 @@ impl ApplicationHomeRecoveryCustody {
             return self.refused(denial);
         }
         loop {
-            match self.poll_physical_close_step() {
+            match self.wait_for_physical_close_step() {
                 PhysicalReleaseStep::Pending => {}
                 PhysicalReleaseStep::Closed => return self.into_closed(),
                 PhysicalReleaseStep::Refused(denial) => return self.refused(denial),
@@ -27,7 +27,6 @@ impl ApplicationHomeRecoveryCustody {
             if let Err(cause) = interrupted(execution) {
                 return self.refused(ApplicationHomeCloseDenial::Execution(cause));
             }
-            std::thread::sleep(std::time::Duration::from_millis(1));
         }
     }
 
@@ -37,75 +36,52 @@ impl ApplicationHomeRecoveryCustody {
         execution: &ExecutionRequest<'_, '_>,
         start: PhysicalCloseStart,
     ) -> Result<(), ApplicationHomeCloseDenial> {
-        if !matches!(self.body().physical, Some(PhysicalCloseCustody::Retained(_))) {
-            return Ok(());
-        }
         let body = self.body_mut();
-        let PhysicalCloseCustody::Retained(serving) =
-            body.physical.take().expect("live physical custody")
-        else {
-            unreachable!("checked retained posture above")
+        let Some(PhysicalCloseCustody::Retained(serving)) = &body.physical else {
+            return Ok(());
         };
-        if let Err(cause) = interrupted(execution) {
-            body.physical = Some(PhysicalCloseCustody::Retained(serving));
-            return Err(ApplicationHomeCloseDenial::Execution(cause));
-        }
-        let serving = match Arc::try_unwrap(serving) {
-            Ok(serving) => serving,
-            Err(serving) => {
-                let holders = super::super::physical_holders::observe(
-                    &serving,
-                    body.signal_medium.as_ref(),
-                );
-                body.physical = Some(PhysicalCloseCustody::Retained(serving));
-                return Err(ApplicationHomeCloseDenial::PhysicalCustodyRetained(holders));
+        interrupted(execution).map_err(ApplicationHomeCloseDenial::Execution)?;
+        let task = start.start(serving).map_err(|error| {
+            ApplicationHomeCloseDenial::PhysicalCloseStartFailed {
+                kind: error.kind(),
+                detail: error.to_string(),
             }
-        };
-        match start.start(serving) {
-            Ok(task) => {
-                body.physical = Some(PhysicalCloseCustody::Running(task));
-                Ok(())
-            }
-            Err(refused) => {
-                let (serving, error) = refused.into_parts();
-                body.physical = Some(PhysicalCloseCustody::Retained(Arc::new(serving)));
-                Err(ApplicationHomeCloseDenial::PhysicalCloseStartFailed {
-                    kind: error.kind(),
-                    detail: error.to_string(),
-                })
-            }
-        }
+        })?;
+        body.physical = Some(PhysicalCloseCustody::Running(task));
+        Ok(())
     }
 
     #[inline(never)]
-    fn poll_physical_close_step(&mut self) -> PhysicalReleaseStep {
+    fn wait_for_physical_close_step(&mut self) -> PhysicalReleaseStep {
         let body = self.body_mut();
         match body.physical.take().expect("live physical custody") {
-            PhysicalCloseCustody::Running(task) => match task.poll() {
-                PhysicalStoreCloseTaskPoll::Pending(task) => {
-                    body.physical = Some(PhysicalCloseCustody::Running(task));
-                    PhysicalReleaseStep::Pending
-                }
-                PhysicalStoreCloseTaskPoll::Failed(failure) => {
-                    let cause = *failure.cause();
-                    body.physical = Some(PhysicalCloseCustody::Failed(failure));
-                    PhysicalReleaseStep::Refused(ApplicationHomeCloseDenial::PhysicalCloseFailed(
-                        cause,
-                    ))
-                }
-                PhysicalStoreCloseTaskPoll::Completed(outcome) => match outcome {
-                    PhysicalStoreCloseOutcome::Closed { shutdown, .. } => {
-                        body.physical = Some(PhysicalCloseCustody::Closed(shutdown));
-                        PhysicalReleaseStep::Closed
+            PhysicalCloseCustody::Running(task) => {
+                match task.wait_for(std::time::Duration::from_millis(10)) {
+                    PhysicalStoreCloseTaskPoll::Pending(task) => {
+                        body.physical = Some(PhysicalCloseCustody::Running(task));
+                        PhysicalReleaseStep::Pending
                     }
-                    outcome @ PhysicalStoreCloseOutcome::InspectionRequired { .. } => {
-                        body.physical = Some(PhysicalCloseCustody::InspectionRequired(outcome));
+                    PhysicalStoreCloseTaskPoll::Failed(failure) => {
+                        let cause = *failure.cause();
+                        body.physical = Some(PhysicalCloseCustody::Failed(failure));
                         PhysicalReleaseStep::Refused(
-                            ApplicationHomeCloseDenial::PhysicalInspectionRequired,
+                            ApplicationHomeCloseDenial::PhysicalCloseFailed(cause),
                         )
                     }
-                },
-            },
+                    PhysicalStoreCloseTaskPoll::Completed(outcome) => match outcome {
+                        PhysicalStoreCloseOutcome::Closed { shutdown, .. } => {
+                            body.physical = Some(PhysicalCloseCustody::Closed(shutdown));
+                            PhysicalReleaseStep::Closed
+                        }
+                        outcome @ PhysicalStoreCloseOutcome::InspectionRequired { .. } => {
+                            body.physical = Some(PhysicalCloseCustody::InspectionRequired(outcome));
+                            PhysicalReleaseStep::Refused(
+                                ApplicationHomeCloseDenial::PhysicalInspectionRequired,
+                            )
+                        }
+                    },
+                }
+            }
             PhysicalCloseCustody::InspectionRequired(outcome) => {
                 body.physical = Some(PhysicalCloseCustody::InspectionRequired(outcome));
                 PhysicalReleaseStep::Refused(ApplicationHomeCloseDenial::PhysicalInspectionRequired)
@@ -135,9 +111,9 @@ impl ApplicationHomeRecoveryCustody {
             _location: body.location,
             _descriptor: body.descriptor,
             _world: body.world_composition.map(|composition| {
-                composition
-                    .into_retired()
-                    .unwrap_or_else(|_| unreachable!("physical close follows actual Bridge retirement"))
+                composition.into_retired().unwrap_or_else(|_| {
+                    unreachable!("physical close follows actual Bridge retirement")
+                })
             }),
             _signal: body.signal_owner_retirement,
             _world_owner: body.world_owner.into_retired(),

@@ -12,7 +12,7 @@ pub(super) struct ArtifactMutationCoordinator {
 }
 
 #[derive(Debug)]
-struct ArtifactPathReservation {
+pub(super) struct ArtifactPathReservation {
     coordinator: Arc<ArtifactMutationCoordinator>,
     paths: Vec<String>,
 }
@@ -125,12 +125,10 @@ impl<'owner> CoordinatedArtifactNamespaceMutation<'owner> {
         &self.paths.paths
     }
 
-    pub(super) fn release_namespace(self) -> CoordinatedArtifactMutation<'owner> {
+    pub(super) fn release_namespace(self) -> ArtifactPathReservation {
         let Self { namespace, paths } = self;
-        CoordinatedArtifactMutation {
-            _ownership: namespace.into_ownership(),
-            paths,
-        }
+        drop(namespace);
+        paths
     }
 }
 

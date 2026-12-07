@@ -262,6 +262,7 @@ fn preparation_refusal(refusal: &Preparation) -> Disposition {
 
 fn idempotency_refusal(denial: PhysicalMutationIdempotencyIssuanceDenial) -> Disposition {
     match denial {
+        PhysicalMutationIdempotencyIssuanceDenial::Shutdown(denial) => denial.disposition(),
         PhysicalMutationIdempotencyIssuanceDenial::DurabilityAuthorityReleased => {
             Disposition::CancelledOrShuttingDown
         }

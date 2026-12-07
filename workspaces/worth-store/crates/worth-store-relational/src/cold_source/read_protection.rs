@@ -13,9 +13,8 @@ use worth_relational::facade::{
     branch::RelationalBranchTransitionSequence, publication::PatchStreamPosition,
 };
 use worth_store::physical_runtime::{
-    AnchoredRecordProtectedMembership,
-    PhysicalCheckpointReadProtectionDenial as Capture, PhysicalRecordReader,
-    ServingPhysicalRuntime,
+    AnchoredRecordProtectedMembership, PhysicalCheckpointReadProtectionDenial as Capture,
+    PhysicalRecordReader, ServingPhysicalRuntime,
 };
 pub(super) struct StoreCheckpointReadCut {
     pub(super) reader: PhysicalRecordReader,
@@ -23,8 +22,6 @@ pub(super) struct StoreCheckpointReadCut {
     issuer: Weak<StoreColdSource>,
     pub(super) bounds: Bounds,
     pub(super) serving: Arc<ServingPhysicalRuntime>,
-    #[cfg(debug_assertions)]
-    _physical_owner_label: Arc<()>,
     _memory: Option<ExecutionMemoryReservation>,
 }
 impl StoreColdSource {
@@ -77,11 +74,7 @@ impl StoreColdSource {
             self.serving()
                 .anchored_records()
                 .map_err(|_| Refusal::Storage(Cause::SourceUnavailable))?
-                .protected_membership_from(
-                    &reader,
-                    request,
-                    self.placement.checkpoint(),
-                )
+                .protected_membership_from(&reader, request, self.placement.checkpoint())
                 .map_err(|failure| match failure {
                     worth_store::physical_runtime::AnchoredRecordReadFailure::Execution(cause) => {
                         Refusal::from(cause)
@@ -114,10 +107,6 @@ impl StoreColdSource {
                 membership,
                 issuer: self.weak_self.clone(),
                 bounds,
-                #[cfg(debug_assertions)]
-                _physical_owner_label: crate::physical_owner_labels::register::<
-                    StoreCheckpointReadCut,
-                >(self.serving()),
                 serving: Arc::clone(self.serving()),
                 _memory: memory,
             }),

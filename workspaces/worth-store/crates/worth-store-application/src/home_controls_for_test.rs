@@ -130,9 +130,11 @@ impl crate::ReadmittedApplicationHome {
 
     pub fn abort_for_test(self) {
         drop(self.relational);
-        if let Ok(serving) = std::sync::Arc::try_unwrap(self.context.serving) {
-            let _aborted = serving.abort();
-        }
+        let serving = self.context.serving;
+        serving.begin_shutdown();
+        let _aborted = serving.finish_shutdown(
+            worth_store::physical_runtime::ShutdownFlushPolicy::ImmediateFenceClose,
+        );
     }
 }
 
@@ -146,8 +148,8 @@ impl crate::RecoveredPhysicalHome {
             serving, request, ..
         } = self;
         drop(request);
-        if let Ok(serving) = std::sync::Arc::try_unwrap(serving) {
-            let _closed = serving.close();
-        }
+        serving.begin_shutdown();
+        let _closed = serving
+            .finish_shutdown(worth_store::physical_runtime::ShutdownFlushPolicy::FlushAndClose);
     }
 }

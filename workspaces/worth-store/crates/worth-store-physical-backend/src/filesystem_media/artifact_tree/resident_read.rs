@@ -50,8 +50,9 @@ impl ArtifactTreeMedia<'_> {
         limit: u64,
         allocate: impl FnOnce(usize) -> Result<Vec<u8>, E>,
     ) -> Result<Vec<u8>, ArtifactTreeAllocatedReadFailure<E>> {
-        let length = artifact_file_length(self.owner, file)
-            .map_err(ArtifactTreeAllocatedReadFailure::Media)?;
+        let owner = self.operation_owner();
+        let length =
+            artifact_file_length(&owner, file).map_err(ArtifactTreeAllocatedReadFailure::Media)?;
         if length > limit || length > usize::MAX as u64 {
             return Err(ArtifactTreeAllocatedReadFailure::Media(
                 ArtifactTreeFailure::limit(length, limit),
@@ -105,14 +106,14 @@ impl ArtifactTreeMedia<'_> {
         length: usize,
         allocate: impl FnOnce(usize) -> Result<Vec<u8>, E>,
     ) -> Result<Vec<u8>, ArtifactTreeAllocatedReadFailure<E>> {
+        let owner = self.operation_owner();
         let end = offset.checked_add(length as u64).ok_or_else(|| {
             ArtifactTreeAllocatedReadFailure::Media(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ))
         })?;
         if end
-            > artifact_file_length(self.owner, file)
-                .map_err(ArtifactTreeAllocatedReadFailure::Media)?
+            > artifact_file_length(&owner, file).map_err(ArtifactTreeAllocatedReadFailure::Media)?
         {
             return Err(ArtifactTreeAllocatedReadFailure::Media(
                 ArtifactTreeFailure::structural(ArtifactTreeFailureKind::Damaged),
@@ -154,7 +155,8 @@ fn read_exact_owned<E>(
     bytes: &mut [u8],
 ) -> Result<(), ArtifactTreeAllocatedReadFailure<E>> {
     let requested = bytes.len() as u64;
-    let read = begin(media.owner, MediaOperationRole::PositionedRead, requested);
+    let owner = media.operation_owner();
+    let read = begin(&owner, MediaOperationRole::PositionedRead, requested);
     if let Some(error) = read.fail_before_error() {
         read.denied();
         return Err(ArtifactTreeAllocatedReadFailure::Media(

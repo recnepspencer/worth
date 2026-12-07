@@ -39,12 +39,6 @@ impl PhysicalWorkReadinessOwner {
         Arc::clone(&self.bindings)
     }
 
-    pub(in crate::physical_runtime) fn binding_observations(
-        &self,
-    ) -> Box<[crate::physical_runtime::PhysicalSignalAspectBindingObservation]> {
-        self.bindings.observations()
-    }
-
     /// Grants readiness to `admitted` when its aspect binding is installed.
     pub(in crate::physical_runtime) fn request(
         &self,

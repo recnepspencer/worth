@@ -25,6 +25,7 @@ pub struct PhysicalScopedAllocationAdmission<'runtime> {
     frame_ports: &'runtime RecordFramePorts,
     runtime: RuntimeIdentity,
     generation: LifecycleGeneration,
+    fence: Option<&'runtime crate::physical_runtime::shutdown::ShutdownFence>,
 }
 
 impl<'runtime> PhysicalScopedAllocationAdmission<'runtime> {
@@ -37,7 +38,16 @@ impl<'runtime> PhysicalScopedAllocationAdmission<'runtime> {
             frame_ports,
             runtime,
             generation,
+            fence: None,
         }
+    }
+
+    pub(in crate::physical_runtime) fn fenced(
+        mut self,
+        fence: &'runtime crate::physical_runtime::shutdown::ShutdownFence,
+    ) -> Self {
+        self.fence = Some(fence);
+        self
     }
 
     /// Charges temporary bytes to the Recovery scope.
@@ -98,6 +108,16 @@ impl<'runtime> PhysicalScopedAllocationAdmission<'runtime> {
         &self,
         bytes: NonZeroU64,
     ) -> Result<StoreScopedAllocation<'runtime, Scope>, PhysicalScopedAllocationFailure> {
+        let _operation = self
+            .fence
+            .map(|fence| fence.enter_op())
+            .transpose()
+            .map_err(|_| {
+                PhysicalScopedAllocationFailure::from_denial(
+                    worth_store_buffer_pool::PhysicalResidencyDenial::PoolClosed,
+                    self.generation,
+                )
+            })?;
         let grant = self
             .frame_ports
             .begin_operation(Scope::VALUE, bytes)

@@ -290,7 +290,8 @@ pub use recovery_yieldpoint::{
 };
 pub use runtime::AdmittedPhysicalRuntime;
 pub use shutdown::{
-    AbortedRuntime, ClosedRuntime, ShutdownFenceDenial, ShutdownFlushPolicy, ShutdownReport,
+    AbortedRuntime, ClosedRuntime, ShutdownFailure, ShutdownFenceDenial, ShutdownFlushPolicy,
+    ShutdownReport,
 };
 pub use stability::{
     PhysicalCheckpointReadProtectionDenial, PhysicalProtectedRootObservation,

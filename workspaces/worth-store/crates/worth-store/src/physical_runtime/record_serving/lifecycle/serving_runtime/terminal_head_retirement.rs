@@ -21,7 +21,14 @@ impl ServingPhysicalRuntime {
         key: ReleaseCustodyHeadKeyV1,
         charge: ReleaseHeadCapacityCharge,
     ) -> Result<AdmittedTerminalHeadRetirement, TerminalHeadRetirementAdmissionDenial> {
-        self.parts
+        let parts = self.read_parts().map_err(|denial| {
+            TerminalHeadRetirementAdmissionDenial::Claim(
+                crate::physical_runtime::durability::PhysicalBlobSessionClaimDenial::Protection(
+                    denial,
+                ),
+            )
+        })?;
+        parts
             .publication
             .admit_terminal_head_retirement(claim, inspector, key, charge)
     }
@@ -30,7 +37,10 @@ impl ServingPhysicalRuntime {
         &self,
         publication: &TerminalHeadPublicationExcluded,
     ) -> Result<TerminalHeadNoRetryClaim, TerminalHeadRetryClaimDenial> {
-        self.parts
+        let parts = self
+            .admit_parts()
+            .map_err(|_| TerminalHeadRetryClaimDenial::OwnerReleased)?;
+        parts
             .publication
             .attest_no_terminal_head_retry_claim(publication)
     }
@@ -40,7 +50,10 @@ impl ServingPhysicalRuntime {
         attempt: &PhysicalReclaimAttempt,
         completed: &CompletedPhysicalMutation,
     ) -> Result<(), ReleaseCertificateCapacityDenial> {
-        self.parts
+        let parts = self
+            .admit_parts()
+            .map_err(|_| ReleaseCertificateCapacityDenial::SelectedLedgerUnavailable)?;
+        parts
             .publication
             .commit_terminal_head_retirement(attempt, completed)
     }

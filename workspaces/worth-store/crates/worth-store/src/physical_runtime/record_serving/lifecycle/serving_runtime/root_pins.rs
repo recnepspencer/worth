@@ -10,7 +10,8 @@ use worth_store_ordered_journal::facade::OrderedJournalName;
 impl ServingPhysicalRuntime {
     /// Borrows the home's durable root pins.
     pub fn root_pins(&self) -> Result<PhysicalRootPins<'_>, RootPinDenial> {
-        if self.parts.work_runtime.health.requires_inspection() {
+        let parts = self.admit_parts().map_err(RootPinDenial::Shutdown)?;
+        if parts.work_runtime.health.requires_inspection() {
             return Err(RootPinDenial::StorageUnavailable);
         }
         Ok(PhysicalRootPins::new(self))
@@ -22,16 +23,16 @@ impl ServingPhysicalRuntime {
         policy: RootPinDropPolicy,
         payload: Vec<u8>,
     ) -> Result<(RootPinId, DurablePhysicalRootManifest), RootPinDenial> {
-        self.parts
-            .publication
-            .pin_current_root(parent, policy, payload)
+        let parts = self.admit_parts().map_err(RootPinDenial::Shutdown)?;
+        parts.publication.pin_current_root(parent, policy, payload)
     }
 
     /// Writes every unpublished WAL-first commit to media before a durable pin
     /// entry names one of their roots: chain publication writes each root a
     /// live pin holds. A refused publication refuses the pin.
     pub(in crate::physical_runtime) fn publish_pinned_roots(&self) -> Result<(), RootPinDenial> {
-        self.parts
+        let parts = self.admit_parts().map_err(RootPinDenial::Shutdown)?;
+        parts
             .publication
             .publish_committed_chain()
             .map(drop)
@@ -43,8 +44,10 @@ impl ServingPhysicalRuntime {
         &self,
         root: DurablePhysicalRootManifest,
     ) -> Result<PhysicalRecordReader, PhysicalReadProtectionDenial> {
+        let parts = self.read_parts()?;
         let lease = self.root_protection().capture(&root)?;
         Ok(self.reader_from_captured_root(
+            &parts,
             std::sync::Arc::new(crate::physical_runtime::durability::CommittedRoot::on_media(root)),
             lease,
         ))
@@ -53,6 +56,9 @@ impl ServingPhysicalRuntime {
     /// Replay the pin journal before this runtime is handed out. A Store
     /// whose registry declares no pin journal holds no durable pins.
     pub(in crate::physical_runtime) fn restore_root_pins(&self) {
+        let parts = self
+            .admit_parts()
+            .expect("pin restoration precedes serving");
         let registry = self.root_protection();
         let pins = registry.pins();
         let prior = pins.take_staged();
@@ -71,7 +77,7 @@ impl ServingPhysicalRuntime {
             crate::physical_runtime::stability::durable_pins::restore::replay(
                 &journal,
                 prior,
-                self.parts.publication.current_root(),
+                parts.publication.current_root(),
             )
             .ok()
         });

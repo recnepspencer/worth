@@ -1,12 +1,11 @@
+use std::sync::{Arc, Mutex};
+
 use crate::physical_runtime::{
     instance::{PhysicalStoreInstanceFoundation, PhysicalStoreInstanceParts},
-    media_ownership::PhysicalMediaObserver,
+    shutdown::ShutdownFence,
     RuntimeIdentity,
 };
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
-
-use super::super::lifecycle::record_observation::PhysicalRecordObserver;
-use super::super::RecordPublicationResidueObservation;
 
 mod blob_claim;
 mod committed_backlog;
@@ -25,9 +24,13 @@ pub use repack::{
 mod certification;
 #[cfg(feature = "certification-test-authority")]
 pub use certification::CertificationRetirementPause;
+mod observations;
+use observations::ServingObservations;
 mod ordered_journals;
 mod physical_work;
 mod record_reader;
+mod resources;
+use resources::ServingParts;
 mod recovery;
 mod retirement;
 mod root_pins;
@@ -41,8 +44,8 @@ mod terminal_head_retirement;
 pub struct ServingPhysicalRuntime {
     journal_registry: worth_store_ordered_journal::facade::OrderedJournalRegistry,
     journal_growth: std::sync::Arc<crate::physical_runtime::ordered_journal::JournalGrowthTally>,
-    scrub: crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner,
-    signal_overlay_publication: std::sync::Mutex<()>,
+    scrub: Mutex<Option<crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner>>,
+    signal_overlay_publication: std::sync::atomic::AtomicBool,
     blob_declarations: std::sync::Mutex<()>,
     blob_index_publications: std::sync::Mutex<()>,
     ordered_journals: std::sync::Arc<
@@ -51,7 +54,20 @@ pub struct ServingPhysicalRuntime {
     anchored_records:
         std::sync::Arc<std::sync::Mutex<crate::physical_runtime::AnchoredRecordState>>,
     anchored_membership: std::sync::Mutex<crate::physical_runtime::AnchoredMembershipCache>,
-    parts: PhysicalStoreInstanceParts,
+    parts: arc_swap::ArcSwapOption<PhysicalStoreInstanceParts>,
+    fence: Arc<ShutdownFence>,
+    media: Arc<worth_store_physical_backend::QualifiedFilesystemMedia>,
+    clock: worth_execution::MonotonicClock,
+    identity: RuntimeIdentity,
+    budget: crate::physical_runtime::StorageBudgetEnvelope,
+    format: super::super::AdmittedPhysicalRecordFormat,
+    access: super::super::AdmittedRecordAccessPolicy,
+    closeout: Mutex<shutdown::ServingCloseout>,
+    observations: ServingObservations,
+    root_protection: Arc<crate::physical_runtime::stability::RootProtectionRegistry>,
+    allocation_ports: super::super::RecordFramePorts,
+    records: super::super::PhysicalRecordSubmission,
+    checkpoints: crate::physical_runtime::PhysicalCheckpointSubmission,
 }
 
 impl ServingPhysicalRuntime {
@@ -64,10 +80,32 @@ impl ServingPhysicalRuntime {
             Ok(parts) => {
                 let journals =
                     crate::physical_runtime::ordered_journal::OrderedJournalState::default();
+                let fence = Arc::new(ShutdownFence::new());
+                let records =
+                    super::super::RecordPublicationDirector::submission(&parts.publication);
+                let checkpoints =
+                    crate::physical_runtime::durability::PhysicalCheckpointRuntimeOwner::submission(
+                        &parts.checkpoint,
+                    );
                 let serving = Self {
+                    observations: ServingObservations::new(&parts),
+                    root_protection: parts.read_protection.registry(),
+                    allocation_ports: parts.residency.ports().clone(),
+                    records: records.fenced(&fence),
+                    checkpoints: checkpoints.fenced(&fence),
                     journal_registry,
-                    scrub: crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner::new(),
-                    signal_overlay_publication: std::sync::Mutex::new(()),
+                    media: parts.work_runtime.executor.shared_media(),
+                    clock: parts.core.clock().clone(),
+                    identity: parts.core.runtime_identity(),
+                    budget: parts.core.storage_budget(),
+                    format: parts.format,
+                    access: parts.access,
+                    fence,
+                    closeout: Mutex::new(shutdown::ServingCloseout::default()),
+                    scrub: Mutex::new(Some(
+                        crate::physical_runtime::integrity::PhysicalIntegrityScrubOwner::new(),
+                    )),
+                    signal_overlay_publication: std::sync::atomic::AtomicBool::new(false),
                     blob_declarations: std::sync::Mutex::new(()),
                     blob_index_publications: std::sync::Mutex::new(()),
                     journal_growth: journals.growth.clone(),
@@ -76,7 +114,7 @@ impl ServingPhysicalRuntime {
                         std::sync::Mutex::new(Default::default()),
                     ),
                     anchored_membership: std::sync::Mutex::new(Default::default()),
-                    parts,
+                    parts: arc_swap::ArcSwapOption::from_pointee(parts),
                 };
                 // Durable pins are restored before any retirement can run.
                 serving.restore_root_pins();
@@ -97,32 +135,28 @@ impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime) fn root_protection(
         &self,
     ) -> std::sync::Arc<crate::physical_runtime::stability::RootProtectionRegistry> {
-        self.parts.read_protection.registry()
+        self.root_protection.clone()
     }
 
     pub(in crate::physical_runtime) fn monotonic_clock(&self) -> &worth_execution::MonotonicClock {
-        self.parts.core.clock()
+        &self.clock
     }
 
     pub const fn runtime_identity(&self) -> RuntimeIdentity {
-        self.parts.core.runtime_identity()
+        self.identity
     }
 
     /// The coupled storage budget validated when this runtime was admitted.
     pub const fn storage_budget(&self) -> crate::physical_runtime::StorageBudgetEnvelope {
-        self.parts.core.storage_budget()
+        self.budget
     }
 
     pub fn store_identity(&self) -> StableStoreIdentity {
-        self.parts
-            .work_runtime
-            .executor
-            .record_serving_media()
-            .store_identity()
+        self.media.store_identity()
     }
 
     pub(in crate::physical_runtime) fn maximum_inline_record_bytes(&self) -> u32 {
-        self.parts.format.declaration().page_size().bytes()
+        self.format.declaration().page_size().bytes()
     }
 
     /// Serializes publication plus derived-index catch-up. A second blob
@@ -140,7 +174,7 @@ impl ServingPhysicalRuntime {
         placement: crate::physical_runtime::AdmittedRecordPlacementPolicy,
     ) -> usize {
         crate::physical_runtime::record_serving::planning::batch_placement::maximum_inline_payload_bytes(
-            self.parts.format,
+            self.format,
             placement,
         ) as usize
     }
@@ -152,7 +186,7 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::artifact_family::RegisteredDerivedFamily,
         crate::physical_runtime::artifact_family::RegisteredFamilyDenial,
     > {
-        self.parts.artifact_families.btree(family)
+        self.observations.artifact_families.btree(family)
     }
 
     /// Reports installed owners only after this serving Store has been built.
@@ -170,7 +204,10 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::PhysicalBlobFacade<'_>,
         crate::physical_runtime::BlobFacadeDenial,
     > {
-        if self.parts.work_runtime.health.requires_inspection() {
+        let parts = self
+            .admit_parts()
+            .map_err(crate::physical_runtime::BlobFacadeDenial::Shutdown)?;
+        if parts.work_runtime.health.requires_inspection() {
             return Err(crate::physical_runtime::BlobFacadeDenial::ServingRequiresInspection);
         }
         Ok(crate::physical_runtime::PhysicalBlobFacade::new(self))
@@ -184,7 +221,10 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::AnchoredRecords<'_>,
         crate::physical_runtime::AnchoredRecordsDenial,
     > {
-        if self.parts.work_runtime.health.requires_inspection() {
+        let parts = self
+            .admit_parts()
+            .map_err(crate::physical_runtime::AnchoredRecordsDenial::Shutdown)?;
+        if parts.work_runtime.health.requires_inspection() {
             return Err(crate::physical_runtime::AnchoredRecordsDenial::ServingRequiresInspection);
         }
         Ok(crate::physical_runtime::AnchoredRecords::new(self))
@@ -210,7 +250,7 @@ impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime) const fn record_access_policy(
         &self,
     ) -> crate::physical_runtime::record_serving::AdmittedRecordAccessPolicy {
-        self.parts.access
+        self.access
     }
 
     /// Captures a protected selected root and opens Store-owned derived-index access.
@@ -220,7 +260,12 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::PhysicalLayoutAccess<'_>,
         crate::physical_runtime::PhysicalLayoutDenial,
     > {
-        if self.parts.work_runtime.health.requires_inspection() {
+        let parts = self.admit_parts().map_err(|_| {
+            crate::physical_runtime::PhysicalLayoutDenial::RootProtection(
+                crate::physical_runtime::PhysicalReadProtectionDenial::Revoked,
+            )
+        })?;
+        if parts.work_runtime.health.requires_inspection() {
             return Err(crate::physical_runtime::PhysicalLayoutDenial::ServingRequiresInspection);
         }
         crate::physical_runtime::PhysicalLayoutAccess::from_serving(self)
@@ -242,120 +287,20 @@ impl ServingPhysicalRuntime {
         &self,
         coordinates: &[worth_store_physical_format::RecordFrameCoordinate],
     ) -> u64 {
-        self.parts
-            .residency
-            .ports()
+        let Ok(_operation) = self.fence.enter_op() else {
+            return 0;
+        };
+        self.allocation_ports
             .invalidate_completed_clean_frames(coordinates)
-    }
-
-    pub fn durability_observation(&self) -> crate::physical_runtime::PhysicalDurabilityObservation {
-        debug_assert_eq!(
-            self.parts.durability.runtime_identity(),
-            self.runtime_identity()
-        );
-        self.parts.durability.observation()
-    }
-
-    pub fn observed_staging_residue(&self) -> bool {
-        self.parts.publication.residue().staging_catalog_candidate()
-    }
-
-    pub fn observed_non_authoritative_residue(&self) -> bool {
-        !self.parts.publication.residue().is_empty()
-    }
-
-    pub fn publication_residue(&self) -> RecordPublicationResidueObservation {
-        self.parts.publication.residue()
-    }
-
-    pub fn physical_mutation_observation(
-        &self,
-    ) -> crate::physical_runtime::PhysicalMutationObservation {
-        self.parts.publication.mutation_observation()
-    }
-
-    pub fn media_counters(&self) -> worth_store_physical_backend::MediaCounterSnapshot {
-        self.parts
-            .work_runtime
-            .executor
-            .record_serving_media()
-            .counters()
-    }
-
-    /// Retained read-only access to this runtime's causal media counters.
-    /// It carries no handle or authority and keeps observing the same media
-    /// through checkpoint and close.
-    pub fn media_counter_observer(&self) -> worth_store_physical_backend::MediaCounterObserver {
-        self.parts
-            .work_runtime
-            .executor
-            .record_serving_media()
-            .counter_observer()
-    }
-
-    pub fn physical_recovery_journal_counters(
-        &self,
-    ) -> crate::physical_runtime::PhysicalRecoveryJournalCounters {
-        self.parts.work_runtime.executor.recovery_journal_counters()
-    }
-
-    pub const fn root_protocol_counters(
-        &self,
-    ) -> crate::physical_runtime::RootProtocolRouteCounters {
-        self.parts.root_protocol_counters
-    }
-
-    pub fn resident_admission_counters(
-        &self,
-    ) -> crate::physical_runtime::ResidentAdmissionCounters {
-        self.parts.residency.ports().resident_integrity_counters()
-    }
-
-    /// Returns read-only residency evidence for this serving Store generation.
-    ///
-    /// The observation exposes admitted limits and executed counters, never
-    /// pool, allocation, eviction, retry, dirty, or writeback authority.
-    pub fn residency_observation(&self) -> super::super::PhysicalResidencyObservation {
-        self.parts
-            .residency
-            .observation(self.parts.core.lifecycle_generation())
-    }
-
-    /// Returns the runtime-bound admission surface for successor physical bytes.
-    ///
-    /// Recovery, scrub, maintenance, verification, and blob adapters use this
-    /// surface to charge temporary operation memory to one exact Store scope.
-    /// The returned capability exposes no frame, pool, dispatch, or successor
-    /// policy authority.
-    pub fn physical_allocations(&self) -> super::super::PhysicalScopedAllocationAdmission<'_> {
-        super::super::PhysicalScopedAllocationAdmission::new(
-            self.parts.residency.ports(),
-            self.parts.core.runtime_identity(),
-            self.parts.core.lifecycle_generation(),
-        )
-    }
-
-    pub fn read_protection_observer(
-        &self,
-    ) -> crate::physical_runtime::PhysicalReadProtectionObserver {
-        self.parts.read_protection.observer()
-    }
-
-    pub fn record_submission(&self) -> super::super::PhysicalRecordSubmission {
-        super::super::RecordPublicationDirector::submission(&self.parts.publication)
-    }
-
-    /// Returns the managed checkpoint submission facade for this Store generation.
-    pub fn checkpoints(&self) -> crate::physical_runtime::PhysicalCheckpointSubmission {
-        crate::physical_runtime::durability::PhysicalCheckpointRuntimeOwner::submission(
-            &self.parts.checkpoint,
-        )
     }
 
     pub(in crate::physical_runtime) fn selected_completed_checkpoint(
         &self,
     ) -> Option<crate::physical_runtime::durability::CompletedDurableCheckpointWitness> {
-        self.parts.checkpoint.selected_completed_checkpoint()
+        self.admit_parts()
+            .ok()?
+            .checkpoint
+            .selected_completed_checkpoint()
     }
 
     /// Installs a bounded production C4 pause at one physical mutation seam.
@@ -366,7 +311,10 @@ impl ServingPhysicalRuntime {
         &self,
         checkpoint: crate::physical_runtime::production::PhysicalMutationCheckpoint,
     ) -> crate::physical_runtime::production::PhysicalMutationPauseGate {
-        self.parts.publication.pause_mutation_at(checkpoint)
+        self.admit_parts()
+            .expect("a pause requires serving")
+            .publication
+            .pause_mutation_at(checkpoint)
     }
 
     /// Installs a bounded production C4 pause at one checkpoint effect seam.
@@ -374,27 +322,9 @@ impl ServingPhysicalRuntime {
         &self,
         step: crate::physical_runtime::production::PhysicalCheckpointStep,
     ) -> crate::physical_runtime::production::PhysicalCheckpointPauseGate {
-        self.parts.checkpoint.pause_at(step)
-    }
-
-    pub fn observer(&self) -> PhysicalRecordObserver {
-        let (lifecycle, lease) = self.parts.core.media_observation_parts();
-        let serving_media = self.parts.work_runtime.executor.record_serving_media();
-        let media = PhysicalMediaObserver::for_record_serving(
-            self.runtime_identity(),
-            self.store_identity(),
-            serving_media.mutation_owner(),
-            serving_media.profile().clone(),
-            serving_media.counter_observer(),
-            lifecycle,
-            lease,
-        );
-        PhysicalRecordObserver::new(
-            media,
-            self.parts.record_owner.observer(),
-            self.parts.format,
-            self.parts.publication.current_root().generation(),
-            self.parts.publication.residue(),
-        )
+        self.admit_parts()
+            .expect("a pause requires serving")
+            .checkpoint
+            .pause_at(step)
     }
 }

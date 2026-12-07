@@ -27,7 +27,7 @@ pub use yieldpoint::{
 /// Sole owner of the qualified media route used by physical work. Every
 /// effect it dispatches passes the instance executor `io` first.
 pub(in crate::physical_runtime) struct PhysicalWorkExecutor {
-    media: QualifiedFilesystemMedia,
+    media: worth_store_physical_backend::ServingFilesystemMedia,
     io: std::sync::Arc<crate::physical_runtime::executor::PhysicalExecutor>,
     recovery: crate::physical_runtime::work::PhysicalEffectJournal,
     arenas: arena_presence::ExtentArenaPresence,
@@ -42,7 +42,7 @@ impl PhysicalWorkExecutor {
     ) -> Self {
         let recovery = crate::physical_runtime::work::PhysicalEffectJournal::new(&media);
         Self {
-            media,
+            media: media.into_serving(),
             io,
             recovery,
             arenas: arena_presence::ExtentArenaPresence::new(),
@@ -58,9 +58,7 @@ impl PhysicalWorkExecutor {
         crate::physical_runtime::work::PhysicalEffectRecoveryInventory::inspect(media, limit)
     }
 
-    pub(in crate::physical_runtime) const fn record_serving_media(
-        &self,
-    ) -> &QualifiedFilesystemMedia {
+    pub(in crate::physical_runtime) fn record_serving_media(&self) -> &QualifiedFilesystemMedia {
         &self.media
     }
 
@@ -70,7 +68,15 @@ impl PhysicalWorkExecutor {
         self.recovery.counters()
     }
 
-    pub(in crate::physical_runtime) fn into_media(self) -> QualifiedFilesystemMedia {
+    pub(in crate::physical_runtime) fn shared_media(
+        &self,
+    ) -> std::sync::Arc<QualifiedFilesystemMedia> {
+        self.media.shared_view()
+    }
+
+    pub(in crate::physical_runtime) fn into_media(
+        self,
+    ) -> worth_store_physical_backend::ServingFilesystemMedia {
         self.media
     }
 

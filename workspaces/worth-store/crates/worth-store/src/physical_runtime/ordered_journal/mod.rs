@@ -257,6 +257,7 @@ impl From<worth_store_ordered_journal::facade::FundedJournalFrameDenial>
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum OrderedJournalDenial {
+    Shutdown(crate::physical_runtime::ShutdownFenceDenial),
     Unregistered,
     ServingRequiresInspection,
 }

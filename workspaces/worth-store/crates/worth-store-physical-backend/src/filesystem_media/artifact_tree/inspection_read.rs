@@ -75,6 +75,7 @@ impl ArtifactTreeMedia<'_> {
         target: &mut [u8],
         binding: BackendQueueExecutionPlanBinding,
     ) -> ScheduledArtifactInspectionReadOutcome {
+        let owner = self.operation_owner();
         use ScheduledArtifactInspectionReadOutcome as Outcome;
         if target.len() != range.length() as usize {
             return Outcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
@@ -102,7 +103,7 @@ impl ArtifactTreeMedia<'_> {
             .try_clone()
             .and_then(|file| same_file::Handle::from_file(file.into_std()))
             .ok();
-        match super::exact_read_effect::execute(self.owner, &mut file, target) {
+        match super::exact_read_effect::execute(&owner, &mut file, target) {
             super::exact_read_effect::ExactReadEffect::DeniedBeforeEffect(failure) => {
                 Outcome::DeniedBeforeEffect(failure)
             }
@@ -134,7 +135,7 @@ impl ArtifactTreeMedia<'_> {
                 });
                 Outcome::Observed {
                     physical: ObservedArtifactInspectionRead {
-                        owner: self.owner.identity(),
+                        owner: owner.identity(),
                         store: self.store,
                         artifact: artifact.clone(),
                         range,

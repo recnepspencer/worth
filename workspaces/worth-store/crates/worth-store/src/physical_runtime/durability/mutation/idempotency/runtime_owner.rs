@@ -46,6 +46,7 @@ pub(in crate::physical_runtime) struct PhysicalMutationBindingCompactionCutover<
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalMutationIdempotencyIssuanceDenial {
+    Shutdown(crate::physical_runtime::ShutdownFenceDenial),
     DurabilityAuthorityReleased,
     LeaseGenerationExhausted,
 }

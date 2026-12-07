@@ -59,8 +59,9 @@ impl ArtifactTreeMedia<'_> {
         effect: ArtifactTreePublicationEffect,
         operation: MediaOperationIdentity,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         ArtifactTreePublicationEffectOutcome::Completed(CompletedArtifactTreePublicationEffect {
-            owner: self.owner.identity(),
+            owner: owner.identity(),
             store: self.store,
             operation,
             effect,
@@ -73,6 +74,7 @@ impl ArtifactTreeMedia<'_> {
         operation: MediaOperationIdentity,
         error: Option<&std::io::Error>,
     ) -> ArtifactTreePublicationEffectOutcome {
+        let owner = self.operation_owner();
         let failure = error.map_or_else(
             || ArtifactTreeFailure::structural(ArtifactTreeFailureKind::IndeterminateEffect),
             |error| ArtifactTreeFailure::io(ArtifactTreeFailureKind::IndeterminateEffect, error),
@@ -80,7 +82,7 @@ impl ArtifactTreeMedia<'_> {
         ArtifactTreePublicationEffectOutcome::Indeterminate(
             IndeterminateArtifactTreePublicationEffect {
                 failure,
-                owner: self.owner.identity(),
+                owner: owner.identity(),
                 store: self.store,
                 operation,
                 effect,

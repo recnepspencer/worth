@@ -56,7 +56,8 @@ impl ServingPhysicalRuntime {
     /// Captures the current inline tail generation as a round ceiling for
     /// [`Self::repack_sealed_pages_within_request_below`].
     pub fn sealed_repack_ceiling(&self) -> Option<PhysicalSealedRepackCeiling> {
-        self.parts
+        let parts = self.admit_parts().ok()?;
+        parts
             .publication
             .current_tail_generation()
             .map(PhysicalSealedRepackCeiling)
@@ -201,7 +202,10 @@ impl ServingPhysicalRuntime {
         candidate: &SealedRepackSource,
         scope: &MaintenanceScope<'_>,
     ) -> bool {
-        let director = &self.parts.publication;
+        let Ok(parts) = self.admit_parts() else {
+            return false;
+        };
+        let director = &parts.publication;
         candidate.covered_by(director.sealed_repack_horizon())
             || (self.maintenance_checkpoint(scope).is_some()
                 && candidate.covered_by(director.sealed_repack_horizon()))

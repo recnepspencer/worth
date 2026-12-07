@@ -88,15 +88,13 @@ impl ArtifactTreeMedia<'_> {
         range: ArtifactAppendRange,
         payload: ArtifactWritePayload<'_>,
     ) -> ArtifactAppendOutcome {
+        let owner = self.operation_owner();
         if range.byte_count() != payload.bytes().len() as u64 {
             return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ));
         }
-        let coordination = match self
-            .owner
-            .begin_artifact_append_mutation(artifact.coordination_key())
-        {
+        let coordination = match owner.begin_artifact_append_mutation(artifact.coordination_key()) {
             Ok(coordination) => coordination,
             Err(_) => {
                 return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
@@ -106,7 +104,7 @@ impl ArtifactTreeMedia<'_> {
         };
         // One reserved path: the artifact's own coordination key.
         let key = coordination.paths()[0].as_str();
-        let Some(cache) = self.owner.artifact_handles() else {
+        let Some(cache) = owner.artifact_handles() else {
             return match self.open_appendable(artifact, key.to_owned()) {
                 Ok(mut open) => self.append_open(&mut open, artifact, range, payload),
                 Err(failure) => ArtifactAppendOutcome::DeniedBeforeEffect(failure),
@@ -133,12 +131,13 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         key: String,
     ) -> Result<CachedArtifactAppend, ArtifactTreeFailure> {
+        let owner = self.operation_owner();
         let directory = self.open_directory(&artifact.directory)?;
         let file = self.open_mutable_file(&directory, &artifact.file_name)?;
         let sequence = file
             .try_clone()
             .map(cap_std::fs::File::into_std)
-            .and_then(|sequence_file| self.owner.mutation_sequence_for(&sequence_file))
+            .and_then(|sequence_file| owner.mutation_sequence_for(&sequence_file))
             .map_err(|error| {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
             })?;
@@ -152,13 +151,13 @@ impl ArtifactTreeMedia<'_> {
         range: ArtifactAppendRange,
         payload: ArtifactWritePayload<'_>,
     ) -> ArtifactAppendOutcome {
+        let owner = self.operation_owner();
         let CachedArtifactAppend { file, sequence, .. } = open;
         let _sequence = sequence.lock();
-        let length =
-            match super::super::artifact_tree_effects::artifact_file_length(self.owner, file) {
-                Ok(length) => length,
-                Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
-            };
+        let length = match super::super::artifact_tree_effects::artifact_file_length(&owner, file) {
+            Ok(length) => length,
+            Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
+        };
         if length != range.offset() {
             return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
                 ArtifactTreeFailureKind::AccessLimitExceeded,
@@ -170,7 +169,7 @@ impl ArtifactTreeMedia<'_> {
                 &error,
             ));
         }
-        match super::exact_write_effect::execute(self.owner, file, payload.bytes()) {
+        match super::exact_write_effect::execute(&owner, file, payload.bytes()) {
             super::exact_write_effect::ExactWriteEffect::DeniedBeforeEffect(failure) => {
                 ArtifactAppendOutcome::DeniedBeforeEffect(failure)
             }
@@ -180,7 +179,7 @@ impl ArtifactTreeMedia<'_> {
                 operation,
             } => ArtifactAppendOutcome::Indeterminate(IndeterminateArtifactAppend::new(
                 failure,
-                self.owner.identity(),
+                owner.identity(),
                 self.store,
                 artifact.clone(),
                 range,
@@ -190,7 +189,7 @@ impl ArtifactTreeMedia<'_> {
             )),
             super::exact_write_effect::ExactWriteEffect::Completed(operation) => {
                 ArtifactAppendOutcome::Completed(CompletedArtifactAppend::new(
-                    self.owner.identity(),
+                    owner.identity(),
                     self.store,
                     artifact.clone(),
                     range,
