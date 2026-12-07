@@ -77,7 +77,7 @@ fn submit_next(
     {
         return Err(AnchoredRecordOperationFailure::OriginalRequestStopped(stop));
     }
-    let (mut plan, index) = {
+    let (mut plan, index, staging) = {
         let mut state = shared.state();
         (
             state
@@ -85,8 +85,13 @@ fn submit_next(
                 .take()
                 .ok_or(AnchoredRecordOperationFailure::Stopped)?,
             state.written_batches,
+            state.staging_open.is_some()
+                || shared.identity.name == super::super::super::staging::ledger_name(),
         )
     };
+    if staging {
+        super::retention::reclaim_before_write(records.runtime, &plan, interruption.as_ref())?;
+    }
     let (append, contents, kind, next_plan, final_selection) = if let Some((append, contents)) =
         plan.members
             .next_batch(index, plan.placement, plan.deadline)

@@ -228,13 +228,22 @@ impl HomeCheckpointAttempt {
         failure: AnchoredRecordPublicationFailureCustody,
     ) -> PublicationProgress {
         let observation = failure.observe();
-        let known_terminal = observation.step_terminal().is_some_and(|terminal| {
-            terminal.settlement_failure().is_none()
-                && matches!(
-                    terminal.outcome(),
-                    PhysicalMutationOutcome::ProvenNoEffect(_)
-                )
-        });
+        let known_terminal = match failure.cause() {
+            AnchoredRecordOperationFailure::RetentionCheckpointUnavailable(outcome) => {
+                observation.accepted_mutation().is_none()
+                    && !matches!(
+                        outcome.as_deref(),
+                        Some(PhysicalCheckpointOutcome::Indeterminate(_))
+                    )
+            }
+            _ => observation.step_terminal().is_some_and(|terminal| {
+                terminal.settlement_failure().is_none()
+                    && matches!(
+                        terminal.outcome(),
+                        PhysicalMutationOutcome::ProvenNoEffect(_)
+                    )
+            }),
+        };
         if known_terminal {
             self.physical
                 .lock()

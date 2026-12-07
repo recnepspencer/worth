@@ -1,24 +1,43 @@
 //! Staged checkpoint publication, for members too large to hold at once.
 //!
-//! A chunked capture stages each isolated chunk (a managed-index chunk, for
-//! example) through one Store staging session as soon as it is serialized,
-//! and drops it: the Store has made the chunk durable and ledgered it before
-//! `stage_isolated_chunk` returns, so peak memory is one chunk. The section's
-//! member transport then adopts staged chunks, carries chunks the previous
+//! A producer can stage permanent members and isolated managed-index chunks
+//! through one Store staging session as soon as their bytes are available.
+//! Each call makes the member durable and ledgered before it returns. The section's
+//! member transport then adopts staged members, carries members the previous
 //! checkpoint already holds, and writes the remaining members; finalizing
 //! advances the checkpoint anchor once, atomically, with every member.
 //! Aborting, dropping or a reopen before finalization leaves the previous
 //! checkpoint untouched and its staged chunks released by the Store.
+use sha2::{Digest, Sha256};
 use worth_execution::{ExecutionImmutableBytes, ExecutionInterruptionView};
 use worth_relational::facade::durability::RelationalDurableMemberLocator as Key;
 use worth_store::physical_runtime::{
     AdmittedRecordPlacementPolicy, AnchoredRecordMember, AnchoredRecordName,
     AnchoredRecordPublication, AnchoredRecordPublicationFailure, AnchoredRecordPublicationStart,
-    AnchoredRecordPublished, AnchoredRecordStagingReclamation, AnchoredRecordStagingSession,
-    AnchoredRecords, PhysicalMutationDeadline,
+    AnchoredRecordPublished, AnchoredRecordStagedMember, AnchoredRecordStagingReclamation,
+    AnchoredRecordStagingSession, AnchoredRecords, PhysicalMutationDeadline,
 };
 
 use super::members::StagedChunks;
+
+enum MemberPlacement {
+    Permanent,
+    Isolated,
+}
+
+#[derive(Default)]
+pub(super) struct StagedCheckpointMember {
+    permanent: Option<AnchoredRecordStagedMember>,
+    isolated: Option<AnchoredRecordStagedMember>,
+}
+
+impl StagedCheckpointMember {
+    /// As in an ordinary publication, isolation wins when two placements
+    /// name the same content in the transport.
+    pub(super) fn transport(&self) -> Option<&AnchoredRecordStagedMember> {
+        self.isolated.as_ref().or(self.permanent.as_ref())
+    }
+}
 
 /// One checkpoint's staging session and the chunks it made durable.
 /// Not `Clone`: one capture owns the session until it finalizes or aborts.
@@ -68,25 +87,80 @@ impl RelationalCheckpointStaging {
         bytes: ExecutionImmutableBytes,
         interruption: Option<ExecutionInterruptionView>,
     ) -> Result<(), RelationalCheckpointStagingDenial> {
+        self.stage_with_placement(
+            records,
+            locator,
+            bytes,
+            interruption,
+            MemberPlacement::Isolated,
+        )
+        .map(drop)
+    }
+
+    /// Makes one permanent member durable and returns its adoption handle.
+    /// The Store stages the bytes under ordinary permanent placement and
+    /// holds only the locator after this call. The producer can release its
+    /// own byte custody before encoding the next member.
+    pub fn stage_member(
+        &mut self,
+        records: &AnchoredRecords<'_>,
+        locator: Key,
+        bytes: ExecutionImmutableBytes,
+        interruption: Option<ExecutionInterruptionView>,
+    ) -> Result<AnchoredRecordStagedMember, RelationalCheckpointStagingDenial> {
+        self.stage_with_placement(
+            records,
+            locator,
+            bytes,
+            interruption,
+            MemberPlacement::Permanent,
+        )
+    }
+
+    fn stage_with_placement(
+        &mut self,
+        records: &AnchoredRecords<'_>,
+        locator: Key,
+        bytes: ExecutionImmutableBytes,
+        interruption: Option<ExecutionInterruptionView>,
+        placement: MemberPlacement,
+    ) -> Result<AnchoredRecordStagedMember, RelationalCheckpointStagingDenial> {
         if bytes.len() as u64 != locator.length {
             return Err(RelationalCheckpointStagingDenial::LengthMismatch);
         }
         self.session
             .verify_open(records)
             .map_err(RelationalCheckpointStagingDenial::Store)?;
-        if self.staged.contains_key(&locator) {
-            return Ok(());
+        let existing = self
+            .staged
+            .get(&locator)
+            .and_then(|staged| match placement {
+                MemberPlacement::Permanent => staged.permanent.as_ref(),
+                MemberPlacement::Isolated => staged.isolated.as_ref(),
+            });
+        if let Some(staged) = existing {
+            if <[u8; 32]>::from(Sha256::digest(bytes.bytes())) != locator.sha256 {
+                return Err(RelationalCheckpointStagingDenial::Store(
+                    AnchoredRecordPublicationFailure::MemberKeyMismatch { index: 0 },
+                ));
+            }
+            return Ok(staged.clone());
         }
-        let chunk = AnchoredRecordMember::SharedIsolated {
-            key: locator.sha256,
-            bytes,
+        let key = locator.sha256;
+        let chunk = match placement {
+            MemberPlacement::Permanent => AnchoredRecordMember::Shared { key, bytes },
+            MemberPlacement::Isolated => AnchoredRecordMember::SharedIsolated { key, bytes },
         };
         let member = self
             .session
             .stage(records, chunk, interruption)
             .map_err(RelationalCheckpointStagingDenial::Store)?;
-        self.staged.insert(locator, member);
-        Ok(())
+        let entry = self.staged.entry(locator).or_default();
+        match placement {
+            MemberPlacement::Permanent => entry.permanent = Some(member.clone()),
+            MemberPlacement::Isolated => entry.isolated = Some(member.clone()),
+        }
+        Ok(member)
     }
 
     /// The checkpoint anchor generation this session will replace.

@@ -240,7 +240,7 @@ fn capture_staged(
         native,
         world,
         (&signal, query),
-        (previous.as_ref(), staging),
+        (previous.as_ref(), staging, records),
         anchor_generation,
         serving.ordered_journal_batch_bytes(),
         execution,
@@ -272,9 +272,10 @@ fn frame(
         &worth_signal::facade::durability::SignalAuthoredHomeImage,
         (&[u8], &[u8]),
     ),
-    (previous, staging): (
+    (previous, staging, records): (
         Option<&super::SelectedHomeManifest>,
-        &RelationalCheckpointStaging,
+        &mut RelationalCheckpointStaging,
+        &AnchoredRecords<'_>,
     ),
     generation: u64,
     maximum_inline_bytes: u64,
@@ -282,9 +283,10 @@ fn frame(
 ) -> Result<PreparedHomeCheckpoint, ApplicationHomeCheckpointDenial> {
     use ApplicationHomeCheckpointDenial as Denial;
     let (mut members, member_memory) = native
-        .prepare_staged_members(
+        .stage_publication_members(
             previous.map_or(&[], |manifest| manifest.members()),
-            staging,
+            (staging, records),
+            crate::open::physical_admission::active_budget().max_chunk_bytes(),
             execution,
         )
         .map_err(Denial::Native)?;
@@ -309,8 +311,13 @@ fn frame(
         )
     })
     .map_err(Denial::Execution)?;
-    let (payload, transport_memory) =
-        super::manifest_transport::prepare(payload, &mut members, maximum_inline_bytes, execution)?;
+    let (payload, transport_memory) = super::manifest_transport::prepare(
+        payload,
+        &mut members,
+        maximum_inline_bytes,
+        (staging, records),
+        execution,
+    )?;
     let identity = publication_identity(&payload.bytes, generation, execution)?;
     Ok(PreparedHomeCheckpoint {
         native,

@@ -6,19 +6,20 @@
 //! neither is written again. The transport bills what it adds: its member
 //! table, and only those payload bytes no owner has funded yet. A member the
 //! capture placed through a staging session is adopted from that session.
-use super::RelationalSectionCheckpointDenial as Denial;
+use super::staging::StagedCheckpointMember;
+use super::{RelationalCheckpointStaging, RelationalSectionCheckpointDenial as Denial};
 use worth_execution::{
     ExecutionImmutableBytes, ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionRequest,
 };
 use worth_relational::facade::durability::{
-    RelationalCheckpointMember, RelationalDurableMemberLocator as Key,
+    RelationalCheckpointMember, RelationalDurableMemberLocator as Key, RelationalNativeCheckpoint,
 };
 use worth_store::physical_runtime::{
-    AnchoredRecordMember, AnchoredRecordMemberLocator, AnchoredRecordStagedMember,
+    AnchoredRecordMember, AnchoredRecordMemberLocator, AnchoredRecords,
 };
 
 /// The chunks a checkpoint staging session made durable, by content.
-pub(super) type StagedChunks = std::collections::BTreeMap<Key, AnchoredRecordStagedMember>;
+pub(super) type StagedChunks = std::collections::BTreeMap<Key, StagedCheckpointMember>;
 
 #[derive(Clone, Copy)]
 enum TransportMember {
@@ -27,7 +28,7 @@ enum TransportMember {
     Staged,
     New(usize),
 }
-type Transport = (
+pub(super) type Transport = (
     Vec<AnchoredRecordMember>,
     Option<ExecutionMemoryReservation>,
 );
@@ -37,7 +38,7 @@ fn allocation(cause: worth_execution::ExecutionOrderedMapDenial) -> Denial {
     ))
 }
 pub(super) fn prepare(
-    checkpoint: &worth_relational::facade::durability::RelationalNativeCheckpoint,
+    checkpoint: &RelationalNativeCheckpoint,
     retained: &crate::cold_source::RetainedMemberPublication,
     previous: &[AnchoredRecordMemberLocator],
     staged: &StagedChunks,
@@ -52,6 +53,37 @@ pub(super) fn prepare(
     )
 }
 
+pub(super) fn prepare_staging(
+    checkpoint: &RelationalNativeCheckpoint,
+    retained: &crate::cold_source::RetainedMemberPublication,
+    previous: &[AnchoredRecordMemberLocator],
+    (staging, records): (&mut RelationalCheckpointStaging, &AnchoredRecords<'_>),
+    minimum_bytes: u64,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<Transport, Denial> {
+    let members = checkpoint.members();
+    let isolated = checkpoint.isolated_members();
+    let plan = plan(
+        members,
+        retained.member_locators(),
+        (previous, staging.chunks()),
+        execution,
+    )?;
+    for (key, member) in plan.iter() {
+        if let TransportMember::New(index) = member
+            && key.length >= minimum_bytes
+            && isolated.binary_search(key).is_err()
+        {
+            execution.consult().map_err(Denial::Execution)?;
+            let (_, bytes) = new_member(members, *index)?;
+            staging
+                .stage_member(records, *key, bytes.clone(), None)
+                .map_err(Denial::Staging)?;
+        }
+    }
+    retain_transport(&plan, members, isolated, staging.chunks(), execution)
+}
+
 /// Plans the canonical member order, admits its bill, then emits each member.
 fn transport(
     members: &[RelationalCheckpointMember],
@@ -61,8 +93,18 @@ fn transport(
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<Transport, Denial> {
     let plan = plan(members, retained, (previous, staged), execution)?;
+    retain_transport(&plan, members, isolated, staged, execution)
+}
+
+fn retain_transport(
+    plan: &ExecutionOrderedMap<Key, TransportMember>,
+    members: &[RelationalCheckpointMember],
+    isolated: &[Key],
+    staged: &StagedChunks,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<Transport, Denial> {
     let memory = execution
-        .reserve_retained_memory(bill(&plan, members)?)
+        .reserve_retained_memory(bill(plan, members)?)
         .map_err(Denial::Execution)?;
     let mut result = Vec::new();
     result
@@ -74,9 +116,15 @@ fn transport(
             TransportMember::Carried(locator) => {
                 AnchoredRecordMember::Carried { locator: *locator }
             }
-            TransportMember::Staged => AnchoredRecordMember::Staged {
-                member: staged.get(key).ok_or(Denial::MissingCarriedMember)?.clone(),
-            },
+            TransportMember::Staged | TransportMember::New(_) if staged.contains_key(key) => {
+                AnchoredRecordMember::Staged {
+                    member: staged
+                        .get(key)
+                        .and_then(StagedCheckpointMember::transport)
+                        .ok_or(Denial::MissingStagedMember)?
+                        .clone(),
+                }
+            }
             TransportMember::New(index) => {
                 let (locator, bytes) = new_member(members, *index)?;
                 let (key, bytes) = (locator.sha256, bytes.clone());
@@ -86,6 +134,7 @@ fn transport(
                     AnchoredRecordMember::Shared { key, bytes }
                 }
             }
+            TransportMember::Staged => return Err(Denial::MissingStagedMember),
         });
     }
     Ok((result, memory))
@@ -148,9 +197,9 @@ fn plan(
     Ok(plan)
 }
 
-/// The bytes this transport newly retains: the member table, plus each new
-/// member's payload bytes that no owner already funds. A shared handle on
-/// funded bytes adds no payload: those bytes stay billed to their owner.
+/// The member table and any unfunded payload still owned by the capture.
+/// New members staged during transport preparation still have their capture
+/// backing. Streaming producers report placed members without that backing.
 fn bill(
     plan: &ExecutionOrderedMap<Key, TransportMember>,
     members: &[RelationalCheckpointMember],
