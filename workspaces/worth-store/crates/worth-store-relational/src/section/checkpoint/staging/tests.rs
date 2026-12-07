@@ -86,16 +86,18 @@ fn stage_two(
     staging: &mut RelationalCheckpointStaging,
 ) -> Vec<worth_store::physical_runtime::PhysicalRecordId> {
     let records = serving.anchored_records().unwrap();
-    for seed in [1, 2] {
-        let (locator, bytes) = chunk(seed);
-        staging
-            .stage_isolated_chunk(&records, locator, bytes, None)
-            .unwrap();
-    }
+    let (locator, bytes) = chunk(1);
+    staging
+        .stage_member(&records, locator, bytes, None)
+        .unwrap();
+    let (locator, bytes) = chunk(2);
+    staging
+        .stage_isolated_chunk(&records, locator, bytes, None)
+        .unwrap();
     staging
         .staged
         .values()
-        .map(|member| member.locator().record())
+        .map(|member| member.transport().unwrap().locator().record())
         .collect()
 }
 
@@ -171,7 +173,7 @@ fn a_reopen_before_finalization_keeps_the_previous_checkpoint_and_reclaims_stage
     let previous = publish_previous(&serving);
     let mut stale = begin(&serving);
     let staged = stage_two(&serving, &mut stale);
-    drop(serving.close());
+    drop(serving.abort());
 
     let serving = reopen(directory.path());
     assert_previous_untouched(&serving, &previous);
@@ -191,4 +193,41 @@ fn a_reopen_before_finalization_keeps_the_previous_checkpoint_and_reclaims_stage
     );
     assert_previous_untouched(&serving, &previous);
     drop((staging, stale));
+}
+
+#[test]
+fn a_finalized_checkpoint_retains_permanent_and_isolated_members_across_reopen() {
+    let directory = tempfile::tempdir().unwrap();
+    let serving = crate::cold_source::test_store::initialize(directory.path());
+    publish_previous(&serving);
+    let mut staging = begin(&serving);
+    stage_two(&serving, &mut staging);
+    let [permanent, isolated] = [chunk(1).0, chunk(2).0];
+    let members = [permanent, isolated].map(|key| AnchoredRecordMember::Staged {
+        member: staging.staged[&key].transport().unwrap().clone(),
+    });
+    let records = serving.anchored_records().unwrap();
+    let publication = AnchoredRecordPublication::new(
+        anchor(),
+        1,
+        b"next checkpoint".to_vec(),
+        worth_store_testkit_store::fixture::placement(),
+        deadline(),
+    )
+    .with_members(members.into());
+    let published = staging.finalize(&records, publication).unwrap();
+    drop(serving.close());
+
+    let serving = reopen(directory.path());
+    let records = serving.anchored_records().unwrap();
+    let checkpoint = records.read(anchor(), 1 << 20).unwrap().unwrap();
+    assert_eq!(checkpoint.version().generation(), 2);
+    assert_eq!(checkpoint.bytes(), b"next checkpoint");
+    assert_eq!(checkpoint.members(), published.members());
+    for (seed, member) in [1, 2].into_iter().zip(checkpoint.members()) {
+        assert_eq!(
+            records.read_member(anchor(), *member, 1 << 20).unwrap(),
+            chunk(seed).1.bytes()
+        );
+    }
 }

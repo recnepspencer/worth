@@ -1,6 +1,8 @@
 //! Install the global declaration without a branch or a product graph.
 mod action;
 mod authorization;
+mod cross_branch_custody;
+mod cross_branch_disclosure;
 mod cross_branch_reads;
 mod initial_state;
 mod migration;
@@ -40,6 +42,8 @@ use worth_runtime_world::facade::GlobalRelationalWorld;
 pub struct GlobalQueryApplication<S> {
     installation: GlobalQueryInstallation<S>,
     world: std::sync::Arc<GlobalRelationalWorld>,
+    /// Installed projections whose keys name global records.
+    custody: cross_branch_custody::GlobalCustody,
 }
 
 impl<S> GlobalQueryApplication<S> {
@@ -50,6 +54,7 @@ impl<S> GlobalQueryApplication<S> {
         Self {
             installation,
             world,
+            custody: cross_branch_custody::GlobalCustody::default(),
         }
     }
 

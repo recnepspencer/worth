@@ -10,14 +10,17 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/registry/required_work.rs:103-139 sha256:4ff4ffa099e2128b332d18dd0cfc0f3e323128092b2c9c7235c145a77f6ff896
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/registry/source_custody/cold_readmission.rs:9-61 sha256:1e582f447b97f4681b4199f8f2d7bbc03f9e095d2fc746acdac52acc857584c2
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/registry/source_readmission.rs:36-108 sha256:b5251a411eb51df36d9604135b2f731b5a88b6c9fab112b52afe02a2612b1010
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/registry/restoration.rs:68-188 sha256:7ed893191beff7eff1d984ab97ae0c4cd10e6a707f7a584e3543c9fc5ae35d4a
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/registry/restoration.rs:68-256 sha256:80f68b1d1cf7ebc3dd376f1707e3464b5ff022cd01d1733477795c91e53440d4
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/registry/restoration/adoption.rs:24-123 sha256:04ab6e06da8acc33ba008c2a4f024cb3fcd3f8276b2aaee3114497060c58ed7d
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/registry/restoration/supersession.rs:22-101 sha256:b1f2bae1c28e0e9dae1fd0962b4e2dcd24fc11c6d039b6bf10e12c55a5dc114d
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_output_demand/recovered_outputs.rs:297-313 sha256:b7773858ea1c4bee974d128c40155e34443406c67a48029cc693ce03f09e7e62
-// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/validated/ready.rs:84-245 sha256:6fb1cd2cc678b2f7d8d75b30adf0a17a5fcfc96d90fcba3d86b9b002c61a2b93
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/validated/ready.rs:87-267 sha256:e144fdb8c0bfde6a2ca790ca7a765e7151da6eca3d620207feeaa0b39437bcc0
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/validated/execution_completion.rs:40-122 sha256:8948b635d78f7f39bb3c24e73d9276503a6a0c087e05c455b4465865d2f718e7
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/checkpoint_delivery.rs:47-149 sha256:73d07dc4196c046d70be626b43b5cf7974beca3fd97031fed692cf650fcc4898
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/rejoin.rs:20-98 sha256:03da4f2a24d0d81a596a2887ece7b93ef8e11db1b7a0550f6ce012db568eb727
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/execution/source_readmission.rs:130-175 sha256:2f4eafe599a7fe5b3c819d3bfca8c75b620ef6f4e66a3429f91d51b3f2047b87
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/own_effect_assertions.rs:47-105 sha256:53596b9fda65927dff39a973b28253c2970ca81197924f860c287aa16fb5db76
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/progression/admission/source_admission.rs:120-173 sha256:df993d8f97bd7b8d061ca9a9795f5b40f47989f843f9053354e0e6a394bc7b33
 module OutputDemand {
   const SINGLE_DRIVER: bool
   const READY_REQUIRES_CURRENT_OUTPUT: bool
@@ -72,12 +75,14 @@ module OutputDemand {
     outputRevision: 0, certifiedRevision: 0, stopped: false,
   }
 
-  action init = all {
-    row' = EmptyRow,
+  action initAt(selected: int, record: DemandRecord): bool = all {
+    row' = record,
     custody' = { retained: false, expected: EmptySource, attached: false, actual: EmptySource },
-    sourceRevision' = 1,
+    sourceRevision' = selected,
     open' = true,
   }
+
+  action init = initAt(1, EmptyRow)
 
   def rowStage: OutputRowStage =
     if (row.drivers.size() > 0) Driven
@@ -224,6 +229,14 @@ module OutputDemand {
     update(row.with("certifiedRevision", sourceRevision)),
   }
 
+  // A verified checkpoint at the selected head succeeds a stale Ready
+  // even when the semantic source of the one projected row is unchanged.
+  action restoreReady(call: int, checkpointRevision: int): bool = all {
+    row.live, row.interests.contains(call), rowStage == Ready,
+    checkpointRevision == sourceRevision, row.outputRevision != checkpointRevision,
+    update(row.with("outputRevision", checkpointRevision).with("certifiedRevision", 0)),
+  }
+
   action stopOutput(call: int): bool = all {
     row.phase == Output, row.drivers.contains(call),
     update(row.with("stopped", true).with("drivers", row.drivers.exclude(Set(call)))),
@@ -295,7 +308,8 @@ module OutputDemand {
       completePrerequisite, reuseStable(call, identity),
       output(call, false), output(call, true), outputWithOwnChange(call),
       finishPublication(call), finishDelivery(call),
-      acceptReady(call), certifyReady(call), stopOutput(call), dropInterest(call), cleanup, reclaimPrerequisite,
+      acceptReady(call), certifyReady(call), restoreReady(call, sourceRevision),
+      stopOutput(call), dropInterest(call), cleanup, reclaimPrerequisite,
       retainSource(source), crash, reopen, readmit(source), moveHead, idle,
     }
   }

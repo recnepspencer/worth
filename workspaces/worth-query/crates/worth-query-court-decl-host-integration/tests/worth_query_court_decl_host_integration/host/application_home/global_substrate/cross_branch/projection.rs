@@ -1,7 +1,7 @@
 //! Enabled grants per key across every branch, bounded by the global value.
 use super::super::schema::{branched, global, SettingsSchema};
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::cross_branch_projection::*;
 use worth_query_decl::facade::WorthCrossBranchProjection;
@@ -32,7 +32,7 @@ impl CrossBranchProjectionRow for GrantRow {
 }
 
 #[derive(WorthCrossBranchProjection)]
-#[worth_query(schema = SettingsSchema, ability = branched::ChangeSetting::reference())]
+#[worth_query(schema = SettingsSchema, ability = global::ChangeSetting::reference())]
 pub struct EnabledGrants;
 
 impl WorthCrossBranchProjectionSpec for EnabledGrants {
@@ -60,6 +60,24 @@ impl WorthCrossBranchProjectionSpec for EnabledGrants {
 /// No key may hold more enabled grants than its global value allows.
 pub struct GrantCapacity;
 
+/// Set only in a crash-barrier child: the World's judgment of a commit, the
+/// second after the commit boundary's, writes this file and never returns, so
+/// the process dies before the head move's journal member is written.
+pub static PARK_BEFORE_PUBLICATION: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+static JUDGMENTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn park_if_requested() {
+    let Some(ready) = PARK_BEFORE_PUBLICATION.lock().unwrap().clone() else {
+        return;
+    };
+    if JUDGMENTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 {
+        std::fs::write(ready, b"judging").unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+}
+
 impl WorthQueryCrossBranchInvariant for GrantCapacity {
     type Projection = EnabledGrants;
 
@@ -68,6 +86,7 @@ impl WorthQueryCrossBranchInvariant for GrantCapacity {
         changes: &[CrossBranchProjectionChange<String, u64>],
         global: &CrossBranchGlobal<'_>,
     ) -> Result<(), CrossBranchInvariantRefusal> {
+        park_if_requested();
         for change in changes {
             let Some(enabled) = change.after else {
                 continue;
@@ -125,9 +144,20 @@ pub fn definition() -> ApplicationInvariantDefinition<SettingsSchema, GrantCommi
 
 pub type Projection = WorthQueryCrossBranchProjection<EnabledGrants>;
 
-/// One Home's projection, declared with its invariants.
-pub fn declare() -> Arc<Projection> {
-    Projection::declare(CrossBranchInvariants::default().with(GrantCapacity))
+/// Keys whose last referencing branch released them, in publication order.
+pub type Reclaimed = Arc<Mutex<Vec<String>>>;
+
+/// One Home's projection, keyed by the global setting each key names.
+pub fn declare() -> (Arc<Projection>, Reclaimed) {
+    let reclaimed = Reclaimed::default();
+    let log = reclaimed.clone();
+    let projection = Projection::declare(
+        CrossBranchInvariants::default()
+            .with(GrantCapacity)
+            .keyed_by(global::SettingRow::COL.key)
+            .on_reclaim(move |key: &String| log.lock().unwrap().push(key.clone())),
+    );
+    (projection, reclaimed)
 }
 
 /// Binds the Home's commit rule to the projection its runtime carries.

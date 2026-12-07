@@ -10,6 +10,7 @@ mod anchor_step;
 mod failure;
 mod progression;
 mod recovery;
+mod retention;
 use admission::PublicationPlan;
 pub use failure::{AnchoredRecordOperationFailure, AnchoredRecordPublicationFailureCustody};
 pub use recovery::{

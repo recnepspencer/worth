@@ -1,4 +1,5 @@
-//! Every active branch's contributions to one key, before or after a plan.
+//! What a plan changes for each key: every active branch's contributions
+//! before or after it, and the keys its publication leaves unreferenced.
 use super::{BranchSelection, CrossBranchHeads, Effect, HeadMovePlan};
 use std::hash::Hash;
 
@@ -23,14 +24,32 @@ where
             .branches
             .iter()
             .filter(|(branch, _)| Some(*branch) != replaced)
-            .flat_map(|(branch, selection)| tagged(branch, selection, key))
+            .flat_map(|(branch, active)| tagged(branch, &active.selection, key))
             .collect();
-        if let Some(plan) = plan {
-            if let Effect::Select { next, .. } | Effect::Insert { next, .. } = &plan.effect {
-                selected.extend(tagged(&plan.branch, next, key));
-            }
+        if let Some((branch, Effect::Select { next, .. } | Effect::Insert { next, .. })) =
+            plan.map(|plan| (&plan.branch, &plan.effect))
+        {
+            selected.extend(tagged(branch, next, key));
         }
         selected
+    }
+
+    /// Keys whose count falls from one or more to zero when `plan`, planned
+    /// against the current state, publishes. Additions never reclaim: only a
+    /// key the moving branch stops referencing, while no other active branch
+    /// references it, does.
+    pub(super) fn reclaimed(&self, plan: &HeadMovePlan<B, H, K, C>) -> Vec<K> {
+        let Some(active) = self.branches.get(&plan.branch) else {
+            return Vec::new();
+        };
+        let sole = |key: &&K| self.reachability.referenced_by(key) == 1;
+        match &plan.effect {
+            Effect::Select { removed, .. } => removed.iter().filter(sole).cloned().collect(),
+            Effect::Retire if self.reachability.branches_selecting(&active.head) == 1 => {
+                active.selection.keys().filter(sole).cloned().collect()
+            }
+            _ => Vec::new(),
+        }
     }
 }
 

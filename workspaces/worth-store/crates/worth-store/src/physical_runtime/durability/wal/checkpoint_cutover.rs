@@ -49,10 +49,11 @@ impl PhysicalWalCheckpointCutover<'_> {
     pub(in crate::physical_runtime::durability) fn reclamation_plan(
         &self,
         publication: &crate::physical_runtime::durability::NamespaceDurableCheckpointPublication,
+        truncation: crate::physical_runtime::durability::WalTruncationBound,
     ) -> Result<
         super::reclamation::PhysicalWalReclamationPlan,
         super::reclamation::PhysicalWalReclamationEligibilityDenial,
     > {
-        super::reclamation::plan_reclamation(&self.state, publication)
+        super::reclamation::plan_reclamation(&self.state, publication, truncation)
     }
 }

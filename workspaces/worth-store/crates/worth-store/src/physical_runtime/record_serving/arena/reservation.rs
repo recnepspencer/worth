@@ -60,6 +60,17 @@ pub(in crate::physical_runtime::record_serving) struct ArenaReservationObligatio
 }
 
 impl ArenaReservation {
+    pub(in crate::physical_runtime::record_serving) fn restore(
+        owner: &SharedArenaAllocationOwner,
+        range: ExtentArenaRange,
+    ) -> Result<Self, ArenaAllocationDenial> {
+        let token = owner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .restore_claim(range)?;
+        Ok(Self::from_reserved(owner, token, range))
+    }
+
     pub(super) fn from_reserved(
         owner: &SharedArenaAllocationOwner,
         token: u64,

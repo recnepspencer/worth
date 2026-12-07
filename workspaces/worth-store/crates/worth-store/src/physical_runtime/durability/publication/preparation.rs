@@ -47,7 +47,29 @@ impl PhysicalRootPublicationTransitionOwner {
         }
     }
 
-    pub(in crate::physical_runtime) fn begin(
+    /// Begins a root-replacing publication. Its successor replaces the root
+    /// on media, so it starts only from the materialized root.
+    pub(in crate::physical_runtime) fn begin_over_materialized(
+        &self,
+        identity: PhysicalRootPublicationIdentity,
+        current_root: &crate::physical_runtime::durability::MaterializedRoot,
+        source_root: DurablePhysicalRootManifest,
+    ) -> Result<PhysicalRootPublicationTransition, PhysicalRootPublicationTransitionDenial> {
+        self.begin_from(identity, current_root.manifest(), source_root)
+    }
+
+    /// Begins one WAL-first group over the committed root, which may carry
+    /// unpublished deltas; its successor joins them in memory.
+    pub(in crate::physical_runtime) fn begin_over_committed(
+        &self,
+        identity: PhysicalRootPublicationIdentity,
+        committed_root: &DurablePhysicalRootManifest,
+        source_root: DurablePhysicalRootManifest,
+    ) -> Result<PhysicalRootPublicationTransition, PhysicalRootPublicationTransitionDenial> {
+        self.begin_from(identity, committed_root, source_root)
+    }
+
+    fn begin_from(
         &self,
         identity: PhysicalRootPublicationIdentity,
         current_root: &DurablePhysicalRootManifest,

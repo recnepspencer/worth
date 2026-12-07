@@ -131,7 +131,7 @@ fn selected_publication<'runtime>(
     Ok((reader, allocation, publication))
 }
 
-fn read_selected_publication(
+pub(in crate::physical_runtime) fn read_selected_publication(
     reader: &PhysicalRecordReader,
     selected: worth_store_physical_format::PersistedRecordIdentity,
 ) -> Result<BlobGenerationPublicationV1, BlobReadOpenFailure> {

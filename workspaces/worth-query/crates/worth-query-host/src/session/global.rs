@@ -1,4 +1,5 @@
 //! The session's application-wide truth, shared by every environment.
+mod cross_branch;
 mod reader;
 mod registry;
 pub use reader::GlobalSnapshotReader;
@@ -41,6 +42,10 @@ pub enum SessionGlobalDenial {
     Advancement(WorthQueryAdvancementDenial),
     Substrate(SubstrateDenial),
     Operation(GlobalQueryDenial),
+    /// The principal may not see this cross-branch result.
+    CrossBranchDisclosureDenied,
+    /// The deleted global record's key is referenced by this many live branches.
+    StillReferencedByBranches(std::num::NonZeroUsize),
 }
 
 worth_query_admission::query_denial_report!(
@@ -48,6 +53,9 @@ worth_query_admission::query_denial_report!(
     match {
         Self::Unavailable => (NotFound),
         Self::AuthorizationDenied | Self::Substrate(SubstrateDenial::SandboxGlobalWrite) => (Authorization),
+        Self::CrossBranchDisclosureDenied => (Authorization),
+        Self::StillReferencedByBranches(_) | Self::Operation(GlobalQueryDenial::CrossBranchCustodyBusy) => (Conflict),
+        Self::Operation(GlobalQueryDenial::CrossBranchUnavailable) => (Unavailable),
         Self::Substrate(SubstrateDenial::SubstrateHeadMoved { .. }) => (Conflict),
         Self::Substrate(_) => (Unavailable),
         Self::Advancement(cause) => (from cause),
@@ -60,6 +68,10 @@ impl From<GlobalQueryDenial> for SessionGlobalDenial {
     fn from(cause: GlobalQueryDenial) -> Self {
         match cause {
             GlobalQueryDenial::Substrate(cause) => Self::Substrate(cause),
+            GlobalQueryDenial::CrossBranchDisclosureDenied => Self::CrossBranchDisclosureDenied,
+            GlobalQueryDenial::StillReferencedByBranches(count) => {
+                Self::StillReferencedByBranches(count)
+            }
             GlobalQueryDenial::AuthorizationDenied
             | GlobalQueryDenial::AuthorizationPolicy(_)
             | GlobalQueryDenial::AuthorizationPrincipal(_)

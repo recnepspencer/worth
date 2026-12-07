@@ -63,3 +63,6 @@ mod feature_refresh;
 
 #[path = "review_resolution/mod.rs"]
 mod review_resolution;
+
+#[path = "signal_overlay.rs"]
+mod signal_overlay;

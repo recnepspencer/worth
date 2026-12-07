@@ -116,7 +116,11 @@ pub fn inspect_bounded_wal_active_tail_with_evidence(
     maximum_frames: u64,
 ) -> Result<VerifiedWalActiveTail<'_>, WalActiveTailInspectionFailure> {
     if bytes.is_empty() {
-        return Err(inspection_failure(WalArtifactStoreDenial::InvalidFrame, 0));
+        return Err(WalActiveTailInspectionFailure::artifact(
+            WalArtifactStoreDenial::InvalidFrame,
+            0,
+            0,
+        ));
     }
     let mut offset = 0usize;
     let mut first_lsn = None;
@@ -126,9 +130,10 @@ pub fn inspect_bounded_wal_active_tail_with_evidence(
     while offset < bytes.len() {
         let inspected =
             inspect_active_tail_frame(identity, bytes, offset, last_lsn_end).map_err(|denial| {
-                inspection_failure(
+                WalActiveTailInspectionFailure::artifact(
                     denial,
                     frame_count + u64::from(denial == WalArtifactStoreDenial::DigestMismatch),
+                    offset,
                 )
             })?;
         let ActiveTailFrame::Complete {
@@ -140,7 +145,11 @@ pub fn inspect_bounded_wal_active_tail_with_evidence(
         else {
             let observed = frame_count.saturating_add(1);
             if observed > maximum_frames {
-                return Err(frame_limit_failure(observed, maximum_frames, observed));
+                return Err(WalActiveTailInspectionFailure::frame_limit(
+                    observed,
+                    maximum_frames,
+                    offset,
+                ));
             }
             return finish_interrupted_tail(
                 identity,
@@ -151,11 +160,17 @@ pub fn inspect_bounded_wal_active_tail_with_evidence(
                 frame_count,
                 frames,
             )
-            .map_err(|denial| inspection_failure(denial, frame_count));
+            .map_err(|denial| {
+                WalActiveTailInspectionFailure::artifact(denial, frame_count, offset)
+            });
         };
         let observed = frame_count.saturating_add(1);
         if observed > maximum_frames {
-            return Err(frame_limit_failure(observed, maximum_frames, observed));
+            return Err(WalActiveTailInspectionFailure::frame_limit(
+                observed,
+                maximum_frames,
+                offset,
+            ));
         }
         first_lsn.get_or_insert(lsn_start);
         last_lsn_end = Some(lsn_end);
@@ -163,14 +178,24 @@ pub fn inspect_bounded_wal_active_tail_with_evidence(
             LogSequenceNumber::new(lsn_start),
             LogSequenceNumber::new(lsn_end),
         )
-        .map_err(|_| inspection_failure(WalArtifactStoreDenial::InvalidFrame, frame_count + 1))?;
+        .map_err(|_| {
+            WalActiveTailInspectionFailure::artifact(
+                WalArtifactStoreDenial::InvalidFrame,
+                frame_count + 1,
+                offset,
+            )
+        })?;
         frames.push(VerifiedWalFramePayload {
             lsn_range,
             payload,
             encoded_bytes: (WAL_FRAME_V1_HEADER_BYTES + payload.len()) as u64,
         });
         frame_count = frame_count.checked_add(1).ok_or_else(|| {
-            inspection_failure(WalArtifactStoreDenial::InvalidFrame, frame_count + 1)
+            WalActiveTailInspectionFailure::artifact(
+                WalArtifactStoreDenial::InvalidFrame,
+                frame_count,
+                offset,
+            )
         })?;
         offset = frame_end;
     }
@@ -182,27 +207,11 @@ pub fn inspect_bounded_wal_active_tail_with_evidence(
         frame_count,
         frames,
     )
-    .map_err(|denial| inspection_failure(denial, frame_count))?;
+    .map_err(|denial| WalActiveTailInspectionFailure::artifact(denial, frame_count, offset))?;
     Ok(VerifiedWalActiveTail {
         verified_prefix,
         interrupted_tail: None,
     })
-}
-
-fn inspection_failure(
-    denial: WalArtifactStoreDenial,
-    frames_scanned: u64,
-) -> WalActiveTailInspectionFailure {
-    WalActiveTailInspectionFailure::artifact(denial, frames_scanned)
-}
-
-fn frame_limit_failure(
-    observed: u64,
-    admitted: u64,
-    frames_scanned: u64,
-) -> WalActiveTailInspectionFailure {
-    debug_assert_eq!(observed, frames_scanned);
-    WalActiveTailInspectionFailure::frame_limit(observed, admitted)
 }
 
 pub fn inspect_interrupted_wal_segment_start(
@@ -227,6 +236,8 @@ fn inspect_active_tail_frame<'segment>(
     last_lsn_end: Option<u64>,
 ) -> Result<ActiveTailFrame<'segment>, WalArtifactStoreDenial> {
     if bytes.len() - offset < WAL_FRAME_V1_HEADER_BYTES {
+        crate::wal_frame::admit_magic_prefix(&bytes[offset..])
+            .map_err(super::super::map_wal_frame_denial)?;
         return Ok(ActiveTailFrame::Interrupted);
     }
     let header_end = offset

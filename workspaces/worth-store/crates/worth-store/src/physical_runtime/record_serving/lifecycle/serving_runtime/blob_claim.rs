@@ -40,7 +40,10 @@ impl ServingPhysicalRuntime {
             .publication
             .capture_selected_released_drop_candidate(attempt, completed)
             .map_err(|_| crate::physical_runtime::blob::reclaim::BlobReclaimFailure::FenceLost)?;
-        Ok(self.reader_from_captured_root(std::sync::Arc::new(root.into()), protection))
+        Ok(self.reader_from_captured_root(
+            std::sync::Arc::new(crate::physical_runtime::durability::CommittedRoot::on_media(root)),
+            protection,
+        ))
     }
 
     pub(in crate::physical_runtime) fn reserve_release_certificate_capacity(
@@ -90,7 +93,12 @@ impl ServingPhysicalRuntime {
         let root_sha256 = Sha256::digest(root.encode(declaration)).into();
         let free_sha256 = Sha256::digest(free_space.encode(declaration)).into();
         Ok((
-            self.reader_from_captured_root(std::sync::Arc::new(root.into()), protection),
+            self.reader_from_captured_root(
+                std::sync::Arc::new(
+                    crate::physical_runtime::durability::CommittedRoot::on_media(root),
+                ),
+                protection,
+            ),
             root_sha256,
             free_sha256,
         ))
@@ -333,7 +341,12 @@ impl ServingPhysicalRuntime {
             let after = self.selected_completed_checkpoint();
             if before == after {
                 return Ok((
-                    self.reader_from_captured_root(std::sync::Arc::new(root.into()), protection),
+                    self.reader_from_captured_root(
+                        std::sync::Arc::new(
+                            crate::physical_runtime::durability::CommittedRoot::on_media(root),
+                        ),
+                        protection,
+                    ),
                     claim,
                     after,
                 ));

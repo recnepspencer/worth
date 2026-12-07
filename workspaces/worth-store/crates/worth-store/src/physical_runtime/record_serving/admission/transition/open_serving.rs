@@ -55,6 +55,7 @@ pub(super) fn initialize_serving(admission: ServingAdmission) -> RecordStoreInit
             durability,
         },
         journal_registry,
+        None,
     ) {
         Ok(serving) => TransitionOutcome::success(serving).into(),
         Err(failure) => TransitionOutcome::failed(failure).into(),
@@ -64,6 +65,7 @@ pub(super) fn initialize_serving(admission: ServingAdmission) -> RecordStoreInit
 pub(super) fn open_serving(
     admission: ServingAdmission,
     checkpoint_custody: OpenedCheckpointCustody,
+    recovery: Option<&mut crate::physical_runtime::recovery::RecoveryOpen>,
 ) -> RecordStoreOpenOutcome {
     let ServingAdmission {
         journal_registry,
@@ -94,6 +96,7 @@ pub(super) fn open_serving(
             durability,
         },
         journal_registry,
+        recovery,
     ) {
         Ok(serving) => TransitionOutcome::success(serving).into(),
         Err(failure) => TransitionOutcome::failed(failure).into(),

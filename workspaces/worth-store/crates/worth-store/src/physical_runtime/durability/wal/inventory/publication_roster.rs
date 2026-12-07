@@ -16,6 +16,7 @@ use crate::physical_runtime::durability::{
     reopened_membership_digest_fields, PersistedPhysicalMutationAttemptBinding,
     PhysicalBindingDecodingContext,
 };
+use crate::physical_runtime::recovery::replay_wal::{RedoMember, WalReplay};
 
 const COPY_PUBLICATION_DOMAIN: &[u8] = b"store.physical.extent-copy-publication.v1";
 
@@ -75,9 +76,11 @@ impl PublicationRoster {
     pub(super) fn admitted_frame_view_count(
         &self,
         active_segment_bytes: u64,
+        retained_replay_bytes: u64,
     ) -> Result<u64, PhysicalWalOpenFailure> {
         let required = retained_roster_ceiling(self.members.len())?
             .checked_add(active_segment_bytes)
+            .and_then(|bytes| bytes.checked_add(retained_replay_bytes))
             .ok_or(PhysicalWalOpenFailure::CounterOverflow)?;
         let available = self.admitted_bytes.checked_sub(required).ok_or(
             PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
@@ -119,6 +122,7 @@ impl PublicationRoster {
         context: PhysicalBindingDecodingContext,
         active_segment_bytes: u64,
         active_frame_views_bytes: u64,
+        recovery: Option<&mut WalReplay>,
     ) -> Result<bool, PhysicalWalOpenFailure> {
         let mut payload = frame.payload();
         let binding_bytes = field(&mut payload)?;
@@ -143,13 +147,20 @@ impl PublicationRoster {
             .checked_add(active_segment_bytes)
             .and_then(|bytes| bytes.checked_add(active_frame_views_bytes))
             .ok_or(PhysicalWalOpenFailure::CounterOverflow)?;
+        let required = required
+            .checked_add(
+                recovery
+                    .as_ref()
+                    .map_or(0, |replay| replay.retained_bytes()),
+            )
+            .ok_or(PhysicalWalOpenFailure::CounterOverflow)?;
         let available = self.admitted_bytes.checked_sub(required).ok_or(
             PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
                 admitted: self.admitted_bytes,
                 required,
             },
         )?;
-        let (metadata, released_drop) =
+        let (metadata, released_drop, projection) =
             decode_metadata(redo, frame.lsn_range(), format, available)?;
         let group = binding.group();
         let mutation = binding.mutation();
@@ -172,6 +183,32 @@ impl PublicationRoster {
             member_identity: binding.member().member_identity().bytes(),
             idempotency_identity: binding.idempotency_identity().bytes(),
         });
+        if let Some(replay) = recovery
+            && metadata.source_root_generation >= replay.base_generation
+        {
+            let projection = projection.ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?;
+            let retained_bytes = projection
+                .owned_heap_bytes()
+                .and_then(|bytes| bytes.checked_add(binding.bytes().len() as u64))
+                .and_then(|bytes| bytes.checked_add(2 * std::mem::size_of::<RedoMember>() as u64))
+                .ok_or(PhysicalWalOpenFailure::CounterOverflow)?;
+            if retained_bytes > available {
+                return Err(PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                    admitted: available,
+                    required: retained_bytes,
+                });
+            }
+            replay.push(
+                RedoMember {
+                    binding,
+                    projection,
+                    segment,
+                    offset: replay.location.1,
+                    encoded_bytes: frame.encoded_bytes(),
+                },
+                retained_bytes,
+            )?;
+        }
         Ok(released_drop)
     }
 

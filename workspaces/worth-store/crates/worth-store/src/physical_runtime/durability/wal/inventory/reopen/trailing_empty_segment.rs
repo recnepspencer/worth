@@ -4,6 +4,7 @@ use worth_store_physical_format::wal::{
 };
 
 use super::{artifact, PhysicalWalOpenFailure};
+use crate::physical_runtime::recovery::replay_wal::WalRepair;
 
 pub(super) struct TrailingEmptySegment {
     artifact: ArtifactTreeFile,
@@ -56,21 +57,8 @@ pub(super) fn separate(
     }))
 }
 
-/// Removes a never-written origin segment once the empty inventory it leaves
-/// has been admitted.
-pub(super) fn remove_origin(
-    tree: &ArtifactTreeMedia<'_>,
-    origin: Option<TrailingEmptySegment>,
-) -> Result<(), PhysicalWalOpenFailure> {
-    origin.map_or(Ok(()), |origin| origin.remove_durably(tree))
-}
-
 impl TrailingEmptySegment {
-    pub(super) fn remove_durably(
-        self,
-        tree: &ArtifactTreeMedia<'_>,
-    ) -> Result<(), PhysicalWalOpenFailure> {
-        tree.remove_file_durably(&self.artifact)
-            .map_err(PhysicalWalOpenFailure::Media)
+    pub(super) fn repair(self) -> WalRepair {
+        WalRepair::Remove(self.artifact)
     }
 }

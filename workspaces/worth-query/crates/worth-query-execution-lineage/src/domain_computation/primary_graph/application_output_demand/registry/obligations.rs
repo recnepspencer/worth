@@ -124,7 +124,7 @@ impl DemandRegistryState {
     fn release_record_prerequisites_inner(
         &mut self,
         key: &WorthQueryOutputDemandKey,
-        mut retired_members: Option<&mut Vec<super::required_members::DetachedRequiredMember>>,
+        retired_members: Option<&mut Vec<super::required_members::DetachedRequiredMember>>,
     ) -> ReleasedPrerequisiteResources {
         let Some(mut record) = self.records.get_mut(key) else {
             return (Vec::new(), Vec::new(), None);
@@ -147,7 +147,34 @@ impl DemandRegistryState {
         for identity in &settlements {
             self.settlement_keys.remove(identity);
         }
-        for upstream in &prior {
+        self.release_prerequisite_claims(&prior, retired_members);
+        (prior, settlements, checkpoint)
+    }
+
+    /// Restoration has its own verified facts. Its displaced Ready's outgoing
+    /// edges can leave while the settlement index still serves incoming reads.
+    pub(super) fn release_displaced_prerequisites(
+        &mut self,
+        key: &WorthQueryOutputDemandKey,
+    ) -> Vec<Arc<WorthQueryOutputDemandKey>> {
+        let mut record = self
+            .records
+            .get_mut(key)
+            .expect("displaced record is retained");
+        record.claim_batch.take();
+        record.checkpoint_prerequisites.take();
+        let prior = std::mem::take(&mut record.prerequisites);
+        record.finish();
+        self.release_prerequisite_claims(&prior, None);
+        prior
+    }
+
+    fn release_prerequisite_claims(
+        &mut self,
+        prior: &[Arc<WorthQueryOutputDemandKey>],
+        mut retired_members: Option<&mut Vec<super::required_members::DetachedRequiredMember>>,
+    ) {
+        for upstream in prior {
             let mut record = self
                 .records
                 .get_mut(upstream.as_ref())
@@ -156,10 +183,9 @@ impl DemandRegistryState {
             record.finish();
             self.release_claim_members(upstream, retired_members.as_deref_mut());
         }
-        for upstream in &prior {
+        for upstream in prior {
             self.defer_terminal_cleanup(upstream);
         }
-        (prior, settlements, checkpoint)
     }
 
     /// A branch-wide retirement already visits its records. Move the retired

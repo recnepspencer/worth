@@ -1,7 +1,7 @@
 //! A bounded, sorted page of reconstructible Signal output bytes.
 use super::{
     basis::SignalOverlayBasis,
-    header_match::matching_payload,
+    header_match::readmit_header,
     key::{DisclosureScopeKey, OverlayEntryKey, KEY_BYTES, SCHEMA_BYTES, SCOPE_BYTES},
     page_lookup,
 };
@@ -119,9 +119,10 @@ impl<'a> SignalOverlayPage<'a> {
         bytes: &'a [u8],
         request: &ExecutionRequest<'_, '_>,
     ) -> Option<Self> {
-        let (_, payload) = decode_framed_envelope(SPEC, bytes, request).ok()?;
-        let scoped = matching_payload(payload, &basis.encode())?;
-        let rows = matching_payload(scoped, scope.0.bytes())?;
+        let checked_payload = decode_framed_envelope(SPEC, bytes, request)
+            .ok()
+            .map(|(_, payload)| payload);
+        let rows = readmit_header(checked_payload, &basis.encode(), scope.0.bytes())?;
         validate_rows(rows, basis, scope)?;
         Some(Self { basis, scope, rows })
     }

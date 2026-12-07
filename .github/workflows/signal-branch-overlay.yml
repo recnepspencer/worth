@@ -1,0 +1,37 @@
+name: Signal branch overlays
+
+on:
+  schedule:
+    - cron: '41 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  branch-overlay-dst:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        offset: [0, 2500, 5000, 7500]
+    env:
+      CARGO_BUILD_JOBS: '1'
+      WORTH_DST_SEEDS: '2500'
+      WORTH_DST_SEED_OFFSET: ${{ matrix.offset }}
+      WORTH_SIGNAL_OVERLAY_DST_DIR: ${{ runner.temp }}/signal-overlay-itf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - name: Run seeded Memory and Directory branch edits
+        run: >-
+          cargo test --locked --manifest-path workspaces/worth-query/Cargo.toml
+          -p worth-query-court-decl-host-macros --test worth_query_court_decl_host_macros
+          seeded_signal_overlays_replay_after_cold_directory_reopen
+      - name: Replay both media against Quint
+        run: |
+          npm install --global @informalsystems/quint@0.35.0
+          python3 -X utf8 tools/quint/run_quint.py trace \
+            specs/quint/signal_branch_overlay/signal_branch_overlay.qnt \
+            "$WORTH_SIGNAL_OVERLAY_DST_DIR"/*.itf.json --module SignalBranchEditTrace

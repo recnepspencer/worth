@@ -1,9 +1,13 @@
 //! A caller performs one preparation or observes one accepted physical step.
 use super::super::super::membership::SelectedRecord;
 use super::*;
-use crate::physical_runtime::record_serving::PreparedDurableRecordAppend;
+use crate::physical_runtime::record_serving::{
+    DurableRecordAppendFailure, PreparedDurableRecordAppend,
+};
 use crate::physical_runtime::{PhysicalMutationOutcome, PhysicalRecordId};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+
+type OpFailure = AnchoredRecordOperationFailure;
 
 impl AnchoredRecordPublicationOperation {
     pub fn step(
@@ -53,7 +57,14 @@ impl AnchoredRecordPublicationOperation {
             result => {
                 let cause = match result {
                     Ok(Err(cause)) => cause,
-                    Err(_) => AnchoredRecordOperationFailure::Panicked,
+                    Err(_) => {
+                        let staging_open = {
+                            let mut state = self.shared.state();
+                            state.accepted.is_none().then(|| retire_failed(&mut state))
+                        };
+                        drop(staging_open);
+                        OpFailure::Panicked
+                    }
                     Ok(Ok(_)) => unreachable!(),
                 };
                 AnchoredRecordPublicationStep::Failed(AnchoredRecordPublicationFailureCustody {
@@ -69,24 +80,23 @@ fn submit_next(
     shared: &Arc<PublicationShared>,
     records: &AnchoredRecords<'_>,
     port: Option<&dyn AnchoredRecordStepCustodyPort>,
-) -> Result<(), AnchoredRecordOperationFailure> {
+) -> Result<(), OpFailure> {
+    let fail = |cause| retire_before_acceptance(shared, cause);
     let interruption = shared.state().interruption.clone();
-    if let Some(stop) = interruption
-        .as_ref()
-        .and_then(|view| view.check_live().err())
-    {
-        return Err(AnchoredRecordOperationFailure::OriginalRequestStopped(stop));
+    if let Some(stop) = interruption.as_ref().and_then(|v| v.check_live().err()) {
+        return Err(fail(OpFailure::OriginalRequestStopped(stop)));
     }
-    let (mut plan, index) = {
+    let (plan, index, staging) = {
         let mut state = shared.state();
-        (
-            state
-                .plan
-                .take()
-                .ok_or(AnchoredRecordOperationFailure::Stopped)?,
-            state.written_batches,
-        )
+        let staging = state.staging_open.is_some()
+            || shared.identity.name == super::super::super::staging::ledger_name();
+        (state.plan.take(), state.written_batches, staging)
     };
+    let mut plan = plan.ok_or(OpFailure::Stopped).map_err(fail)?;
+    if staging {
+        super::retention::reclaim_before_write(records.runtime, &plan, interruption.as_ref())
+            .map_err(fail)?;
+    }
     let (append, contents, kind, next_plan, final_selection) = if let Some((append, contents)) =
         plan.members
             .next_batch(index, plan.placement, plan.deadline)
@@ -100,7 +110,8 @@ fn submit_next(
         )
     } else {
         let prefix = shared.state().prefix.clone();
-        let (append, selection) = super::anchor_step::prepare(&mut plan, shared.identity, &prefix)?;
+        let (append, selection) = super::anchor_step::prepare(&mut plan, shared.identity, &prefix)
+            .map_err(|cause| fail(cause.into()))?;
         (
             append,
             Vec::new(),
@@ -124,7 +135,7 @@ fn submit_next(
     drop(retired);
     let prepared = append
         .prepare_with_interruption(&records.runtime.record_submission(), interruption)
-        .map_err(|failure| append_failure(shared, failure))?;
+        .map_err(|failure| fail(append_failure(shared, failure)))?;
     let identity = match &prepared {
         PreparedDurableRecordAppend::Prepared(prepared) => prepared.mutation_identity(),
         PreparedDurableRecordAppend::Terminal(fact) => match fact.outcome() {
@@ -352,15 +363,12 @@ pub(super) fn settle_accepted(
     }
     Ok(true)
 }
-fn append_failure(
-    shared: &PublicationShared,
-    failure: crate::physical_runtime::record_serving::DurableRecordAppendFailure,
-) -> AnchoredRecordOperationFailure {
+fn append_failure(shared: &PublicationShared, failure: DurableRecordAppendFailure) -> OpFailure {
     append_failure_locked(&shared.state(), failure).into()
 }
 fn append_failure_locked(
     state: &PublicationState,
-    failure: crate::physical_runtime::record_serving::DurableRecordAppendFailure,
+    failure: DurableRecordAppendFailure,
 ) -> AnchoredRecordPublicationFailure {
     match state.kind {
         AnchoredRecordStepKind::Members { .. } => AnchoredRecordPublicationFailure::MemberWrite {
@@ -369,6 +377,12 @@ fn append_failure_locked(
         },
         AnchoredRecordStepKind::Anchor => super::super::door_failure(failure),
     }
+}
+
+fn retire_before_acceptance(shared: &PublicationShared, failure: OpFailure) -> OpFailure {
+    let staging_open = retire_failed(&mut shared.state());
+    drop(staging_open);
+    failure
 }
 
 fn retire_failed(

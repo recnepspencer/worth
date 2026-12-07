@@ -1,20 +1,26 @@
 //! The reachability delta a head move publishes in the Home journal.
 //!
-//! Version 1: `[1, count: u32]` then per key `[len: u32, key, before: u64,
-//! after: u64]`, little-endian. Unsupported versions are refused.
-use worth_query_declaration::facade::cross_branch_projection::CrossBranchKey;
-use worth_runtime_world::facade::ReachabilityChange;
+//! Version 2: `[2, count: u32]` then per live head `[commit ordinal: u64,
+//! before: u64, after: u64]`, little-endian: the number of active branches
+//! selecting each head the move changes. Other versions are refused.
+use worth_runtime_world::facade::{CompositeCommitIdentity, ReachabilityChange};
 
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
-pub(crate) fn encode<K: CrossBranchKey>(changes: &[ReachabilityChange<K>]) -> Vec<u8> {
-    let mut output = vec![VERSION];
+/// One journaled head transition, named by the head's commit ordinal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct JournaledHead {
+    pub(crate) ordinal: u64,
+    pub(crate) before: usize,
+    pub(crate) after: usize,
+}
+
+pub(crate) fn encode(changes: &[ReachabilityChange<CompositeCommitIdentity>]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(5 + changes.len() * 24);
+    output.push(VERSION);
     output.extend_from_slice(&(changes.len() as u32).to_le_bytes());
     for change in changes {
-        let mut key = Vec::new();
-        change.key.encode(&mut key);
-        output.extend_from_slice(&(key.len() as u32).to_le_bytes());
-        output.extend_from_slice(&key);
+        output.extend_from_slice(&change.head.ordinal().to_le_bytes());
         output.extend_from_slice(&(change.before as u64).to_le_bytes());
         output.extend_from_slice(&(change.after as u64).to_le_bytes());
     }
@@ -22,25 +28,26 @@ pub(crate) fn encode<K: CrossBranchKey>(changes: &[ReachabilityChange<K>]) -> Ve
 }
 
 /// Decodes one entry; `None` refuses a malformed or unsupported entry whole.
-pub(crate) fn decode<K: CrossBranchKey>(bytes: &[u8]) -> Option<Vec<ReachabilityChange<K>>> {
+pub(crate) fn decode(bytes: &[u8]) -> Option<Vec<JournaledHead>> {
     let (&version, mut rest) = bytes.split_first()?;
     if version != VERSION {
         return None;
     }
     let count = u32::from_le_bytes(take(&mut rest, 4)?.try_into().ok()?);
-    let mut changes = Vec::new();
+    let mut heads = Vec::new();
     for _ in 0..count {
-        let length = u32::from_le_bytes(take(&mut rest, 4)?.try_into().ok()?) as usize;
-        let key = K::decode(take(&mut rest, length)?)?;
-        let before = u64::from_le_bytes(take(&mut rest, 8)?.try_into().ok()?);
-        let after = u64::from_le_bytes(take(&mut rest, 8)?.try_into().ok()?);
-        changes.push(ReachabilityChange {
-            key,
-            before: usize::try_from(before).ok()?,
-            after: usize::try_from(after).ok()?,
+        let mut word =
+            || -> Option<u64> { Some(u64::from_le_bytes(take(&mut rest, 8)?.try_into().ok()?)) };
+        let ordinal = word()?;
+        let before = usize::try_from(word()?).ok()?;
+        let after = usize::try_from(word()?).ok()?;
+        heads.push(JournaledHead {
+            ordinal,
+            before,
+            after,
         });
     }
-    rest.is_empty().then_some(changes)
+    rest.is_empty().then_some(heads)
 }
 
 fn take<'a>(bytes: &mut &'a [u8], length: usize) -> Option<&'a [u8]> {
@@ -55,25 +62,36 @@ fn take<'a>(bytes: &mut &'a [u8], length: usize) -> Option<&'a [u8]> {
 mod tests {
     use super::*;
 
+    fn entry(heads: &[(u64, u64, u64)]) -> Vec<u8> {
+        let mut bytes = vec![VERSION];
+        bytes.extend_from_slice(&(heads.len() as u32).to_le_bytes());
+        for word in heads.iter().flat_map(|&(a, b, c)| [a, b, c]) {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+        bytes
+    }
+
     #[test]
-    fn an_entry_round_trips_and_a_truncated_entry_is_refused() {
-        let changes = vec![
-            ReachabilityChange {
-                key: 7_u64,
-                before: 0,
-                after: 1,
-            },
-            ReachabilityChange {
-                key: 9_u64,
-                before: 2,
-                after: 0,
-            },
-        ];
-        let bytes = encode(&changes);
-        assert_eq!(decode::<u64>(&bytes), Some(changes));
-        assert_eq!(decode::<u64>(&bytes[..bytes.len() - 1]), None);
-        let mut future = bytes.clone();
-        future[0] = 2;
-        assert_eq!(decode::<u64>(&future), None);
+    fn an_entry_decodes_and_a_truncated_or_foreign_entry_is_refused() {
+        let bytes = entry(&[(7, 0, 1), (9, 2, 0)]);
+        assert_eq!(
+            decode(&bytes),
+            Some(vec![
+                JournaledHead {
+                    ordinal: 7,
+                    before: 0,
+                    after: 1
+                },
+                JournaledHead {
+                    ordinal: 9,
+                    before: 2,
+                    after: 0
+                },
+            ])
+        );
+        assert_eq!(decode(&bytes[..bytes.len() - 1]), None);
+        let mut previous = bytes.clone();
+        previous[0] = 1;
+        assert_eq!(decode(&previous), None);
     }
 }

@@ -116,3 +116,41 @@ fn an_unrestored_pin_table_protects_every_root_and_admits_no_pin() {
         Err(RootPinDenial::PinsUnavailable)
     );
 }
+
+/// Pinned-generation liveness follows the kernel's nested lease law without
+/// walking pins: an expiring pin stays held while a loan or a live child
+/// remains, and each generation is released by the expiry step that ends
+/// its last live pin.
+#[test]
+fn pinned_generations_release_the_moment_their_last_pin_expires() {
+    let (_lifecycle, registry) = registry();
+    let pins = registry.pins();
+    let parent = pins.pin(&root(3), None, RETAIN, Vec::new()).unwrap();
+    let child = pins
+        .pin(&root(7), Some(parent), RETAIN, Vec::new())
+        .unwrap();
+    pins.loan(child).unwrap();
+    let held = |first, last| {
+        pins.pinned_generations_between(first, last)
+            .unwrap()
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(held(1, 600), [3, 7]);
+    assert_eq!(held(4, 6), Vec::<u64>::new());
+
+    assert_eq!(pins.expire(parent), Ok(RootPinState::Expiring));
+    assert_eq!(held(1, 600), [3, 7], "an expiring parent still holds");
+    assert_eq!(pins.expire(child), Ok(RootPinState::Expiring));
+    assert_eq!(held(1, 600), [3, 7], "a loaned child still holds its chain");
+    pins.release_loan(child);
+    assert_eq!(pins.expire(parent), Ok(RootPinState::Expiring));
+    assert_eq!(held(1, 600), [3, 7], "a live child keeps its parent held");
+    assert_eq!(pins.expire(child), Ok(RootPinState::Expired));
+    assert_eq!(held(1, 600), [3]);
+    assert!(pins.known_pin_between(3, 3));
+    assert!(!pins.known_pin_between(4, u64::MAX));
+    assert_eq!(pins.expire(parent), Ok(RootPinState::Expired));
+    assert_eq!(held(1, 600), Vec::<u64>::new());
+    assert!(!pins.known_pin_between(0, u64::MAX));
+}

@@ -128,6 +128,19 @@ impl PhysicalRecordPlacementPolicyBuilder {
 }
 
 impl AdmittedRecordPlacementPolicy {
+    pub(in crate::physical_runtime::record_serving) fn with_reopened_manifest_capacity(
+        mut self,
+        capacity: u16,
+    ) -> Option<Self> {
+        if !super::policy_units::manifest_capacity_can_branch(capacity)
+            || capacity > worth_store_physical_format::maximum_current_root_entries(self.format)
+        {
+            return None;
+        }
+        self.policy.manifest_capacity = ManifestEntryCapacity::new(capacity)?;
+        Some(self)
+    }
+
     pub(in crate::physical_runtime) const fn page_bytes(self) -> u32 {
         self.format.page_size().bytes()
     }

@@ -99,11 +99,12 @@ pub(super) struct World {
     clock: WorthQueryAdmissionClock,
     /// The cross-branch projection this Home's commit rule judges with.
     pub(super) projection: std::sync::Arc<super::cross_branch::projection::Projection>,
+    pub(super) reclaimed: super::cross_branch::projection::Reclaimed,
 }
 
 impl World {
     pub(super) fn open(path: Option<&Path>, initialize: bool) -> Self {
-        let projection = super::cross_branch::projection::declare();
+        let (projection, reclaimed) = super::cross_branch::projection::declare();
         let clock = WorthQueryAdmissionClock::system();
         let config = WorthQueryHomeConfig::new(
             ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
@@ -127,6 +128,7 @@ impl World {
             home,
             clock,
             projection,
+            reclaimed,
         }
     }
 

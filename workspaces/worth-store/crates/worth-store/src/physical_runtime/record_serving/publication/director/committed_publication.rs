@@ -13,7 +13,8 @@ use worth_store_physical_format::DurablePhysicalRootManifest;
 use super::committed_liveness::CommittedChainLiveness;
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::{
-    CommittedRootDelta, PhysicalMutationCheckpoint, SupersededCommittedFrames,
+    CommittedRootDelta, PhysicalMutationCheckpoint, SuccessorRootTransition,
+    SupersededCommittedFrames,
 };
 use crate::physical_runtime::record_serving::StagedCandidateFrame;
 use crate::physical_runtime::{
@@ -37,6 +38,9 @@ pub(in crate::physical_runtime) enum CommittedPublicationFailure {
     ArtifactSynchronization,
     CatalogReplacement,
     NamespaceSynchronization,
+    /// The published root did not materialize as the successor of the root
+    /// on media: its lineage or synchronization evidence disagreed.
+    SuccessorLineage,
 }
 
 impl RecordPublicationDirector {
@@ -238,7 +242,7 @@ impl RecordPublicationDirector {
             Err(failure) => return Err(self.park_failed_collapse(failure, superseded)),
         };
         let evidence =
-            crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::PublishedCurrentRoot {
+            crate::physical_runtime::durability::PhysicalRootNamespaceDurabilityEvidence::Published {
                 group: published.group,
                 source_generation: retained.generation(),
                 current_generation: published.root.generation(),
@@ -247,8 +251,9 @@ impl RecordPublicationDirector {
             };
         // The last root on media below the published one is its retained
         // predecessor: an unpinned intermediate root never reaches media.
-        self.root_owner
-            .advance_durable_root(published.root.clone(), retained, evidence);
+        if let Err(failure) = self.materialize_published_chain(&chain, retained, evidence) {
+            return Err(self.park_failed_collapse(failure, superseded));
+        }
         for delta in &chain {
             // Displaced sources become retirement candidates only now that a
             // published root no longer reads them.
@@ -266,6 +271,31 @@ impl RecordPublicationDirector {
                 reached,
             ));
         Ok(())
+    }
+
+    /// Materializes the chain's published root as the one successor of the
+    /// root on media, through the canonical successor transition.
+    fn materialize_published_chain(
+        &self,
+        chain: &VecDeque<CommittedRootDelta>,
+        retained: DurablePhysicalRootManifest,
+        evidence: crate::physical_runtime::durability::PhysicalRootNamespaceDurabilityEvidence,
+    ) -> Result<(), CommittedPublicationFailure> {
+        const FAILED: CommittedPublicationFailure = CommittedPublicationFailure::SuccessorLineage;
+        let base = self.root_owner.materialized_root();
+        let mut transition = SuccessorRootTransition::from_materialized(&base);
+        for delta in chain {
+            transition
+                .apply_delta(&delta.source_root, delta.root.clone())
+                .map_err(|_| FAILED)?;
+        }
+        transition
+            .retain_predecessor(retained)
+            .map_err(|_| FAILED)?;
+        self.root_owner
+            .materialize_committed_chain(transition, evidence)
+            .map(drop)
+            .map_err(|_| FAILED)
     }
 
     /// A collapse stopped with `unwritten` frames still dirty: the committed

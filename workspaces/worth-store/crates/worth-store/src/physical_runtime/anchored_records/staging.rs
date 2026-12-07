@@ -36,6 +36,11 @@ mod role;
 mod session;
 
 pub(in crate::physical_runtime::anchored_records) use ledger::ledger_name;
+pub(in crate::physical_runtime) fn is_staging_ledger(
+    name: worth_store_physical_format::RecordAnchorName,
+) -> bool {
+    ledger_name().anchor() == name
+}
 pub use member::AnchoredRecordStagedMember;
 pub use reclamation::AnchoredRecordStagingReclamation;
 pub use refusal::AnchoredRecordStagingRefusal;

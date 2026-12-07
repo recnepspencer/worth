@@ -210,6 +210,23 @@ impl PhysicalMutationIdempotencyRuntimeAuthority {
             .record_completed(fact)
     }
 
+    pub(in crate::physical_runtime) fn settle_recovered_completion(
+        &self,
+        binding: &super::PersistedPhysicalMutationAttemptBinding,
+        fact: Arc<crate::physical_runtime::CompletedPhysicalMutationFact>,
+        checkpoint_cutoff: Option<u64>,
+    ) -> Result<(), PhysicalMutationTerminalizationDenial> {
+        let owner = self
+            .owner
+            .upgrade()
+            .ok_or(PhysicalMutationTerminalizationDenial::AuthorityReleased)?;
+        owner
+            .registry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .settle_recovered_completion(binding, fact, checkpoint_cutoff)
+    }
+
     pub(in crate::physical_runtime) fn record_indeterminate(
         &self,
         fate: crate::physical_runtime::IndeterminatePhysicalMutation,

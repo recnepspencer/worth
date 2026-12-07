@@ -21,6 +21,7 @@ use super::super::{
 };
 use super::integrity_denial::{classify_catalog, classify_root};
 use super::transition_routes::TransitionRoutes;
+mod recovery_selection;
 
 #[derive(Clone)]
 pub(super) struct CurrentRootAdmission<'a> {
@@ -125,21 +126,44 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
     route: crate::physical_runtime::PhysicalRootProtocolRoute,
     counters: &crate::physical_runtime::RootProtocolRouteCounterCells,
     resident_integrity_counters: &crate::physical_runtime::ResidentAdmissionCounterCells,
+    recover: bool,
 ) -> Result<RecordServingState, BootstrapTransitionFailure> {
-    let limits = BootstrapCatalogReadLimits::for_format(bootstrap.format, bootstrap.access);
-    let generation = bootstrap.current_root.generation().get();
     let admission = CurrentRootAdmission {
         media,
         loader,
         allocation,
-        limits,
-        generation,
+        limits: BootstrapCatalogReadLimits::for_format(bootstrap.format, bootstrap.access),
+        generation: bootstrap.current_root.generation().get(),
         expected_format: bootstrap.format.declaration(),
         lifecycle,
         route,
         counters,
         resident_integrity_counters,
     };
+    if recover {
+        recovery_selection::load(admission, bootstrap)
+    } else {
+        load_selected_root(admission, &bootstrap)
+    }
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "propagate the existing bootstrap admission failure intact"
+)]
+pub(super) fn load_selected_root(
+    admission: CurrentRootAdmission<'_>,
+    bootstrap: &PhysicalRecordBootstrapOwner,
+) -> Result<RecordServingState, BootstrapTransitionFailure> {
+    let CurrentRootAdmission {
+        media,
+        loader,
+        allocation,
+        generation,
+        counters,
+        resident_integrity_counters,
+        ..
+    } = admission;
     let (current_root, current_root_bytes) = load_root_manifest(&admission, true)?;
     let artifacts = ServingRecordArtifacts::new(media, loader);
     let published = published_generations_below(&artifacts, generation)?;

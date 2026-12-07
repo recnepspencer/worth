@@ -1,4 +1,7 @@
 //! Freeze original producer DATA under the actual configuration/publication epoch.
+use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact as Artifact;
+use crate::durability::checkpoint_history::inventory::CanonicalCheckpointMember;
+use crate::durability::checkpoint_history::payload::{self, CanonicalPayloads};
 use crate::durability::source_initial_inputs::producer_roster::{
     OriginalBranchSchemaInputs, OriginalBranchSchemaInputsDenial,
 };
@@ -30,13 +33,15 @@ pub struct FrozenOriginalInputs {
     journal: Option<crate::durability::data::OriginalCheckpointRead>,
 }
 
-#[derive(Clone)]
 pub(super) struct OriginalCanonicalCommit {
     pub(super) position: PatchStreamPosition,
     pub(super) artifact: Arc<RelationalCommitArtifact>,
     pub(super) envelope: Arc<CanonicalCommitEnvelope>,
     pub(super) inputs: CapturedOriginalCanonicalInputs,
-    pub(super) original_frame: worth_execution::ExecutionImmutableBytes,
+    /// The verified frame, already cut into its bounded checkpoint members.
+    /// The whole-frame buffer is released as soon as its pieces exist.
+    pub(super) frame_row: CanonicalCheckpointMember,
+    pub(super) frame_members: CanonicalPayloads,
     pub(super) original_payload_digest: [u8; 32],
     /// SHA-256 of the frame payload's canonical field, folded while admitting.
     pub(super) canonical_leaf: [u8; 32],
@@ -233,7 +238,8 @@ impl FrozenOriginalInputs {
                         .as_ref()
                         .map(|(source, protection)| (source, protection)),
                 )
-                .map_err(capture_stop)?;
+                .map_err(capture_stop)
+                .map(Artifact::from_verified)?;
             if frame.as_bytes().len() as u64 > limit {
                 return Err(contracts::storage::data::storage_unavailable::RelationalStorageUnavailable {
                     subject: contracts::storage::data::storage_unavailable::RelationalStorageSubject::Envelope(
@@ -246,21 +252,24 @@ impl FrozenOriginalInputs {
                 }
                 .into());
             }
-            let readmitted = frame
-                .readmitted_body(execution)
-                .map_err(canonical_readmission_stop)?;
-            let positioned = readmitted;
-            if positioned.position().0 != offset as u64 + 1
-                || positioned.canonical_arc().commit.commit_id != artifact.commit_id()
-            {
+            let position = PatchStreamPosition(offset as u64 + 1);
+            if frame.position() != position || frame.commit_id() != artifact.commit_id() {
                 return Err(Denial::OriginalAuthorityUnavailable);
             }
-            let (envelope, canonical_leaf) = admitted_envelope(positioned, artifact, execution)?;
+            let (envelope, canonical_leaf) = match artifact.resident_envelope() {
+                Some(resident) => resident_agreement(&frame, resident, execution)?,
+                None => decoded_admission(&frame, position, artifact, execution)?,
+            };
+            let original_payload_digest = *frame.payload_digest().as_bytes();
+            let mut frame_members = CanonicalPayloads::default();
+            let frame_row =
+                payload::capture(position, frame.into_bytes(), &mut frame_members, execution)?;
             commits
                 .push(OriginalCanonicalCommit {
-                    original_payload_digest: *frame.payload_digest().as_bytes(),
-                    original_frame: frame.into_bytes(),
-                    position: PatchStreamPosition(offset as u64 + 1),
+                    original_payload_digest,
+                    frame_row,
+                    frame_members,
+                    position,
                     artifact: artifact.clone(),
                     envelope,
                     canonical_leaf,
@@ -275,46 +284,53 @@ impl FrozenOriginalInputs {
     }
 }
 
-/// The envelope capture retains for one verified original frame, and the
-/// canonical leaf its payload commitment folded.
-///
-/// A resident owner is kept only after the decoded frame proves the same
-/// positioned payload commitment, which covers every authoritative field and
-/// the recorded original inputs that capture reads. The decoded twin is then
-/// dropped, so retained capture memory is the frames plus at most one decode,
-/// not one decoded copy per uncovered commit. The decode already proved the
-/// payload canonical, so the folded envelope leaf is exactly the hash of the
-/// payload's canonical field. O(frame) work per commit.
-fn admitted_envelope(
-    positioned: worth_relational_branch::internal_port::history::data::positioned_canonical_commit::PositionedCanonicalCommit,
+/// A resident envelope kept with its authoritative leaf only after its
+/// original frame proves to be exactly that envelope's positioned canonical
+/// payload. The frame streams its logical payload once and is never decoded,
+/// so a resident commit costs its held frame, not a decoded twin and an
+/// expanded payload beside it. O(stored + logical + encoded) work.
+fn resident_agreement(
+    frame: &Artifact,
+    resident: Arc<CanonicalCommitEnvelope>,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<(Arc<CanonicalCommitEnvelope>, [u8; 32]), Denial> {
+    frame
+        .resident_envelope_leaf_for_request(&resident, execution)
+        .map_err(capture_stop)?
+        .map(|leaf| (resident, leaf))
+        .ok_or(Denial::OriginalAuthorityUnavailable)
+}
+
+/// A commit with no resident owner is admitted from its decoded frame, which
+/// must agree with the source index entry that placed it. The decoded
+/// envelope is the owner capture then retains. O(frame) work and memory.
+fn decoded_admission(
+    frame: &Artifact,
+    position: PatchStreamPosition,
     artifact: &RelationalCommitArtifact,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<(Arc<CanonicalCommitEnvelope>, [u8; 32]), Denial> {
-    let admitted = match artifact.resident_envelope() {
-        // The original frame omits live diagnostics and derived caches;
-        // compare full positioned authority, never regenerated frame bytes.
-        Some(resident) => crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact::agreed_envelope_leaf_for_request(
-            &positioned, &resident, execution,
-        )
-        .map_err(capture_stop)?
-        .map(|leaf| (resident, leaf)),
-        None => {
-            let envelope = positioned.canonical_arc();
-            let (entry, _) = artifact
-                .envelope_residency()
-                .source_placement()
-                .ok_or(Denial::OriginalAuthorityUnavailable)?;
-            let commitment = worth_relational_branch::internal_port::history::commit::payload_commitment::payload_commitment_for_request(
-                entry.position, envelope, execution,
-            )
-            .map_err(capture_stop)?;
-            (entry.commit == envelope.commit
-                && entry.schema_version == envelope.schema_version
-                && entry.payload_digest == commitment.digest)
-                .then(|| (envelope.clone(), commitment.envelope_leaf))
-        }
-    };
-    admitted.ok_or(Denial::OriginalAuthorityUnavailable)
+    let readmitted = frame
+        .readmit_framed(execution)
+        .map_err(canonical_readmission_stop)?;
+    let positioned = readmitted.positioned();
+    let envelope = positioned.canonical_arc();
+    if positioned.position() != position || envelope.commit.commit_id != artifact.commit_id() {
+        return Err(Denial::OriginalAuthorityUnavailable);
+    }
+    let (entry, _) = artifact
+        .envelope_residency()
+        .source_placement()
+        .ok_or(Denial::OriginalAuthorityUnavailable)?;
+    let commitment = worth_relational_branch::internal_port::history::commit::payload_commitment::payload_commitment_for_request(
+        entry.position, envelope, execution,
+    )
+    .map_err(capture_stop)?;
+    (entry.commit == envelope.commit
+        && entry.schema_version == envelope.schema_version
+        && entry.payload_digest == commitment.digest)
+        .then(|| (envelope.clone(), commitment.envelope_leaf))
+        .ok_or(Denial::OriginalAuthorityUnavailable)
 }
 
 pub(super) fn canonical_readmission_stop(

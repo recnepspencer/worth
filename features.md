@@ -23,7 +23,8 @@ Instead of replaying an entire history log on every startup, WORTH writes period
 - **Tie in when:** Adding any new durable subsystem state (metadata, leases, indexes, counters) — checkpoints must include it so reopening from a checkpoint never drops it.
 
 ### Atomic Schema & Program Upgrades
-When an app ships a new version of its schema or rules, WORTH can upgrade an existing `.worth` directory atomically at startup (or compare/adopt a new version on a single branch first). If the upgrade fails or crashes halfway through, the database stays cleanly on the old version.
+When an app ships a new version of its schema or rules, WORTH can upgrade an existing `.worth` directory atomically at startup (or compare/adopt a new version on a single branch first). Recovery preserves the old version until the durable commit point and completes the recorded upgrade after it.
+Directory Home upgrades can install a successor Signal topology while preserving runtime-authored conditional definitions. The successor rebuilds derived pages from authorized branch state under its own schema and program version. WORTH refuses an incompatible conditional declaration before either head changes.
 - **Tie in when:** Changing stored record shapes, relations, indexes, workflows, or binary encodings — upgrades must declare an explicit transition and never silently reinterpret old bytes.
 
 ### Budgeted Disk Cleanup (Reclamation)
@@ -76,8 +77,9 @@ WORTH bans ambient system clocks (`now()`) inside core code and threads a single
 
 Directory Store coalesces concurrent ordered-journal bundles into one WAL write
 and barrier under a configurable policy. The cohort waits for the strongest
-barrier requested by its admitted bundles. Pinned physical journal readers can
-keep reading their selected root during an in-flight WAL sync.
+barrier requested by its admitted bundles. The cohort leader assigns each tail
+append the next journal position in queue order. Pinned physical journal readers
+can keep reading their selected root during an in-flight WAL sync.
 
 ### Resumable Exact History Cursors & Publication Journal
 Beyond reading the current head, apps can open resumable exact-history cursors against any retained basis and page through the canonical performed-publication journal without scanning the whole database or risking lost positions across calls.
@@ -107,8 +109,13 @@ Global onboarding and status changes use global directory grants.
 Cross-branch projections reduce one value per key over every branch, and
 their invariants refuse any head move that would break them: commits, merges,
 undo and redo, forks, fast-forwards and deletes. A fork shares its parent's
-contributions without copying them, and Directory Homes rebuild the
-projection from branch heads on reopen.
+contributions without copying them and costs the same whatever it inherits,
+a commit maps only the entities it touched, and Directory Homes rebuild the
+projection from branch heads on reopen. Results are disclosed only to
+principals holding the projection's ability on the key's global record; a
+global record cannot be deleted while a live branch references its key; and
+promoting a fork, then discarding it, never reports a promoted key as
+reclaimed.
 [Cross-branch projections and invariants](docs/build-an-application.md#cross-branch-projections-and-invariants)
 
 ### Entities, Aspects & Partial Edits
@@ -204,9 +211,9 @@ Instead of polling whole tables on every commit, apps subscribe to live deltas, 
 
 Installed Signal readings can reuse scoped Directory pages on the current branch through `session.read::<R>`. A subscription can return its already-authorized starting value along with the watch.
 
-### Speculative Signal Previews (`compare_to_main`)
-In memory, you can fork not just the database rows but also the live reactive signal graph to preview how a hypothetical edit cascades through derived values and compare the result side-by-side against `main` before promoting or discarding it.
-- **Tie in when:** Supporting Directory Homes or promoting previews — full signal-branch previews are currently Memory-only, and promoting must check that `main` hasn't moved and detach preview subscriptions cleanly.
+### Live Signal Readings on Named Branches
+In Memory and Directory Homes, use `session.branches().live_graph(&branch)` to watch an installed reading on a named branch. Watches deliver meaningful changes and finish with `BranchClosed` when the branch retires or the Home closes. Use `compare_derived_to_target(&branch, &target, &root)` to compare the authorized values and see how many nodes the branch recomputed or shared with the target.
+Directory Homes can reuse derived pages after reopening. Each page is bound to its branch head, disclosure scope, schema and program version. Missing or invalid pages fall back to the authorized branch state.
 
 ### Diagnostics Tiers & Execution Work Ledger
 Every database exposes configurable runtime diagnostics (`Minimal`, `Standard`, `Exhaustive`), structured operator error reports preserving full cause chains, user-facing output demand summaries with the original redacted report and retry hint, and an opt-in **Work Ledger**. The ledger counts invariant evaluations, producer runs, early cutoffs, cache hits, index updates and logical graph reads per operation. The read counters expose how much graph data commits, readings and pinned queries visit.
@@ -408,5 +415,4 @@ Exports and imports verifiable offline review-packet, branch-delta, and binary-p
 ## Retired APIs & Current Limits
 
 - **Retired & deleted (never revive):** Hand-authored inverse undo (`WorthQueryCorrection`, linear `home.undo`/`redo`), legacy in-place document/model history (`HistoryDocument`, `OwnedModelGraph`), legacy separate workflow Home (`WorthQueryWorkflowApplicationHome`), legacy `worth_query_recurring_rule!`, legacy derived-state Signal/Bridge branch merge, legacy Relational merge (`LastWriterWins`, `Debug` digests), and authority-minting `*_for_test` constructors.
-- **Directory Signal upgrades:** A successor can change derived Signal topology and reorder existing conditional declarations while retaining their persisted runtime-authored definitions. An incompatible declaration refuses before changing either head.
-- **Planned / not built yet:** Multi-hop correlated joins and bulk provider set execution, governed decision attachments and incremental summaries, full cross-attempt subartifact reuse (beyond branch occurrence safety), runtime lifecycle consolidation, Store background auto-compaction / replication / point-in-time recovery, Directory-mode Signal previews, in-place Memory Home program upgrades, and migrations that add conditional declarations to a Directory Home.
+- **Planned / not built yet:** Multi-hop correlated joins and bulk provider set execution, governed decision attachments and incremental summaries, full cross-attempt subartifact reuse (beyond branch occurrence safety), runtime lifecycle consolidation, Store background auto-compaction / replication / point-in-time recovery, in-place Memory Home program upgrades, and migrations that add conditional declarations to a Directory Home.

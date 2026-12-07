@@ -4,10 +4,8 @@ use super::*;
 impl WorthQueryRestoredAcceptedOutput {
     #[doc(hidden)]
     pub fn checkpoint_for_test(&self) -> &super::super::WorthQueryAcceptedOutputCheckpointIdentity {
-        match &self.origin {
-            RestoredOutputOrigin::Checkpoint(checkpoint) => checkpoint,
-            _ => panic!("checkpoint court requires checkpoint origin"),
-        }
+        let RestoredOutputOrigin::Checkpoint(checkpoint) = &self.origin;
+        checkpoint
     }
 }
 
@@ -32,7 +30,9 @@ impl WorthQueryOutputDemandRegistry {
             restored,
             settlement,
             performed_source,
+            None,
         )
+        .map(|(interest, superseded)| (interest, superseded.is_some()))
     }
 }
 
@@ -41,10 +41,8 @@ impl WorthQueryRestoredAcceptedOutput {
     pub fn checkpoint_mut_for_test(
         &mut self,
     ) -> &mut super::super::WorthQueryAcceptedOutputCheckpointIdentity {
-        match &mut self.origin {
-            RestoredOutputOrigin::Checkpoint(checkpoint) => checkpoint,
-            _ => panic!("checkpoint court requires checkpoint origin"),
-        }
+        let RestoredOutputOrigin::Checkpoint(checkpoint) = &mut self.origin;
+        checkpoint
     }
 }
 

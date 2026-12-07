@@ -1,7 +1,7 @@
 //! A Directory Home recovers both independent truth sources and its branch catalog.
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     time::{Duration, Instant},
 };
@@ -46,17 +46,30 @@ fn wal_only_crash_reopen_restores_global_and_branched_state_without_hidden_branc
     if let Some(path) = std::env::var_os(CHILD_PATH) {
         write_and_park(Path::new(&path));
     }
+    let module = module_path!().split_once("::").unwrap().1;
+    let test = format!("{module}::wal_only_crash_reopen_restores_global_and_branched_state_without_hidden_branches");
+    let (path, ready) = kill_when_ready(&test, CHILD_PATH);
+    let before: State = serde_json::from_slice(&fs::read(ready).unwrap()).unwrap();
+
+    let lease = checkpoint_capture::lease(128 * 1024 * 1024);
+    let request = ExecutionRequest::leased(&lease);
+    let reopened = World::open(Some(&path), false);
+    assert_eq!(observe(&reopened, &request, false), before);
+}
+
+/// Runs `test` in a child process with `env` naming its Home, waits until it
+/// writes the ready file, then terminates it with the Home still open.
+/// Returns the Home path and the ready file.
+pub(super) fn kill_when_ready(test: &str, env: &str) -> (PathBuf, PathBuf) {
     let run = directory();
     fs::create_dir(&run).unwrap();
     let path = run.join("home");
     let ready = path.with_extension("ready");
     let output = path.with_extension("log");
     let transcript = fs::File::create(&output).unwrap();
-    let module = module_path!().split_once("::").unwrap().1;
-    let test = format!("{module}::wal_only_crash_reopen_restores_global_and_branched_state_without_hidden_branches");
     let child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &test, "--nocapture"])
-        .env(CHILD_PATH, &path)
+        .args(["--exact", test, "--nocapture"])
+        .env(env, &path)
         .stdout(transcript.try_clone().unwrap())
         .stderr(transcript)
         .spawn()
@@ -78,12 +91,7 @@ fn wal_only_crash_reopen_restores_global_and_branched_state_without_hidden_branc
         !status.success(),
         "the writer did not perform a clean shutdown"
     );
-    let before: State = serde_json::from_slice(&fs::read(ready).unwrap()).unwrap();
-
-    let lease = checkpoint_capture::lease(128 * 1024 * 1024);
-    let request = ExecutionRequest::leased(&lease);
-    let reopened = World::open(Some(&path), false);
-    assert_eq!(observe(&reopened, &request, false), before);
+    (path, ready)
 }
 
 fn write_and_park(path: &Path) -> ! {

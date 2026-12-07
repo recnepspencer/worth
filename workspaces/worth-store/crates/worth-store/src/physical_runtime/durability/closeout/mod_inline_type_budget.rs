@@ -2,5 +2,4 @@
 
 pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
     super::recovery_allocation::inline_type_budget::collect(census);
-    super::root_basis::inline_type_budget::collect(census);
 }

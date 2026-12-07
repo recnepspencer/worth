@@ -356,3 +356,31 @@ impl<'runtime> BatchPlanner<'runtime> {
         }
     }
 }
+
+impl BatchPlanner<'_> {
+    /// The position a tail append to `journal` takes in this batch: the
+    /// successor of the batch's last entry of `journal`, otherwise of the
+    /// durable head. Read under the held Home journal writer, so no other
+    /// publication can advance the head before this batch is appended.
+    #[expect(
+        clippy::result_large_err,
+        reason = "Uses the journal's typed read failure"
+    )]
+    pub(in crate::physical_runtime::ordered_journal) fn tail_position(
+        &self,
+        journal: OrderedJournalName,
+    ) -> Result<u64, OrderedJournalReadFailure> {
+        let last = match self.chains.iter().find(|chain| chain.name == journal) {
+            Some(chain) => chain.next_generation,
+            None => {
+                let source = OrderedJournal::new(self.runtime, journal);
+                let reader = source.reader()?;
+                source
+                    .head_anchor(&reader)
+                    .map_or(0, worth_store_physical_format::RecordAnchor::generation)
+            }
+        };
+        last.checked_add(1)
+            .ok_or(OrderedJournalReadFailure::Damaged)
+    }
+}

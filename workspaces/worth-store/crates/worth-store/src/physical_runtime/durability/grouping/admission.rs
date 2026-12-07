@@ -7,7 +7,6 @@ use worth_store_physical_format::store_namespace::StableStoreIdentity;
 mod identity_issuance;
 
 use super::admission_validation::{validate_members, PhysicalGroupAdmissionContext};
-use super::root_publication::PhysicalGroupRootPublicationPlan;
 use super::unique_membership::PhysicalGroupMembershipDigest;
 use crate::physical_runtime::durability::{
     PhysicalMutationGroupSealingBinding, PhysicalMutationUnresolvedBindingObservation,
@@ -45,10 +44,25 @@ pub struct AdmittedPhysicalDurabilityGroupMember {
 pub struct PhysicalDurabilityGroupBasis {
     identity: PhysicalDurabilityGroupIdentity,
     membership: PhysicalGroupMembershipDigest,
-    root_plan: PhysicalGroupRootPublicationPlan,
     aggregate_bytes: u64,
     oldest_queue_age: u64,
     member_count: NonZeroU32,
+}
+
+impl PhysicalDurabilityGroupBasis {
+    pub(in crate::physical_runtime) fn reopened(
+        first: &crate::physical_runtime::durability::PersistedPhysicalMutationAttemptBinding,
+        encoded_bytes: u64,
+    ) -> Self {
+        let binding = first.group();
+        Self {
+            identity: binding.group,
+            membership: binding.membership,
+            aggregate_bytes: encoded_bytes,
+            oldest_queue_age: 0,
+            member_count: binding.member_count,
+        }
+    }
 }
 
 pub struct AdmittedPhysicalDurabilityGroup {
@@ -185,11 +199,6 @@ impl PhysicalDurabilityGroupingRuntimeAuthority {
             basis: PhysicalDurabilityGroupBasis {
                 identity,
                 membership: proof.membership.digest(),
-                root_plan: PhysicalGroupRootPublicationPlan::for_group(
-                    identity,
-                    proof.membership.digest(),
-                    admitted.len(),
-                ),
                 aggregate_bytes: proof.aggregate_bytes,
                 oldest_queue_age: proof.oldest_queue_age,
                 member_count,
@@ -309,10 +318,6 @@ impl AdmittedPhysicalDurabilityGroup {
         self.basis.identity
     }
 
-    pub const fn root_publication_plan(&self) -> PhysicalGroupRootPublicationPlan {
-        self.basis.root_plan
-    }
-
     pub const fn aggregate_bytes(&self) -> u64 {
         self.basis.aggregate_bytes
     }
@@ -357,10 +362,6 @@ impl AdmittedPhysicalDurabilityGroup {
 impl PhysicalDurabilityGroupBasis {
     pub const fn identity(self) -> PhysicalDurabilityGroupIdentity {
         self.identity
-    }
-
-    pub const fn root_publication_plan(self) -> PhysicalGroupRootPublicationPlan {
-        self.root_plan
     }
 
     pub const fn membership_digest(self) -> [u8; 32] {

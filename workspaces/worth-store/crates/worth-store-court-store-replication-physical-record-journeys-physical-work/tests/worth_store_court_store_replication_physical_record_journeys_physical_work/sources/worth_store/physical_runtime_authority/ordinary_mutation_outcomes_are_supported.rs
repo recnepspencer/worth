@@ -15,14 +15,13 @@ fn consume_preparation(outcome: PhysicalMutationPreparationOutcome) {
         }
         TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Completed(completed)) => {
             let acknowledgment = completed.into_acknowledgment();
-            let _ = acknowledgment.executed_boundary_evidence();
             let _ = acknowledgment.performance_evidence();
         }
         TransitionOutcome::Success(PhysicalMutationPreparationSuccess::ProvenNoEffect(fate)) => {
-            let _ = fate.diagnostic_evidence();
+            let _ = fate.mutation_identity();
         }
         TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Indeterminate(fate)) => {
-            let _ = fate.diagnostic_evidence();
+            let _ = fate.mutation_identity();
         }
         TransitionOutcome::Denied(denial) => {
             let _ = denial;
@@ -52,10 +51,10 @@ fn consume_terminal(outcome: PhysicalMutationOutcome) {
             let _ = completed.into_acknowledgment();
         }
         PhysicalMutationOutcome::ProvenNoEffect(fate) => {
-            let _ = fate.diagnostic_evidence();
+            let _ = fate.mutation_identity();
         }
         PhysicalMutationOutcome::Indeterminate(fate) => {
-            let _ = fate.diagnostic_evidence();
+            let _ = fate.mutation_identity();
         }
     }
 }

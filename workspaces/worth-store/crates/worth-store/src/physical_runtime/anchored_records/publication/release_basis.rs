@@ -27,9 +27,30 @@ pub(super) fn establish(
     deadline: PhysicalMutationDeadline,
     interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
 ) -> Result<(), Failure> {
-    if runtime.checkpoints().has_durable_checkpoint_at_current_root() {
+    if runtime
+        .checkpoints()
+        .has_durable_checkpoint_at_current_root()
+    {
         return Ok(());
     }
+    let start = runtime
+        .checkpoints()
+        .start_observing(request(name, target, deadline), interruption.cloned());
+    match start.into_raw() {
+        TransitionOutcome::Success(handle) => match handle.wait() {
+            PhysicalCheckpointOutcome::Completed(_) => Ok(()),
+            _ => Err(Failure::ReleaseBasisUnavailable),
+        },
+        _ => Err(Failure::ReleaseBasisUnavailable),
+    }
+}
+
+/// Creates a fresh physical checkpoint request for an anchored publication.
+pub(super) fn request(
+    name: AnchoredRecordName,
+    target: u64,
+    deadline: PhysicalMutationDeadline,
+) -> PhysicalCheckpointRequest {
     // A retry after a failed checkpoint must not replay that checkpoint's fate.
     static ATTEMPT: AtomicU64 = AtomicU64::new(1);
     let attempt = ATTEMPT.fetch_add(1, Ordering::Relaxed);
@@ -40,20 +61,8 @@ pub(super) fn establish(
     let label = name.as_str().as_bytes();
     let take = label.len().min(8);
     key[24..24 + take].copy_from_slice(&label[..take]);
-    let request = PhysicalCheckpointRequest::fuzzy(
+    PhysicalCheckpointRequest::fuzzy(
         PhysicalCheckpointIdempotencyKey::new(key),
         PhysicalCheckpointDeadline::at(deadline.signal_deadline()),
-    );
-    let TransitionOutcome::Success(handle) = runtime
-        .checkpoints()
-        .start_observing(request, interruption.cloned())
-        .into_raw()
-    else {
-        return Err(Failure::ReleaseBasisUnavailable);
-    };
-    match handle.wait() {
-        PhysicalCheckpointOutcome::Completed(_) => Ok(()),
-        PhysicalCheckpointOutcome::ProvenNoEffect(_)
-        | PhysicalCheckpointOutcome::Indeterminate(_) => Err(Failure::ReleaseBasisUnavailable),
-    }
+    )
 }

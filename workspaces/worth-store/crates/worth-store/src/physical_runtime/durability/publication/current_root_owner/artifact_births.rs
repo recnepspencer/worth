@@ -68,22 +68,9 @@ impl ArtifactBirths {
 }
 
 impl PhysicalCurrentRootState {
-    /// Every root publication passes here so artifact births are known.
-    pub(super) fn select_current(
-        &mut self,
-        root: DurablePhysicalRootManifest,
-        free: DurableFreeSpaceManifestHeader,
-    ) {
-        assert!(
-            self.committed_root_published(),
-            "a published root never replaces unpublished committed deltas"
-        );
-        self.durable_root = root.clone();
-        self.select_committed(root, free);
-        self.publish_committed_snapshot();
-    }
-
-    /// Advances the committed root only; the durable root stays published.
+    /// Every committed root passes here so artifact births are known; a
+    /// materialized successor replacing it passes through
+    /// `materialize_and_publish`, which advances the durable root as well.
     pub(super) fn select_committed(
         &mut self,
         root: DurablePhysicalRootManifest,

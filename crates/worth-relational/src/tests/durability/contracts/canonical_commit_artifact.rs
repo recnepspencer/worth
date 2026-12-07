@@ -323,75 +323,65 @@ fn positioned_agreement_uses_original_work_budget_and_preserves_authoritative_di
     release_test_commit_snapshot(&runtime, &created);
 }
 
-// Complete capture keeps the envelope leaf its positioned agreement folds,
-// instead of expanding each original frame again to hash its canonical field.
-
-/// SHA-256 of the `canonical` field value inside a frame's logical payload:
-/// what capture hashed per commit before it carried the agreement's leaf.
-fn canonical_field_hash(frame: &[u8]) -> [u8; 32] {
-    let payload = logical_canonical_payload(frame);
-    let mut cursor = std::io::Cursor::new(&payload[..]);
-    cursor.set_position(1);
-    loop {
-        let key: String = rmp_serde::from_read(&mut cursor).unwrap();
-        let start = cursor.position() as usize;
-        let _: serde::de::IgnoredAny = rmp_serde::from_read(&mut cursor).unwrap();
-        if key == "canonical" {
-            return <sha2::Sha256 as sha2::Digest>::digest(
-                &payload[start..cursor.position() as usize],
-            )
-            .into();
+/// The least memory ceiling under which `fits` completes on a fresh request.
+fn least_ceiling(fits: impl Fn(&ExecutionRequest<'_, '_>) -> bool) -> u64 {
+    let attempt = |ceiling| {
+        let budget = worth_execution::SerialMemoryBudget::new(Some(ceiling));
+        let stop = worth_execution::CancellationSource::new();
+        let host = worth_execution::SerialRequest::from_memory(budget.clone(), stop.token(), None);
+        let fitted = fits(&ExecutionRequest::serial(&host));
+        assert_eq!(
+            budget.charged_memory_bytes(),
+            0,
+            "an attempt leaked charges"
+        );
+        fitted
+    };
+    let (mut refused, mut admitted) = (0_u64, 1 << 30);
+    assert!(attempt(admitted));
+    while admitted - refused > 1024 {
+        let middle = refused + (admitted - refused) / 2;
+        if attempt(middle) {
+            admitted = middle;
+        } else {
+            refused = middle;
         }
     }
+    admitted
 }
 
+/// Complete capture admits a resident commit from its original frame without
+/// a decoded twin, so the whole capture needs less memory than decoding that
+/// one frame. A capture that decoded it would need at least the decode's.
 #[test]
-fn agreed_envelope_leaf_is_the_frame_canonical_field_hash_for_every_retained_commit() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &ExecutionRequest::serial(&host_request);
-    let runtime = memory_runtime_with_mixed_history(execution);
-    create_entity_outcome(execution, &runtime, &"x".repeat(192 * 1024));
-    let originals = runtime.history.positioned_canonical_commits_snapshot();
-    let artifacts = exported_artifacts(execution, &runtime);
-    assert_eq!(artifacts.len(), originals.len());
-    for (resident, artifact) in originals.iter().zip(&artifacts) {
-        let decoded = artifact.readmit_framed(execution).unwrap();
-        let decoded = decoded.positioned();
-        assert!(!std::sync::Arc::ptr_eq(
-            decoded.canonical_arc(),
-            resident.canonical_arc()
-        ));
-        assert_eq!(
-            Artifact::agreed_envelope_leaf_for_request(
-                decoded,
-                resident.canonical_arc(),
-                execution
-            )
-            .unwrap(),
-            Some(canonical_field_hash(artifact.as_bytes())),
-        );
-    }
-}
-
-#[test]
-fn agreed_envelope_leaf_refuses_a_resident_body_its_frame_does_not_encode() {
+fn complete_capture_of_a_large_resident_commit_needs_less_memory_than_decoding_it() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &ExecutionRequest::serial(&host_request);
     let runtime = runtime_with_test_schema();
-    create_entity_outcome(execution, &runtime, "decoded-frame-body");
-    create_entity_outcome(execution, &runtime, "different-resident-body");
-    let originals = runtime.history.positioned_canonical_commits_snapshot();
+    let created = create_entity_outcome(execution, &runtime, &"resident ".repeat(64 * 1024));
     let artifacts = exported_artifacts(execution, &runtime);
-    let decoded = artifacts[0].readmit_framed(execution).unwrap();
-    let other = originals.last().unwrap().canonical_arc();
-    assert!(!Artifact::matches_positioned_payload_for_request(
-        decoded.positioned(),
-        other,
-        execution
-    )
-    .unwrap());
-    assert_eq!(
-        Artifact::agreed_envelope_leaf_for_request(decoded.positioned(), other, execution).unwrap(),
-        None
+    let largest = artifacts
+        .iter()
+        .max_by_key(|artifact| artifact.as_bytes().len())
+        .unwrap();
+    let decode = least_ceiling(|request| largest.readmit_framed(request).is_ok());
+    let capture = least_ceiling(|request| {
+        runtime
+            .durability_authority()
+            .complete_native_checkpoint_with_policy(
+                request,
+                crate::durability::data::RelationalCheckpointArtifactPolicy::ExternalMembers {
+                    current_members: &[],
+                    source: None,
+                },
+                crate::durability::data::RelationalIsolatedMemberPlacement::Retained,
+            )
+            .is_ok()
+    });
+    assert!(
+        capture < decode,
+        "complete capture needs {capture} bytes; decoding the {} byte frame needs {decode}",
+        largest.as_bytes().len()
     );
+    release_test_commit_snapshot(&runtime, &created);
 }

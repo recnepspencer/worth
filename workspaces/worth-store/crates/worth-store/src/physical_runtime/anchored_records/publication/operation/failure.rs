@@ -7,6 +7,8 @@ pub enum AnchoredRecordOperationFailure {
     ForeignReceiver,
     PublicationOwnerReleased,
     Stopped,
+    /// Covered WAL could not be reclaimed before the next staging write.
+    RetentionCheckpointUnavailable(Option<Box<crate::physical_runtime::PhysicalCheckpointOutcome>>),
     OriginalRequestStopped(worth_execution::MapKernelStop),
     Panicked,
     StepCustody(AnchoredRecordStepCustodyRefusal),

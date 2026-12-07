@@ -1,7 +1,7 @@
 //! The leader's cohort under the held Home journal writer: refuse members
 //! whose deadline or request ended while queued, publish staged predecessors,
-//! admit each remaining member in FIFO order into one record batch, append
-//! that batch once and settle every member from its one outcome.
+//! position and admit each remaining member in FIFO order into one record
+//! batch, append that batch once and settle every member from its one outcome.
 use super::super::admission::AdmissionReservation;
 use super::super::bundle::plan::{BatchPlanner, BundleAddition, BundleAdditionRefusal};
 use super::*;
@@ -114,27 +114,35 @@ impl ServingPhysicalRuntime {
                 );
                 continue;
             }
-            let bundle = OrderedJournalBundle {
-                runtime: self,
-                entries: std::mem::take(&mut member.item.entries),
-                durability: member.item.durability,
-            };
             // Preserve per-journal FIFO across capacity/placement deferrals:
             // once any journal is deferred to the next cohort, every later
             // member touching it (and transitively its co-staged journals)
             // rides behind it rather than jumping ahead against stale heads.
-            if bundle
-                .entries
+            let journals = member.item.entries.journals();
+            if journals
                 .iter()
-                .any(|(journal, _)| deferred_journals.contains(journal))
+                .any(|journal| deferred_journals.contains(journal))
             {
-                for (journal, _) in &bundle.entries {
-                    deferred_journals.insert(*journal);
-                }
-                member.item.entries = bundle.into_entries();
+                deferred_journals.extend(journals);
                 deferred.push(member);
                 continue;
             }
+            // A tail append takes its journal's next position after every
+            // member admitted before it.
+            let entries = std::mem::take(&mut member.item.entries);
+            let (positioning, entries) = match entries.position_in(&batch.planner) {
+                Ok(positioned) => positioned,
+                Err(failure) => {
+                    let outcome = GroupCommitMemberOutcome::classify(Err(failure));
+                    tenure.settle(member.ticket(), outcome);
+                    continue;
+                }
+            };
+            let bundle = OrderedJournalBundle {
+                runtime: self,
+                entries,
+                durability: member.item.durability,
+            };
             let placement = batch.entries.first().map(|(_, first)| first.placement);
             let admission = match bundle.refuse_unresolved() {
                 Err(failure) => Err(BundleAdditionRefusal::Refused(failure)),
@@ -174,10 +182,8 @@ impl ServingPhysicalRuntime {
                     );
                 }
                 Err(BundleAdditionRefusal::BatchInteraction(_)) => {
-                    for (journal, _) in &bundle.entries {
-                        deferred_journals.insert(*journal);
-                    }
-                    member.item.entries = bundle.into_entries();
+                    deferred_journals.extend(journals);
+                    member.item.entries = positioning.restore_queued(bundle.into_entries());
                     deferred.push(member);
                 }
                 Err(BundleAdditionRefusal::Refused(failure)) => {

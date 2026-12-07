@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::domain_computation::primary_graph::application_output_demand::SelectedOutputAdmission;
+use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -117,7 +119,7 @@ where
         };
         if let Some(readmitted) = restored {
             let restored = &readmitted.restored;
-            let (interest, newly_adopted) = self.outputs.output_demands.admit_restored(
+            let (interest, superseded) = self.outputs.output_demands.admit_restored(
                 key,
                 source_scope,
                 product_occurrence,
@@ -128,12 +130,24 @@ where
                 // The registry's existing join validates that source custody
                 // and installs its performed-obligation link for restored Ready.
                 performed_source.as_ref().or(expected_source_commit),
+                successor_of,
             )?;
-            if newly_adopted && !readmitted.already_recorded {
+            if superseded.is_some() && !readmitted.already_recorded {
                 self.record_restored_output(execution, source_scope, &readmitted)?;
             } else {
                 self.mark_recorded_output(execution, &readmitted)?;
             }
+            if let Some(superseded) = superseded {
+                superseded.retire(
+                    None,
+                    &self
+                        .primary_provider
+                        .graph_ref()
+                        .source_owner_ref()
+                        .invalidation_owner,
+                );
+            }
+            selected.applicability = interest.key().applicability();
             let observed_source = observed_source.install(&interest, installed_entry.clone())?;
             self.prepare_demand_recording(execution, &interest, &observed_source)?;
             return Ok(WorthQueryAdmittedOutputDemand {

@@ -5,6 +5,11 @@ mod availability;
 #[cfg(any(test, feature = "certification-test-authority"))]
 pub(crate) mod barrier_trace;
 mod blob;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "S4-A2 connects the standalone cache to serving")
+)]
+pub(in crate::physical_runtime) mod cache;
 #[cfg(feature = "certification-test-authority")]
 mod certification_input;
 mod diagnostics;
@@ -21,6 +26,7 @@ mod media_ownership;
 mod observation;
 mod ordered_journal;
 mod record_serving;
+mod recovery;
 #[cfg(feature = "recovery-runtime-owner")]
 mod recovery_construction;
 #[cfg(feature = "recovery-runtime-owner")]
@@ -65,26 +71,26 @@ pub use blob::{
     BlobTerminalHeadRetirementRequest, BlobTerminalLimits, BlobTerminalReceipt, PhysicalBlobFacade,
     PublishedBlobGeneration,
 };
+pub use cache::FrameCacheStats;
 pub use diagnostics::{ProcessRuntimeCounterSnapshot, RuntimeCounterSnapshot};
 pub use durability::{
-    lower_physical_durability_performance_receipt, AchievedDurability,
-    AdmittedPhysicalDurabilityGroup, AdmittedPhysicalDurabilityGroupMember,
+    lower_physical_durability_performance_receipt, plan_extent_copy, truncate_wal_below,
+    AchievedDurability, AdmittedPhysicalDurabilityGroup, AdmittedPhysicalDurabilityGroupMember,
     AdmittedPhysicalDurabilityPolicy, CanonicalRedoRecords, CertifiedPriorPageBasis,
     CertifiedPriorPageImage, CheckpointMemoryLimit, CheckpointPerformanceExpectation,
-    CloseoutPerformanceExpectation, CompletedPhysicalCheckpoint, CompletedPhysicalMutation,
-    CompletedPhysicalRootPublication, CompletedUnobservedPhysicalMutation,
-    ConfiguredPhysicalDurabilityDeclaration, ContiguousRetainedWalTail,
-    DataDispatchedPhysicalMutation, DataSettledPhysicalMutation,
-    DataSettledPhysicalMutationMembers, GroupCommitDelay, GroupCommitLimit,
+    CloseoutPerformanceExpectation, CommittedRoot, CompletedPhysicalCheckpoint,
+    CompletedPhysicalMutation, CompletedPhysicalRootPublication,
+    CompletedUnobservedPhysicalMutation, ConfiguredPhysicalDurabilityDeclaration,
+    ContiguousRetainedWalTail, DataDispatchedPhysicalMutation, DataSettledPhysicalMutation,
+    DataSettledPhysicalMutationMembers, ExtentCopySourceRoot, GroupCommitDelay, GroupCommitLimit,
     GroupCommitPerformanceExpectation, IdempotencyPerformanceExpectation,
     IdempotencyRetentionGenerations, IndeterminatePhysicalCheckpoint,
     IndeterminatePhysicalCurrentRootAdvance, IndeterminatePhysicalDataDispatch,
-    IndeterminatePhysicalMutation, IndeterminatePhysicalMutationEvidence,
-    IndeterminatePhysicalRootNamespaceDurability, IndeterminatePhysicalRootPublicationPreparation,
-    IndeterminatePhysicalRootReplacement, IndeterminatePhysicalWalGroupAppend,
-    IndeterminatePhysicalWalGroupBarrier, LiveIdempotencyBindingLimit,
-    PageBasisPerformanceExpectation, PageWalBasis, PendingUnresolvedMutationLimit,
-    PhysicalArtifactResidueClassification, PhysicalBackendDurabilityCloseoutEvidence,
+    IndeterminatePhysicalMutation, IndeterminatePhysicalRootNamespaceDurability,
+    IndeterminatePhysicalRootPublicationPreparation, IndeterminatePhysicalRootReplacement,
+    IndeterminatePhysicalWalGroupAppend, IndeterminatePhysicalWalGroupBarrier,
+    LiveIdempotencyBindingLimit, MaterializedRoot, PageBasisPerformanceExpectation, PageWalBasis,
+    PendingUnresolvedMutationLimit, PhysicalArtifactResidueClassification,
     PhysicalBindingCompactionReopenFailure, PhysicalCheckpointCancellationOutcome,
     PhysicalCheckpointCaptureBasis, PhysicalCheckpointCaptureFailureKind,
     PhysicalCheckpointDeadline, PhysicalCheckpointDisposal, PhysicalCheckpointHandle,
@@ -112,17 +118,15 @@ pub use durability::{
     PhysicalDurabilityPolicyIdentity, PhysicalDurabilityPolicyRebindRequired,
     PhysicalDurabilityPolicyStale, PhysicalDurabilityRecoveryHandoff,
     PhysicalDurabilityReopenObservation, PhysicalExtentCopySettlementObservation,
-    PhysicalGroupAppendAmplificationObservation, PhysicalGroupBarrierAmplificationObservation,
-    PhysicalGroupMemberOrdinal, PhysicalGroupQueueAdmissionTick, PhysicalGroupRootPublicationPlan,
-    PhysicalIdempotencyPolicy, PhysicalIdempotencyReopenFailure, PhysicalIoPerformanceExpectation,
+    PhysicalGroupMemberOrdinal, PhysicalGroupQueueAdmissionTick, PhysicalIdempotencyPolicy,
+    PhysicalIdempotencyReopenFailure, PhysicalIoPerformanceExpectation,
     PhysicalMutationAcknowledgment, PhysicalMutationBindingCompaction,
     PhysicalMutationCancellationOutcome, PhysicalMutationCompletedBreadth,
-    PhysicalMutationDeadline, PhysicalMutationExecutedBoundaryEvidence, PhysicalMutationHandle,
-    PhysicalMutationIdempotencyIssuanceDenial, PhysicalMutationIdempotencyKey,
-    PhysicalMutationIdempotencyKeyIdentity, PhysicalMutationIdempotencyLease,
-    PhysicalMutationIdempotencyMaterial, PhysicalMutationIdentity,
-    PhysicalMutationIndeterminateStage, PhysicalMutationObservation, PhysicalMutationOutcome,
-    PhysicalMutationPerformanceEvidence, PhysicalMutationPoll,
+    PhysicalMutationDeadline, PhysicalMutationHandle, PhysicalMutationIdempotencyIssuanceDenial,
+    PhysicalMutationIdempotencyKey, PhysicalMutationIdempotencyKeyIdentity,
+    PhysicalMutationIdempotencyLease, PhysicalMutationIdempotencyMaterial,
+    PhysicalMutationIdentity, PhysicalMutationIndeterminateStage, PhysicalMutationObservation,
+    PhysicalMutationOutcome, PhysicalMutationPerformanceEvidence, PhysicalMutationPoll,
     PhysicalMutationPreSealAdmissionDetail, PhysicalMutationProgress,
     PhysicalMutationProgressPhase, PhysicalMutationProvenNoEffectCause, PhysicalMutationRequest,
     PhysicalMutationRequestFingerprint, PhysicalMutationRootPreparationFailure,
@@ -136,34 +140,33 @@ pub use durability::{
     PhysicalRecoveryWalAttemptBinding, PhysicalRecoveryWalSegment, PhysicalRecoveryWalTail,
     PhysicalRedoLsn, PhysicalRedoTargetClaim, PhysicalRetirementDenial,
     PhysicalRootCandidateSynchronizationFailureCause, PhysicalRootCandidateWriteFailureCause,
-    PhysicalRootCandidateWriteFailurePosture, PhysicalRootNamespaceDurabilityEvidence,
-    PhysicalRootNamespaceDurabilityFailureCause, PhysicalRootNamespaceDurabilityNotStarted,
-    PhysicalRootNamespaceDurabilityOutcome, PhysicalRootPreparationEffectPosture,
-    PhysicalRootPublicationMemberIdentity, PhysicalRootPublicationPreparationFailureCause,
-    PhysicalRootPublicationPreparationNotStarted, PhysicalRootPublicationPreparationOutcome,
-    PhysicalRootPublicationTransitionDenial, PhysicalRootPublicationWorkFailureCause,
-    PhysicalRootReplacementFailureCause, PhysicalRootReplacementNotStarted,
-    PhysicalRootReplacementOutcome, PhysicalTrafficPerformanceExpectation,
-    PhysicalWalAppendDeclaration, PhysicalWalAppendFailureCause, PhysicalWalAppendSettlement,
-    PhysicalWalBarrierSettlement, PhysicalWalFrameWriteDisposition,
-    PhysicalWalGroupAppendContinuation, PhysicalWalGroupAppendFailureCause,
-    PhysicalWalGroupAppendOutcome, PhysicalWalGroupBarrierDeclaration,
-    PhysicalWalGroupBarrierDeclarationDenial, PhysicalWalGroupBarrierFailureCause,
-    PhysicalWalGroupBarrierOutcome, PhysicalWalGroupBarrierSettlement, PhysicalWalMemberBasis,
-    PhysicalWalMemberIdentity, PhysicalWalObservation, PhysicalWalOpenFailure, PhysicalWalPolicy,
+    PhysicalRootCandidateWriteFailurePosture, PhysicalRootNamespaceDurabilityFailureCause,
+    PhysicalRootNamespaceDurabilityNotStarted, PhysicalRootNamespaceDurabilityOutcome,
+    PhysicalRootPreparationEffectPosture, PhysicalRootPublicationMemberIdentity,
+    PhysicalRootPublicationPreparationFailureCause, PhysicalRootPublicationPreparationNotStarted,
+    PhysicalRootPublicationPreparationOutcome, PhysicalRootPublicationTransitionDenial,
+    PhysicalRootPublicationWorkFailureCause, PhysicalRootReplacementFailureCause,
+    PhysicalRootReplacementNotStarted, PhysicalRootReplacementOutcome,
+    PhysicalTrafficPerformanceExpectation, PhysicalWalAppendDeclaration,
+    PhysicalWalAppendFailureCause, PhysicalWalAppendSettlement, PhysicalWalBarrierSettlement,
+    PhysicalWalFrameWriteDisposition, PhysicalWalGroupAppendContinuation,
+    PhysicalWalGroupAppendFailureCause, PhysicalWalGroupAppendOutcome,
+    PhysicalWalGroupBarrierDeclaration, PhysicalWalGroupBarrierDeclarationDenial,
+    PhysicalWalGroupBarrierFailureCause, PhysicalWalGroupBarrierOutcome,
+    PhysicalWalGroupBarrierSettlement, PhysicalWalMemberBasis, PhysicalWalMemberIdentity,
+    PhysicalWalObservation, PhysicalWalOpenFailure, PhysicalWalPolicy,
     PhysicalWalReclamationObservation, PhysicalWalReclamationReport, PhysicalWalReservationDenial,
-    ProvenNoEffectPhysicalCheckpoint, ProvenNoEffectPhysicalMutation,
-    ProvenNoEffectPhysicalMutationEvidence, RedoRecord, RejectedDataSettledPhysicalMutationMembers,
-    RejectedPhysicalDurabilityGroup, ReleaseCertificateCapacityDenial, RetainedPhysicalRoot,
-    RetainedWalSegment, RetainedWalTailLimit, RetirementReleaseProjection,
-    RootNamespaceDurablePhysicalMutationMembers, RootPublicationPhysicalMutationMember,
-    RootPublicationPreparedPhysicalMutationMembers, RootReplacedPhysicalMutationMembers,
-    SealedPhysicalDurabilityGroupMembers, SelectedReleaseHeadDenial,
-    SharedPhysicalRootPublicationPlan, StoreCommitDurability,
+    ProvenNoEffectPhysicalCheckpoint, ProvenNoEffectPhysicalMutation, RedoRecord,
+    RejectedDataSettledPhysicalMutationMembers, RejectedPhysicalDurabilityGroup,
+    ReleaseCertificateCapacityDenial, RetainedPhysicalRoot, RetainedWalSegment,
+    RetainedWalTailLimit, RetirementReleaseProjection, RootNamespaceDurablePhysicalMutationMembers,
+    RootPublicationPhysicalMutationMember, RootPublicationPreparedPhysicalMutationMembers,
+    RootReplacedPhysicalMutationMembers, SealedPhysicalDurabilityGroupMembers,
+    SelectedReleaseHeadDenial, StoreCommitDurability,
     StorePhysicalDurabilityPerformanceReceiptEvidence, SuspendedPhysicalDataDispatch,
     WalAppendedPhysicalMutation, WalBarrierMember, WalDurablePhysicalMutation,
     WalDurablePhysicalMutationMembers, WalRangeReservedPhysicalMutation, WalSegmentByteLimit,
-    WalSegmentInventoryLimit,
+    WalSegmentInventoryLimit, WalTruncationBound,
 };
 pub(in crate::physical_runtime) use durability::{
     CompletedPhysicalMutationFact, PhysicalMutationAttempt, PhysicalMutationCancellationClass,
@@ -231,6 +234,12 @@ pub use observation::{
 pub use ordered_journal::*;
 pub use record_serving::PhysicalIntegrityScrubReadDeferral;
 pub use record_serving::*;
+pub use recovery::{
+    PhysicalOpenMode, PhysicalOpenOutcome, RecoveryBlobCatalogReason, RecoveryCheckpointReason,
+    RecoveryFailureKind, RecoveryFailureReport, RecoveryMediaReason, RecoveryOutcomeKind,
+    RecoveryPolicyDenial, RecoveryPublicationReason, RecoveryReplayReason, RecoveryReportEnvelope,
+    RecoverySelectorReason, RecoveryWalReason, RecoveryWorkReason,
+};
 #[cfg(feature = "recovery-runtime-owner")]
 pub use recovery_construction::*;
 #[cfg(feature = "recovery-runtime-owner")]

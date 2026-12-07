@@ -222,7 +222,7 @@ fn seed(
         identity(),
         WorthQueryPrincipalMappingStatus::Enabled,
     )?;
-    for id in [super::INPUT, super::factless::UPSTREAM] {
+    for id in [super::INPUT, super::factless::UPSTREAM, ADJUSTMENT] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(
                 Input::reference(),
@@ -238,10 +238,16 @@ fn seed(
 pub type DirectoryHome = WorthQueryApplicationHome<Schema, Program>;
 
 pub fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> DirectoryHome {
+    DirectoryHome::open_directory(path, home_config(clock)).expect("the Directory Home opens")
+}
+
+pub fn home_config(
+    clock: &WorthQueryAdmissionClock,
+) -> WorthQueryHomeConfig<'static, Schema, Program> {
     let build = ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap();
     let access =
         || WorthQueryEligibilityQuestion::new(Context, branch_access(), PrincipalRow::COL.id, 1);
-    let config = WorthQueryHomeConfig::new(build, ((),))
+    WorthQueryHomeConfig::new(build, ((),))
         .with_branch_authorization(
             BranchAuthorization::reading(access())
                 .creating(access())
@@ -250,6 +256,5 @@ pub fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> DirectoryHome {
         )
         .with_fork_authorization(ForkAuthorization::forking(access()))
         .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed));
-    DirectoryHome::open_directory(path, config).expect("the Directory Home opens")
+        .with_initial_state(|_, graph, installed| seed(graph, installed))
 }

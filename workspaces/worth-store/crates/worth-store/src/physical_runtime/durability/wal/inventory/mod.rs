@@ -30,6 +30,7 @@ pub enum PhysicalWalOpenFailure {
     InventoryLimitExceeded,
     NonCanonicalArtifact,
     EmptySegment,
+    PublishedRootWithoutWal,
     SegmentByteLimitExceeded { admitted: u64, observed: u64 },
     SegmentAllocationRejected,
     ReopenAllocationRejected,

@@ -40,9 +40,6 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
         let mut owner = census.owner::<PhysicalCurrentRootState>("workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner.rs", "PhysicalCurrentRootState", 128 * 1024);
         owner.field::<DurablePhysicalRootManifest>("current_root");
         owner.field::<Option<RetainedPhysicalRoot>>("previous_root");
-        owner.field::<crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence>(
-            "namespace_evidence",
-        );
         owner.field::<DurableFreeSpaceManifestHeader>("free_space");
         owner.field::<certificate_capacity::CheckpointCustodyState>("checkpoint_custody");
         owner.field::<release_capacity::ReleaseLedgerState>("release_ledger");

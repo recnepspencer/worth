@@ -9,8 +9,11 @@
 //!
 //! The state mutex is a leaf: it is never held across I/O or while acquiring
 //! the current-root, registration or reclamation locks.
+mod lineage;
 #[cfg(test)]
 mod tests;
+
+use lineage::PinnedLineage;
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -53,6 +56,9 @@ pub(in crate::physical_runtime) fn inline_tail_of(
 pub(in crate::physical_runtime) struct RootPinTableState {
     restored: bool,
     core: RootPinCore<PinnedPhysicalRoot>,
+    /// Root generations the live pins hold, counted, so liveness never walks
+    /// every pin. Derived from `core` and rebuilt whenever it is replaced.
+    lineage: PinnedLineage,
     /// Prior root manifests loaded by open, kept only until restoration.
     staged: Vec<DurablePhysicalRootManifest>,
 }
@@ -68,6 +74,7 @@ impl Default for RootPinTable {
             state: Mutex::new(RootPinTableState {
                 restored: true,
                 core: RootPinCore::default(),
+                lineage: PinnedLineage::default(),
                 staged: Vec::new(),
             }),
             journal: Mutex::new(()),
@@ -112,6 +119,7 @@ impl RootPinTable {
     ) {
         *self.lock() = RootPinTableState {
             restored: true,
+            lineage: PinnedLineage::of(&restored),
             core: restored,
             staged: Vec::new(),
         };
@@ -137,6 +145,39 @@ impl RootPinTable {
         apply(&mut state.core)
     }
 
+    /// Applies one pin transition and settles the lineage of `pin` and its
+    /// ancestors: a transition can complete an expiring parent, too.
+    fn transition<R>(
+        &self,
+        pin: impl FnOnce(&R) -> Option<RootPinId>,
+        apply: impl FnOnce(&mut RootPinCore<PinnedPhysicalRoot>) -> Result<R, RootPinDenial>,
+    ) -> Result<R, RootPinDenial> {
+        let mut state = self.lock();
+        if !state.restored {
+            return Err(RootPinDenial::PinsUnavailable);
+        }
+        let result = apply(&mut state.core);
+        if let Some(pin) = result.as_ref().ok().and_then(pin) {
+            let RootPinTableState { core, lineage, .. } = &mut *state;
+            lineage.settle(core, pin);
+        }
+        result
+    }
+
+    /// The root generations in `first..=last` a restored durable pin holds;
+    /// `None` while pins are unrestored, when every root counts as pinned.
+    /// Visits only pinned generations, under one lock.
+    pub(in crate::physical_runtime) fn pinned_generations_between(
+        &self,
+        first: u64,
+        last: u64,
+    ) -> Option<std::collections::BTreeSet<u64>> {
+        let state = self.lock();
+        state
+            .restored
+            .then(|| state.lineage.generations.live_in(first..=last))
+    }
+
     fn protects(&self, query: impl FnOnce(&RootPinCore<PinnedPhysicalRoot>) -> bool) -> bool {
         let state = self.lock();
         // Unrestored pins protect everything.
@@ -149,7 +190,12 @@ impl RootPinTable {
     /// itself still treats unrestored pins as holding every root.
     pub(in crate::physical_runtime) fn known_pin_between(&self, first: u64, last: u64) -> bool {
         let state = self.lock();
-        state.restored && state.core.protected_root_between(first, last).is_some()
+        state.restored
+            && state
+                .lineage
+                .generations
+                .first_live_in(first..=last)
+                .is_some()
     }
 
     pub(in crate::physical_runtime) fn protects_root_at_or_below(&self, generation: u64) -> bool {
@@ -202,7 +248,10 @@ impl RootPinTable {
         payload: Vec<u8>,
     ) -> Result<RootPinId, RootPinDenial> {
         let pinned = PinnedPhysicalRoot::of(Some(root.clone()), inline_tail_of(root), payload);
-        self.with_restored(|core| core.acquire(root.generation(), parent, policy, pinned))
+        self.transition(
+            |pin| Some(*pin),
+            |core| core.acquire(root.generation(), parent, policy, pinned),
+        )
     }
 
     pub(in crate::physical_runtime) fn reserve_identity(&self) -> Result<RootPinId, RootPinDenial> {
@@ -217,15 +266,21 @@ impl RootPinTable {
         payload: Vec<u8>,
     ) -> Result<(), RootPinDenial> {
         let pinned = PinnedPhysicalRoot::of(Some(root.clone()), inline_tail_of(root), payload);
-        self.with_restored(|core| core.acquire_exact(pin, root.generation(), None, policy, pinned))
+        self.transition(
+            |()| Some(pin),
+            |core| core.acquire_exact(pin, root.generation(), None, policy, pinned),
+        )
     }
 
     /// Undo an in-memory pin whose durable record proved to have no effect.
     pub(in crate::physical_runtime) fn withdraw(&self, pin: RootPinId) {
-        let _ = self.with_restored(|core| {
-            core.expire(pin)?;
-            core.expire(pin)
-        });
+        let _ = self.transition(
+            |_| Some(pin),
+            |core| {
+                core.expire(pin)?;
+                core.expire(pin)
+            },
+        );
     }
 
     /// Admit one reader loan; returns the pinned manifest and owner bytes.
@@ -240,10 +295,13 @@ impl RootPinTable {
     }
 
     pub(in crate::physical_runtime) fn release_loan(&self, pin: RootPinId) {
-        let _ = self.with_restored(|core| {
-            core.release_loan(pin);
-            Ok(())
-        });
+        let _ = self.transition(
+            |()| Some(pin),
+            |core| {
+                core.release_loan(pin);
+                Ok(())
+            },
+        );
     }
 
     pub(in crate::physical_runtime) fn expiry(
@@ -257,7 +315,7 @@ impl RootPinTable {
         &self,
         pin: RootPinId,
     ) -> Result<RootPinState, RootPinDenial> {
-        self.with_restored(|core| core.expire(pin))
+        self.transition(|_| Some(pin), |core| core.expire(pin))
     }
 
     pub(in crate::physical_runtime) fn parent(&self, pin: RootPinId) -> Option<RootPinId> {

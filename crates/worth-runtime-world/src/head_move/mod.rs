@@ -25,8 +25,12 @@ pub enum WorldHeadMoveKind {
     Navigate,
     /// The branch adopts another retained commit as its root.
     AdoptRoot,
-    /// A new branch selecting its parent's head.
-    Fork { parent: BranchId },
+    /// A new branch selecting the commit `inherits` names on its parent. The
+    /// move's `head` is the new branch's own head once it exists.
+    Fork {
+        parent: BranchId,
+        inherits: CompositeCommitIdentity,
+    },
     /// A new branch with no parent.
     Root,
     /// The branch stops being selectable.
@@ -55,10 +59,17 @@ impl WorldHeadMove {
     ) -> Self {
         Self {
             branch: relational_branch(moving),
-            head: Some(selected.selected_commit().clone()),
+            head: Some(*selected.selected_commit()),
             kind,
             selected: Some(selected.basis().relational_basis().clone()),
         }
+    }
+
+    /// The same move naming the head it publishes, such as a new branch's
+    /// own head once its creation is prepared.
+    pub(crate) fn heading(mut self, head: CompositeCommitIdentity) -> Self {
+        self.head = Some(head);
+        self
     }
 }
 
@@ -84,10 +95,11 @@ pub(crate) fn planned_fork_head_move(
         }
         None => parent.clone(),
     };
+    let inherits = *source.snapshot().selected_commit();
     WorldHeadMove {
         branch,
-        head: Some(source.snapshot().selected_commit().clone()),
-        kind: WorldHeadMoveKind::Fork { parent },
+        head: Some(inherits),
+        kind: WorldHeadMoveKind::Fork { parent, inherits },
         selected: Some(source.basis().relational_basis().clone()),
     }
 }

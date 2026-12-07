@@ -302,3 +302,5 @@ const fn coordinate_matches_role(role: CandidateFrameRole, artifact: RecordArtif
 #[cfg(test)]
 #[path = "candidate_frame_residency/tests.rs"]
 mod tests;
+
+pub(in crate::physical_runtime::record_serving) use stage_progression::StagedCandidateFrameDenial;

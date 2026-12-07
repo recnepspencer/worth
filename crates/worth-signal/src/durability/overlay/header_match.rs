@@ -85,3 +85,51 @@ verus! {
         header_payload!(frame, basis)
     }
 }
+
+macro_rules! readmit_header_body {
+    ($checked_payload:ident, $basis:ident, $scope:ident) => {{
+        let Some(payload) = $checked_payload else {
+            return None;
+        };
+        let Some(scoped) = matching_payload(payload, $basis) else {
+            return None;
+        };
+        matching_payload(scoped, $scope)
+    }};
+}
+
+/// Expose rows only after framing accepts the payload and both headers match.
+#[cfg(not(verus_keep_ghost))]
+pub(super) fn readmit_header<'a>(
+    checked_payload: Option<&'a [u8]>,
+    basis: &[u8],
+    scope: &[u8],
+) -> Option<&'a [u8]> {
+    readmit_header_body!(checked_payload, basis, scope)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub fn readmit_header<'a>(
+        checked_payload: Option<&'a [u8]>,
+        basis: &[u8],
+        scope: &[u8],
+    ) -> (rows: Option<&'a [u8]>)
+        ensures
+            rows.is_some() <==> match checked_payload {
+                None => false,
+                Some(payload) => {
+                    let frame = payload@;
+                    let suffix = frame.skip(basis@.len() as int);
+                    frame.len() >= basis@.len()
+                        && frame.take(basis@.len() as int) =~= basis@
+                        && suffix.len() >= scope@.len()
+                        && suffix.take(scope@.len() as int) =~= scope@
+                },
+            },
+            rows.is_some() ==> rows.unwrap()@ =~=
+                checked_payload.unwrap()@.skip(basis@.len() as int).skip(scope@.len() as int),
+    {
+        readmit_header_body!(checked_payload, basis, scope)
+    }
+}

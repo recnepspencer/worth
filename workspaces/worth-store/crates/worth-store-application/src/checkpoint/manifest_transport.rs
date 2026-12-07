@@ -7,10 +7,12 @@ use worth_execution::{
     ExecutionImmutableBytes, ExecutionMemoryReservation, ExecutionRequest,
     ExecutionRequestArrayBuilder,
 };
+use worth_relational::facade::durability::RelationalDurableMemberLocator;
 use worth_store::physical_runtime::{
     encode_anchored_extent_descriptor, AnchoredRecordMember, AnchoredRecordReadMembership,
     AnchoredRecords, ANCHORED_RECORD_EXTENT_BYTES as EXTENT_BYTES,
 };
+use worth_store_relational::{RelationalCheckpointStaging, RelationalSectionCheckpointDenial};
 
 use super::{ApplicationHomeCheckpointDenial as Denial, HomeManifestDenial};
 use crate::frame_encoding::{self, EncodedHomeFrame};
@@ -21,6 +23,7 @@ pub(super) fn prepare(
     payload: EncodedHomeFrame,
     members: &mut Vec<AnchoredRecordMember>,
     maximum_inline_bytes: u64,
+    (staging, records): (&mut RelationalCheckpointStaging, &AnchoredRecords<'_>),
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(EncodedHomeFrame, Option<ExecutionMemoryReservation>), Denial> {
     // Reserve room in the final physical record for the member table even
@@ -35,26 +38,33 @@ pub(super) fn prepare(
         .map_err(|_| Denial::SizeLimit)?
         .size();
     let memory = request
-        .reserve_retained_memory(length.checked_add(backing).ok_or(Denial::SizeLimit)? as u64)
+        .reserve_retained_memory(backing as u64)
         .map_err(Denial::Execution)?;
     members
         .try_reserve_exact(count)
         .map_err(|_| Denial::SizeLimit)?;
     let mut full = Sha256::new();
     for extent in payload.bytes.chunks(EXTENT_BYTES) {
-        let mut bytes = Vec::with_capacity(extent.len());
+        let mut bytes = ExecutionRequestArrayBuilder::allocate(*request, extent.len())
+            .map_err(Denial::Payload)?;
         let mut sha = Sha256::new();
         for piece in extent.chunks(64 << 10) {
             charge(request, piece.len())?;
             full.update(piece);
             sha.update(piece);
-            bytes.extend_from_slice(piece);
+            bytes.extend_from_slice(piece).map_err(Denial::Payload)?;
         }
-        members.push(AnchoredRecordMember::New {
-            key: sha.finalize().into(),
-            bytes,
-        });
+        let locator = RelationalDurableMemberLocator {
+            sha256: sha.finalize().into(),
+            length: extent.len() as u64,
+        };
+        let bytes = bytes.seal_immutable_bytes().map_err(Denial::Payload)?;
+        let member = staging
+            .stage_member(records, locator, bytes, None)
+            .map_err(|cause| Denial::Native(RelationalSectionCheckpointDenial::Staging(cause)))?;
+        members.push(AnchoredRecordMember::Staged { member });
     }
+    drop(payload);
     let descriptor =
         encode_anchored_extent_descriptor(length as u64, first, full.finalize().into());
     let descriptor = frame_encoding::encode(descriptor.len(), request, |bytes| {

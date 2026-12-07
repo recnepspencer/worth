@@ -9,11 +9,21 @@ pub fn supersede_predecessors(
     state: &mut DemandRegistryState,
     successor: &WorthQueryOutputDemandKey,
 ) -> Result<(), WorthQueryOutputDemandDenial> {
+    supersede_predecessors_matching(state, successor, |_| true)
+}
+
+pub(super) fn supersede_predecessors_matching(
+    state: &mut DemandRegistryState,
+    successor: &WorthQueryOutputDemandKey,
+    includes: impl Fn(&WorthQueryOutputDemandKey) -> bool,
+) -> Result<(), WorthQueryOutputDemandDenial> {
     // Admit the occurrence walk before changing any predecessor. Keyed mutation
     // and removal then use only this closed set, never unrelated registry rows.
     let mut keys = Vec::new();
 
-    for (key, _) in super::refreshed_rejoin::occurrence_rows(&state.records, successor) {
+    for (key, _) in super::refreshed_rejoin::occurrence_rows(&state.records, successor)
+        .filter(|(key, _)| includes(key))
+    {
         if key != successor && key.replacement_order(successor) == Some(std::cmp::Ordering::Greater)
         {
             return Err(superseded_denial(&successor.producer));
@@ -25,23 +35,10 @@ pub fn supersede_predecessors(
         let priced: &mut DemandRegistryState = priced;
         {
             for key in &keys {
-                let state = &mut *priced;
                 if key != successor
                     && key.replacement_order(successor) == Some(std::cmp::Ordering::Less)
                 {
-                    let mut record = state.records.get_mut(key).expect("occurrence key exists");
-                    crate::domain_computation::primary_graph::fact_verification_observation::registry_custody(
-                    crate::domain_computation::primary_graph::WorthQueryRegistryCustodyTransitionForTest::AdmissionSupersession,
-                    record.settlements.len(), record.prerequisites.len(),
-                );
-                    let denial = superseded_denial(&key.producer);
-                    match &mut record.state {
-                        DemandState::Output(output) => output.stop(denial),
-                        _ => record.state = DemandState::Failed(denial),
-                    }
-                    record.performed_source = None;
-                    record.wake.notify();
-                    record.finish();
+                    drop(priced.stop_predecessor(key));
                     priced.release_record_prerequisites(key);
                 }
             }
@@ -71,6 +68,29 @@ pub fn supersede_predecessors(
         }
     };
     Ok(())
+}
+
+impl DemandRegistryState {
+    pub(super) fn stop_predecessor(
+        &mut self,
+        key: &WorthQueryOutputDemandKey,
+    ) -> Option<super::WorthQueryRetainedOutputDemandSource> {
+        let mut record = self
+            .records
+            .get_mut(key)
+            .expect("admitted predecessor exists");
+        crate::domain_computation::primary_graph::fact_verification_observation::registry_custody(
+            crate::domain_computation::primary_graph::WorthQueryRegistryCustodyTransitionForTest::AdmissionSupersession,
+            record.settlements.len(), record.prerequisites.len(),
+        );
+        let denial = superseded_denial(&key.producer);
+        match &mut record.state {
+            DemandState::Output(output) => output.stop(denial),
+            _ => record.state = DemandState::Failed(denial),
+        }
+        record.wake.notify();
+        record.performed_source.take()
+    }
 }
 
 pub fn reject_older_successor(

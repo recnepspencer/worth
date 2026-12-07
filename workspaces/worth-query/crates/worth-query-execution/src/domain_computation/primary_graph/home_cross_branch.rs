@@ -13,8 +13,9 @@ use worth_query_declaration::facade::cross_branch_projection::{
     CrossBranchInvariantRefusal, CrossBranchProjectionRow, WorthCrossBranchProjectionSpec,
 };
 use worth_query_execution_query::facade::primary_graph::cross_branch::{
-    map_head, rebuild_heads, verify_journal, CrossBranchGlobalPort, CrossBranchJournalCheck,
-    ProjectedFields, ProjectedHeadLoader, WorthQueryCrossBranchProjection,
+    map_head, rebuild_heads, verify_journal, CrossBranchCustody, CrossBranchGlobalPort,
+    CrossBranchJournalCheck, PendingCrossBranchInstall, ProjectedFields, ProjectedHeadLoader,
+    WorthQueryCrossBranchProjection,
 };
 
 /// Why a projection was not installed. Nothing was installed.
@@ -25,6 +26,8 @@ pub enum WorthQueryCrossBranchInstallDenial {
     ProjectedEntityNotInstalled,
     HeadRead,
     Rebuild(CrossBranchInvariantRefusal),
+    /// The key's global record is not the scope of the projection's ability.
+    KeyScopeMismatch,
     WorldAlreadyAdmitting,
 }
 
@@ -41,6 +44,12 @@ where
     P: WorthCrossBranchProjectionSpec + Send + Sync + 'static,
 {
     use WorthQueryCrossBranchInstallDenial as Denial;
+    if projection
+        .key_scope_names()
+        .is_some_and(|(entity, _, _)| entity != P::ABILITY.scope())
+    {
+        return Err(Denial::KeyScopeMismatch);
+    }
     let ports = home_world_ports(application);
     let installed = ports
         .observation_port()
@@ -88,10 +97,7 @@ where
                 map_head::<P>(runtime, execution, basis, kind, &fields).map_err(Denial::Rebuild)?;
             let branch = worth_runtime_world::facade::observed_branch(basis);
             let generation = basis.descriptor().reference().generation();
-            observed.push((
-                generation,
-                (branch, head.selected_commit().clone(), selection),
-            ));
+            observed.push((generation, (branch, *head.selected_commit(), selection)));
         }
         // Product references sharing one Relational branch (exact reuse) may
         // pin older heads. The branch's live selection is the head observed at
@@ -110,7 +116,8 @@ where
             worth_query_execution_query::facade::primary_graph::cross_branch::NoGlobalRecords,
         ),
     };
-    projection
+    // Dropped unconfirmed on any refusal below, the install is withdrawn.
+    let pending: PendingCrossBranchInstall<'_, P> = projection
         .install(heads, port, loader)
         .map_err(Denial::Rebuild)?;
     if !ports
@@ -118,6 +125,10 @@ where
         .install_head_move_provider(projection.clone())
     {
         return Err(Denial::WorldAlreadyAdmitting);
+    }
+    pending.confirm();
+    if let Some(global) = global.filter(|_| projection.key_scope_names().is_some()) {
+        global.register_cross_branch_custody(projection.clone());
     }
     Ok(checked)
 }

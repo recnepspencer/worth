@@ -82,15 +82,17 @@ impl CanonicalOutput {
                 .insert_cloned_native_for_request(&position, &cell, *request)
                 .map_err(map_stop)?;
         }
+        // Each frame was cut into members while it was read, so its pieces are
+        // shared here rather than copied a second time beside the whole frame.
         for original in commits {
             contracts::execution::request_custody::check_request(request)
                 .map_err(Denial::Request)?;
-            rows.push(payload::capture(
-                original.position,
-                original.original_frame.clone(),
-                members,
-                request,
-            )?);
+            for (locator, member) in original.frame_members.iter() {
+                if !members.contains_key(locator) {
+                    payload::insert(members, member, request)?;
+                }
+            }
+            rows.push(original.frame_row.clone());
         }
         Ok(Self {
             rows: index,

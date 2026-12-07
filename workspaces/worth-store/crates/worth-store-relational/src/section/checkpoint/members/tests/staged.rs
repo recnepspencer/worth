@@ -42,9 +42,15 @@ fn stage_chunk(
         unreachable!("fixture chunks are new");
     };
     let records = serving.anchored_records().unwrap();
-    staging
-        .stage_isolated_chunk(&records, locator, bytes, None)
-        .unwrap();
+    if seed.is_multiple_of(2) {
+        staging
+            .stage_member(&records, locator, bytes, None)
+            .unwrap();
+    } else {
+        staging
+            .stage_isolated_chunk(&records, locator, bytes, None)
+            .unwrap();
+    }
     locator
 }
 

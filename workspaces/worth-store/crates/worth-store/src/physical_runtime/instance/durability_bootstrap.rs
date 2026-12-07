@@ -58,6 +58,7 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
     record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
     reopen_grant: &worth_store_buffer_pool::OperationAllocationGrant,
     custody: &OpenedCheckpointCustody,
+    recovery: Option<&mut crate::physical_runtime::recovery::replay_wal::WalReplay>,
 ) -> Result<PhysicalDurabilityReopenBasis, PhysicalDurabilityStateReopenFailure> {
     let observation = durability.observation();
     let checkpoint = custody
@@ -94,6 +95,7 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
         record_format,
         binding_context,
         reopen_grant,
+        recovery,
     )
     .map_err(PhysicalDurabilityStateReopenFailure::Wal)?;
     let checkpoint_custody_origin = custody.candidate.admit(inventory.release_evidence());

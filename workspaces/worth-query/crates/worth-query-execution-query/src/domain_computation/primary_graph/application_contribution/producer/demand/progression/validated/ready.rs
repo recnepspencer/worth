@@ -225,13 +225,20 @@ where
                 Family::IDENTITY,
                 demand.producer_contacts_in_this_demand,
             )?)?,
-            Authority::Restored(restored) => alias(Settlement::from_restoration(
+            Authority::Restored(restored) => match Settlement::from_restoration(
                 execution,
                 self,
                 restored,
+                &current,
                 Family::IDENTITY,
                 demand.producer_contacts_in_this_demand,
-            )?)?,
+            ) {
+                Ok(settlement) => alias(settlement)?,
+                Err(stop) => match ready_unavailable(&stop) {
+                    Some(kind) => Err(kind),
+                    None => return Err(stop),
+                },
+            },
         };
         let settlement = match settlement {
             Ok(settlement) => settlement,

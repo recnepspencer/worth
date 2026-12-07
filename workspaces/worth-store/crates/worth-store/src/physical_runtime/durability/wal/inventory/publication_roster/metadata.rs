@@ -10,7 +10,14 @@ pub(super) fn decode_metadata(
     range: WalLsnRange,
     format: PhysicalRecordFormatDeclaration,
     available_bytes: u64,
-) -> Result<(ReopenedPublicationMemberMetadata, bool), PhysicalWalOpenFailure> {
+) -> Result<
+    (
+        ReopenedPublicationMemberMetadata,
+        bool,
+        Option<PersistedPhysicalRecoveryProjection>,
+    ),
+    PhysicalWalOpenFailure,
+> {
     let mut body = redo;
     let domain = field(&mut body)?;
     // The format decoder holds at most the input-sized record, frame and
@@ -61,9 +68,14 @@ pub(super) fn decode_metadata(
         inline_allocations: bounded,
     };
     let mut storage = BoundedDecodeStorage::new(available_bytes);
-    let (source_root_generation, successor_manifest_capacity, inserted_records, released_drop) =
-        if domain == CANONICAL_REDO_V3_DOMAIN {
-            let (_, projection) = decode_canonical_redo_v3_with_storage(
+    let (
+        source_root_generation,
+        successor_manifest_capacity,
+        inserted_records,
+        released_drop,
+        projection,
+    ) = if domain == CANONICAL_REDO_V3_DOMAIN {
+        let (_, projection) = decode_canonical_redo_v3_with_storage(
             redo,
             range.start().get(),
             range.end_exclusive().get(),
@@ -117,120 +129,118 @@ pub(super) fn decode_metadata(
             ) => PhysicalWalOpenFailure::UnsupportedRecoveryProjectionVersion(version),
             _ => PhysicalWalOpenFailure::MemberPayloadRejected,
         })?;
-            if projection.operation().is_terminal_release_head_retired() {
-                return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
-            }
-            (
-                projection.source_root_generation(),
-                Some(projection.root_state().successor_manifest_capacity()),
-                projection.record_identities().len() as u64,
-                matches!(
-                    projection.operation(),
-                    PersistedPhysicalRecoveryOperation::RecordsDropped {
-                        head_effect: Some(_),
-                        ..
-                    }
-                ),
-            )
-        } else if domain == REWRITE_REDO_DOMAIN {
-            // This is a fixed-size descriptor; candidate_bytes is a physical
-            // work bound, not a decoder allocation charged to this grant.
-            let rewrite = PhysicalRewriteRedo::decode(redo, u64::MAX)
-                .map_err(|_| PhysicalWalOpenFailure::MemberPayloadRejected)?;
-            if range.end_exclusive().get()
-                != range
-                    .start()
-                    .get()
+        if projection.operation().is_terminal_release_head_retired() {
+            return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
+        }
+        (
+            projection.source_root_generation(),
+            Some(projection.root_state().successor_manifest_capacity()),
+            projection.record_identities().len() as u64,
+            matches!(
+                projection.operation(),
+                PersistedPhysicalRecoveryOperation::RecordsDropped {
+                    head_effect: Some(_),
+                    ..
+                }
+            ),
+            Some(projection),
+        )
+    } else if domain == REWRITE_REDO_DOMAIN {
+        // This is a fixed-size descriptor; candidate_bytes is a physical
+        // work bound, not a decoder allocation charged to this grant.
+        let rewrite = PhysicalRewriteRedo::decode(redo, u64::MAX)
+            .map_err(|_| PhysicalWalOpenFailure::MemberPayloadRejected)?;
+        if range.end_exclusive().get()
+            != range
+                .start()
+                .get()
+                .checked_add(1)
+                .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?
+            || rewrite.page_lsn() != range.start().get()
+            || rewrite.resulting_root_generation()
+                != rewrite
+                    .source_root_generation()
                     .checked_add(1)
                     .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?
-                || rewrite.page_lsn() != range.start().get()
-                || rewrite.resulting_root_generation()
-                    != rewrite
-                        .source_root_generation()
-                        .checked_add(1)
-                        .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?
-            {
-                return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
-            }
-            (rewrite.source_root_generation(), None, 0, false)
-        } else if domain == COPY_PUBLICATION_DOMAIN {
-            let lsn = take_u64(&mut body)?;
-            let encoded = field(&mut body)?;
-            if lsn != range.start().get()
-                || range.end_exclusive().get()
-                    != lsn
-                        .checked_add(1)
-                        .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?
-                || !body.is_empty()
-            {
-                return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
-            }
-            let copy_limits = PhysicalRecoveryProjectionDecodeLimits {
-                frames: 0,
-                ..limits
-            };
-            let projection = PersistedPhysicalRecoveryProjection::decode_with_storage(
-                encoded,
-                copy_limits,
-                format,
-                &mut storage,
-            )
-            .map_err(|failure| match failure {
-                PhysicalRecoveryDecodeFailure::Allocation(exceeded) => {
-                    PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
-                        admitted: exceeded.admitted,
-                        required: exceeded.required,
-                    }
+        {
+            return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
+        }
+        (rewrite.source_root_generation(), None, 0, false, None)
+    } else if domain == COPY_PUBLICATION_DOMAIN {
+        let lsn = take_u64(&mut body)?;
+        let encoded = field(&mut body)?;
+        if lsn != range.start().get()
+            || range.end_exclusive().get()
+                != lsn
+                    .checked_add(1)
+                    .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?
+            || !body.is_empty()
+        {
+            return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
+        }
+        let copy_limits = PhysicalRecoveryProjectionDecodeLimits {
+            frames: 0,
+            ..limits
+        };
+        let projection = PersistedPhysicalRecoveryProjection::decode_with_storage(
+            encoded,
+            copy_limits,
+            format,
+            &mut storage,
+        )
+        .map_err(|failure| match failure {
+            PhysicalRecoveryDecodeFailure::Allocation(exceeded) => {
+                PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                    admitted: exceeded.admitted,
+                    required: exceeded.required,
                 }
-                PhysicalRecoveryDecodeFailure::AllocationFailed { .. } => {
-                    PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
-                        admitted: available_bytes,
-                        required: storage.used_bytes(),
-                    }
+            }
+            PhysicalRecoveryDecodeFailure::AllocationFailed { .. } => {
+                PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                    admitted: available_bytes,
+                    required: storage.used_bytes(),
                 }
-                PhysicalRecoveryDecodeFailure::AllocatorExceededReservation {
-                    requested,
-                    actual,
-                } => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+            }
+            PhysicalRecoveryDecodeFailure::AllocatorExceededReservation { requested, actual } => {
+                PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
                     admitted: available_bytes,
                     required: storage
                         .used_bytes()
                         .saturating_sub(requested)
                         .saturating_add(actual),
-                },
-                PhysicalRecoveryDecodeFailure::SizeOverflow => {
-                    PhysicalWalOpenFailure::CounterOverflow
                 }
-                PhysicalRecoveryDecodeFailure::Projection(
-                    worth_store_physical_format::PhysicalRecoveryProjectionDenial::EntryLimit,
-                ) => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
-                    admitted: available_bytes,
-                    required: payload_copies.saturating_add(
-                        entry_envelope.saturating_mul(bounded.saturating_add(1)),
-                    ),
-                },
-                PhysicalRecoveryDecodeFailure::Projection(
-                    worth_store_physical_format::PhysicalRecoveryProjectionDenial::UnsupportedVersion(
-                        version,
-                    ),
-                ) => PhysicalWalOpenFailure::UnsupportedRecoveryProjectionVersion(version),
-                _ => PhysicalWalOpenFailure::MemberPayloadRejected,
-            })?;
-            if !matches!(
-                projection.payload(),
-                worth_store_physical_format::PersistedPhysicalRecoveryPayload::SourceCopy(_)
-            ) {
-                return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
             }
-            (
-                projection.source_root_generation(),
-                Some(projection.root_state().successor_manifest_capacity()),
-                0,
-                false,
-            )
-        } else {
+            PhysicalRecoveryDecodeFailure::SizeOverflow => PhysicalWalOpenFailure::CounterOverflow,
+            PhysicalRecoveryDecodeFailure::Projection(
+                worth_store_physical_format::PhysicalRecoveryProjectionDenial::EntryLimit,
+            ) => PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
+                admitted: available_bytes,
+                required: payload_copies
+                    .saturating_add(entry_envelope.saturating_mul(bounded.saturating_add(1))),
+            },
+            PhysicalRecoveryDecodeFailure::Projection(
+                worth_store_physical_format::PhysicalRecoveryProjectionDenial::UnsupportedVersion(
+                    version,
+                ),
+            ) => PhysicalWalOpenFailure::UnsupportedRecoveryProjectionVersion(version),
+            _ => PhysicalWalOpenFailure::MemberPayloadRejected,
+        })?;
+        if !matches!(
+            projection.payload(),
+            worth_store_physical_format::PersistedPhysicalRecoveryPayload::SourceCopy(_)
+        ) {
             return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
-        };
+        }
+        (
+            projection.source_root_generation(),
+            Some(projection.root_state().successor_manifest_capacity()),
+            0,
+            false,
+            Some(projection),
+        )
+    } else {
+        return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
+    };
     Ok((
         ReopenedPublicationMemberMetadata {
             source_root_generation,
@@ -238,5 +248,6 @@ pub(super) fn decode_metadata(
             inserted_records,
         },
         released_drop,
+        projection,
     ))
 }

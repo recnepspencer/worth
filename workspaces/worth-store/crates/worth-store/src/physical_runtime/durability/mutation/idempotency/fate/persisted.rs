@@ -74,6 +74,16 @@ impl PersistedIndeterminatePhysicalMutation {
 }
 
 impl PersistedPhysicalMutationFate {
+    pub(in crate::physical_runtime::durability) fn matches_recovered_completion(
+        &self,
+        binding: &PersistedPhysicalMutationAttemptBinding,
+        fact: &CompletedPhysicalMutationFact,
+    ) -> bool {
+        matches!(self, Self::Completed(completed) if
+            completed.binding == *binding
+                && completed.fact.persisted_records() == fact.persisted_records())
+    }
+
     pub(in crate::physical_runtime) fn indeterminate_wal_binding(
         &self,
     ) -> Option<&PersistedPhysicalMutationAttemptBinding> {

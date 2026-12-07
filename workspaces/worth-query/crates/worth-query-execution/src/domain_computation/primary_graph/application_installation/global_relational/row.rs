@@ -2,16 +2,20 @@
 use super::{authorization::AuthorizedScope, GlobalQueryApplication, GlobalQueryDenial};
 use std::collections::BTreeMap;
 use worth_execution::ExecutionRequest;
+use worth_foundational::facade::{
+    AspectFieldLocator, AspectValue, ContractValidatedAspectValueView,
+};
 use worth_query_declaration::facade::application_schema::{
     fragment::RecordSelection, ApplicationScalarValueBinding, ApplicationSchema,
     TypedMutationIntent,
 };
+use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::{
     identity::PartitionId,
     indexes::{BoundedEntityFieldSelectedLookup, BoundedIndexParityMode},
     transactions::{
-        AspectFieldPatch, CreateIntent, EntityMutationIntent, EntitySpec, MutationIntent,
-        UpdateEntityFieldsIntent, WorkerIntentBatch,
+        AspectFieldPatch, CreateIntent, DeleteEntityIntent, EntityMutationIntent, EntitySpec,
+        MutationIntent, UpdateEntityFieldsIntent, WorkerIntentBatch,
     },
 };
 use worth_runtime_world::facade::GlobalRelationalRead;
@@ -24,18 +28,28 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         field: F,
         value: &F::Value,
     ) -> Result<AuthorizedScope, GlobalQueryDenial> {
+        let value = F::Binding::encode(value).map_err(|_| GlobalQueryDenial::InvalidScope)?;
+        let names = (field.entity(), field.aspect(), field.field());
+        self.lookup_scope_value(request, source, names, &value)
+    }
+
+    /// The one record whose unique `(entity, aspect, field)` holds `value`.
+    pub(super) fn lookup_scope_value(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        source: &GlobalRelationalRead<'_>,
+        (entity, aspect, field): (&str, &str, &str),
+        value: &AspectValue,
+    ) -> Result<AuthorizedScope, GlobalQueryDenial> {
         use GlobalQueryDenial as Denial;
         let layout = &self.installation.layout;
         let column = layout
-            .equality_field(field.entity(), field.aspect(), field.field())
+            .equality_field(entity, aspect, field)
             .ok_or(Denial::InvalidScope)?;
         let index = layout
-            .equality_selector_index(field.entity(), field.aspect(), field.field())
+            .equality_selector_index(entity, aspect, field)
             .ok_or(Denial::InvalidScope)?;
-        let kind = layout
-            .entity_kind(field.entity())
-            .ok_or(Denial::InvalidScope)?;
-        let value = F::Binding::encode(value).map_err(|_| Denial::InvalidScope)?;
+        let kind = layout.entity_kind(entity).ok_or(Denial::InvalidScope)?;
         source.ensure_field_index(
             index,
             crate::domain_computation::primary_graph::index_maintenance_budget::ordinary_index_maintenance_budget(),
@@ -48,7 +62,7 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
                     index,
                     kind,
                     &column.locator,
-                    &value,
+                    value,
                     2,
                 ),
                 BoundedIndexParityMode::Production,
@@ -65,6 +79,29 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
             entity: *entity,
             kind,
         })
+    }
+
+    /// One stored field of `entity` at `source`, undecoded.
+    pub(super) fn read_value(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        source: &GlobalRelationalRead<'_>,
+        entity: EntityId,
+        locator: &AspectFieldLocator,
+    ) -> Result<Option<AspectValue>, GlobalQueryDenial> {
+        let read = source
+            .visibility()
+            .read_exact_entity_state(request, entity, |_, state| {
+                let value = state.and_then(|state| state.get(locator.aspect().aspect_key()))?;
+                match value.view() {
+                    ContractValidatedAspectValueView::Scalar(value) => Some(value.clone()),
+                    ContractValidatedAspectValueView::Struct(fields) => {
+                        fields.get(locator.field_path().fields().first()?).cloned()
+                    }
+                }
+            })
+            .map_err(|_| GlobalQueryDenial::InvalidRecord)?;
+        Ok(read.flatten())
     }
 
     pub(super) fn stage<O, I>(
@@ -90,6 +127,14 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         }
         let fields = AspectFieldPatch::new(writes);
         let native = match creation_key {
+            _ if !edits.deletes().is_empty() => {
+                if edits.deletes() != [entity] || kind != scope.kind {
+                    return Err(Denial::InvalidScope);
+                }
+                MutationIntent::Entity(EntityMutationIntent::Delete(DeleteEntityIntent {
+                    entity_id: scope.entity,
+                }))
+            }
             Some(key) => MutationIntent::Create(CreateIntent::Entity(EntitySpec {
                 partition_id: PartitionId::main(),
                 kind_id: kind,

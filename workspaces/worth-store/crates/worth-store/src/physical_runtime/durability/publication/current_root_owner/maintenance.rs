@@ -1,6 +1,6 @@
 use super::PhysicalCurrentRootOwner;
 use crate::physical_runtime::durability::{
-    NamespaceDurableRetirementRoot, PhysicalRetirementDenial, RetainedPhysicalRoot,
+    NamespaceDurableRetirementRoot, PhysicalRetirementDenial,
 };
 use sha2::{Digest, Sha256};
 
@@ -30,12 +30,13 @@ impl PhysicalCurrentRootOwner {
             return Err(PhysicalRetirementDenial::Delete);
         }
         let (source, free, root, _, _) = durable.candidate.into_root_parts();
-        state.namespace_evidence = crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::RetirementCurrentRoot {
+        let evidence = crate::physical_runtime::durability::PhysicalRootNamespaceDurabilityEvidence::Retirement {
             operation, source_generation: source.generation(), current_generation: root.generation(),
             replacement: durable.replacement, namespace_synchronization: durable.namespace,
         };
-        state.previous_root = Some(RetainedPhysicalRoot::from_manifest(source));
-        state.select_current(root, free);
+        state
+            .publish_replacing_successor(&source, root, free, evidence)
+            .map_err(|_| PhysicalRetirementDenial::Delete)?;
         durable.transition.release();
         Ok(())
     }

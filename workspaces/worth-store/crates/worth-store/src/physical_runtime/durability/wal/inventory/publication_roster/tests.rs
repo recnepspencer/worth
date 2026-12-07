@@ -75,9 +75,9 @@ fn one_verified_frame_requires_its_four_slot_capacity_before_inspection() {
         std::mem::size_of::<worth_store_physical_format::wal::VerifiedWalFramePayload<'_>>() as u64;
     let segment = 1_024;
     let too_small = PublicationRoster::new(segment + frame * 3);
-    assert_eq!(too_small.admitted_frame_view_count(segment).unwrap(), 0);
+    assert_eq!(too_small.admitted_frame_view_count(segment, 0).unwrap(), 0);
     let admitted = PublicationRoster::new(segment + frame * 4);
-    assert_eq!(admitted.admitted_frame_view_count(segment).unwrap(), 1);
+    assert_eq!(admitted.admitted_frame_view_count(segment, 0).unwrap(), 1);
     assert_eq!(
         PublicationRoster::frame_view_capacity_ceiling(1).unwrap(),
         frame * 4
@@ -94,17 +94,17 @@ fn fifth_frame_requires_old_and_new_doubling_buffers_at_peak() {
         frame * 15
     );
     let short = PublicationRoster::new(segment + frame * 14);
-    assert_eq!(short.admitted_frame_view_count(segment).unwrap(), 4);
+    assert_eq!(short.admitted_frame_view_count(segment, 0).unwrap(), 4);
     let enough = PublicationRoster::new(segment + frame * 15);
-    assert_eq!(enough.admitted_frame_view_count(segment).unwrap(), 5);
+    assert_eq!(enough.admitted_frame_view_count(segment, 0).unwrap(), 5);
     assert_eq!(
         PublicationRoster::frame_view_capacity_ceiling(9).unwrap(),
         frame * 27
     );
     let short = PublicationRoster::new(segment + frame * 26);
-    assert_eq!(short.admitted_frame_view_count(segment).unwrap(), 8);
+    assert_eq!(short.admitted_frame_view_count(segment, 0).unwrap(), 8);
     let enough = PublicationRoster::new(segment + frame * 27);
-    assert_eq!(enough.admitted_frame_view_count(segment).unwrap(), 9);
+    assert_eq!(enough.admitted_frame_view_count(segment, 0).unwrap(), 9);
 }
 
 #[test]

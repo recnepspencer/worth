@@ -219,7 +219,7 @@ struct StagedRoot {
 
 /// Stages manifests and the root manifest in the order a root publication
 /// writes them, and returns the submitted bytes of each manifest block.
-fn stage_root_frames(
+pub(super) fn stage_root_frames(
     plan: &mut PublicationPlan,
     residency: &mut StoreCandidateFramePublicationSession<'_>,
 ) -> Result<StagedRootFrames, ()> {
@@ -262,7 +262,7 @@ fn stage_root_frames(
     Ok((frames, blocks))
 }
 
-type StagedRootFrames = (
+pub(super) type StagedRootFrames = (
     Vec<StagedCandidateFrame>,
     Vec<(RecordArtifactFile, Vec<u8>)>,
 );

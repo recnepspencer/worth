@@ -3,6 +3,7 @@
 //! No principal is involved: the Home's own cross-branch invariants read the
 //! declared global fields they reduce against, at the revision current when
 //! the head move is admitted.
+use super::engine::{CrossBranchGlobalPort, GlobalJudge};
 use std::collections::HashMap;
 use std::sync::Arc;
 use worth_foundational::facade::{
@@ -12,7 +13,6 @@ use worth_query_declaration::facade::cross_branch_projection::{
     CrossBranchFieldDenial, CrossBranchGlobal, CrossBranchGlobalSource,
     CrossBranchInvariantRefusal, EntityId,
 };
-use super::engine::{CrossBranchGlobalPort, GlobalJudge};
 use worth_runtime_world::facade::{GlobalRelationalRead, GlobalRelationalWorld};
 
 /// A declared global field: where it is stored, and its unique index if any.
@@ -61,6 +61,10 @@ impl std::fmt::Debug for GlobalCrossBranchReads {
 }
 
 impl CrossBranchGlobalPort for GlobalCrossBranchReads {
+    fn reads(&self, world: &GlobalRelationalWorld) -> bool {
+        std::ptr::eq(self.world.as_ptr(), world)
+    }
+
     /// Judges on a scoped worker: the admitting thread holds its own
     /// execution lease, and these bounded read-only global reads are charged
     /// to an owner-local request rather than nested inside it.
@@ -148,11 +152,7 @@ impl CrossBranchGlobalSource for Selected<'_> {
         let request = worth_execution::ExecutionRequest::serial(&host);
         let unavailable = |_| CrossBranchFieldDenial::Unavailable("global field index");
         self.selected
-            .ensure_field_index(
-                index,
-                self.budget.clone(),
-                &request,
-            )
+            .ensure_field_index(index, *self.budget, &request)
             .map_err(unavailable)?;
         let lookup = BoundedEntityFieldSelectedLookup::new(
             self.selected.visibility(),
@@ -209,6 +209,10 @@ fn bounded_host() -> worth_execution::SerialRequest {
 pub struct NoGlobalRecords;
 
 impl CrossBranchGlobalPort for NoGlobalRecords {
+    fn reads(&self, _: &GlobalRelationalWorld) -> bool {
+        false
+    }
+
     fn with_global(&self, judge: &mut GlobalJudge<'_>) -> Result<(), CrossBranchInvariantRefusal> {
         judge(&CrossBranchGlobal::new(self))
     }

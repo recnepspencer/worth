@@ -6,7 +6,9 @@ use worth_relational::facade::durability::{
     CompleteRelationalCheckpointPreparation, CompleteRelationalNativeCheckpoint,
     RelationalCheckpointArtifactPolicy, RelationalIsolatedMemberPlacement,
 };
-use worth_store::physical_runtime::{AnchoredRecordMember, AnchoredRecordMemberLocator};
+use worth_store::physical_runtime::{
+    AnchoredRecordMember, AnchoredRecordMemberLocator, AnchoredRecords,
+};
 
 /// A genuine Native Complete capture and its SAME Store framing/selection owner.
 /// Ordinary prepared sections cannot construct or become this result.
@@ -141,6 +143,29 @@ impl PreparedCompleteRelationalSection {
             self.complete.checkpoint(),
             previous,
             staging.chunks(),
+            execution,
+        )
+    }
+
+    /// Assembles transport after staging new permanent members of at least
+    /// `minimum_bytes`. Previously selected members keep their records.
+    /// The capture retains its original byte custody through acknowledgement.
+    pub fn stage_publication_members(
+        &self,
+        previous: &[AnchoredRecordMemberLocator],
+        staging: (
+            &mut super::RelationalCheckpointStaging,
+            &AnchoredRecords<'_>,
+        ),
+        minimum_bytes: u64,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<super::members::Transport, Denial> {
+        super::members::prepare_staging(
+            self.complete.checkpoint(),
+            &self.publication.custody.retained,
+            previous,
+            staging,
+            minimum_bytes,
             execution,
         )
     }

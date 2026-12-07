@@ -242,13 +242,9 @@ fn opening_on_disk_retired_store_refuses_typed_and_mutates_no_file() {
     std::fs::write(&catalog_path, &legacy_catalog).unwrap();
     let before = snapshot_records_tree(dir.path());
     let denial = open_and_expect_denial(dir.path());
-    assert!(
-        matches!(
-            denial,
-            RecordBootstrapDenial::CatalogDamaged
-                | RecordBootstrapDenial::UnsupportedPhysicalRecordFormat(_)
-        ),
-        "unexpected catalog denial: {denial:?}"
+    assert_eq!(
+        denial,
+        RecordBootstrapDenial::UnsupportedStoreEnvelopeVersion(u32::from(legacy_catalog[9])),
     );
     assert_eq!(snapshot_records_tree(dir.path()), before);
     std::fs::write(&catalog_path, &original_catalog).unwrap();
@@ -264,7 +260,7 @@ fn opening_on_disk_retired_store_refuses_typed_and_mutates_no_file() {
         let denial = open_and_expect_denial(dir.path());
         assert_eq!(
             denial,
-            RecordBootstrapDenial::CurrentRootDamaged,
+            RecordBootstrapDenial::UnsupportedStoreEnvelopeVersion(u32::from(schema)),
             "legacy WRC5FRM\\0 schema {schema} must be refused"
         );
         assert_eq!(snapshot_records_tree(dir.path()), before);
@@ -280,7 +276,7 @@ fn opening_on_disk_retired_store_refuses_typed_and_mutates_no_file() {
         let denial = open_and_expect_denial(dir.path());
         assert_eq!(
             denial,
-            RecordBootstrapDenial::CurrentRootDamaged,
+            RecordBootstrapDenial::UnsupportedStoreEnvelopeVersion(u32::from(schema)),
             "WRST0001 retired schema {schema} must be refused"
         );
         assert_eq!(snapshot_records_tree(dir.path()), before);

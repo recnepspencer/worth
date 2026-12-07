@@ -32,6 +32,7 @@ impl PhysicalCheckpointCaptureOwner {
         let _install_fence = admitted.install_fence;
         let basis = admitted.basis;
         let custody = admitted.custody;
+        let wal_truncation = admitted.wal_truncation;
         let key = attempt.idempotency_key();
         if let Some(cause) = attempt.pre_publication_stop_cause(false) {
             return PhysicalCheckpointExecutionResult::no_effect(basis.identity(), key, cause);
@@ -55,7 +56,7 @@ impl PhysicalCheckpointCaptureOwner {
                 ),
             );
         }
-        self.finalize_and_publish_candidate(candidate, attempt, basis, key)
+        self.finalize_and_publish_candidate(candidate, attempt, basis, key, wal_truncation)
     }
 
     fn create_capture_candidate(

@@ -135,12 +135,6 @@ impl PhysicalMutationAcknowledgment {
         self.observation
     }
 
-    pub fn executed_boundary_evidence(
-        &self,
-    ) -> crate::physical_runtime::PhysicalMutationExecutedBoundaryEvidence {
-        crate::physical_runtime::PhysicalMutationExecutedBoundaryEvidence::from_acknowledgment(self)
-    }
-
     pub fn performance_evidence(
         &self,
     ) -> crate::physical_runtime::PhysicalMutationPerformanceEvidence {

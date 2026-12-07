@@ -6,6 +6,7 @@ mod program;
 mod publication_identity;
 mod reader;
 mod schema;
+mod warm_undo;
 
 use self::{edit::SetInput, producer::Demand, program::*, schema::ReadSet};
 use worth_foundational::facade::RecordedCommitIdentity;
@@ -233,6 +234,13 @@ fn assert_items(session: &Session<'_, Program>, expected: u64) {
 }
 
 fn assert_items_at(session: &Session<'_, Program>, id: u64, expected: u64) {
+    assert_eq!(
+        items_at(session, id),
+        (0..6).map(|key| (key, expected)).collect::<Vec<_>>()
+    );
+}
+
+fn items_at(session: &Session<'_, Program>, id: u64) -> Vec<(u64, u64)> {
     let rows = session.query(ReadSet { id }).expect("read committed items");
     let [set] = rows.as_slice() else {
         panic!("the committed output set is present");
@@ -243,7 +251,7 @@ fn assert_items_at(session: &Session<'_, Program>, id: u64, expected: u64) {
         .map(|item| (item.key, item.value))
         .collect();
     items.sort_unstable();
-    assert_eq!(items, (0..6).map(|key| (key, expected)).collect::<Vec<_>>());
+    items
 }
 
 fn demand(home: &DirectoryHome, session: &Session<'_, Program>) -> Result<(), String> {

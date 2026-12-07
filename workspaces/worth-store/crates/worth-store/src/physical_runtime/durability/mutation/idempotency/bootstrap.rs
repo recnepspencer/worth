@@ -45,8 +45,8 @@ pub enum PhysicalIdempotencyReopenFailure {
     WalBindingRejected,
     NonCanonicalCompactionOrder,
     DuplicateBinding,
-    LiveBindingLimitExceeded,
-    PendingUnresolvedLimitExceeded,
+    LiveBindingLimitExceeded { observed: u64, cap: u64 },
+    PendingUnresolvedLimitExceeded { observed: u64, cap: u64 },
     LeaseIssuedAfterDurableGeneration,
     WalTailDiscontinuity,
     WalBindingConflict,
@@ -273,7 +273,10 @@ impl PhysicalIdempotencyRegistryRebuilder {
         state: PhysicalMutationIdempotencyBindingState,
     ) -> Result<(), PhysicalIdempotencyReopenFailure> {
         if self.registry.bindings.len() >= self.live_limit {
-            return Err(PhysicalIdempotencyReopenFailure::LiveBindingLimitExceeded);
+            return Err(PhysicalIdempotencyReopenFailure::LiveBindingLimitExceeded {
+                observed: (self.registry.bindings.len() as u64).saturating_add(1),
+                cap: self.live_limit as u64,
+            });
         }
         if state.holds_pending_capacity() {
             self.pending_count = self
@@ -281,7 +284,12 @@ impl PhysicalIdempotencyRegistryRebuilder {
                 .checked_add(1)
                 .ok_or(PhysicalIdempotencyReopenFailure::CounterOverflow)?;
             if self.pending_count > self.pending_limit {
-                return Err(PhysicalIdempotencyReopenFailure::PendingUnresolvedLimitExceeded);
+                return Err(
+                    PhysicalIdempotencyReopenFailure::PendingUnresolvedLimitExceeded {
+                        observed: self.pending_count as u64,
+                        cap: self.pending_limit as u64,
+                    },
+                );
             }
         }
         if self.registry.bindings.insert(identity, state).is_some() {
