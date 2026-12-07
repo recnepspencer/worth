@@ -59,7 +59,10 @@ pub(in crate::authority) use memory::LeaseMemory;
 use reservation::{ClaimSlot, RunInline};
 pub(crate) use reservation::{ResourceReservation, SlotRefusal};
 pub(crate) use stage_origin::StageOrigin;
-pub use work_ledger::{staged_work_identity, WorkLedgerEvent, WorkLedgerSink, WorkLedgerSnapshot};
+pub use work_ledger::{
+    staged_work_identity, ReadWork, ReadWorkKind, WorkLedgerEvent, WorkLedgerSink,
+    WorkLedgerSnapshot,
+};
 pub(in crate::authority) use worker_context::active_worker_serial_memory;
 use worker_context::ACTIVE_WORKER;
 

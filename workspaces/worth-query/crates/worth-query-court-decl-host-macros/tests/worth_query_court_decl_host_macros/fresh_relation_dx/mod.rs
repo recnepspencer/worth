@@ -1,10 +1,11 @@
 //! Fresh settlement replaces a producer's links in the commit that keeps its nodes.
-mod actions;
+pub(super) mod actions;
 mod coupled_merge;
 mod coupled_merge_attribution;
-mod producer;
-mod program;
-mod schema;
+pub(super) mod producer;
+pub(super) mod program;
+pub(super) mod readings;
+pub(super) mod schema;
 mod standalone;
 mod unowned_output;
 
@@ -149,7 +150,7 @@ fn fresh_producer_installation_refuses_output_link_reads() {
 type Session<'home> =
     worth_query_host::facade::WorthQueryHostSession<'home, schema::GraphSchema, GraphProgram>;
 
-fn settle(home: &program::Home, session: &Session<'_>) {
+pub(super) fn settle(home: &program::Home, session: &Session<'_>) {
     let mut demand = session
         .request(&session.fresh_scope())
         .demand(NodeDemand(1))
@@ -171,7 +172,7 @@ fn inspect(session: &Session<'_>) -> actions::Observation {
     session.run(Inspect { graph: 1 }).unwrap().into_result()
 }
 
-fn close(home: program::Home) {
+pub(super) fn close(home: program::Home) {
     home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
         .unwrap()
         .reclaim();

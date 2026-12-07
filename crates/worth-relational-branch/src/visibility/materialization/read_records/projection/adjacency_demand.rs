@@ -170,6 +170,7 @@ impl VisibilityProjectionView {
                         }
                         Ok::<_, Cause>(())
                     })? {
+                        execution.record_read_work(worth_execution::ReadWorkKind::AdjacencyEntry);
                         crate::execution::request_custody::check_request(execution)?;
                         if demand.exhausted(consumed) {
                             break;

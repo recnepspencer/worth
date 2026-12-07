@@ -175,6 +175,7 @@ fn lookup_in_stage(
         memory: None,
         execution,
     };
+    execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
     let (entities, examined, overflowed) = super::entity_field_collection::collect(
         execution,
         entries.entries.get(&key),

@@ -78,7 +78,8 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
                         &mut examined,
                     )?
                 } else if let Some(generation) = self.owned_key_generation(lookup)? {
-                    seek(generation, lookup, context, &mut examined)?.map(|(child, _)| child)
+                    seek(generation, lookup, execution, context, &mut examined)?
+                        .map(|(child, _)| child)
                 } else {
                     None
                 };
@@ -113,6 +114,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
 fn seek(
     generation: &DerivedIndexGeneration,
     lookup: RelationalOwnedChildLookup<'_>,
+    execution: &ExecutionRequest<'_, '_>,
     context: &mut MapKernelContext<'_, '_>,
     examined: &mut usize,
 ) -> Result<Option<(EntityId, RelationId)>, Cause> {
@@ -125,11 +127,13 @@ fn seek(
         1 + u64::from(usize::BITS - entries.len().leading_zeros()),
     )
     .map_err(Cause::from)?;
+    execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
     let Some(rows) = entries.get(&lookup.owner) else {
         return Ok(None);
     };
     let row = rows.try_find_by(|row| {
         checkpoint(context, lookup.comparison_work()).map_err(Cause::from)?;
+        execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
         let [value] = row.ordering_values() else {
             return Err(unavailable);
         };

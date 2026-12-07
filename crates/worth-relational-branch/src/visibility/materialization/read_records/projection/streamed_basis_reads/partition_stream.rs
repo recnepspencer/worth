@@ -59,6 +59,7 @@ pub(super) fn entity<E>(
         .flatten()
         .chain(historical.into_iter().flatten());
     for slot in slots {
+        execution.record_read_work(worth_execution::ReadWorkKind::ScanEntry);
         let id = EntityId::new(partition_id, slot as u64, 0);
         let bytes = source
             .candidate_entity_heap_for_id(id)
@@ -159,6 +160,7 @@ pub(super) fn relation<E>(
         .flatten()
         .chain(historical.into_iter().flatten());
     for slot in slots {
+        execution.record_read_work(worth_execution::ReadWorkKind::ScanEntry);
         let id = RelationId::new(partition_id, slot as u64, 0);
         let bytes = source
             .candidate_relation_heap_for_id(id)

@@ -69,6 +69,7 @@ pub trait ProjectionRecordSource {
         self.demand_regions_full(execution, [id.partition_id])
             .map_err(RequestOr::Request)?;
         crate::execution::request_custody::check_request(execution).map_err(RequestOr::Request)?;
+        execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
         let bytes = self
             .candidate_entity_heap_for_id(id)
             .and_then(|heap| {

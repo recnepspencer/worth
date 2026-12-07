@@ -113,17 +113,15 @@ pub fn execute_leased_traversal_fragment(
                 Vec::new()
             } else {
                 match direction {
-                    Direction::Outgoing => head
-                        .outgoing_candidates(entity_id)
-                        .into_iter()
-                        .copied()
-                        .collect::<Vec<_>>(),
-                    Direction::Incoming => head
-                        .incoming_candidates(entity_id)
-                        .into_iter()
-                        .copied()
-                        .collect::<Vec<_>>(),
+                    Direction::Outgoing => head.outgoing_candidates(entity_id),
+                    Direction::Incoming => head.incoming_candidates(entity_id),
                 }
+                .into_iter()
+                .inspect(|_| {
+                    execution.record_read_work(worth_execution::ReadWorkKind::AdjacencyEntry)
+                })
+                .copied()
+                .collect()
             };
             (record, Some(candidates))
         } else {
@@ -132,6 +130,7 @@ pub fn execute_leased_traversal_fragment(
                 .map_err(|cause| {
                     MapKernelFailure::Domain(QueryReadPacketDenial::ReadRequest(cause.into()))
                 })?;
+            execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
             budget.check_temporary_record(projection.candidate_entity_bytes_for_id(entity_id))?;
             let Some(record) = authoritative_entity_record_for_id_at_version_with_registry(
                 state,
@@ -174,6 +173,7 @@ pub fn execute_leased_traversal_fragment(
                 adjacency_direction,
             )
             .into_iter()
+            .inspect(|_| execution.record_read_work(worth_execution::ReadWorkKind::AdjacencyEntry))
             .copied()
             .collect(),
         };
@@ -205,6 +205,7 @@ pub fn execute_leased_traversal_fragment(
                     .map_err(|cause| {
                         MapKernelFailure::Domain(QueryReadPacketDenial::ReadRequest(cause.into()))
                     })?;
+                execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
                 budget.check_temporary_record(
                     projection.candidate_relation_bytes_for_id(relation_id),
                 )?;

@@ -150,6 +150,14 @@ impl Registration<GraphSchema> for Contracts {
         let schema = Entry::declare_members(schema);
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
         let schema = NodesFeature::declare_members(UnownedFeature::declare_members(schema))
+            .operation_read_field(
+                super::readings::NodeScoreRead::reference(),
+                NodeRow::COL.key,
+            )
+            .operation_read_field(
+                super::readings::GraphPopulationRead::reference(),
+                GraphRow::COL.right,
+            )
             .declared_operation::<EditGraphOp>(definition(EditGraphOp::reference()))
             .application_mutation_binding::<EditGraphBinding>()
             .declared_operation::<EditAndDeriveOp>(definition(EditAndDeriveOp::reference()))
@@ -192,7 +200,13 @@ pub struct GraphContribution;
 impl ApplicationSchemaContribution<GraphSchema> for GraphContribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("fresh-relation.contribution");
-    type Members = (Records, OwnerBinding, Contracts);
+    type Members = (
+        Records,
+        OwnerBinding,
+        Contracts,
+        super::readings::NodeScoreRead,
+        super::readings::GraphPopulationRead,
+    );
 }
 impl WorthQueryApplicationContribution<GraphSchema> for GraphContribution {
     type Configuration = ();
@@ -214,6 +228,14 @@ impl WorthQueryApplicationContribution<GraphSchema> for GraphContribution {
         setup.handler::<EditGraphBinding, _>(OwnerActions)?;
         setup.handler::<EditAndDeriveBinding, _>(OwnerActions)?;
         setup.handler::<InspectBinding, _>(OwnerActions)?;
+        setup.reading(
+            super::readings::NodeScoreRead::reference(),
+            super::readings::NodeScore,
+        )?;
+        setup.reading(
+            super::readings::GraphPopulationRead::reference(),
+            super::readings::GraphPopulation,
+        )?;
         setup.handler::<ReplaceBinding, _>(Deriver)?;
         setup.producer::<Fresh>(Deriver)?;
         setup.conditional::<FreshReadiness>(())?;
@@ -275,6 +297,7 @@ pub fn local_owner() -> WorthQueryLocalProcessPrincipal {
 fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<GraphSchema>,
     installed: &WorthQueryInstalledApplicationSchema<GraphSchema>,
+    graph_count: u64,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     graph.bind_principal(
         &installed
@@ -314,16 +337,46 @@ fn seed(
         external_node(),
         external_graph(),
     ))?;
+    for id in 3..=graph_count {
+        let owner = || WorthQueryApplicationEntityKey::new(format!("graph-{id}")).unwrap();
+        let node = || WorthQueryApplicationEntityKey::new(format!("external-node-{id}")).unwrap();
+        graph.bind_entity(
+            WorthQueryApplicationEntitySeed::new(Graph::reference(), owner())
+                .field(GraphRow::COL.id, id)
+                .field(GraphRow::COL.left, 0_u64)
+                .field(GraphRow::COL.right, 0_u64),
+        )?;
+        graph.bind_entity(
+            WorthQueryApplicationEntitySeed::new(Node::reference(), node())
+                .field(NodeRow::COL.key, id + 2)
+                .field(NodeRow::COL.note, 0_u64)
+                .field(NodeRow::COL.score, 0_u64),
+        )?;
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            NodeOf::reference(),
+            format!("external-node-of-{id}"),
+            node(),
+            owner(),
+        ))?;
+    }
     Ok(())
 }
 
 pub fn config(
     clock: &WorthQueryAdmissionClock,
 ) -> WorthQueryHomeConfig<'static, GraphSchema, GraphProgram> {
+    config_with_graphs(clock, 2)
+}
+
+pub(crate) fn config_with_graphs(
+    clock: &WorthQueryAdmissionClock,
+    graph_count: u64,
+) -> WorthQueryHomeConfig<'static, GraphSchema, GraphProgram> {
     let build = ApplicationBuildIdentity::parse("0e0f0e0f-0e0f-4e0f-8e0f-0e0f0e0f0e12").unwrap();
     WorthQueryHomeConfig::new(build, ((),))
         .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed))
+        .with_initial_state_rows(graph_count * 3)
+        .with_initial_state(move |_, graph, installed| seed(graph, installed, graph_count))
 }
 
 pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock) -> Home {

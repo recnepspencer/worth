@@ -100,7 +100,7 @@ pub use truth_writeback::QueryTruthWritebackAuthority;
 mod transaction_tap;
 pub(crate) use transaction_tap::refusal as write_refusal;
 mod work_ledger;
-pub use work_ledger::{OperationWorkLedger, SessionWorkLedger};
+pub use work_ledger::{OperationWorkLedger, ReadWork, SessionWorkLedger};
 mod gesture;
 mod workflow;
 pub use gesture::{

@@ -5545,9 +5545,29 @@ assert_eq!(ledger.reading_cache_hits::<PartShape>(), 1);
 
 Use `record(|session| ..)` to count several calls together, refused ones
 included. The ledger also answers `producer_evals`, `producer_early_cutoffs`,
-`managed_index_updates` and `signal_node_evals`. It holds counts by declared
-identity and no row or value. Nothing that runs reads it, so a call commits and
-is charged the same with or without one.
+`managed_index_updates` and `signal_node_evals`.
+
+`ledger.read_work()` reports `record_probes`, `scan_entries`,
+`adjacency_entries` and `index_entries`. Use `total()` to compare the logical
+read work of commits, including their producers, and readings or queries.
+These counters include repeated visits and candidates rejected by filters.
+They measure logical graph source visits. Execution budgets and physical
+storage I/O use their own accounting.
+
+Open a pin inside `record` to measure a pinned read or query.
+
+<!-- illustrative -->
+```rust,ignore
+let (answer, ledger) = session.with_work_ledger().record(|session| {
+    session.snapshot(|pin| pin.read::<PartShape>(&part, &()))
+});
+let shape = answer??;
+let pinned_read_units = ledger.read_work().total();
+```
+
+For an owned session, use `owned.with_session(..)` to lend the recorded call
+its session. A ledger holds only counts and declared identities. Enabling it
+preserves the result and execution charges.
 
 A Signal node is counted at its declared location. Two operations that declare
 a node at one location share that count.

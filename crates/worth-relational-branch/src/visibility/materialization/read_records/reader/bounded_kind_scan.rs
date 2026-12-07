@@ -138,6 +138,7 @@ impl ProjectionRecordReader<'_> {
             let id = id.map_err(|cause| {
                 RequestOr::Request(RelationalExecutionDenialCause::StorageUnavailable(cause))
             })?;
+            execution.record_read_work(worth_execution::ReadWorkKind::ScanEntry);
             scan.examine_slot()?;
             let partition = id.partition_id;
             let mut slot_lease = None;

@@ -205,6 +205,8 @@ impl VisibilityProjectionView {
                                 bytes,
                             )
                         })? {
+                            execution
+                                .record_read_work(worth_execution::ReadWorkKind::AdjacencyEntry);
                             charge(maximum_work_units, lists, examined, records.len())
                                 .map_err(RequestOr::Inner)?;
                             context

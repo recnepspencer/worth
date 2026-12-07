@@ -142,6 +142,10 @@ fn each_event_counts_only_its_own_work_on_a_shared_ledger() {
         let second = events[1].work_ledger.invariant_evals[NON_NEGATIVE];
         assert!(first > 0 && second > 0, "{events:#?}");
         assert_eq!(first + second, ledger.invariant_evals::<NonNegativeStock>());
+        let first = events[0].work_ledger.read_work.total();
+        let second = events[1].work_ledger.read_work.total();
+        assert!(first > 0 && second > 0, "{events:#?}");
+        assert_eq!(first + second, ledger.read_work().total());
     });
 }
 
