@@ -20,7 +20,7 @@ impl ServingPhysicalRuntime {
         pass: impl FnOnce(&mut MaintenanceScope<'_>) -> R,
     ) -> Result<Result<R, ExecutorRefusal>, WorkCeilingDenial> {
         self.parts
-            .scheduler_admission
+            .dispatch_admission
             .executor()
             .run_maintenance_within_request(request, pass)
     }

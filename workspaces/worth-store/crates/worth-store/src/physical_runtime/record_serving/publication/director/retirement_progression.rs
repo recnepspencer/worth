@@ -242,7 +242,7 @@ fn covering_checkpoint(
         TransitionOutcome::Success(handle) => handle,
         TransitionOutcome::Failed(
             crate::physical_runtime::PhysicalCheckpointStartFailure::Capture(ref kind),
-        ) if checkpoint_scheduler_waiting(kind) => return Err(PhysicalRetirementDenial::Waiting),
+        ) if checkpoint_admission_waiting(kind) => return Err(PhysicalRetirementDenial::Waiting),
         _ => return Err(PhysicalRetirementDenial::Checkpoint),
     };
     match handle.wait() {
@@ -253,22 +253,18 @@ fn covering_checkpoint(
             )
             | crate::physical_runtime::PhysicalCheckpointProvenNoEffectCause::FailedAndCandidateRemoved(
                 ref kind,
-            ) if checkpoint_scheduler_waiting(kind) => Err(PhysicalRetirementDenial::Waiting),
+            ) if checkpoint_admission_waiting(kind) => Err(PhysicalRetirementDenial::Waiting),
             _ => Err(PhysicalRetirementDenial::Checkpoint),
         },
         PhysicalCheckpointOutcome::Indeterminate(_) => Err(PhysicalRetirementDenial::Checkpoint),
     }
 }
 
-fn checkpoint_scheduler_waiting(
+fn checkpoint_admission_waiting(
     kind: &crate::physical_runtime::PhysicalCheckpointCaptureFailureKind,
 ) -> bool {
-    use crate::physical_runtime::PhysicalCheckpointCaptureFailureKind as Kind;
     matches!(
         kind,
-        Kind::SchedulerCapacityUnavailable
-            | Kind::BackgroundYielded
-            | Kind::BackgroundDeferred
-            | Kind::BackgroundThrottled
+        crate::physical_runtime::PhysicalCheckpointCaptureFailureKind::AdmissionUnavailable
     )
 }

@@ -3,7 +3,7 @@
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PhysicalWorkRuntimeConstructionFailure {
     ProfileRejected(crate::physical_runtime::PhysicalWorkProfileDenial),
-    SchedulerCapabilityRejected(worth_store_io_scheduler::IoSchedulerBackendCapabilityDenial),
+    BackendCapabilityRejected(worth_store_physical_backend::BackendCapabilityAdmissionDenial),
     DurabilityStateReopenRejected(super::PhysicalDurabilityStateReopenFailure),
     /// Serving could not reserve the capture envelope of the released-drop
     /// custody it would hold.

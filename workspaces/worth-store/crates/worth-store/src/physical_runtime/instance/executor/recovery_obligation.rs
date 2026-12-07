@@ -7,12 +7,12 @@ use crate::physical_runtime::{
     PhysicalWorkDurabilityRequirement, PhysicalWorkPreEffectDenial, PhysicalWorkRecoveryTarget,
 };
 
-pub(super) fn scheduler_recovery(
-    scheduler: &worth_store_io_scheduler::QueueExecutionOutcome,
+pub(super) fn completion_recovery(
+    completion: &crate::physical_runtime::PhysicalDispatchCompletion,
 ) -> PhysicalEffectRecoveryObligation {
     if matches!(
-        scheduler,
-        worth_store_io_scheduler::QueueExecutionOutcome::Executed(_)
+        completion,
+        crate::physical_runtime::PhysicalDispatchCompletion::Bound
     ) {
         PhysicalEffectRecoveryObligation::Cleared
     } else {

@@ -1,19 +1,16 @@
 use std::sync::{Arc, Weak};
 
 use worth_proof::TransitionOutcome;
-use worth_store_io_scheduler::BackgroundPacingOutcome;
 
-use crate::physical_runtime::instance::{
-    PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime,
-};
+use crate::physical_runtime::instance::{PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime};
 use crate::physical_runtime::record_serving::RecordWorkAdmission;
 use crate::physical_runtime::work::{
     CompletedPhysicalWalReclamationAction, PhysicalWalReclamationScope,
     PhysicalWorkAdmissionAuthority,
 };
 use crate::physical_runtime::{
-    PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkScheduler,
+    PhysicalBackgroundFamily, PhysicalDispatchRoute, PhysicalExecutorCommand,
+    PhysicalMutationWorkRequest, PhysicalWorkAdmission, PhysicalWorkExecution,
     PhysicalWorkSettlementEvidence,
 };
 
@@ -24,10 +21,7 @@ pub(super) enum PhysicalWalReclamationActionFailure {
     SubmissionStale,
     SubmissionFailed,
     PreEffect,
-    SchedulerCapacityUnavailable,
-    BackgroundUnavailable,
-    SchedulerDemandRejected,
-    QueueAdmissionRejected,
+    DispatchRefused,
     Command,
     MediaDeniedBeforeEffect,
     EffectRequiresInspection,
@@ -39,7 +33,7 @@ pub(super) struct PhysicalWalReclamationWorkPort {
     runtime: Weak<PhysicalStoreWorkRuntime>,
     execution: PhysicalWorkExecution,
     physical: PhysicalWorkAdmissionAuthority,
-    scheduler: PhysicalSchedulerAdmissionOwner,
+    dispatch: PhysicalDispatchAdmissionOwner,
     record: Arc<RecordWorkAdmission>,
 }
 
@@ -48,14 +42,14 @@ impl PhysicalWalReclamationWorkPort {
         runtime: &Arc<PhysicalStoreWorkRuntime>,
         generation: crate::physical_runtime::LifecycleGeneration,
         physical: PhysicalWorkAdmissionAuthority,
-        scheduler: PhysicalSchedulerAdmissionOwner,
+        dispatch: PhysicalDispatchAdmissionOwner,
         record: Arc<RecordWorkAdmission>,
     ) -> Self {
         Self {
             runtime: Arc::downgrade(runtime),
             execution: PhysicalStoreWorkRuntime::execution(runtime, generation),
             physical,
-            scheduler,
+            dispatch,
             record,
         }
     }
@@ -63,9 +57,8 @@ impl PhysicalWalReclamationWorkPort {
     pub(super) fn execute(
         &self,
         scope: PhysicalWalReclamationScope,
-        foreground_pressure_events: u64,
     ) -> Result<CompletedPhysicalWalReclamationAction, PhysicalWalReclamationActionFailure> {
-        let command = self.prepare_command(scope, foreground_pressure_events)?;
+        let command = self.prepare_command(scope)?;
         let outcome = self
             .execution
             .execute_physical_work(command)
@@ -92,7 +85,6 @@ impl PhysicalWalReclamationWorkPort {
     fn prepare_command(
         &self,
         scope: PhysicalWalReclamationScope,
-        foreground_pressure_events: u64,
     ) -> Result<PhysicalExecutorCommand, PhysicalWalReclamationActionFailure> {
         let runtime = self
             .runtime
@@ -116,25 +108,17 @@ impl PhysicalWalReclamationWorkPort {
             .readiness
             .request(admitted)
             .map_err(|_| PhysicalWalReclamationActionFailure::PreEffect)?;
-        let (pacing, backend, policy, capacity) = self
-            .scheduler
-            .wal_reclamation_background(
-                self.record.scheduler_security(),
-                scope.byte_count(),
-                foreground_pressure_events,
-            )
-            .map_err(|_| PhysicalWalReclamationActionFailure::SchedulerCapacityUnavailable)?;
-        let lease = require_complete_lease(pacing)?;
-        let demand = PhysicalSchedulerDemand::wal_reclamation_background(ready, lease, capacity)
-            .map_err(|_| PhysicalWalReclamationActionFailure::SchedulerDemandRejected)?;
         PhysicalWorkAdmission::require_current(
             &runtime.submission,
-            demand.intent(),
+            ready.intent(),
             &runtime.health,
         )
         .map_err(|_| PhysicalWalReclamationActionFailure::PreEffect)?;
-        let work = PhysicalWorkScheduler::admit(self.scheduler.effects(), demand, &backend, policy)
-            .map_err(|_| PhysicalWalReclamationActionFailure::QueueAdmissionRejected)?;
+        let route = PhysicalDispatchRoute::Background(PhysicalBackgroundFamily::WalReclamation);
+        let work = self
+            .dispatch
+            .admit(ready, route)
+            .map_err(|_| PhysicalWalReclamationActionFailure::DispatchRefused)?;
         PhysicalExecutorCommand::wal_reclamation(work)
             .map_err(|_| PhysicalWalReclamationActionFailure::Command)
     }
@@ -161,23 +145,5 @@ fn submit(
         TransitionOutcome::Stale(_) => Err(PhysicalWalReclamationActionFailure::SubmissionStale),
         TransitionOutcome::RebindRequired(rebind) => match rebind {},
         TransitionOutcome::Failed(_) => Err(PhysicalWalReclamationActionFailure::SubmissionFailed),
-    }
-}
-
-fn require_complete_lease(
-    pacing: BackgroundPacingOutcome,
-) -> Result<
-    worth_store_io_scheduler::BackgroundIdleCapacityLease,
-    PhysicalWalReclamationActionFailure,
-> {
-    match pacing {
-        BackgroundPacingOutcome::AdmittedWithDebt(admitted) => Ok(admitted.into_lease()),
-        BackgroundPacingOutcome::Yield(_)
-        | BackgroundPacingOutcome::Deferred(_)
-        | BackgroundPacingOutcome::Denied(_)
-        | BackgroundPacingOutcome::Throttled(_)
-        | BackgroundPacingOutcome::Violation(_) => {
-            Err(PhysicalWalReclamationActionFailure::BackgroundUnavailable)
-        }
     }
 }

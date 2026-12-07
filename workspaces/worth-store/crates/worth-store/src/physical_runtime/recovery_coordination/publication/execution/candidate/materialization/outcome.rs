@@ -1,5 +1,5 @@
 use crate::physical_runtime::recovery_coordination::CompletedPhysicalRecoveryPublicationCandidate;
-use crate::physical_runtime::PhysicalWorkSchedulerPosture;
+use crate::physical_runtime::PhysicalWorkCompletionPosture;
 
 use super::super::super::super::{
     PhysicalRecoveryPublicationCommandDenial, PhysicalRecoveryPublicationCommandDenialKind,
@@ -9,7 +9,7 @@ use super::super::super::super::{
 pub(super) fn denied(
     stage: PhysicalRecoveryPublicationCommandStage,
     completed: Vec<CompletedPhysicalRecoveryPublicationCandidate>,
-    scheduler: Option<PhysicalWorkSchedulerPosture>,
+    completion: Option<PhysicalWorkCompletionPosture>,
 ) -> PhysicalRecoveryPublicationCommandOutcome {
     PhysicalRecoveryPublicationCommandOutcome::DeniedBeforeEffect(
         PhysicalRecoveryPublicationCommandDenial::new(
@@ -18,7 +18,7 @@ pub(super) fn denied(
             completed.into_boxed_slice(),
             None,
             None,
-            scheduler,
+            completion,
         ),
     )
 }
@@ -36,7 +36,7 @@ pub(super) fn attach_completed(
                     completed.into_boxed_slice(),
                     None,
                     None,
-                    denial.scheduler_posture(),
+                    denial.completion_posture(),
                 ),
             )
         }

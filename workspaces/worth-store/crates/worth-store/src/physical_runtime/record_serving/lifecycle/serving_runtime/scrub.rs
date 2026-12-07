@@ -45,7 +45,7 @@ impl ServingPhysicalRuntime {
             &self.parts.work_runtime,
             self.parts.core.lifecycle_generation(),
             self.parts.work_admission,
-            self.parts.scheduler_admission.clone(),
+            self.parts.dispatch_admission.clone(),
             self.parts.record_work.clone(),
         );
         ManagedPhysicalIntegrityScrubHandle::start(

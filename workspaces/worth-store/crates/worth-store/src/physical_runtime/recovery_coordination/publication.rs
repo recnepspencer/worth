@@ -44,14 +44,14 @@ pub struct PhysicalRecoveryPublicationCommandDenial {
     candidates: Box<[CompletedPhysicalRecoveryPublicationCandidate]>,
     candidate_materialization: Option<PhysicalRecoveryPublicationCandidateMaterialization>,
     root_protocol: Option<PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>>,
-    scheduler: Option<crate::physical_runtime::PhysicalWorkSchedulerPosture>,
+    completion: Option<crate::physical_runtime::PhysicalWorkCompletionPosture>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalRecoveryPublicationCommandDenialKind {
     Submission,
     PreEffect(crate::physical_runtime::PhysicalWorkPreEffectDenial),
-    Scheduler(crate::physical_runtime::PhysicalSchedulerDenial),
+    Dispatch(crate::physical_runtime::PhysicalDispatchDenial),
     Media(ArtifactTreeFailure),
 }
 
@@ -60,14 +60,14 @@ pub enum PhysicalRecoveryPublicationCommandIndeterminate {
         artifact: RecordArtifactFile,
         physical: worth_store_physical_backend::IndeterminateRecoveryStagingWrite,
         completed: Box<[CompletedPhysicalRecoveryPublicationCandidate]>,
-        scheduler: Option<crate::physical_runtime::PhysicalWorkSchedulerPosture>,
+        completion: Option<crate::physical_runtime::PhysicalWorkCompletionPosture>,
     },
     CandidateSynchronization {
         artifact: RecordArtifactFile,
         physical: IndeterminateArtifactTreePublicationEffect,
         materialization: PhysicalRecoveryPublicationCandidateMaterialization,
         completed: Box<[CompletedPhysicalRecoveryPublicationCandidate]>,
-        scheduler: Option<crate::physical_runtime::PhysicalWorkSchedulerPosture>,
+        completion: Option<crate::physical_runtime::PhysicalWorkCompletionPosture>,
     },
     CandidateMaterializationSettlement {
         artifact: RecordArtifactFile,
@@ -102,13 +102,13 @@ pub enum PhysicalRecoveryPublicationCommandIndeterminate {
         root_protocol:
             Option<PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>>,
     },
-    Scheduler {
+    Dispatch {
         stage: PhysicalRecoveryPublicationCommandStage,
         physical: CompletedArtifactTreePublicationEffect,
         candidates: Box<[CompletedPhysicalRecoveryPublicationCandidate]>,
         root_protocol:
             Option<PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>>,
-        posture: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+        posture: crate::physical_runtime::PhysicalWorkCompletionPosture,
     },
     Yieldpoint {
         stage: PhysicalRecoveryPublicationCommandStage,
@@ -122,7 +122,7 @@ pub enum PhysicalRecoveryPublicationCommandIndeterminate {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalRecoveryPublicationSettlementFailure {
-    Scheduler(crate::physical_runtime::PhysicalWorkSchedulerPosture),
+    Dispatch(crate::physical_runtime::PhysicalWorkCompletionPosture),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -209,7 +209,7 @@ impl PhysicalRecoveryPublicationCommandDenial {
         root_protocol: Option<
             PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>,
         >,
-        scheduler: Option<crate::physical_runtime::PhysicalWorkSchedulerPosture>,
+        completion: Option<crate::physical_runtime::PhysicalWorkCompletionPosture>,
     ) -> Self {
         Self {
             stage,
@@ -217,7 +217,7 @@ impl PhysicalRecoveryPublicationCommandDenial {
             candidates,
             candidate_materialization,
             root_protocol,
-            scheduler,
+            completion,
         }
     }
 
@@ -240,9 +240,9 @@ impl PhysicalRecoveryPublicationCommandDenial {
     ) -> Option<&PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>> {
         self.root_protocol.as_ref()
     }
-    pub const fn scheduler_posture(
+    pub const fn completion_posture(
         &self,
-    ) -> Option<crate::physical_runtime::PhysicalWorkSchedulerPosture> {
-        self.scheduler
+    ) -> Option<crate::physical_runtime::PhysicalWorkCompletionPosture> {
+        self.completion
     }
 }

@@ -19,12 +19,6 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalIntegrityScrubTarget as Target,
     worth_store_testkit_store::integrity_scrub::assert_released,
 };
-pub(crate) use {
-    worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration,
-    worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope,
-    worth_store_io_scheduler::foreground_reservation::ForegroundResourceBudget,
-    worth_store_io_scheduler::foreground_reservation::QueueSlot,
-};
 
 pub(crate) fn single_request(serving: &ServingPhysicalRuntime, target: Target) -> Request {
     worth_store::physical_runtime::ManagedPhysicalIntegrityScrubRequest::new(
@@ -50,7 +44,9 @@ pub(crate) fn cancel_after_read(serving: &ServingPhysicalRuntime, target: Target
     });
     assert!(gate.await_arrival());
     assert_eq!(
-        serving.physical_scheduler_capacity().active_reservations(),
+        serving
+            .physical_work_counters()
+            .total(worth_store::physical_runtime::PhysicalWorkCounterStage::Dispatched),
         1
     );
     assert_eq!(

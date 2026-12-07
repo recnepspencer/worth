@@ -1,4 +1,3 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::{RecoveryStagingWriteDisposition, RecoveryStagingWriteOutcome};
 
 use crate::physical_runtime::recovery_coordination::settlement::settle;
@@ -11,7 +10,7 @@ use crate::physical_runtime::recovery_coordination::{
 use crate::physical_runtime::work::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
-use crate::physical_runtime::{PhysicalWorkSchedulerPosture, PhysicalWorkScope};
+use crate::physical_runtime::{PhysicalWorkCompletionPosture, PhysicalWorkScope};
 use outcome::{attach_completed, denied};
 
 use super::super::super::{
@@ -60,8 +59,7 @@ pub(super) fn execute(
         0,
         candidate.bytes(),
         command.generation.existing_artifact(candidate.artifact()),
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
+        plan.binding(),
     ) {
         RecoveryStagingWriteOutcome::Completed(outcome) => {
             let physical = outcome.physical().clone();
@@ -72,24 +70,24 @@ pub(super) fn execute(
             } else {
                 queue
             };
-            let scheduler = execute_ready_queue_plan(plan, queue);
-            let posture = super::scheduler_posture(&scheduler);
+            let completion = plan.complete(queue);
+            let posture = super::completion_posture(&completion);
             let dispatch = PhysicalExecutorDispatch::new(
                 dispatched,
                 PhysicalExecutorOutcome::RecoveryStagingCompleted {
                     physical: physical.clone(),
-                    scheduler,
+                    completion,
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
             settle(coordination, dispatch);
-            if posture != PhysicalWorkSchedulerPosture::Executed {
+            if posture != PhysicalWorkCompletionPosture::Bound {
                 return Err(PhysicalRecoveryPublicationCommandOutcome::Indeterminate(
                     PhysicalRecoveryPublicationCommandIndeterminate::CandidateMaterializationSettlement {
                         artifact: candidate.artifact(),
                         physical,
                         completed: completed.into_boxed_slice(),
-                        failure: PhysicalRecoveryPublicationSettlementFailure::Scheduler(posture),
+                        failure: PhysicalRecoveryPublicationSettlementFailure::Dispatch(posture),
                     },
                 ));
             }
@@ -147,9 +145,7 @@ pub(super) fn execute(
         }
         RecoveryStagingWriteOutcome::DeniedBeforeEffect(failure) => {
             let physical_failure = failure.failure();
-            let scheduler = failure
-                .queue()
-                .map(|queue| execute_ready_queue_plan(plan, queue));
+            let completion = failure.queue().map(|queue| plan.complete(queue));
             settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
@@ -168,14 +164,14 @@ pub(super) fn execute(
                         completed.into_boxed_slice(),
                         None,
                         None,
-                        scheduler.as_ref().map(super::scheduler_posture),
+                        completion.as_ref().map(super::completion_posture),
                     ),
                 ),
             )
         }
         RecoveryStagingWriteOutcome::Indeterminate(outcome) => {
-            let scheduler = execute_ready_queue_plan(plan, outcome.queue());
-            let posture = super::scheduler_posture(&scheduler);
+            let completion = plan.complete(outcome.queue());
+            let posture = super::completion_posture(&completion);
             let physical = outcome.physical().clone();
             settle(
                 coordination,
@@ -190,7 +186,7 @@ pub(super) fn execute(
                     artifact: candidate.artifact(),
                     physical,
                     completed: completed.into_boxed_slice(),
-                    scheduler: Some(posture),
+                    completion: Some(posture),
                 },
             ))
         }

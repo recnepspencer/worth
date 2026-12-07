@@ -25,13 +25,9 @@ use std::sync::Mutex;
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::PhysicalRootPublicationWorkFailure;
-use crate::physical_runtime::instance::RecordSchedulerReservationDenial;
 use crate::physical_runtime::{
-    PhysicalRootPublicationWorkScope, PhysicalSchedulerDenial, PhysicalWorkCapacity,
-    PhysicalWorkEffectFate, PhysicalWorkSettlementEvidence, SettledPhysicalWork,
-};
-use worth_store_io_scheduler::foreground_reservation::{
-    ForegroundReservationAdmissionDenial, PhysicalInstanceForegroundAdmissionDenial,
+    PhysicalRootPublicationWorkScope, PhysicalWorkCapacity, PhysicalWorkEffectFate,
+    PhysicalWorkPreEffectDenial, PhysicalWorkSettlementEvidence, SettledPhysicalWork,
 };
 
 /// Most synchronizations of one publication in flight at once.
@@ -55,8 +51,8 @@ impl RecordPublicationDirector {
             |index| self.root_work.execute(scopes[index]),
             |result| !synchronized(result),
             is_pre_effect_capacity_deferral,
-            // A deferred synchronization's capacity lease was released when
-            // it dropped, so the serial drain needs nothing to settle first.
+            // A deferred synchronization holds nothing once it returns, so the
+            // serial drain needs nothing to settle first.
             || {},
         )
     }
@@ -81,12 +77,12 @@ impl RecordPublicationDirector {
 }
 
 /// Concurrent candidate-synchronization workers the Store's configured work
-/// and scheduler capacity admit without self-inflicted exhaustion.
+/// capacity admits without self-inflicted exhaustion.
 pub(super) fn capacity_worker_bound(
     capacity: PhysicalWorkCapacity,
     semantic_bytes: usize,
 ) -> usize {
-    // Foreground scheduler withholds QUEUE_PROGRESS_HEADROOM = 1 when commands > 1.
+    // One command stays free for progress of other work when commands > 1.
     let queue_slots = if capacity.commands() > 1 {
         capacity.commands() - 1
     } else {
@@ -100,23 +96,16 @@ pub(super) fn capacity_worker_bound(
         .clamp(1, WORKERS)
 }
 
-/// Whether `result` is a pre-effect capacity or fairness deferral that a
-/// concurrent helper can retreat from without tripping publication failure.
+/// Whether `result` is a pre-effect deferral that a concurrent helper can
+/// retreat from without tripping publication failure.
 fn is_pre_effect_capacity_deferral(
     result: &Result<SettledPhysicalWork, PhysicalRootPublicationWorkFailure>,
 ) -> bool {
     matches!(
         result,
         Err(PhysicalRootPublicationWorkFailure::SubmissionDeferred(_)
-            | PhysicalRootPublicationWorkFailure::SchedulerReservation(
-                RecordSchedulerReservationDenial::Admission(
-                    PhysicalInstanceForegroundAdmissionDenial::Foreground(
-                        ForegroundReservationAdmissionDenial::InsufficientCapacity(_)
-                    )
-                ) | RecordSchedulerReservationDenial::Executor(_)
-            )
-            | PhysicalRootPublicationWorkFailure::Scheduler(
-                PhysicalSchedulerDenial::EffectSlotsExhausted
+            | PhysicalRootPublicationWorkFailure::PreEffect(
+                PhysicalWorkPreEffectDenial::AdmissionStopped
             ))
     )
 }

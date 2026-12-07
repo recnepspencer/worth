@@ -28,11 +28,12 @@ took 30.7 ms on one thread, 14.3 ms on 8 and 8.3 ms on 20.
 
 The change has two parts:
 
-* The `RootPublication` effect key now carries an access
-  (`../candidate_synchronization_admission`). A candidate synchronization
-  declares `Synchronize`, so the synchronizations of one publication admit
-  beside each other. Catalog replacement and namespace synchronization still
-  declare `Write`, so each excludes every other root step.
+* The `RootPublication` effect key carries an access. A candidate
+  synchronization declares `Synchronize`, which `effect_footprint` lowers to
+  a shared artifact lock, so the synchronizations of one publication run
+  beside each other and beside cold reads. Catalog replacement and namespace
+  synchronization declare `Write` and lock exclusively, so each waits for
+  every other root step.
 * `candidate_synchronization.rs` runs the works on up to 16 workers: the
   calling thread plus scoped helpers. Each worker takes the next artifact in
   canonical order until none is left or one has failed. While the media
@@ -102,7 +103,7 @@ cargo test --manifest-path workspaces/worth-store/Cargo.toml -p worth-store-phys
 | `serial_prefix_always_taken`, `single_worker_takes_serial_prefix`, `single_worker_is_serial_loop`, `serial_mem` | every worker count takes at least what the serial loop took, and one worker takes exactly that |
 | `ordered_media_runs_one_worker`, `worker_count_pos`, `worker_count_le_max` | ordered media keep the serial loop; otherwise between 1 and 16 workers |
 | `ordered_media_bounded_runs_one_worker`, `bounded_worker_count_pos`, `bounded_worker_count_le_max`, `bounded_worker_count_le_queue_headroom`, `bounded_worker_count_eq_one_when_commands_le_two`, `bounded_worker_count_le_permits`, `bounded_worker_count_le_members`, `bounded_worker_count_le_bytes`, `unbounded_workers_oversubscribe_bounded_capacity` | `capacity_worker_bound` clamps fan-out to every configured `PhysicalWorkCapacity` dimension (including `QUEUE_PROGRESS_HEADROOM = 1` when `commands > 1`), killing the unbounded oversubscription mutant |
-| `defer_inv_step`, `defer_reach_inv`, `deferred_replaces_only_if_every_synchronized`, `deferred_all_synchronized_replaces`, `deferred_untaken_follows_a_failure`, `dropping_deferred_on_stopped_leaves_hole_before_failure` | parallel workers retreating from pre-effect capacity deferrals drain serially on the sole caller while preserving fail-closed catalog replacement and canonical-prefix walk safety |
+| `defer_inv_step`, `defer_reach_inv`, `deferred_replaces_only_if_every_synchronized`, `deferred_all_synchronized_replaces`, `deferred_untaken_follows_a_failure`, `dropping_deferred_on_stopped_leaves_hole_before_failure` | parallel workers retreating from pre-effect deferrals drain serially on the sole caller while preserving fail-closed catalog replacement and canonical-prefix walk safety |
 | `fanout_span_le_serial`, `fanout_span_below_serial`, `one_worker_span_is_serial` | with flushes of cost `c` overlapping, `n` artifacts on `W` workers take `⌈n/W⌉·c` rather than `n·c` |
 | `vector_median_publication`, `vector_largest_publication`, `vector_ordered_media_is_serial` | 20 artifacts: 49.8 ms → 5.0 ms; 57 artifacts: 141.9 ms → 10.0 ms; ordered media stay serial |
 
@@ -114,10 +115,6 @@ loop on real threads:
 * one worker takes exactly the serial prefix;
 * an untaken or failed index refuses the replacement;
 * several workers overlap, one never does.
-
-`candidate_synchronizations_of_distinct_artifacts_admit_beside_each_other`
-fails with `Err(Conflict)` when the candidate synchronization's root key is
-restored to `Write`.
 
 ## Scope
 

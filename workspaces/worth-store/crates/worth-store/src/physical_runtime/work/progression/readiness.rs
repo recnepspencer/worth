@@ -45,11 +45,11 @@ impl ReadyPhysicalWork {
         )
     }
 
-    pub(in crate::physical_runtime::work) fn admit_scheduler_pressure(
+    pub(in crate::physical_runtime::work) fn mark_dispatch_pressure(
         &self,
         pressure: PhysicalWorkPressureClass,
     ) -> Result<(), super::super::PhysicalWorkPreEffectDenial> {
-        self.admitted.admit_scheduler_pressure(pressure)
+        self.admitted.mark_dispatch_pressure(pressure)
     }
 
     pub(in crate::physical_runtime) fn require_consumer_active(

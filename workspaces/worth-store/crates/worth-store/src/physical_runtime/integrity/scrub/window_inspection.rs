@@ -19,7 +19,7 @@ pub(super) fn inspect(
         PhysicalWorkSettlementEvidence::Inspection {
             physical,
             bytes,
-            scheduler,
+            completion,
         } => {
             let observed_scope_bytes = physical
                 .completed_bytes()
@@ -51,10 +51,7 @@ pub(super) fn inspect(
                 || !physical.stable()
                 || !same_source
                 || physical.completed_bytes() != u64::from(physical.range().length())
-                || !matches!(
-                    scheduler,
-                    worth_store_io_scheduler::QueueExecutionOutcome::Executed(_)
-                )
+                || !completion.is_bound()
             {
                 validator.invalidate(scope);
                 indeterminate(

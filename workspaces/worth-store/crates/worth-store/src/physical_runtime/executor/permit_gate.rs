@@ -6,6 +6,9 @@
 //! is cancelled. It is never refused for fairness. After three consecutive
 //! foreground grants while a background caller waits, the next free permit
 //! goes to background. Committed settlement bypasses the queue entirely.
+//! Shutdown-bound work blocks on its condition variable until a release or
+//! shutdown notifies it; work with a token or deadline observes them while
+//! it waits.
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -36,6 +39,7 @@ impl IoPermitGateLimits {
 }
 
 /// Counters the gate keeps of its grants and queues.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct IoPermitGateObservation {
     pub foreground_grants: u64,
@@ -70,6 +74,7 @@ struct GateState {
     fg_since_bg: u8,
     active_maintenance: usize,
     shutting_down: bool,
+    #[cfg(test)]
     observed: IoPermitGateObservation,
 }
 
@@ -135,11 +140,17 @@ impl GateState {
                 self.fg_since_bg = self.fg_since_bg.saturating_add(1);
             }
             self.active_fg += 1;
-            self.observed.foreground_grants += 1;
+            #[cfg(test)]
+            {
+                self.observed.foreground_grants += 1;
+            }
         } else {
             self.fg_since_bg = 0;
             self.active_bg += 1;
-            self.observed.background_grants += 1;
+            #[cfg(test)]
+            {
+                self.observed.background_grants += 1;
+            }
         }
     }
 }
@@ -189,14 +200,18 @@ impl IoPermitGate {
             if state.admits(foreground, limits) {
                 break;
             }
-            let slice = work.deadline().map_or(CANCELLATION_SLICE, |deadline| {
-                deadline.remaining().min(CANCELLATION_SLICE)
-            });
             let cv = if foreground {
                 &self.shared.fg_cv
             } else {
                 &self.shared.bg_cv
             };
+            if work.is_shutdown_bound() {
+                state = cv.wait(state).unwrap_or_else(PoisonError::into_inner);
+                continue;
+            }
+            let slice = work.deadline().map_or(CANCELLATION_SLICE, |deadline| {
+                deadline.remaining().min(CANCELLATION_SLICE)
+            });
             state = cv
                 .wait_timeout(state, slice)
                 .unwrap_or_else(PoisonError::into_inner)
@@ -220,7 +235,10 @@ impl IoPermitGate {
     ) -> SettlementPermit {
         let mut state = self.shared.lock();
         state.active_settlements += 1;
-        state.observed.settlement_grants += 1;
+        #[cfg(test)]
+        {
+            state.observed.settlement_grants += 1;
+        }
         drop(state);
         SettlementPermit {
             shared: Arc::clone(&self.shared),
@@ -239,6 +257,12 @@ impl IoPermitGate {
 
     pub fn is_shutting_down(&self) -> bool {
         self.shared.lock().shutting_down
+    }
+
+    /// How many permits, settlements and maintenance scopes are held now.
+    pub fn held(&self) -> usize {
+        let state = self.shared.lock();
+        state.active_fg + state.active_bg + state.active_settlements + state.active_maintenance
     }
 
     /// Waits until no permit, settlement or maintenance scope is held. The

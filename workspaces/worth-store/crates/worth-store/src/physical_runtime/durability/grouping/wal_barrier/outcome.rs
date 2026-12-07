@@ -2,9 +2,9 @@ use worth_store_physical_backend::ArtifactTreeFailure;
 
 use super::PhysicalWalGroupBarrierDeclarationDenial;
 use crate::physical_runtime::{
-    PhysicalDurabilityGroupBasis, PhysicalEffectRecoveryObligation, PhysicalExecutorCommandDenial,
-    PhysicalSchedulerDenial, PhysicalWorkPreEffectDenial, SealedPhysicalDurabilityGroupMembers,
-    WalDurablePhysicalMutationMembers,
+    PhysicalDispatchDenial, PhysicalDurabilityGroupBasis, PhysicalEffectRecoveryObligation,
+    PhysicalExecutorCommandDenial, PhysicalWorkPreEffectDenial,
+    SealedPhysicalDurabilityGroupMembers, WalDurablePhysicalMutationMembers,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,10 +16,7 @@ pub enum PhysicalWalGroupBarrierFailureCause {
     SubmissionStale(crate::physical_runtime::PhysicalWorkSubmissionStale),
     SubmissionFailed(crate::physical_runtime::PhysicalWorkSubmissionFailure),
     PreEffect(PhysicalWorkPreEffectDenial),
-    SchedulerReservationDenied(
-        worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
-    ),
-    Scheduler(PhysicalSchedulerDenial),
+    Dispatch(PhysicalDispatchDenial),
     Command(PhysicalExecutorCommandDenial),
     MediaDeniedBeforeEffect(ArtifactTreeFailure),
 }

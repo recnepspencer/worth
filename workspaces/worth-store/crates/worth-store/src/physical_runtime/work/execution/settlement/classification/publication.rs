@@ -1,11 +1,11 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use worth_store_physical_backend::{
     CompletedArtifactNewWrite, IndeterminateArtifactNewWrite, MediaOperationRole,
 };
 use worth_store_physical_format::RecordFrameCoordinate;
 
 use super::super::{
-    PhysicalWorkEffectFate, PhysicalWorkPublicationResiduePosture, PhysicalWorkSchedulerPosture,
+    PhysicalWorkCompletionPosture, PhysicalWorkEffectFate, PhysicalWorkPublicationResiduePosture,
     PhysicalWorkSettlementEvidence, PhysicalWorkTerminalCause, PhysicalWorkTerminalFailure,
 };
 use crate::physical_runtime::work::{
@@ -16,26 +16,26 @@ pub(super) fn classify_completed_new_artifact(
     dispatched: &DispatchedPhysicalWork,
     physical: CompletedArtifactNewWrite,
     coordinate: RecordFrameCoordinate,
-    scheduler: QueueExecutionOutcome,
+    completion: PhysicalDispatchCompletion,
 ) -> PhysicalWorkSettlementEvidence {
-    if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+    if matches!(completion, PhysicalDispatchCompletion::Bound) {
         PhysicalWorkSettlementEvidence::NewArtifact {
             physical,
             coordinate,
-            scheduler,
+            completion,
         }
     } else {
         PhysicalWorkSettlementEvidence::TerminalFailure(PhysicalWorkTerminalFailure {
             identity: dispatched.intent().identity(),
-            effect_fate: PhysicalWorkEffectFate::WrittenButSchedulerRejected,
+            effect_fate: PhysicalWorkEffectFate::WrittenButCompletionContradicted,
             target: PhysicalWorkRecoveryTarget::Range(coordinate),
             completed_bytes: physical.completed_bytes(),
             backend_operation: physical.write_operation(),
             backend_role: MediaOperationRole::PositionedWrite,
-            scheduler: PhysicalWorkSchedulerPosture::RejectedAfterEffect,
+            completion: PhysicalWorkCompletionPosture::Contradicted,
             publication_residue: PhysicalWorkPublicationResiduePosture::MayExist,
             recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
-            cause: PhysicalWorkTerminalCause::SchedulerRejectedAfterEffect,
+            cause: PhysicalWorkTerminalCause::CompletionContradictedAfterEffect,
         })
     }
 }
@@ -43,25 +43,25 @@ pub(super) fn classify_completed_new_artifact(
 pub(super) fn classify_completed_publication_effect(
     dispatched: &DispatchedPhysicalWork,
     physical: crate::physical_runtime::work::CompletedPhysicalPublicationEffect,
-    scheduler: QueueExecutionOutcome,
+    completion: PhysicalDispatchCompletion,
 ) -> PhysicalWorkSettlementEvidence {
-    if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+    if matches!(completion, PhysicalDispatchCompletion::Bound) {
         PhysicalWorkSettlementEvidence::PublicationEffect {
             physical,
-            scheduler,
+            completion,
         }
     } else {
         PhysicalWorkSettlementEvidence::TerminalFailure(PhysicalWorkTerminalFailure {
             identity: dispatched.intent().identity(),
-            effect_fate: PhysicalWorkEffectFate::WrittenButSchedulerRejected,
+            effect_fate: PhysicalWorkEffectFate::WrittenButCompletionContradicted,
             target: physical.recovery_target(),
             completed_bytes: 0,
             backend_operation: physical.physical().operation(),
             backend_role: effect_role(physical.effect()),
-            scheduler: PhysicalWorkSchedulerPosture::RejectedAfterEffect,
+            completion: PhysicalWorkCompletionPosture::Contradicted,
             publication_residue: PhysicalWorkPublicationResiduePosture::MayExist,
             recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
-            cause: PhysicalWorkTerminalCause::SchedulerRejectedAfterEffect,
+            cause: PhysicalWorkTerminalCause::CompletionContradictedAfterEffect,
         })
     }
 }
@@ -85,7 +85,7 @@ pub(super) fn indeterminate_new_artifact(
             .write_operation()
             .unwrap_or_else(|| physical.create_operation()),
         backend_role,
-        scheduler: PhysicalWorkSchedulerPosture::NotObserved,
+        completion: PhysicalWorkCompletionPosture::NotObserved,
         publication_residue: PhysicalWorkPublicationResiduePosture::MayExist,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
         cause: PhysicalWorkTerminalCause::Backend(physical.failure()),
@@ -103,7 +103,7 @@ pub(super) fn indeterminate_publication_effect(
         completed_bytes: 0,
         backend_operation: physical.physical().operation(),
         backend_role: effect_role(physical.effect()),
-        scheduler: PhysicalWorkSchedulerPosture::NotObserved,
+        completion: PhysicalWorkCompletionPosture::NotObserved,
         publication_residue: PhysicalWorkPublicationResiduePosture::MayExist,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
         cause: PhysicalWorkTerminalCause::Backend(physical.physical().failure()),

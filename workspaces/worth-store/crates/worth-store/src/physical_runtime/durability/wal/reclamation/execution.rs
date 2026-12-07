@@ -35,21 +35,6 @@ impl PhysicalWalReclamationOwner {
         }
     }
 
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn certification_under_pressure(
-        &self,
-        checkpoint: worth_store_physical_format::PhysicalCheckpointIdentity,
-        foreground_pressure_events: u64,
-    ) -> bool {
-        let Some(scope) = certification_scope(checkpoint) else {
-            return false;
-        };
-        matches!(
-            self.work.execute(scope, foreground_pressure_events),
-            Err(PhysicalWalReclamationActionFailure::BackgroundUnavailable)
-        )
-    }
-
     pub(in crate::physical_runtime::durability) fn eligibility_denied(
         &self,
         checkpoint: worth_store_physical_format::PhysicalCheckpointIdentity,
@@ -135,7 +120,7 @@ impl PhysicalWalReclamationOwner {
             segment.byte_count(),
         )
         .expect("eligibility proves a bounded obsolete WAL segment");
-        self.work.execute(scope, 0)
+        self.work.execute(scope)
     }
 
     fn inspection_report(
@@ -162,38 +147,17 @@ impl PhysicalWalReclamationFoundation {
         runtime: &std::sync::Arc<crate::physical_runtime::instance::PhysicalStoreWorkRuntime>,
         generation: crate::physical_runtime::LifecycleGeneration,
         physical: crate::physical_runtime::work::PhysicalWorkAdmissionAuthority,
-        scheduler: crate::physical_runtime::instance::PhysicalSchedulerAdmissionOwner,
+        dispatch: crate::physical_runtime::instance::PhysicalDispatchAdmissionOwner,
         record: std::sync::Arc<crate::physical_runtime::record_serving::RecordWorkAdmission>,
         wal: super::super::PhysicalWalRuntimeOwner,
     ) -> Self {
         Self {
             wal,
             work: PhysicalWalReclamationWorkPort::new(
-                runtime, generation, physical, scheduler, record,
+                runtime, generation, physical, dispatch, record,
             ),
         }
     }
-}
-
-#[cfg(feature = "certification-test-authority")]
-fn certification_scope(
-    checkpoint: worth_store_physical_format::PhysicalCheckpointIdentity,
-) -> Option<crate::physical_runtime::work::PhysicalWalReclamationScope> {
-    let start = worth_store_wal::LogSequenceNumber::new(1);
-    let end = worth_store_wal::LogSequenceNumber::new(2);
-    let range = worth_store_wal::WalLsnRange::new(start, end).ok()?;
-    crate::physical_runtime::work::PhysicalWalReclamationScope::new(
-        checkpoint,
-        1,
-        [1; 32],
-        end,
-        worth_store_wal::WalSegmentArtifactIdentity::new(
-            worth_store_wal::WalSegmentId::new(1).ok()?,
-            worth_store_wal::WalSegmentGeneration::new(1).ok()?,
-        ),
-        range,
-        64,
-    )
 }
 
 impl PhysicalWalReclamationActionFailure {

@@ -66,7 +66,7 @@ pub struct RecoveryPublicationOccurrence {
     publication: u64,
     physical: CompletedArtifactTreePublicationEffect,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+    completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -90,7 +90,7 @@ pub struct RecoveryPublicationCandidateOccurrence {
     artifact: worth_store_physical_format::RecordArtifactFile,
     ordinal: u64,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+    completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -112,7 +112,7 @@ pub struct RecoveryStagingWriteOccurrence {
     command_ordinal: u64,
     physical: CompletedRecoveryStagingWrite,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+    completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -123,7 +123,7 @@ pub struct RecoveryStagingSynchronizationOccurrence {
     command_ordinal: u64,
     physical: CompletedArtifactTreePublicationEffect,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+    completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
 }
 
 impl PerformedRecoveryPhysicalEffect<RecoveryStagingWriteAction> {
@@ -238,7 +238,7 @@ impl RecoveryStagingWriteOccurrence {
         command_ordinal: u64,
         physical: CompletedRecoveryStagingWrite,
         work: crate::physical_runtime::PhysicalWorkIdentity,
-        scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+        completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
     ) -> Self {
         Self {
             session,
@@ -247,7 +247,7 @@ impl RecoveryStagingWriteOccurrence {
             command_ordinal,
             physical,
             work,
-            scheduler,
+            completion,
         }
     }
 
@@ -269,8 +269,8 @@ impl RecoveryStagingWriteOccurrence {
     pub const fn work(&self) -> crate::physical_runtime::PhysicalWorkIdentity {
         self.work
     }
-    pub const fn scheduler(&self) -> crate::physical_runtime::PhysicalWorkSchedulerPosture {
-        self.scheduler
+    pub const fn completion(&self) -> crate::physical_runtime::PhysicalWorkCompletionPosture {
+        self.completion
     }
 }
 
@@ -283,7 +283,7 @@ impl RecoveryStagingSynchronizationOccurrence {
         command_ordinal: u64,
         physical: CompletedArtifactTreePublicationEffect,
         work: crate::physical_runtime::PhysicalWorkIdentity,
-        scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+        completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
     ) -> Self {
         Self {
             session,
@@ -292,7 +292,7 @@ impl RecoveryStagingSynchronizationOccurrence {
             command_ordinal,
             physical,
             work,
-            scheduler,
+            completion,
         }
     }
 
@@ -314,8 +314,8 @@ impl RecoveryStagingSynchronizationOccurrence {
     pub const fn work(&self) -> crate::physical_runtime::PhysicalWorkIdentity {
         self.work
     }
-    pub const fn scheduler(&self) -> crate::physical_runtime::PhysicalWorkSchedulerPosture {
-        self.scheduler
+    pub const fn completion(&self) -> crate::physical_runtime::PhysicalWorkCompletionPosture {
+        self.completion
     }
 }
 
@@ -328,7 +328,7 @@ impl RecoveryPublicationOccurrence {
         publication: u64,
         physical: CompletedArtifactTreePublicationEffect,
         work: crate::physical_runtime::PhysicalWorkIdentity,
-        scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+        completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
     ) -> Self {
         Self {
             session,
@@ -337,7 +337,7 @@ impl RecoveryPublicationOccurrence {
             publication,
             physical,
             work,
-            scheduler,
+            completion,
         }
     }
 
@@ -359,7 +359,7 @@ impl RecoveryPublicationOccurrence {
     pub const fn work(&self) -> crate::physical_runtime::PhysicalWorkIdentity {
         self.work
     }
-    pub const fn scheduler(&self) -> crate::physical_runtime::PhysicalWorkSchedulerPosture {
-        self.scheduler
+    pub const fn completion(&self) -> crate::physical_runtime::PhysicalWorkCompletionPosture {
+        self.completion
     }
 }

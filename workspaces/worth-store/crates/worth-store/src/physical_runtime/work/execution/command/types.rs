@@ -78,6 +78,8 @@ pub struct PhysicalWriteExecutorCommand {
 pub struct PhysicalResidencyWritebackExecutorCommand {
     pub(in crate::physical_runtime) work: ResourceAdmittedPhysicalWork,
     pub(in crate::physical_runtime) claim: PhysicalWritebackClaim,
+    pub(in crate::physical_runtime) declaration:
+        worth_store_buffer_pool::BufferPoolWritebackQueueExecutionDeclaration,
 }
 
 pub struct PhysicalPublicationExecutorCommand {
@@ -182,8 +184,13 @@ impl PhysicalExecutorCommand {
     pub(in crate::physical_runtime) fn residency_writeback(
         work: ResourceAdmittedPhysicalWork,
         claim: PhysicalWritebackClaim,
+        declaration: worth_store_buffer_pool::BufferPoolWritebackQueueExecutionDeclaration,
     ) -> Self {
-        Self::ResidencyWriteback(PhysicalResidencyWritebackExecutorCommand { work, claim })
+        Self::ResidencyWriteback(PhysicalResidencyWritebackExecutorCommand {
+            work,
+            claim,
+            declaration,
+        })
     }
 }
 

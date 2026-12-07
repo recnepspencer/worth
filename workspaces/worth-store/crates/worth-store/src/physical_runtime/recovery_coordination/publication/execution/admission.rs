@@ -1,9 +1,8 @@
 use worth_proof::TransitionOutcome;
 
 use crate::physical_runtime::{
-    PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalWorkAdmission,
-    PhysicalWorkConsumerHandle, PhysicalWorkScheduler, PhysicalWorkScope,
-    ResourceAdmittedPhysicalWork,
+    PhysicalDispatchRoute, PhysicalMutationWorkRequest, PhysicalWorkAdmission,
+    PhysicalWorkConsumerHandle, PhysicalWorkScope, ResourceAdmittedPhysicalWork,
 };
 
 use super::super::{
@@ -43,57 +42,34 @@ pub(super) fn admit(
         Err(denial) => return Err(pre_effect(stage, denial)),
     };
     let consumer = ready.consumer_handle();
-    let admitted = match stage {
-        PhysicalRecoveryPublicationCommandStage::CandidateMaterialization => coordination
-            .scheduler
-            .root_candidate_materialization(&coordination.scheduler_security)
-            .map(|admission| admission.into_parts()),
-        PhysicalRecoveryPublicationCommandStage::CandidateSynchronization => coordination
-            .scheduler
-            .root_candidate_sync(&coordination.scheduler_security)
-            .map(|admission| admission.into_parts()),
-        PhysicalRecoveryPublicationCommandStage::RootProtocolReplacement => coordination
-            .scheduler
-            .root_catalog_replacement(&coordination.scheduler_security)
-            .map(|admission| admission.into_parts()),
-        PhysicalRecoveryPublicationCommandStage::RecordNamespaceSynchronization => coordination
-            .scheduler
-            .root_namespace_sync(&coordination.scheduler_security)
-            .map(|admission| admission.into_parts()),
-        // A durable candidate removal is an unlink completed by the staging
-        // directory synchronization, the namespace lane's own effect class.
-        PhysicalRecoveryPublicationCommandStage::StagingResidueRemoval => coordination
-            .scheduler
-            .root_namespace_sync(&coordination.scheduler_security)
-            .map(|admission| admission.into_parts()),
-    };
-    let (reservation, backend) = match admitted {
-        Ok(parts) => parts,
-        Err(_) => {
-            cancel_consumer(coordination, consumer);
-            return Err(submission_denial(stage));
+    let route = match stage {
+        PhysicalRecoveryPublicationCommandStage::CandidateMaterialization => {
+            PhysicalDispatchRoute::RootCandidateMaterialization
         }
-    };
-    let demand = match PhysicalSchedulerDemand::foreground(ready, reservation, None) {
-        Ok(demand) => demand,
-        Err(denial) => {
-            cancel_consumer(coordination, consumer);
-            return Err(scheduler(stage, denial));
+        PhysicalRecoveryPublicationCommandStage::CandidateSynchronization => {
+            PhysicalDispatchRoute::RootCandidateSync
+        }
+        PhysicalRecoveryPublicationCommandStage::RootProtocolReplacement => {
+            PhysicalDispatchRoute::RootCatalogReplacement
+        }
+        // A durable candidate removal is an unlink completed by the staging
+        // directory synchronization, the namespace route's own effect class.
+        PhysicalRecoveryPublicationCommandStage::RecordNamespaceSynchronization
+        | PhysicalRecoveryPublicationCommandStage::StagingResidueRemoval => {
+            PhysicalDispatchRoute::RootNamespaceSync
         }
     };
     if let Err(denial) =
-        PhysicalWorkAdmission::require_current_recovery(&coordination.submission, demand.intent())
+        PhysicalWorkAdmission::require_current_recovery(&coordination.submission, ready.intent())
     {
         cancel_consumer(coordination, consumer);
         return Err(pre_effect(stage, denial));
     }
-    let policy =
-        crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-    match PhysicalWorkScheduler::admit(coordination.scheduler.effects(), demand, &backend, policy) {
+    match coordination.dispatch.admit(ready, route) {
         Ok(work) => Ok(work),
         Err(denial) => {
             cancel_consumer(coordination, consumer);
-            Err(scheduler(stage, denial))
+            Err(completion(stage, denial))
         }
     }
 }
@@ -126,13 +102,13 @@ fn pre_effect(
     )
 }
 
-fn scheduler(
+fn completion(
     stage: PhysicalRecoveryPublicationCommandStage,
-    denial: crate::physical_runtime::PhysicalSchedulerDenial,
+    denial: crate::physical_runtime::PhysicalDispatchDenial,
 ) -> PhysicalRecoveryPublicationCommandOutcome {
     denied(
         stage,
-        PhysicalRecoveryPublicationCommandDenialKind::Scheduler(denial),
+        PhysicalRecoveryPublicationCommandDenialKind::Dispatch(denial),
     )
 }
 

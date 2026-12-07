@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 
 use crate::physical_runtime::PhysicalWorkSettlementEvidence;
 
@@ -47,21 +47,21 @@ fn classify(
     retry: Option<super::super::RetirementCandidateRetryScope>,
 ) -> Result<CanonicalRecordMutationCompletion, CanonicalRecordMutationFailure> {
     match evidence {
-        PhysicalWorkSettlementEvidence::Publication { physical, scheduler: QueueExecutionOutcome::Executed(_) }
+        PhysicalWorkSettlementEvidence::Publication { physical, completion: PhysicalDispatchCompletion::Bound }
             if retry.is_some() => Ok(CanonicalRecordMutationCompletion {
                 physical: super::super::residency::candidate_frame_residency::CandidateFramePhysicalWrite::completed_retirement_retry(physical, settlement, retry.unwrap()),
             }),
         PhysicalWorkSettlementEvidence::NewArtifact {
             physical,
             coordinate,
-            scheduler: QueueExecutionOutcome::Executed(_),
+            completion: PhysicalDispatchCompletion::Bound,
         } => Ok(CanonicalRecordMutationCompletion {
             physical: super::super::residency::candidate_frame_residency::
                 CandidateFramePhysicalWrite::completed(physical, coordinate, settlement),
         }),
         PhysicalWorkSettlementEvidence::Publication {
             physical,
-            scheduler: QueueExecutionOutcome::Executed(_),
+            completion: PhysicalDispatchCompletion::Bound,
         } if matches!(physical.coordinate().artifact(), worth_store_physical_format::RecordArtifactFile::ExtentArena { .. }) => Ok(CanonicalRecordMutationCompletion {
             physical: super::super::residency::candidate_frame_residency::CandidateFramePhysicalWrite::completed_arena_range(physical, settlement),
         }),

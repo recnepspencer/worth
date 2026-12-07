@@ -76,11 +76,7 @@ fn remove(
     let (dispatched, plan) = work
         .into_execution_parts(None)
         .map_err(|denial| super::outcome::pre_effect(stage, denial, Box::new([]), None))?;
-    let physical = media.remove_recovery_staging_candidate_scheduled(
-        candidate,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
-    );
+    let physical = media.remove_recovery_staging_candidate_scheduled(candidate, plan.binding());
     effect::complete(
         coordination,
         dispatched,

@@ -18,10 +18,10 @@ pub enum PhysicalMutationCheckpoint {
     BeforeWalAppend,
     AfterGroupSeal,
     AfterWalDurability,
-    /// A writeback claim and scheduler admission are live, immediately before
+    /// A writeback claim and dispatch admission are live, immediately before
     /// the physical writeback effect begins.
     AfterWritebackAdmissionBeforeEffect,
-    /// A packed-arena range write is scheduler-admitted after an earlier frame
+    /// A packed-arena range write is dispatch-admitted after an earlier frame
     /// settled, immediately before this frame's physical effect begins.
     AfterArenaWriteAdmissionBeforeEffect,
     /// A data frame has settled and released its transient residency claims,

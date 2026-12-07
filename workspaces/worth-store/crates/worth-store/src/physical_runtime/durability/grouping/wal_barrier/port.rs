@@ -11,14 +11,12 @@ use super::{
 };
 use crate::physical_runtime::work::PhysicalWorkAdmissionAuthority;
 use crate::physical_runtime::{
-    instance::{
-        PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
-    },
+    instance::{PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime},
     record_serving::RecordWorkAdmission,
-    PhysicalDurabilityObservation, PhysicalEffectRecoveryObligation, PhysicalExecutorCommand,
-    PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalWorkAdmission,
-    PhysicalWorkExecution, PhysicalWorkScheduler, PhysicalWorkSettlementEvidence,
-    SealedPhysicalDurabilityGroupMembers, WalDurablePhysicalMutationMembers,
+    PhysicalDispatchRoute, PhysicalDurabilityObservation, PhysicalEffectRecoveryObligation,
+    PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalWorkAdmission,
+    PhysicalWorkExecution, PhysicalWorkSettlementEvidence, SealedPhysicalDurabilityGroupMembers,
+    WalDurablePhysicalMutationMembers,
 };
 
 #[derive(Clone)]
@@ -26,7 +24,7 @@ pub(in crate::physical_runtime) struct PhysicalWalGroupBarrierPort {
     runtime: Weak<PhysicalStoreWorkRuntime>,
     execution: PhysicalWorkExecution,
     physical: PhysicalWorkAdmissionAuthority,
-    scheduler: PhysicalSchedulerAdmissionOwner,
+    dispatch: PhysicalDispatchAdmissionOwner,
     record: Arc<RecordWorkAdmission>,
     durability: PhysicalDurabilityObservation,
     wal: crate::physical_runtime::durability::PhysicalWalRuntimeOwner,
@@ -38,7 +36,7 @@ impl PhysicalWalGroupBarrierPort {
         runtime: &Arc<PhysicalStoreWorkRuntime>,
         generation: crate::physical_runtime::LifecycleGeneration,
         physical: PhysicalWorkAdmissionAuthority,
-        scheduler: PhysicalSchedulerAdmissionOwner,
+        dispatch: PhysicalDispatchAdmissionOwner,
         record: Arc<RecordWorkAdmission>,
         durability: PhysicalDurabilityObservation,
         wal: crate::physical_runtime::durability::PhysicalWalRuntimeOwner,
@@ -47,7 +45,7 @@ impl PhysicalWalGroupBarrierPort {
             runtime: Arc::downgrade(runtime),
             execution: PhysicalStoreWorkRuntime::execution(runtime, generation),
             physical,
-            scheduler,
+            dispatch,
             record,
             durability,
             wal,
@@ -145,31 +143,16 @@ impl PhysicalWalGroupBarrierPort {
             .readiness
             .request(admitted)
             .map_err(PhysicalWalGroupBarrierFailureCause::PreEffect)?;
-        let (reservation, backend) = self
-            .scheduler
-            .commit_wal_durability_barrier(self.record.scheduler_security())
-            .map_err(|denial: RecordSchedulerReservationDenial| match denial {
-                RecordSchedulerReservationDenial::Admission(denial) => {
-                    PhysicalWalGroupBarrierFailureCause::SchedulerReservationDenied(denial)
-                }
-                RecordSchedulerReservationDenial::Executor(refusal) => {
-                    PhysicalWalGroupBarrierFailureCause::Scheduler(
-                        crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
-                    )
-                }
-            })?;
-        let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None)
-            .map_err(PhysicalWalGroupBarrierFailureCause::Scheduler)?;
         PhysicalWorkAdmission::require_current(
             &runtime.submission,
-            demand.intent(),
+            ready.intent(),
             &runtime.health,
         )
         .map_err(PhysicalWalGroupBarrierFailureCause::PreEffect)?;
-        let policy =
-            crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-        let work = PhysicalWorkScheduler::admit(self.scheduler.effects(), demand, &backend, policy)
-            .map_err(PhysicalWalGroupBarrierFailureCause::Scheduler)?;
+        let work = self
+            .dispatch
+            .admit(ready, PhysicalDispatchRoute::WalBarrier)
+            .map_err(PhysicalWalGroupBarrierFailureCause::Dispatch)?;
         PhysicalExecutorCommand::wal_barrier(work, artifact, binding_digest, strength)
             .map_err(PhysicalWalGroupBarrierFailureCause::Command)
     }
@@ -200,12 +183,12 @@ impl PhysicalWalGroupBarrierPort {
         match settled.into_evidence() {
             PhysicalWorkSettlementEvidence::WalBarrier {
                 physical,
-                scheduler,
+                completion,
             } => {
                 let Some(settlement) = PhysicalWalGroupBarrierSettlement::bind_completed(
                     work,
                     &physical,
-                    &scheduler,
+                    &completion,
                     &declaration,
                     expected_work,
                     expected_binding_digest,

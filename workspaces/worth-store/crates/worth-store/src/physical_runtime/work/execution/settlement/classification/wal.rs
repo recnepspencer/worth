@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use worth_store_physical_backend::{
     CompletedArtifactAppend, CompletedArtifactNewWrite, IndeterminateArtifactAppend,
     IndeterminateArtifactNewWrite, MediaOperationRole,
@@ -7,25 +7,25 @@ use worth_store_physical_backend::{
 pub(super) fn classify_completed_wal_append(
     dispatched: &DispatchedPhysicalWork,
     physical: CompletedArtifactAppend,
-    scheduler: QueueExecutionOutcome,
+    completion: PhysicalDispatchCompletion,
 ) -> PhysicalWorkSettlementEvidence {
-    if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+    if matches!(completion, PhysicalDispatchCompletion::Bound) {
         return PhysicalWorkSettlementEvidence::WalAppend {
             physical,
-            scheduler,
+            completion,
         };
     }
     PhysicalWorkSettlementEvidence::TerminalFailure(PhysicalWorkTerminalFailure {
         identity: dispatched.intent().identity(),
-        effect_fate: PhysicalWorkEffectFate::WrittenButSchedulerRejected,
+        effect_fate: PhysicalWorkEffectFate::WrittenButCompletionContradicted,
         target: wal_append_recovery_target(dispatched),
         completed_bytes: physical.range().byte_count(),
         backend_operation: physical.operation(),
         backend_role: MediaOperationRole::PositionedWrite,
-        scheduler: PhysicalWorkSchedulerPosture::RejectedAfterEffect,
+        completion: PhysicalWorkCompletionPosture::Contradicted,
         publication_residue: PhysicalWorkPublicationResiduePosture::NotApplicable,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
-        cause: PhysicalWorkTerminalCause::SchedulerRejectedAfterEffect,
+        cause: PhysicalWorkTerminalCause::CompletionContradictedAfterEffect,
     })
 }
 
@@ -40,7 +40,7 @@ pub(super) fn indeterminate_wal_append(
         completed_bytes: physical.completed_bytes(),
         backend_operation: physical.operation(),
         backend_role: MediaOperationRole::PositionedWrite,
-        scheduler: PhysicalWorkSchedulerPosture::NotObserved,
+        completion: PhysicalWorkCompletionPosture::NotObserved,
         publication_residue: PhysicalWorkPublicationResiduePosture::NotApplicable,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
         cause: PhysicalWorkTerminalCause::Backend(physical.failure()),
@@ -50,25 +50,25 @@ pub(super) fn indeterminate_wal_append(
 pub(super) fn classify_completed_wal_barrier(
     dispatched: &DispatchedPhysicalWork,
     physical: crate::physical_runtime::work::CompletedPhysicalWalBarrier,
-    scheduler: QueueExecutionOutcome,
+    completion: PhysicalDispatchCompletion,
 ) -> PhysicalWorkSettlementEvidence {
-    if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+    if matches!(completion, PhysicalDispatchCompletion::Bound) {
         return PhysicalWorkSettlementEvidence::WalBarrier {
             physical,
-            scheduler,
+            completion,
         };
     }
     PhysicalWorkSettlementEvidence::TerminalFailure(PhysicalWorkTerminalFailure {
         identity: dispatched.intent().identity(),
-        effect_fate: PhysicalWorkEffectFate::WrittenButSchedulerRejected,
+        effect_fate: PhysicalWorkEffectFate::WrittenButCompletionContradicted,
         target: wal_barrier_recovery_target(dispatched),
         completed_bytes: 0,
         backend_operation: physical.physical().operation(),
         backend_role: MediaOperationRole::SynchronizeFileState,
-        scheduler: PhysicalWorkSchedulerPosture::RejectedAfterEffect,
+        completion: PhysicalWorkCompletionPosture::Contradicted,
         publication_residue: PhysicalWorkPublicationResiduePosture::NotApplicable,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
-        cause: PhysicalWorkTerminalCause::SchedulerRejectedAfterEffect,
+        cause: PhysicalWorkTerminalCause::CompletionContradictedAfterEffect,
     })
 }
 
@@ -83,7 +83,7 @@ pub(super) fn indeterminate_wal_barrier(
         completed_bytes: 0,
         backend_operation: physical.physical().operation(),
         backend_role: MediaOperationRole::SynchronizeFileState,
-        scheduler: PhysicalWorkSchedulerPosture::NotObserved,
+        completion: PhysicalWorkCompletionPosture::NotObserved,
         publication_residue: PhysicalWorkPublicationResiduePosture::NotApplicable,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
         cause: PhysicalWorkTerminalCause::Backend(physical.physical().failure()),
@@ -119,33 +119,34 @@ fn wal_barrier_recovery_target(dispatched: &DispatchedPhysicalWork) -> PhysicalW
 }
 
 use crate::physical_runtime::{
-    DispatchedPhysicalWork, PhysicalWorkEffectFate, PhysicalWorkPublicationResiduePosture,
-    PhysicalWorkRecoveryDisposition, PhysicalWorkRecoveryTarget, PhysicalWorkSchedulerPosture,
-    PhysicalWorkSettlementEvidence, PhysicalWorkTerminalCause, PhysicalWorkTerminalFailure,
+    DispatchedPhysicalWork, PhysicalWorkCompletionPosture, PhysicalWorkEffectFate,
+    PhysicalWorkPublicationResiduePosture, PhysicalWorkRecoveryDisposition,
+    PhysicalWorkRecoveryTarget, PhysicalWorkSettlementEvidence, PhysicalWorkTerminalCause,
+    PhysicalWorkTerminalFailure,
 };
 
 pub(super) fn classify_completed_wal_segment_create(
     dispatched: &DispatchedPhysicalWork,
     physical: CompletedArtifactNewWrite,
-    scheduler: QueueExecutionOutcome,
+    completion: PhysicalDispatchCompletion,
 ) -> PhysicalWorkSettlementEvidence {
-    if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+    if matches!(completion, PhysicalDispatchCompletion::Bound) {
         return PhysicalWorkSettlementEvidence::WalSegmentCreate {
             physical,
-            scheduler,
+            completion,
         };
     }
     PhysicalWorkSettlementEvidence::TerminalFailure(PhysicalWorkTerminalFailure {
         identity: dispatched.intent().identity(),
-        effect_fate: PhysicalWorkEffectFate::WrittenButSchedulerRejected,
+        effect_fate: PhysicalWorkEffectFate::WrittenButCompletionContradicted,
         target: recovery_target(dispatched),
         completed_bytes: physical.completed_bytes(),
         backend_operation: physical.write_operation(),
         backend_role: MediaOperationRole::PositionedWrite,
-        scheduler: PhysicalWorkSchedulerPosture::RejectedAfterEffect,
+        completion: PhysicalWorkCompletionPosture::Contradicted,
         publication_residue: PhysicalWorkPublicationResiduePosture::NotApplicable,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
-        cause: PhysicalWorkTerminalCause::SchedulerRejectedAfterEffect,
+        cause: PhysicalWorkTerminalCause::CompletionContradictedAfterEffect,
     })
 }
 
@@ -167,7 +168,7 @@ pub(super) fn indeterminate_wal_segment_create(
             .write_operation()
             .unwrap_or_else(|| physical.create_operation()),
         backend_role,
-        scheduler: PhysicalWorkSchedulerPosture::NotObserved,
+        completion: PhysicalWorkCompletionPosture::NotObserved,
         publication_residue: PhysicalWorkPublicationResiduePosture::NotApplicable,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
         cause: PhysicalWorkTerminalCause::Backend(physical.failure()),

@@ -317,7 +317,7 @@ impl ServingPhysicalRuntime {
     ///
     /// Recovery, scrub, maintenance, verification, and blob adapters use this
     /// surface to charge temporary operation memory to one exact Store scope.
-    /// The returned capability exposes no frame, pool, scheduler, or successor
+    /// The returned capability exposes no frame, pool, dispatch, or successor
     /// policy authority.
     pub fn physical_allocations(&self) -> super::super::PhysicalScopedAllocationAdmission<'_> {
         super::super::PhysicalScopedAllocationAdmission::new(

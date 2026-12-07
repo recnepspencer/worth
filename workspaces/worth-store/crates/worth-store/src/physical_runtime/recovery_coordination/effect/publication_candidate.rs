@@ -17,7 +17,7 @@ impl RecoveryPublicationCandidateOccurrence {
         artifact: worth_store_physical_format::RecordArtifactFile,
         ordinal: u64,
         work: crate::physical_runtime::PhysicalWorkIdentity,
-        scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+        completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
     ) -> Self {
         Self {
             session,
@@ -27,7 +27,7 @@ impl RecoveryPublicationCandidateOccurrence {
             artifact,
             ordinal,
             work,
-            scheduler,
+            completion,
         }
     }
 

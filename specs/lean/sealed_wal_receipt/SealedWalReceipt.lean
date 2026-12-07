@@ -71,8 +71,8 @@ constructor without `frame_matches` admits a frame the copying one refuses
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_write_payload.rs:15-56 sha256:b95b3af77ddf4cf55ab2230296e6e8ffec2576dd29098d6ef1b95dfd217b3cc8
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/sealed_wal_frame_write.rs:16-54 sha256:d261bd2bd94e449ea4a5333f56da2fef78d70fa133fbc31dbc82b0b962937cab
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/execution/command/wal.rs:75-89 sha256:a3e03100c39cfd6e06a8bf360acde0cacfd1fb1ff7b1dfcde5b836f019b79cd0
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/wal_append.rs:18-49 sha256:c1b3d0cf0e950373849357aa71fcdec26ed13cba8a450c15b3ac30b2e449ccc8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/wal_segment_create.rs:18-49 sha256:62769e19f7865b0918dddc073452b04ec3f52fe8efbc51b27621eb770b74bdb6
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/wal_append.rs:17-47 sha256:8bf2635a22600453c3fdbad3bdcc214ed33de95465f459208f4fa08181b95325
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/wal_segment_create.rs:17-47 sha256:3ef5bc87c24bec58feb1946992e67a814de92f9a56ce2fb888077fecdfdb4b5f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/admitted_frame.rs:50-63 sha256:4d9d7531150bf5b7dd31dc70a088c61f1e34ffa5c19a800aca27ccc8755697e2
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/group_reservation/member_planning/recovery_projection.rs:84-97 sha256:6f6691d87d1f7349db37017adb81d8862aeca70a4e969049935b12c891764c6f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/group_reservation/member_planning.rs:255-267 sha256:30fccd8b31ff42a5ef12945035e9edc9ce330328ee345f37d05edc816976957c

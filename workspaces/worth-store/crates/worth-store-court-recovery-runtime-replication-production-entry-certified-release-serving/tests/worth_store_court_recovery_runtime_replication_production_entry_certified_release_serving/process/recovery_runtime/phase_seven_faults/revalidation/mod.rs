@@ -278,7 +278,7 @@ fn cleanup_binding_substitution_denies_in_store_before_backend_revalidation_or_e
         worth_store::physical_runtime::PhysicalRecoveryCleanupRemovalDenialKind::InvalidCommand
     ));
     assert!(denial.physical().is_none());
-    assert!(denial.scheduler().is_none());
+    assert!(denial.completion().is_none());
     assert_eq!(evidence.counters().actions_attempted, 1);
     assert_eq!(evidence.counters().removal_scheduler_submitted, 1);
     assert_eq!(evidence.counters().removal_scheduler_settled, 0);

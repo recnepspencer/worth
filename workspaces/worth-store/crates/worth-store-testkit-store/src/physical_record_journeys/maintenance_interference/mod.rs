@@ -20,11 +20,11 @@ pub mod interleave;
 #[path = "page_variant/mod.rs"]
 pub mod page_variant;
 #[allow(dead_code, unused_imports)]
-#[path = "qos/mod.rs"]
-pub mod qos;
-#[allow(dead_code, unused_imports)]
 #[path = "ready/mod.rs"]
 pub mod ready;
+#[allow(dead_code, unused_imports)]
+#[path = "ready_slots/mod.rs"]
+pub mod ready_slots;
 #[allow(dead_code, unused_imports)]
 #[path = "reopen/mod.rs"]
 pub mod reopen;
@@ -37,9 +37,6 @@ pub mod retention;
 #[allow(dead_code, unused_imports)]
 #[path = "rewrite_scope/mod.rs"]
 pub mod rewrite_scope;
-#[allow(dead_code, unused_imports)]
-#[path = "scheduler/mod.rs"]
-pub mod scheduler;
 #[allow(dead_code, unused_imports)]
 #[path = "sync/mod.rs"]
 pub mod sync;

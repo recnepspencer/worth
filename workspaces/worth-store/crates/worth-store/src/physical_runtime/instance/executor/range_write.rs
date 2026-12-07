@@ -1,9 +1,8 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::{
     BackendQueueExecutionAdaptation, ScheduledArtifactRangeWriteOutcome,
 };
 
-use super::recovery_obligation::scheduler_recovery;
+use super::recovery_obligation::completion_recovery;
 use super::PhysicalWorkExecutor;
 use crate::physical_runtime::{
     record_serving::residency::artifact_tree::PhysicalRecordArtifactTree,
@@ -104,8 +103,7 @@ impl PhysicalWorkExecutor {
             tree.write_retirement_candidate_retry(
                 coordinate,
                 &payload,
-                plan.backend_completion_binding()
-                    .backend_execution_binding(),
+                plan.binding(),
                 BackendQueueExecutionAdaptation::None,
                 durability,
             )
@@ -113,8 +111,7 @@ impl PhysicalWorkExecutor {
             tree.write_scheduled_foreground_exact_at(
                 coordinate,
                 &payload,
-                plan.backend_completion_binding()
-                    .backend_execution_binding(),
+                plan.binding(),
                 BackendQueueExecutionAdaptation::None,
                 durability,
             )
@@ -134,7 +131,7 @@ impl PhysicalWorkExecutor {
 
     fn classify_range_write(
         &self,
-        plan: worth_store_io_scheduler::QueueExecutionReadyPlan,
+        plan: crate::physical_runtime::PhysicalDispatchPlan,
         physical: ScheduledArtifactRangeWriteOutcome,
         role: PhysicalRangeWriteRole,
     ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
@@ -148,17 +145,17 @@ impl PhysicalWorkExecutor {
                             AfterExactWriteBeforeSchedulerSettlement,
                     );
                 }
-                let scheduler = execute_ready_queue_plan(plan, completed.queue());
-                let recovery = scheduler_recovery(&scheduler);
+                let completion = plan.complete(completed.queue());
+                let recovery = completion_recovery(&completion);
                 let outcome = match role {
                     PhysicalRangeWriteRole::ExactWrite => PhysicalExecutorOutcome::WriteCompleted {
                         physical,
-                        scheduler,
+                        completion,
                     },
                     PhysicalRangeWriteRole::Publication => {
                         PhysicalExecutorOutcome::PublicationCompleted {
                             physical,
-                            scheduler,
+                            completion,
                         }
                     }
                 };

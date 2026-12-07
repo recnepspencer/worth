@@ -52,7 +52,7 @@ macro_rules! exact_scope_allocation {
         ///
         /// Dropping this value releases its Store operation charge. It carries
         /// Store and runtime identity for downstream binding but grants no pool,
-        /// scheduler, effect, or successor-policy authority.
+        /// dispatch, effect, or successor-policy authority.
         pub struct $name<'runtime> {
             allocation: StoreScopedAllocation<'runtime, scope::$scope>,
         }

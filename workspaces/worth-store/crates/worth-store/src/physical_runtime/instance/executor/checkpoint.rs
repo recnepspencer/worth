@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::{execute_ready_queue_plan, QueueExecutionReadyPlan};
+use crate::physical_runtime::PhysicalDispatchPlan;
 use worth_store_physical_backend::{
     ArtifactAppendRange, ArtifactNewWriteRange, ArtifactTreeDirectory, ArtifactTreeFile,
     ArtifactTreeMedia, BackendQueueExecutionAdaptation, MediaOperationRole,
@@ -6,7 +6,7 @@ use worth_store_physical_backend::{
     ScheduledArtifactTreePublicationEffectOutcome,
 };
 
-use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
+use super::{recovery_obligation::completion_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::work::{
     CompletedPhysicalCheckpointAction, IndeterminatePhysicalCheckpointAction,
     PhysicalCheckpointCommandPayload, PhysicalCheckpointExecutorCommand,
@@ -90,7 +90,7 @@ impl PhysicalWorkExecutor {
 
 fn create_candidate(
     tree: ArtifactTreeMedia<'_>,
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     candidate: ArtifactTreeFile,
     byte_count: u64,
     payload: PhysicalCheckpointCommandPayload,
@@ -102,8 +102,7 @@ fn create_candidate(
         &candidate,
         range,
         &payload,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
+        plan.binding(),
         BackendQueueExecutionAdaptation::None,
     ) {
         ScheduledArtifactNewWriteOutcome::Completed(completed) => {
@@ -140,7 +139,7 @@ fn create_candidate(
 
 fn append_candidate(
     tree: ArtifactTreeMedia<'_>,
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     candidate: ArtifactTreeFile,
     offset: u64,
     byte_count: u64,
@@ -153,8 +152,7 @@ fn append_candidate(
         &candidate,
         range,
         &payload,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
+        plan.binding(),
         BackendQueueExecutionAdaptation::None,
     ) {
         ScheduledArtifactAppendOutcome::Completed(completed) => {
@@ -181,15 +179,14 @@ fn append_candidate(
 
 fn synchronize_candidate(
     tree: ArtifactTreeMedia<'_>,
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     candidate: ArtifactTreeFile,
     action: PhysicalCheckpointRecoveryAction,
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
     let physical = tree.synchronize_scheduled_file(
         &candidate,
         worth_store_physical_backend::SyncStrength::Full,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
+        plan.binding(),
         BackendQueueExecutionAdaptation::None,
     );
     publication_effect(
@@ -202,14 +199,13 @@ fn synchronize_candidate(
 
 fn remove_candidate(
     tree: ArtifactTreeMedia<'_>,
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     candidate: ArtifactTreeFile,
     action: PhysicalCheckpointRecoveryAction,
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
     let physical = tree.remove_scheduled_file_durably(
         &candidate,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
+        plan.binding(),
         BackendQueueExecutionAdaptation::None,
     );
     publication_effect(plan, physical, action, MediaOperationRole::Delete)
@@ -217,7 +213,7 @@ fn remove_candidate(
 
 fn publish_candidate(
     tree: ArtifactTreeMedia<'_>,
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     candidate: ArtifactTreeFile,
     published: ArtifactTreeFile,
     action: PhysicalCheckpointRecoveryAction,
@@ -225,8 +221,7 @@ fn publish_candidate(
     let physical = tree.replace_scheduled(
         &candidate,
         &published,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
+        plan.binding(),
         BackendQueueExecutionAdaptation::None,
     );
     publication_effect(plan, physical, action, MediaOperationRole::AtomicReplace)
@@ -234,14 +229,13 @@ fn publish_candidate(
 
 fn synchronize_namespace(
     tree: ArtifactTreeMedia<'_>,
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     namespace: ArtifactTreeDirectory,
     action: PhysicalCheckpointRecoveryAction,
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
     let physical = tree.synchronize_scheduled_directory(
         &namespace,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
+        plan.binding(),
         BackendQueueExecutionAdaptation::None,
     );
     publication_effect(
@@ -253,7 +247,7 @@ fn synchronize_namespace(
 }
 
 fn publication_effect(
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     physical: ScheduledArtifactTreePublicationEffectOutcome,
     action: PhysicalCheckpointRecoveryAction,
     role: MediaOperationRole,
@@ -273,15 +267,15 @@ fn publication_effect(
 }
 
 fn completed_checkpoint(
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     queue: worth_store_physical_backend::BackendQueueExecutionCompletion,
     action: PhysicalCheckpointRecoveryAction,
     operation: worth_store_physical_backend::MediaOperationIdentity,
     role: MediaOperationRole,
     completed_bytes: u64,
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
-    let scheduler = execute_ready_queue_plan(plan, queue);
-    let recovery = scheduler_recovery(&scheduler);
+    let completion = plan.complete(queue);
+    let recovery = completion_recovery(&completion);
     (
         PhysicalExecutorOutcome::CheckpointCompleted {
             physical: CompletedPhysicalCheckpointAction::new(
@@ -290,7 +284,7 @@ fn completed_checkpoint(
                 role,
                 completed_bytes,
             ),
-            scheduler,
+            completion,
         },
         recovery,
     )

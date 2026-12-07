@@ -19,7 +19,7 @@ pub enum RecordStreamFailureKind {
     SourceExceededDeclaredLength,
     InvalidTransferCount,
     Backend,
-    SchedulerUnavailable,
+    DispatchRefused,
     SelectedDataFrameChecksumDamaged,
     RuntimeReleased,
     ResidencyUnavailable(super::super::PhysicalRecordResidencyFailure),

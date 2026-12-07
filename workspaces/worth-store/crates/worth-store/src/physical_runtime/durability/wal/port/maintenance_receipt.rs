@@ -1,4 +1,4 @@
-/// Sealed evidence of one scheduler-bound append, synchronization, and WAL
+/// Sealed evidence of one dispatch-bound append, synchronization, and WAL
 /// frontier settlement. Only the maintenance executor constructs this value.
 pub(in crate::physical_runtime) struct DurableMaintenanceReceipt {
     payload_digest: [u8; 32],

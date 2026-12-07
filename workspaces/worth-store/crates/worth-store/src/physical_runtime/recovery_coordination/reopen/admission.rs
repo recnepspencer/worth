@@ -1,9 +1,8 @@
 use worth_proof::TransitionOutcome;
 
 use crate::physical_runtime::{
-    PhysicalReadWorkRequest, PhysicalSchedulerDemand, PhysicalWorkAdmission,
-    PhysicalWorkConsumerHandle, PhysicalWorkScheduler, PhysicalWorkScope,
-    ResourceAdmittedPhysicalWork,
+    PhysicalDispatchRoute, PhysicalReadWorkRequest, PhysicalWorkAdmission,
+    PhysicalWorkConsumerHandle, PhysicalWorkScope, ResourceAdmittedPhysicalWork,
 };
 
 use super::super::PhysicalRecoveryFreshReopenDenialKind;
@@ -12,7 +11,6 @@ use crate::physical_runtime::recovery_coordination::PhysicalRecoveryCoordination
 pub(in crate::physical_runtime::recovery_coordination) fn admit(
     coordination: &PhysicalRecoveryCoordination,
     scope: PhysicalWorkScope,
-    bytes: u64,
 ) -> Result<ResourceAdmittedPhysicalWork, PhysicalRecoveryFreshReopenDenialKind> {
     let request = PhysicalReadWorkRequest::new(
         scope,
@@ -40,29 +38,17 @@ pub(in crate::physical_runtime::recovery_coordination) fn admit(
         Err(denial) => return Err(PhysicalRecoveryFreshReopenDenialKind::PreEffect(denial)),
     };
     let consumer = ready.consumer_handle();
-    let (reservation, backend) = coordination
-        .scheduler
-        .record_read(&coordination.scheduler_security, bytes.max(1))
-        .map_err(|_| {
-            cancel_consumer(coordination, consumer);
-            PhysicalRecoveryFreshReopenDenialKind::Submission
-        })?;
-    let demand =
-        PhysicalSchedulerDemand::foreground(ready, reservation, None).map_err(|denial| {
-            cancel_consumer(coordination, consumer);
-            PhysicalRecoveryFreshReopenDenialKind::Scheduler(denial)
-        })?;
-    PhysicalWorkAdmission::require_current_recovery(&coordination.submission, demand.intent())
+    PhysicalWorkAdmission::require_current_recovery(&coordination.submission, ready.intent())
         .map_err(|denial| {
             cancel_consumer(coordination, consumer);
             PhysicalRecoveryFreshReopenDenialKind::PreEffect(denial)
         })?;
-    let policy =
-        crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-    PhysicalWorkScheduler::admit(coordination.scheduler.effects(), demand, &backend, policy)
+    coordination
+        .dispatch
+        .admit(ready, PhysicalDispatchRoute::RecordRead)
         .map_err(|denial| {
             cancel_consumer(coordination, consumer);
-            PhysicalRecoveryFreshReopenDenialKind::Scheduler(denial)
+            PhysicalRecoveryFreshReopenDenialKind::Dispatch(denial)
         })
 }
 

@@ -17,7 +17,7 @@ pub struct PhysicalRecoveryStagingCounters {
     pub bytes_verified: u64,
     pub performed_effects: u64,
     pub live_commands_after_close: u64,
-    pub live_scheduler_reservations_after_close: u64,
+    pub live_executor_holds_after_close: u64,
     pub live_media_handles_after_close: u64,
 }
 

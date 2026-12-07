@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::{execute_ready_queue_plan, QueueExecutionOutcome};
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use worth_store_physical_backend::{
     CompletedScheduledRecoveryReopenRead, RecoveryReopenReadOutcome,
 };
@@ -7,7 +7,7 @@ use crate::physical_runtime::recovery_coordination::settlement::settle;
 use crate::physical_runtime::work::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
-use crate::physical_runtime::PhysicalWorkSchedulerPosture;
+use crate::physical_runtime::PhysicalWorkCompletionPosture;
 
 use super::super::{
     PhysicalRecoveryFreshReopenDenial, PhysicalRecoveryFreshReopenDenialKind,
@@ -31,7 +31,6 @@ pub(super) fn execute(
     let work = super::super::admission::admit(
         coordination,
         crate::physical_runtime::PhysicalWorkScope::artifact(artifact),
-        maximum_bytes,
     )
     .map_err(|kind| PhysicalRecoveryFreshReopenDenial::new(stage, kind, None, None, None))?;
     let work_identity = work.intent().identity();
@@ -44,12 +43,7 @@ pub(super) fn execute(
             None,
         )
     })?;
-    match media.read_recovery_artifact_scheduled(
-        artifact,
-        maximum_bytes,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
-    ) {
+    match media.read_recovery_artifact_scheduled(artifact, maximum_bytes, plan.binding()) {
         RecoveryReopenReadOutcome::Completed(completed) => {
             let queue = completed.queue();
             #[cfg(feature = "certification-test-authority")]
@@ -58,19 +52,19 @@ pub(super) fn execute(
             } else {
                 queue
             };
-            let scheduler = execute_ready_queue_plan(plan, queue);
-            let posture = scheduler_posture(&scheduler);
+            let completion = plan.complete(queue);
+            let posture = completion_posture(&completion);
             let dispatch = PhysicalExecutorDispatch::new(
                 dispatched,
                 PhysicalExecutorOutcome::ReadCompleted {
                     physical: completed.physical(),
                     bytes: completed.bytes().to_vec().into_boxed_slice(),
-                    scheduler,
+                    completion,
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
             settle(coordination, dispatch);
-            if posture != PhysicalWorkSchedulerPosture::Executed {
+            if posture != PhysicalWorkCompletionPosture::Bound {
                 return Err(completed_settlement_denial(
                     stage,
                     PhysicalRecoveryFreshReopenDenialKind::SchedulerSettlement(posture),
@@ -101,9 +95,7 @@ pub(super) fn execute(
             })
         }
         RecoveryReopenReadOutcome::Denied(denied) => {
-            let _scheduler = denied
-                .queue()
-                .map(|queue| execute_ready_queue_plan(plan, queue));
+            let _completion = denied.queue().map(|queue| plan.complete(queue));
             settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
@@ -140,10 +132,10 @@ fn completed_settlement_denial(
     PhysicalRecoveryFreshReopenDenial::new(stage, kind, selector, root, None)
 }
 
-fn scheduler_posture(outcome: &QueueExecutionOutcome) -> PhysicalWorkSchedulerPosture {
-    if matches!(outcome, QueueExecutionOutcome::Executed(_)) {
-        PhysicalWorkSchedulerPosture::Executed
+fn completion_posture(outcome: &PhysicalDispatchCompletion) -> PhysicalWorkCompletionPosture {
+    if matches!(outcome, PhysicalDispatchCompletion::Bound) {
+        PhysicalWorkCompletionPosture::Bound
     } else {
-        PhysicalWorkSchedulerPosture::RejectedAfterEffect
+        PhysicalWorkCompletionPosture::Contradicted
     }
 }

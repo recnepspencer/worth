@@ -17,7 +17,6 @@ mod retirement_retry;
 pub(in crate::physical_runtime) use retirement_retry::RetirementCandidateRetryScope;
 mod read_work_port;
 mod rebuild;
-mod record_queue_policy;
 pub(in crate::physical_runtime) use rebuild::{AccessLaneClassification, RebuildReadShape};
 pub(in crate::physical_runtime) mod residency;
 pub(in crate::physical_runtime) mod work_semantics;
@@ -174,12 +173,6 @@ pub(in crate::physical_runtime) use publication::{
 pub(in crate::physical_runtime) use read_work_port::{
     CanonicalRecordReadFailure, CanonicalRecordReadPort,
 };
-pub(in crate::physical_runtime) use record_queue_policy::{
-    admit_blob_ingest_background_policy, admit_blob_movement_background_policy,
-    admit_blob_reclaim_background_policy, admit_checkpoint_background_policy,
-    admit_compaction_background_policy, admit_rebuild_background_policy, admit_record_queue_policy,
-    admit_wal_reclamation_background_policy,
-};
 pub use residency::candidate_frame_residency::CandidateFrameContractViolation;
 pub(in crate::physical_runtime) use residency::candidate_frame_residency::{
     CandidateFrameEffectSettlement, CandidateFrameEffectSource, StagedCandidateFrame,
@@ -230,7 +223,6 @@ pub(in crate::physical_runtime) use admission::bootstrap::RecordServingState;
 pub(in crate::physical_runtime) use admission::{initialize, open};
 pub(super) use planning::allocation_frontier::RecordAllocationFrontier;
 pub use read_work_port::PhysicalIntegrityScrubReadDeferral;
-pub(in crate::physical_runtime) use record_queue_policy::admit_scrub_background_policy;
 
 #[cfg(test)]
 mod tests {

@@ -17,14 +17,19 @@ impl PhysicalWorkExecutor {
         command: PhysicalResidencyWritebackExecutorCommand,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
-        let PhysicalResidencyWritebackExecutorCommand { work, claim } = command;
+        let PhysicalResidencyWritebackExecutorCommand {
+            work,
+            claim,
+            declaration,
+        } = command;
         let coordinate = claim.frames()[0].coordinate();
         let payload_digest: [u8; 32] =
             Sha256::digest(claim.frame_bytes(0).expect("validated writeback claim")).into();
         let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
-        let writeback = PhysicalScheduledWriteback::admit(claim, plan)
-            .expect("canonical writeback command was validated before dispatch");
+        let writeback =
+            PhysicalScheduledWriteback::admit(claim, declaration, dispatched.intent(), plan)
+                .expect("canonical writeback command was validated before dispatch");
         // Only `CandidateArtifactTail` appends into an unpublished candidate
         // file; `ExistingRange` may overwrite reachable bytes in place and
         // keeps its pre-effect recovery obligation record.
@@ -93,7 +98,7 @@ fn classify_residency_writeback(
         } => (
             PhysicalExecutorOutcome::WriteCompleted {
                 physical,
-                scheduler: execution,
+                completion: execution,
             },
             PhysicalEffectRecoveryObligation::Retained,
             None,
@@ -108,7 +113,7 @@ fn classify_residency_writeback(
             (
                 PhysicalExecutorOutcome::ResidencyWritebackCompleted {
                     physical,
-                    scheduler: execution,
+                    completion: execution,
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
                 Some(completion),

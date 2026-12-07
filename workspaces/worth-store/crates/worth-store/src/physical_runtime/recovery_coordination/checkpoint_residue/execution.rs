@@ -1,12 +1,11 @@
 use worth_proof::TransitionOutcome;
-use worth_store_io_scheduler::{execute_ready_queue_plan, BackgroundPacingOutcome};
 use worth_store_physical_backend::{
     execute_recovery_cleanup_removal, AdmittedRecoveryFilesystemMedia,
     BackendRecoveryCleanupRemovalOutcome, MediaOperationRole,
 };
 use worth_store_physical_format::PhysicalCheckpointIdentity;
 
-use crate::physical_runtime::recovery_coordination::settlement::{scheduler_posture, settle};
+use crate::physical_runtime::recovery_coordination::settlement::{completion_posture, settle};
 use crate::physical_runtime::work::{
     CompletedPhysicalCheckpointAction, IndeterminatePhysicalCheckpointAction,
     PhysicalCheckpointRecoveryAction, PhysicalCheckpointWorkAction, PhysicalCheckpointWorkScope,
@@ -14,8 +13,8 @@ use crate::physical_runtime::work::{
     PhysicalMutationWorkRequest,
 };
 use crate::physical_runtime::{
-    PhysicalSchedulerDemand, PhysicalWorkAdmission, PhysicalWorkScheduler,
-    PhysicalWorkSchedulerPosture,
+    PhysicalBackgroundFamily, PhysicalDispatchRoute, PhysicalWorkAdmission,
+    PhysicalWorkCompletionPosture,
 };
 
 use super::{
@@ -40,16 +39,11 @@ pub(super) fn remove(
             )
         }
     };
-    let physical = execute_recovery_cleanup_removal(
-        media,
-        admitted.request,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
-    );
+    let physical = execute_recovery_cleanup_removal(media, admitted.request, plan.binding());
     match physical {
         BackendRecoveryCleanupRemovalOutcome::Completed(completed) => {
-            let scheduler = execute_ready_queue_plan(plan, completed.queue());
-            let posture = scheduler_posture(&scheduler);
+            let completion = plan.complete(completed.queue());
+            let posture = completion_posture(&completion);
             settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
@@ -61,12 +55,12 @@ pub(super) fn remove(
                             MediaOperationRole::Delete,
                             0,
                         ),
-                        scheduler,
+                        completion,
                     },
                     PhysicalEffectRecoveryObligation::Cleared,
                 ),
             );
-            if posture == PhysicalWorkSchedulerPosture::Executed {
+            if posture == PhysicalWorkCompletionPosture::Bound {
                 RecoveryCheckpointResidueOutcome::Removed {
                     candidate: admitted.candidate,
                     candidate_digest: admitted.candidate_digest,
@@ -76,9 +70,9 @@ pub(super) fn remove(
             }
         }
         BackendRecoveryCleanupRemovalOutcome::DeniedBeforeEffect(denied) => {
-            let scheduler = denied
+            let completion = denied
                 .queue()
-                .map(|queue| scheduler_posture(&execute_ready_queue_plan(plan, queue)));
+                .map(|queue| completion_posture(&plan.complete(queue)));
             settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
@@ -89,7 +83,7 @@ pub(super) fn remove(
                     PhysicalEffectRecoveryObligation::Cleared,
                 ),
             );
-            if scheduler.is_some_and(|posture| posture != PhysicalWorkSchedulerPosture::Executed) {
+            if completion.is_some_and(|posture| posture != PhysicalWorkCompletionPosture::Bound) {
                 RecoveryCheckpointResidueOutcome::Indeterminate
             } else {
                 RecoveryCheckpointResidueOutcome::DeniedBeforeEffect(
@@ -98,7 +92,7 @@ pub(super) fn remove(
             }
         }
         BackendRecoveryCleanupRemovalOutcome::Indeterminate(indeterminate) => {
-            let _scheduler = execute_ready_queue_plan(plan, indeterminate.queue());
+            let _completion = plan.complete(indeterminate.queue());
             settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
@@ -165,42 +159,18 @@ fn admit_execution(
         }
     };
     let consumer = ready.consumer_handle();
-    let (pacing, backend, policy, capacity) =
-        match coordination
-            .scheduler
-            .checkpoint_background(&coordination.scheduler_security, 1, 0)
-        {
-            Ok(parts) => parts,
-            Err(_) => {
-                cancel(coordination, consumer);
-                return Err(RecoveryCheckpointResidueDenial::Scheduler);
-            }
-        };
-    let lease = match pacing {
-        BackgroundPacingOutcome::AdmittedWithDebt(admitted) => admitted.into_lease(),
-        _ => {
-            cancel(coordination, consumer);
-            return Err(RecoveryCheckpointResidueDenial::Scheduler);
-        }
-    };
-    let demand = match PhysicalSchedulerDemand::checkpoint_background(ready, lease, capacity) {
-        Ok(demand) => demand,
-        Err(_) => {
-            cancel(coordination, consumer);
-            return Err(RecoveryCheckpointResidueDenial::Scheduler);
-        }
-    };
-    if PhysicalWorkAdmission::require_current_recovery(&coordination.submission, demand.intent())
+    if PhysicalWorkAdmission::require_current_recovery(&coordination.submission, ready.intent())
         .is_err()
     {
         cancel(coordination, consumer);
         return Err(RecoveryCheckpointResidueDenial::Admission);
     }
-    match PhysicalWorkScheduler::admit(coordination.scheduler.effects(), demand, &backend, policy) {
+    let route = PhysicalDispatchRoute::Background(PhysicalBackgroundFamily::Checkpoint);
+    match coordination.dispatch.admit(ready, route) {
         Ok(work) => Ok(work),
         Err(_) => {
             cancel(coordination, consumer);
-            Err(RecoveryCheckpointResidueDenial::Scheduler)
+            Err(RecoveryCheckpointResidueDenial::Dispatch)
         }
     }
 }

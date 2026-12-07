@@ -1,11 +1,9 @@
 use worth_proof::TransitionOutcome;
-use worth_store_io_scheduler::{SecureIoOperation, SecureIoPreservationRequest};
 use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
 
 use crate::physical_runtime::{
-    PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalWorkAdmission,
-    PhysicalWorkConsumerHandle, PhysicalWorkScheduler, PhysicalWorkScope,
-    ResourceAdmittedPhysicalWork,
+    PhysicalDispatchRoute, PhysicalMutationWorkRequest, PhysicalWorkAdmission,
+    PhysicalWorkConsumerHandle, PhysicalWorkScope, ResourceAdmittedPhysicalWork,
 };
 
 use super::super::{
@@ -19,7 +17,6 @@ pub(super) fn admit(
     stage: PhysicalRecoveryStagingCommandStage,
     scope: PhysicalWorkScope,
     durability: ArtifactRangeWriteDurabilityRequirement,
-    bytes: u64,
     synchronization: bool,
 ) -> Result<ResourceAdmittedPhysicalWork, PhysicalRecoveryStagingCommandOutcome> {
     let request = if synchronization {
@@ -58,58 +55,19 @@ pub(super) fn admit(
         Err(denial) => return Err(pre_effect(stage, denial)),
     };
     let consumer = ready.consumer_handle();
-    let (reservation, backend) = match coordination.scheduler.record_write(
-        &coordination.scheduler_security,
-        bytes.max(1),
-        synchronization,
-        true,
-    ) {
-        Ok(parts) => parts,
-        Err(_) => {
-            cancel_consumer(coordination, consumer);
-            return Err(submission_denial(stage));
-        }
-    };
-    let secure_operation = if synchronization {
-        SecureIoOperation::BatchedWrite
-    } else {
-        SecureIoOperation::WriteBack
-    };
-    let secure_io = match worth_store_io_scheduler::admit_secure_io_scope_for_scheduler(
-        SecureIoPreservationRequest::new(
-            secure_operation,
-            &coordination.scheduler_security,
-            &backend,
-        ),
-    ) {
-        Ok(secure_io) => secure_io,
-        Err(_) => {
-            cancel_consumer(coordination, consumer);
-            return Err(submission_denial(stage));
-        }
-    };
-    let demand = match PhysicalSchedulerDemand::foreground(ready, reservation, Some(secure_io)) {
-        Ok(demand) => demand,
-        Err(denial) => {
-            cancel_consumer(coordination, consumer);
-            return Err(scheduler(stage, denial));
-        }
-    };
     if let Err(denial) =
-        PhysicalWorkAdmission::require_current_recovery(&coordination.submission, demand.intent())
+        PhysicalWorkAdmission::require_current_recovery(&coordination.submission, ready.intent())
     {
         cancel_consumer(coordination, consumer);
         return Err(pre_effect(stage, denial));
     }
-    let policy =
-        crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-    match PhysicalWorkScheduler::admit(coordination.scheduler.effects(), demand, &backend, policy) {
-        Ok(work) => Ok(work),
-        Err(denial) => {
+    coordination
+        .dispatch
+        .admit(ready, PhysicalDispatchRoute::RecordWrite)
+        .map_err(|denial| {
             cancel_consumer(coordination, consumer);
-            Err(scheduler(stage, denial))
-        }
-    }
+            dispatch(stage, denial)
+        })
 }
 
 fn cancel_consumer(
@@ -137,13 +95,13 @@ fn pre_effect(
     )
 }
 
-fn scheduler(
+fn dispatch(
     stage: PhysicalRecoveryStagingCommandStage,
-    denial: crate::physical_runtime::PhysicalSchedulerDenial,
+    denial: crate::physical_runtime::PhysicalDispatchDenial,
 ) -> PhysicalRecoveryStagingCommandOutcome {
     denied(
         stage,
-        PhysicalRecoveryStagingCommandDenialKind::Scheduler(denial),
+        PhysicalRecoveryStagingCommandDenialKind::Dispatch(denial),
     )
 }
 

@@ -25,7 +25,7 @@ fn cleanup_scheduler_rejection_after_removal_retains_escaped_effect_without_perf
     assert_eq!(evidence.counters().performed_effects, 0);
     let [worth_store_recovery_runtime::RecoveryCleanupDeferralEvidence::IndeterminateEffect {
         evidence:
-            worth_store::physical_runtime::PhysicalRecoveryCleanupRemovalIndeterminate::Scheduler {
+            worth_store::physical_runtime::PhysicalRecoveryCleanupRemovalIndeterminate::Dispatch {
                 posture,
                 ..
             },
@@ -36,7 +36,7 @@ fn cleanup_scheduler_rejection_after_removal_retains_escaped_effect_without_perf
     };
     assert_eq!(
         *posture,
-        worth_store::physical_runtime::PhysicalWorkSchedulerPosture::RejectedAfterEffect
+        worth_store::physical_runtime::PhysicalWorkCompletionPosture::Contradicted
     );
 }
 
@@ -77,9 +77,7 @@ fn cleanup_background_deferral_cancels_before_the_physical_effect() {
     };
     assert!(matches!(
         admission.kind(),
-        worth_store::physical_runtime::PhysicalRecoveryCleanupAdmissionDenialKind::BackgroundPacing(
-            _
-        )
+        worth_store::physical_runtime::PhysicalRecoveryCleanupAdmissionDenialKind::Deferred
     ));
 }
 
@@ -116,7 +114,7 @@ fn freshness_scheduler_failure_stops_before_cleanup_effects() {
     assert!(matches!(
         failure.read().expect("completed freshness read").kind(),
         worth_store::physical_runtime::PhysicalRecoveryCleanupFreshnessReadDenialKind::SchedulerSettlement(
-            worth_store::physical_runtime::PhysicalWorkSchedulerPosture::RejectedAfterEffect
+            worth_store::physical_runtime::PhysicalWorkCompletionPosture::Contradicted
         )
     ));
 }

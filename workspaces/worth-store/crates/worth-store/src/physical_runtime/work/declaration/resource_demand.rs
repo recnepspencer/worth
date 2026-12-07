@@ -3,7 +3,8 @@ use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
 
 use super::{PhysicalWorkDurabilityRequirement, PhysicalWorkOperationFamily, PhysicalWorkScope};
 
-/// Store-owned demand retained before lowering into scheduler units.
+/// Store-owned resource demand of one work item, lowered into its dispatch
+/// plan's queue shape and flush epoch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhysicalWorkResourceDemand {
     queue: QueueProducerResourceShape,

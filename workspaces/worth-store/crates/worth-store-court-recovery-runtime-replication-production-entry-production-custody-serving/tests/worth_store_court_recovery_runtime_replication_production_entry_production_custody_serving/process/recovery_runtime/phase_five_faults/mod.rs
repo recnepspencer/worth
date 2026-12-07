@@ -26,7 +26,7 @@ fn partial_materialization_retains_the_exact_indeterminate_receipt() {
     let [worth_store_recovery_runtime::PhysicalRecoveryStagingSettlement::Indeterminate(
         worth_store::physical_runtime::PhysicalRecoveryStagingCommandIndeterminate::Materialization {
             physical,
-            scheduler,
+            completion,
         },
     )] = blocked
         .evidence()
@@ -38,8 +38,8 @@ fn partial_materialization_retains_the_exact_indeterminate_receipt() {
         panic!("partial write retains one exact indeterminate settlement")
     };
     assert_eq!(
-        *scheduler,
-        Some(worth_store::physical_runtime::PhysicalWorkSchedulerPosture::Executed)
+        *completion,
+        Some(worth_store::physical_runtime::PhysicalWorkCompletionPosture::Bound)
     );
     assert!(matches!(
         physical.evidence(),
@@ -71,7 +71,7 @@ fn synchronization_indeterminacy_retains_materialization_and_barrier_occurrence(
         worth_store::physical_runtime::PhysicalRecoveryStagingCommandIndeterminate::Synchronization {
             physical,
             materialization,
-            scheduler,
+            completion,
         },
     )] = blocked
         .evidence()
@@ -83,8 +83,8 @@ fn synchronization_indeterminacy_retains_materialization_and_barrier_occurrence(
         panic!("file barrier retains materialization and exact indeterminate effect")
     };
     assert_eq!(
-        *scheduler,
-        Some(worth_store::physical_runtime::PhysicalWorkSchedulerPosture::Executed)
+        *completion,
+        Some(worth_store::physical_runtime::PhysicalWorkCompletionPosture::Bound)
     );
     assert_eq!(
         materialization.physical().byte_count(),

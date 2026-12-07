@@ -15,7 +15,7 @@ pub(in crate::physical_runtime::recovery_coordination) struct RecoveryCleanupRem
     physical: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
     admission: [u8; 32],
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+    completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
 }
 
 pub(in crate::physical_runtime::recovery_coordination) struct RecoveryCleanupRemovalTarget {
@@ -36,7 +36,7 @@ pub struct RecoveryCleanupRemovalOccurrence {
     pub(super) physical: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
     pub(super) admission: [u8; 32],
     pub(super) work: crate::physical_runtime::PhysicalWorkIdentity,
-    pub(super) scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+    pub(super) completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
 }
 
 impl RecoveryCleanupRemovalOccurrence {
@@ -56,7 +56,7 @@ impl RecoveryCleanupRemovalOccurrence {
             physical: settlement.physical,
             admission: settlement.admission,
             work: settlement.work,
-            scheduler: settlement.scheduler,
+            completion: settlement.completion,
         }
     }
 
@@ -92,8 +92,8 @@ impl RecoveryCleanupRemovalOccurrence {
     pub const fn work(&self) -> crate::physical_runtime::PhysicalWorkIdentity {
         self.work
     }
-    pub const fn scheduler(&self) -> crate::physical_runtime::PhysicalWorkSchedulerPosture {
-        self.scheduler
+    pub const fn completion(&self) -> crate::physical_runtime::PhysicalWorkCompletionPosture {
+        self.completion
     }
 }
 
@@ -132,13 +132,13 @@ impl RecoveryCleanupRemovalSettlement {
         physical: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
         admission: [u8; 32],
         work: crate::physical_runtime::PhysicalWorkIdentity,
-        scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+        completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
     ) -> Self {
         Self {
             physical,
             admission,
             work,
-            scheduler,
+            completion,
         }
     }
 }

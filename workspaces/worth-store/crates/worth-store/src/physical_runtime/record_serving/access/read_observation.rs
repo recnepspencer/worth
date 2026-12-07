@@ -252,10 +252,10 @@ pub enum RecordReadWorkDenial {
     InvalidCoordinate,
     SubmissionRejected,
     AdmissionRejected,
-    SchedulerReservationRejected,
-    SchedulerRejected,
+    DispatchRefused,
     CommandRejected,
-    SchedulerSettlementRejected,
+    /// The media completion did not echo the binding its dispatch planned.
+    CompletionContradicted,
     SettlementMismatch,
 }
 

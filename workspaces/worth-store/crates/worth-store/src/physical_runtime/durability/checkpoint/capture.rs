@@ -267,41 +267,8 @@ impl PhysicalCheckpointCaptureOwner {
     }
 
     #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn certification_checkpoint_under_pressure(
-        &self,
-        foreground_pressure_events: u64,
-    ) -> bool {
-        let Ok(identity) = self.next_identity() else {
-            return false;
-        };
-        matches!(
-            self.work.execute(
-                identity,
-                crate::physical_runtime::work::PhysicalCheckpointWorkAction::CreateCandidate {
-                    byte_count: 64,
-                },
-                None,
-                foreground_pressure_events,
-            ),
-            Err(super::PhysicalCheckpointActionFailure::BackgroundYielded)
-        )
-    }
-
-    #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime) fn fail_next_admission(&self) {
         self.work.fail_next_admission();
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn certification_reclamation_under_pressure(
-        &self,
-        foreground_pressure_events: u64,
-    ) -> bool {
-        let Ok(identity) = self.next_identity() else {
-            return false;
-        };
-        self.reclamation
-            .certification_under_pressure(identity, foreground_pressure_events)
     }
 }
 

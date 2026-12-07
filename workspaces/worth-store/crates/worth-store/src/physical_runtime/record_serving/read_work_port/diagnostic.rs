@@ -1,16 +1,20 @@
+//! Background record reads: diagnostic scrub and reconstructive rebuild.
+//!
+//! Each runs the ordinary submission, readiness and settlement chain on its
+//! own background route, so the executor's fair gate paces it against
+//! foreground reads instead of a reservation refusing it.
 use worth_proof::TransitionOutcome;
 use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 use super::{
-    scheduler_preparation::{admit_ready, prepare_admitted_command},
+    dispatch_preparation::{admit_ready, prepare_dispatched_command},
     CanonicalRecordReadFailure as Failure, CanonicalRecordReadFailureEvidence as Evidence,
     CanonicalRecordReadPort, PreparedCanonicalMetadataRead, PreparedCanonicalRecordRead,
     RecordReadPartition,
 };
 use crate::physical_runtime::{
-    instance::PhysicalScrubSchedulerAdmissionDenial, PhysicalExecutorCommand,
-    PhysicalMetadataReadWorkRequest, PhysicalReadWorkRequest, PhysicalSchedulerDemand,
-    PhysicalSchedulerDenial, PhysicalWorkScope,
+    PhysicalBackgroundFamily, PhysicalDispatchRoute, PhysicalExecutorCommand,
+    PhysicalMetadataReadWorkRequest, PhysicalReadWorkRequest, PhysicalWorkScope,
 };
 
 impl CanonicalRecordReadPort {
@@ -20,10 +24,12 @@ impl CanonicalRecordReadPort {
         self
     }
 
-    pub(super) fn prepare_diagnostic_range(
+    /// Prepares one range read of `family` background work.
+    pub(super) fn prepare_background_range(
         &self,
         coordinate: RecordFrameCoordinate,
         partition: RecordReadPartition,
+        family: PhysicalBackgroundFamily,
     ) -> Result<PreparedCanonicalRecordRead, Evidence> {
         let runtime = self
             .runtime
@@ -34,30 +40,17 @@ impl CanonicalRecordReadPort {
             self.record.read_basis(partition),
             self.record.security(),
         )
-        .expect("protected C5 coordinate carries admitted read and security bases");
-        let admission = self
-            .scheduler
-            .scrub_background(
-                self.record.scheduler_security(),
-                std::num::NonZeroU64::new(u64::from(coordinate.length())),
-            )
-            .map_err(|denial| {
-                Evidence::before_work(Failure::Scheduler(admission_denial(denial)))
-            })?;
+        .expect("background record coordinates carry admitted read and security bases");
         let receipt = match self.submission.submit(request).into_raw() {
             TransitionOutcome::Success(receipt) => receipt,
             _ => return Err(Evidence::before_work(Failure::SubmissionRejected)),
         };
         let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
-        let (lease, capacity, backend, policy) = admission;
-        let demand =
-            PhysicalSchedulerDemand::scrub_selected_record_background(ready, lease, capacity)
-                .map_err(|denial| Evidence::during_work(Failure::Scheduler(denial), identity))?;
-        let command = prepare_admitted_command(
+        let command = prepare_dispatched_command(
             &runtime,
-            self.scheduler.effects(),
+            &self.dispatch,
+            (ready, PhysicalDispatchRoute::Background(family)),
             identity,
-            (demand, backend, policy),
             PhysicalExecutorCommand::read,
         )?;
         Ok(PreparedCanonicalRecordRead::new(
@@ -68,10 +61,12 @@ impl CanonicalRecordReadPort {
         ))
     }
 
-    pub(super) fn prepare_diagnostic_metadata(
+    /// Prepares one metadata read of `family` background work.
+    pub(super) fn prepare_background_metadata(
         &self,
         artifact: RecordArtifactFile,
         partition: RecordReadPartition,
+        family: PhysicalBackgroundFamily,
     ) -> Result<PreparedCanonicalMetadataRead, Evidence> {
         let runtime = self
             .runtime
@@ -82,27 +77,17 @@ impl CanonicalRecordReadPort {
             self.record.read_basis(partition),
             self.record.security(),
         )
-        .expect("protected C5 metadata carries admitted read and security bases");
-        let admission = self
-            .scheduler
-            .scrub_background(self.record.scheduler_security(), None)
-            .map_err(|denial| {
-                Evidence::before_work(Failure::Scheduler(admission_denial(denial)))
-            })?;
+        .expect("background metadata carries admitted read and security bases");
         let receipt = match self.submission.submit_metadata(request).into_raw() {
             TransitionOutcome::Success(receipt) => receipt,
             _ => return Err(Evidence::before_work(Failure::SubmissionRejected)),
         };
         let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
-        let (lease, capacity, backend, policy) = admission;
-        let demand =
-            PhysicalSchedulerDemand::scrub_selected_record_background(ready, lease, capacity)
-                .map_err(|denial| Evidence::during_work(Failure::Scheduler(denial), identity))?;
-        let command = prepare_admitted_command(
+        let command = prepare_dispatched_command(
             &runtime,
-            self.scheduler.effects(),
+            &self.dispatch,
+            (ready, PhysicalDispatchRoute::Background(family)),
             identity,
-            (demand, backend, policy),
             PhysicalExecutorCommand::metadata,
         )?;
         Ok(PreparedCanonicalMetadataRead::new(
@@ -111,22 +96,5 @@ impl CanonicalRecordReadPort {
             identity,
             self.execution.bind_projection_failure(),
         ))
-    }
-}
-
-fn admission_denial(denial: PhysicalScrubSchedulerAdmissionDenial) -> PhysicalSchedulerDenial {
-    match denial {
-        PhysicalScrubSchedulerAdmissionDenial::Capacity(cause) => {
-            PhysicalSchedulerDenial::BackgroundCapacity(cause)
-        }
-        PhysicalScrubSchedulerAdmissionDenial::Pacing(cause) => {
-            PhysicalSchedulerDenial::BackgroundPacing(cause)
-        }
-        PhysicalScrubSchedulerAdmissionDenial::Deferred => {
-            PhysicalSchedulerDenial::BackgroundPacingDeferred
-        }
-        PhysicalScrubSchedulerAdmissionDenial::Executor(refusal) => {
-            PhysicalSchedulerDenial::Executor(refusal)
-        }
     }
 }

@@ -61,7 +61,7 @@ fn conflicting_noncurrent_artifact_blocks_without_counterfeit_performed_evidence
         blocked.evidence().staging_settlements.as_ref().unwrap().entries(),
         [worth_store_recovery_runtime::PhysicalRecoveryStagingSettlement::DeniedBeforeEffect(denial)]
             if matches!(denial.denial(), worth_store::physical_runtime::PhysicalRecoveryStagingCommandDenialKind::Media(_))
-                && denial.scheduler_posture() == Some(worth_store::physical_runtime::PhysicalWorkSchedulerPosture::Executed)
+                && denial.completion_posture() == Some(worth_store::physical_runtime::PhysicalWorkCompletionPosture::Bound)
     ));
     assert_eq!(blocked.recovery_effects(), 0);
 }

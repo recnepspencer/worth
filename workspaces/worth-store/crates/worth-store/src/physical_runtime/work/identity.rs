@@ -43,7 +43,7 @@ impl PhysicalWorkGeneration {
 
 /// Stable identity for one Store-owned physical work obligation.
 ///
-/// Signal handles, scheduler bindings, digests, and backend receipts cannot
+/// Signal handles, dispatch bindings, digests, and backend receipts cannot
 /// construct this value. Only the generation owner can combine the four
 /// identity dimensions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

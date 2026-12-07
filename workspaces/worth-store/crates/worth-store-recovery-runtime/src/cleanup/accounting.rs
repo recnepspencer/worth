@@ -78,7 +78,7 @@ impl RecoveryCleanupAccounting {
             PhysicalRecoveryCleanupFreshnessReadDenialKind::Admission(admission) => {
                 self.record_freshness_scheduler(
                     admission.submission_recorded(),
-                    admission.scheduler_deferred(),
+                    admission.admission_deferred(),
                     admission.cancellation_recorded(),
                     false,
                 );
@@ -91,7 +91,7 @@ impl RecoveryCleanupAccounting {
                     read.progress().work().is_some(),
                     false,
                     false,
-                    read.progress().scheduler().is_some(),
+                    read.progress().completion().is_some(),
                 );
             }
             PhysicalRecoveryCleanupFreshnessReadDenialKind::SchedulerSettlement(_)
@@ -133,13 +133,13 @@ impl RecoveryCleanupAccounting {
                             denial.work().is_some(),
                             false,
                             false,
-                            denial.scheduler().is_some(),
+                            denial.completion().is_some(),
                         );
                     }
                     PhysicalRecoveryCleanupRemovalDenialKind::Admission(admission) => {
                         self.record_removal_scheduler(
                             admission.submission_recorded(),
-                            admission.scheduler_deferred(),
+                            admission.admission_deferred(),
                             admission.cancellation_recorded(),
                             false,
                         );
@@ -152,7 +152,7 @@ impl RecoveryCleanupAccounting {
                             denial.work().is_some(),
                             false,
                             false,
-                            denial.scheduler().is_some(),
+                            denial.completion().is_some(),
                         );
                         if let Some(physical) = denial.physical() {
                             let revalidation_denial = match cause {

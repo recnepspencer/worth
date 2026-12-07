@@ -8,8 +8,6 @@ pub(crate) mod held;
 pub(crate) mod interleave;
 #[path = "page_variant/mod.rs"]
 pub(crate) mod page_variant;
-#[path = "qos/mod.rs"]
-pub(crate) mod qos;
 #[path = "ready/mod.rs"]
 pub(crate) mod ready;
 #[path = "reopen_charge/mod.rs"]
@@ -19,8 +17,6 @@ pub(crate) mod retention;
 #[path = "rewrite_scope/mod.rs"]
 pub(crate) mod rewrite_scope;
 
-#[path = "scheduler/mod.rs"]
-pub(crate) mod scheduler;
 #[path = "span_layout/mod.rs"]
 pub(crate) mod span_layout;
 #[path = "sync/mod.rs"]

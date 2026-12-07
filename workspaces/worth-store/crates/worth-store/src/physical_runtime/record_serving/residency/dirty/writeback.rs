@@ -5,7 +5,7 @@ use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
 
 use crate::physical_runtime::work::PhysicalWorkAdmissionAuthority;
 use crate::physical_runtime::{
-    instance::{PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime},
+    instance::{PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime},
     PhysicalMutationSubmission, PhysicalWorkExecution, ReadyPhysicalWork,
     ResourceAdmittedPhysicalWork,
 };
@@ -26,7 +26,7 @@ pub(in crate::physical_runtime::record_serving) struct FrameWritebackPort {
     pub(super) execution: PhysicalWorkExecution,
     pub(super) submission: PhysicalMutationSubmission,
     pub(super) physical: PhysicalWorkAdmissionAuthority,
-    pub(super) scheduler: PhysicalSchedulerAdmissionOwner,
+    pub(super) dispatch: PhysicalDispatchAdmissionOwner,
     pub(super) record: Arc<RecordWorkAdmission>,
     pub(super) frame_ports: RecordFramePorts,
 }
@@ -39,7 +39,7 @@ pub struct PreparedPhysicalWriteback {
     pub(super) durability: ArtifactRangeWriteDurabilityRequirement,
 }
 
-#[must_use = "ready writeback must enter scheduler admission or retain dirty authority"]
+#[must_use = "ready writeback must enter dispatch admission or retain dirty authority"]
 pub struct ReadyPhysicalWriteback {
     pub(super) ready: ReadyPhysicalWork,
     pub(super) claim: PhysicalWritebackClaim,
@@ -51,6 +51,7 @@ pub struct ReadyPhysicalWriteback {
 pub struct AdmittedPhysicalWriteback {
     pub(super) work: ResourceAdmittedPhysicalWork,
     pub(super) claim: PhysicalWritebackClaim,
+    pub(super) declaration: worth_store_buffer_pool::BufferPoolWritebackQueueExecutionDeclaration,
     pub(super) dirty: AdmittedDirtyFrame,
 }
 
@@ -60,7 +61,7 @@ impl FrameWritebackPort {
         execution: PhysicalWorkExecution,
         submission: PhysicalMutationSubmission,
         physical: PhysicalWorkAdmissionAuthority,
-        scheduler: PhysicalSchedulerAdmissionOwner,
+        dispatch: PhysicalDispatchAdmissionOwner,
         record: Arc<RecordWorkAdmission>,
         frame_ports: RecordFramePorts,
     ) -> Self {
@@ -69,7 +70,7 @@ impl FrameWritebackPort {
             execution,
             submission,
             physical,
-            scheduler,
+            dispatch,
             record,
             frame_ports,
         }

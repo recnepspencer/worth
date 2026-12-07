@@ -1,24 +1,22 @@
 use worth_store_physical_format::{PhysicalArtifactReadTarget, RecordArtifactFile};
 
-use super::{PhysicalEffectAccess, PhysicalEffectFootprint, PhysicalEffectKey};
+use super::{PhysicalEffectAccess, PhysicalEffectKey};
 use crate::physical_runtime::work::{
     PhysicalCheckpointWorkAction, PhysicalRootPublicationWorkAction, PhysicalWorkIntent,
     PhysicalWorkOperationFamily, PhysicalWorkScope,
 };
 
-pub(in crate::physical_runtime) fn lower_effect_footprint(
-    intent: &PhysicalWorkIntent,
-) -> PhysicalEffectFootprint {
-    PhysicalEffectFootprint::new(
-        intent.identity().store(),
-        lower_scope(intent.scope(), access_for(intent.operation())),
-    )
+/// The coordination keys `intent`'s effect touches; never empty.
+pub(super) fn lower_effect_footprint(intent: &PhysicalWorkIntent) -> Vec<PhysicalEffectKey> {
+    let keys = lower_scope(intent.scope(), access_for(intent.operation()));
+    assert!(
+        !keys.is_empty(),
+        "an admitted physical effect names at least one coordination key"
+    );
+    keys
 }
 
-pub(super) fn lower_scope(
-    scope: &PhysicalWorkScope,
-    access: PhysicalEffectAccess,
-) -> Vec<PhysicalEffectKey> {
+fn lower_scope(scope: &PhysicalWorkScope, access: PhysicalEffectAccess) -> Vec<PhysicalEffectKey> {
     if let Some(inspection) = scope.inspection_target() {
         return vec![lower_inspection(inspection)];
     }
@@ -147,7 +145,7 @@ fn lower_checkpoint(action: PhysicalCheckpointWorkAction) -> PhysicalEffectKey {
     }
 }
 
-pub(super) fn lower_root(action: PhysicalRootPublicationWorkAction) -> Vec<PhysicalEffectKey> {
+fn lower_root(action: PhysicalRootPublicationWorkAction) -> Vec<PhysicalEffectKey> {
     match action {
         PhysicalRootPublicationWorkAction::SynchronizeParentNamespace => {
             vec![
@@ -229,5 +227,49 @@ const fn access_for(operation: PhysicalWorkOperationFamily) -> PhysicalEffectAcc
         | PhysicalWorkOperationFamily::DurabilityBarrier
         | PhysicalWorkOperationFamily::WalReclamation
         | PhysicalWorkOperationFamily::RootPublication => PhysicalEffectAccess::Write,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
+
+    use super::lower_scope;
+    use crate::physical_runtime::work::effect_footprint::{
+        PhysicalEffectAccess, PhysicalEffectKey,
+    };
+    use crate::physical_runtime::work::PhysicalWorkScope;
+
+    const SEGMENT: RecordArtifactFile = RecordArtifactFile::Segment {
+        segment: 4,
+        generation: 1,
+    };
+
+    #[test]
+    fn scope_lowering_never_emits_an_empty_key_list() {
+        let artifact = PhysicalWorkScope::artifact(SEGMENT);
+        let one = PhysicalWorkScope::one(RecordFrameCoordinate::new(SEGMENT, 0, 16).unwrap());
+        assert!(matches!(
+            lower_scope(&artifact, PhysicalEffectAccess::Write)[..],
+            [PhysicalEffectKey::WholeArtifact { .. }]
+        ));
+        let removal = PhysicalWorkScope::artifact_removal(SEGMENT);
+        assert!(matches!(
+            lower_scope(&removal, PhysicalEffectAccess::Write)[..],
+            [PhysicalEffectKey::DeleteArtifact { .. }]
+        ));
+        assert!(matches!(
+            lower_scope(&one, PhysicalEffectAccess::Read)[..],
+            [PhysicalEffectKey::Range { .. }]
+        ));
+        let free =
+            PhysicalWorkScope::artifact(RecordArtifactFile::FreeSpaceManifest { generation: 3 });
+        assert!(matches!(
+            lower_scope(&free, PhysicalEffectAccess::Write)[..],
+            [PhysicalEffectKey::Allocator {
+                generation: 3,
+                block: None
+            }]
+        ));
     }
 }

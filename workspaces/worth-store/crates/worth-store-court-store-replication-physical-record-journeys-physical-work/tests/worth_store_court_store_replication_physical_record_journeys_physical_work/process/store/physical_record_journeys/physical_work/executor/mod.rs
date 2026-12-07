@@ -10,31 +10,13 @@ use {
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::family_locality_fixture,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
 };
-use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::ready_read_work,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::ready_work,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::secure_demand,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::write_demand,
-    worth_store_testkit_store::physical_work::scheduler::policy_evidence::policy_receipt,
-    worth_store_testkit_store::physical_work::scheduler::policy_evidence::policy_receipt_for,
-};
 
 #[test]
 fn write_settles_physical_truth_with_one_positioned_write() {
     let root = tempdir().unwrap();
     let (profile, _, mutation_request) = work_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
-    let demand = write_demand(&serving, ready_work(&serving, mutation_request));
-    let work = demand.queue_work();
-    let backend_requirement = work.backend_requirement();
-    let requested_budget = work.requested_budget();
-    let backend = serving
-        .admit_physical_scheduler_capability(backend_requirement)
-        .unwrap();
-    let demand = secure_demand(demand, &backend);
-    let admitted = serving
-        .admit_physical_scheduler_demand(demand, &backend, policy_receipt(requested_budget))
-        .unwrap();
+    let admitted = admitted_write(&serving, mutation_request);
     let consumer = admitted.consumer_handle();
     let before = serving.media_counters();
     let command = worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
@@ -80,30 +62,7 @@ fn read_returns_the_exact_bounded_destination() {
     let root = tempdir().unwrap();
     let (profile, read_request, _) = work_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
-    let ready = ready_read_work(&serving, read_request);
-    let demand = worth_store::physical_runtime::PhysicalSchedulerDemand::foreground(
-        ready,
-        worth_store_testkit_store::physical_work::scheduler_reservation::reserved_buffered_file_read(&serving),
-        None,
-    )
-    .unwrap();
-    let work = demand.queue_work();
-    let backend_requirement = work.backend_requirement();
-    let requested_budget = work.requested_budget();
-    let backend = serving
-        .admit_physical_scheduler_capability(backend_requirement)
-        .unwrap();
-    let admitted = serving
-        .admit_physical_scheduler_demand(
-            demand,
-            &backend,
-            policy_receipt_for(
-                requested_budget,
-                0,
-                worth_foundational::FoundationalPerformanceWorkClass::AuthoritativeRead,
-            ),
-        )
-        .unwrap();
+    let admitted = admitted_read(&serving, read_request);
     let command = worth_store::physical_runtime::PhysicalExecutorCommand::read(admitted).unwrap();
 
     let outcome = serving.execute_physical_work(command).unwrap();

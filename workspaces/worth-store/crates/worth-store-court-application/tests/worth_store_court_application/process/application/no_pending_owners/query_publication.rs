@@ -348,6 +348,7 @@ fn an_accepted_output_group_at_the_frame_limit_survives_directory_crash_reopen()
         producer: "producer.large".to_owned(),
         scope: (1, 2, 3),
         partition: [7; 32],
+        source_scope_owned: false,
         payload: blobs[0],
     };
     let group = |row| QueryObligationRecord::AcceptedOutputGroup(vec![row]);

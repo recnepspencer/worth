@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 #[cfg(feature = "recovery-runtime-owner")]
 use worth_store_physical_backend::CompletedRecoveryStagingWrite;
 use worth_store_physical_backend::{
@@ -32,7 +32,7 @@ pub enum PhysicalWorkEffectFate {
     PublicationCompleted,
     CheckpointCompleted,
     WalReclamationCompleted,
-    WrittenButSchedulerRejected,
+    WrittenButCompletionContradicted,
     Indeterminate,
     StaleOrForeignOutcome,
 }
@@ -42,60 +42,60 @@ pub enum PhysicalWorkSettlementEvidence {
     Inspection {
         physical: worth_store_physical_backend::ObservedArtifactInspectionRead,
         bytes: Box<[u8]>,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     InspectionDenied(ArtifactTreeFailure),
     NoEffect(PhysicalWorkNoEffectEvidence),
     Metadata {
         physical: CompletedArtifactMetadataRead,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     Read {
         physical: CompletedArtifactRangeRead,
         bytes: Box<[u8]>,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     Write {
         physical: CompletedArtifactRangeWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     Publication {
         physical: CompletedArtifactRangeWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     NewArtifact {
         physical: CompletedArtifactNewWrite,
         coordinate: worth_store_physical_format::RecordFrameCoordinate,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     #[cfg(feature = "recovery-runtime-owner")]
     RecoveryStaging {
         physical: CompletedRecoveryStagingWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     PublicationEffect {
         physical: CompletedPhysicalPublicationEffect,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WalAppend {
         physical: CompletedArtifactAppend,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WalSegmentCreate {
         physical: CompletedArtifactNewWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WalBarrier {
         physical: CompletedPhysicalWalBarrier,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     Checkpoint {
         physical: CompletedPhysicalCheckpointAction,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WalReclamation {
         physical: CompletedPhysicalWalReclamationAction,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     TerminalFailure(PhysicalWorkTerminalFailure),
     StaleOrForeign,
@@ -112,10 +112,12 @@ impl PhysicalWorkNoEffectEvidence {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PhysicalWorkSchedulerPosture {
+pub enum PhysicalWorkCompletionPosture {
     NotObserved,
-    Executed,
-    RejectedAfterEffect,
+    /// The media completion echoed the binding its dispatch planned.
+    Bound,
+    /// The media completed an effect contradicting its planned binding.
+    Contradicted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -130,7 +132,7 @@ pub enum PhysicalWorkPublicationResiduePosture {
 pub enum PhysicalWorkTerminalCause {
     Backend(ArtifactTreeFailure),
     IncompleteRead { expected: u64, completed: u64 },
-    SchedulerRejectedAfterEffect,
+    CompletionContradictedAfterEffect,
 }
 
 pub struct PhysicalWorkTerminalFailure {
@@ -140,7 +142,7 @@ pub struct PhysicalWorkTerminalFailure {
     completed_bytes: u64,
     backend_operation: worth_store_physical_backend::MediaOperationIdentity,
     backend_role: MediaOperationRole,
-    scheduler: PhysicalWorkSchedulerPosture,
+    completion: PhysicalWorkCompletionPosture,
     publication_residue: PhysicalWorkPublicationResiduePosture,
     recovery: PhysicalWorkRecoveryDisposition,
     cause: PhysicalWorkTerminalCause,
@@ -206,12 +208,12 @@ impl PhysicalWorkSettlementEvidence {
         match self {
             Self::Inspection {
                 physical,
-                scheduler,
+                completion,
                 ..
             } => {
                 if physical.completed_bytes() == physical.range().length() as u64
                     && physical.stable()
-                    && matches!(scheduler, QueueExecutionOutcome::Executed(_))
+                    && matches!(completion, PhysicalDispatchCompletion::Bound)
                 {
                     PhysicalWorkEffectFate::ReadCompleted
                 } else {
@@ -222,61 +224,61 @@ impl PhysicalWorkSettlementEvidence {
             Self::NoEffect(_) => PhysicalWorkEffectFate::ProvenNoEffect,
             Self::Metadata { .. } => PhysicalWorkEffectFate::ReadCompleted,
             Self::Read { .. } => PhysicalWorkEffectFate::ReadCompleted,
-            Self::Write { scheduler, .. } => {
-                if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+            Self::Write { completion, .. } => {
+                if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::WriteCompleted
                 } else {
-                    PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
-            Self::Publication { scheduler, .. } => {
-                if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+            Self::Publication { completion, .. } => {
+                if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::PublicationCompleted
                 } else {
-                    PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
-            Self::NewArtifact { scheduler, .. } | Self::PublicationEffect { scheduler, .. } => {
-                if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+            Self::NewArtifact { completion, .. } | Self::PublicationEffect { completion, .. } => {
+                if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::PublicationCompleted
                 } else {
-                    PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
             #[cfg(feature = "recovery-runtime-owner")]
-            Self::RecoveryStaging { scheduler, .. } => {
-                if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+            Self::RecoveryStaging { completion, .. } => {
+                if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::PublicationCompleted
                 } else {
-                    PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
-            Self::WalAppend { scheduler, .. } | Self::WalSegmentCreate { scheduler, .. } => {
-                if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+            Self::WalAppend { completion, .. } | Self::WalSegmentCreate { completion, .. } => {
+                if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::WriteCompleted
                 } else {
-                    PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
-            Self::WalBarrier { scheduler, .. } => {
-                if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+            Self::WalBarrier { completion, .. } => {
+                if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::PublicationCompleted
                 } else {
-                    PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
-            Self::Checkpoint { scheduler, .. } => {
-                if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+            Self::Checkpoint { completion, .. } => {
+                if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::CheckpointCompleted
                 } else {
-                    PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
-            Self::WalReclamation { scheduler, .. } => {
-                if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+            Self::WalReclamation { completion, .. } => {
+                if matches!(completion, PhysicalDispatchCompletion::Bound) {
                     PhysicalWorkEffectFate::WalReclamationCompleted
                 } else {
-                    PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                    PhysicalWorkEffectFate::WrittenButCompletionContradicted
                 }
             }
             Self::TerminalFailure(failure) => failure.effect_fate,
@@ -370,8 +372,8 @@ impl PhysicalWorkTerminalFailure {
         self.recovery
     }
 
-    pub const fn scheduler(&self) -> PhysicalWorkSchedulerPosture {
-        self.scheduler
+    pub const fn completion(&self) -> PhysicalWorkCompletionPosture {
+        self.completion
     }
 
     pub const fn publication_residue(&self) -> PhysicalWorkPublicationResiduePosture {

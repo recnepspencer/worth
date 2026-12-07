@@ -59,7 +59,7 @@ impl AdmittedPhysicalWork {
         self.capacity.begin_dispatch()
     }
 
-    pub(super) fn admit_scheduler_pressure(
+    pub(super) fn mark_dispatch_pressure(
         &self,
         pressure: PhysicalWorkPressureClass,
     ) -> Result<(), super::super::PhysicalWorkPreEffectDenial> {

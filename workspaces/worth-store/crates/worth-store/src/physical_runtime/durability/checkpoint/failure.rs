@@ -15,14 +15,11 @@ pub enum PhysicalCheckpointCaptureFailureKind {
     BindingCompactionUnavailable,
     BindingCompactionCommitFailed,
     WorkSubmissionUnavailable,
-    SchedulerCapacityUnavailable,
-    BackgroundYielded,
-    BackgroundDeferred,
-    BackgroundDenied,
-    BackgroundThrottled,
-    BackgroundViolation,
-    SchedulerDemandRejected,
-    QueueAdmissionRejected,
+    /// Checkpoint work was not admitted for dispatch before any effect; a
+    /// later attempt may admit it.
+    AdmissionUnavailable,
+    /// The dispatch of checkpoint work was refused before any effect.
+    DispatchRefused,
     CommandRejected,
     MediaDeniedBeforeEffect,
     CheckpointActionIndeterminate,
@@ -74,24 +71,11 @@ impl PhysicalCheckpointCaptureFailure {
             | Action::SubmissionStale
             | Action::SubmissionFailed
             | Action::PreEffect => PhysicalCheckpointCaptureFailureKind::WorkSubmissionUnavailable,
-            Action::SchedulerCapacityUnavailable => {
-                PhysicalCheckpointCaptureFailureKind::SchedulerCapacityUnavailable
+            #[cfg(feature = "certification-test-authority")]
+            Action::AdmissionUnavailable => {
+                PhysicalCheckpointCaptureFailureKind::AdmissionUnavailable
             }
-            Action::BackgroundYielded => PhysicalCheckpointCaptureFailureKind::BackgroundYielded,
-            Action::BackgroundDeferred => PhysicalCheckpointCaptureFailureKind::BackgroundDeferred,
-            Action::BackgroundDenied => PhysicalCheckpointCaptureFailureKind::BackgroundDenied,
-            Action::BackgroundThrottled => {
-                PhysicalCheckpointCaptureFailureKind::BackgroundThrottled
-            }
-            Action::BackgroundViolation => {
-                PhysicalCheckpointCaptureFailureKind::BackgroundViolation
-            }
-            Action::SchedulerDemandRejected => {
-                PhysicalCheckpointCaptureFailureKind::SchedulerDemandRejected
-            }
-            Action::QueueAdmissionRejected => {
-                PhysicalCheckpointCaptureFailureKind::QueueAdmissionRejected
-            }
+            Action::DispatchRefused => PhysicalCheckpointCaptureFailureKind::DispatchRefused,
             Action::Command => PhysicalCheckpointCaptureFailureKind::CommandRejected,
             Action::MediaDeniedBeforeEffect(_media) => {
                 PhysicalCheckpointCaptureFailureKind::MediaDeniedBeforeEffect

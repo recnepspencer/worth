@@ -31,7 +31,6 @@ use read_basis::RecordReadSemanticBases;
 #[derive(Clone, Debug)]
 pub(in crate::physical_runtime) struct RecordWorkAdmission {
     security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
-    scheduler_security: worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission,
     read_bases: RecordReadSemanticBases,
     publication_bases: publication_basis::RecordPublicationSemanticBases,
     frame_writeback_basis: PhysicalWorkSemanticBasis,
@@ -76,7 +75,6 @@ impl RecordWorkAdmission {
         Ok((
             Self {
                 security: read.security,
-                scheduler_security: read.scheduler_security,
                 read_bases: read.bases,
                 publication_bases: publication.bases,
                 frame_writeback_basis: frame_writeback.basis,
@@ -95,12 +93,6 @@ impl RecordWorkAdmission {
         &self,
     ) -> worth_store_security::StoreAuthorityBoundSecurityScopeReceipt {
         self.security
-    }
-
-    pub(in crate::physical_runtime) const fn scheduler_security(
-        &self,
-    ) -> &worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission {
-        &self.scheduler_security
     }
 
     pub(in crate::physical_runtime) fn read_basis(

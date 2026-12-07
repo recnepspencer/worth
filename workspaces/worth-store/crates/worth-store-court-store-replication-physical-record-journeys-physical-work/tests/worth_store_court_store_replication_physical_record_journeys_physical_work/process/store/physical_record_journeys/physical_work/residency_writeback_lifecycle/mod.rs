@@ -9,7 +9,7 @@ use {
 };
 
 #[test]
-fn scheduler_admitted_cancellation_cannot_reach_writeback_dispatch() {
+fn dispatch_admitted_cancellation_cannot_reach_writeback_execution() {
     let root = tempfile::tempdir().unwrap();
     let (profile, _, _) = work_fixture();
     serving_from_initialization_with_work_profile(root.path(), profile.clone()).close();
@@ -27,7 +27,6 @@ fn scheduler_admitted_cancellation_cannot_reach_writeback_dispatch() {
         .unwrap();
     let identity = ready.identity();
     let consumer = ready.consumer_handle();
-    let scheduler_before = serving.physical_scheduler_capacity();
     let admitted = residency.admit_writeback(ready).unwrap();
     let media_before = serving.media_counters();
 
@@ -50,18 +49,6 @@ fn scheduler_admitted_cancellation_cannot_reach_writeback_dispatch() {
         "C5_PREDICATE:predispatch-cancellation-dispatches"
     );
     failure.into_dirty().discard().unwrap();
-    let scheduler_after = serving.physical_scheduler_capacity();
-    assert!(
-        scheduler_after.configured() == scheduler_before.configured()
-            && scheduler_after.available() == scheduler_before.available()
-            && scheduler_after.active_reservations() == scheduler_before.active_reservations()
-            && scheduler_after.admitted_reservations()
-                == scheduler_before.admitted_reservations() + 1
-            && scheduler_after.released_reservations()
-                == scheduler_before.released_reservations() + 1
-            && scheduler_after.denied_reservations() == scheduler_before.denied_reservations(),
-        "C5_PREDICATE:predispatch-cancellation-dispatches"
-    );
     assert_eq!(
         serving.media_counters(),
         media_before,
@@ -99,7 +86,6 @@ fn cancellation_after_writeback_media_preserves_store_settlement() {
         .unwrap();
     let identity = ready.identity();
     let consumer = ready.consumer_handle();
-    let scheduler_before = serving.physical_scheduler_capacity();
     let admitted = residency.admit_writeback(ready).unwrap();
     let gate = serving.certification_pause_physical_execution_at(
         worth_store::physical_runtime::certification::CertificationPhysicalExecutionCheckpoint::AfterResidencyWriteBeforeSchedulerSettlement,
@@ -148,18 +134,6 @@ fn cancellation_after_writeback_media_preserves_store_settlement() {
             .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite)
             + 1
     );
-    let scheduler_after = serving.physical_scheduler_capacity();
-    assert!(
-        scheduler_after.configured() == scheduler_before.configured()
-            && scheduler_after.available() == scheduler_before.available()
-            && scheduler_after.active_reservations() == scheduler_before.active_reservations()
-            && scheduler_after.admitted_reservations()
-                == scheduler_before.admitted_reservations() + 1
-            && scheduler_after.released_reservations()
-                == scheduler_before.released_reservations() + 1
-            && scheduler_after.denied_reservations() == scheduler_before.denied_reservations(),
-        "C5_PREDICATE:postdispatch-cancellation-loses-terminal-fate"
-    );
     let closed = serving.close();
     assert_eq!(
         closed
@@ -191,7 +165,6 @@ fn predispatch_cancellation_returns_dirty_authority_without_a_media_attempt() {
         .unwrap();
     let consumer = ready.consumer_handle();
     let media_before = serving.media_counters();
-    let scheduler_before = serving.physical_scheduler_capacity();
     let writeback_before = serving.residency_observation().writebacks();
 
     let cancellation = serving.cancel_physical_work(consumer).unwrap();
@@ -202,7 +175,7 @@ fn predispatch_cancellation_returns_dirty_authority_without_a_media_attempt() {
     );
     let failure = match residency.admit_writeback(ready) {
         Err(failure) => failure,
-        Ok(_) => panic!("a cancelled writeback must not enter scheduler admission"),
+        Ok(_) => panic!("a cancelled writeback must not enter dispatch admission"),
     };
     assert!(matches!(
         failure.cause(),
@@ -214,7 +187,6 @@ fn predispatch_cancellation_returns_dirty_authority_without_a_media_attempt() {
     assert_eq!(dirty.coordinate(), coordinate);
     assert_eq!(residency.counters().dirty_frames(), 1);
     assert_eq!(serving.media_counters(), media_before);
-    assert_eq!(serving.physical_scheduler_capacity(), scheduler_before);
     assert_eq!(
         serving.residency_observation().writebacks(),
         writeback_before

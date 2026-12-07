@@ -1,13 +1,12 @@
 //! The artifact locks the instance executor takes for an admitted effect.
 //!
-//! Effect admission decides at range precision which effects may overlap;
-//! the executor's artifact locks then serialize their media calls at
-//! artifact precision. Every footprint key names the artifact it touches. A
+//! The executor's artifact locks serialize media calls at artifact
+//! precision; overlapping effects wait rather than being refused. Every
+//! footprint key names the artifact it touches. A
 //! read, or a synchronization that changes no byte a reader observes, locks
 //! it shared; every other access locks it exclusively. A WAL durability
 //! barrier is an `fsync` of bytes already written, so it locks its segment
-//! shared even though its footprint excludes appends to the range it makes
-//! durable.
+//! shared alongside concurrent reads of that segment.
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use worth_store_physical_format::{PhysicalWorkObligationIdentity, RecordArtifactFile};
@@ -36,10 +35,9 @@ pub(in crate::physical_runtime) fn lower_artifact_locks(
 ) -> Vec<(ArtifactId, ArtifactAccess)> {
     let synchronizes = intent.operation() == PhysicalWorkOperationFamily::DurabilityBarrier;
     lower_effect_footprint(intent)
-        .keys()
-        .iter()
+        .into_iter()
         .map(|key| {
-            let (artifact, access) = locked(*key);
+            let (artifact, access) = locked(key);
             let access = if synchronizes {
                 ArtifactAccess::Shared
             } else {

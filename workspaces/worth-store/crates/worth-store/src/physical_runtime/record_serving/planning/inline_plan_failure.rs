@@ -84,9 +84,9 @@ fn terminal_failure(
     cause: crate::physical_runtime::PhysicalWorkTerminalCause,
 ) -> RecordAppendError {
     match cause {
-        crate::physical_runtime::PhysicalWorkTerminalCause::SchedulerRejectedAfterEffect => {
+        crate::physical_runtime::PhysicalWorkTerminalCause::CompletionContradictedAfterEffect => {
             RecordAppendError::Denied(RecordAppendDenial::PhysicalReadWorkUnavailable(
-                super::super::RecordReadWorkDenial::SchedulerSettlementRejected,
+                super::super::RecordReadWorkDenial::CompletionContradicted,
             ))
         }
         crate::physical_runtime::PhysicalWorkTerminalCause::Backend(_)

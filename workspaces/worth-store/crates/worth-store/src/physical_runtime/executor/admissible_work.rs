@@ -65,6 +65,12 @@ impl<'a> AdmissibleWork<'a> {
         self.deadline
     }
 
+    /// Whether only executor shutdown can refuse this work while it waits:
+    /// it names neither a cancellation token nor a deadline.
+    pub const fn is_shutdown_bound(&self) -> bool {
+        self.cancel.is_none() && self.deadline.is_none()
+    }
+
     /// The pre-effect refusal this work observes now, if any.
     pub fn check_before_effects(&self) -> Result<(), ExecutorRefusal> {
         if self.cancel.is_some_and(CancellationToken::is_cancelled) {

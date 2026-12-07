@@ -26,7 +26,9 @@ fn cancel_after_effect_keeps_live_resources_and_the_completed_window() {
     });
     assert!(gate.await_arrival());
     assert_eq!(
-        serving.physical_scheduler_capacity().active_reservations(),
+        serving
+            .physical_work_counters()
+            .total(worth_store::physical_runtime::PhysicalWorkCounterStage::Dispatched),
         1
     );
     assert_eq!(

@@ -5,12 +5,10 @@ use worth_store_physical_backend::ArtifactTreeFailure;
 use worth_store_physical_format::RecordFrameCoordinate;
 
 use crate::physical_runtime::{
-    instance::{
-        PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
-    },
+    instance::{PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime},
     work::PhysicalWorkAdmissionAuthority,
-    PhysicalExecutorCommandDenial, PhysicalMetadataReadWorkRequest, PhysicalReadSubmission,
-    PhysicalReadWorkRequest, PhysicalSchedulerDenial, PhysicalWorkExecution, PhysicalWorkIdentity,
+    PhysicalDispatchDenial, PhysicalExecutorCommandDenial, PhysicalMetadataReadWorkRequest,
+    PhysicalReadSubmission, PhysicalReadWorkRequest, PhysicalWorkExecution, PhysicalWorkIdentity,
     PhysicalWorkPreEffectDenial, PhysicalWorkScope,
 };
 
@@ -20,12 +18,12 @@ use super::{
 };
 
 mod diagnostic;
+mod dispatch_preparation;
 mod inspection;
 mod rebuild;
-mod scheduler_preparation;
 pub use inspection::PhysicalIntegrityScrubReadDeferral;
 
-use scheduler_preparation::{admit_ready, RangeSchedulerRoute};
+use dispatch_preparation::{admit_ready, RangeReadResidency};
 
 #[derive(Clone)]
 pub(in crate::physical_runtime) struct CanonicalRecordReadPort {
@@ -33,7 +31,7 @@ pub(in crate::physical_runtime) struct CanonicalRecordReadPort {
     execution: PhysicalWorkExecution,
     submission: PhysicalReadSubmission,
     physical: PhysicalWorkAdmissionAuthority,
-    scheduler: PhysicalSchedulerAdmissionOwner,
+    dispatch: PhysicalDispatchAdmissionOwner,
     record: Arc<RecordWorkAdmission>,
     rebuild: Option<super::RebuildReadShape>,
     diagnostic_scrub: bool,
@@ -45,14 +43,11 @@ pub(in crate::physical_runtime) enum CanonicalRecordReadFailure {
     InvalidCoordinate,
     SubmissionRejected,
     PreEffect(PhysicalWorkPreEffectDenial),
-    SchedulerReservation(RecordSchedulerReservationDenial),
-    #[cfg(feature = "certification-test-authority")]
-    SecureIo(worth_store_io_scheduler::SecureIoPreservationDenial),
-    Scheduler(PhysicalSchedulerDenial),
+    Dispatch(PhysicalDispatchDenial),
     Command(PhysicalExecutorCommandDenial),
     Backend(ArtifactTreeFailure),
     Terminal(crate::physical_runtime::PhysicalWorkTerminalCause),
-    SchedulerSettlementRejected,
+    CompletionContradicted,
     SettlementMismatch,
 }
 
@@ -65,17 +60,10 @@ impl CanonicalRecordReadFailure {
             Self::InvalidCoordinate => super::RecordReadWorkDenial::InvalidCoordinate,
             Self::SubmissionRejected => super::RecordReadWorkDenial::SubmissionRejected,
             Self::PreEffect(_) => super::RecordReadWorkDenial::AdmissionRejected,
-            Self::SchedulerReservation(_) => {
-                super::RecordReadWorkDenial::SchedulerReservationRejected
-            }
-            #[cfg(feature = "certification-test-authority")]
-            Self::SecureIo(_) => super::RecordReadWorkDenial::SchedulerRejected,
-            Self::Scheduler(_) => super::RecordReadWorkDenial::SchedulerRejected,
+            Self::Dispatch(_) => super::RecordReadWorkDenial::DispatchRefused,
             Self::Command(_) => super::RecordReadWorkDenial::CommandRejected,
             Self::Backend(_) | Self::Terminal(_) => return None,
-            Self::SchedulerSettlementRejected => {
-                super::RecordReadWorkDenial::SchedulerSettlementRejected
-            }
+            Self::CompletionContradicted => super::RecordReadWorkDenial::CompletionContradicted,
             Self::SettlementMismatch => super::RecordReadWorkDenial::SettlementMismatch,
         };
         Some(denial)
@@ -120,7 +108,7 @@ impl CanonicalRecordReadPort {
         runtime: &Arc<PhysicalStoreWorkRuntime>,
         generation: crate::physical_runtime::LifecycleGeneration,
         physical: PhysicalWorkAdmissionAuthority,
-        scheduler: PhysicalSchedulerAdmissionOwner,
+        dispatch: PhysicalDispatchAdmissionOwner,
         record: Arc<RecordWorkAdmission>,
     ) -> Self {
         Self {
@@ -128,7 +116,7 @@ impl CanonicalRecordReadPort {
             execution: PhysicalStoreWorkRuntime::execution(runtime, generation),
             submission: runtime.submission.read_submission(),
             physical,
-            scheduler,
+            dispatch,
             record,
             rebuild: None,
             diagnostic_scrub: false,
@@ -140,13 +128,10 @@ impl CanonicalRecordReadPort {
         coordinate: RecordFrameCoordinate,
         partition: RecordReadPartition,
     ) -> Result<PreparedCanonicalRecordRead, CanonicalRecordReadFailureEvidence> {
-        if let Some(shape) = self.rebuild {
-            return self.prepare_rebuild_range(coordinate, partition, shape);
+        if let Some(family) = self.background_family() {
+            return self.prepare_background_range(coordinate, partition, family);
         }
-        if self.diagnostic_scrub {
-            return self.prepare_diagnostic_range(coordinate, partition);
-        }
-        self.prepare_range(coordinate, partition, RangeSchedulerRoute::ordinary())
+        self.prepare_range(coordinate, partition, RangeReadResidency::ordinary())
     }
 
     #[cfg(feature = "certification-test-authority")]
@@ -158,7 +143,7 @@ impl CanonicalRecordReadPort {
         self.prepare_range(
             grant.frame().coordinate(),
             partition,
-            RangeSchedulerRoute::prefetch(grant),
+            RangeReadResidency::prefetch(grant),
         )
     }
 
@@ -171,7 +156,7 @@ impl CanonicalRecordReadPort {
         self.prepare_range(
             grant.frame().coordinate(),
             partition,
-            RangeSchedulerRoute::read_ahead(grant),
+            RangeReadResidency::read_ahead(grant),
         )
     }
 
@@ -179,7 +164,7 @@ impl CanonicalRecordReadPort {
         &self,
         coordinate: RecordFrameCoordinate,
         partition: RecordReadPartition,
-        route: RangeSchedulerRoute<'route, 'grant>,
+        residency: RangeReadResidency<'route, 'grant>,
     ) -> Result<PreparedCanonicalRecordRead, CanonicalRecordReadFailureEvidence> {
         let runtime = self.runtime.upgrade().ok_or_else(|| {
             CanonicalRecordReadFailureEvidence::before_work(
@@ -201,7 +186,8 @@ impl CanonicalRecordReadPort {
             }
         };
         let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
-        let command = self.prepare_range_command(&runtime, ready, identity, coordinate, route)?;
+        let command =
+            self.prepare_range_command(&runtime, ready, identity, coordinate, residency)?;
         drop(runtime);
         Ok(PreparedCanonicalRecordRead::new(
             self.execution.clone(),
@@ -231,11 +217,8 @@ impl CanonicalRecordReadPort {
         artifact: worth_store_physical_format::RecordArtifactFile,
         partition: RecordReadPartition,
     ) -> Result<PreparedCanonicalMetadataRead, CanonicalRecordReadFailureEvidence> {
-        if let Some(shape) = self.rebuild {
-            return self.prepare_rebuild_metadata(artifact, partition, shape);
-        }
-        if self.diagnostic_scrub {
-            return self.prepare_diagnostic_metadata(artifact, partition);
+        if let Some(family) = self.background_family() {
+            return self.prepare_background_metadata(artifact, partition, family);
         }
         let runtime = self.runtime.upgrade().ok_or_else(|| {
             CanonicalRecordReadFailureEvidence::before_work(

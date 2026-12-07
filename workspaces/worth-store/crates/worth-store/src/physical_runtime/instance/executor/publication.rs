@@ -1,10 +1,9 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::{
     BackendQueueExecutionAdaptation, ScheduledArtifactNewWriteOutcome,
     ScheduledArtifactTreePublicationEffectOutcome,
 };
 
-use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
+use super::{recovery_obligation::completion_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::{
     record_serving::residency::artifact_tree::PhysicalRecordArtifactTree,
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
@@ -50,21 +49,20 @@ impl PhysicalWorkExecutor {
         let physical = tree.write_scheduled_new_exact(
             coordinate,
             &payload,
-            plan.backend_completion_binding()
-                .backend_execution_binding(),
+            plan.binding(),
             BackendQueueExecutionAdaptation::None,
         );
         drop(effect);
         let (outcome, physical_recovery) = match physical {
             ScheduledArtifactNewWriteOutcome::Completed(completed) => {
                 let physical = completed.physical().clone();
-                let scheduler = execute_ready_queue_plan(plan, completed.queue());
-                let recovery = scheduler_recovery(&scheduler);
+                let completion = plan.complete(completed.queue());
+                let recovery = completion_recovery(&completion);
                 (
                     PhysicalExecutorOutcome::NewArtifactCompleted {
                         physical,
                         coordinate,
-                        scheduler,
+                        completion,
                     },
                     recovery,
                 )
@@ -103,9 +101,7 @@ impl PhysicalWorkExecutor {
         let target = publication_recovery_target(effect, artifact);
         let prepared = self.prepare_effect_recovery(&dispatched, target, None)?;
         let tree = PhysicalRecordArtifactTree::new(&self.media);
-        let binding = plan
-            .backend_completion_binding()
-            .backend_execution_binding();
+        let binding = plan.binding();
         let physical = match effect {
             PhysicalPublicationEffect::SynchronizeArtifact => tree.synchronize_scheduled_artifact(
                 artifact,
@@ -169,7 +165,7 @@ fn writes_existing_allocated_range(
 }
 
 fn classify_publication_effect(
-    plan: worth_store_io_scheduler::QueueExecutionReadyPlan,
+    plan: crate::physical_runtime::PhysicalDispatchPlan,
     physical: ScheduledArtifactTreePublicationEffectOutcome,
     artifact: worth_store_physical_format::RecordArtifactFile,
     effect: PhysicalPublicationEffect,
@@ -177,15 +173,15 @@ fn classify_publication_effect(
     match physical {
         ScheduledArtifactTreePublicationEffectOutcome::Completed(completed) => {
             let physical = completed.physical().clone();
-            let scheduler = execute_ready_queue_plan(plan, completed.queue());
-            let recovery = scheduler_recovery(&scheduler);
+            let completion = plan.complete(completed.queue());
+            let recovery = completion_recovery(&completion);
             (
                 PhysicalExecutorOutcome::PublicationEffectCompleted {
                     physical:
                         crate::physical_runtime::work::CompletedPhysicalPublicationEffect::new(
                             physical, artifact, effect,
                         ),
-                    scheduler,
+                    completion,
                 },
                 recovery,
             )

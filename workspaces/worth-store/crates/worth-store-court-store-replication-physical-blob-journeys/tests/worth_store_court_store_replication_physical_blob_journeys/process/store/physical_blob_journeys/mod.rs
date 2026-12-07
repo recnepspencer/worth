@@ -8,8 +8,6 @@ pub(crate) mod blob_frontier;
 pub(crate) mod blob_outer_corruption;
 #[path = "blob_read/mod.rs"]
 pub(crate) mod blob_read;
-#[path = "blob_rebuild_denial/mod.rs"]
-pub(crate) mod blob_rebuild_denial;
 #[path = "blob_reclaim_released/mod.rs"]
 pub(crate) mod blob_reclaim_released;
 #[path = "blob_relocation/mod.rs"]

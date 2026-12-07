@@ -22,7 +22,7 @@ pub enum RecoveryCheckpointResidueDenial {
     SelectedCheckpointMismatch,
     Observation(ArtifactTreeFailure),
     Admission,
-    Scheduler,
+    Dispatch,
     Backend(ArtifactTreeFailure),
 }
 

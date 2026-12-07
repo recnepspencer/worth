@@ -1,4 +1,3 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::{
     CompletedScheduledRecoveryReopenRead, DeniedScheduledRecoveryReopenRead,
     RecoveryReopenReadOutcome,
@@ -7,11 +6,11 @@ use worth_store_physical_format::{
     DurableRootSelector, PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
 
-use crate::physical_runtime::recovery_coordination::settlement::{scheduler_posture, settle};
+use crate::physical_runtime::recovery_coordination::settlement::{completion_posture, settle};
 use crate::physical_runtime::work::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
-use crate::physical_runtime::PhysicalWorkSchedulerPosture;
+use crate::physical_runtime::PhysicalWorkCompletionPosture;
 
 use super::super::PhysicalRecoveryCoordination;
 
@@ -32,14 +31,14 @@ pub struct PhysicalRecoveryCleanupFreshnessReadProgress {
     physical: Option<CompletedScheduledRecoveryReopenRead>,
     denied: Option<DeniedScheduledRecoveryReopenRead>,
     work: Option<crate::physical_runtime::PhysicalWorkIdentity>,
-    scheduler: Option<PhysicalWorkSchedulerPosture>,
+    completion: Option<PhysicalWorkCompletionPosture>,
 }
 
 pub enum PhysicalRecoveryCleanupFreshnessReadDenialKind {
     Admission(super::admission::PhysicalRecoveryCleanupAdmissionDenial),
     Execution(crate::physical_runtime::PhysicalWorkPreEffectDenial),
     Media,
-    SchedulerSettlement(PhysicalWorkSchedulerPosture),
+    SchedulerSettlement(PhysicalWorkCompletionPosture),
     Yieldpoint(crate::physical_runtime::PhysicalRecoveryYieldpointWaitResult),
     InvalidSelector,
 }
@@ -51,14 +50,14 @@ pub enum PhysicalRecoveryCleanupFreshnessReadOutcome {
 
 struct FreshnessReadExecution {
     dispatched: crate::physical_runtime::DispatchedPhysicalWork,
-    plan: worth_store_io_scheduler::QueueExecutionReadyPlan,
+    plan: crate::physical_runtime::PhysicalDispatchPlan,
     work: crate::physical_runtime::PhysicalWorkIdentity,
 }
 
 struct CompletedFreshnessSettlement {
     physical: CompletedScheduledRecoveryReopenRead,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    posture: PhysicalWorkSchedulerPosture,
+    posture: PhysicalWorkCompletionPosture,
 }
 
 pub(super) fn read(
@@ -73,10 +72,7 @@ pub(super) fn read(
     match media.read_recovery_artifact_scheduled(
         RecordArtifactFile::CurrentRootSelector,
         worth_store_physical_format::ROOT_SELECTOR_BYTES as u64,
-        execution
-            .plan
-            .backend_completion_binding()
-            .backend_execution_binding(),
+        execution.plan.binding(),
     ) {
         RecoveryReopenReadOutcome::Completed(completed) => {
             complete_read(coordination, media, format, execution, completed)
@@ -90,10 +86,7 @@ pub(super) fn read(
 fn admit_execution(
     coordination: &PhysicalRecoveryCoordination,
 ) -> Result<FreshnessReadExecution, PhysicalRecoveryCleanupFreshnessReadOutcome> {
-    let work = match super::admission::read(
-        coordination,
-        worth_store_physical_format::ROOT_SELECTOR_BYTES as u64,
-    ) {
+    let work = match super::admission::read(coordination) {
         Ok(work) => work,
         Err(denial) => {
             return Err(denied(
@@ -130,7 +123,7 @@ fn complete_read(
     completed: CompletedScheduledRecoveryReopenRead,
 ) -> PhysicalRecoveryCleanupFreshnessReadOutcome {
     let settlement = settle_completed_read(coordination, execution, completed);
-    let kind = if settlement.posture != PhysicalWorkSchedulerPosture::Executed {
+    let kind = if settlement.posture != PhysicalWorkCompletionPosture::Bound {
         Some(
             PhysicalRecoveryCleanupFreshnessReadDenialKind::SchedulerSettlement(settlement.posture),
         )
@@ -202,14 +195,14 @@ fn settle_completed_read(
     } else {
         queue
     };
-    let scheduler = execute_ready_queue_plan(execution.plan, queue);
-    let posture = scheduler_posture(&scheduler);
+    let completion = execution.plan.complete(queue);
+    let posture = completion_posture(&completion);
     let dispatch = PhysicalExecutorDispatch::new(
         execution.dispatched,
         PhysicalExecutorOutcome::ReadCompleted {
             physical: completed.physical(),
             bytes: completed.bytes().into(),
-            scheduler,
+            completion,
         },
         PhysicalEffectRecoveryObligation::Cleared,
     );
@@ -230,9 +223,9 @@ fn deny_media_read(
 ) -> PhysicalRecoveryCleanupFreshnessReadOutcome {
     let absent =
         physical.failure().kind() == worth_store_physical_backend::ArtifactTreeFailureKind::Absent;
-    let scheduler = physical
+    let completion = physical
         .queue()
-        .map(|queue| scheduler_posture(&execute_ready_queue_plan(execution.plan, queue)));
+        .map(|queue| completion_posture(&execution.plan.complete(queue)));
     settle(
         coordination,
         PhysicalExecutorDispatch::new(
@@ -248,7 +241,7 @@ fn deny_media_read(
         PhysicalRecoveryCleanupFreshnessReadProgress {
             denied: Some(physical),
             work: Some(execution.work),
-            scheduler,
+            completion,
             ..PhysicalRecoveryCleanupFreshnessReadProgress::default()
         },
     );
@@ -297,13 +290,13 @@ fn denied_integrity(
 fn completed_progress(
     physical: CompletedScheduledRecoveryReopenRead,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    scheduler: PhysicalWorkSchedulerPosture,
+    completion: PhysicalWorkCompletionPosture,
 ) -> PhysicalRecoveryCleanupFreshnessReadProgress {
     PhysicalRecoveryCleanupFreshnessReadProgress {
         physical: Some(physical),
         denied: None,
         work: Some(work),
-        scheduler: Some(scheduler),
+        completion: Some(completion),
     }
 }
 
@@ -347,7 +340,7 @@ impl PhysicalRecoveryCleanupFreshnessReadProgress {
     pub const fn work(&self) -> Option<crate::physical_runtime::PhysicalWorkIdentity> {
         self.work
     }
-    pub const fn scheduler(&self) -> Option<PhysicalWorkSchedulerPosture> {
-        self.scheduler
+    pub const fn completion(&self) -> Option<PhysicalWorkCompletionPosture> {
+        self.completion
     }
 }

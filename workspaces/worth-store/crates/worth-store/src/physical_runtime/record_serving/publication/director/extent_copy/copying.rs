@@ -6,7 +6,9 @@ use super::{
 use crate::physical_runtime::record_serving::{
     RecordAppendDenial, RecordAppendError, RecordPublicationStage,
 };
-use crate::physical_runtime::{PhysicalPublicationEffect, PhysicalWorkSettlementEvidence};
+use crate::physical_runtime::{
+    PhysicalBackgroundFamily, PhysicalPublicationEffect, PhysicalWorkSettlementEvidence,
+};
 use sha2::Digest;
 use worth_store_physical_format::{
     encode_data_frame_page_lsn, prepare_extent_chunk, DurableFrameKind, ExtentArenaFrameLayout,
@@ -107,35 +109,20 @@ impl RecordPublicationDirector {
 
     fn write_copy_pending(&self, copy: &mut ExtentCopySession) -> Result<(), RecordAppendError> {
         let (coordinate, bytes) = copy.pending.as_ref().ok_or_else(damaged)?;
-        let prepared = match copy.producer {
-            CopyProducer::ArenaEvacuation => {
-                let admission = self
-                    .mutation
-                    .admit_compaction_frame(bytes.len() as u64)
-                    .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure))?;
-                self.mutation.prepare_compaction_artifact(
-                    RecordPublicationStage::CandidateDataWrite,
-                    *coordinate,
-                    bytes,
-                    admission,
-                    copy.reservation.unreached_allocation(),
-                )
-            }
-            CopyProducer::BlobMovement => {
-                let admission = self
-                    .mutation
-                    .admit_blob_movement_frame(bytes.len() as u64)
-                    .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure))?;
-                self.mutation.prepare_blob_movement_artifact(
-                    RecordPublicationStage::CandidateDataWrite,
-                    *coordinate,
-                    bytes,
-                    admission,
-                    copy.reservation.unreached_allocation(),
-                )
-            }
-        }
-        .map_err(|failure| copy_work_failure(copy.producer, failure))?;
+        let family = match copy.producer {
+            CopyProducer::ArenaEvacuation => PhysicalBackgroundFamily::Compaction,
+            CopyProducer::BlobMovement => PhysicalBackgroundFamily::BlobMovement,
+        };
+        let prepared = self
+            .mutation
+            .prepare_background_extent_artifact(
+                family,
+                RecordPublicationStage::CandidateDataWrite,
+                *coordinate,
+                bytes,
+                copy.reservation.unreached_allocation(),
+            )
+            .map_err(|failure| copy_work_failure(copy.producer, failure))?;
         let completed = prepared
             .execute()
             .map_err(|failure| copy_work_failure(copy.producer, failure))?;
@@ -191,7 +178,7 @@ impl RecordPublicationDirector {
     > {
         let settled = self
             .root_work
-            .execute_record_effect(artifact, effect, 1, None)
+            .execute_record_effect(artifact, effect, None)
             .map_err(|_| damaged())?;
         let identity = settled.intent().identity();
         if settled
@@ -203,7 +190,7 @@ impl RecordPublicationDirector {
         match settled.into_evidence() {
             PhysicalWorkSettlementEvidence::PublicationEffect {
                 physical,
-                scheduler: worth_store_io_scheduler::QueueExecutionOutcome::Executed(_),
+                completion: crate::physical_runtime::PhysicalDispatchCompletion::Bound,
             } => Ok((physical, identity)),
             _ => Err(damaged()),
         }

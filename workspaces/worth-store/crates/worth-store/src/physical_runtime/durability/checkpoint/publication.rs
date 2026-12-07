@@ -101,7 +101,6 @@ impl CreatedCheckpointCandidate {
             basis.identity(),
             PhysicalCheckpointWorkAction::CreateCandidate { byte_count },
             Some(header.into_boxed_slice().into()),
-            0,
         ) {
             return Err((
                 CheckpointCandidateCleanup::from_capture(basis, work, custody),
@@ -131,7 +130,6 @@ impl CreatedCheckpointCandidate {
                 byte_count,
             },
             Some(record.into_boxed_slice().into()),
-            0,
         )?;
         self.work
             .pause_after(super::yieldpoint::PhysicalCheckpointStep::CandidateAppend);
@@ -168,7 +166,6 @@ impl CapturedCheckpointCandidate {
             self.basis.identity(),
             PhysicalCheckpointWorkAction::SynchronizeCandidate,
             None,
-            0,
         ) {
             return Err((
                 CheckpointCandidateCleanup::from_capture(self.basis, self.work, self.custody),
@@ -197,7 +194,6 @@ impl DurableCheckpointCandidate {
             self.0.basis.identity(),
             PhysicalCheckpointWorkAction::PublishCandidate,
             None,
-            0,
         ) {
             return Err((self, failure));
         }
@@ -259,7 +255,6 @@ impl ReplacedCheckpointCandidate {
                 candidate.basis.identity(),
                 PhysicalCheckpointWorkAction::SynchronizeNamespace,
                 None,
-                0,
             )
             .map_err(PhysicalCheckpointNamespaceFinalizationFailure::Action)?;
         let binding_compaction = binding_cutover
@@ -353,6 +348,5 @@ fn remove_candidate(
         basis.identity(),
         PhysicalCheckpointWorkAction::RemoveCandidate,
         None,
-        0,
     )
 }

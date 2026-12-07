@@ -21,7 +21,7 @@ Mirrors (worth-store)
   worth-store-physical-backend  filesystem_media/admission.rs
                                   `orders_operations_exactly`          -> `boundedWorkerCount` input
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/candidate_synchronization.rs:37-285 sha256:7701d556e2abdd1c3bd3f2fae496628cdc1175460ae986d848feff680364062f
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/candidate_synchronization.rs:33-274 sha256:6c9b954dae65e79d17851381d9021dcb9069cc981fbf4d1d759256436cb2cbc2
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:260-278 sha256:38847688b686232a8dd3fa2270930b452e0de52f971814848916ff50b1e42347
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:359-381 sha256:786c5f6e4871c468da05918394078b27286ecd9272559fcc04cbbcc638233d0f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_candidate_execution.rs:131-170 sha256:bf5901c43ef7fc3287061034801958a6b570748725ddc3ac70cc8a473fe01f97
@@ -504,8 +504,8 @@ theorem worker_count_le_max (ordersExactly : Bool) (artifacts : Nat) :
 
 /-! ## Capacity-bounded worker count (`capacity_worker_bound`) -/
 
-/-- `capacity_worker_bound`: clamps fan-out to configured work and scheduler
-    capacity, respecting `QUEUE_PROGRESS_HEADROOM = 1` when `commands > 1`. -/
+/-- `capacity_worker_bound`: clamps fan-out to configured work capacity,
+    keeping `QUEUE_PROGRESS_HEADROOM = 1` command free when `commands > 1`. -/
 def capacityBound (commands permits members totalBytes semanticBytes : Nat) : Nat :=
   let queueSlots := if commands > 1 then commands - 1 else 1
   let byteSlots := totalBytes / max 1 semanticBytes
@@ -587,7 +587,7 @@ theorem unbounded_workers_oversubscribe_bounded_capacity :
       boundedWorkerCount false 6 2 2 2 (2 * 1048576) 256 ≤ 2 - 1 := by
   decide
 
-/-! ## Helper pre-effect capacity deferral and serial drain -/
+/-! ## Helper pre-effect deferral and serial drain -/
 
 structure DeferState where
   next : Nat
@@ -600,7 +600,7 @@ def deferInit : DeferState := ⟨0, false, fun _ => .idle, [], []⟩
 
 /-- Concurrent take loop with pre-effect helper deferral (`can_defer`).
     A worker running `i` may either settle `i` (`finish`) or retreat from a
-    pre-effect capacity deferral (`defer`), recording `i` in `deferred` and
+    pre-effect deferral (`defer`), recording `i` in `deferred` and
     exiting the parallel phase without setting `stopped`. -/
 inductive DeferStep (n workers : Nat) (fate : Nat → Fate) : DeferState → DeferState → Prop
   | load (s : DeferState) (w : Nat) (hw : w < workers) (h : s.phase w = .idle) :

@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::{execute_ready_queue_plan, QueueExecutionOutcome};
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use worth_store_physical_backend::ScheduledArtifactTreePublicationEffectOutcome;
 
 use crate::physical_runtime::recovery_coordination::settlement::settle;
@@ -6,7 +6,7 @@ use crate::physical_runtime::work::{
     IndeterminatePhysicalPublicationEffect, PhysicalEffectRecoveryObligation,
     PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
-use crate::physical_runtime::{PhysicalPublicationEffect, PhysicalWorkSchedulerPosture};
+use crate::physical_runtime::{PhysicalPublicationEffect, PhysicalWorkCompletionPosture};
 
 use super::super::{
     CompletedPhysicalRecoveryPublicationCandidate, PhysicalRecoveryPublicationCommandDenial,
@@ -20,7 +20,7 @@ use crate::physical_runtime::recovery_coordination::{
 
 pub(super) struct CompletedPublicationEffect {
     pub(super) physical: worth_store_physical_backend::CompletedArtifactTreePublicationEffect,
-    pub(super) posture: PhysicalWorkSchedulerPosture,
+    pub(super) posture: PhysicalWorkCompletionPosture,
     pub(super) candidates: Box<[CompletedPhysicalRecoveryPublicationCandidate]>,
     pub(super) root_protocol:
         Option<PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>>,
@@ -30,7 +30,7 @@ pub(super) struct CompletedPublicationEffect {
 pub(super) fn complete(
     coordination: &PhysicalRecoveryCoordination,
     dispatched: crate::physical_runtime::DispatchedPhysicalWork,
-    plan: worth_store_io_scheduler::QueueExecutionReadyPlan,
+    plan: crate::physical_runtime::PhysicalDispatchPlan,
     physical: ScheduledArtifactTreePublicationEffectOutcome,
     stage: PhysicalRecoveryPublicationCommandStage,
     artifact: worth_store_physical_format::RecordArtifactFile,
@@ -48,8 +48,8 @@ pub(super) fn complete(
             } else {
                 queue
             };
-            let scheduler = execute_ready_queue_plan(plan, queue);
-            let posture = scheduler_posture(&scheduler);
+            let completion = plan.complete(queue);
+            let posture = completion_posture(&completion);
             let dispatch = PhysicalExecutorDispatch::new(
                 dispatched,
                 PhysicalExecutorOutcome::PublicationEffectCompleted {
@@ -58,14 +58,14 @@ pub(super) fn complete(
                         artifact,
                         effect,
                     ),
-                    scheduler,
+                    completion,
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
             settle(coordination, dispatch);
-            if posture != PhysicalWorkSchedulerPosture::Executed {
+            if posture != PhysicalWorkCompletionPosture::Bound {
                 return Err(PhysicalRecoveryPublicationCommandOutcome::Indeterminate(
-                    PhysicalRecoveryPublicationCommandIndeterminate::Scheduler {
+                    PhysicalRecoveryPublicationCommandIndeterminate::Dispatch {
                         stage,
                         physical,
                         candidates,
@@ -127,10 +127,10 @@ pub(super) fn complete(
     }
 }
 
-fn scheduler_posture(outcome: &QueueExecutionOutcome) -> PhysicalWorkSchedulerPosture {
-    if matches!(outcome, QueueExecutionOutcome::Executed(_)) {
-        PhysicalWorkSchedulerPosture::Executed
+fn completion_posture(outcome: &PhysicalDispatchCompletion) -> PhysicalWorkCompletionPosture {
+    if matches!(outcome, PhysicalDispatchCompletion::Bound) {
+        PhysicalWorkCompletionPosture::Bound
     } else {
-        PhysicalWorkSchedulerPosture::RejectedAfterEffect
+        PhysicalWorkCompletionPosture::Contradicted
     }
 }

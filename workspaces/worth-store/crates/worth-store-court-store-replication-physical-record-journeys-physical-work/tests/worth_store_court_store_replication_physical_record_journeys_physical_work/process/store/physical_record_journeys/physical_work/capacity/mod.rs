@@ -1,16 +1,11 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::capacity::*;
 use tempfile::tempdir;
+use worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::admitted_write;
 
 use {
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
-};
-use {
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::ready_work,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::secure_demand,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::write_demand,
-    worth_store_testkit_store::physical_work::scheduler::policy_evidence::policy_receipt,
 };
 
 #[test]
@@ -107,17 +102,7 @@ fn successful_media_settlement_releases_capacity_for_sustained_churn() {
     let before = serving.media_counters();
 
     for _ in 0..16 {
-        let demand = write_demand(&serving, ready_work(&serving, mutation.clone()));
-        let queue = demand.queue_work();
-        let backend_requirement = queue.backend_requirement();
-        let requested_budget = queue.requested_budget();
-        let backend = serving
-            .admit_physical_scheduler_capability(backend_requirement)
-            .unwrap();
-        let demand = secure_demand(demand, &backend);
-        let admitted = serving
-            .admit_physical_scheduler_demand(demand, &backend, policy_receipt(requested_budget))
-            .unwrap();
+        let admitted = admitted_write(&serving, mutation.clone());
         let command = worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
             admitted,
             b"settled!".as_slice(),

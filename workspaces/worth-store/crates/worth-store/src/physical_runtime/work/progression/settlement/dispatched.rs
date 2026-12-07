@@ -22,12 +22,7 @@ pub struct DispatchedPhysicalWork {
     pub(in crate::physical_runtime::work::progression) readiness: PhysicalWorkReadinessEvidence,
     pub(in crate::physical_runtime::work::progression) effect_activity:
         Option<crate::physical_runtime::work::submission::PhysicalEffectActivity>,
-    pub(in crate::physical_runtime::work::progression) scheduler_capacity: Option<
-        worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundCapacityLease,
-    >,
-    pub(in crate::physical_runtime::work::progression) effect_lease:
-        Option<crate::physical_runtime::work::PhysicalEffectAdmissionLease>,
-    pub(in crate::physical_runtime::work::progression) scheduler_binding:
+    pub(in crate::physical_runtime::work::progression) dispatch_binding:
         BackendQueueExecutionPlanBinding,
     pub(in crate::physical_runtime::work::progression) payload_digest: Option<[u8; 32]>,
 }
@@ -39,11 +34,6 @@ impl DispatchedPhysicalWork {
         self.effect_activity
             .take()
             .expect("dispatched work owns one active-effect enrollment")
-    }
-
-    pub(super) fn release_scheduler_capacity(&mut self) {
-        drop(self.scheduler_capacity.take());
-        drop(self.effect_lease.take());
     }
 
     pub const fn intent(&self) -> &crate::physical_runtime::work::PhysicalWorkIntent {
@@ -58,8 +48,8 @@ impl DispatchedPhysicalWork {
         self.readiness.ticket
     }
 
-    pub const fn scheduler_binding(&self) -> BackendQueueExecutionPlanBinding {
-        self.scheduler_binding
+    pub const fn dispatch_binding(&self) -> BackendQueueExecutionPlanBinding {
+        self.dispatch_binding
     }
 
     pub fn coordinate(&self) -> Option<RecordFrameCoordinate> {

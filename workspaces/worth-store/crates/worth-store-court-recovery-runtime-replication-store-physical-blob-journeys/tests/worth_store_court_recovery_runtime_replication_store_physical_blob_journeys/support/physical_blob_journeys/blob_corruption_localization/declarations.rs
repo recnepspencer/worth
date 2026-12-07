@@ -22,12 +22,6 @@ pub(crate) use {
     worth_store::physical_runtime::RecordReadWorkDenial,
 };
 pub(crate) use {
-    worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration,
-    worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope,
-    worth_store_io_scheduler::foreground_reservation::ForegroundResourceBudget,
-    worth_store_io_scheduler::foreground_reservation::QueueSlot,
-};
-pub(crate) use {
     worth_store_physical_integrity::PhysicalIntegrityObservationOutcome,
     worth_store_physical_integrity::PhysicalIntegrityRejection,
 };

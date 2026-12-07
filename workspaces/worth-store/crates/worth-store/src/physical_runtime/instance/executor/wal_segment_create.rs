@@ -1,9 +1,8 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::{
     BackendQueueExecutionAdaptation, ScheduledArtifactNewWriteOutcome,
 };
 
-use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
+use super::{recovery_obligation::completion_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::work::PhysicalWalSegmentCreateExecutorCommand;
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
@@ -40,20 +39,19 @@ impl PhysicalWorkExecutor {
             &artifact,
             range,
             &frame,
-            plan.backend_completion_binding()
-                .backend_execution_binding(),
+            plan.binding(),
             BackendQueueExecutionAdaptation::None,
         );
         drop(effect);
         let (outcome, physical_recovery) = match physical {
             ScheduledArtifactNewWriteOutcome::Completed(completed) => {
                 let (physical, queue) = completed.into_parts();
-                let scheduler = execute_ready_queue_plan(plan, queue);
-                let recovery = scheduler_recovery(&scheduler);
+                let completion = plan.complete(queue);
+                let recovery = completion_recovery(&completion);
                 (
                     PhysicalExecutorOutcome::WalSegmentCreateCompleted {
                         physical,
-                        scheduler,
+                        completion,
                     },
                     recovery,
                 )

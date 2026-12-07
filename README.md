@@ -181,7 +181,7 @@ application Home owned by `worth-store-application`; see
 | Public facade and physical runtime lifecycle | `worth-store` | Active |
 | Application Home, opened through Query Host | `-application`, `-relational` | Active |
 | Shared vocabulary and boundary claims | `worth-store-contracts`, `-aspect-native`, `-authority`, `-readiness` | Active |
-| Physical format and media | `-physical-format`, `-physical-backend`, `-buffer-pool`, `-io-scheduler`, `-blob-chunks`, `-lsm-authority`, `-layout-indexes` | Active |
+| Physical format and media | `-physical-format`, `-physical-backend`, `-buffer-pool`, `-blob-chunks`, `-lsm-authority`, `-layout-indexes` | Active |
 | Durability and recovery | `-wal`, `-modes`, `-recovery-physics`, `-recovery-runtime` | Active |
 | Integrity, isolation, security | `-physical-integrity`, `-physical-isolation`, `-security`, `-reclaim-policy` | Active |
 | Data lifecycle and operations | `-retention`, `-tiering`, `-replication`, `-operations`, `-budgets`, `-maintenance`, `-compatibility` | Active |

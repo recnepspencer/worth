@@ -63,8 +63,6 @@ pub fn run_cold_extent(
 
     let checkpoint_finished = std::sync::atomic::AtomicBool::new(false);
     let foreground_finished = std::sync::atomic::AtomicBool::new(false);
-    let floor_finished = std::sync::atomic::AtomicBool::new(false);
-    let (floor_completed, floor_completion) = std::sync::mpsc::sync_channel(1);
     let (foreground_completed, foreground_completion) = std::sync::mpsc::sync_channel(1);
     std::thread::scope(|scope| {
         // Release before the scope joins workers if any observation panics.
@@ -135,8 +133,11 @@ pub fn run_cold_extent(
         });
         // The scaled reopened world may capture many frames before its first
         // sync. Match the checkpoint's own deadline; the gate proves ordering.
-        let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
-        while gate.reached_context().is_none() && worth_execution::MonotonicClock::system().now() < deadline {
+        let deadline =
+            worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
+        while gate.reached_context().is_none()
+            && worth_execution::MonotonicClock::system().now() < deadline
+        {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         // Only the checkpoint runs after arming; the cold reader is parked
@@ -160,50 +161,16 @@ pub fn run_cold_extent(
             "checkpoint returned while its file sync was paused"
         );
 
-        // Fill every ready slot and both background dispatch permits while
-        // the checkpoint sync is still held, then prove the protected floor.
-        // The held sync occupies one command slot and one background permit.
+        // The held sync occupies one command slot while it is paused: every
+        // other ready slot still admits, then the queue reports capacity.
         let paused_slots =
-            crate::physical_record_journeys::maintenance_interference::scheduler::hold_ready_slots(
+            crate::physical_record_journeys::maintenance_interference::ready_slots::hold_ready_slots(
                 serving,
                 request.clone(),
                 1,
             );
-        let mut background = Vec::new();
-        while let Ok(permit) = serving.reserve_physical_scheduler_background(
-            crate::physical_record_journeys::maintenance_interference::scheduler::dispatch_lane(),
-        ) {
-            background.push(permit);
-            assert!(background.len() <= 4);
-        }
-        assert_eq!(
-            background.len(),
-            1,
-            "the paused checkpoint and one more dispatch fill the background share"
-        );
-        let floor = scope.spawn(|| {
-            let mut held = Vec::new();
-            for _ in 0..2 {
-                held.push(
-                    serving
-                        .reserve_physical_scheduler_foreground(crate::physical_record_journeys::maintenance_interference::scheduler::dispatch_lane())
-                        .expect("the foreground floor stays open beside the paused sync"),
-                );
-            }
-            floor_finished.store(true, std::sync::atomic::Ordering::Release);
-            let _ = floor_completed.send(());
-            drop(held);
-        });
-        let floor_deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(2);
-        let _ = floor_completion
-            .recv_timeout(floor_deadline.saturating_duration_since(worth_execution::MonotonicClock::system().now()));
-        assert!(
-            floor_finished.load(std::sync::atomic::Ordering::Acquire),
-            "the foreground floor did not admit while the checkpoint sync was paused"
-        );
-        floor.join().unwrap();
-        // Foreground reads share the ready queue, so free it; the background
-        // share and the paused sync stay held.
+        // Foreground reads share the ready queue, so free it; the paused sync
+        // stays held.
         drop(paused_slots);
 
         let foreground = scope.spawn(|| {
@@ -223,9 +190,11 @@ pub fn run_cold_extent(
         // The gate stays closed until this wait ends, so completion here
         // proves the foreground did not queue behind the paused sync. The
         // bound only turns a hang into a failure.
-        let hang_guard = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(120);
-        let _ = foreground_completion
-            .recv_timeout(hang_guard.saturating_duration_since(worth_execution::MonotonicClock::system().now()));
+        let hang_guard =
+            worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(120);
+        let _ = foreground_completion.recv_timeout(
+            hang_guard.saturating_duration_since(worth_execution::MonotonicClock::system().now()),
+        );
         let foreground_during_pause =
             foreground_finished.load(std::sync::atomic::Ordering::Acquire);
         let still_paused = !checkpoint_finished.load(std::sync::atomic::Ordering::Acquire);
@@ -238,10 +207,9 @@ pub fn run_cold_extent(
         gate.release();
         foreground.join().unwrap();
         checkpoint_thread.join().unwrap();
-        drop(background);
         // The finished checkpoint returned its command slot: all eight admit.
         let mut held_slots =
-            crate::physical_record_journeys::maintenance_interference::scheduler::hold_ready_slots(
+            crate::physical_record_journeys::maintenance_interference::ready_slots::hold_ready_slots(
                 serving, request, 0,
             );
         assert!(

@@ -3,12 +3,9 @@
 use std::sync::{Arc, Weak};
 
 use worth_proof::TransitionOutcome;
-use worth_store_io_scheduler::BackgroundPacingOutcome;
 
 use super::yieldpoint::PhysicalCheckpointYieldpointOwner;
-use crate::physical_runtime::instance::{
-    PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime,
-};
+use crate::physical_runtime::instance::{PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime};
 use crate::physical_runtime::record_serving::RecordWorkAdmission;
 use crate::physical_runtime::work::{
     CompletedPhysicalCheckpointAction, PhysicalCheckpointCommandPayload,
@@ -16,8 +13,8 @@ use crate::physical_runtime::work::{
     PhysicalWorkAdmissionAuthority,
 };
 use crate::physical_runtime::{
-    PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkScheduler,
+    PhysicalBackgroundFamily, PhysicalDispatchRoute, PhysicalExecutorCommand,
+    PhysicalMutationWorkRequest, PhysicalWorkAdmission, PhysicalWorkExecution,
     PhysicalWorkSettlementEvidence,
 };
 
@@ -28,14 +25,10 @@ pub(in crate::physical_runtime) enum PhysicalCheckpointActionFailure {
     SubmissionStale,
     SubmissionFailed,
     PreEffect,
-    SchedulerCapacityUnavailable,
-    BackgroundYielded,
-    BackgroundDeferred,
-    BackgroundDenied,
-    BackgroundThrottled,
-    BackgroundViolation,
-    SchedulerDemandRejected,
-    QueueAdmissionRejected,
+    /// A certification fault refused admission before dispatch.
+    #[cfg(feature = "certification-test-authority")]
+    AdmissionUnavailable,
+    DispatchRefused,
     Command,
     MediaDeniedBeforeEffect(worth_store_physical_backend::ArtifactTreeFailure),
     EffectRequiresInspection,
@@ -47,11 +40,11 @@ pub(in crate::physical_runtime) struct PhysicalCheckpointWorkPort {
     runtime: Weak<PhysicalStoreWorkRuntime>,
     execution: PhysicalWorkExecution,
     physical: PhysicalWorkAdmissionAuthority,
-    scheduler: PhysicalSchedulerAdmissionOwner,
+    dispatch: PhysicalDispatchAdmissionOwner,
     record: Arc<RecordWorkAdmission>,
     yieldpoints: Arc<PhysicalCheckpointYieldpointOwner>,
     #[cfg(feature = "certification-test-authority")]
-    fail_next_capacity: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    fail_next_admission: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl PhysicalCheckpointWorkPort {
@@ -59,24 +52,24 @@ impl PhysicalCheckpointWorkPort {
         runtime: &Arc<PhysicalStoreWorkRuntime>,
         generation: crate::physical_runtime::LifecycleGeneration,
         physical: PhysicalWorkAdmissionAuthority,
-        scheduler: PhysicalSchedulerAdmissionOwner,
+        dispatch: PhysicalDispatchAdmissionOwner,
         record: Arc<RecordWorkAdmission>,
     ) -> Self {
         Self {
             runtime: Arc::downgrade(runtime),
             execution: PhysicalStoreWorkRuntime::execution(runtime, generation),
             physical,
-            scheduler,
+            dispatch,
             record,
             yieldpoints: PhysicalCheckpointYieldpointOwner::new(),
             #[cfg(feature = "certification-test-authority")]
-            fail_next_capacity: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            fail_next_admission: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
     #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime) fn fail_next_admission(&self) {
-        self.fail_next_capacity
+        self.fail_next_admission
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
@@ -98,10 +91,8 @@ impl PhysicalCheckpointWorkPort {
         checkpoint: worth_store_physical_format::PhysicalCheckpointIdentity,
         action: PhysicalCheckpointWorkAction,
         payload: Option<PhysicalCheckpointCommandPayload>,
-        foreground_pressure_events: u64,
     ) -> Result<CompletedPhysicalCheckpointAction, PhysicalCheckpointActionFailure> {
-        let command =
-            self.prepare_command(checkpoint, action, payload, foreground_pressure_events)?;
+        let command = self.prepare_command(checkpoint, action, payload)?;
         let outcome = self
             .execution
             .execute_physical_work(command)
@@ -129,7 +120,6 @@ impl PhysicalCheckpointWorkPort {
         checkpoint: worth_store_physical_format::PhysicalCheckpointIdentity,
         action: PhysicalCheckpointWorkAction,
         payload: Option<PhysicalCheckpointCommandPayload>,
-        foreground_pressure_events: u64,
     ) -> Result<PhysicalExecutorCommand, PhysicalCheckpointActionFailure> {
         let runtime = self
             .runtime
@@ -157,30 +147,22 @@ impl PhysicalCheckpointWorkPort {
             .map_err(|_denial| PhysicalCheckpointActionFailure::PreEffect)?;
         #[cfg(feature = "certification-test-authority")]
         if self
-            .fail_next_capacity
+            .fail_next_admission
             .swap(false, std::sync::atomic::Ordering::AcqRel)
         {
-            return Err(PhysicalCheckpointActionFailure::SchedulerCapacityUnavailable);
+            return Err(PhysicalCheckpointActionFailure::AdmissionUnavailable);
         }
-        let (pacing, backend, policy, capacity) = self
-            .scheduler
-            .checkpoint_background(
-                self.record.scheduler_security(),
-                scope.accounted_bytes(),
-                foreground_pressure_events,
-            )
-            .map_err(|_denial| PhysicalCheckpointActionFailure::SchedulerCapacityUnavailable)?;
-        let lease = require_complete_lease(pacing)?;
-        let demand = PhysicalSchedulerDemand::checkpoint_background(ready, lease, capacity)
-            .map_err(|_denial| PhysicalCheckpointActionFailure::SchedulerDemandRejected)?;
         PhysicalWorkAdmission::require_current(
             &runtime.submission,
-            demand.intent(),
+            ready.intent(),
             &runtime.health,
         )
         .map_err(|_denial| PhysicalCheckpointActionFailure::PreEffect)?;
-        let work = PhysicalWorkScheduler::admit(self.scheduler.effects(), demand, &backend, policy)
-            .map_err(|_denial| PhysicalCheckpointActionFailure::QueueAdmissionRejected)?;
+        let route = PhysicalDispatchRoute::Background(PhysicalBackgroundFamily::Checkpoint);
+        let work = self
+            .dispatch
+            .admit(ready, route)
+            .map_err(|_denial| PhysicalCheckpointActionFailure::DispatchRefused)?;
         PhysicalExecutorCommand::checkpoint(work, payload)
             .map_err(|_denial| PhysicalCheckpointActionFailure::Command)
     }
@@ -203,29 +185,5 @@ fn submit(
         TransitionOutcome::Stale(_) => Err(PhysicalCheckpointActionFailure::SubmissionStale),
         TransitionOutcome::RebindRequired(rebind) => match rebind {},
         TransitionOutcome::Failed(_) => Err(PhysicalCheckpointActionFailure::SubmissionFailed),
-    }
-}
-
-fn require_complete_lease(
-    pacing: BackgroundPacingOutcome,
-) -> Result<worth_store_io_scheduler::BackgroundIdleCapacityLease, PhysicalCheckpointActionFailure>
-{
-    match pacing {
-        BackgroundPacingOutcome::AdmittedWithDebt(admitted) => Ok(admitted.into_lease()),
-        BackgroundPacingOutcome::Yield(_) => {
-            Err(PhysicalCheckpointActionFailure::BackgroundYielded)
-        }
-        BackgroundPacingOutcome::Deferred(_) => {
-            Err(PhysicalCheckpointActionFailure::BackgroundDeferred)
-        }
-        BackgroundPacingOutcome::Denied(_) => {
-            Err(PhysicalCheckpointActionFailure::BackgroundDenied)
-        }
-        BackgroundPacingOutcome::Throttled(_) => {
-            Err(PhysicalCheckpointActionFailure::BackgroundThrottled)
-        }
-        BackgroundPacingOutcome::Violation(_) => {
-            Err(PhysicalCheckpointActionFailure::BackgroundViolation)
-        }
     }
 }

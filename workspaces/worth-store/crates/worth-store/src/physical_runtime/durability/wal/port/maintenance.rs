@@ -1,15 +1,14 @@
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use sha2::{Digest, Sha256};
 use worth_proof::TransitionOutcome;
-use worth_store_io_scheduler::QueueExecutionOutcome;
 use worth_store_physical_backend::ArtifactTreeFile;
 use worth_store_physical_format::wal_frame::EncodedWalFrameV1;
 
 use super::PhysicalWalAppendPort;
 use crate::physical_runtime::{
-    instance::RecordSchedulerReservationDenial, PhysicalExecutorCommand,
-    PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalSchedulerDenial,
+    PhysicalDispatchRoute, PhysicalExecutorCommand, PhysicalMutationWorkRequest,
     PhysicalWalAppendFailureCause, PhysicalWalAppendScope, PhysicalWalBarrierScope,
-    PhysicalWalFrameWriteDisposition, PhysicalWorkAdmission, PhysicalWorkScheduler,
+    PhysicalWalFrameWriteDisposition, PhysicalWorkAdmission, PhysicalWorkPreEffectDenial,
     PhysicalWorkSettlementEvidence,
 };
 
@@ -30,8 +29,8 @@ pub(in crate::physical_runtime) enum ScheduledMaintenanceDenial {
 impl PhysicalWalAppendPort {
     /// Plans one maintenance frame and writes it through the shared WAL executor.
     ///
-    /// A scheduler denial of the append happens before any byte is written.
-    /// A scheduler denial of the following barrier keeps that written frame so
+    /// A dispatch denial of the append happens before any byte is written.
+    /// A dispatch denial of the following barrier keeps that written frame so
     /// the next call finishes the same barrier instead of appending again.
     pub(in crate::physical_runtime) fn append_scheduled_maintenance(
         &self,
@@ -87,7 +86,7 @@ impl PhysicalWalAppendPort {
                 PhysicalWalAppendFailureCause::RuntimeReleased,
             ));
         };
-        let command = match prepare_wal_frame_command(self, artifact.clone(), frame, scope, false) {
+        let command = match prepare_wal_frame_command(self, artifact.clone(), frame, scope) {
             Ok(command) => command,
             Err(cause) => {
                 self.abort_maintenance_frame();
@@ -115,10 +114,10 @@ impl PhysicalWalAppendPort {
         let wrote = matches!(
             evidence,
             PhysicalWorkSettlementEvidence::WalAppend {
-                scheduler: QueueExecutionOutcome::Executed(_),
+                completion: PhysicalDispatchCompletion::Bound,
                 ..
             } | PhysicalWorkSettlementEvidence::WalSegmentCreate {
-                scheduler: QueueExecutionOutcome::Executed(_),
+                completion: PhysicalDispatchCompletion::Bound,
                 ..
             }
         );
@@ -171,7 +170,6 @@ pub(super) fn prepare_wal_frame_command(
     artifact: ArtifactTreeFile,
     frame: EncodedWalFrameV1,
     scope: PhysicalWalAppendScope,
-    commit_critical: bool,
 ) -> Result<PhysicalExecutorCommand, PhysicalWalAppendFailureCause> {
     let runtime = port
         .runtime
@@ -215,36 +213,30 @@ pub(super) fn prepare_wal_frame_command(
         .readiness
         .request(admitted)
         .map_err(PhysicalWalAppendFailureCause::PreEffect)?;
-    let (reservation, backend) = if commit_critical {
-        port.scheduler
-            .commit_wal_append(port.record.scheduler_security(), scope.byte_count())
-    } else {
-        port.scheduler
-            .wal_append(port.record.scheduler_security(), scope.byte_count())
-    }
-    .map_err(|denial: RecordSchedulerReservationDenial| match denial {
-        RecordSchedulerReservationDenial::Admission(denial) => {
-            PhysicalWalAppendFailureCause::SchedulerReservationDenied(denial)
-        }
-        RecordSchedulerReservationDenial::Executor(refusal) => {
-            PhysicalWalAppendFailureCause::Scheduler(PhysicalSchedulerDenial::Executor(refusal))
-        }
-    })?;
-    let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None)
-        .map_err(PhysicalWalAppendFailureCause::Scheduler)?;
-    PhysicalWorkAdmission::require_current(&runtime.submission, demand.intent(), &runtime.health)
+    PhysicalWorkAdmission::require_current(&runtime.submission, ready.intent(), &runtime.health)
         .map_err(PhysicalWalAppendFailureCause::PreEffect)?;
-    let policy =
-        crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-    let work = PhysicalWorkScheduler::admit(port.scheduler.effects(), demand, &backend, policy)
-        .map_err(PhysicalWalAppendFailureCause::Scheduler)?;
+    let work = port
+        .dispatch
+        .admit(ready, PhysicalDispatchRoute::WalAppend)
+        .map_err(PhysicalWalAppendFailureCause::Dispatch)?;
     PhysicalExecutorCommand::wal_frame_write(work, artifact, frame)
         .map_err(PhysicalWalAppendFailureCause::Command)
 }
 
 pub(super) enum MaintenanceBarrierDenial {
+    /// Executor shutdown stopped the barrier before any effect; the written
+    /// frame awaits a later barrier.
     Waiting,
     Failed,
+}
+
+impl MaintenanceBarrierDenial {
+    const fn before_effect(denial: PhysicalWorkPreEffectDenial) -> Self {
+        match denial {
+            PhysicalWorkPreEffectDenial::AdmissionStopped => Self::Waiting,
+            _ => Self::Failed,
+        }
+    }
 }
 
 fn synchronize_scheduled_maintenance(
@@ -279,12 +271,12 @@ pub(super) fn synchronize_maintenance_interval(
     let settled = port
         .execution
         .execute_physical_work(command)
-        .map_err(|_| MaintenanceBarrierDenial::Failed)?
+        .map_err(MaintenanceBarrierDenial::before_effect)?
         .into_settled();
     match settled.into_evidence() {
         PhysicalWorkSettlementEvidence::WalBarrier {
             physical,
-            scheduler: QueueExecutionOutcome::Executed(_),
+            completion: PhysicalDispatchCompletion::Bound,
         } => Ok(physical),
         _ => Err(MaintenanceBarrierDenial::Failed),
     }

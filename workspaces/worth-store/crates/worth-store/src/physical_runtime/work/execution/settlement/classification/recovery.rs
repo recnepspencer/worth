@@ -4,7 +4,7 @@ use worth_store_physical_backend::{
 use worth_store_physical_format::RecordFrameCoordinate;
 
 use super::super::{
-    PhysicalWorkEffectFate, PhysicalWorkPublicationResiduePosture, PhysicalWorkSchedulerPosture,
+    PhysicalWorkCompletionPosture, PhysicalWorkEffectFate, PhysicalWorkPublicationResiduePosture,
     PhysicalWorkSettlementEvidence, PhysicalWorkTerminalCause, PhysicalWorkTerminalFailure,
 };
 use crate::physical_runtime::work::{
@@ -37,7 +37,7 @@ pub(super) fn indeterminate_recovery_staging(
                 completed_bytes,
                 backend_operation: append.operation(),
                 backend_role: worth_store_physical_backend::MediaOperationRole::Append,
-                scheduler: PhysicalWorkSchedulerPosture::NotObserved,
+                completion: PhysicalWorkCompletionPosture::NotObserved,
                 publication_residue: PhysicalWorkPublicationResiduePosture::MayExist,
                 recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
                 cause: PhysicalWorkTerminalCause::Backend(append.failure()),

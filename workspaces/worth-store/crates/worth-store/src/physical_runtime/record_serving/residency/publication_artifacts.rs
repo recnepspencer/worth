@@ -87,7 +87,8 @@ impl<'port> PublicationRecordArtifacts<'port> {
             let allocation = self
                 .allocation(coordinate)
                 .ok_or_else(super::super::CanonicalRecordMutationFailure::submission_rejected)?;
-            let prepared = self.mutation.prepare_blob_ingest_artifact(
+            let prepared = self.mutation.prepare_background_extent_artifact(
+                crate::physical_runtime::PhysicalBackgroundFamily::BlobIngest,
                 super::super::RecordPublicationStage::CandidateDataWrite,
                 coordinate,
                 bytes,
@@ -117,7 +118,8 @@ impl<'port> PublicationRecordArtifacts<'port> {
             let allocation = self
                 .allocation(coordinate)
                 .ok_or_else(super::super::CanonicalRecordMutationFailure::submission_rejected)?;
-            let prepared = self.mutation.prepare_blob_reclaim_artifact(
+            let prepared = self.mutation.prepare_background_extent_artifact(
+                crate::physical_runtime::PhysicalBackgroundFamily::BlobReclaim,
                 super::super::RecordPublicationStage::CandidateDataWrite,
                 coordinate,
                 bytes,

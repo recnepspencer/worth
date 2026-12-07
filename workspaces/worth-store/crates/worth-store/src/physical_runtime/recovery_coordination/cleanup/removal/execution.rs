@@ -1,8 +1,7 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_wal::WalSegmentArtifactIdentity;
 
 use super::*;
-use crate::physical_runtime::recovery_coordination::settlement::{scheduler_posture, settle};
+use crate::physical_runtime::recovery_coordination::settlement::{completion_posture, settle};
 use crate::physical_runtime::recovery_coordination::{
     RecoveryCleanupRemovalBinding, RecoveryCleanupRemovalOccurrence,
     RecoveryCleanupRemovalSettlement, RecoveryCleanupRemovalTarget,
@@ -12,11 +11,11 @@ use crate::physical_runtime::work::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
     PhysicalWalReclamationScope,
 };
-use crate::physical_runtime::{PhysicalRecoveryCoordination, PhysicalWorkSchedulerPosture};
+use crate::physical_runtime::{PhysicalRecoveryCoordination, PhysicalWorkCompletionPosture};
 
 struct RemovalExecution {
     dispatched: crate::physical_runtime::DispatchedPhysicalWork,
-    plan: worth_store_io_scheduler::QueueExecutionReadyPlan,
+    plan: crate::physical_runtime::PhysicalDispatchPlan,
     work: crate::physical_runtime::PhysicalWorkIdentity,
     artifact: WalSegmentArtifactIdentity,
 }
@@ -27,7 +26,7 @@ struct CompletedRemovalSettlement {
     revalidation: crate::physical_runtime::RecoveryCleanupArtifactRevalidationProgress,
     work: crate::physical_runtime::PhysicalWorkIdentity,
     artifact: WalSegmentArtifactIdentity,
-    posture: PhysicalWorkSchedulerPosture,
+    posture: PhysicalWorkCompletionPosture,
 }
 
 pub(in crate::physical_runtime::recovery_coordination::cleanup) fn execute(
@@ -63,10 +62,7 @@ pub(in crate::physical_runtime::recovery_coordination::cleanup) fn execute(
     match worth_store_physical_backend::execute_recovery_cleanup_removal(
         media,
         request,
-        execution
-            .plan
-            .backend_completion_binding()
-            .backend_execution_binding(),
+        execution.plan.binding(),
     ) {
         worth_store_physical_backend::BackendRecoveryCleanupRemovalOutcome::Completed(
             completed,
@@ -134,7 +130,7 @@ fn deny_invalid_binding(
             kind: PhysicalRecoveryCleanupRemovalDenialKind::InvalidCommand,
             physical: None,
             work: Some(execution.work),
-            scheduler: None,
+            completion: None,
             integrity,
         },
     )
@@ -218,7 +214,7 @@ fn denied_without_physical(
             kind,
             physical: None,
             work,
-            scheduler: None,
+            completion: None,
             integrity: None,
         },
     )
@@ -231,9 +227,9 @@ fn complete_removal(
     completed: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
 ) -> PhysicalRecoveryCleanupRemovalOutcome {
     let settlement = settle_completed_removal(coordination, &command, execution, completed);
-    if settlement.posture != PhysicalWorkSchedulerPosture::Executed {
+    if settlement.posture != PhysicalWorkCompletionPosture::Bound {
         return PhysicalRecoveryCleanupRemovalOutcome::Indeterminate(
-            PhysicalRecoveryCleanupRemovalIndeterminate::Scheduler {
+            PhysicalRecoveryCleanupRemovalIndeterminate::Dispatch {
                 physical: settlement.physical,
                 revalidation: settlement.revalidation,
                 posture: settlement.posture,
@@ -288,8 +284,8 @@ fn settle_completed_removal(
     } else {
         queue
     };
-    let scheduler = execute_ready_queue_plan(execution.plan, queue);
-    let posture = scheduler_posture(&scheduler);
+    let completion = execution.plan.complete(queue);
+    let posture = completion_posture(&completion);
     let dispatch = PhysicalExecutorDispatch::new(
         execution.dispatched,
         PhysicalExecutorOutcome::WalReclamationCompleted {
@@ -300,7 +296,7 @@ fn settle_completed_removal(
                 command.byte_count,
                 physical.operation(),
             ),
-            scheduler,
+            completion,
         },
         PhysicalEffectRecoveryObligation::Cleared,
     );
@@ -321,9 +317,9 @@ fn deny_removal(
     denied: Box<crate::physical_runtime::DeniedRecoveryCleanupPhysicalRemoval>,
 ) -> PhysicalRecoveryCleanupRemovalOutcome {
     let cause = denied.cause();
-    let scheduler = denied
+    let completion = denied
         .queue()
-        .map(|queue| scheduler_posture(&execute_ready_queue_plan(execution.plan, queue)));
+        .map(|queue| completion_posture(&execution.plan.complete(queue)));
     settle(
         coordination,
         PhysicalExecutorDispatch::new(
@@ -339,7 +335,7 @@ fn deny_removal(
             kind: PhysicalRecoveryCleanupRemovalDenialKind::Media(cause),
             physical: Some(*denied),
             work: Some(execution.work),
-            scheduler,
+            completion,
             integrity: None,
         },
     )
@@ -351,8 +347,8 @@ fn indeterminate_removal(
     execution: RemovalExecution,
     indeterminate: Box<crate::physical_runtime::IndeterminateRecoveryCleanupPhysicalRemoval>,
 ) -> PhysicalRecoveryCleanupRemovalOutcome {
-    let scheduler = execute_ready_queue_plan(execution.plan, indeterminate.queue());
-    let posture = scheduler_posture(&scheduler);
+    let completion = execution.plan.complete(indeterminate.queue());
+    let posture = completion_posture(&completion);
     let physical = &indeterminate;
     settle(
         coordination,
@@ -372,7 +368,7 @@ fn indeterminate_removal(
     PhysicalRecoveryCleanupRemovalOutcome::Indeterminate(
         PhysicalRecoveryCleanupRemovalIndeterminate::Media {
             physical: *indeterminate,
-            scheduler: posture,
+            completion: posture,
         },
     )
 }

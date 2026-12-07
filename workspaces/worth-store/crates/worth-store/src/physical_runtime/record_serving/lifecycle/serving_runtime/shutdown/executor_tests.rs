@@ -78,7 +78,7 @@ fn initialize(root: &Path) -> ServingPhysicalRuntime {
 fn store_close_refuses_a_queued_admission_at_once_and_awaits_the_last_permit() {
     let directory = tempfile::tempdir().unwrap();
     let serving = initialize(directory.path());
-    let executor = Arc::clone(serving.parts.scheduler_admission.executor());
+    let executor = Arc::clone(serving.parts.dispatch_admission.executor());
     let background = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
     // Fill the background share: the first bounded wait that expires proves
     // every background permit is held here.

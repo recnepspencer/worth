@@ -86,8 +86,8 @@ impl SettledPhysicalWork {
         self.dispatched.ticket()
     }
 
-    pub const fn scheduler_binding(&self) -> BackendQueueExecutionPlanBinding {
-        self.dispatched.scheduler_binding()
+    pub const fn dispatch_binding(&self) -> BackendQueueExecutionPlanBinding {
+        self.dispatched.dispatch_binding()
     }
 
     pub const fn recovery_disposition(&self) -> PhysicalWorkRecoveryDisposition {
@@ -113,11 +113,10 @@ impl SettledPhysicalWork {
     }
 
     pub(in crate::physical_runtime) fn from_settlement(
-        mut dispatched: DispatchedPhysicalWork,
+        dispatched: DispatchedPhysicalWork,
         evidence: PhysicalWorkSettlementEvidence,
         recovery_obligation: crate::physical_runtime::PhysicalEffectRecoveryObligation,
     ) -> Self {
-        dispatched.release_scheduler_capacity();
         dispatched
             .admitted
             .mark_stage(PhysicalWorkTerminalStage::Settling);

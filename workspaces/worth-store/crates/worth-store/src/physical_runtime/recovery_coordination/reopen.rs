@@ -50,9 +50,9 @@ pub enum PhysicalRecoveryFreshReopenStage {
 pub enum PhysicalRecoveryFreshReopenDenialKind {
     Submission,
     PreEffect(crate::physical_runtime::PhysicalWorkPreEffectDenial),
-    Scheduler(crate::physical_runtime::PhysicalSchedulerDenial),
+    Dispatch(crate::physical_runtime::PhysicalDispatchDenial),
     Media(ArtifactTreeFailure),
-    SchedulerSettlement(crate::physical_runtime::PhysicalWorkSchedulerPosture),
+    SchedulerSettlement(crate::physical_runtime::PhysicalWorkCompletionPosture),
     Yieldpoint(crate::physical_runtime::PhysicalRecoveryYieldpointWaitResult),
     InvalidSelector,
     InvalidRoot,

@@ -1,7 +1,7 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 
 use crate::physical_runtime::work::{PhysicalExecutorDispatch, PhysicalWorkSettlement};
-use crate::physical_runtime::PhysicalWorkSchedulerPosture;
+use crate::physical_runtime::PhysicalWorkCompletionPosture;
 
 use super::PhysicalRecoveryCoordination;
 
@@ -18,10 +18,12 @@ pub(super) fn settle(
     drop(effect_activity);
 }
 
-pub(super) fn scheduler_posture(outcome: &QueueExecutionOutcome) -> PhysicalWorkSchedulerPosture {
-    if matches!(outcome, QueueExecutionOutcome::Executed(_)) {
-        PhysicalWorkSchedulerPosture::Executed
+pub(super) fn completion_posture(
+    outcome: &PhysicalDispatchCompletion,
+) -> PhysicalWorkCompletionPosture {
+    if matches!(outcome, PhysicalDispatchCompletion::Bound) {
+        PhysicalWorkCompletionPosture::Bound
     } else {
-        PhysicalWorkSchedulerPosture::RejectedAfterEffect
+        PhysicalWorkCompletionPosture::Contradicted
     }
 }

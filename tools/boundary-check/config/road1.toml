@@ -475,7 +475,6 @@ workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = [
   "worth-store-aspect-native",
   "worth-store-buffer-pool",
-  "worth-store-io-scheduler",
   "worth-store-physical-backend",
   "worth-store-physical-format",
   "worth-store-physical-integrity",

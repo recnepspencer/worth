@@ -1,54 +1,28 @@
 use worth_store_buffer_pool::{
-    BufferPoolQueueGroupingScope, BufferPoolWritebackQueueExecutionDeclaration,
-};
-use worth_store_contracts::QueueProducerResourceShape;
-use worth_store_io_scheduler::{
-    foreground_reservation::PhysicalInstanceForegroundReservation,
-    IoSchedulerBackendCapabilityAdmission, SecureIoOperation, SecureIoPreservationReceipt,
-    SecureIoPreservationRequest,
+    BufferPoolQueueDeclarationContext, BufferPoolQueueGroupingScope,
+    BufferPoolWritebackQueueExecutionDeclaration,
 };
 use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
-use worth_store_physical_format::RecordFrameCoordinate;
 
 use crate::physical_runtime::{
-    instance::RecordSchedulerReservationDenial, PhysicalSchedulerDemand, PhysicalWorkAdmission,
-    PhysicalWorkScheduler, ReadyPhysicalWork, ResourceAdmittedPhysicalWork,
+    PhysicalDispatchRoute, PhysicalWorkAdmission, ReadyPhysicalWork, ResourceAdmittedPhysicalWork,
 };
 
 use super::{
     super::failure::{PhysicalWritebackFailureCause, PhysicalWritebackTransitionFailure},
     AdmittedPhysicalWriteback, FrameWritebackPort, ReadyPhysicalWriteback,
 };
-use crate::physical_runtime::record_serving::record_queue_policy::admit_record_queue_policy;
-
-#[derive(Clone, Copy)]
-struct WritebackSchedulerBasis {
-    coordinate: RecordFrameCoordinate,
-    durability: ArtifactRangeWriteDurabilityRequirement,
-    flush_epoch: u64,
-    resource_shape: QueueProducerResourceShape,
-}
+use crate::physical_runtime::record_serving::residency::scheduled_writeback::PhysicalScheduledWriteback;
 
 impl FrameWritebackPort {
-    #[cfg(feature = "certification-test-authority")]
+    /// Admits one ready writeback for dispatch on the record write route.
+    ///
+    /// The pool declares the exact frame, store, security scope and range
+    /// posture of the claim; a declaration naming other work than the ready
+    /// intent is refused before dispatch.
     pub(in crate::physical_runtime::record_serving) fn admit(
         &self,
         ready: ReadyPhysicalWriteback,
-    ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
-        self.admit_with(ready, false)
-    }
-
-    pub(in crate::physical_runtime::record_serving) fn admit_commit_critical(
-        &self,
-        ready: ReadyPhysicalWriteback,
-    ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
-        self.admit_with(ready, true)
-    }
-
-    fn admit_with(
-        &self,
-        ready: ReadyPhysicalWriteback,
-        commit_critical: bool,
     ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
         let ReadyPhysicalWriteback {
             ready,
@@ -57,21 +31,30 @@ impl FrameWritebackPort {
             durability,
         } = ready;
         let identity = ready.intent().identity();
-        let basis = WritebackSchedulerBasis::new(&ready, dirty.coordinate(), durability);
-        let work = match self.admit_ready_work(ready, &claim, basis, commit_critical) {
-            Ok(work) => work,
+        let admitted = self
+            .writeback_declaration(&ready, &claim, durability)
+            .and_then(|declaration| {
+                self.admit_ready_work(ready, &claim, declaration)
+                    .map(|work| (work, declaration))
+            });
+        let (work, declaration) = match admitted {
+            Ok(admitted) => admitted,
             Err(cause) => return Err(PhysicalWritebackTransitionFailure::new(cause, dirty)),
         };
         debug_assert_eq!(work.intent().identity(), identity);
-        Ok(AdmittedPhysicalWriteback { work, claim, dirty })
+        Ok(AdmittedPhysicalWriteback {
+            work,
+            claim,
+            declaration,
+            dirty,
+        })
     }
 
     fn admit_ready_work(
         &self,
         ready: ReadyPhysicalWork,
         claim: &worth_store_buffer_pool::PhysicalWritebackClaim,
-        basis: WritebackSchedulerBasis,
-        commit_critical: bool,
+        declaration: BufferPoolWritebackQueueExecutionDeclaration,
     ) -> Result<ResourceAdmittedPhysicalWork, PhysicalWritebackFailureCause> {
         let runtime = self
             .runtime
@@ -79,135 +62,28 @@ impl FrameWritebackPort {
             .ok_or(PhysicalWritebackFailureCause::RuntimeReleased)?;
         PhysicalWorkAdmission::require_ready_current(&runtime.submission, &ready, &runtime.health)
             .map_err(PhysicalWritebackFailureCause::PreEffect)?;
-        let (demand, backend) =
-            self.lower_scheduler_demand(ready, claim, basis, commit_critical)?;
-        admit_scheduler_demand(self.scheduler.effects(), demand, &backend)
-    }
-
-    fn lower_scheduler_demand(
-        &self,
-        ready: ReadyPhysicalWork,
-        claim: &worth_store_buffer_pool::PhysicalWritebackClaim,
-        basis: WritebackSchedulerBasis,
-        commit_critical: bool,
-    ) -> Result<
-        (
-            PhysicalSchedulerDemand,
-            IoSchedulerBackendCapabilityAdmission,
-        ),
-        PhysicalWritebackFailureCause,
-    > {
-        let (reservation, backend) =
-            self.reserve_scheduler(basis.coordinate, basis.durability, commit_critical)?;
-        let declaration = self.writeback_declaration(claim, basis, &reservation)?;
-        let secure_io = self.admit_secure_io(&backend)?;
-        let demand = PhysicalSchedulerDemand::residency_writeback(
-            ready,
-            declaration,
-            reservation,
-            secure_io,
-        )
-        .map_err(PhysicalWritebackFailureCause::Scheduler)?;
-        Ok((demand, backend))
+        PhysicalScheduledWriteback::validate(claim, &declaration, ready.intent())
+            .map_err(PhysicalWritebackFailureCause::WritebackAdmission)?;
+        self.dispatch
+            .admit(ready, PhysicalDispatchRoute::RecordWrite)
+            .map_err(PhysicalWritebackFailureCause::Dispatch)
     }
 
     fn writeback_declaration(
         &self,
+        ready: &ReadyPhysicalWork,
         claim: &worth_store_buffer_pool::PhysicalWritebackClaim,
-        basis: WritebackSchedulerBasis,
-        reservation: &PhysicalInstanceForegroundReservation,
+        durability: ArtifactRangeWriteDurabilityRequirement,
     ) -> Result<BufferPoolWritebackQueueExecutionDeclaration, PhysicalWritebackFailureCause> {
-        let grouping =
-            BufferPoolQueueGroupingScope::new(reservation.receipt().security_scope_identity());
-        let context = worth_store_buffer_pool::BufferPoolQueueDeclarationContext::new(
-            grouping,
-            basis.flush_epoch,
-            basis.resource_shape,
+        let intent = ready.intent();
+        let resources = intent.resources();
+        let context = BufferPoolQueueDeclarationContext::new(
+            BufferPoolQueueGroupingScope::new(intent.security()),
+            resources.flush_epoch(),
+            resources.queue_shape(),
         );
         self.frame_ports
-            .writeback_declaration(claim, context, basis.durability)
+            .writeback_declaration(claim, context, durability)
             .map_err(PhysicalWritebackFailureCause::Residency)
     }
-
-    fn admit_secure_io(
-        &self,
-        backend: &IoSchedulerBackendCapabilityAdmission,
-    ) -> Result<SecureIoPreservationReceipt, PhysicalWritebackFailureCause> {
-        worth_store_io_scheduler::admit_secure_io_scope_for_scheduler(
-            SecureIoPreservationRequest::new(
-                SecureIoOperation::WriteBack,
-                self.record.scheduler_security(),
-                backend,
-            ),
-        )
-        .map_err(PhysicalWritebackFailureCause::SecureIo)
-    }
-
-    fn reserve_scheduler(
-        &self,
-        coordinate: RecordFrameCoordinate,
-        durability: ArtifactRangeWriteDurabilityRequirement,
-        commit_critical: bool,
-    ) -> Result<
-        (
-            PhysicalInstanceForegroundReservation,
-            IoSchedulerBackendCapabilityAdmission,
-        ),
-        PhysicalWritebackFailureCause,
-    > {
-        let synchronization = matches!(
-            durability,
-            ArtifactRangeWriteDurabilityRequirement::FileDataSynchronization
-        );
-        let reserved = if commit_critical {
-            self.scheduler.commit_record_writeback(
-                self.record.scheduler_security(),
-                u64::from(coordinate.length()),
-                synchronization,
-            )
-        } else {
-            self.scheduler.record_write(
-                self.record.scheduler_security(),
-                u64::from(coordinate.length()),
-                synchronization,
-                false,
-            )
-        };
-        reserved.map_err(|denial| match denial {
-            RecordSchedulerReservationDenial::Admission(denial) => {
-                PhysicalWritebackFailureCause::SchedulerReservation(denial)
-            }
-            RecordSchedulerReservationDenial::Executor(refusal) => {
-                PhysicalWritebackFailureCause::Scheduler(
-                    crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
-                )
-            }
-        })
-    }
-}
-
-impl WritebackSchedulerBasis {
-    fn new(
-        ready: &ReadyPhysicalWork,
-        coordinate: RecordFrameCoordinate,
-        durability: ArtifactRangeWriteDurabilityRequirement,
-    ) -> Self {
-        let resources = ready.intent().resources();
-        Self {
-            coordinate,
-            durability,
-            flush_epoch: resources.flush_epoch(),
-            resource_shape: resources.queue_shape(),
-        }
-    }
-}
-
-fn admit_scheduler_demand(
-    effects: &crate::physical_runtime::work::PhysicalEffectAdmission,
-    demand: PhysicalSchedulerDemand,
-    backend: &IoSchedulerBackendCapabilityAdmission,
-) -> Result<ResourceAdmittedPhysicalWork, PhysicalWritebackFailureCause> {
-    let policy = admit_record_queue_policy(demand.queue_work());
-    PhysicalWorkScheduler::admit(effects, demand, backend, policy)
-        .map_err(PhysicalWritebackFailureCause::Scheduler)
 }

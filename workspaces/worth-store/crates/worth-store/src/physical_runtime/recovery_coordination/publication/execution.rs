@@ -56,11 +56,7 @@ fn replace_root_protocol(
         Ok(parts) => parts,
         Err(denial) => return Err(outcome::pre_effect(stage, denial, candidates, None)),
     };
-    let physical = media.replace_recovery_root_protocol_scheduled(
-        command.protocol,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
-    );
+    let physical = media.replace_recovery_root_protocol_scheduled(command.protocol, plan.binding());
     let completed = effect::complete(
         coordination,
         dispatched,
@@ -121,10 +117,7 @@ fn synchronize_record_namespace(
             return outcome::pre_effect(stage, denial, candidates, Some(root_protocol));
         }
     };
-    let physical = media.synchronize_recovery_record_namespace_scheduled(
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
-    );
+    let physical = media.synchronize_recovery_record_namespace_scheduled(plan.binding());
     let completed = match effect::complete(
         coordination,
         dispatched,

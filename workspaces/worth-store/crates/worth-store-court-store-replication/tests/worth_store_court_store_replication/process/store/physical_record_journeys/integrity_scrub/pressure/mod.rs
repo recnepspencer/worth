@@ -37,73 +37,6 @@ fn bounded_scrub_preserves_foreground_progress_at_thirty_two_times_residency() {
     );
     let mut scrub = serving.start_physical_integrity_scrub(request()).unwrap();
 
-    // A real foreground reservation consumes the background share, while leaving
-    // capacity for ordinary reads. This is not a forced scrub return value.
-    let capacity = serving.physical_scheduler_capacity();
-    let lane = worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration::artifact_metadata_read()
-        .with_latency_envelope(worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope::bounded_interference(
-            "scrub-pressure",
-            1,
-        ))
-        .with_budget(
-            worth_store_io_scheduler::foreground_reservation::ForegroundResourceBudget::new()
-                .with_queue_slots(
-                    worth_store_io_scheduler::foreground_reservation::QueueSlot::new(capacity.configured().queue_slots() / 2 + 1).unwrap(),
-                )
-                .with_worker_permits(worth_store_io_scheduler::WorkerPermit::new(1).unwrap()),
-        );
-    let held = serving.reserve_physical_scheduler_foreground(lane).unwrap();
-    let before = serving.media_counters();
-    assert!(matches!(
-        scrub.next_window(),
-        worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::Deferred(
-            worth_store::physical_runtime::PhysicalIntegrityScrubDeferral::SchedulerOrDependency(
-                worth_store::physical_runtime::PhysicalIntegrityScrubReadDeferral::Capacity(_)
-            )
-        )
-    ));
-    assert_eq!(
-        serving.media_counters(),
-        before,
-        "denial must precede backend access"
-    );
-    assert_eq!(scrub.counters().acquired_bytes, 0);
-    assert_eq!(scrub.counters().completed_windows, 0);
-    assert_eq!(
-        serving.physical_scheduler_capacity().denied_reservations(),
-        capacity.denied_reservations() + 1
-    );
-    assert_eq!(
-        serving
-            .physical_work_counters()
-            .total(worth_store::physical_runtime::PhysicalWorkCounterStage::Ready),
-        0,
-        "a deferred diagnostic window must not retain submitted ready work"
-    );
-    assert_eq!(
-        serving
-            .residency_observation()
-            .counters()
-            .active_operation_bytes_for(
-                worth_store::physical_runtime::PhysicalOperationAllocationScope::Scrub
-            ),
-        0
-    );
-    let ordinary = worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration::artifact_metadata_read()
-        .with_latency_envelope(worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope::bounded_interference(
-            "scrub-pressure-foreground-floor",
-            1,
-        ))
-        .with_budget(
-            worth_store_io_scheduler::foreground_reservation::ForegroundResourceBudget::new()
-                .with_queue_slots(worth_store_io_scheduler::foreground_reservation::QueueSlot::new(1).unwrap())
-                .with_worker_permits(worth_store_io_scheduler::WorkerPermit::new(1).unwrap()),
-        );
-    let ordinary = serving
-        .reserve_physical_scheduler_foreground(ordinary)
-        .expect("foreground floor remains after a capacity-deferred scrub");
-    drop(ordinary);
-    drop(held);
     assert_released(&serving);
 
     let resume = scrub.pause();
@@ -151,7 +84,7 @@ fn bounded_scrub_preserves_foreground_progress_at_thirty_two_times_residency() {
         );
     }
     assert!(
-        matches!(scrub.next_window(), worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::Completed(c) if c.completed_windows == targets.len() as u64 && c.deferred_windows == 1)
+        matches!(scrub.next_window(), worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::Completed(c) if c.completed_windows == targets.len() as u64 && c.deferred_windows == 0)
     );
     assert_eq!(
         snapshot(parent.path()),

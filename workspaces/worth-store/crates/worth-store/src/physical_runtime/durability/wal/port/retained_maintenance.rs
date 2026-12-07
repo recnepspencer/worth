@@ -10,7 +10,7 @@ impl PhysicalWalAppendPort {
     }
     /// Resynchronizes the exact original, verified and retention-held intent.
     /// Reopen facts alone cannot produce a receipt: this executes a fresh
-    /// scheduler-admitted barrier and never changes the append frontier.
+    /// dispatch-admitted barrier and never changes the append frontier.
     pub(in crate::physical_runtime) fn synchronize_retained_maintenance_intent(
         &self,
         payload: &[u8],

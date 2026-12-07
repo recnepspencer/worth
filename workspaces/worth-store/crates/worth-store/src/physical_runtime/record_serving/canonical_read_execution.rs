@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 
 use crate::physical_runtime::{
     instance::PhysicalProjectionFailureCapability, PhysicalExecutorCommand, PhysicalWorkExecution,
@@ -50,11 +50,11 @@ impl PreparedCanonicalRecordRead {
         match outcome.into_settled().into_evidence() {
             PhysicalWorkSettlementEvidence::Read {
                 bytes,
-                scheduler: QueueExecutionOutcome::Executed(_),
+                completion: PhysicalDispatchCompletion::Bound,
                 ..
             } => Ok((bytes, self.projection_failure)),
             PhysicalWorkSettlementEvidence::Read { .. } => {
-                Err(CanonicalRecordReadFailure::SchedulerSettlementRejected)
+                Err(CanonicalRecordReadFailure::CompletionContradicted)
             }
             PhysicalWorkSettlementEvidence::NoEffect(evidence) => {
                 Err(CanonicalRecordReadFailure::Backend(evidence.failure()))
@@ -103,10 +103,10 @@ impl PreparedCanonicalMetadataRead {
         let result = match outcome.into_settled().into_evidence() {
             PhysicalWorkSettlementEvidence::Metadata {
                 physical,
-                scheduler: QueueExecutionOutcome::Executed(_),
+                completion: PhysicalDispatchCompletion::Bound,
             } => Ok((physical.file_length(), identity, self.projection_failure)),
             PhysicalWorkSettlementEvidence::Metadata { .. } => {
-                Err(CanonicalRecordReadFailure::SchedulerSettlementRejected)
+                Err(CanonicalRecordReadFailure::CompletionContradicted)
             }
             PhysicalWorkSettlementEvidence::NoEffect(evidence) => {
                 Err(CanonicalRecordReadFailure::Backend(evidence.failure()))

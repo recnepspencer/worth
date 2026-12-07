@@ -64,77 +64,23 @@ impl ServingPhysicalRuntime {
         self.physical_work_lifecycle().request(admitted)
     }
 
-    pub fn admit_physical_scheduler_capability(
+    /// Dispatches ready work onto `route` after rechecking that its
+    /// submission and the serving health are still current.
+    pub fn admit_physical_dispatch(
         &self,
-        requirement: worth_store_io_scheduler::IoSchedulerBackendCapabilityRequirement,
-    ) -> Result<
-        worth_store_io_scheduler::IoSchedulerBackendCapabilityAdmission,
-        worth_store_io_scheduler::IoSchedulerBackendCapabilityDenial,
-    > {
-        self.parts.scheduler_admission.admit(
-            self.parts.work_runtime.executor.record_serving_media(),
-            requirement,
-        )
-    }
-
-    pub fn reserve_physical_scheduler_foreground(
-        &self,
-        lane: worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration,
-    ) -> Result<
-        (
-            worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundReservation,
-            worth_store_io_scheduler::IoSchedulerBackendCapabilityAdmission,
-        ),
-        crate::physical_runtime::RecordSchedulerReservationDenial,
-    > {
-        self.parts
-            .scheduler_admission
-            .reserve_record_lane(lane, self.parts.record_work.scheduler_security())
-    }
-
-    pub fn reserve_physical_scheduler_background(
-        &self,
-        lane: worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration,
-    ) -> Result<
-        (
-            worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundReservation,
-            worth_store_io_scheduler::IoSchedulerBackendCapabilityAdmission,
-        ),
-        crate::physical_runtime::RecordSchedulerReservationDenial,
-    > {
-        self.parts
-            .scheduler_admission
-            .reserve_background_dispatch(lane, self.parts.record_work.scheduler_security())
-    }
-
-    pub fn physical_scheduler_capacity(
-        &self,
-    ) -> worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundCapacitySnapshot
-    {
-        self.parts.scheduler_admission.capacity_snapshot()
-    }
-
-    pub fn admit_physical_scheduler_demand(
-        &self,
-        demand: crate::physical_runtime::PhysicalSchedulerDemand,
-        backend: &worth_store_io_scheduler::IoSchedulerBackendCapabilityAdmission,
-        policy: worth_foundational::FoundationalPolicyAdmissionReceipt,
+        ready: crate::physical_runtime::ReadyPhysicalWork,
+        route: crate::physical_runtime::PhysicalDispatchRoute,
     ) -> Result<
         crate::physical_runtime::ResourceAdmittedPhysicalWork,
-        crate::physical_runtime::PhysicalSchedulerDenial,
+        crate::physical_runtime::PhysicalDispatchDenial,
     > {
         crate::physical_runtime::PhysicalWorkAdmission::require_current(
             &self.parts.work_runtime.submission,
-            demand.intent(),
+            ready.intent(),
             &self.parts.work_runtime.health,
         )
-        .map_err(crate::physical_runtime::PhysicalSchedulerDenial::PreEffect)?;
-        crate::physical_runtime::PhysicalWorkScheduler::admit(
-            self.parts.scheduler_admission.effects(),
-            demand,
-            backend,
-            policy,
-        )
+        .map_err(crate::physical_runtime::PhysicalDispatchDenial::PreEffect)?;
+        self.parts.dispatch_admission.admit(ready, route)
     }
 
     pub fn execute_physical_work(

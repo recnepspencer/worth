@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use worth_store_physical_backend::{
     ArtifactTreeFailure, CompletedArtifactAppend, CompletedArtifactMetadataRead,
     CompletedArtifactNewWrite, CompletedArtifactRangeRead, CompletedArtifactRangeWrite,
@@ -70,7 +70,7 @@ pub(in crate::physical_runtime) enum PhysicalExecutorOutcome {
     InspectionObserved {
         physical: worth_store_physical_backend::ObservedArtifactInspectionRead,
         bytes: Box<[u8]>,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     InspectionDenied(worth_store_physical_backend::ArtifactTreeFailure),
     DeniedBeforeEffect {
@@ -78,58 +78,58 @@ pub(in crate::physical_runtime) enum PhysicalExecutorOutcome {
     },
     MetadataCompleted {
         physical: CompletedArtifactMetadataRead,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     ReadCompleted {
         physical: CompletedArtifactRangeRead,
         bytes: Box<[u8]>,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WriteCompleted {
         physical: CompletedArtifactRangeWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     ResidencyWritebackCompleted {
         physical: CompletedArtifactRangeWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     PublicationCompleted {
         physical: CompletedArtifactRangeWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     NewArtifactCompleted {
         physical: CompletedArtifactNewWrite,
         coordinate: worth_store_physical_format::RecordFrameCoordinate,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     #[cfg(feature = "recovery-runtime-owner")]
     RecoveryStagingCompleted {
         physical: CompletedRecoveryStagingWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     PublicationEffectCompleted {
         physical: CompletedPhysicalPublicationEffect,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WalAppendCompleted {
         physical: CompletedArtifactAppend,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WalSegmentCreateCompleted {
         physical: CompletedArtifactNewWrite,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WalBarrierCompleted {
         physical: CompletedPhysicalWalBarrier,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     CheckpointCompleted {
         physical: CompletedPhysicalCheckpointAction,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     WalReclamationCompleted {
         physical: CompletedPhysicalWalReclamationAction,
-        scheduler: QueueExecutionOutcome,
+        completion: PhysicalDispatchCompletion,
     },
     Indeterminate(IndeterminateArtifactRangeWrite),
     NewArtifactIndeterminate {

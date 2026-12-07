@@ -2867,7 +2867,6 @@ dependencies = [
  "worth-store-authority",
  "worth-store-buffer-pool",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2945,19 +2944,6 @@ name = "worth-store-contracts"
 version = "0.1.0"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "worth-store-io-scheduler"
-version = "0.1.0"
-dependencies = [
- "worth-foundational",
- "worth-store-budgets",
- "worth-store-buffer-pool",
- "worth-store-contracts",
- "worth-store-physical-backend",
- "worth-store-security",
- "worth-store-wal",
 ]
 
 [[package]]
