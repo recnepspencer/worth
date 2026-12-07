@@ -98,7 +98,10 @@ from their journal and checkpoints alongside branch state.
 The principal registry onboards and revokes identities once for the entire
 Home. Branch resource grants refer to global principals by key and follow the
 selected branch. Requests using pinned data still use current principal
-status. Global onboarding and status changes use global directory grants.
+status and current branch grants. A governed whole-result view of a global
+principal wakes only for commits that touch its rows, grants or grant
+subject, and for every branch commit after a registry change.
+Global onboarding and status changes use global directory grants.
 [Onboard principals at runtime](docs/build-an-application.md#onboard-principals-at-runtime)
 
 ### Entities, Aspects & Partial Edits

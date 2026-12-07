@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::authenticated_principal::GlobalPrincipalCurrentness;
 use worth_query_execution_attempt::facade::primary_graph::live_delivery::WorthQueryLiveCommitBatchCell;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
@@ -38,6 +39,20 @@ struct SelectionState {
 struct WakeAuthority {
     validity: WakeValidity,
     keys: PublicationTouchKeys,
+    global: Option<GlobalPrincipalCurrentness>,
+}
+
+impl WakeAuthority {
+    /// Only an authority still current may skip a publication. A global
+    /// principal is checked last, against the live registry revision, so
+    /// any registry commit since admission wakes the next publication.
+    fn may_skip(&self) -> bool {
+        self.validity.is_current()
+            && self
+                .global
+                .as_ref()
+                .is_none_or(GlobalPrincipalCurrentness::revision_is_current)
+    }
 }
 
 impl WholeResultWakeSelection {
@@ -84,7 +99,12 @@ impl WholeResultWakeSelection {
         let authority = if let Some(validity) = validity
             && let Some(keys) = evidence.capture(execution)?
         {
-            Some(WakeAuthority { validity, keys })
+            let global = evidence.read.global_principal().cloned();
+            Some(WakeAuthority {
+                validity,
+                keys,
+                global,
+            })
         } else {
             None
         };
@@ -143,15 +163,15 @@ impl WholeResultWakeSelection {
                 .and_then(|publication| publication.original_movement())
                 .and_then(|movement| movement.component_results().relational_commit_result())
             && commit.envelope().commit.branch_id == self.branch
-            && (self.public_authority
-                || state
-                    .authority
-                    .as_ref()
-                    .is_some_and(|authority| authority.validity.is_current()))
             && !keys.may_touch(
                 commit,
                 state.authority.as_ref().map(|authority| &authority.keys),
             )
+            && (self.public_authority
+                || state
+                    .authority
+                    .as_ref()
+                    .is_some_and(WakeAuthority::may_skip))
         {
             return false;
         }

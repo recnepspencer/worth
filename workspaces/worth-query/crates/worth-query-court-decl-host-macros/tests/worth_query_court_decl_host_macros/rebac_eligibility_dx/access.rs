@@ -8,6 +8,7 @@ use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::{worth_query_ability, worth_query_policy};
 
+use super::operator_registration::RegisterOperatorOp;
 use super::roles::{AssignDocumentRoleOp, PublishDocumentOp, RevokeAssignmentOp};
 use super::schema::*;
 
@@ -43,6 +44,10 @@ impl worth_query_decl::facade::application_schema::OperationRequiresAbility<Revo
 {
 }
 impl worth_query_decl::facade::application_schema::OperationRequiresAbility<PublishDocumentOp>
+    for ManageOperators
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<RegisterOperatorOp>
     for ManageOperators
 {
 }
@@ -170,6 +175,10 @@ impl Registration<QmsSchema> for QmsAccess {
             )
             .operation_requires_ability(
                 PublishDocumentOp::reference(),
+                ManageOperators::reference(),
+            )
+            .operation_requires_ability(
+                RegisterOperatorOp::reference(),
                 ManageOperators::reference(),
             ))
     }

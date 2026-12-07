@@ -34,12 +34,14 @@ impl WakePolicyEvidence<'_> {
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<Option<PublicationTouchKeys>, FootprintStop> {
         use WorthQueryRetainedAuthorizationDecisionFacts::{Abilities, Capability, Principal};
-        // Global principal currentness depends on a separate registry revision.
-        // Branch publications carry no touch evidence for that revision.
-        if self.read.principal_sequence().is_some() {
-            return Ok(None);
-        }
         let mut keys = PublicationTouchKeys::new(execution)?;
+        // A global principal stays current while its registry revision does,
+        // which selection checks separately, and while its branch grant
+        // subject still holds the same identity: that subject is branch truth.
+        if let Some(global) = self.read.global_principal() {
+            keys.include_key(execution, FactPostingKey::EntityLifecycle(global.subject()))?;
+            keys.include_field(execution, global.subject(), global.subject_locator())?;
+        }
         match self.read {
             Principal(_) => {}
             Abilities { decisions, .. } => {
