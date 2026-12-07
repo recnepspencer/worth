@@ -3,7 +3,7 @@ use super::{
     WorldDurableMediumDenial, WorldPublicationObservation,
 };
 use crate::retention::frontier_index::FrontierLedger;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::WorldDurableJournal;
 use worth_proof::AuthorityMarker;
@@ -64,6 +64,9 @@ struct PublicationGates {
     custody: JournalFlight,
     capture_reserved: bool,
     home_binding_reserved: bool,
+    /// Followers currently waiting out a checkpoint capture reservation.
+    #[cfg(test)]
+    capture_waiters: usize,
 }
 impl PublicationGates {
     fn journal(&mut self, journal: WorldDurableJournal) -> &mut JournalFlight {
@@ -84,6 +87,8 @@ pub(crate) struct WorldDurableMediumBinding {
     medium: Arc<dyn RuntimeWorldDurableMedium>,
     current_home_binding: std::sync::OnceLock<WorldDurableHomeBinding>,
     gates: Mutex<PublicationGates>,
+    /// Signalled when a checkpoint capture reservation leaves `gates`.
+    capture_released: Condvar,
     pub(in crate::durability) checkpoint_acknowledgement:
         Mutex<super::checkpoint::WorldCheckpointAcknowledgement>,
     pub(in crate::durability) checkpoint_origin:
@@ -107,6 +112,7 @@ impl WorldDurableMediumBinding {
             medium,
             current_home_binding: std::sync::OnceLock::new(),
             gates: Mutex::new(PublicationGates::default()),
+            capture_released: Condvar::new(),
             checkpoint_acknowledgement: Mutex::new(Default::default()),
             checkpoint_origin: Mutex::new(Default::default()),
             occurrence_locations: Mutex::new(worth_execution::ExecutionOrderedMap::default()),

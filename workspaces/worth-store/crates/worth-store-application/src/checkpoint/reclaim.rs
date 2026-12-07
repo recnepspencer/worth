@@ -25,7 +25,9 @@ use worth_execution::{
     ExecutionInterruptionView, ExecutionRequest, MonotonicClock, WorkCeilingDenial,
 };
 use worth_store::physical_runtime::{
-    PhysicalMutationDeadline, PhysicalSealedRepackCeiling, ServingPhysicalRuntime,
+    PhysicalMutationDeadline, PhysicalReclaimBudget, PhysicalSealedPageRepackPass,
+    PhysicalSealedRepackCandidate, PhysicalSealedRepackCeiling, PhysicalSealedRepackSelection,
+    ServingPhysicalRuntime,
 };
 
 /// How long reclamation waits, across all its slices, for in-flight commits
@@ -33,11 +35,13 @@ use worth_store::physical_runtime::{
 const WRITER_EXCLUSION_MILLIS: u64 = 120_000;
 
 /// Reclamation publishes WAL-first commits and changes roots outside a
-/// managed mutation, and upkeep runs it beside commits: each slice that does
-/// holds the Home journal writer, so commits wait for that slice instead of
-/// racing or refusing, and take the writer between slices instead of waiting
-/// for the whole reclamation. A writer that stays busy, or a request that
-/// stops, defers what is left to the next checkpoint.
+/// managed mutation, and upkeep runs it beside commits: each slice's root
+/// step holds the Home journal writer, so commits wait for that step instead
+/// of racing or refusing, and take the writer between slices instead of
+/// waiting for the whole reclamation. Work that changes no root runs first,
+/// without the writer ([`prepare_slice`]); only the root step holds it
+/// ([`run_held`]). A writer that stays busy, or a request that stops, defers
+/// what is left to the next checkpoint.
 pub(crate) fn after_checkpoint(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
@@ -56,14 +60,15 @@ pub(crate) fn after_checkpoint(
             return Ok(());
         }
         let round = schedule.round();
-        let mut run = || run_slice(serving, execution, round, slice, &mut round_ceiling);
-        let outcome = if excludes_writers(slice) {
-            let Some(outcome) = writer.excluding(serving, &interruption, run) else {
-                return Ok(());
-            };
-            outcome
-        } else {
-            run()
+        let outcome = match prepare_slice(serving, execution, round, slice, &mut round_ceiling) {
+            Prepared::Answered(outcome) => outcome,
+            Prepared::Held(work) => {
+                let run = || run_held(serving, execution, work);
+                let Some(outcome) = writer.excluding(serving, &interruption, run) else {
+                    return Ok(());
+                };
+                outcome
+            }
         };
         schedule.record(outcome?)?;
         if schedule.next_slice().is_some() && serving.has_waiting_home_journal_writer() {
@@ -90,26 +95,41 @@ pub(crate) fn retain_interruption_view(
     }
 }
 
-/// Whether `slice` holds the Home journal writer. The trailing repack
-/// checkpoint is a fuzzy Store checkpoint: like the Home checkpoint, it
-/// orders WAL-first installs behind its own install fence and changes no
-/// committed root, so a writer hold would only stall commits for its whole
-/// writeback.
-fn excludes_writers(slice: Slice) -> bool {
-    !matches!(slice, Slice::RepackCheckpoint)
+/// What a slice's unheld phase left: its answer, or the root step its writer
+/// hold runs.
+enum Prepared {
+    Answered(Result<SliceOutcome, Failure>),
+    Held(HeldStep),
 }
 
-/// Runs one slice's Store pass, funded through `execution`.
-fn run_slice(
+/// The root step one writer hold runs: nothing in it selects, scans or
+/// completes a checkpoint the unheld phase could have.
+enum HeldStep {
+    /// The repack of the generation the unheld selection named and covered.
+    Repack(PhysicalSealedRepackCandidate),
+    Evacuate {
+        moves: u64,
+    },
+    Reclaim(PhysicalReclaimBudget),
+}
+
+/// Runs the part of `slice` that changes no root, without the writer.
+///
+/// A repack slice (one generation, `SLICE_GENERATIONS`) selects and covers
+/// its generation here; a selection that names none answers the slice with
+/// no hold. The trailing
+/// repack checkpoint is a fuzzy Store checkpoint: like the Home checkpoint,
+/// it orders WAL-first installs behind its own install fence and changes no
+/// committed root, so it runs entirely here.
+fn prepare_slice(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
     round: usize,
     slice: Slice,
     round_ceiling: &mut Option<(usize, Option<PhysicalSealedRepackCeiling>)>,
-) -> Result<SliceOutcome, Failure> {
-    let placement = crate::open::physical_admission::placement();
+) -> Prepared {
     match slice {
-        Slice::Repack { generations } => {
+        Slice::Repack { .. } => {
             let ceiling = match *round_ceiling {
                 Some((captured, ceiling)) if captured == round => ceiling,
                 _ => {
@@ -118,29 +138,51 @@ fn run_slice(
                     ceiling
                 }
             };
-            continued(
-                serving.repack_sealed_pages_within_request_below(
-                    execution,
-                    placement,
-                    generations,
-                    ceiling,
-                ),
-                SliceOutcome::Repacked,
-            )
+            match serving.select_sealed_repack_within_request(execution, ceiling) {
+                Ok(PhysicalSealedRepackSelection::Selected(candidate)) => {
+                    Prepared::Held(HeldStep::Repack(candidate))
+                }
+                Ok(PhysicalSealedRepackSelection::Ended(end)) => {
+                    let pass = PhysicalSealedPageRepackPass {
+                        repacked_generations: 0,
+                        end,
+                    };
+                    Prepared::Answered(Ok(SliceOutcome::Repacked(pass)))
+                }
+                Err(WorkCeilingDenial::Stopped(_)) => Prepared::Answered(Ok(SliceOutcome::Stopped)),
+                Err(denial) => Prepared::Answered(Err(Failure::Execution(denial))),
+            }
         }
-        Slice::RepackCheckpoint => {
+        Slice::RepackCheckpoint => Prepared::Answered(
             match serving.complete_sealed_repack_checkpoint_within_request(execution) {
                 Ok(false) if execution.consult().is_err() => Ok(SliceOutcome::Stopped),
                 Ok(_) => Ok(SliceOutcome::RepackCheckpointed),
                 Err(WorkCeilingDenial::Stopped(_)) => Ok(SliceOutcome::Stopped),
                 Err(denial) => Err(Failure::Execution(denial)),
-            }
-        }
-        Slice::Evacuate { moves } => continued(
+            },
+        ),
+        Slice::Evacuate { moves } => Prepared::Held(HeldStep::Evacuate { moves }),
+        Slice::Reclaim(budget) => Prepared::Held(HeldStep::Reclaim(budget)),
+    }
+}
+
+/// Runs one slice's root step under the writer, funded through `execution`.
+fn run_held(
+    serving: &ServingPhysicalRuntime,
+    execution: &ExecutionRequest<'_, '_>,
+    step: HeldStep,
+) -> Result<SliceOutcome, Failure> {
+    let placement = crate::open::physical_admission::placement();
+    match step {
+        HeldStep::Repack(candidate) => continued(
+            serving.repack_selected_within_request(execution, placement, candidate),
+            SliceOutcome::Repacked,
+        ),
+        HeldStep::Evacuate { moves } => continued(
             serving.evacuate_arenas_within_request(execution, placement, moves),
             SliceOutcome::Evacuated,
         ),
-        Slice::Reclaim(budget) => continued(
+        HeldStep::Reclaim(budget) => continued(
             serving.reclaim_within_request(execution, budget),
             SliceOutcome::Reclaimed,
         ),

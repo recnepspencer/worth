@@ -10,11 +10,14 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/operation/upkeep_source.rs:55-65 sha256:31f811cc95cfc49c537a73384447a236a42599907e41022f8995143ebd0b8869
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/operation.rs:73-80 sha256:2acefabd8e2a31e3b4e651dc8e812b88233aeaa8c816c6b9268db3449bf76e7d
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/maintenance/worker.rs:112-121 sha256:761f189ed53df0fdb86e27fabcd7db6ef4afab74b1fffb434b006a3b6199e883
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:53-114 sha256:c7b11ed09e3f9aa1e33ae33218ba936a452d1d0da5f1ded5eb89a3d9b181d195
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:141-150 sha256:3b7ac93ac5e6a6887bc90c98a26e6533b61f158153f078aa93d793b9bb769f7d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:45-111 sha256:df745b115bd480a1907efbe549837987ee1c4212886110a371f9877bf327be47
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:58-80 sha256:040b5b7edb5bdaac713bc1d23563464fe305fc0bed10a484b4a6fdb35429c063
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:36-60 sha256:32bc0f0018d4b8f45e2eb1d617c20fded73f9dfc9050cee7beed8557e66c38a8
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:116-127 sha256:59dee2ea2afb824d5b39f03bc380393a691295c4340fc46e01d97ac112a90fa7
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:139-148 sha256:3b7ac93ac5e6a6887bc90c98a26e6533b61f158153f078aa93d793b9bb769f7d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture.rs:144-169 sha256:a5e0d7063310fe49f2ebec4e7aa81f3c88d497d84af294723ec1d2bfb254cedf
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture/execution.rs:27-59 sha256:e27093e64a5ad3b3c082b494198f08da1331d406b6a238902b0a61be77ee959c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:132-205 sha256:b666579df095a47a5bcac81b24e68d7b03d303a0f5daffd1f656414678e70574
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:139-212 sha256:b666579df095a47a5bcac81b24e68d7b03d303a0f5daffd1f656414678e70574
 /-
 A Home's backlog drainer publishes the WAL-first committed backlog on its own
 thread, beside the upkeep thread's checkpoint.
@@ -40,6 +43,8 @@ Mirrors (worth-store `physical_runtime/`)
                                                   -> `Up.fencedPublish`, `Up.fenced`
   managed_mutation/wal_first.rs `publish_before_append` at the hard bound
                                                   -> `inlineTake`, `inlineFinish`
+  committed_publication.rs `publish_committed_chain_unless` re-reads the bound
+    (`still_due`) once it owns the serial          -> `Recheck.prodClaim`
 
 Checkpoint phases on the upkeep thread: the cycle's own backlog publication
 (`predrain`, holds the publication serial), section preparation and encoding
@@ -71,6 +76,13 @@ its publication step and does not re-prove.
     (`decoupled_never_inline`); in the coupled design one checkpoint busy for
     `H + 1` ticks forces an inline hard-bound publication
     (`coupled_window_forces_inline`).
+  * re-check lane (`Recheck`): a commit that waited out a drain decides as a
+    commit arriving at the backlog the drain left would
+    (`recheck_is_a_fresh_arrival`), skips only below its bound
+    (`recheck_skips_only_below_bound`), publishes as master while the bound
+    still holds, refuses on a stop before reading it, and never publishes
+    more than master. Mutants: master republishes a backlog that is not due;
+    trusting the drain without the re-read appends at the bound.
 -/
 
 namespace DecoupledBacklogDrain
@@ -475,5 +487,108 @@ theorem coupled_window_forces_inline (S P H : Nat) (busy : Nat → Bool) (t0 : N
     by_cases ht : 0 < b.timer <;> simp [hh, ht] <;> omega
 
 end Backlog
+
+/-! ## Re-reading the bound after a drain
+
+A commit at the hard bound (or whose planned frames the pool cannot hold)
+publishes the backlog before its WAL append. While the drainer holds the
+publication serial the commit waits; the drain it waits out publishes every
+delta installed before that drain's take. Once the commit owns the serial,
+`publish_committed_chain_unless` re-reads the bound (`still_due`) and
+publishes only what is still due. What the commit then finds is the
+`residual`: deltas installed after the drain's take. Installs that race the
+commit's own append are the same for every variant, so they are left out. -/
+
+namespace Recheck
+
+/-- What a commit finds once it owns the serial: the residual backlog, the
+bound it waited on (`committed_backlog_due`, or the planned frames not
+fitting), and whether its cancellation or deadline stopped it. -/
+structure Claim where
+  residual : Nat
+  due : Nat → Bool
+  stopped : Bool
+
+inductive Result
+  | refused
+  | published (bytes : Nat)
+  | skipped
+  deriving DecidableEq, Repr
+
+/-- Production: stops first, then the re-read bound. -/
+def prodClaim (c : Claim) : Result :=
+  if c.stopped then .refused
+  else if c.due c.residual then .published c.residual
+  else .skipped
+
+/-- Master: the bound read before the wait decides; whatever the drain left
+is published. -/
+def masterClaim (c : Claim) : Result :=
+  if c.stopped then .refused else .published c.residual
+
+/-- The backlog the commit's WAL append runs beside. -/
+def backlogAtAppend (c : Claim) : Result → Nat
+  | .published _ => 0
+  | _ => c.residual
+
+/-- A commit that arrives at this backlog without waiting: it publishes only
+when the bound is reached. -/
+def fresh (due : Nat → Bool) (backlog : Nat) : Result :=
+  if due backlog then .published backlog else .skipped
+
+/-- After waiting out a drain, the commit decides as a commit arriving at
+the residual backlog would, which is already an admitted schedule. -/
+theorem recheck_is_a_fresh_arrival (c : Claim) (h : c.stopped = false) :
+    prodClaim c = fresh c.due c.residual := by
+  simp [prodClaim, fresh, h]
+
+/-- A commit that skips the publication appends only below its bound. -/
+theorem recheck_skips_only_below_bound (c : Claim) (h : prodClaim c = .skipped) :
+    c.due (backlogAtAppend c (prodClaim c)) = false := by
+  rw [h]
+  unfold prodClaim at h
+  by_cases hs : c.stopped <;> by_cases hd : c.due c.residual <;> simp_all [backlogAtAppend]
+
+/-- While the bound still holds the commit publishes as master did. -/
+theorem recheck_publishes_as_master_when_due (c : Claim) (h : c.due c.residual = true) :
+    prodClaim c = masterClaim c := by
+  simp [prodClaim, masterClaim, h]
+
+/-- A stop refuses before the bound is read, with no effect, as on master. -/
+theorem stop_refuses_before_recheck (c : Claim) (h : c.stopped = true) :
+    prodClaim c = .refused ∧ masterClaim c = .refused := by
+  simp [prodClaim, masterClaim, h]
+
+def publishedBytes : Result → Nat
+  | .published bytes => bytes
+  | _ => 0
+
+/-- The re-check never publishes more than master. -/
+theorem recheck_never_publishes_more (c : Claim) :
+    publishedBytes (prodClaim c) ≤ publishedBytes (masterClaim c) := by
+  unfold prodClaim masterClaim
+  by_cases hs : c.stopped <;> by_cases hd : c.due c.residual <;> simp [hs, hd, publishedBytes]
+
+/-- Hard bound 10, a residual of 3 bytes the drain left. -/
+def drained : Claim := ⟨3, fun backlog => decide (10 ≤ backlog), false⟩
+
+/-- Master publishes a backlog no commit arriving fresh would publish. -/
+theorem mutant_master_publishes_what_is_not_due :
+    masterClaim drained = .published 3 ∧ fresh drained.due drained.residual = .skipped := by
+  decide
+
+/-- Trusting the drain without re-reading the bound appends at the bound
+when installs outran the drain. -/
+def trustingClaim (c : Claim) : Result := if c.stopped then .refused else .skipped
+
+def outran : Claim := ⟨12, fun backlog => decide (10 ≤ backlog), false⟩
+
+theorem mutant_trusting_drain_appends_at_bound :
+    outran.due (backlogAtAppend outran (trustingClaim outran)) = true := by decide
+
+theorem vector_recheck_publishes_outran_backlog :
+    prodClaim outran = .published 12 ∧ prodClaim drained = .skipped := by decide
+
+end Recheck
 
 end DecoupledBacklogDrain

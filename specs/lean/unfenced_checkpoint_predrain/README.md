@@ -5,6 +5,7 @@ itself beside WAL-first commits
 (`committed_publication.rs::fence_and_publish_committed_chain`,
 `checkpoint/capture.rs::admit`, `capture/execution.rs::execute`) and why
 `Slice::RepackCheckpoint` (`worth-store-application` `checkpoint/reclaim.rs`)
+and a repack slice's covering checkpoint (`select_sealed_repack_within_request`)
 may run without the Home journal writer.
 
 On master the checkpoint took the install fence first and then published the

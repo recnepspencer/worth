@@ -54,12 +54,13 @@ impl WorldDurableMediumBinding {
 
     /// Claims `subject`'s journal flight for an occurrence riding in another
     /// owner's WAL member, under the same gates an ordinary submission
-    /// passes. The claim lasts until that member's fate settles it.
+    /// passes. The claim lasts until that member's fate settles it. A
+    /// checkpoint capture reservation is waited out rather than refused.
     pub(crate) fn claim_follower_flight(
         self: &Arc<Self>,
         subject: &WorldDurableArtifact,
     ) -> Result<FollowerFlightClaim, WorldDurableMediumDenial> {
-        let mut gates = self.gates.lock().unwrap_or_else(|e| e.into_inner());
+        let mut gates = self.await_capture_release();
         if gates.capture_reserved || gates.home_binding_reserved {
             return Err(WorldDurableMediumDenial::PublicationBusy);
         }

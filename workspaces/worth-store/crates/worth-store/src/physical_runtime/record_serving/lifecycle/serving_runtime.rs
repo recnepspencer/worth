@@ -18,7 +18,8 @@ mod maintenance_checkpoint;
 mod maintenance_run;
 mod repack;
 pub use repack::{
-    PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd, PhysicalSealedRepackCeiling,
+    PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd, PhysicalSealedRepackCandidate,
+    PhysicalSealedRepackCeiling, PhysicalSealedRepackSelection,
 };
 #[cfg(feature = "certification-test-authority")]
 #[path = "serving_runtime/certification/mod.rs"]

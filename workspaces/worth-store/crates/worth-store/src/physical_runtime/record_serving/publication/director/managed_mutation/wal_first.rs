@@ -45,6 +45,7 @@ impl RecordPublicationDirector {
                 .publish_before_append(
                     attempt,
                     PhysicalMutationProvenNoEffectCause::AdmissionDeniedBeforeGroupSeal,
+                    || true,
                 )
                 .map(|()| false);
         }
@@ -52,6 +53,7 @@ impl RecordPublicationDirector {
             self.publish_before_append(
                 attempt,
                 PhysicalMutationProvenNoEffectCause::RetentionPressure,
+                || self.committed_backlog_due(),
             )?;
         }
         Ok(true)
@@ -99,20 +101,25 @@ impl RecordPublicationDirector {
         self.publish_before_append(
             attempt,
             PhysicalMutationProvenNoEffectCause::RetentionPressure,
+            || !self.residency_holds_exact(frames, bytes),
         )?;
         Ok(self.residency_holds_exact(frames, bytes))
     }
 
-    /// Publishes the committed chain before this commit's WAL append. A
-    /// background drain publishing it already is waited out with this
-    /// commit's own cancellation and deadline live; a stop refuses before any
-    /// effect, and a failed publication refuses with `failure`.
+    /// Publishes the committed chain before this commit's WAL append, unless
+    /// `still_due` no longer holds once this commit owns the publication
+    /// serial. A background drain publishing it already is waited out with
+    /// this commit's own cancellation and deadline live, and the bound is
+    /// re-read after it rather than publishing what the drain left; a stop
+    /// refuses before any effect, and a failed publication refuses with
+    /// `failure`.
     fn publish_before_append(
         &self,
         attempt: &PhysicalMutationAttempt,
         failure: PhysicalMutationProvenNoEffectCause,
+        still_due: impl Fn() -> bool,
     ) -> Result<(), PhysicalMutationProvenNoEffectCause> {
-        match self.publish_committed_chain_unless(|| self.pre_seal_denial(attempt)) {
+        match self.publish_committed_chain_unless(|| self.pre_seal_denial(attempt), still_due) {
             Ok(Ok(_)) => Ok(()),
             Ok(Err(_)) => Err(failure),
             Err(stop) => Err(stop),

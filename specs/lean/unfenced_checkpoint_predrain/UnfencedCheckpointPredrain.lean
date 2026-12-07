@@ -1,5 +1,5 @@
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:53-114 sha256:c7b11ed09e3f9aa1e33ae33218ba936a452d1d0da5f1ded5eb89a3d9b181d195
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:141-150 sha256:3b7ac93ac5e6a6887bc90c98a26e6533b61f158153f078aa93d793b9bb769f7d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:45-111 sha256:df745b115bd480a1907efbe549837987ee1c4212886110a371f9877bf327be47
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:139-148 sha256:3b7ac93ac5e6a6887bc90c98a26e6533b61f158153f078aa93d793b9bb769f7d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:93-102 sha256:981a575257c1c14a8a905c101b682e181855e2851ad7802ad8e46e8f42311333
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:186-212 sha256:f2e0bf59a93ca43dd0a91d243582ca3e4f2816714467096ae5dab1f79bbd4899
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:220-264 sha256:61dd0555404b439a759412792aaee0616932738023bb2e035c614107e7811e14
@@ -7,9 +7,9 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/selected_manifest_pins.rs:145-155 sha256:9f114a39db071dd183f5aaf6295833f7b6f168cc24d9e997241ce03bc17d6d33
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture/publication_cutover.rs:98-128 sha256:70ae22591f37af853525a1ef42801597b14ca4350f2f5c8966e35ff076a6c960
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture/execution.rs:27-59 sha256:e27093e64a5ad3b3c082b494198f08da1331d406b6a238902b0a61be77ee959c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:132-205 sha256:b666579df095a47a5bcac81b24e68d7b03d303a0f5daffd1f656414678e70574
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:41-74 sha256:d6677d438d56f17cca62e3a900edb320c2e6d8107d64646bf74f49c37219e083
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:93-100 sha256:fd752d82f098e699c0a052ec0e3ecbb73517da2164414da32cca0464359c0d4e
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:139-212 sha256:b666579df095a47a5bcac81b24e68d7b03d303a0f5daffd1f656414678e70574
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:45-79 sha256:818b4ae1509ae756cc5a1890983eb630da6c2d42630cfb71ff4b1c0de6b65f1d
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:116-167 sha256:9a30a9bed70938592439afa3bcde0df02513042eff6836a26a1ce3d5649488a9
 /-
 Fuzzy Store checkpoint admission: the committed WAL-first chain is pre-drained
 before the install fence, so only the delta installed during the last
@@ -35,7 +35,8 @@ Mirrors (worth-store `physical_runtime/`)
   record_serving/publication/director/managed_mutation/wal_first.rs
     a binding is recorded completed only after install      -> `Action.complete`
   worth-store-application checkpoint/reclaim.rs
-    `Slice::RepackCheckpoint` runs this same checkpoint
+    `Slice::RepackCheckpoint`, and a repack slice's covering
+    checkpoint in `prepare_slice`, run this same checkpoint
     without the Home journal writer: no step here reads it  -> `install_enabled_while_unfenced`
 
 A commit installs into the committed chain (`chain`) once its WAL frame is
