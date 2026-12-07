@@ -139,7 +139,7 @@ impl ReleaseCheckpointBatchV1 {
         write(&self.fate.lsn_start().to_le_bytes());
         write(&self.fate.lsn_end_exclusive().to_le_bytes());
         write(&self.fate.identity_digest());
-        write(&self.fate.payload_digest());
+        write(&self.fate.frame_digest());
         write(&self.candidate_root_generation.to_le_bytes());
         write(self.candidate_root_sha256.bytes());
         if let Some(prior) = self.predecessor {

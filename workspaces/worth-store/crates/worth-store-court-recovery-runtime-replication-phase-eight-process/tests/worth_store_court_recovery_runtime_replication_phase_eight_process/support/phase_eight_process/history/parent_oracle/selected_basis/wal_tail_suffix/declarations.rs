@@ -2,8 +2,7 @@ pub(crate) use {sha2::Digest, sha2::Sha256};
 
 pub(crate) use crate::phase_eight_process::history::parent_oracle::artifact_facts::WalFacts;
 
-pub(crate) const HEADER_BYTES: usize = 116;
-pub(crate) const FOOTER_BYTES: usize = 32;
+pub(crate) const HEADER_BYTES: usize = 88;
 
 pub(crate) struct WalTailSuffix {
     pub(crate) bytes: Vec<u8>,
@@ -67,9 +66,9 @@ pub(crate) fn read_frame(bytes: &[u8]) -> Result<Frame, String> {
     let header = bytes
         .get(..HEADER_BYTES)
         .ok_or_else(|| "selected-basis WAL frame header is truncated".to_owned())?;
-    if header.get(..8) != Some(b"WORTHWAL")
+    if header.get(..8) != Some(b"WRSTWAL1")
         || read_u16(header, 8) != Some(1)
-        || read_u16(header, 10) != Some(116)
+        || read_u16(header, 10) != Some(88)
     {
         return Err("selected-basis WAL frame header is invalid".to_owned());
     }
@@ -80,7 +79,6 @@ pub(crate) fn read_frame(bytes: &[u8]) -> Result<Frame, String> {
     .map_err(|_| "selected-basis WAL payload length overflowed".to_owned())?;
     let length = HEADER_BYTES
         .checked_add(payload_bytes)
-        .and_then(|value| value.checked_add(FOOTER_BYTES))
         .ok_or_else(|| "selected-basis WAL frame length overflowed".to_owned())?;
     let frame = bytes
         .get(..length)
@@ -89,16 +87,12 @@ pub(crate) fn read_frame(bytes: &[u8]) -> Result<Frame, String> {
         .ok_or_else(|| "selected-basis WAL frame omitted start LSN".to_owned())?;
     let end_lsn = read_u64(header, 36)
         .ok_or_else(|| "selected-basis WAL frame omitted end LSN".to_owned())?;
-    let payload = &frame[HEADER_BYTES..HEADER_BYTES + payload_bytes];
-    let payload_digest: [u8; 32] = sha2::Sha256::digest(payload).into();
-    let frame_digest: [u8; 32] =
-        sha2::Sha256::digest(&frame[..HEADER_BYTES + payload_bytes]).into();
+    let payload = &frame[HEADER_BYTES..];
     if read_u64(header, 12).is_none()
         || read_u64(header, 20).is_none()
         || payload_bytes == 0
         || start_lsn >= end_lsn
-        || header[84..116] != payload_digest
-        || frame[HEADER_BYTES + payload_bytes..] != frame_digest
+        || !crate::history::parent_oracle::in_flight::wal_seal_holds(header, payload)
     {
         return Err("selected-basis WAL frame integrity is invalid".to_owned());
     }

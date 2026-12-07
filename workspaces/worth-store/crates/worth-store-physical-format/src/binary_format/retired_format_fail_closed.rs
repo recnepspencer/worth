@@ -4,18 +4,20 @@
 use sha2::{Digest, Sha256};
 
 use crate::integrity::{
-    validate_root_manifest, PhysicalArtifactScope, PhysicalByteRange, PhysicalIntegrityRejection,
-    PhysicalIntegrityVersionAxis, RootManifestIntegrityValidation, UntrustedPhysicalArtifact,
+    validate_root_manifest, validate_wal_frame, PhysicalArtifactScope, PhysicalByteRange,
+    PhysicalIntegrityRejection, PhysicalIntegrityVersionAxis, RootManifestIntegrityValidation,
+    UntrustedPhysicalArtifact, WalFrameIntegrityValidation,
 };
 use crate::store_namespace::{
     ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
+use crate::wal_frame::{encode_wal_frame_v1, WalFrameV1EncodeRequest};
 use crate::{
     encode_data_frame_page_lsn, encode_inline_page, inspect_inline_page, DurableFrameDenial,
     DurableFrameKind, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
     InlinePageDenial, PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId,
     PhysicalPageLsn, PhysicalRecordFormatDeclaration, PhysicalSegmentId, RootManifestDenial,
-    STORE_FORMAT_VERSION,
+    WalSegmentIdentity, STORE_FORMAT_VERSION,
 };
 
 const RETIRED_MAGIC: &[u8; 8] = b"WRC5FRM\0";
@@ -118,4 +120,35 @@ fn retired_data_and_free_space_frames_are_refused_typed_and_left_unwritten() {
         Err(crate::FreeSpaceRoutingDenial::Frame(retired_denial(9)))
     );
     assert_eq!(sha(&retired_header), before);
+}
+
+#[test]
+fn a_retired_wal_frame_is_an_unsupported_store_format_to_integrity_validation() {
+    let mut retired = encode_wal_frame_v1(
+        WalFrameV1EncodeRequest::new(3, 2, 10, 12, b"member", &[7; 40]).unwrap(),
+    );
+    retired[..8].copy_from_slice(b"WORTHWAL");
+    let before = sha(&retired);
+    let store = StoreNamespaceIdentityRecord::new(
+        StoreNamespaceVersion::CURRENT,
+        ProposedStoreIdentity::from_nonzero_bytes([3; 16]).unwrap(),
+    )
+    .published_identity();
+    let scope = PhysicalArtifactScope::wal_frame(
+        store,
+        WalSegmentIdentity::new(3, 2).unwrap(),
+        PhysicalByteRange::new(0, retired.len() as u64).unwrap(),
+    );
+    let WalFrameIntegrityValidation::Rejected(PhysicalIntegrityRejection::Unsupported(posture)) =
+        validate_wal_frame(
+            UntrustedPhysicalArtifact::from_bounded_bytes(&retired),
+            scope,
+        )
+        .0
+    else {
+        panic!("a retired WAL envelope must be an unsupported store format");
+    };
+    assert_eq!(posture.axis(), PhysicalIntegrityVersionAxis::StoreFormat);
+    assert_eq!(posture.observed(), 1);
+    assert_eq!(sha(&retired), before, "refusal writes no byte");
 }

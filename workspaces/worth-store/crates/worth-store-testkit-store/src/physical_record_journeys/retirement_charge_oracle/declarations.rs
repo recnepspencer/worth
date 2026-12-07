@@ -3,8 +3,7 @@ pub use std::path::Path;
 
 pub use {sha2::Digest, sha2::Sha256};
 
-pub const HEADER: usize = 116;
-pub const FOOTER: usize = 32;
+pub const HEADER: usize = 88;
 pub const BINDING_DOMAIN: &[u8] = b"store.physical.mutation-attempt-binding.v1";
 pub const CANONICAL_REDO_DOMAIN: &[u8] = b"store.physical.wal.canonical-redo.v3";
 pub const REWRITE_REDO_DOMAIN: &[u8] = b"store.physical.rewrite-redo.v2";
@@ -99,7 +98,7 @@ pub fn framed_wal(root: &Path) -> Vec<WalFrameInventoryEntry> {
         let mut offset = 0;
         while offset < bytes.len() {
             let header = &bytes[offset..offset + HEADER];
-            assert_eq!(&header[..8], b"WORTHWAL");
+            assert_eq!(&header[..8], b"WRSTWAL1");
             assert_eq!(&header[8..10], &1_u16.to_le_bytes());
             assert_eq!(&header[10..12], &(HEADER as u16).to_le_bytes());
             let start = u64::from_le_bytes(header[28..36].try_into().unwrap());
@@ -108,15 +107,8 @@ pub fn framed_wal(root: &Path) -> Vec<WalFrameInventoryEntry> {
             let payload_len =
                 usize::try_from(u64::from_le_bytes(header[44..52].try_into().unwrap())).unwrap();
             let payload_end = offset + HEADER + payload_len;
-            let frame_end = payload_end + FOOTER;
-            assert_eq!(
-                sha2::Sha256::digest(&bytes[offset + HEADER..payload_end])[..],
-                header[84..116]
-            );
-            assert_eq!(
-                sha2::Sha256::digest(&bytes[offset..payload_end])[..],
-                bytes[payload_end..frame_end]
-            );
+            let frame_end = payload_end;
+            assert!(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::frame_seal_holds(&bytes, offset, frame_end));
             frames.push(WalFrameInventoryEntry {
                 artifact: artifact.clone(),
                 start,

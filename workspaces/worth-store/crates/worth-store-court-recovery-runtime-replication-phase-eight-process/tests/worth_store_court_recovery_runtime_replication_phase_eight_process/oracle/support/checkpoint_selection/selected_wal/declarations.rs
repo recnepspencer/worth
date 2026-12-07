@@ -7,8 +7,9 @@ pub(crate) const CHECKPOINT_CERTIFIED_SCHEMA: u8 = 3;
 pub(crate) const CHECKPOINT_DIRTY_BYTES: usize = 48;
 pub(crate) const CHECKPOINT_COMPACTION_BYTES: usize = 16;
 pub(crate) const CHECKPOINT_PREFIX_BYTES: usize = 16;
-pub(crate) const WAL_HEADER_BYTES: usize = 116;
-pub(crate) const WAL_FOOTER_BYTES: usize = 32;
+pub(crate) const WAL_HEADER_BYTES: usize = 88;
+/// The CRC32C seal covers the header bytes before it, then the payload.
+pub(crate) const WAL_SEAL_OFFSET: usize = 84;
 
 pub(crate) struct Frame {
     pub(crate) offset: usize,
@@ -227,23 +228,18 @@ pub(crate) fn wal_frame(
     let start = read_u64(header, 28)?;
     let end = read_u64(header, 36)?;
     let payload = usize::try_from(read_u64(header, 44)?).ok()?;
-    let frame_end = offset.checked_add(
-        WAL_HEADER_BYTES
-            .checked_add(payload)?
-            .checked_add(WAL_FOOTER_BYTES)?,
-    )?;
+    let frame_end = offset.checked_add(WAL_HEADER_BYTES.checked_add(payload)?)?;
     let frame = bytes.get(offset..frame_end)?;
-    let body = frame.get(WAL_HEADER_BYTES..WAL_HEADER_BYTES + payload)?;
-    (header.get(..8) == Some(b"WORTHWAL")
+    let body = frame.get(WAL_HEADER_BYTES..)?;
+    (header.get(..8) == Some(b"WRSTWAL1")
         && read_u16(header, 8) == Some(1)
         && read_u16(header, 10) == Some(WAL_HEADER_BYTES as u16)
         && read_u64(header, 12) == Some(segment)
         && read_u64(header, 20) == Some(generation)
         && payload > 0
         && start < end
-        && sha2::Sha256::digest(body)[..] == header[84..116]
-        && sha2::Sha256::digest(&frame[..WAL_HEADER_BYTES + payload])[..]
-            == frame[WAL_HEADER_BYTES + payload..])
+        && crc32c(&[&header[..WAL_SEAL_OFFSET], body].concat()).to_le_bytes()
+            == header[WAL_SEAL_OFFSET..WAL_HEADER_BYTES])
         .then_some(Frame {
             offset,
             end_offset: frame_end,

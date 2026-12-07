@@ -9,6 +9,11 @@ Mirrors
     * `byte_round`                    -> `sarwate`
     * `update`                        -> `update`
     * `checksum`                      -> `checksum`
+    * `Crc32cStream::{begin, update, finish}`
+                                      -> `checksum`: `begin` is the `!0`
+                                         register, each `update` one fold
+                                         step over a part, `finish` the
+                                         final complement
 
 The definition is the bit-at-a-time loop the Store used before: per byte,
 `crc ^= byte` then eight `bit_step`s (`byteSpec`, `checksumSpec`). Every
@@ -34,7 +39,7 @@ The decided vectors are reproduced by the Rust court
 (`checksum_reproduces_the_lean_model_vectors`).
 -/
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c.rs:25-55 sha256:7ac1d33b6a16d8aa24ae61dd313c0bdf818d5f2c380f523b1fb3ddb450761d46
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c.rs:70-106 sha256:e1bcd95bb6a708b01a37c6f2ffbf5a4b41422a10456cfaf1183da8e375f50bd5
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/crc32c.rs:70-131 sha256:58bb95ba0904e12e76643cadbe9cf2fb538d480ac11390ca4eb592f5651989be
 
 namespace Crc32cSlicing
 
@@ -322,7 +327,7 @@ theorem update_eq (c : Reg) (bytes : List Byte) : update c bytes = crcSpec c byt
     simp [crcSpec, List.foldl]
   | case2 c rest _ => exact foldl_sarwate c rest
 
-/-- `checksum`: `!parts.fold(!0, update)`. -/
+/-- `checksum` and `Crc32cStream`: `!parts.fold(!0, update)`. -/
 def checksum (parts : List (List Byte)) : Reg := ~~~(parts.foldl update (~~~0#32))
 
 /-- The bit-at-a-time definition the Store used before: `!crc` after every

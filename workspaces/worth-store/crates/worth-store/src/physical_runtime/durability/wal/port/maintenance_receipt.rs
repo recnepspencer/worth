@@ -33,7 +33,8 @@ impl DurableMaintenanceReceipt {
     pub(in crate::physical_runtime) const fn interval(&self) -> (u64, u64, u64, u64, u64, u64) {
         self.interval
     }
-    /// Exact encoded C9 header identity and payload digests after synchronization.
+    /// The sealed frame's declared identity digest and its frame digest
+    /// (`WalFrameV1Header::frame_digest`) after synchronization.
     #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime) const fn frame_digests(&self) -> Option<([u8; 32], [u8; 32])> {
         self.frame_digests

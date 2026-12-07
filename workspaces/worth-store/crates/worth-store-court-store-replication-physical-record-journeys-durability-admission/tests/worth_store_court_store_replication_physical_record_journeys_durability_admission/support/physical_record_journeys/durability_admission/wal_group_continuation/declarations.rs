@@ -36,8 +36,9 @@ pub(crate) use {
     worth_store_testkit_store::physical_record_journeys::success,
 };
 
-// The current recovery projection makes the two-member group 35_320 bytes.
-pub(crate) const SEGMENT_BYTES: u64 = 35_320;
+// The current recovery projection makes the two-member group 2_674 bytes:
+// two 88-byte `WRSTWAL1` headers each carrying a 1,249-byte projection.
+pub(crate) const SEGMENT_BYTES: u64 = 2_674;
 
 pub(crate) fn media_failing_rotated_group_suffix(
     root: &Path,

@@ -62,12 +62,12 @@ impl PhysicalCurrentRootOwner {
         let ReleaseCustodyHeadMutationV1::Upsert { next, .. } = head_effect.mutation() else {
             return Err(ReleaseCertificateCapacityDenial::SelectedFactMismatch);
         };
-        let Some((start, end, identity_digest, payload_digest)) =
+        let Some((start, end, identity_digest, frame_digest)) =
             completed.wal_frame_header_witness()
         else {
             return Err(ReleaseCertificateCapacityDenial::SelectedFactMismatch);
         };
-        let fate = ReleasedDropWalFateWitnessV1::new(start, end, identity_digest, payload_digest)
+        let fate = ReleasedDropWalFateWitnessV1::new(start, end, identity_digest, frame_digest)
             .map_err(|_| ReleaseCertificateCapacityDenial::SelectedFactMismatch)?;
         if !active.is_selected_drop_mutation(completed.mutation_identity())
             || active.selected_root_cell() != current_cell

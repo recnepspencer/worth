@@ -25,7 +25,7 @@ pub(in crate::physical_runtime) struct PhysicalWalRuntimeOwner {
 struct PlannedMaintenanceFrame {
     payload_digest: [u8; 32],
     frame_identity_digest: [u8; 32],
-    frame_payload_digest: [u8; 32],
+    frame_digest: [u8; 32],
     frame_bytes: u64,
     frontier: WalAppendFrontier,
     segment: worth_store_physical_format::wal::WalSegmentId,

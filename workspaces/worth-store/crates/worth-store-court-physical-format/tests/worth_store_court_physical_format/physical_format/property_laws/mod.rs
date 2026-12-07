@@ -10,8 +10,7 @@ use worth_store_physical_format::{
     },
     wal_frame::{
         decode_bounded_wal_frame_v1, decode_wal_frame_v1_header, encode_wal_frame_v1,
-        wal_frame_v1_declared_identity_digest, WalFrameV1EncodeRequest, WAL_FRAME_V1_FOOTER_BYTES,
-        WAL_FRAME_V1_HEADER_BYTES,
+        wal_frame_v1_declared_identity_digest, WalFrameV1EncodeRequest, WAL_FRAME_V1_HEADER_BYTES,
     },
     DurableRootSelector, ExtentChunkCoordinate, InlineRecordAppend, PersistedRecordIdentity,
     PhysicalExtentId, PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId,
@@ -57,10 +56,7 @@ proptest! {
         )
         .expect("valid WAL encode request");
         let encoded = encode_wal_frame_v1(req);
-        prop_assert_eq!(
-            encoded.len(),
-            WAL_FRAME_V1_HEADER_BYTES + payload.len() + WAL_FRAME_V1_FOOTER_BYTES
-        );
+        prop_assert_eq!(encoded.len(), WAL_FRAME_V1_HEADER_BYTES + payload.len());
 
         let decoded = decode_bounded_wal_frame_v1(&encoded).expect("valid WAL frame decodes");
         let hdr = decoded.header();
@@ -80,7 +76,7 @@ proptest! {
             .unwrap();
         prop_assert_eq!(decode_wal_frame_v1_header(raw_hdr).expect("header decodes"), hdr);
 
-        // Any single-bit flip anywhere in header, payload, or footer must be rejected.
+        // Any single-bit flip anywhere in header or payload must be rejected.
         let mut corrupted = encoded.clone();
         let idx = flip_pos % corrupted.len();
         corrupted[idx] ^= 1_u8 << flip_bit;

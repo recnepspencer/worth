@@ -65,7 +65,7 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn match
         || frame.lsn_start() != witness.lsn_start()
         || frame.lsn_end() != witness.lsn_end_exclusive()
         || frame.identity_digest() != witness.identity_digest()
-        || frame.payload_digest() != witness.payload_digest()
+        || frame.frame_digest() != witness.frame_digest()
     {
         return false;
     }

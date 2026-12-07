@@ -1,7 +1,4 @@
-use crate::wal_frame::{
-    WalFrameV1BoundedDecodeDenial, WalFrameV1ChecksumMismatch, WalFrameV1Denial,
-    WAL_FRAME_V1_FOOTER_BYTES,
-};
+use crate::wal_frame::{WalFrameV1BoundedDecodeDenial, WalFrameV1Denial};
 use crate::WalSegmentIdentity;
 
 use crate::integrity::localization::{
@@ -19,7 +16,6 @@ const SEGMENT: WalFrameFieldRange = WalFrameFieldRange::new(12, 8);
 const GENERATION: WalFrameFieldRange = WalFrameFieldRange::new(20, 8);
 const LSN_RANGE: WalFrameFieldRange = WalFrameFieldRange::new(28, 16);
 const PAYLOAD_LENGTH: WalFrameFieldRange = WalFrameFieldRange::new(44, 8);
-const PAYLOAD_CHECKSUM: WalFrameFieldRange = WalFrameFieldRange::new(84, 32);
 
 #[derive(Debug, Clone, Copy)]
 struct WalFrameFieldRange {
@@ -92,9 +88,15 @@ pub(super) fn from_bounded_denial(
             PhysicalFormatField::EncodedLength,
             PhysicalBlastRadius::CanonicalFrame,
         ),
-        WalFrameV1BoundedDecodeDenial::ChecksumMismatch(mismatch) => {
-            checksum_mismatch(scope, mismatch)
-        }
+        // One seal covers the header prefix and the payload, so a mismatch
+        // cannot name which covered byte is damaged: the frame is.
+        WalFrameV1BoundedDecodeDenial::SealMismatch { .. } => damaged(
+            scope,
+            PhysicalDamageCause::ChecksumMismatch,
+            scope.byte_range(),
+            None,
+            PhysicalBlastRadius::CanonicalFrame,
+        ),
     }
 }
 
@@ -135,6 +137,13 @@ fn from_header_denial(
             PhysicalFormatField::Magic,
             PhysicalBlastRadius::CompleteArtifact,
         ),
+        WalFrameV1Denial::UnsupportedStoreFormatVersion { found, .. } => {
+            PhysicalIntegrityRejection::Unsupported(UnsupportedPhysicalIntegrityVersion::new(
+                scope,
+                PhysicalIntegrityVersionAxis::StoreFormat,
+                u32::from(found),
+            ))
+        }
         WalFrameV1Denial::UnsupportedVersion(observed) => {
             PhysicalIntegrityRejection::Unsupported(UnsupportedPhysicalIntegrityVersion::new(
                 scope,
@@ -185,42 +194,6 @@ fn from_header_denial(
             PhysicalBlastRadius::CanonicalFrame,
         ),
     }
-}
-
-fn checksum_mismatch(
-    scope: PhysicalArtifactScope,
-    mismatch: WalFrameV1ChecksumMismatch,
-) -> PhysicalIntegrityRejection {
-    match (mismatch.payload_checksum(), mismatch.frame_checksum()) {
-        (true, false) => field_damage(
-            scope,
-            PhysicalDamageCause::ChecksumMismatch,
-            PAYLOAD_CHECKSUM,
-            PhysicalFormatField::Checksum,
-            PhysicalBlastRadius::DamagedRange,
-        ),
-        (false, true) => field_damage(
-            scope,
-            PhysicalDamageCause::ChecksumMismatch,
-            footer_field(scope),
-            PhysicalFormatField::Checksum,
-            PhysicalBlastRadius::DamagedRange,
-        ),
-        (true, true) | (false, false) => damaged(
-            scope,
-            PhysicalDamageCause::ChecksumMismatch,
-            scope.byte_range(),
-            None,
-            PhysicalBlastRadius::CanonicalFrame,
-        ),
-    }
-}
-
-fn footer_field(scope: PhysicalArtifactScope) -> WalFrameFieldRange {
-    WalFrameFieldRange::new(
-        scope.byte_range().length() - WAL_FRAME_V1_FOOTER_BYTES as u64,
-        WAL_FRAME_V1_FOOTER_BYTES as u64,
-    )
 }
 
 fn field_damage(

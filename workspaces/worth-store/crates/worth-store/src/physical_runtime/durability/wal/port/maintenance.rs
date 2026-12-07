@@ -58,10 +58,12 @@ impl PhysicalWalAppendPort {
             return self.finish_written_maintenance(&artifact, payload_digest);
         }
         let (artifact, segment, generation, offset, frame) = self
-            .plan_maintenance_frame(payload)
+            .plan_maintenance_frame(payload, payload_digest)
             .map_err(|()| {
-            ScheduledMaintenanceDenial::NotStarted(PhysicalWalAppendFailureCause::RuntimeReleased)
-        })?;
+                ScheduledMaintenanceDenial::NotStarted(
+                    PhysicalWalAppendFailureCause::RuntimeReleased,
+                )
+            })?;
         let disposition = if offset == 0 {
             PhysicalWalFrameWriteDisposition::CreateSegment
         } else {

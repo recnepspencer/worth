@@ -100,9 +100,34 @@ fn update(mut crc: u32, bytes: &[u8]) -> u32 {
 }
 
 pub(crate) fn checksum(parts: &[&[u8]]) -> u32 {
-    #[cfg(feature = "certification-test-authority")]
-    CHECKSUM_INVOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
-    !parts.iter().fold(!0_u32, |crc, part| update(crc, part))
+    let mut stream = Crc32cStream::begin();
+    for part in parts {
+        stream.update(part);
+    }
+    stream.finish()
+}
+
+/// One CRC32C calculation fed in pieces, for bounded streaming readers. It is
+/// one invocation however many pieces it consumes, and its value is the
+/// `checksum` of their concatenation.
+pub(crate) struct Crc32cStream {
+    crc: u32,
+}
+
+impl Crc32cStream {
+    pub(crate) fn begin() -> Self {
+        #[cfg(feature = "certification-test-authority")]
+        CHECKSUM_INVOCATIONS.with(|count| count.set(count.get().saturating_add(1)));
+        Self { crc: !0_u32 }
+    }
+
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
+        self.crc = update(self.crc, bytes);
+    }
+
+    pub(crate) const fn finish(self) -> u32 {
+        !self.crc
+    }
 }
 
 #[cfg(test)]

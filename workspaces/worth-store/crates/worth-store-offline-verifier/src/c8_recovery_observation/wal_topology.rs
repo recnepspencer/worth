@@ -49,7 +49,6 @@ fn validate_order(
 
 #[cfg(test)]
 mod tests {
-    use sha2::{Digest, Sha256};
 
     use super::super::{
         observe_recovery_artifacts, RecoveryObserverLimits, RecoveryObserverObservationDenial,
@@ -229,21 +228,19 @@ mod tests {
     }
 
     fn frame(segment: u64, generation: u64, start: u64, end: u64, payload: &[u8]) -> Vec<u8> {
-        let mut header = vec![0; 116];
-        header[..8].copy_from_slice(b"WORTHWAL");
+        let mut header = vec![0; 88];
+        header[..8].copy_from_slice(b"WRSTWAL1");
         header[8..10].copy_from_slice(&1_u16.to_le_bytes());
-        header[10..12].copy_from_slice(&116_u16.to_le_bytes());
+        header[10..12].copy_from_slice(&88_u16.to_le_bytes());
         header[12..20].copy_from_slice(&segment.to_le_bytes());
         header[20..28].copy_from_slice(&generation.to_le_bytes());
         header[28..36].copy_from_slice(&start.to_le_bytes());
         header[36..44].copy_from_slice(&end.to_le_bytes());
         header[44..52].copy_from_slice(&(payload.len() as u64).to_le_bytes());
-        let payload_digest: [u8; 32] = Sha256::digest(payload).into();
-        header[84..116].copy_from_slice(&payload_digest);
+        let seal = super::super::physical_format::crc32c(&[&header[..84], payload]);
+        header[84..88].copy_from_slice(&seal.to_le_bytes());
         let mut frame = header;
         frame.extend_from_slice(payload);
-        let frame_digest: [u8; 32] = Sha256::digest(&frame).into();
-        frame.extend_from_slice(&frame_digest);
         frame
     }
 

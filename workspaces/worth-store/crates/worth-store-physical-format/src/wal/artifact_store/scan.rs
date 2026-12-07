@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::inventory::{
     WalArtifactInventory, WalArtifactInventoryIdentity, WalArtifactInventoryScan,
-    WalArtifactObservation, WalArtifactScanCounters,
+    WalArtifactObservation, WalArtifactObservationCheck, WalArtifactScanCounters,
 };
 use super::prefix_scan::{scan_segment_reader, WalFrameObservation, WAL_SCAN_BUFFER_BYTES};
 use super::WalArtifactStoreDenial;
@@ -54,7 +54,7 @@ fn scan_wal_segment(
                 path: path.clone(),
                 offset: frame.payload_offset,
                 byte_count: frame.payload_bytes,
-                digest: frame.payload_digest,
+                check: WalArtifactObservationCheck::WalFrameSeal(frame.header),
             });
         },
     )?;
@@ -108,7 +108,7 @@ fn scan_checkpoint_artifacts(
                 path,
                 offset: 0,
                 byte_count,
-                digest,
+                check: WalArtifactObservationCheck::ArtifactSha256(digest),
             });
         }
     }

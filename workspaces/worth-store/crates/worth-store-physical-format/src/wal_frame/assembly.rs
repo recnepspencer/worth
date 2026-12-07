@@ -1,20 +1,19 @@
 //! One WAL v1 frame assembled in a writer-owned buffer.
 //!
 //! The buffer holds the header slot, then the payload the writer appends.
-//! Sealing writes the header into its slot and appends the footer, so the
-//! payload is hashed where it already lies instead of being copied into a
-//! second frame buffer first. The sealed bytes are exactly the bytes
-//! `encode_wal_frame_v1` produces for the same coordinates, identity and
-//! payload.
+//! Sealing stamps every header field, computes the one CRC32C seal over the
+//! header bytes before the seal and the payload where it already lies, and
+//! writes the sealed header into its slot. There is no footer and no second
+//! frame buffer. The sealed bytes are exactly the bytes `encode_wal_frame_v1`
+//! produces for the same coordinates, identity and payload.
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
-use super::header::write_header;
+use super::header::{sealed_header_digest, write_unsealed_header};
+use super::seal::wal_frame_v1_seal;
 use super::{
     decode_wal_frame_v1_header, wal_frame_v1_declared_identity_digest, EncodedWalFrameV1,
-    WalFrameV1Denial, WalFrameV1Header, WalSegmentIdentity, WAL_FRAME_V1_FOOTER_BYTES,
-    WAL_FRAME_V1_HEADER_BYTES,
+    WalFrameV1Denial, WalFrameV1Header, WalSegmentIdentity, WAL_FRAME_V1_HEADER_BYTES,
+    WAL_FRAME_V1_SEAL_OFFSET,
 };
 
 /// The segment and LSN range one frame declares, checked as frame encoding
@@ -71,9 +70,9 @@ impl<'b> WalFrameV1Assembly<'b> {
         self.frame
     }
 
-    /// Writes the header over its slot and appends the footer. The payload is
-    /// every byte after the slot; an empty payload, including a buffer cut
-    /// into the slot, is refused.
+    /// Stamps the header, seals it with the payload in one CRC32C pass and
+    /// writes it over its slot. The payload is every byte after the slot; an
+    /// empty payload, including a buffer cut into the slot, is refused.
     pub fn seal(
         self,
         coordinates: WalFrameV1Coordinates,
@@ -84,26 +83,22 @@ impl<'b> WalFrameV1Assembly<'b> {
             .get(WAL_FRAME_V1_HEADER_BYTES..)
             .filter(|payload| !payload.is_empty())
             .ok_or(WalFrameV1Denial::EmptyPayload)?;
-        let header_bytes = write_header(
+        let mut header = write_unsealed_header(
             coordinates.identity.segment().get(),
             coordinates.identity.generation().get(),
             coordinates.lsn_start,
             coordinates.lsn_end,
             wal_frame_v1_declared_identity_digest(declared_identity),
-            Sha256::digest(payload).into(),
-            payload.len(),
+            payload.len() as u64,
         );
-        self.frame[..WAL_FRAME_V1_HEADER_BYTES].copy_from_slice(&header_bytes);
-        let mut digest = Sha256::new();
-        digest.update(&*self.frame);
-        let footer: [u8; WAL_FRAME_V1_FOOTER_BYTES] = digest.clone().finalize().into();
-        self.frame.extend_from_slice(&footer);
-        digest.update(footer);
+        let seal = wal_frame_v1_seal(&header, payload);
+        header[WAL_FRAME_V1_SEAL_OFFSET..].copy_from_slice(&seal.to_le_bytes());
+        self.frame[..WAL_FRAME_V1_HEADER_BYTES].copy_from_slice(&header);
         Ok(SealedWalFrameV1 {
             bytes: self.frame,
-            header: decode_wal_frame_v1_header(&header_bytes)
+            header: decode_wal_frame_v1_header(&header)
                 .expect("checked coordinates and a nonempty payload write an admissible header"),
-            frame_digest: digest.finalize().into(),
+            frame_digest: sealed_header_digest(&header),
         })
     }
 }
@@ -124,7 +119,7 @@ impl SealedWalFrameV1<'_> {
         self.header
     }
 
-    /// SHA-256 of the complete frame, footer included.
+    /// The frame's identity, `WalFrameV1Header::frame_digest`.
     pub const fn frame_digest(&self) -> [u8; 32] {
         self.frame_digest
     }

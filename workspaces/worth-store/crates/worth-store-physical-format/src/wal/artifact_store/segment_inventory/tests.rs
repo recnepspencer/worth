@@ -8,6 +8,7 @@ use crate::wal::{
     plan_wal_frame_append, LogSequenceNumber, WalAppendFrontier, WalLsnRange, WalSegmentGeneration,
     WalSegmentId,
 };
+use crate::wal_frame::WAL_FRAME_V1_HEADER_BYTES;
 
 fn identity() -> WalSegmentArtifactIdentity {
     WalSegmentArtifactIdentity::new(
@@ -139,7 +140,7 @@ fn active_tail_admits_only_a_partial_frame_after_a_verified_prefix() {
     let first_bytes = inspect_complete_wal_segment(identity(), &bytes)
         .unwrap()
         .byte_count()
-        - (116 + b"payload-b".len() + 32) as u64;
+        - (WAL_FRAME_V1_HEADER_BYTES + b"payload-b".len()) as u64;
     let retained = first_bytes as usize + 37;
     let active = inspect_verified_wal_active_tail(identity(), &bytes[..retained]).unwrap();
     let interrupted = active.interrupted_tail().unwrap();
@@ -155,7 +156,7 @@ fn active_tail_rejects_partial_first_frame_and_complete_digest_damage() {
     let bytes = two_frames();
     assert!(inspect_verified_wal_active_tail(identity(), &bytes[..37]).is_err());
     let mut damaged = bytes;
-    damaged[116] ^= 0xff;
+    damaged[WAL_FRAME_V1_HEADER_BYTES] ^= 0xff;
     assert!(inspect_verified_wal_active_tail(identity(), &damaged).is_err());
 }
 
@@ -168,7 +169,7 @@ fn interrupted_segment_start_is_distinct_from_a_verified_segment() {
     assert!(inspect_interrupted_wal_segment_start(identity(), &bytes).is_err());
 
     let mut damaged = bytes;
-    damaged[116] ^= 0xff;
+    damaged[WAL_FRAME_V1_HEADER_BYTES] ^= 0xff;
     assert!(inspect_interrupted_wal_segment_start(identity(), &damaged).is_err());
 }
 

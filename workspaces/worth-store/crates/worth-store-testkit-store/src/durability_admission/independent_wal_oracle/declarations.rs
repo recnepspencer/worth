@@ -5,8 +5,7 @@ pub use super::attempt_binding::{
 
 pub use std::ops::Range;
 
-pub const FRAME_HEADER_BYTES: usize = 116;
-pub const FRAME_FOOTER_BYTES: usize = 32;
+pub const FRAME_HEADER_BYTES: usize = 88;
 pub const BINDING_DOMAIN: &[u8] = b"store.physical.mutation-attempt-binding.v1";
 
 pub use {crate::durability_admission::independent_wal_oracle::copy_intent::produced_copy_intents};
@@ -38,8 +37,8 @@ impl crate::physical_record_journeys::durability_admission::independent_wal_orac
 }
 
 pub fn independent_frame_payload(bytes: &[u8]) -> Result<&[u8], BindingInspectionDenial> {
-    if bytes.len() < FRAME_HEADER_BYTES + FRAME_FOOTER_BYTES
-        || bytes.get(..8) != Some(b"WORTHWAL".as_slice())
+    if bytes.len() < FRAME_HEADER_BYTES
+        || bytes.get(..8) != Some(b"WRSTWAL1".as_slice())
         || read_u16_at(bytes, 8)? != 1
         || usize::from(read_u16_at(bytes, 10)?) != FRAME_HEADER_BYTES
     {
@@ -51,11 +50,7 @@ pub fn independent_frame_payload(bytes: &[u8]) -> Result<&[u8], BindingInspectio
     let payload_end = FRAME_HEADER_BYTES.checked_add(payload_bytes).ok_or(
         crate::durability_admission::independent_wal_oracle::BindingInspectionDenial::InvalidFrame,
     )?;
-    if payload_end
-        .checked_add(FRAME_FOOTER_BYTES)
-        .filter(|end| *end == bytes.len())
-        .is_none()
-    {
+    if payload_end != bytes.len() {
         return Err(crate::durability_admission::independent_wal_oracle::BindingInspectionDenial::InvalidFrame);
     }
     Ok(&bytes[FRAME_HEADER_BYTES..payload_end])

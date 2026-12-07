@@ -4,8 +4,7 @@ pub use crate::durability_admission::independent_wal_oracle::BindingInspectionDe
 
 pub const RETIREMENT_DOMAIN: &[u8] = b"store.physical.retirement.v2";
 pub const REWRITE_DOMAIN: &[u8] = b"store.physical.rewrite-redo.v2";
-pub const FRAME_HEADER_BYTES: usize = 116;
-pub const FRAME_FOOTER_BYTES: usize = 32;
+pub const FRAME_HEADER_BYTES: usize = 88;
 pub const PAYLOAD_LENGTH_AT: usize = 44;
 pub const BODY_BYTES: usize = 121;
 
@@ -165,7 +164,7 @@ pub fn file_retirement_payloads(path: &Path) -> Vec<IndependentRetirementRedo> {
     let mut found = Vec::new();
     let mut offset = 0;
     while let Some(payload) = frame_payload(&bytes, offset) {
-        offset += FRAME_HEADER_BYTES + payload.len() + FRAME_FOOTER_BYTES;
+        offset += FRAME_HEADER_BYTES + payload.len();
         match inspect_retirement_redo(payload) {
             Ok(record) => found.push(record),
             Err(crate::durability_admission::independent_wal_oracle::BindingInspectionDenial::DomainMismatch) => {}
@@ -177,14 +176,13 @@ pub fn file_retirement_payloads(path: &Path) -> Vec<IndependentRetirementRedo> {
 
 pub fn frame_payload(bytes: &[u8], offset: usize) -> Option<&[u8]> {
     let header = bytes.get(offset..offset.checked_add(FRAME_HEADER_BYTES)?)?;
-    if header.get(..8) != Some(b"WORTHWAL".as_slice()) {
+    if header.get(..8) != Some(b"WRSTWAL1".as_slice()) {
         return None;
     }
     let length = header.get(PAYLOAD_LENGTH_AT..PAYLOAD_LENGTH_AT + 8)?;
     let length = usize::try_from(u64::from_le_bytes(length.try_into().ok()?)).ok()?;
     let start = offset + FRAME_HEADER_BYTES;
     let end = start.checked_add(length)?;
-    bytes.get(end..end.checked_add(FRAME_FOOTER_BYTES)?)?;
     bytes.get(start..end)
 }
 

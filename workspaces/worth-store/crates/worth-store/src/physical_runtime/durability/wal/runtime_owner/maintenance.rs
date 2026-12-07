@@ -1,10 +1,13 @@
 use super::*;
-use sha2::{Digest, Sha256};
 
 impl PhysicalWalRuntimeOwner {
+    /// Plans the frame carrying `payload`, whose record digest the caller
+    /// computed once. The sealed frame's header is the encoder's own; the
+    /// frame is not decoded or hashed again.
     pub(in crate::physical_runtime) fn plan_maintenance_frame(
         &self,
         payload: &[u8],
+        payload_digest: [u8; 32],
     ) -> Result<
         (
             ArtifactTreeFile,
@@ -81,16 +84,12 @@ impl PhysicalWalRuntimeOwner {
             return Err(());
         }
         let sealed = planned.frame().sealed_frame().clone();
-        let frame =
-            worth_store_physical_format::wal_frame::decode_bounded_wal_frame_v1(sealed.bytes())
-                .map_err(|_| ())?;
-        let header = frame.header();
-        let payload_digest: [u8; 32] = Sha256::digest(payload).into();
+        let header = sealed.header();
         if header.segment_id() != state.frontier.segment().get()
             || header.generation() != state.frontier.generation().get()
             || header.lsn_start() != start.get()
             || header.lsn_end() != end.get()
-            || header.payload_digest() != payload_digest
+            || header.payload_bytes() != payload.len() as u64
         {
             return Err(());
         }
@@ -103,7 +102,7 @@ impl PhysicalWalRuntimeOwner {
         state.maintenance = Some(PlannedMaintenanceFrame {
             payload_digest,
             frame_identity_digest: header.identity_digest(),
-            frame_payload_digest: header.payload_digest(),
+            frame_digest: sealed.frame_digest(),
             frame_bytes: sealed.bytes().len() as u64,
             frontier: planned.resulting_frontier(),
             segment: state.frontier.segment(),
@@ -163,7 +162,7 @@ impl PhysicalWalRuntimeOwner {
             .maintenance
             .as_ref()
             .filter(|planned| planned.payload_digest == payload_digest && state.awaiting_barrier)
-            .map(|planned| (planned.frame_identity_digest, planned.frame_payload_digest))
+            .map(|planned| (planned.frame_identity_digest, planned.frame_digest))
     }
 
     pub(in crate::physical_runtime) fn note_maintenance_written(&self) {

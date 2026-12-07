@@ -6,9 +6,7 @@
 //! Eliding a page gap removes at least 16 bytes and adds one length field.
 //! The field widths follow canonical redo, the projection and the envelope.
 
-use worth_store_physical_format::integrity_declarations::families::{
-    WAL_FRAME_V1_FOOTER_BYTES, WAL_FRAME_V1_HEADER_BYTES,
-};
+use worth_store_physical_format::integrity_declarations::families::WAL_FRAME_V1_HEADER_BYTES;
 use worth_store_physical_format::{
     DURABLE_EXTENT_FRAME_HEADER_BYTES, DURABLE_INLINE_SLOT_BYTES,
     EXTENT_ARENA_MANIFEST_FRAME_BYTES, EXTENT_CHUNK_METADATA_BYTES,
@@ -46,7 +44,7 @@ const RECOVERY_PROJECTION: u64 = FIELD
     + 1
     + 1;
 const REDO_ENVELOPE: u64 = FIELD + b"store.physical.wal.canonical-redo.v3".len() as u64 + 8 + FIELD;
-const MEMBER_ENVELOPE: u64 = (WAL_FRAME_V1_HEADER_BYTES + WAL_FRAME_V1_FOOTER_BYTES) as u64
+const MEMBER_ENVELOPE: u64 = WAL_FRAME_V1_HEADER_BYTES as u64
     + 2 * FIELD
     + ATTEMPT_BINDING
     + REDO_ENVELOPE

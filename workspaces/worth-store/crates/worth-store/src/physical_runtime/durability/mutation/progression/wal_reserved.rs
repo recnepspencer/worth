@@ -185,8 +185,8 @@ impl WalRangeReservedPhysicalMutation {
         self.basis.frame.frame().encoded_frame()
     }
 
-    /// The sealed frame; a clone shares its one allocation and its sealed
-    /// digest with the effect that writes it.
+    /// The sealed frame; a clone shares its one allocation and its frame
+    /// identity with the effect that writes it.
     pub(in crate::physical_runtime) fn sealed_frame(
         &self,
     ) -> &worth_store_physical_format::wal_frame::EncodedWalFrameV1 {
@@ -201,9 +201,8 @@ impl WalRangeReservedPhysicalMutation {
     }
 
     pub(in crate::physical_runtime) fn encoded_redo(&self) -> &[u8] {
-        use worth_store_physical_format::wal_frame::WAL_FRAME_V1_FOOTER_BYTES;
         let frame = self.encoded_frame();
-        let end = frame.len() - WAL_FRAME_V1_FOOTER_BYTES;
+        let end = frame.len();
         &frame[end - self.redo().encoded_bytes()..end]
     }
 
@@ -274,7 +273,7 @@ impl WalRangeReservedPhysicalMutationBasis {
             header.lsn_start(),
             header.lsn_end(),
             header.identity_digest(),
-            header.payload_digest(),
+            self.frame.frame().frame_digest(),
         ))
     }
 

@@ -59,9 +59,10 @@ pub(crate) fn crc32c(bytes: &[u8]) -> u32 {
     !value
 }
 
-pub(crate) fn reseal_footer(wal: &mut Vec<u8>) {
-    let footer = sha2::Sha256::digest(&wal);
-    wal.extend_from_slice(&footer);
+/// Writes the CRC32C seal over the 84 header bytes before it and the payload.
+pub(crate) fn reseal_frame(wal: &mut [u8]) {
+    let seal = crc32c(&[&wal[..84], &wal[88..]].concat());
+    wal[84..88].copy_from_slice(&seal.to_le_bytes());
 }
 
 pub(crate) fn append_field(target: &mut Vec<u8>, field: &[u8]) {
