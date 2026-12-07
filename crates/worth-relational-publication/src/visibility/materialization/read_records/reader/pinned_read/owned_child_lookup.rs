@@ -133,12 +133,14 @@ fn seek(
     };
     let row = rows.try_find_by(|row| {
         checkpoint(context, lookup.comparison_work()).map_err(Cause::from)?;
-        execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
         let [value] = row.ordering_values() else {
             return Err(unavailable);
         };
         *examined += 1;
         Ok(value.value().cmp(lookup.key))
     })?;
-    Ok(row.map(|row| (row.child_entity_id(), row.relation_id())))
+    Ok(row.map(|row| {
+        execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
+        (row.child_entity_id(), row.relation_id())
+    }))
 }

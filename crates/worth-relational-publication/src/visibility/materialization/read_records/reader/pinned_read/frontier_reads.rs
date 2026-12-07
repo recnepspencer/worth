@@ -134,7 +134,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
             .bounded_entity_field_equals_for_frontier_in_state(
                 &self.basis,
                 self.schema(),
-                || contracts::execution::request_custody::check_request(request),
+                request,
                 entities,
                 kind,
                 locator,

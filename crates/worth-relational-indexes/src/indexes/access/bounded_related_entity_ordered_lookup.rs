@@ -192,9 +192,6 @@ fn select_page(
         None => 0,
         Some(boundary) => entries
             .binary_search_by(|entry| {
-                if let Some(ledger) = ledger {
-                    ledger.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
-                }
                 seek_comparison_count += 1;
                 compare_related_entries(entry, boundary.entry(), ordering)
             })

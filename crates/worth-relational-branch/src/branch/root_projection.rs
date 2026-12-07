@@ -63,7 +63,6 @@ impl<'a> SnapshotProjectionRoot<'a> {
         Option<crate::storage::residency::RegionRecordLease>,
         RelationalResidencyDemandFailure,
     > {
-        execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
         self.regions
             .get(id)
             .map(|region| region.partition.borrow_record_lazy(execution, locus, 1 << 30))

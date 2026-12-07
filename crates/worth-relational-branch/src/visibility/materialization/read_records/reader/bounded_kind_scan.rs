@@ -153,7 +153,7 @@ impl ProjectionRecordReader<'_> {
                         slot: id.slot_index() as u64,
                     };
                     match source
-                        .borrow_record_lazy(execution, partition, locus)
+                        .borrow_scan_slot(execution, partition, locus)
                         .map_err(RequestOr::Request)?
                     {
                         crate::storage::residency::RegionRecordLease::Region(lease) => {

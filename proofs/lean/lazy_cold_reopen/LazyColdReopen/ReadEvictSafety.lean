@@ -1,5 +1,5 @@
 -- proof-mirror: crates/worth-relational-durability/src/storage/residency/region_load/slot_read.rs:12-133 sha256:d4c25473618c4be1b7770674547f8caa44afa152cb741a66737a2997b832227e
--- proof-mirror: crates/worth-relational-branch/src/visibility/materialization/read_records/reader/bounded_kind_scan.rs:125-196 sha256:f439bc8a0277beebce6cf16f107e5e2751be93d09eac02f86c8d180748c32b27
+-- proof-mirror: crates/worth-relational-branch/src/visibility/materialization/read_records/reader/bounded_kind_scan.rs:125-196 sha256:063b476e8eb6f4ca10da82bdbefa8ad5de9da2b884d8f0043430616780acaa50
 import LazyColdReopen.Equivalence
 import LazyColdReopen.WalCheckpointLemmas
 
