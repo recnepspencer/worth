@@ -4,7 +4,7 @@ use std::sync::Arc;
 use worth_query_declaration::facade::cross_branch_projection::WorthCrossBranchProjectionSpec;
 use worth_query_execution::facade::application_home_integration::install_cross_branch_projection;
 use worth_query_execution::facade::application_invariants::{
-    WorthQueryCrossBranchInstallDenial, WorthQueryCrossBranchProjection,
+    CrossBranchJournalCheck, WorthQueryCrossBranchInstallDenial, WorthQueryCrossBranchProjection,
 };
 
 /// Why a projection could not be installed on this Home.
@@ -18,11 +18,13 @@ pub enum WorthQueryCrossBranchHomeDenial {
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     /// Rebuilds `projection` from every branch head and makes it the
     /// admission of every later head move. Install it right after opening,
-    /// before the Home serves requests; a second install is refused.
+    /// before the Home serves requests; a second install is refused. The
+    /// rebuild is authoritative; the result counts journaled keys it
+    /// superseded because a head moved while no projection was installed.
     pub fn install_cross_branch_projection<P>(
         &self,
         projection: &Arc<WorthQueryCrossBranchProjection<P>>,
-    ) -> Result<(), WorthQueryCrossBranchHomeDenial>
+    ) -> Result<CrossBranchJournalCheck, WorthQueryCrossBranchHomeDenial>
     where
         P: WorthCrossBranchProjectionSpec + Send + Sync + 'static,
     {

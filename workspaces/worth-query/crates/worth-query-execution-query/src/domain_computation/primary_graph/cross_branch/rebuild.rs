@@ -2,8 +2,11 @@
 //! the journaled reachability deltas agree with it.
 //!
 //! The cache is derived: reopening maps every projected entity of every live
-//! head again. Each journal entry records the complete count after its head
-//! move, so the last journaled count of a key must equal the rebuilt count.
+//! head again, and that rebuild is authoritative. Each journal entry records
+//! the complete count after its head move, so the last journaled count of a
+//! key equals the rebuilt count unless a head moved while no projection was
+//! installed: a creation recovery completed while the Home opened, or a
+//! commit served before installation. Such keys are reported, not refused.
 use super::engine::CrossBranchProjectionHeads;
 use super::entry;
 use std::collections::HashMap;
@@ -38,11 +41,19 @@ pub fn rebuild_heads<P: WorthCrossBranchProjectionSpec>(
     CrossBranchHeads::rebuild(heads).map_err(|_| rebuild_refusal("live heads are inconsistent"))
 }
 
-/// Checks journaled entries, oldest first, against the rebuilt counts.
+/// What checking the journal against the rebuild found.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CrossBranchJournalCheck {
+    /// Keys whose last journaled count differs from the rebuilt count.
+    pub diverged_keys: usize,
+}
+
+/// Checks journaled entries, oldest first, against the rebuilt counts. A
+/// malformed entry is refused; a diverged count is counted.
 pub fn verify_journal<P: WorthCrossBranchProjectionSpec>(
     heads: &CrossBranchProjectionHeads<P>,
     entries: impl IntoIterator<Item = Vec<u8>>,
-) -> Result<(), CrossBranchInvariantRefusal> {
+) -> Result<CrossBranchJournalCheck, CrossBranchInvariantRefusal> {
     let mut journaled = HashMap::new();
     for bytes in entries {
         let changes = entry::decode::<P::Key>(&bytes)
@@ -52,19 +63,11 @@ pub fn verify_journal<P: WorthCrossBranchProjectionSpec>(
         }
     }
     let reachability = heads.reachability();
-    match journaled
+    let diverged_keys = journaled
         .iter()
-        .find(|(key, count)| reachability.referenced_by(key) != **count)
-    {
-        Some((key, count)) => Err(CrossBranchInvariantRefusal {
-            code: "cross_branch_cache_diverged",
-            detail: format!(
-                "key {key:?}: journaled {count}, rebuilt {}",
-                reachability.referenced_by(key)
-            ),
-        }),
-        None => Ok(()),
-    }
+        .filter(|(key, count)| reachability.referenced_by(key) != **count)
+        .count();
+    Ok(CrossBranchJournalCheck { diverged_keys })
 }
 
 fn rebuild_refusal(detail: &str) -> CrossBranchInvariantRefusal {

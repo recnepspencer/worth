@@ -1,4 +1,4 @@
-﻿//! Entity mapping cannot take readers. The reducer can borrow the global selection.
+//! Entity mapping cannot take readers. The reducer can borrow the global selection.
 //!
 //! ```
 //! use worth_query_decl::facade::{WorthCrossBranchProjection, WorthQuerySchema, worth_query_ability, worth_query_native_scalar_bindings};

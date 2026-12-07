@@ -1,4 +1,4 @@
-﻿use std::sync::Arc;
+use std::sync::Arc;
 use worth_foundational::facade::EntityId;
 
 /// Immutable entity contributions selected by one branch head.

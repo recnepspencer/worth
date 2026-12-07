@@ -23,9 +23,8 @@ where
         request: RuntimeWorldHomeBranchCreationRequest,
         cancellation: &RuntimeWorldCancellationToken,
     ) -> Result<RuntimeWorldBranchCreationOutcome, RuntimeWorldBranchAdmissionDenial> {
-        let admitted = self.admit_fork(&request.source, &request.intent)?;
-        let mut custody = self.prepare_durable_creation(execution, request, cancellation)?;
-        custody.return_commit_admission(admitted);
+        self.precheck_fork(&request.source, &request.intent)?;
+        let custody = self.prepare_durable_creation(execution, request, cancellation)?;
         self.drive_durable_creation(execution, custody, cancellation)
     }
     pub(super) fn drive_durable_creation(
@@ -54,6 +53,14 @@ where
                     released.expect("actual release receipt"),
                 ))
             }
+            // The fork, judged again at selection, no longer fits: the
+            // performed owners stay retained for an explicit decision.
+            (
+                CreationPhase::Prepared,
+                Err(RuntimeWorldBranchAdmissionDenial::CrossBranchRefused),
+            ) => Ok(RuntimeWorldBranchCreationOutcome::ProductUnpublished(
+                custody.retain_creation(ProductUnpublishedCause::DestinationAdmissionDenied, None),
+            )),
             (CreationPhase::ReopenRequired, _) => Ok(
                 RuntimeWorldBranchCreationOutcome::ProductUnpublished(custody.retain_creation(
                     ProductUnpublishedCause::WorldOccurrenceReadmissionRequired,

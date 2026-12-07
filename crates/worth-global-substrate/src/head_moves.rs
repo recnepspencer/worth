@@ -27,7 +27,7 @@ pub struct CrossBranchHeads<B, H, K, C> {
 pub enum HeadMove<B, H> {
     /// A new branch with no contributions.
     Root { branch: B, head: H },
-    /// A child sharing its parent's current selection. A child naming its
+    /// A child selecting the parent's retained `head`. A child naming its
     /// parent's own branch becomes another holder of that branch.
     Fork { parent: B, branch: B, head: H },
     /// Undo, redo or root adoption of an already retained head.

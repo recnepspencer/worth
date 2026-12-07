@@ -12,10 +12,14 @@ fn opened(
 ) -> (World, Arc<projection::Projection>) {
     let world = World::open(path, initialize);
     let projection = world.projection.clone();
-    world
+    let checked = world
         .home
         .install_cross_branch_projection(&projection)
         .expect("the projection installs from the opened heads");
+    assert_eq!(
+        checked.diverged_keys, 0,
+        "every journaled count agrees with the rebuilt heads"
+    );
     (world, projection)
 }
 

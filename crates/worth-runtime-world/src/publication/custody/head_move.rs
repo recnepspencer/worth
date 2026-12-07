@@ -73,11 +73,6 @@ impl ActiveAttemptCustody {
         drop(self.lease_resources().resources_mut().head_move.take());
     }
 
-    /// Takes the retained witness of this attempt's head move, if any.
-    pub(crate) fn take_head_move(&mut self) -> Option<HeadMoveAdmission> {
-        self.lease_resources().resources_mut().head_move.take()
-    }
-
     /// Retains a witness whose plan a later member or install settles.
     pub(crate) fn return_commit_admission(&mut self, admitted: HeadMoveAdmission) {
         self.lease_resources().resources_mut().head_move = Some(admitted);

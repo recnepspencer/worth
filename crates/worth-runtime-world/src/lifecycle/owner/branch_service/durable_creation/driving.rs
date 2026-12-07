@@ -68,16 +68,14 @@ where
             body.phase = CreationPhase::Prepared;
         }
         if body.phase == CreationPhase::Prepared {
-            // The selection record carries the fork admitted before owners
-            // forked. A retry after an unpublished offer admits it again.
-            let mut admitted = match custody.take_head_move() {
-                Some(admitted) => admitted,
-                None => crate::head_move::admit_head_move(
-                    self.state.head_moves.get(),
-                    &crate::head_move::planned_fork_head_move(&body.source, body.plan.relational()),
-                )
-                .map_err(|_| Denial::CrossBranchRefused)?,
-            };
+            // The fork was judged before owners forked; it is admitted here,
+            // right before its selection record carries the plan, so no
+            // head move is held while owners fork or a creation is retained.
+            let mut admitted =
+                self.admit_planned_fork(&crate::head_move::planned_fork_head_move(
+                    &body.source,
+                    body.plan.relational().fork_target(),
+                ))?;
             let _offer = admitted
                 .offer_durable(
                     &body.binding,

@@ -68,7 +68,7 @@ fn settled_creation(
             attempt,
             progress,
             successor_basis,
-            admitted: crate::head_move::without_provider(),
+            head_move: crate::head_move::planned_fork_head_move(source, None),
         },
         _ => panic!("the real two-owner creation settles"),
     }

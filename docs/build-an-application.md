@@ -403,7 +403,9 @@ cross-branch refusal and leave the head unchanged; an undo or redo refusal is
 `UndoDenial::CrossBranchRefused { code }`. Directory Homes journal each move's
 reachability change with the move in one WAL member; installing on a reopened
 Home rebuilds the projection from every live and archived branch head and
-checks it against that journal. A later undo, redo or fork that selects an
+checks it against that journal. The rebuild is authoritative: the returned
+`CrossBranchJournalCheck` counts keys whose journaled count it superseded,
+which happens when a head moved while no projection was installed. A later undo, redo or fork that selects an
 older retained head maps that head's rows when it is first selected. See the [cross-branch court](../workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/application_home/global_substrate/cross_branch.rs).
 
 Seed global records and relations with

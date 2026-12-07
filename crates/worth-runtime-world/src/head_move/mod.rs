@@ -62,14 +62,14 @@ impl WorldHeadMove {
     }
 }
 
-/// A fork of `source` as its creation plan names the child's Relational branch.
-/// Admitted before any component owner forks, so a refusal has no effect.
+/// A fork of `source` onto the Relational branch its creation plan forks to,
+/// or onto the source's own branch when the plan reuses it exactly.
 pub(crate) fn planned_fork_head_move(
     source: &crate::branch::ProductBranchObservation,
-    plan: &crate::branch::RelationalBranchCreationPlan,
+    fork_target: Option<&BranchId>,
 ) -> WorldHeadMove {
     let parent = relational_branch(source.snapshot());
-    let branch = match plan.fork_target() {
+    let branch = match fork_target {
         Some(target) => {
             let runtime = source
                 .basis()

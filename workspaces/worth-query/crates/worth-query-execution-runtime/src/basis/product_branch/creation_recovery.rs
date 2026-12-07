@@ -44,6 +44,8 @@ pub enum WorthQueryProductBranchRecoveryDenial {
     SettlementEvidenceUnavailable,
     CleanupCapacityExhausted,
     NotBranchCreation,
+    /// A cross-branch invariant refused the recovered fork.
+    CrossBranchRefused,
 }
 
 #[derive(Debug)]
@@ -297,6 +299,7 @@ pub fn map_recovery_denial(
         Denial::OutputCapacityExhausted => {
             WorthQueryProductBranchRecoveryDenial::CleanupCapacityExhausted
         }
+        Denial::CrossBranchRefused => WorthQueryProductBranchRecoveryDenial::CrossBranchRefused,
     }
 }
 

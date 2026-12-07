@@ -82,5 +82,6 @@ pub use worth_query_execution_contracts::facade::{
 /// Projections over every branch of a Home and their head-move invariants.
 pub use crate::domain_computation::primary_graph::home_cross_branch::WorthQueryCrossBranchInstallDenial;
 pub use worth_query_execution_query::facade::primary_graph::cross_branch::{
-    CrossBranchCommitRule, CrossBranchInvariants, WorthQueryCrossBranchProjection,
+    CrossBranchCommitRule, CrossBranchInvariants, CrossBranchJournalCheck,
+    WorthQueryCrossBranchProjection,
 };

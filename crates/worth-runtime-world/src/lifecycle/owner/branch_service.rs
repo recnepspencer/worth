@@ -143,10 +143,7 @@ where
         // The reused reference holds its source's branch: same contributions.
         let admitted = crate::head_move::admit_head_move(
             self.state.head_moves.get(),
-            &crate::head_move::planned_fork_head_move(
-                &source,
-                &crate::branch::RelationalBranchCreationPlan::ReuseExact,
-            ),
+            &crate::head_move::planned_fork_head_move(&source, None),
         )
         .map_err(|_| RuntimeWorldBranchAdmissionDenial::CrossBranchRefused)?;
 
@@ -276,19 +273,29 @@ where
     T: Copy + Ord + Send + Sync + 'static,
 {
     /// Admits a fork before any component owner forks.
-    pub(super) fn admit_fork(
+    /// Judges the fork a creation plans before any owner forks, so a refusal
+    /// has no effect. The judgment is not held while owners fork: the
+    /// creation is admitted again right before its branch publishes.
+    pub(super) fn precheck_fork(
         &self,
         source: &ProductBranchObservation,
         intent: &crate::branch::ProductBranchCreationIntent,
-    ) -> Result<crate::head_move::HeadMoveAdmission, RuntimeWorldBranchAdmissionDenial> {
+    ) -> Result<crate::head_move::WorldHeadMove, RuntimeWorldBranchAdmissionDenial> {
         let plans = intent
             .plans()
             .ok_or(RuntimeWorldBranchAdmissionDenial::PlansOmitted)?;
-        crate::head_move::admit_head_move(
-            self.state.head_moves.get(),
-            &crate::head_move::planned_fork_head_move(source, plans.relational()),
-        )
-        .map_err(|_| RuntimeWorldBranchAdmissionDenial::CrossBranchRefused)
+        let head_move =
+            crate::head_move::planned_fork_head_move(source, plans.relational().fork_target());
+        drop(self.admit_planned_fork(&head_move)?);
+        Ok(head_move)
+    }
+
+    pub(super) fn admit_planned_fork(
+        &self,
+        head_move: &crate::head_move::WorldHeadMove,
+    ) -> Result<crate::head_move::HeadMoveAdmission, RuntimeWorldBranchAdmissionDenial> {
+        crate::head_move::admit_head_move(self.state.head_moves.get(), head_move)
+            .map_err(|_| RuntimeWorldBranchAdmissionDenial::CrossBranchRefused)
     }
 }
 

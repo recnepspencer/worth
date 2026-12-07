@@ -22,6 +22,7 @@ where
         signal: Option<&SignalReadmittedSourcePoint>,
         reservation: &mut crate::branch::registry::ProductBranchRegistryReservation,
         request: &worth_execution::ExecutionRequest<'_, '_>,
+        admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<
         (
             ProductBranchObservation,
@@ -219,6 +220,7 @@ where
                     branch,
                     incarnation,
                     &mut Some(cell.with_purpose(intent.purpose)),
+                    admitted,
                 )
                 .map_err(|_| Denial::BranchLineage)?;
             Ok((observation, origin))

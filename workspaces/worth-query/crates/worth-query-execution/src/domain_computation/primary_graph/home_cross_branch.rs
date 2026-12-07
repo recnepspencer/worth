@@ -13,8 +13,8 @@ use worth_query_declaration::facade::cross_branch_projection::{
     CrossBranchInvariantRefusal, CrossBranchProjectionRow, WorthCrossBranchProjectionSpec,
 };
 use worth_query_execution_query::facade::primary_graph::cross_branch::{
-    map_head, rebuild_heads, verify_journal, CrossBranchGlobalPort, ProjectedFields,
-    ProjectedHeadLoader, WorthQueryCrossBranchProjection,
+    map_head, rebuild_heads, verify_journal, CrossBranchGlobalPort, CrossBranchJournalCheck,
+    ProjectedFields, ProjectedHeadLoader, WorthQueryCrossBranchProjection,
 };
 
 /// Why a projection was not installed. Nothing was installed.
@@ -28,14 +28,15 @@ pub enum WorthQueryCrossBranchInstallDenial {
     WorldAlreadyAdmitting,
 }
 
-/// Rebuilds `projection` from every installed head and installs it.
+/// Rebuilds `projection` from every installed head and installs it,
+/// reporting how far the journal had fallen behind that rebuild.
 pub fn install_cross_branch_projection<S, P>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     global: Option<&Arc<GlobalQueryApplication<S>>>,
     projection: &Arc<WorthQueryCrossBranchProjection<P>>,
     journaled: Vec<Vec<u8>>,
     execution: &ExecutionRequest<'_, '_>,
-) -> Result<(), WorthQueryCrossBranchInstallDenial>
+) -> Result<CrossBranchJournalCheck, WorthQueryCrossBranchInstallDenial>
 where
     P: WorthCrossBranchProjectionSpec + Send + Sync + 'static,
 {
@@ -88,11 +89,14 @@ where
             let branch = worth_runtime_world::facade::observed_branch(basis);
             selections.push((branch, head.selected_commit().clone(), selection));
         }
+        // Product references sharing one Relational branch (exact reuse) may
+        // pin older heads; the branch's live selection is its newest head.
+        selections.sort_by_key(|(_, head, _)| std::cmp::Reverse(head.ordinal()));
         let loader = ProjectedHeadLoader::new(handle.weak_relational_runtime(), kind, fields);
         Ok((selections, loader))
     })?;
     let heads = rebuild_heads::<P>(rebuilt).map_err(Denial::Rebuild)?;
-    verify_journal::<P>(&heads, journaled).map_err(Denial::Rebuild)?;
+    let checked = verify_journal::<P>(&heads, journaled).map_err(Denial::Rebuild)?;
     let port: Arc<dyn CrossBranchGlobalPort> = match global {
         Some(global) => global.cross_branch_reads(),
         None => Arc::new(
@@ -108,5 +112,5 @@ where
     {
         return Err(Denial::WorldAlreadyAdmitting);
     }
-    Ok(())
+    Ok(checked)
 }

@@ -1,4 +1,4 @@
-﻿//! Projection declarations require an explicit ability.
+//! Projection declarations require an explicit ability.
 //!
 //! ```
 //! use worth_query_decl::facade::{WorthCrossBranchProjection, WorthQuerySchema, worth_query_ability, worth_query_native_scalar_bindings};

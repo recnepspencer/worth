@@ -75,6 +75,7 @@ fn world(cause: worth_runtime_world::facade::RuntimeWorldRecoveryDenial) -> Deni
         | World::SettlementRequired
         | World::SettlementEvidenceUnavailable
         | World::OriginalSourceUnavailable
-        | World::OutputCapacityExhausted => Denial::RecoveryUnavailable,
+        | World::OutputCapacityExhausted
+        | World::CrossBranchRefused => Denial::RecoveryUnavailable,
     }
 }
