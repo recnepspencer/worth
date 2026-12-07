@@ -1,7 +1,5 @@
 //! Exact authority retained while an accepted demand is refreshed.
 
-use std::sync::Arc;
-
 use super::{
     DemandRegistryState, DemandState, WorthQueryAcceptedOutputAuthority,
     WorthQueryOutputCheckpoint, WorthQueryOutputDemandInterest, WorthQueryOutputDemandKey,
@@ -70,8 +68,7 @@ impl OutputRefreshPredecessor<'_> {
                 actual.same_publication(published)
             }
             (Self::Restored(expected), WorthQueryAcceptedOutputAuthority::Restored(actual)) => {
-                actual.origin.same_owner(&expected.origin)
-                    && Arc::ptr_eq(&actual.correspondence, &expected.correspondence)
+                actual.same_authority(expected)
             }
             (
                 Self::Committed(_),

@@ -56,7 +56,7 @@ pub struct CreateSet {
     outputs = RefreshOutputs, require_from_query = ReadInputQuery,
     access(
         read_entities: [Input, OutputSet, OutputItem];
-        read_fields: [InputRow::COL.id, ItemRow::COL.value];
+        read_fields: [InputRow::COL.id, InputRow::COL.value, ItemRow::COL.value];
         writes: [ItemRow::COL.value];
     )
 )]
@@ -226,6 +226,7 @@ impl OperationHandler<Schema, CreateSetBinding> for Provider {
 pub struct RefreshTargets {
     set: Target<OutputSet>,
     items: Vec<(String, Target<OutputItem>)>,
+    value: u64,
 }
 
 impl OperationHandler<Schema, RefreshSetBinding> for Provider {
@@ -280,12 +281,23 @@ impl OperationHandler<Schema, RefreshSetBinding> for Provider {
                 ));
             }
         }
-        Ok(RefreshTargets { set, items })
+        let adjustment = reader
+            .resolve_entity(InputRow::COL.id, ADJUSTMENT)
+            .map_err(execution)?;
+        let adjustment = reader
+            .field(&adjustment, InputRow::COL.value)
+            .map_err(execution)?
+            .expect("the adjustment input has a seeded value");
+        Ok(RefreshTargets {
+            set,
+            items,
+            value: input.value + adjustment,
+        })
     }
 
     fn build_candidate(
         &self,
-        input: &RefreshSet,
+        _: &RefreshSet,
         targets: RefreshTargets,
         writer: &mut CandidateWriter<'_, Schema, RefreshSetBinding>,
     ) -> Result<(), Failure> {
@@ -299,7 +311,7 @@ impl OperationHandler<Schema, RefreshSetBinding> for Provider {
                 .preserve_member::<PreservedItems>(&suffix, &item)
                 .map_err(execution)?;
             writer
-                .write_field(&item, ItemRow::COL.value, input.value)
+                .write_field(&item, ItemRow::COL.value, targets.value)
                 .map_err(execution)?;
         }
         Ok(())

@@ -1,5 +1,5 @@
 //! Settlement discovery after publication cannot refuse its occurrence walk.
-use super::super::refreshed_rejoin::occurrence_rows;
+use super::super::refreshed_rejoin::{occurrence_rows, refresh_order, superseded};
 use super::*;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 type Identity = Arc<RecordedSettlementIdentity>;
@@ -22,7 +22,11 @@ fn discover(state: &DemandRegistryState, key: &WorthQueryOutputDemandKey) -> Vec
         let same_row = other == key;
         let superseded = if same_row {
             record.settlements.len().saturating_sub(1)
-        } else if key.replacement_order(other) == Some(std::cmp::Ordering::Greater) {
+        } else if key.replacement_order(other) == Some(std::cmp::Ordering::Greater)
+            || (key.same_semantic_source(other)
+                && superseded(record)
+                && refresh_order(key, other) == Some(std::cmp::Ordering::Greater))
+        {
             record.settlements.len()
         } else {
             0
