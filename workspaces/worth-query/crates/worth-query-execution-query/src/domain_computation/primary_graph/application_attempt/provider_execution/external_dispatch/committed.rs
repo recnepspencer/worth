@@ -210,24 +210,33 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let publication = original.committed_product_publication();
         let occurrence = publication.product_incarnation();
         let lane = provider.application_branch_commit_lane_for_occurrence(occurrence);
-        let Some(_commit) = lane.try_enter() else {
-            provider.release_contained_dispatch(original.record().correlation());
-            return Err(denial::from_in_flight(
-                WorthQueryOutstandingInFlightDenial::PendingPublication,
-            ));
-        };
         let runtime = &self.product_runtime;
-        let _branch = runtime
-            .admit_product_occurrence(occurrence)
-            .map_err(|_| denial::from_in_flight(WorthQueryOutstandingInFlightDenial::Missing))?;
-        let admit_new =
-            runtime.admits_scoped_dispatch_contact(publication.product_branch().name().as_str());
+        let record = original.record();
         let retired = || {
             WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(
                 worth_foundational::facade::OutboundDecision::EffectQuarantinedByForkPolicy,
             )
         };
-        if original.record().inbound().is_none() {
+        let admit_scope = || {
+            let commit = lane.try_enter().ok_or_else(|| {
+                denial::from_in_flight(WorthQueryOutstandingInFlightDenial::PendingPublication)
+            })?;
+            let branch = runtime.admit_product_occurrence(occurrence).map_err(|_| {
+                denial::from_in_flight(WorthQueryOutstandingInFlightDenial::Missing)
+            })?;
+            let admit_new = runtime
+                .admits_scoped_dispatch_contact(publication.product_branch().name().as_str());
+            if record.inbound().is_some()
+                && !admit_new
+                && !provider.dispatch_contact_started(record.correlation())
+            {
+                return Err(retired());
+            }
+            Ok((commit, branch, admit_new))
+        };
+        let (_commit, _branch, admit_new) = admit_scope()
+            .inspect_err(|_| provider.release_contained_dispatch(record.correlation()))?;
+        if record.inbound().is_none() {
             return provider
                 .begin_scoped_transport_dispatch(original, admit_new)
                 .map(CommittedContact::ScopedTransport)
@@ -235,11 +244,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     WorthQueryOutstandingInFlightDenial::Missing => retired(),
                     other => denial::from_in_flight(other),
                 });
-        }
-        let correlation = original.record().correlation();
-        if !admit_new && !provider.dispatch_contact_started(correlation) {
-            provider.release_contained_dispatch(correlation);
-            return Err(retired());
         }
         let lease = match provider.begin_external_dispatch_in_flight(original) {
             Err(WorthQueryOutstandingInFlightDenial::Missing) if admit_new => {
