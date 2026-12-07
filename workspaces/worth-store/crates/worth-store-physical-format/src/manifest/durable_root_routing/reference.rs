@@ -85,6 +85,7 @@ pub(in crate::manifest) fn encode_reference(target: &mut [u8], reference: Manife
     target[8..16].copy_from_slice(&reference.block().to_le_bytes());
     target[16..18].copy_from_slice(&reference.level().to_le_bytes());
     target[18] = reference.blob_manifests as u8;
+    target[19] = 0;
     target[20..24].copy_from_slice(&reference.checksum().to_le_bytes());
     encode_identity(&mut target[24..48], reference.first());
     encode_identity(&mut target[48..72], reference.last());

@@ -40,6 +40,28 @@ fn a_padded_retired_table_is_not_the_current_layout() {
     assert_eq!(counters.root_manifest_payload_decoder_entries, 0);
 }
 
+#[test]
+fn root_manifest_admits_only_assigned_routing_presence_flags() {
+    for (flags, valid) in [
+        ([0, 0], true),
+        ([1, 0], true),
+        ([2, 0], false),
+        ([255, 0], false),
+        ([0, 1], false),
+        ([1, 1], false),
+    ] {
+        let mut bytes = root_wire_image(0, 0);
+        bytes[114..116].copy_from_slice(&flags);
+        reseal(&mut bytes);
+        let mut counters = OfflineIntegrityObservationCounters::default();
+        assert_eq!(
+            read_root_manifest(&bytes, &mut counters).is_ok(),
+            valid,
+            "{flags:?}"
+        );
+    }
+}
+
 /// An inert wire fixture for the independent parser with `count` anchors in
 /// a table of `slots` entries. It uses neither the writer's encoder nor its
 /// root/anchor types. The process courtroom separately observes real

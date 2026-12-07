@@ -4,6 +4,10 @@ use crate::integrity_observation::child_expectation::{tree_path, ChildExpectatio
 use crate::integrity_observation::{OfflineIntegrityOutcome, OfflinePhysicalFormatField as Field};
 use worth_foundational::PhysicalArtifactFamily;
 
+pub(super) fn valid_routing_flags(bytes: &[u8]) -> bool {
+    bytes[18] <= 1 && bytes[19] == 0
+}
+
 pub(crate) fn reference(
     bytes: &[u8],
     family: PhysicalArtifactFamily,
@@ -73,8 +77,12 @@ pub(crate) fn branches(
             20,
             Field::ManifestPointer,
         )?;
+        let flags_valid = match expected.family {
+            PhysicalArtifactFamily::RootRoutingBlock => valid_routing_flags(bytes),
+            _ => bytes[18..20] == [0; 2],
+        };
         scope(
-            bytes[18..20] == [0; 2] && ordered(expected.family, child_first, child_last, false),
+            flags_valid && ordered(expected.family, child_first, child_last, false),
             start + 18,
             width - 18,
             Field::ManifestPointer,
@@ -172,3 +180,6 @@ pub(crate) fn ordered(
         !ordering.is_gt()
     }
 }
+
+#[cfg(test)]
+mod tests;

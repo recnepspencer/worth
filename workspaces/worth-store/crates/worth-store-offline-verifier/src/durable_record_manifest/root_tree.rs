@@ -5,10 +5,13 @@ use worth_store_physical_format::PhysicalRecordFormatDeclaration;
 
 use super::independent_frame::{decode_frame, frame_seal};
 use super::observation::{OfflineRecordIdentity, OfflineRecordPlacement};
+use super::selected_route::may_contain_blob_manifest;
 use super::{read_artifact, OfflineDurableManifestDenial};
 
 mod placement;
 use placement::decode_placement;
+#[cfg(test)]
+mod manifest_presence_tests;
 
 /// The root manifest's fixed fields; an anchor table of an 8-byte count
 /// prefix and exactly `count` (at most 32) 96-byte anchors follows them.
@@ -22,6 +25,7 @@ pub(super) struct RecordBlockReference {
     pub(super) generation: u64,
     pub(super) block: u64,
     pub(super) level: u16,
+    blob_manifests_absent: bool,
     pub(super) checksum: u32,
     pub(super) first: OfflineRecordIdentity,
     pub(super) last: OfflineRecordIdentity,
@@ -274,6 +278,8 @@ fn decode_block(
     };
     if payload.len() != BLOCK_PREFIX_BYTES + usize::from(count) * width
         || decoded.first_last() != Some((expected.first, expected.last))
+        || (expected.blob_manifests_absent
+            && decoded.may_contain_blob_manifests(&payload[BLOCK_PREFIX_BYTES..]))
     {
         return Err(OfflineDurableManifestDenial::ReferenceMismatch);
     }
@@ -281,6 +287,17 @@ fn decode_block(
 }
 
 impl DecodedRecordBlock {
+    fn may_contain_blob_manifests(&self, body: &[u8]) -> bool {
+        match self {
+            Self::Leaf(_) => body
+                .as_chunks::<PLACEMENT_BYTES>()
+                .0
+                .iter()
+                .any(|entry| may_contain_blob_manifest(entry[25], entry[26])),
+            Self::Branch(children) => children.iter().any(|child| !child.blob_manifests_absent),
+        }
+    }
+
     fn first_last(&self) -> Option<(OfflineRecordIdentity, OfflineRecordIdentity)> {
         match self {
             Self::Leaf(entries) => Some((entries.first()?.record(), entries.last()?.record())),
@@ -309,11 +326,13 @@ fn decode_reference(bytes: &[u8]) -> Result<RecordBlockReference, OfflineDurable
         generation: read_u64(bytes, 0),
         block: read_u64(bytes, 8),
         level: read_u16(bytes, 16),
+        blob_manifests_absent: bytes[18] == 1,
         checksum: read_u32(bytes, 20),
         first,
         last,
     };
-    if bytes[18..20] != [0; 2]
+    if bytes[18] > 1
+        || bytes[19] != 0
         || reference.generation == 0
         || reference.block == 0
         || reference.checksum == 0

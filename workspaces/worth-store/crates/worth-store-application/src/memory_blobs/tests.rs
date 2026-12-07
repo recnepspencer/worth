@@ -1,10 +1,11 @@
-use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
 use std::sync::Barrier;
 
+use super::CHUNK_BYTES;
+use crate::facade::{
+    BlobError, BlobKey, BlobNamespace, BlobPutOptions, BlobWritePrecondition, MemoryBlobStore,
+};
 use sha2::{Digest, Sha256};
-use worth_store::physical_runtime::BlobWritePrecondition;
-
-use super::*;
 
 fn address(ns: &str, key: &str) -> (BlobNamespace, BlobKey) {
     (
@@ -164,6 +165,15 @@ fn prefix_pagination_is_ordered_and_namespace_local() {
         .put(&other, &foreign, b"", BlobPutOptions::default())
         .unwrap();
     let first = store.list_prefix(&ns, "tree/", None, 2).unwrap();
+    let empty = store.list_prefix(&ns, "tree/", None, 0).unwrap();
+    assert!(empty.items.is_empty() && empty.next_cursor.is_none());
+    let earlier_key = BlobKey::parse("forest").unwrap();
+    assert_eq!(
+        store
+            .list_prefix(&ns, "tree/", Some(&earlier_key), 2)
+            .unwrap(),
+        first
+    );
     let keys: Vec<_> = first.items.iter().map(|head| head.key.as_str()).collect();
     assert_eq!(keys, ["tree/bark", "tree/branch/leaf"]);
     let next = store
@@ -172,4 +182,64 @@ fn prefix_pagination_is_ordered_and_namespace_local() {
     assert_eq!(next.items.len(), 1);
     assert_eq!(next.items[0].key, far);
     assert!(next.next_cursor.is_none());
+}
+
+#[test]
+fn empty_blob_ranges_and_seek_failures_preserve_the_cursor() {
+    let store = MemoryBlobStore::new();
+    let (ns, key) = address("assets", "empty");
+    store
+        .put(&ns, &key, b"", BlobPutOptions::default())
+        .unwrap();
+    let mut reader = store.open_read(&ns, &key).unwrap().unwrap();
+    let mut out = [37];
+    assert_eq!(reader.read_range(0..0, &mut out).unwrap(), 0);
+    assert_eq!(out, [37]);
+    assert!(matches!(
+        reader.read_range(0..1, &mut out),
+        Err(BlobError::RangeOutOfBounds)
+    ));
+    assert_eq!(
+        reader.seek(SeekFrom::End(-1)).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert_eq!(reader.stream_position().unwrap(), 0);
+    reader.seek(SeekFrom::Start(u64::MAX)).unwrap();
+    assert_eq!(
+        reader.seek(SeekFrom::Current(1)).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert_eq!(reader.stream_position().unwrap(), u64::MAX);
+}
+
+#[test]
+fn upload_source_error_prevents_further_writes_and_publication() {
+    struct FailingSource;
+    impl Read for FailingSource {
+        fn read(&mut self, _out: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("source failed"))
+        }
+    }
+
+    let store = MemoryBlobStore::new();
+    let (ns, key) = address("assets", "failed");
+    let mut upload = store
+        .begin_put(&ns, &key, BlobPutOptions::default())
+        .unwrap();
+    let mut source = io::repeat(9).take(CHUNK_BYTES as u64).chain(FailingSource);
+    assert!(matches!(
+        upload.copy_from_reader(&mut source),
+        Err(BlobError::SourceRead(error)) if error.kind() == io::ErrorKind::Other
+    ));
+    assert!(matches!(
+        upload.write_chunk(b"continue"),
+        Err(BlobError::UploadFailed)
+    ));
+    assert!(matches!(
+        upload.copy_from_reader(&mut io::empty()),
+        Err(BlobError::UploadFailed)
+    ));
+    assert!(matches!(upload.commit(), Err(BlobError::UploadFailed)));
+    assert!(store.head(&ns, &key).unwrap().is_none());
+    assert_eq!(store.reclaim_unreferenced(1).unwrap().reclaimed_chunks, 1);
 }
