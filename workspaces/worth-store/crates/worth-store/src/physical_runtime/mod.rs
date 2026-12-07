@@ -5,6 +5,11 @@ mod availability;
 #[cfg(any(test, feature = "certification-test-authority"))]
 pub(crate) mod barrier_trace;
 mod blob;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "S4-A2 connects the standalone cache to serving")
+)]
+pub(in crate::physical_runtime) mod cache;
 #[cfg(feature = "certification-test-authority")]
 mod certification_input;
 mod diagnostics;
@@ -66,6 +71,7 @@ pub use blob::{
     BlobTerminalHeadRetirementRequest, BlobTerminalLimits, BlobTerminalReceipt, PhysicalBlobFacade,
     PublishedBlobGeneration,
 };
+pub use cache::FrameCacheStats;
 pub use diagnostics::{ProcessRuntimeCounterSnapshot, RuntimeCounterSnapshot};
 pub use durability::{
     lower_physical_durability_performance_receipt, plan_extent_copy, truncate_wal_below,
