@@ -125,8 +125,13 @@ where
                 &self.product_runtime.owner_ref().inspection_port(),
             )
             .map_err(WorthQueryExternalRedispatchDenial::OwnerReadDenied)?;
-        self.require_environment_dispatch(admission.graph_work_branch(), &committed)
-            .map_err(WorthQueryExternalDispatchPreparationDenial::redispatch_denial)?;
+        self.require_environment_dispatch(
+            admission.graph_work_branch(),
+            &committed,
+            phase,
+            admission.publication_request(),
+        )
+        .map_err(WorthQueryExternalDispatchPreparationDenial::redispatch_denial)?;
         let Some(transport) = self.aftermath.external_effect_transport.get() else {
             return Err(WorthQueryExternalRedispatchDenial::TransportNotInstalled);
         };
@@ -160,22 +165,43 @@ where
         let WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {
             return outcome;
         };
-        if receipt.dispatch_outbox().is_none() {
+        let Some(record) = receipt.dispatch_outbox() else {
             return WorthQueryApplicationCommitOutcome::Committed(receipt);
-        }
-        let isolated = self
+        };
+        let environment = self
             .product_runtime
-            .environment_of_relational(&receipt.commit_reference().branch_id.0)
-            .is_some();
+            .environment_of_relational(&receipt.commit_reference().branch_id.0);
         let transport = self.aftermath.external_effect_transport.get();
-        if transport.is_none() && !isolated {
-            return WorthQueryApplicationCommitOutcome::Committed(receipt);
+        use worth_foundational::facade::OutboundPosture;
+        let outbound = environment
+            .as_deref()
+            .map(|owner| owner.isolation().outbound());
+        let release_uncontacted = || {
+            if matches!(
+                outbound,
+                Some(
+                    OutboundPosture::Scoped | OutboundPosture::Captured | OutboundPosture::Blocked
+                )
+            ) {
+                self.primary_provider
+                    .release_contained_dispatch(record.correlation());
+            }
+        };
+        if transport.is_none() {
+            release_uncontacted();
+            if environment.is_none() {
+                return WorthQueryApplicationCommitOutcome::Committed(receipt);
+            }
         }
         let committed =
             match self.observe_committed_dispatch_outbox_with_request(execution, &receipt) {
                 Ok(Some(committed)) => committed,
-                Ok(None) => return WorthQueryApplicationCommitOutcome::Committed(receipt),
+                Ok(None) => {
+                    release_uncontacted();
+                    return WorthQueryApplicationCommitOutcome::Committed(receipt);
+                }
                 Err(denial) => {
+                    release_uncontacted();
                     return WorthQueryApplicationCommitOutcome::Committed(
                         receipt.with_external_dispatch_preparation_denial(
                             WorthQueryExternalDispatchPreparationDenial::OwnerReadDenied(denial),
@@ -184,8 +210,12 @@ where
                 }
             };
         let Some(transport) = transport else {
-            let contained = self
-                .require_environment_dispatch(&committed.commit_reference().branch_id, &committed);
+            let contained = self.require_environment_dispatch(
+                &committed.commit_reference().branch_id,
+                &committed,
+                phase,
+                request,
+            );
             return WorthQueryApplicationCommitOutcome::Committed(match contained {
                 Ok(()) => receipt,
                 Err(denial) => receipt.with_external_dispatch_preparation_denial(denial),
@@ -222,8 +252,10 @@ mod court_doors_for_test {
             &self,
             acting: &worth_relational::facade::history::BranchId,
             committed: &crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation,
+            phase: &WorthQueryAdvancementPhase<'_>,
+            request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         ) -> Result<(), WorthQueryExternalDispatchPreparationDenial> {
-            self.require_environment_dispatch(acting, committed)
+            self.require_environment_dispatch(acting, committed, phase, request)
         }
 
         #[doc(hidden)]

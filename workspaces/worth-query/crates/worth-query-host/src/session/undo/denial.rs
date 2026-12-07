@@ -173,7 +173,9 @@ pub(crate) fn from_workspace(denial: SessionWorkspaceDenial) -> UndoDenial {
             | ForkDenial::AbilityDenied(_)
             | ForkDenial::Ability(_)
             | ForkDenial::ForeignPrincipal
-            | ForkDenial::NotForker,
+            | ForkDenial::NotForker
+            | ForkDenial::EffectAbilityNotDeclared(_)
+            | ForkDenial::EffectAbilityDenied(_),
         ) => UndoDenial::Unauthorized,
         denial @ (Workspace::Preview(_)
         | Workspace::Advancement(_)
@@ -207,7 +209,8 @@ pub(crate) fn from_workspace(denial: SessionWorkspaceDenial) -> UndoDenial {
             | ForkDenial::BranchClose(_)
             | ForkDenial::ProgramInspection(_)
             | ForkDenial::SelectedProgram(_)
-            | ForkDenial::Outbound(_),
+            | ForkDenial::Outbound(_)
+            | ForkDenial::UnsettledBranchEffects(_),
         )) => UndoDenial::Unavailable(denial.report_code().as_str().to_owned()),
     }
 }

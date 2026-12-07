@@ -13,7 +13,6 @@ use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipal
 use worth_query_execution::facade::{
     application_home_integration::{
         branch_obligations_open, home_branch_observation, home_product_branch,
-        lock_branch_obligation_fence,
     },
     application_installation::{GlobalQueryApplication, WorthQueryProgramApplicationRuntime},
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
@@ -26,9 +25,8 @@ use worth_store_application::{
 };
 
 use super::environments::EnvironmentForks;
-use super::maintenance::ForkSettlement;
 use super::typestate::{Promotable, Sandboxed};
-use super::{AuthContext, ForkAbility, ForkAuthorization, ForkDenial, ForkPrincipalPolicy};
+use super::{ForkAbility, ForkAuthorization, ForkDenial, ForkPrincipalPolicy};
 use crate::application_home::branch_catalog::BranchAuthorization;
 use crate::application_home::diagnostics::TransactionTapRegistry;
 use crate::application_home::owned_holds::EnvironmentForkCloseLease;
@@ -319,44 +317,6 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
             session,
             _loan: loan,
         })
-    }
-
-    /// Release the fork, or return it with the refusal. A fork another reader
-    /// or a child still holds is fenced now and released when they end.
-    pub fn discard(self, auth: &AuthContext<P::Schema>) -> Result<(), (Self, ForkDenial)> {
-        match self.release(auth) {
-            Ok(()) => Ok(()),
-            Err(denial) => Err((self, denial)),
-        }
-    }
-
-    fn release(&self, auth: &AuthContext<P::Schema>) -> Result<(), ForkDenial> {
-        self.custody.require_forker(auth.principal())?;
-        let pin = self.custody.entry.pin.ok_or(ForkDenial::ForkExpired)?;
-        let graph = self.graph();
-        graph.with_funded_application_completion(
-            auth.scope(),
-            ExecutionAllocationPolicy::SystemAllocation,
-            |phase| {
-                let execution = phase.checked_execution_request_for(graph.product_runtime())?;
-                let settlement =
-                    ForkSettlement::enter(&self.custody.environments, graph, &phase, &execution);
-                let observed = home_branch_observation(graph, self.custody.branch)
-                    .map_err(ForkDenial::BranchObservation)?;
-                let custody = lock_branch_obligation_fence(graph, &observed, &execution).map_err(|_| {
-                    ForkDenial::BranchClose(
-                        worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
-                    )
-                })?;
-                drop(observed);
-                let expired = self.custody.retention.expire(pin)?;
-                custody.record_retirement();
-                if expired == LeaseState::Expired {
-                    settlement.retire(self.custody.id())?;
-                }
-                Ok(())
-            },
-        )?
     }
 }
 

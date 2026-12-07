@@ -117,6 +117,28 @@ impl WorthQueryReceiptBasisRetentionStore {
         }
     }
 
+    /// Restore one dispatch claim on the exact basis of a previously contained effect.
+    pub(in crate::domain_computation::primary_graph::provider) fn retain_dispatch_claim<E>(
+        &mut self,
+        commit: CommitId,
+        acquire: impl FnOnce() -> Result<RelationalBranchRetentionLease, E>,
+    ) -> Result<(), E> {
+        if let Some((_, claims)) = self.mandatory.get_mut(&commit) {
+            *claims = claims
+                .checked_add(1)
+                .expect("bounded outstanding dispatch claims");
+            return Ok(());
+        }
+        let retention = if let Some(ordinary) = self.by_commit.remove(&commit) {
+            self.order.retain(|indexed| *indexed != commit);
+            ordinary
+        } else {
+            RetirableReceiptBasis::new(WorthQueryRetainedApplicationCommitBasis::new(acquire()?))
+        };
+        self.mandatory.insert(commit, (retention, 1));
+        Ok(())
+    }
+
     pub fn acquire(&self, commit: CommitId) -> Option<WorthQueryRetainedApplicationCommitBasis> {
         self.mandatory
             .get(&commit)

@@ -23,6 +23,7 @@ pub mod original;
 pub mod readmission;
 pub mod recorded_terminal;
 pub mod retirement;
+pub mod scoped_transport;
 pub use in_flight::{OutstandingDispatchInFlightLease, WorthQueryOutstandingInFlightDenial};
 use original::OutstandingDispatchOriginal;
 
@@ -36,6 +37,7 @@ struct OutstandingDispatchEntries {
     by_correlation: BTreeMap<ExternalEffectCorrelationIdentity, OutstandingDispatchEntry>,
     counts: BTreeMap<InstalledInboundOccurrenceContract, u64>,
     by_branch: BTreeMap<ProductBranchIncarnation, u64>,
+    scoped_transport: BTreeMap<ExternalEffectCorrelationIdentity, scoped_transport::TransportEntry>,
 }
 
 struct OutstandingDispatchEntry {
@@ -47,6 +49,7 @@ struct OutstandingDispatchEntry {
     /// the dispatch's terminal is released.
     original: Option<OutstandingDispatchOriginal>,
     in_flight: u64,
+    contact_started: bool,
     awaiting_atomic_completion: bool,
     terminal_world: Option<CompositeCommitIdentity>,
 }
@@ -128,6 +131,7 @@ impl OutstandingDispatchOwner {
                 commit: None,
                 original: None,
                 in_flight: 0,
+                contact_started: false,
                 awaiting_atomic_completion: false,
                 terminal_world: None,
             },
@@ -154,14 +158,6 @@ impl OutstandingDispatchOwner {
                 Some(commit) => OutstandingDispatchPosture::Committed(commit),
                 None => OutstandingDispatchPosture::PendingPublication,
             })
-    }
-
-    pub(super) fn has_branch_obligation(&self, incarnation: ProductBranchIncarnation) -> bool {
-        self.entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .by_branch
-            .contains_key(&incarnation)
     }
 
     pub(super) fn release_terminal(
@@ -262,7 +258,7 @@ impl OutstandingDispatchOwner {
         Ok(())
     }
 
-    /// A contained effect is never sent: forget its reservation.
+    /// A contained effect that never reached a provider can release its reservation.
     pub(super) fn release_contained(
         &self,
         correlation: &ExternalEffectCorrelationIdentity,
@@ -275,7 +271,7 @@ impl OutstandingDispatchOwner {
         let Some(commit) = entries
             .by_correlation
             .get(correlation)
-            .filter(|entry| entry.in_flight == 0)
+            .filter(|entry| entry.in_flight == 0 && !entry.contact_started)
             .and_then(|entry| entry.commit)
         else {
             return;

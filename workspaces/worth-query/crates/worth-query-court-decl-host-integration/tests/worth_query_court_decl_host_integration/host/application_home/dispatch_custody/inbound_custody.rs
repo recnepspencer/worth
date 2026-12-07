@@ -13,6 +13,7 @@ mod branch_custody;
 mod fork_quarantine;
 mod index_repair;
 mod reopening;
+mod scoped_fork_custody;
 mod transport;
 mod unpublished;
 

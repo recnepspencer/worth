@@ -1,9 +1,13 @@
 //! What an environment fork sends to the outside: nothing it did not commit,
 //! and nothing at all unless its recorded isolation sends effects. Decided by
 //! the fork's branch, on both media, across execution and reopening.
+mod inbound_contact;
 mod isolation;
 mod listing;
 mod reopening_isolation;
+mod scoped_authority;
+mod scoped_effects;
+mod transport_custody;
 use super::*;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -26,15 +30,22 @@ type DispatchHome = WorthQueryApplicationHome<DispatchHomeSchema, DispatchHomePr
 type DispatchSession<'a> = WorthQueryHostSession<'a, DispatchHomeSchema, DispatchHomeProgram>;
 type Sandbox = Fork<DispatchHomeProgram, Sandboxed>;
 
-/// The external owner: it completes and remembers every effect that reaches it.
+/// The external owner: it completes and remembers every effect that reaches
+/// it, and the environment each one came from.
 #[derive(Default)]
 struct ProviderSpy {
     contacts: Mutex<Vec<[u8; 32]>>,
+    origins: Mutex<Vec<Option<worth_foundational::facade::HomeIncarnationDomain>>>,
 }
 
 impl ProviderSpy {
     fn contacts(&self) -> Vec<[u8; 32]> {
         self.contacts.lock().unwrap().clone()
+    }
+
+    /// The environment of each contact, in contact order; `None` is production.
+    fn origins(&self) -> Vec<Option<worth_foundational::facade::HomeIncarnationDomain>> {
+        self.origins.lock().unwrap().clone()
     }
 }
 
@@ -44,6 +55,7 @@ impl WorthQueryExternalEffectTransport for ProviderSpy {
             .lock()
             .unwrap()
             .push(*request.correlation_token());
+        self.origins.lock().unwrap().push(request.environment());
         Outcome::Completed
     }
 }
@@ -129,21 +141,34 @@ impl World {
         key: u64,
         balance: u64,
     ) -> ([u8; 32], Option<String>) {
-        let outcome = self
-            .attempt(session, key, balance)
-            .expect("the notifying mutation is admitted");
-        let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = outcome else {
-            panic!("one genuine notifying commit: {outcome:?}");
-        };
-        let effect = *receipt
-            .dispatch_outbox()
-            .expect("the emission is co-committed")
-            .correlation()
-            .bytes();
-        let refused = receipt
-            .external_dispatch_preparation_denial()
-            .map(|denial| format!("{denial:?}"));
-        (effect, refused)
+        emitted(
+            self.attempt(session, key, balance)
+                .expect("the notifying mutation is admitted"),
+        )
+    }
+
+    /// Commit one auditing mutation on the session's branch: its effect is a
+    /// class of its own. Returns the effect and why the Home did not send it.
+    fn audit(
+        &self,
+        session: &DispatchSession<'_>,
+        key: u64,
+        balance: u64,
+    ) -> ([u8; 32], Option<String>) {
+        let scope = pending_support::scope().1;
+        emitted(
+            session
+                .request(&scope)
+                .advanced()
+                .mutate(dispatch::audit::NotifyAccountAudit { balance })
+                .without_source()
+                .idempotency(&key)
+                .execute_in_program(
+                    self.home.runtime(),
+                    worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+                )
+                .expect("the auditing mutation is admitted"),
+        )
     }
 
     fn attempt(
@@ -218,6 +243,23 @@ impl World {
     }
 }
 
+/// The effect one genuine committing mutation emitted, and why its Home did
+/// not send it.
+fn emitted(outcome: WorthQueryApplicationMutationOutcome<(), u64>) -> ([u8; 32], Option<String>) {
+    let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = outcome else {
+        panic!("one genuine emitting commit: {outcome:?}");
+    };
+    let effect = *receipt
+        .dispatch_outbox()
+        .expect("the emission is co-committed")
+        .correlation()
+        .bytes();
+    let refused = receipt
+        .external_dispatch_preparation_denial()
+        .map(|denial| format!("{denial:?}"));
+    (effect, refused)
+}
+
 fn open_home(path: Option<&Path>, seed: bool, handlers: &Arc<AtomicUsize>) -> DispatchHome {
     let lease = checkpoint_capture::lease(128 * 1024 * 1024);
     let location = match path {
@@ -236,4 +278,44 @@ fn open_home(path: Option<&Path>, seed: bool, handlers: &Arc<AtomicUsize>) -> Di
     )
     .expect("the real bootstrap execution opens")
     .unwrap_or_else(|refused| reopening::opening_failed("dispatch Home", &refused))
+}
+
+fn emit_inbound_notice(
+    world: &World,
+    fork: &Fork<DispatchHomeProgram, worth_query_host::facade::forks::Live>,
+    key: u64,
+) -> worth_query_host::facade::primary_graph::ExternalEffectCorrelationIdentity {
+    let scope = pending_support::scope().1;
+    let principal = world.principal();
+    let session = fork.session(&principal, &scope).unwrap();
+    commit_inbound_notice(world, &session, key).0
+}
+
+fn commit_inbound_notice(
+    world: &World,
+    session: &DispatchSession<'_>,
+    key: u64,
+) -> (
+    worth_query_host::facade::primary_graph::ExternalEffectCorrelationIdentity,
+    Option<worth_query_host::facade::primary_graph::WorthQueryExternalDispatchPreparationDenial>,
+) {
+    use dispatch::inbound_action::InboundNoticeIntent;
+    use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
+    let scope = pending_support::scope().1;
+    let outcome = session
+        .request(&scope)
+        .advanced()
+        .mutate(InboundNoticeIntent(8))
+        .without_source()
+        .idempotency(&key)
+        .execute_in_program(
+            world.home.runtime(),
+            ExecutionAllocationPolicy::SystemAllocation,
+        )
+        .expect("the fork commits the original outbox");
+    let receipt = outcome.receipt().unwrap();
+    (
+        *receipt.dispatch_outbox().unwrap().correlation(),
+        receipt.external_dispatch_preparation_denial(),
+    )
 }

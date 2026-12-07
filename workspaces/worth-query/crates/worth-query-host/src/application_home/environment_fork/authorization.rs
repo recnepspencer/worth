@@ -6,10 +6,11 @@ use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
 use worth_query_declaration::facade::application_schema::{
-    fragment::RecordSelection, ApplicationBindingContext, ApplicationSchema,
+    fragment::RecordSelection, ApplicationBindingContext, ApplicationEffectRef, ApplicationSchema,
 };
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
+    application_home_integration::WorthQueryScopedEffectAuthority,
     eligibility::{
         WorthQueryAbilityEligibility, WorthQueryAbilityEligibilityDenial,
         WorthQueryEligibilityQuestion,
@@ -44,6 +45,7 @@ pub struct ForkAuthorization<Schema> {
     fork: Ask<Schema>,
     impersonate: Option<Ask<Schema>>,
     live_outbound: Option<Ask<Schema>>,
+    scoped: WorthQueryScopedEffectAuthority<Schema>,
 }
 
 impl<Schema: ApplicationSchema> ForkAuthorization<Schema> {
@@ -61,6 +63,7 @@ impl<Schema: ApplicationSchema> ForkAuthorization<Schema> {
             fork: ask(question),
             impersonate: None,
             live_outbound: None,
+            scoped: WorthQueryScopedEffectAuthority::default(),
         }
     }
 
@@ -94,6 +97,31 @@ impl<Schema: ApplicationSchema> ForkAuthorization<Schema> {
         self
     }
 
+    /// A scoped fork sends `effect`'s class only while its forker holds this
+    /// ability, judged in live production when the fork is created and again
+    /// at every contact. A class no ability governs is sent by no scoped fork.
+    pub fn scoped_sending<Effect, Payload, Context, Ability, Field>(
+        mut self,
+        effect: ApplicationEffectRef<Schema, Effect, Payload>,
+        question: WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
+    ) -> Self
+    where
+        Context: ApplicationBindingContext<Schema> + 'static,
+        Ability: 'static,
+        Field: RecordSelection + Send + Sync + 'static,
+        Field::Value: Clone + Send + Sync,
+    {
+        self.scoped = self.scoped.sending(effect, question);
+        self
+    }
+
+    /// The abilities that govern what scoped forks send.
+    pub(in crate::application_home) const fn scoped_effects(
+        &self,
+    ) -> &WorthQueryScopedEffectAuthority<Schema> {
+        &self.scoped
+    }
+
     /// Refuse unless the request's principal holds `ability` at its branch.
     pub(in crate::application_home) fn require(
         &self,
@@ -113,6 +141,21 @@ impl<Schema: ApplicationSchema> ForkAuthorization<Schema> {
             Err(cause) => Err(ForkDenial::Ability(cause)),
         }
     }
+}
+
+/// Give the Home's runtime the abilities every scoped fork contact is judged
+/// by. The Home's fork abilities are fixed as it opens, so the first install
+/// is the only one.
+pub(in crate::application_home) fn install_scoped_effects<Schema: ApplicationSchema>(
+    graph: &worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
+        Schema,
+    >,
+    authorization: &ForkAuthorization<Schema>,
+) {
+    let _ = worth_query_execution::facade::application_home_integration::install_home_scoped_effect_authority(
+        graph,
+        authorization.scoped_effects().clone(),
+    );
 }
 
 pub(in crate::application_home) fn ask<Schema, Context, Ability, Field>(

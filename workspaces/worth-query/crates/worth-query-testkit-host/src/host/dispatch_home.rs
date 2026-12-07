@@ -15,6 +15,7 @@ use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
 
+pub mod audit;
 mod authorization;
 mod forking;
 pub mod inbound_action;
@@ -39,6 +40,11 @@ impl ApplicationActionDelivery<DispatchHomeSchema, recoverable::RecoverableNotic
     type Mode = ApplicationSourceCompletion;
     const IDENTITY: &'static str =
         "worth.query.host.dispatch-home.recoverable-notice-completion.v1";
+}
+pub struct AuditCompletion;
+impl ApplicationActionDelivery<DispatchHomeSchema, audit::NotifyAuditBinding> for AuditCompletion {
+    type Mode = ApplicationSourceCompletion;
+    const IDENTITY: &'static str = "worth.query.host.dispatch-home.audit-completion.v1";
 }
 struct DispatchFeature;
 pub struct InboundNoticeCompletion;
@@ -72,6 +78,8 @@ impl ApplicationProgramDefinition<DispatchHomeSchema> for DispatchHomeProgram {
         vec![
             ApplicationFeatureSpec::root::<DispatchHomeSchema, DispatchFeature>()
                 .action::<notify::NotifyBalanceBinding, NotifyCompletion>()
+                .finish_action()
+                .action::<audit::NotifyAuditBinding, AuditCompletion>()
                 .finish_action()
                 .action::<recoverable::RecoverableNoticeBinding, RecoverableNoticeCompletion>()
                 .finish_action()
@@ -131,5 +139,9 @@ pub fn request_at_location(
             assert!(seed, "an existing dispatch Home must never initialize");
             schema::seed(graph, installed)
         },
+    )
+    .with_fork_authorization(
+        <DispatchHomeProgram as worth_query_host::InstallableProgram>::fork_authorization()
+            .expect("the dispatch program declares fork abilities"),
     )
 }

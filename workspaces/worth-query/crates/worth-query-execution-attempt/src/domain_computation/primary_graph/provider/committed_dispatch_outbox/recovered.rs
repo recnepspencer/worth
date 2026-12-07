@@ -76,13 +76,27 @@ impl WorthQueryPrimaryGraphProvider {
                     return Err(Denial::AmbiguousCorrelation);
                 }
             }
-            let mut sources = BTreeMap::new();
-            let mut pending = BTreeMap::new();
+            let mut sources: BTreeMap<_, RecoveredDispatchSelector> = BTreeMap::new();
+            let mut pending: BTreeMap<_, PendingRecoveredDispatch> = BTreeMap::new();
             for candidate in candidates {
                 let subject = by_version
                     .get(&candidate.version)
                     .ok_or(Denial::NotAuthoritative)?;
                 let correlation = *candidate.expected.correlation();
+                // Fork heads can inherit the same outbox row. A correlation
+                // shared by two actual originals remains ambiguous.
+                if let Some(existing) = sources
+                    .get(&correlation)
+                    .or_else(|| pending.get(&correlation).map(|entry| &entry.selector))
+                {
+                    if existing.subject.receipt().version_id != candidate.version
+                        || existing.entity != candidate.entity
+                        || existing.record != candidate.expected
+                    {
+                        return Err(Denial::AmbiguousCorrelation);
+                    }
+                    continue;
+                }
                 if let Some(&attempt) = continuable_native.get(&subject.receipt().commit_id) {
                     let entry = PendingRecoveredDispatch {
                         selector: RecoveredDispatchSelector {

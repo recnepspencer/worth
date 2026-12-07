@@ -133,6 +133,30 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         })
     }
 
+    /// Whether the recorded `identity` holds the question's ability in live
+    /// production now. Only the Home's own fork custody asks this, of a
+    /// principal asking about itself or of a fork's recorded forker, as the
+    /// fork ceiling judges forkers.
+    pub(crate) fn observe_production_eligibility<Context, Ability, Field>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        request: &WorthQueryRequestScope,
+        identity: &WorthQueryExternalPrincipalIdentity,
+        question: &WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
+    ) -> Result<Verdict, Denial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone,
+    {
+        let production =
+            WorthQueryEligibilityBasis::Current(self.product_runtime.root_product_branch());
+        self.with_eligibility_question(phase, production, request, question, |prepared, native| {
+            let head = prepared.basis_on(native, prepared.head)?;
+            prepared.verdict_of(native, &head, identity)
+        })
+    }
+
     /// Selects the head (and any pinned basis), the installed binding and
     /// requirement, then lends them to `observe`. No scope resolves here:
     /// `observe` resolves each only once the steps before it have passed.
