@@ -1,14 +1,13 @@
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::{
-    PhysicalArtifactResidueClassification, PhysicalBackendDurabilityCloseoutEvidence,
-    PhysicalRecoveryAllocationAdmission, PhysicalRecoveryCheckpointBasis,
-    PhysicalRecoveryOperationFates, PhysicalRecoveryRootBasis, PhysicalRecoveryWalTail,
+    PhysicalArtifactResidueClassification, PhysicalRecoveryAllocationAdmission,
+    PhysicalRecoveryCheckpointBasis, PhysicalRecoveryOperationFates, PhysicalRecoveryRootBasis,
+    PhysicalRecoveryWalTail,
 };
 
 pub struct PhysicalDurabilityRecoveryHandoff {
     policy: crate::physical_runtime::AdmittedPhysicalDurabilityPolicy,
-    backend: PhysicalBackendDurabilityCloseoutEvidence,
     roots: PhysicalRecoveryRootBasis,
     checkpoint: PhysicalRecoveryCheckpointBasis,
     wal_tail: PhysicalRecoveryWalTail,
@@ -43,15 +42,8 @@ impl PhysicalDurabilityRecoveryHandoff {
             recovery_allocation.store_identity(),
             "closeout facts must remain bound to one Store"
         );
-        let backend = PhysicalBackendDurabilityCloseoutEvidence::new(
-            policy.admission_basis_identity(),
-            policy.profile(),
-            wal_tail.durable_lsn_end(),
-            roots.namespace_evidence(),
-        );
         Self {
             policy,
-            backend,
             roots,
             checkpoint,
             wal_tail,
@@ -69,10 +61,6 @@ impl PhysicalDurabilityRecoveryHandoff {
         &self,
     ) -> &crate::physical_runtime::AdmittedPhysicalDurabilityPolicy {
         &self.policy
-    }
-
-    pub const fn backend_evidence(&self) -> PhysicalBackendDurabilityCloseoutEvidence {
-        self.backend
     }
 
     pub const fn roots(&self) -> &PhysicalRecoveryRootBasis {

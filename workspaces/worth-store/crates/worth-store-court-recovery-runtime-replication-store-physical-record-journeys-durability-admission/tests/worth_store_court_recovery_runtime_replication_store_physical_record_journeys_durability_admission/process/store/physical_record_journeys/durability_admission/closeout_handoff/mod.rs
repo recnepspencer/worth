@@ -29,10 +29,6 @@ fn clean_close_constructs_the_only_recovery_handoff_from_exact_terminal_facts() 
     assert_eq!(handoff.operation_fates().counts().unresolved(), 0);
     assert_eq!(handoff.operation_fates().counts().completed(), 0);
     assert!(handoff.operation_fates().facts().is_empty());
-    assert_eq!(
-        handoff.backend_evidence().admission_identity(),
-        handoff.durability_policy().admission_basis_identity()
-    );
     assert_eq!(handoff.recovery_allocation().store_identity(), store);
     assert!(!handoff.residue().requires_inspection());
 }

@@ -1,4 +1,4 @@
-use crate::physical_runtime::durability::CommittedOverlaySnapshot;
+use crate::physical_runtime::durability::CommittedRoot;
 use std::sync::Arc;
 
 use super::ServingPhysicalRuntime;
@@ -33,7 +33,9 @@ impl ServingPhysicalRuntime {
             .parts
             .publication
             .capture_recovery_retained_root()?
-            .map(|(root, lease)| self.reader_from_captured_root(Arc::new(root.into()), lease)))
+            .map(|(root, lease)| {
+                self.reader_from_captured_root(Arc::new(CommittedRoot::on_media(root)), lease)
+            }))
     }
 
     /// Captures every C.10 retained root with a shared live registration.
@@ -48,7 +50,9 @@ impl ServingPhysicalRuntime {
             .registry()
             .snapshot_retained_roots(maximum_roots)?
             .into_iter()
-            .map(|(root, lease)| self.reader_from_captured_root(Arc::new(root.into()), lease))
+            .map(|(root, lease)| {
+                self.reader_from_captured_root(Arc::new(CommittedRoot::on_media(root)), lease)
+            })
             .collect();
         Ok(retained)
     }
@@ -75,7 +79,7 @@ impl ServingPhysicalRuntime {
     /// Consumes an already captured root without selecting a newer root.
     pub(super) fn reader_from_captured_root(
         &self,
-        current_root: Arc<CommittedOverlaySnapshot>,
+        current_root: Arc<CommittedRoot>,
         protection: PhysicalRootReadLease,
     ) -> PhysicalRecordReader {
         let read = super::super::super::CanonicalRecordReadPort::new(

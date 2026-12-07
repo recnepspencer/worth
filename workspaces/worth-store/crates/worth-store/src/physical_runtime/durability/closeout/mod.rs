@@ -1,4 +1,3 @@
-mod backend_evidence;
 mod checkpoint_basis;
 mod handoff;
 mod operation_fates;
@@ -7,7 +6,6 @@ mod residue;
 mod root_basis;
 mod wal_tail;
 
-pub use backend_evidence::PhysicalBackendDurabilityCloseoutEvidence;
 pub use checkpoint_basis::PhysicalRecoveryCheckpointBasis;
 pub use handoff::{
     PhysicalDurabilityCloseoutDenial, PhysicalDurabilityCloseoutOutcome,
@@ -22,7 +20,7 @@ pub use operation_fates::{
 };
 pub use recovery_allocation::PhysicalRecoveryAllocationAdmission;
 pub use residue::PhysicalArtifactResidueClassification;
-pub use root_basis::{PhysicalRecoveryRootBasis, PhysicalRootNamespaceDurabilityEvidence};
+pub use root_basis::PhysicalRecoveryRootBasis;
 pub use wal_tail::{PhysicalRecoveryWalSegment, PhysicalRecoveryWalTail};
 #[cfg(test)]
 #[path = "mod_inline_type_budget.rs"]

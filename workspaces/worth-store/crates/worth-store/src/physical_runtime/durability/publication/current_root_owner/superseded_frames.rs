@@ -52,17 +52,9 @@ impl PhysicalCurrentRootOwner {
         first: u64,
         last: u64,
     ) -> Option<std::collections::BTreeSet<u64>> {
-        let pins = self.read_protection.pins();
-        if !pins.restored() {
-            return None;
-        }
-        Some(
-            pins.live_pin_ids()
-                .into_iter()
-                .filter_map(|pin| pins.root(pin))
-                .filter(|generation| (first..=last).contains(generation))
-                .collect(),
-        )
+        self.read_protection
+            .pins()
+            .pinned_generations_between(first, last)
     }
 
     /// Committed root generations in `first..=last` an in-process reader

@@ -105,12 +105,6 @@ impl IndeterminatePhysicalMutation {
         self.completed_effects
     }
 
-    pub fn diagnostic_evidence(
-        &self,
-    ) -> crate::physical_runtime::IndeterminatePhysicalMutationEvidence {
-        crate::physical_runtime::IndeterminatePhysicalMutationEvidence::from_fate(self)
-    }
-
     pub(in crate::physical_runtime) fn with_root_preparation_failure(
         mut self,
         cause: crate::physical_runtime::PhysicalRootPublicationPreparationFailureCause,

@@ -25,7 +25,7 @@ backing buffer is dropped and the next lease restores the initial reserve.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/operation.rs:65-77 sha256:e3090b39fecdbee59536f777c32598955bab9fbf2a249ec789f119856450d4e1
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/cursor.rs:3-6 sha256:dde4e91ddb6fca669b3e36d32ce1b86d158884fd860c7c52e40d45accc00dca6
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/cursor.rs:24-32 sha256:912ffdd5f11ab1026d79c0c098b68fb2e93e51a139d168dce2fa123f551b9c09
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay/chain.rs:13-57 sha256:08b41a7f634fabf9b7744b130b4949c38e9580413ecf4156ad041983abff7c48
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay/chain.rs:14-66 sha256:9c9cb903dc1c26ecb4457f56e404b592c632467def8ebf759ed8a77ebcdf9a5e
 
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal/writer_scratch.rs:75-82 sha256:0e523604bc12acb6550ca44983b755f960a271e68de3988b8ae9244bf8e57ffc
 

@@ -2,8 +2,6 @@ mod admission;
 mod admission_validation;
 mod data_settlement;
 mod member_settlement;
-mod observation;
-mod root_publication;
 mod unique_membership;
 mod wal_barrier;
 
@@ -19,10 +17,6 @@ pub use data_settlement::{
     PhysicalDataSettledGroupDenial, RejectedDataSettledPhysicalMutationMembers,
 };
 pub use member_settlement::{PhysicalWalBarrierSettlement, WalDurablePhysicalMutationMembers};
-pub use observation::{
-    PhysicalGroupAppendAmplificationObservation, PhysicalGroupBarrierAmplificationObservation,
-};
-pub use root_publication::{PhysicalGroupRootPublicationPlan, SharedPhysicalRootPublicationPlan};
 pub use unique_membership::{
     PhysicalDurabilityGroupSealingDenial, SealedPhysicalDurabilityGroupMembers, WalBarrierMember,
 };

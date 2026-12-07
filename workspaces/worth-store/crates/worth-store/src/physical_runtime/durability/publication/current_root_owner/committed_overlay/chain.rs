@@ -8,6 +8,7 @@ pub(in super::super) struct CommittedOverlay {
     pending: VecDeque<CommittedRootDelta>,
     pending_bytes: u64,
     taken_bytes: u64,
+    taken_deltas: usize,
 }
 
 impl CommittedOverlay {
@@ -33,6 +34,11 @@ impl CommittedOverlay {
         !self.pending_is_empty() || self.taken_bytes != 0
     }
 
+    /// Deltas not yet on media: those waiting and those a publication took.
+    pub(in super::super) fn unpublished_deltas(&self) -> usize {
+        self.pending.len() + self.taken_deltas
+    }
+
     pub(super) fn resident_bytes(&self) -> u64 {
         self.pending_bytes + self.taken_bytes
     }
@@ -40,6 +46,7 @@ impl CommittedOverlay {
     /// The publication serial allows just one taken prefix.
     pub(super) fn take(&mut self) -> VecDeque<CommittedRootDelta> {
         self.taken_bytes = std::mem::take(&mut self.pending_bytes);
+        self.taken_deltas = self.pending.len();
         std::mem::take(&mut self.pending)
     }
 
@@ -48,10 +55,12 @@ impl CommittedOverlay {
         prefix.append(&mut self.pending);
         self.pending = prefix;
         self.pending_bytes += std::mem::take(&mut self.taken_bytes);
+        self.taken_deltas = 0;
     }
 
     pub(super) fn finish_take(&mut self) {
         self.taken_bytes = 0;
+        self.taken_deltas = 0;
     }
 }
 

@@ -17,8 +17,9 @@ use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysica
 
 use super::{PhysicalCurrentRootOwner, PhysicalCurrentRootState};
 use crate::physical_runtime::durability::{
-    PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
-    PhysicalRootPublicationTransitionDenial, RetainedPhysicalRoot,
+    MaterializedRoot, PhysicalRootNamespaceDurabilityEvidence, PhysicalRootPublicationIdentity,
+    PhysicalRootPublicationTransition, PhysicalRootPublicationTransitionDenial,
+    SuccessorRootTransition, SuccessorRootTransitionDenial,
 };
 use crate::physical_runtime::record_serving::{RootSelectionTail, StagedCandidateFrame};
 use crate::physical_runtime::{
@@ -135,15 +136,16 @@ impl PhysicalCurrentRootState {
     /// waits in the chain and none was taken by a publication that has not
     /// (or never) advanced the durable root.
     pub(super) fn committed_root_published(&self) -> bool {
-        self.committed.pending_is_empty() && self.current_root == self.durable_root
+        self.committed.pending_is_empty() && self.current_root == *self.durable_root.manifest()
     }
 
-    /// The current root, only when no WAL-first delta is unpublished.
-    pub(super) fn published_current(
+    /// The materialized root, only when no WAL-first delta is unpublished:
+    /// then it is also the committed root.
+    pub(super) fn materialized_current(
         &self,
-    ) -> Result<&DurablePhysicalRootManifest, PhysicalRootPublicationTransitionDenial> {
+    ) -> Result<&MaterializedRoot, PhysicalRootPublicationTransitionDenial> {
         if self.committed_root_published() {
-            Ok(&self.current_root)
+            Ok(&self.durable_root)
         } else {
             Err(PhysicalRootPublicationTransitionDenial::CommittedRootUnpublished)
         }
@@ -178,7 +180,7 @@ impl PhysicalCurrentRootOwner {
             return Err(PhysicalRootPublicationTransitionDenial::ReclaimFenced);
         }
         self.transition
-            .begin(identity, &state.current_root, source_root)
+            .begin_over_committed(identity, &state.current_root, source_root)
     }
 
     /// Installs one WAL-first commit: the committed root advances and the
@@ -222,8 +224,8 @@ impl PhysicalCurrentRootOwner {
     ) -> Result<Option<(VecDeque<CommittedRootDelta>, TakenChainCharge<'_>)>, ()> {
         let mut state = self.lock_publication_state();
         match state.committed.pending_front() {
-            None if state.current_root == state.durable_root => Ok(None),
-            Some(first) if first.source_root == state.durable_root => {
+            None if state.current_root == *state.durable_root.manifest() => Ok(None),
+            Some(first) if first.source_root == *state.durable_root.manifest() => {
                 Ok(Some((state.committed.take(), TakenChainCharge(self))))
             }
             _ => Err(()),
@@ -239,19 +241,26 @@ impl PhysicalCurrentRootOwner {
         self.lock_publication_state().committed.restore(chain);
     }
 
-    /// Records that `published` (the last taken delta's root) is now on media,
-    /// with `retained` as its fully written predecessor.
-    pub(in crate::physical_runtime) fn advance_durable_root(
+    /// The root on media, the base every successor transition starts from.
+    pub(in crate::physical_runtime) fn materialized_root(&self) -> MaterializedRoot {
+        self.lock_publication_state().durable_root.clone()
+    }
+
+    /// Materializes a taken chain's successor: its last root is now on
+    /// media, synchronized as `evidence` names. The committed root, which may
+    /// already carry deltas installed since the take, is untouched.
+    pub(in crate::physical_runtime) fn materialize_committed_chain(
         &self,
-        published: DurablePhysicalRootManifest,
-        retained: DurablePhysicalRootManifest,
-        evidence: crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence,
-    ) {
+        transition: SuccessorRootTransition,
+        evidence: PhysicalRootNamespaceDurabilityEvidence,
+    ) -> Result<MaterializedRoot, SuccessorRootTransitionDenial> {
         let mut state = self.lock_publication_state();
-        state.durable_root = published;
-        state.previous_root = Some(RetainedPhysicalRoot::from_manifest(retained));
-        state.namespace_evidence = evidence;
         state.committed.finish_take();
+        state.materialize_and_publish(
+            transition,
+            super::successor_publication::SuccessorPublication::MaterializeCommittedPrefix,
+            evidence,
+        )
     }
 
     /// Held across chain publication and checkpoint capture: no WAL-first

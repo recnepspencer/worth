@@ -15,7 +15,7 @@ use crate::physical_runtime::{
         NamespaceDurableManifestResidueRoot, PhysicalBlobSessionClaim,
         PhysicalOriginalDropNoEffect, PhysicalRootPublicationIdentity,
         PhysicalRootPublicationTransition, PhysicalRootPublicationTransitionDenial,
-        RetainedPhysicalRoot, RetiredArtifact,
+        RetiredArtifact,
     },
 };
 use sha2::{Digest, Sha256};
@@ -201,7 +201,7 @@ impl PhysicalCurrentRootOwner {
             return Err(PhysicalRootPublicationTransitionDenial::ReclaimFenced);
         }
         self.transition
-            .begin(identity, state.published_current()?, source)
+            .begin_over_materialized(identity, state.materialized_current()?, source)
     }
 
     pub(in crate::physical_runtime) fn advance_manifest_residue_root(
@@ -241,7 +241,7 @@ impl PhysicalCurrentRootOwner {
             return Err(PhysicalRetirementDenial::Delete);
         }
         let (source, free, root, _, _) = durable.candidate.into_root_parts();
-        state.namespace_evidence = crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::ManifestResidueCurrentRoot {
+        let evidence = crate::physical_runtime::durability::PhysicalRootNamespaceDurabilityEvidence::ManifestResidue {
             operation,
             manifest: intent.manifest_record(),
             source_generation: source.generation(),
@@ -249,8 +249,9 @@ impl PhysicalCurrentRootOwner {
             replacement: durable.replacement,
             namespace_synchronization: durable.namespace,
         };
-        state.previous_root = Some(RetainedPhysicalRoot::from_manifest(source));
-        state.select_current(root, free);
+        state
+            .publish_replacing_successor(&source, root, free, evidence)
+            .map_err(|_| PhysicalRetirementDenial::Delete)?;
         if let Some(fence) = fence.as_mut() {
             fence.expected_root = state.current_root.root_cell();
             fence.phase = ReclaimPhase::ResiduePublished;

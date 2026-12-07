@@ -1,7 +1,7 @@
 //! Install root publication state and its exact bound live-allocation port.
 
 use super::{
-    blob_claim, certificate_capacity, CommittedOverlaySnapshot, PhysicalCurrentRootOwner,
+    blob_claim, certificate_capacity, CommittedRoot, MaterializedRoot, PhysicalCurrentRootOwner,
     PhysicalCurrentRootState, PhysicalRootPublicationTransitionOwner, RetainedPhysicalRoot,
     ServingCheckpointCustody,
 };
@@ -30,7 +30,7 @@ impl PhysicalCurrentRootOwner {
         let checkpoint_custody =
             certificate_capacity::CheckpointCustodyState::from_origin(origin, &current_root);
         let committed_snapshot = Arc::new(arc_swap::ArcSwap::from_pointee(
-            CommittedOverlaySnapshot::from(current_root.clone()),
+            CommittedRoot::on_media(current_root.clone()),
         ));
         let owner = Self {
             runtime_identity: runtime.submission.runtime_identity(),
@@ -44,11 +44,7 @@ impl PhysicalCurrentRootOwner {
             read_protection,
             committed_snapshot: committed_snapshot.clone(),
             state: Arc::new(Mutex::new(PhysicalCurrentRootState {
-                namespace_evidence:
-                    crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::ReopenedCurrentRoot {
-                        root: current_root.root_cell(),
-                    },
-                durable_root: current_root.clone(),
+                durable_root: MaterializedRoot::reopened_from_media(current_root.clone()),
                 committed: Default::default(),
                 superseded: Vec::new(),
                 unpublished: Vec::new(),

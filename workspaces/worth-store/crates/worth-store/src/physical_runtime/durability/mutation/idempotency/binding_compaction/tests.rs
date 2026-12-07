@@ -173,7 +173,7 @@ fn live_pre_seal_detail_survives_diagnostic_projection_but_not_persisted_fate() 
                 maximum: 15,
             }),
         ));
-    let diagnostic = live.diagnostic_evidence();
+    let diagnostic = &live;
     assert_eq!(
         diagnostic.admission_detail(),
         Some(&PhysicalMutationPreSealAdmissionDetail::RecordPlanning(

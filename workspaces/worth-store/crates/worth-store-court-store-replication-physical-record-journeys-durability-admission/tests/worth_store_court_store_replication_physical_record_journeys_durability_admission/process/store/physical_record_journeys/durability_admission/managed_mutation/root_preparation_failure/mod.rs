@@ -69,10 +69,7 @@ fn managed_root_preparation_preserves_cause_without_erasing_durable_wal() {
                 worth_store::physical_runtime::PhysicalRootCandidateWriteFailurePosture::ProvenNoEffect
             },
         );
-        assert_eq!(
-            fate.diagnostic_evidence().root_preparation_failure(),
-            Some(evidence)
-        );
+        assert_eq!(fate.root_preparation_failure(), Some(evidence));
         assert_eq!(serving.certification_pending_publication_count(), 1);
         let shutdown = serving.close();
         assert_eq!(shutdown.mutations().indeterminate(), 1);

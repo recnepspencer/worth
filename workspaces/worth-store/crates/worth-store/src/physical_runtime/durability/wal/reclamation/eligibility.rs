@@ -13,6 +13,9 @@ pub(in crate::physical_runtime::durability) enum PhysicalWalReclamationPlan {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime::durability) enum PhysicalWalReclamationEligibilityDenial {
+    /// The checkpoint did not certify the materialized root the truncation
+    /// bound names, so its WAL tail may still hold unmaterialized deltas.
+    SourceRootNotMaterialized,
     CheckpointIdentityMismatch,
     CutoffBeforeCheckpointBoundary,
     RetainedTailMismatch,
@@ -23,7 +26,11 @@ pub(in crate::physical_runtime::durability) enum PhysicalWalReclamationEligibili
 pub(in crate::physical_runtime::durability) fn plan_reclamation(
     state: &PhysicalWalRuntimeState,
     publication: &NamespaceDurableCheckpointPublication,
+    truncation: crate::physical_runtime::durability::WalTruncationBound,
 ) -> Result<PhysicalWalReclamationPlan, PhysicalWalReclamationEligibilityDenial> {
+    if !truncation.covers_checkpoint_root(publication.basis().source().root()) {
+        return Err(PhysicalWalReclamationEligibilityDenial::SourceRootNotMaterialized);
+    }
     let checkpoint = publication.basis().identity();
     let tail = publication.retained_wal_tail();
     let compaction = publication.binding_compaction();

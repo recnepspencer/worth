@@ -61,7 +61,7 @@ impl PhysicalCurrentRootOwner {
             );
         }
         let namespace_evidence =
-            crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::PublishedCurrentRoot {
+            crate::physical_runtime::durability::PhysicalRootNamespaceDurabilityEvidence::Published {
                 group: durable.group_basis(),
                 source_generation: durable.source_root_generation(),
                 current_generation: durable.current_root_generation(),
@@ -84,13 +84,20 @@ impl PhysicalCurrentRootOwner {
             current_artifacts,
             root_planning_observation,
         ) = candidate.into_root_parts();
-        let retained_root = RetainedPhysicalRoot::from_manifest(source_root);
-        state.select_current(current_root.clone(), successor_free_space);
+        let retained_root = RetainedPhysicalRoot::from_manifest(source_root.clone());
+        let published = state.publish_replacing_successor(
+            &source_root,
+            current_root.clone(),
+            successor_free_space,
+            namespace_evidence,
+        );
+        assert!(
+            published.is_ok(),
+            "a validated root advance materializes over the root on media"
+        );
         if let (Some(fence), Some(mutation)) = (reclaim.as_mut(), reclaim_member) {
             fence.advance(mutation, current_root.root_cell());
         }
-        state.previous_root = Some(retained_root.clone());
-        state.namespace_evidence = namespace_evidence;
         PhysicalCurrentRootAdvanceOutcome::Advanced(CompletedPhysicalRootPublication {
             group,
             member_identities,

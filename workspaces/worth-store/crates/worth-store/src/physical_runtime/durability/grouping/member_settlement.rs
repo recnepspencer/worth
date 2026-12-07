@@ -9,9 +9,9 @@ use super::wal_barrier::{
 };
 use crate::physical_runtime::{
     PhysicalDurabilityGroupBasis, PhysicalDurabilityGroupMemberBinding,
-    PhysicalDurabilityPolicyIdentity, PhysicalEffectIdentity,
-    PhysicalGroupBarrierAmplificationObservation, PhysicalMutationIdentity, PhysicalWalMemberBasis,
-    PhysicalWorkIdentity, SealedPhysicalDurabilityGroupMembers, WalDurablePhysicalMutation,
+    PhysicalDurabilityPolicyIdentity, PhysicalEffectIdentity, PhysicalMutationIdentity,
+    PhysicalWalMemberBasis, PhysicalWorkIdentity, SealedPhysicalDurabilityGroupMembers,
+    WalDurablePhysicalMutation,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,7 +28,6 @@ pub(in crate::physical_runtime) struct CompletionBoundPhysicalWalBarrierSettleme
 pub struct WalDurablePhysicalMutationMembers {
     basis: PhysicalDurabilityGroupBasis,
     barrier: PhysicalWalGroupBarrierSettlement,
-    amplification: PhysicalGroupBarrierAmplificationObservation,
     members: NonEmpty<WalDurablePhysicalMutation>,
 }
 
@@ -45,7 +44,6 @@ impl WalDurablePhysicalMutationMembers {
         {
             return Err(group);
         }
-        let amplification = group.amplification_observation().after_shared_barrier();
         let members = group.into_members().map(|member| {
             let binding = member.binding();
             let member_basis = member.mutation().reserved().member_basis();
@@ -60,7 +58,6 @@ impl WalDurablePhysicalMutationMembers {
         Ok(Self {
             basis,
             barrier: shared,
-            amplification,
             members,
         })
     }
@@ -71,10 +68,6 @@ impl WalDurablePhysicalMutationMembers {
 
     pub const fn barrier_settlement(&self) -> PhysicalWalGroupBarrierSettlement {
         self.barrier
-    }
-
-    pub const fn amplification_observation(&self) -> PhysicalGroupBarrierAmplificationObservation {
-        self.amplification
     }
 
     pub fn members(&self) -> &[WalDurablePhysicalMutation] {

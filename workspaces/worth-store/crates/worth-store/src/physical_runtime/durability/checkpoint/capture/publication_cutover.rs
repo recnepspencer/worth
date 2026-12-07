@@ -21,6 +21,7 @@ struct CheckpointPublicationContext<'attempt> {
     attempt: &'attempt PhysicalCheckpointAttempt,
     basis: PhysicalCheckpointCaptureBasis,
     key: PhysicalCheckpointIdempotencyKey,
+    wal_truncation: crate::physical_runtime::durability::WalTruncationBound,
 }
 
 impl PhysicalCheckpointCaptureOwner {
@@ -30,11 +31,13 @@ impl PhysicalCheckpointCaptureOwner {
         attempt: &PhysicalCheckpointAttempt,
         basis: PhysicalCheckpointCaptureBasis,
         key: PhysicalCheckpointIdempotencyKey,
+        wal_truncation: crate::physical_runtime::durability::WalTruncationBound,
     ) -> PhysicalCheckpointExecutionResult {
         let context = CheckpointPublicationContext {
             attempt,
             basis,
             key,
+            wal_truncation,
         };
         let publication = match self.publication.upgrade() {
             Some(publication) => publication,
@@ -249,7 +252,7 @@ fn publish_under_cutover(
             cutover.note_checkpoint_boundary(
                 publication.retained_wal_tail().checkpoint_boundary_lsn().get(),
             );
-            let plan = cutover.reclamation_plan(&publication);
+            let plan = cutover.reclamation_plan(&publication, context.wal_truncation);
             drop(cutover);
             let observation = match plan {
                 Ok(plan) => reclamation.execute(plan),

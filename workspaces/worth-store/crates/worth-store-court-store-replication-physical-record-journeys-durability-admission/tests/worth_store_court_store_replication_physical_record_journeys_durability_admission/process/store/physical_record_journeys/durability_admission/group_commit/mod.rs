@@ -114,15 +114,9 @@ fn four_request_identity_blender_cancels_one_and_shares_one_barrier_across_three
         _ => panic!("three runtime-width members must seal as one exact group"),
     };
     assert_eq!(appended.members().len(), 3);
-    let append_amplification = appended.amplification_observation();
-    assert_eq!(append_amplification.mutations_admitted(), 3);
-    assert_eq!(append_amplification.groups_formed(), 1);
-    assert_eq!(append_amplification.members_per_group(), 3);
-    assert_eq!(append_amplification.wal_frames_appended(), 3);
-    assert!(append_amplification.wal_bytes_appended() > 0);
-    assert_eq!(append_amplification.root_publications_planned(), 1);
-    assert_eq!(append_amplification.shared_root_publications_planned(), 1);
+    assert_eq!(appended.basis().member_count().get(), 3);
     assert_eq!(submission.wal_observation().unwrap().appended_frames(), 3);
+    assert!(submission.wal_observation().unwrap().appended_bytes() > 0);
     let basis = appended.basis();
     let mutation_identities = appended
         .members()
@@ -172,10 +166,6 @@ fn four_request_identity_blender_cancels_one_and_shares_one_barrier_across_three
     assert_eq!(sync_after - sync_before, 1);
     assert_eq!(durable.members().len(), 3);
     assert_eq!(durable.basis(), basis);
-    let barrier_amplification = durable.amplification_observation();
-    assert_eq!(barrier_amplification.append(), append_amplification);
-    assert_eq!(barrier_amplification.wal_barrier_executions(), 1);
-    assert_eq!(barrier_amplification.members_proven_wal_durable(), 3);
     let shared = durable.barrier_settlement();
     for member in durable.members() {
         assert_eq!(member.barrier_settlement().group_settlement(), shared);
