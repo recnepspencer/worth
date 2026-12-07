@@ -38,6 +38,9 @@ pub(super) fn query_denial(denial: BankApplicationQueryDenial) -> BankHttpDenial
         BankApplicationQueryDenial::Limit(_) => exhausted(),
         BankApplicationQueryDenial::ProductSelection(kind) => product_selection(kind),
         BankApplicationQueryDenial::HistoricalCommitUnavailable => stale(),
+        BankApplicationQueryDenial::OriginalPublicationAncestry(cause) => {
+            super::operator_denial::denial(cause.as_ref())
+        }
         BankApplicationQueryDenial::CapabilityAdmission(denial) => {
             authorization_denial(denial.kind())
         }

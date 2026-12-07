@@ -55,6 +55,7 @@ pub enum BankApplicationQueryDenial {
     Limit(WorthQueryApplicationQueryLimitDenial),
     ProductSelection(WorthQueryProductBranchAdmissionDenial),
     HistoricalCommitUnavailable,
+    OriginalPublicationAncestry(Box<WorthQueryApplicationHistorySelectionDenial>),
     PreviewSession(BankApplicationPreviewSessionDenialKind),
     Admission(WorthQueryApplicationQueryAdmissionDenial),
     Execution(WorthQueryApplicationOneShotDenial),
@@ -80,6 +81,10 @@ impl BankApplicationQueryDenial {
             }
             WorthQueryApplicationHistorySelectionDenial::CommitUnavailable => {
                 Self::HistoricalCommitUnavailable
+            }
+            denial
+            @ WorthQueryApplicationHistorySelectionDenial::OriginalPublicationAncestry(_) => {
+                Self::OriginalPublicationAncestry(Box::new(denial))
             }
         }
     }
