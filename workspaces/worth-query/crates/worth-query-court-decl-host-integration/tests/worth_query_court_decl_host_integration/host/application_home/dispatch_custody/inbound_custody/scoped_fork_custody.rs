@@ -45,9 +45,16 @@ fn emit_in(home: &Home, fork: &Scoped, key: u64) -> Effect {
         receipt.external_dispatch_preparation_denial().is_none(),
         "the class is admitted"
     );
-    let record = receipt
-        .dispatch_outbox()
-        .expect("a genuine co-committed outbox");
+    outbox_effect(
+        receipt
+            .dispatch_outbox()
+            .expect("a genuine co-committed outbox"),
+    )
+}
+
+fn outbox_effect(
+    record: &worth_query_host::facade::primary_graph::WorthQueryDispatchOutboxRecord,
+) -> Effect {
     Effect {
         token: *record.correlation().bytes(),
         correlation: *record.correlation(),
@@ -219,6 +226,19 @@ fn revocation_before_contact_leaves_no_outstanding_fork_effect() {
         rail.contacts().len(),
         1,
         "only production contacted the rail"
+    );
+    let effect = outbox_effect(
+        receipt
+            .dispatch_outbox()
+            .expect("a genuine co-committed outbox"),
+    );
+    let route = Route::install(&home, "scoped-revoked");
+    assert_eq!(
+        receive(&home, &route, &route.message(&owners, &effect, 94)),
+        Err(Denial::EnvironmentIsolated(
+            OutboundDecision::EffectQuarantinedByForkPolicy
+        )),
+        "a signed answer cannot settle an effect that never reached its owner"
     );
     drop(session);
     fork.discard(&auth(&home))

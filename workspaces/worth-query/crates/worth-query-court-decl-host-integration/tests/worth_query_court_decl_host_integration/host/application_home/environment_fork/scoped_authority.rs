@@ -63,3 +63,40 @@ fn a_forker_revoked_after_creation_sends_nothing_more() {
         assert_eq!(world.spy.contacts(), [sent, production]);
     });
 }
+
+#[test]
+fn an_advanced_home_uses_its_installed_scoped_authorization() {
+    use worth_query_host::facade::WorthQueryHomeConfig;
+
+    let build = ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap();
+    for install_default in [false, true] {
+        let config = WorthQueryHomeConfig::new(build, (Arc::default(),))
+            .with_initial_state_rows(3)
+            .with_initial_state(|_, graph, schema| dispatch::schema::seed(graph, schema));
+        let config = if install_default {
+            config.with_program_fork_authorization()
+        } else {
+            config
+        };
+        let home = DispatchHome::open_memory(config).expect("the advanced Home opens");
+        let world = World {
+            home,
+            spy: Arc::default(),
+            handlers: Arc::default(),
+            path: None,
+        };
+        let result = auditing(&world, "configured");
+        if install_default {
+            assert!(
+                result.is_ok(),
+                "the installed program grant admits the fork"
+            );
+        } else {
+            assert!(matches!(
+                result.err(),
+                Some(ForkDenial::EffectAbilityNotDeclared(class))
+                    if class == AuditNoticeEffect::reference().name()
+            ));
+        }
+    }
+}

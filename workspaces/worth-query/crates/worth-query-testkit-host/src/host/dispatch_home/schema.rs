@@ -141,7 +141,7 @@ impl Registration<DispatchHomeSchema> for DispatchIdentityBinding {
 }
 
 /// One enabled principal and one account whose balance starts at seven.
-pub(super) fn seed(
+pub fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<DispatchHomeSchema>,
     schema: &WorthQueryInstalledApplicationSchema<DispatchHomeSchema>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {

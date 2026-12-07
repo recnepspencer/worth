@@ -17,6 +17,18 @@ pub struct OutstandingDispatchInFlightLease {
 }
 
 impl OutstandingDispatchOwner {
+    pub(in crate::domain_computation::primary_graph::provider) fn contact_started(
+        &self,
+        correlation: &ExternalEffectCorrelationIdentity,
+    ) -> bool {
+        self.entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .by_correlation
+            .get(correlation)
+            .is_some_and(|entry| entry.contact_started)
+    }
+
     pub fn begin_in_flight(
         &self,
         original: &WorthQueryCommittedDispatchOutboxObservation,

@@ -6,6 +6,7 @@ mod listing;
 mod reopening_isolation;
 mod scoped_authority;
 mod scoped_effects;
+mod transport_custody;
 use super::*;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -276,4 +277,33 @@ fn open_home(path: Option<&Path>, seed: bool, handlers: &Arc<AtomicUsize>) -> Di
     )
     .expect("the real bootstrap execution opens")
     .unwrap_or_else(|refused| reopening::opening_failed("dispatch Home", &refused))
+}
+
+fn emit_inbound_notice(
+    world: &World,
+    fork: &Fork<DispatchHomeProgram, worth_query_host::facade::forks::Live>,
+    key: u64,
+) -> worth_query_host::facade::primary_graph::ExternalEffectCorrelationIdentity {
+    use dispatch::inbound_action::InboundNoticeIntent;
+    use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
+    let (_, scope) = pending_support::scope();
+    let principal = world.principal();
+    let session = fork.session(&principal, &scope).unwrap();
+    let outcome = session
+        .request(&scope)
+        .advanced()
+        .mutate(InboundNoticeIntent(8))
+        .without_source()
+        .idempotency(&key)
+        .execute_in_program(
+            world.home.runtime(),
+            ExecutionAllocationPolicy::SystemAllocation,
+        )
+        .expect("the fork commits the original outbox");
+    *outcome
+        .receipt()
+        .unwrap()
+        .dispatch_outbox()
+        .unwrap()
+        .correlation()
 }

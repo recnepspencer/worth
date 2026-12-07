@@ -5,6 +5,22 @@ use crate::domain_computation::primary_graph::{
     InstalledTransportCompletion, InstalledTransportResumeOutcome,
 };
 
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::outstanding_dispatch::{
+    OutstandingDispatchInFlightLease, scoped_transport::ScopedTransportDispatchLease,
+};
+
+enum CommittedContact {
+    Untracked,
+    Inbound(OutstandingDispatchInFlightLease),
+    ScopedTransport(ScopedTransportDispatchLease),
+}
+
+impl From<Option<OutstandingDispatchInFlightLease>> for CommittedContact {
+    fn from(lease: Option<OutstandingDispatchInFlightLease>) -> Self {
+        lease.map_or(Self::Untracked, Self::Inbound)
+    }
+}
+
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn perform_committed_external_dispatch(
         &self,
@@ -56,7 +72,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let prepared = self
             .admit_external_dispatch_attempt(committed)
             .map_err(denial::from_attempt_admission)?;
-        let in_flight =
+        let mut in_flight =
             self.begin_committed_contact(execution, &completion_owner, environment.as_deref())?;
         // Durable before contact: a refused record returns before the transport.
         self.record_original_transport_binding(execution, &completion_owner)
@@ -78,8 +94,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         );
         let dispatch = match dispatch_external_effect(transport, admitted, || {
             observe(OriginalDispatchObservation::Starting);
-            if let Some(lease) = &in_flight {
-                lease.mark_contact_started();
+            match &mut in_flight {
+                CommittedContact::Inbound(lease) => lease.mark_contact_started(),
+                CommittedContact::ScopedTransport(lease) => lease.mark_contact_started(),
+                CommittedContact::Untracked => {}
             }
             contact.mark_contact_started()
         }) {
@@ -112,21 +130,25 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
         };
         // Durable before live: the record precedes every observer of the outcome.
-        contact.observe(execution, durable_attempt::recorded_observation(&dispatch));
+        let observation = durable_attempt::recorded_observation(&dispatch);
+        contact.observe(execution, observation);
+        if let CommittedContact::ScopedTransport(lease) = &mut in_flight {
+            lease.observe(observation);
+        }
         let awaits_signed_completion = completion_owner
             .record()
             .inbound()
             .is_some_and(|route| route.completion_operation().is_some());
-        if dispatch.is_external_completion() && awaits_signed_completion {
-            in_flight
-                .as_ref()
-                .expect("inbound dispatch reserved an in-flight slot")
-                .await_atomic_completion();
+        if dispatch.is_external_completion()
+            && awaits_signed_completion
+            && let CommittedContact::Inbound(lease) = &in_flight
+        {
+            lease.await_atomic_completion();
         }
         observe(OriginalDispatchObservation::Observed(&dispatch));
         if dispatch.is_external_completion()
             && !awaits_signed_completion
-            && let Some(in_flight) = in_flight
+            && let CommittedContact::Inbound(in_flight) = in_flight
         {
             let evidence =
                 InstalledTransportCompletion::from_observed_dispatch(completion_owner, &dispatch)
@@ -164,32 +186,53 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         original: &crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation,
-        environment: Option<&crate::domain_computation::execution_runtime::product_world::GovernedEnvironment>,
-    ) -> Result<
-        Option<worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::OutstandingDispatchInFlightLease>,
-        WorthQueryExternalDispatchPreparationDenial,
-    >{
+        environment: Option<
+            &crate::domain_computation::execution_runtime::product_world::GovernedEnvironment,
+        >,
+    ) -> Result<CommittedContact, WorthQueryExternalDispatchPreparationDenial> {
         use crate::domain_computation::primary_graph::provider::outstanding_dispatch::WorthQueryOutstandingInFlightDenial;
         use worth_foundational::facade::OutboundPosture;
         let provider = &self.primary_provider;
         let admitted = provider.begin_external_dispatch_in_flight(original);
-        if !matches!(admitted, Err(WorthQueryOutstandingInFlightDenial::Missing))
-            || !environment
-                .is_some_and(|owner| owner.isolation().outbound() == OutboundPosture::Scoped)
+        if !matches!(
+            admitted,
+            Ok(None) | Err(WorthQueryOutstandingInFlightDenial::Missing)
+        ) || !environment
+            .is_some_and(|owner| owner.isolation().outbound() == OutboundPosture::Scoped)
         {
-            return admitted.map_err(denial::from_in_flight);
+            return admitted
+                .map(CommittedContact::from)
+                .map_err(denial::from_in_flight);
         }
-        let occurrence = original
-            .committed_product_publication()
-            .product_incarnation();
+        let publication = original.committed_product_publication();
+        let occurrence = publication.product_incarnation();
         let lane = provider.application_branch_commit_lane_for_occurrence(occurrence);
         let _commit = lane.enter();
         let runtime = &self.product_runtime;
         let _branch = runtime
             .admit_product_occurrence(occurrence)
             .map_err(|_| denial::from_in_flight(WorthQueryOutstandingInFlightDenial::Missing))?;
+        let admit_new =
+            runtime.admits_scoped_dispatch_contact(publication.product_branch().name().as_str());
+        let retired = || {
+            WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(
+                worth_foundational::facade::OutboundDecision::EffectQuarantinedByForkPolicy,
+            )
+        };
+        if admitted.is_ok() {
+            return provider
+                .begin_scoped_transport_dispatch(original, admit_new)
+                .map(CommittedContact::ScopedTransport)
+                .map_err(|cause| match cause {
+                    WorthQueryOutstandingInFlightDenial::Missing => retired(),
+                    other => denial::from_in_flight(other),
+                });
+        }
+        if !admit_new {
+            return Err(retired());
+        }
         provider
-            .reserve_recovered_dispatch_for_contact(
+            .reserve_dispatch_for_contact(
                 execution,
                 original,
                 &runtime.owner_ref().observation_port(),
@@ -198,6 +241,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(WorthQueryExternalDispatchPreparationDenial::OwnerReadDenied)?;
         provider
             .begin_external_dispatch_in_flight(original)
+            .map(CommittedContact::from)
             .map_err(denial::from_in_flight)
     }
 }

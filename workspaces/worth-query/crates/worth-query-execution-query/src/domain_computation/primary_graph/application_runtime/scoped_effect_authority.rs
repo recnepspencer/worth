@@ -110,17 +110,18 @@ impl<Schema: ApplicationSchema> WorthQueryScopedEffectAuthority<Schema> {
 }
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    /// Ask the installed Home policy about the principal's current grant.
-    pub fn scoped_effect_permitted(
+    /// Ask for the principal's current grant when the installed policy governs the class.
+    pub fn scoped_effect_eligibility(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryRequestScope,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         class: &str,
-    ) -> bool {
-        self.scoped_effect_authority.get().is_some_and(|authority| {
-            authority.permits_principal(self, phase, request, principal, class)
-        })
+    ) -> Option<bool> {
+        self.scoped_effect_authority
+            .get()
+            .filter(|authority| authority.governs(class))
+            .map(|authority| authority.permits_principal(self, phase, request, principal, class))
     }
 
     /// Install the Home's scoped fork authority, once. Until one is installed

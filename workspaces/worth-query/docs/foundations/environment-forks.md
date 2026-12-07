@@ -74,10 +74,15 @@ The Home reads the recorded scope back when it reopens.
 fork requires the creator to hold each admitted class's `.scoped_sending(..)`
 ability in the live Home. Every contact rechecks that ability in the live
 Home. Revocation holds later contacts for the class in the fork's outbox.
-Effects already sent stay in the fork's custody until they settle.
+Effects that reached a provider stay in the fork's custody until they settle.
+An acknowledgement alone leaves custody open. Effects without a signed
+completion route settle through the transport's confirmed completion.
 The typed `Home` installs its program's fork authorization when it opens.
-When opening directly with `WorthQueryApplicationHomeRequest`, supply the
-scoped abilities with `with_fork_authorization(..)`.
+When opening with `WorthQueryApplicationHome::open_memory` or
+`open_directory`, call `with_program_fork_authorization()` on the config
+or supply an explicit policy with `with_fork_authorization(..)`. A
+`WorthQueryApplicationHomeRequest` takes the policy through its
+`with_fork_authorization(..)` method.
 
 Every request a transport receives carries `environment()`: the incarnation
 domain of the fork whose commit declared it (`fork.incarnation_domain()`), or

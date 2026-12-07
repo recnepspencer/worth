@@ -6,6 +6,7 @@ use super::phases::{
 };
 use super::WorthQueryInboundPermanentDenialKind as Permanent;
 use super::*;
+use worth_foundational::facade::{OutboundDecision, OutboundPosture};
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -146,6 +147,23 @@ where
             || owner.record().payload() != claims.payload.as_slice()
         {
             return Err(Denial::UnsupportedOutbox);
+        }
+        if self
+            .product_runtime
+            .environment_of_relational(&owner.commit_reference().branch_id.0)
+            .is_some_and(|environment| {
+                environment.isolation().outbound() == OutboundPosture::Scoped
+            })
+            && !self.primary_provider.dispatch_contact_started(&correlation)
+        {
+            // A terminal removes contact custody only after it becomes visible in the index.
+            // Retry through the completed path if it raced the first lookup.
+            return match self.primary_provider.lookup_completed_inbound(&correlation) {
+                Ok(None) => Err(Denial::EnvironmentIsolated(
+                    OutboundDecision::EffectQuarantinedByForkPolicy,
+                )),
+                Ok(Some(_)) | Err(_) => Err(Denial::RetryBeforeAcceptance),
+            };
         }
         Ok(WorthQueryCorrelatedInboundOccurrence {
             authenticated,

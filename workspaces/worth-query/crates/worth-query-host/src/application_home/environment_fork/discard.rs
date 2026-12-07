@@ -45,7 +45,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
                 let expired = with_home_fork_commit_fence(graph, self.custody.branch, || {
                     let observed = home_branch_observation(graph, self.custody.branch)
                         .map_err(ForkDenial::BranchObservation)?;
-                    let _custody = lock_branch_obligation_fence(graph, &observed, &execution)
+                    let custody = lock_branch_obligation_fence(graph, &observed, &execution)
                         .map_err(|_| {
                             ForkDenial::BranchClose(
                                 WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
@@ -56,7 +56,15 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
                         return Err(ForkDenial::UnsettledBranchEffects(unsettled));
                     }
                     drop(observed);
-                    Ok(self.custody.retention.expire(pin)?)
+                    let expired = self.custody.retention.expire(pin)?;
+                    if expired == LeaseState::Expired {
+                        self.custody
+                            .environments
+                            .catalog()
+                            .begin_retirement(&execution, self.custody.id())?;
+                        custody.record_retirement();
+                    }
+                    Ok(expired)
                 })?;
                 if expired == LeaseState::Expired {
                     settlement.retire(self.custody.id())?;

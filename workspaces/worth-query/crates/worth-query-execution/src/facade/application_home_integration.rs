@@ -64,7 +64,7 @@ pub use crate::domain_computation::primary_graph::home_branch_catalog::{
 };
 pub use crate::domain_computation::primary_graph::home_environments::{
     create_environment_branch, home_branch_observation, home_branch_outbound_effects,
-    home_branch_unsettled_effects, home_product_branch, home_scoped_effect_permitted,
+    home_branch_unsettled_effects, home_product_branch, home_scoped_effect_eligibility,
     install_home_environments, install_home_scoped_effect_authority,
     with_home_fork_commit_fence,
     WorthQueryBranchOutboundEffect, WorthQueryEnvironmentBranchDenial,

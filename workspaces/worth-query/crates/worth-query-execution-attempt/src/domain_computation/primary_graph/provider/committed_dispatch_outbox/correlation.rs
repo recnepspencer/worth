@@ -2,7 +2,8 @@
 
 use super::WorthQueryCommittedDispatchOutboxObservation;
 use crate::domain_computation::primary_graph::provider::{
-    outstanding_dispatch::OutstandingDispatchPosture, WorthQueryPrimaryGraphProvider,
+    outstanding_dispatch::OutstandingDispatchPosture, WorthQueryPrimaryGraphCommittedApplication,
+    WorthQueryPrimaryGraphProvider,
 };
 use worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity;
 use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
@@ -54,6 +55,15 @@ impl WorthQueryPrimaryGraphProvider {
         {
             return Err(Denial::CommitMismatch);
         }
+        self.observe_live_dispatch_original(execution, correlation, &committed)
+    }
+
+    pub(in crate::domain_computation::primary_graph::provider) fn observe_live_dispatch_original(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        correlation: &ExternalEffectCorrelationIdentity,
+        committed: &WorthQueryPrimaryGraphCommittedApplication,
+    ) -> Result<WorthQueryCommittedDispatchOutboxObservation, Denial> {
         let binding = committed
             .commit_evidence()
             .committed_dispatch_outbox()

@@ -24,6 +24,14 @@ impl WorthQueryPrimaryGraphProvider {
             .map(Some)
     }
 
+    /// Whether contact could already have reached the provider for this correlation.
+    pub fn dispatch_contact_started(
+        &self,
+        correlation: &worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity,
+    ) -> bool {
+        self.outstanding_dispatch.contact_started(correlation)
+    }
+
     /// Forget the reservation of an effect its environment keeps inside.
     pub fn release_contained_dispatch(
         &self,

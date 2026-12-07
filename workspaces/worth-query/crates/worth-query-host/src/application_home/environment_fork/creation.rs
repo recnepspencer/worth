@@ -7,7 +7,7 @@ use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
     application_home_integration::{
         create_environment_branch, home_branch_observation, home_product_branch,
-        home_scoped_effect_permitted,
+        home_scoped_effect_eligibility,
     },
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::WorthQueryProductBranch,
@@ -104,14 +104,12 @@ fn require_abilities<P: InstallableProgram, Posture>(
     if sends_unscoped(spec.isolation) {
         authorization.require(ForkAbility::LiveOutboundOverride, &request, phase)?;
     }
-    let scoped = authorization.scoped_effects();
+    let graph = session.home.graph_runtime();
     for class in spec.effects.classes() {
-        if !scoped.governs(class) {
-            return Err(ForkDenial::EffectAbilityNotDeclared(class.to_owned()));
-        }
-        let graph = session.home.graph_runtime();
-        if !home_scoped_effect_permitted(graph, phase, scope, &principal, class) {
-            return Err(ForkDenial::EffectAbilityDenied(class.to_owned()));
+        match home_scoped_effect_eligibility(graph, phase, scope, &principal, class) {
+            Some(true) => {}
+            Some(false) => return Err(ForkDenial::EffectAbilityDenied(class.to_owned())),
+            None => return Err(ForkDenial::EffectAbilityNotDeclared(class.to_owned())),
         }
     }
     Ok(())

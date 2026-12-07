@@ -23,6 +23,7 @@ pub mod original;
 pub mod readmission;
 pub mod recorded_terminal;
 pub mod retirement;
+pub mod scoped_transport;
 pub use in_flight::{OutstandingDispatchInFlightLease, WorthQueryOutstandingInFlightDenial};
 use original::OutstandingDispatchOriginal;
 
@@ -36,6 +37,7 @@ struct OutstandingDispatchEntries {
     by_correlation: BTreeMap<ExternalEffectCorrelationIdentity, OutstandingDispatchEntry>,
     counts: BTreeMap<InstalledInboundOccurrenceContract, u64>,
     by_branch: BTreeMap<ProductBranchIncarnation, u64>,
+    scoped_transport: BTreeMap<ExternalEffectCorrelationIdentity, scoped_transport::TransportEntry>,
 }
 
 struct OutstandingDispatchEntry {
@@ -156,35 +158,6 @@ impl OutstandingDispatchOwner {
                 Some(commit) => OutstandingDispatchPosture::Committed(commit),
                 None => OutstandingDispatchPosture::PendingPublication,
             })
-    }
-
-    pub(super) fn has_branch_obligation(&self, incarnation: ProductBranchIncarnation) -> bool {
-        self.entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .by_branch
-            .contains_key(&incarnation)
-    }
-
-    /// The dispatches still outstanding on one branch occurrence, in
-    /// correlation order.
-    pub(super) fn branch_correlations(
-        &self,
-        incarnation: ProductBranchIncarnation,
-    ) -> Vec<ExternalEffectCorrelationIdentity> {
-        let entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !entries.by_branch.contains_key(&incarnation) {
-            return Vec::new();
-        }
-        entries
-            .by_correlation
-            .iter()
-            .filter(|(_, entry)| entry.incarnation == incarnation)
-            .map(|(correlation, _)| *correlation)
-            .collect()
     }
 
     pub(super) fn release_terminal(

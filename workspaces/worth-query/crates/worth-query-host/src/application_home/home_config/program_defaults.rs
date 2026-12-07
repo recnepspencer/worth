@@ -15,7 +15,10 @@ where
         self
     }
 
-    pub(crate) fn with_program_fork_authorization(mut self) -> Self {
+    /// Install the program's fork authorization when opening the Home directly.
+    /// An explicit fork authorization takes precedence. A [`crate::Home`] applies
+    /// the program's default automatically.
+    pub fn with_program_fork_authorization(mut self) -> Self {
         if self.fork_authorization.is_none() {
             self.fork_authorization = Program::fork_authorization();
         }

@@ -1,6 +1,9 @@
 //! Which effects reach the provider while a fork runs.
 use super::*;
 use worth_query_host::facade::forks::Live;
+use worth_query_host::facade::primary_graph::{
+    ExternalEffectCorrelationIdentity, WorthQueryExternalEffectDispatch,
+};
 
 #[test]
 fn a_capturing_sandbox_keeps_its_effects_and_sends_none() {
@@ -200,10 +203,12 @@ fn a_retry_refused_after_revocation_keeps_the_forks_pending_dispatch() {
     });
 }
 
-#[test]
-fn a_reopened_home_can_send_a_scoped_original_before_opening_the_fork() {
-    use dispatch::{inbound_action::InboundNoticeIntent, notify::BalanceNoticeEffect};
-    use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
+fn reopen_with_unsent_scoped_effect() -> (
+    World,
+    ExternalEffectCorrelationIdentity,
+    worth_foundational::facade::HomeIncarnationDomain,
+) {
+    use dispatch::notify::BalanceNoticeEffect;
 
     let path = dispatch::location();
     let handlers = Arc::default();
@@ -219,54 +224,79 @@ fn a_reopened_home_can_send_a_scoped_original_before_opening_the_fork() {
         .fork_environment(ForkSpec::scoped_live("retry").admit(BalanceNoticeEffect::reference()))
         .expect("the forker holds the class grant");
     let domain = fork.incarnation_domain();
-    let (_, scope) = pending_support::scope();
-    let principal = world.principal();
-    let session = fork.session(&principal, &scope).unwrap();
-    let outcome = session
-        .request(&scope)
-        .advanced()
-        .mutate(InboundNoticeIntent(8))
-        .without_source()
-        .idempotency(&1)
-        .execute_in_program(
-            world.home.runtime(),
-            ExecutionAllocationPolicy::SystemAllocation,
-        )
-        .expect("the fork commits before a provider is available");
-    let correlation = *outcome
-        .receipt()
-        .unwrap()
-        .dispatch_outbox()
-        .unwrap()
-        .correlation();
-    drop(session);
+    let correlation = emit_inbound_notice(&world, &fork, 1);
     drop(fork);
     drop(world);
+    (
+        World::open(Some(path), false, handlers),
+        correlation,
+        domain,
+    )
+}
 
-    let world = World::open(Some(path), false, handlers);
+#[test]
+fn a_reopened_home_can_send_a_scoped_original_before_opening_the_fork() {
+    let (world, correlation, domain) = reopen_with_unsent_scoped_effect();
+    assert!(contact(&world, &correlation, world.spy.as_ref())
+        .unwrap()
+        .is_external_completion());
+    assert_eq!(world.spy.contacts(), [*correlation.bytes()]);
+    assert_eq!(world.spy.origins(), [Some(domain)]);
+}
+
+pub(super) fn contact(
+    world: &World,
+    correlation: &ExternalEffectCorrelationIdentity,
+    transport: &dyn WorthQueryExternalEffectTransport,
+) -> Result<
+    WorthQueryExternalEffectDispatch,
+    worth_query_host::facade::primary_graph::WorthQueryExternalDispatchPreparationDenial,
+> {
+    let (_, scope) = pending_support::scope();
     let graph = world.home.primary_graph();
     graph
         .with_application_advancement(&scope, |phase| {
             let original = graph
-                .observe_committed_dispatch_outbox_by_correlation(&phase, &correlation)
+                .observe_committed_dispatch_outbox_by_correlation(&phase, correlation)
                 .expect("the fork's original outbox survived");
             let execution = phase
                 .checked_execution_request_for(graph.product_runtime())
                 .unwrap();
-            assert!(graph
-                .perform_committed_external_dispatch_for_test(
-                    &execution,
-                    &phase,
-                    world.spy.as_ref(),
-                    original,
-                    &scope,
-                )
-                .expect("the reopened Home can admit and send the original")
-                .is_external_completion());
+            graph.perform_committed_external_dispatch_for_test(
+                &execution, &phase, transport, original, &scope,
+            )
         })
-        .unwrap();
-    assert_eq!(world.spy.contacts(), [*correlation.bytes()]);
-    assert_eq!(world.spy.origins(), [Some(domain)]);
+        .unwrap()
+}
+
+#[test]
+fn a_draining_fork_cannot_start_contact_for_an_unreserved_effect() {
+    use worth_foundational::facade::OutboundDecision;
+    use worth_query_host::facade::{
+        forks::Live, primary_graph::WorthQueryExternalDispatchPreparationDenial,
+    };
+
+    let (world, correlation, _) = reopen_with_unsent_scoped_effect();
+    let live = world.session();
+    let branches = live.branches();
+    let fork = branches.open_fork::<Live>("retry").unwrap();
+    let reader = branches.open_fork::<Live>("retry").unwrap();
+    let scope = pending_support::scope().1;
+    let principal = world.principal();
+    let held = reader.session(&principal, &scope).unwrap();
+
+    fork.discard(&world.auth())
+        .expect("the lease starts draining");
+    assert!(matches!(
+        contact(&world, &correlation, world.spy.as_ref()),
+        Err(
+            WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(
+                OutboundDecision::EffectQuarantinedByForkPolicy
+            )
+        )
+    ));
+    assert!(world.spy.contacts().is_empty());
+    drop(held);
 }
 
 #[test]
@@ -321,5 +351,37 @@ fn a_live_fork_sends_what_it_commits_and_no_sandbox_forks_into_one() {
                 .err(),
             Some(ForkDenial::PostureMismatch)
         ));
+    });
+}
+
+#[test]
+fn restoring_a_grant_allows_contact_without_reopening_the_home() {
+    use dispatch::notify::BalanceNoticeEffect;
+
+    on_each_medium(|world| {
+        let live = world.session();
+        let fork = live
+            .branches()
+            .fork_environment(
+                ForkSpec::scoped_live("restore").admit(BalanceNoticeEffect::reference()),
+            )
+            .unwrap();
+        let (revocation, refused) = world.audit(&live, 1, 8);
+        assert_eq!(refused, None);
+        let correlation = emit_inbound_notice(&world, &fork, 2);
+        assert_eq!(world.spy.contacts(), [revocation]);
+
+        let (restoration, refused) = world.audit(&live, 3, 7);
+        assert_eq!(refused, None);
+        contact(&world, &correlation, world.spy.as_ref())
+            .expect("the live Home can reserve the original again");
+        assert_eq!(
+            world.spy.contacts(),
+            [revocation, restoration, *correlation.bytes()]
+        );
+        assert_eq!(
+            world.spy.origins(),
+            [None, None, Some(fork.incarnation_domain())]
+        );
     });
 }

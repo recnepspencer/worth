@@ -18,11 +18,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 &self.product_runtime.owner_ref().inspection_port(),
                 |owner| {
                     self.require_dispatched_environment(owner).ok()?;
-                    let attempted = self
+                    let custody = self
                         .aftermath
                         .dispatch_journal
-                        .custody(owner.record().correlation().digest())
-                        .is_some();
+                        .custody(owner.record().correlation().digest());
                     let scoped = self
                         .product_runtime
                         .environment_of_relational(&owner.commit_reference().branch_id.0)
@@ -30,9 +29,20 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                             environment.isolation().outbound()
                                 == worth_foundational::facade::OutboundPosture::Scoped
                         });
+                    if owner.record().inbound().is_none() {
+                        return (scoped
+                            && custody.is_some_and(|state| state.transport_unsettled()))
+                        .then_some(true);
+                    }
                     // A durable attempt may have crossed the transport before
                     // the journal could record its observation.
-                    (attempted || !scoped).then_some(attempted)
+                    if scoped {
+                        custody
+                            .is_some_and(|state| state.contact_may_have_started())
+                            .then_some(true)
+                    } else {
+                        Some(custody.is_some())
+                    }
                 },
             )
             .map_err(Denial::OwnerReadDenied)?;

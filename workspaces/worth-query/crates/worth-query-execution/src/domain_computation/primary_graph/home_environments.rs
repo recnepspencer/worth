@@ -40,17 +40,17 @@ pub fn install_home_scoped_effect_authority<S: ApplicationSchema>(
     application.inner.install_scoped_effect_authority(authority)
 }
 
-/// Whether `principal` holds the Home's ability over `class` in live production.
-pub fn home_scoped_effect_permitted<S: ApplicationSchema>(
+/// The principal's production eligibility if the Home installed an ability for `class`.
+pub fn home_scoped_effect_eligibility<S: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     phase: &WorthQueryAdvancementPhase<'_>,
     request: &WorthQueryRequestScope,
     principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
     class: &str,
-) -> bool {
+) -> Option<bool> {
     application
         .inner
-        .scoped_effect_permitted(phase, request, principal, class)
+        .scoped_effect_eligibility(phase, request, principal, class)
 }
 
 /// The branch's current head, observed for as long as the caller keeps it.

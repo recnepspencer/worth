@@ -86,6 +86,11 @@ pub trait EnvironmentGovernance: std::fmt::Debug + Send + Sync {
     /// derived only by a fork declared under it.
     fn admits_derivation(&self, source: &str, target: &str) -> bool;
 
+    /// Whether a scoped fork still admits first contact for an unreserved effect.
+    fn admits_scoped_dispatch_contact(&self, _branch: &str) -> bool {
+        false
+    }
+
     /// Whether the fork's owner has recorded a dry run to this target.
     fn admits_program_adoption(&self, branch: &str, target: &[u8; 32]) -> bool;
 }
@@ -115,6 +120,15 @@ impl super::WorthQueryProductRuntime {
     /// The environment whose own Relational branch is `branch`.
     pub fn environment_of_relational(&self, branch: &str) -> Option<Arc<GovernedEnvironment>> {
         self.environment_of(branch.strip_suffix(RELATIONAL_SUFFIX)?)
+    }
+
+    /// Consult the Home's durable fork lifecycle under the branch commit lane.
+    pub fn admits_scoped_dispatch_contact(&self, branch: &str) -> bool {
+        self.fields()
+            .root_identity
+            .environments
+            .get()
+            .is_some_and(|governance| governance.admits_scoped_dispatch_contact(branch))
     }
 
     /// The clock reading of the environment whose own Relational branch is

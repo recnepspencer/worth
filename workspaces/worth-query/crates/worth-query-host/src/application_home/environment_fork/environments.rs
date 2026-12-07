@@ -262,6 +262,20 @@ impl EnvironmentGovernance for EnvironmentForks {
         self.catalog.entry(fork).ok()?.clock_unix_nanos
     }
 
+    fn admits_scoped_dispatch_contact(&self, branch: &str) -> bool {
+        let Some((entry, retention)) = self
+            .fork_of(branch)
+            .and_then(|fork| self.catalog.entry(fork).ok())
+            .zip(self.catalog.retention().ok())
+        else {
+            return false;
+        };
+        entry.phase == HomeForkPhase::Published
+            && entry.pin.is_some_and(|pin| {
+                retention.state(pin) == worth_runtime_world::facade::LeaseState::Active
+            })
+    }
+
     fn admits_program_adoption(&self, branch: &str, target: &[u8; 32]) -> bool {
         let branches = self.read();
         let Some(governed) = branches.get(branch) else {
