@@ -143,8 +143,7 @@ fn offline_observer_rejects_new_route_over_wal_held_historical_source() {
     leaf[entry + 56..entry + 64].copy_from_slice(&0_u64.to_le_bytes());
     reseal_observer_fixture_frame(&mut leaf);
     std::fs::write(&block_path, &leaf).unwrap();
-    let checksum = worth_store_testkit_store::durable_frame_oracle::independent_crc32c(&[&leaf]);
-    manifest[116..120].copy_from_slice(&checksum.to_le_bytes());
+    manifest[116..120].copy_from_slice(&leaf[44..48]);
     reseal_observer_fixture_frame(&mut manifest);
     std::fs::write(&manifest_path, manifest).unwrap();
     let report = observe_release_fixture(&root, directory.path());

@@ -34,9 +34,9 @@ Envelope schemas: `2` for every kind, and `3` for a root routing block that
 carries selected-route metadata. The Store format version is `1`.
 
 The seal is written once, after every other header field is final, in one
-CRC32C pass. A decoder checks the magic, kind, schema, format, length, the
-reserved and page-LSN rules, and then the seal; any covered bit flip or
-truncation is refused.
+CRC32C pass. A decoder checks the magic, kind, schema, format, length, reserved
+bytes, the seal, and then the page-LSN rule; any covered bit flip or truncation
+is refused.
 
 ## Data frames
 

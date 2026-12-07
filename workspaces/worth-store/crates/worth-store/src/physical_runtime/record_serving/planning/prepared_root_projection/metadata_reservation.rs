@@ -56,7 +56,7 @@ fn canonical_publication_metadata_bytes() -> u64 {
     let header = worth_store_physical_format::DURABLE_FRAME_HEADER_BYTES as u64;
     // The head-bearing schema includes the tier anchor and custody-tree
     // reference. Charge the largest root any admitted publication may select.
-    let root_manifest = header.saturating_add(680);
+    let root_manifest = header.saturating_add(688);
     let free_space = header.saturating_add(168);
     let selectors = 2 * worth_store_physical_format::ROOT_SELECTOR_BYTES as u64;
     let catalog = worth_store_physical_format::BOOTSTRAP_CATALOG_BYTES as u64;

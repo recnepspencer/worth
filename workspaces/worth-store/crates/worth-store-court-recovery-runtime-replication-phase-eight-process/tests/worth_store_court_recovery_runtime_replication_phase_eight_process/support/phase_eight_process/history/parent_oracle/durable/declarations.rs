@@ -174,7 +174,9 @@ pub(crate) fn selector(frame: &RawFrame<'_>) -> Option<Semantic> {
 
 pub(crate) fn root_manifest(frame: &RawFrame<'_>) -> Option<Semantic> {
     let payload = frame.payload;
-    if payload.len() != 336
+    if payload.len() < 688
+        || usize::from(payload[680]) > 32
+        || payload.len() != 688 + usize::from(payload[680]) * 96
         || frame.identity == 0
         || read_u64(payload, 0)? != frame.identity
         || payload[18..24] != [0; 6]

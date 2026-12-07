@@ -33,7 +33,10 @@ pub fn current_extent_route(
         "families/records/roots/root-{generation:016x}.manifest"
     )))
     .unwrap();
-    assert_eq!(manifest.len(), 384);
+    assert!(manifest.len() >= 736);
+    let anchor_count = usize::from(manifest[48 + 680]);
+    assert!(anchor_count <= 32);
+    assert_eq!(manifest.len(), 736 + anchor_count * 96);
     assert_eq!(manifest[88], 1);
     let mut pending = vec![manifest[96..168].to_vec()];
     let mut found = None;
@@ -45,10 +48,12 @@ pub fn current_extent_route(
         )))
         .unwrap();
         let expected = u32::from_le_bytes(reference[20..24].try_into().unwrap());
+        let stored_seal = u32::from_le_bytes(bytes[44..48].try_into().unwrap());
         assert_eq!(
-            crate::durable_frame_oracle::independent_crc32c(&[&bytes]),
-            expected
+            crate::durable_frame_oracle::independent_crc32c(&[&bytes[..44], &bytes[48..]]),
+            stored_seal
         );
+        assert_eq!(stored_seal, expected);
         assert_eq!(&bytes[10..12], &2_u16.to_le_bytes());
         let count = u16::from_le_bytes(bytes[66..68].try_into().unwrap()) as usize;
         match bytes[68] {

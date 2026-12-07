@@ -26,9 +26,6 @@ pub(super) fn decode_frame(
         || !(bytes[9] == 2 || (expected_kind == 8 && bytes[9] == 3))
         || bytes[10..20] != expected_format.canonical_identity_bytes()
         || bytes[22..24] != [0; 2]
-        || (expected_kind != 3
-            && expected_kind != 4
-            && bytes[PAGE_LSN_OFFSET..CHECKSUM_OFFSET] != [0; 8])
     {
         return Err(OfflineDurableManifestDenial::FrameDeclarationMismatch);
     }
@@ -45,6 +42,10 @@ pub(super) fn decode_frame(
     let actual = checksum_parts(&[&bytes[..CHECKSUM_OFFSET], &bytes[FRAME_HEADER_BYTES..]]);
     if stored != actual {
         return Err(OfflineDurableManifestDenial::FrameIntegrityMismatch);
+    }
+    if expected_kind != 3 && expected_kind != 4 && bytes[PAGE_LSN_OFFSET..CHECKSUM_OFFSET] != [0; 8]
+    {
+        return Err(OfflineDurableManifestDenial::FrameDeclarationMismatch);
     }
     Ok(IndependentFrame {
         identity: u64::from_le_bytes(bytes[28..36].try_into().unwrap()),

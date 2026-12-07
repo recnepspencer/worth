@@ -50,7 +50,7 @@ fn membership_authority_artifacts_match_independent_golden_bytes() {
     let free_block_bytes = independent_frame(10, 1, &free_block_payload);
     assert_eq!(free_block.encode(format()), free_block_bytes);
 
-    let block_checksum = independent_crc32c(&[&free_block_bytes]);
+    let block_checksum = u32::from_le_bytes(free_block_bytes[44..48].try_into().unwrap());
     let first = FreeSpaceKey::inline(7).unwrap();
     let last = FreeSpaceKey::arena(ExtentArenaId::new(5).unwrap(), 0);
     let free_reference =

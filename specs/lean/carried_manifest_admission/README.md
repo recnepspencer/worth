@@ -83,4 +83,4 @@ Expected: `Lean kernel audit PASSED` and `0 changed`.
 | `refuses_unverified_carry`, `full_admitted_unverified_carry` | a carry whose stored frame checksum does not verify is refused; the full-checksum carry admitted it |
 | `held_eq_admit` | returning the held decoded block equals admitting afresh |
 | `fromStaged_encoded`, `fromStaged_bounded` | the carry holds only staged, sealed frames and never exceeds the cap |
-| `carried_saves`, `derived_saves_one_pass`, `commit_crc_saving` | per block, fresh validation's three CRC32C passes and `n` projections become no pass and one projection; the full-checksum carry paid one pass per block |
+| `carried_saves`, `derived_saves_one_pass`, `commit_crc_saving` | per block, fresh validation's two CRC32C passes and `n` projections become no pass and one projection; the full-checksum carry paid one pass per block |

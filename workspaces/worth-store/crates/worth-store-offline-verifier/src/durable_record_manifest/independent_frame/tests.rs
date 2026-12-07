@@ -19,6 +19,23 @@ fn schema_three_is_admitted_only_for_routing_frames() {
     assert!(decode_frame(&frame(8, 2, format), 8, format).is_ok());
 }
 
+#[test]
+fn corrupted_non_data_page_lsn_checks_seal_before_page_lsn_rule() {
+    let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
+    let mut corrupted = frame(2, 2, format);
+    corrupted[36] = 1;
+    assert_eq!(
+        decode_frame(&corrupted, 2, format).err(),
+        Some(OfflineDurableManifestDenial::FrameIntegrityMismatch)
+    );
+    let checksum = checksum_parts(&[&corrupted[..44]]);
+    corrupted[44..48].copy_from_slice(&checksum.to_le_bytes());
+    assert_eq!(
+        decode_frame(&corrupted, 2, format).err(),
+        Some(OfflineDurableManifestDenial::FrameDeclarationMismatch)
+    );
+}
+
 fn frame(kind: u8, schema: u8, format: PhysicalRecordFormatDeclaration) -> Vec<u8> {
     let mut bytes = vec![0_u8; FRAME_HEADER_BYTES];
     bytes[..8].copy_from_slice(b"WRST0001");
