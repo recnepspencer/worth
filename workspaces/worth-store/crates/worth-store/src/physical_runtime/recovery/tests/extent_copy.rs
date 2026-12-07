@@ -5,7 +5,7 @@ use worth_proof::NonEmpty;
 use super::{
     blob::blob_scope,
     fixture::{append_wal_group, mutation_request, read_record, record_frame, Selection},
-    Home, PhysicalOpenMode,
+    payload, Home, PhysicalOpenMode,
 };
 use crate::physical_runtime::{
     BlobCheckpointLimit, BlobChunkSize, BlobIngestDeclaration, BlobReadLimits,
@@ -14,6 +14,15 @@ use crate::physical_runtime::{
 
 #[test]
 fn synchronized_extent_copy_replays_twice_and_preserves_the_destination() {
+    recover_extent_copy(false);
+}
+
+#[test]
+fn rebased_extent_copy_keeps_its_predecessor_across_reopen() {
+    recover_extent_copy(true);
+}
+
+fn recover_extent_copy(interleave_append: bool) {
     let home = Home::new();
     let writer = home.open(PhysicalOpenMode::CreateNew).unwrap().runtime;
     let blobs = writer.blobs().unwrap();
@@ -48,6 +57,7 @@ fn synchronized_extent_copy_replays_twice_and_preserves_the_destination() {
         .begin_chunk_relocation(hold, home.placement, mutation_request(&writer, 97))
         .unwrap();
     let selection = Selection::capture(&home);
+    let append = interleave_append.then(|| home.record_batch(&writer, 98, 1)[0]);
     for _ in 0..64 {
         if movement.advance().unwrap().phase == PhysicalExtentCopyPhase::ReadyForAdoption {
             break;
@@ -65,6 +75,13 @@ fn synchronized_extent_copy_replays_twice_and_preserves_the_destination() {
     drop(movement);
     drop(writer);
 
+    if interleave_append {
+        // The copy prepared against the root advanced by the real append.
+        // Start recovery from the root selected before either publication.
+        selection.restore();
+    }
+    let selection = Selection::capture(&home);
+    let expected_replay = 1 + u64::from(interleave_append);
     let arenas = home.path().join("families/records/arenas");
     let before = fs::read_dir(&arenas)
         .unwrap()
@@ -76,7 +93,7 @@ fn synchronized_extent_copy_replays_twice_and_preserves_the_destination() {
         .collect::<Vec<_>>();
     assert!(before.len() >= 2);
     let recovered = home.open(PhysicalOpenMode::OpenExisting).unwrap();
-    assert_eq!(recovered.report.replayed_wal_frames, 1);
+    assert_eq!(recovered.report.replayed_wal_frames, expected_replay);
     assert_eq!(read_record(&recovered.runtime, record), original);
     let destination = record_frame(&recovered.runtime, record);
     assert_ne!(source.artifact(), destination.artifact());
@@ -85,15 +102,23 @@ fn synchronized_extent_copy_replays_twice_and_preserves_the_destination() {
 
     selection.restore();
     let recovered = home.open(PhysicalOpenMode::OpenExisting).unwrap();
-    assert_eq!(recovered.report.replayed_wal_frames, 1);
+    assert_eq!(recovered.report.replayed_wal_frames, expected_replay);
     assert_eq!(recovered.report.recovered_generation, generation);
     assert_eq!(read_record(&recovered.runtime, record), original);
     assert_eq!(record_frame(&recovered.runtime, record), destination);
     for (path, bytes) in before {
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
-    drop(recovered);
+    assert!(!recovered
+        .runtime
+        .close_plan()
+        .execute()
+        .requires_inspection());
     let clean = home.open(PhysicalOpenMode::OpenExisting).unwrap();
     assert_eq!(clean.report.replayed_wal_frames, 0);
     assert_eq!(read_record(&clean.runtime, record), original);
+    assert_eq!(record_frame(&clean.runtime, record), destination);
+    if let Some(append) = append {
+        assert_eq!(read_record(&clean.runtime, append), payload(98));
+    }
 }

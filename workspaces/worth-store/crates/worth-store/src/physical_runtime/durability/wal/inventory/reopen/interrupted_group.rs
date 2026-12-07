@@ -1,6 +1,8 @@
 use sha2::{Digest, Sha256};
 use worth_store_physical_backend::ArtifactTreeFile;
-use worth_store_physical_format::wal::{WalLsnRange, WalSegmentInspection};
+use worth_store_physical_format::wal::{
+    WalLsnRange, WalSegmentInspection, WalTopologyDenialKind as Topology, WAL_ORIGIN,
+};
 
 use super::super::publication_roster::InterruptedPublicationGroup;
 use super::{PhysicalWalOpenFailure, ReopenedPhysicalWalMember, WalReplay};
@@ -12,9 +14,16 @@ pub(super) fn discard_suffix(
     artifact: &ArtifactTreeFile,
     bytes: &[u8],
     inspection: WalSegmentInspection,
+    previous: Option<&WalSegmentInspection>,
     group: InterruptedPublicationGroup,
 ) -> Result<Option<WalSegmentInspection>, PhysicalWalOpenFailure> {
     let retain_bytes = inspection.byte_count() - group.bytes;
+    if retain_bytes == 0 {
+        require_discardable_segment(&inspection, previous)?;
+        if previous.is_none() {
+            super::empty::require_unpublished_origin(Some(replay))?;
+        }
+    }
     retained.retain(|member| member.lsn_range().start() < group.start);
     replay
         .members
@@ -38,4 +47,36 @@ pub(super) fn discard_suffix(
         retain_bytes,
     });
     Ok(Some(inspection))
+}
+
+fn require_discardable_segment(
+    active: &WalSegmentInspection,
+    previous: Option<&WalSegmentInspection>,
+) -> Result<(), PhysicalWalOpenFailure> {
+    let (expected_generation, expected_segment, expected_lsn) = match previous {
+        Some(previous) => (
+            previous.identity().generation(),
+            previous.identity().segment().get().checked_add(1),
+            previous.lsn_range().end_exclusive(),
+        ),
+        None => (
+            WAL_ORIGIN.generation(),
+            Some(WAL_ORIGIN.segment().get()),
+            WAL_ORIGIN.lsn(),
+        ),
+    };
+    let identity = active.identity();
+    let start = active.lsn_range().start();
+    if identity.generation() != expected_generation {
+        return Err(PhysicalWalOpenFailure::Topology(Topology::WrongGeneration));
+    }
+    if Some(identity.segment().get()) != expected_segment {
+        return Err(PhysicalWalOpenFailure::Topology(
+            Topology::NonContiguousSegment,
+        ));
+    }
+    if start != expected_lsn {
+        return Err(PhysicalWalOpenFailure::Topology(Topology::Gap));
+    }
+    Ok(())
 }

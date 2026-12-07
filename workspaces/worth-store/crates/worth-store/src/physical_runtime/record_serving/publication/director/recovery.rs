@@ -140,6 +140,7 @@ impl RecordPublicationDirector {
             completions,
             growth,
             retain_history_root,
+            retain_source_root,
         } = self.project_recovered_group(serving, &base, placement, group)?;
         let allocation = self
             .residency
@@ -239,6 +240,7 @@ impl RecordPublicationDirector {
             wal_bytes,
             candidate_mutations: growth,
             retain_history_root,
+            retain_source_root,
         };
         self.root_owner
             .install_committed_root(CommittedRootInstallation {

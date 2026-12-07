@@ -5,6 +5,7 @@
 
 mod backlog_bound;
 mod frame_writes;
+mod root_retention;
 
 use std::collections::{BTreeSet, VecDeque};
 
@@ -309,46 +310,6 @@ impl RecordPublicationDirector {
         self.root_owner
             .park_unpublished_frames(unwritten.into_iter().collect());
         failure
-    }
-
-    /// The roots checkpoint writes, oldest first: every durably pinned
-    /// intermediate root (all of them while pins are unrestored) and the
-    /// published root; and the published root's retained predecessor, the
-    /// last of them below it or else the durable root the chain started from.
-    fn written_roots(
-        &self,
-        chain: &VecDeque<CommittedRootDelta>,
-        durable: &DurablePhysicalRootManifest,
-    ) -> (
-        Vec<DurablePhysicalRootManifest>,
-        DurablePhysicalRootManifest,
-    ) {
-        let published = chain.back().expect("a taken chain is nonempty");
-        let first = durable.generation() + 1;
-        let last = published.root.generation() - 1;
-        let pinned = (first <= last)
-            .then(|| self.root_owner.pinned_roots_between(first, last))
-            .flatten();
-        let unrestored = first <= last && pinned.is_none();
-        let written = chain
-            .iter()
-            .filter(|delta| {
-                matches!(
-                    delta.members,
-                    crate::physical_runtime::durability::CommittedRootMembers::Recovered {
-                        retain_history_root: true,
-                        ..
-                    }
-                ) || delta.root.generation() == published.root.generation()
-                    || unrestored
-                    || pinned
-                        .as_ref()
-                        .is_some_and(|pinned| pinned.contains(&delta.root.generation()))
-            })
-            .map(|delta| delta.root.clone())
-            .collect::<Vec<_>>();
-        let retained = written.iter().rev().nth(1).unwrap_or(durable).clone();
-        (written, retained)
     }
 
     /// Synchronizes every touched artifact before the catalog replacement

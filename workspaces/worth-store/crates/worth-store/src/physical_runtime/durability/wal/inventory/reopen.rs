@@ -258,11 +258,11 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                 &artifact,
                 &bytes,
                 inspection,
+                inspections.last(),
                 group,
             )?;
             let Some(retained) = retained else {
                 if inspections.is_empty() {
-                    empty::require_unpublished_origin(Some(replay))?;
                     return empty_inventory(&directory, cutoff, record_format);
                 }
                 break;

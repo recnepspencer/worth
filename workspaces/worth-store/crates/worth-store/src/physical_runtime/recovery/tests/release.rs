@@ -4,24 +4,24 @@ use std::{
     path::Path,
 };
 
-use worth_store_physical_format::wal::inspect_verified_wal_segment;
+use worth_store_physical_format::{wal::inspect_verified_wal_segment, DurableArtifactFamilyId};
 
 use super::{blob::blob_scope, fixture::artifact_snapshot, Home, PhysicalOpenMode};
 use crate::physical_runtime::{
     durability::{decode_retirement, DisplacedArtifact, RetiredArtifact},
-    BlobCheckpointLimit, BlobChunkSize, BlobIngestDeclaration, BlobReadLimits,
-    BlobReclaimDisposition, BlobReclaimLimits, BlobReclaimRequest, BlobTerminalLimits,
-    PhysicalMutationDeadline, PhysicalRecordId, RecordByteLimit, RecordReadLimits,
+    BlobCheckpointLimit, BlobChunkSize, BlobIngestDeclaration, BlobIngestFailure, BlobReadLimits,
+    BlobReclaimDisposition, BlobReclaimLimits, BlobReclaimReceipt, BlobReclaimRequest,
+    BlobResumeToken, BlobTerminalLimits, LayoutRebuildFailure, PhysicalLayoutDenial,
+    PhysicalLayoutMaintenanceFailure, PhysicalMutationDeadline, PhysicalRecordId, RecordByteLimit,
+    RecordReadLimits, ServingPhysicalRuntime,
 };
 
 #[cfg(feature = "certification-test-authority")]
 mod selected_head;
 
-#[test]
-fn wal_only_blob_drop_removes_real_chunks_and_releases_their_extents() {
-    const CHUNK: u64 = 64 * 1024;
-    let home = Home::new();
-    let writer = home.open(PhysicalOpenMode::CreateNew).unwrap().runtime;
+const CHUNK: u64 = 64 * 1024;
+
+fn abandon_blob(home: &Home, writer: &ServingPhysicalRuntime) -> BlobResumeToken {
     let blobs = writer.blobs().unwrap();
     let scope = blob_scope();
     let scan = NonZeroU64::new(512).unwrap();
@@ -53,18 +53,24 @@ fn wal_only_blob_drop_removes_real_chunks_and_releases_their_extents() {
             BlobTerminalLimits::new(scan),
         )
         .unwrap();
-    writer.publish_committed_backlog().unwrap();
-    let source = artifact_snapshot(home.path());
-    let (identity, wal) = home.wal().pop().unwrap();
-    let before_bytes = fs::metadata(&wal).unwrap().len() as usize;
-    let reclaim = blobs
+    token
+}
+
+fn reclaim_abandoned(
+    home: &Home,
+    writer: &ServingPhysicalRuntime,
+    token: BlobResumeToken,
+) -> BlobReclaimReceipt {
+    writer
+        .blobs()
+        .unwrap()
         .reclaim(BlobReclaimRequest::abandoned(
             token,
-            &scope,
+            &blob_scope(),
             home.placement,
-            deadline,
+            PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
             BlobReclaimLimits::new(
-                scan,
+                NonZeroU64::new(512).unwrap(),
                 NonZeroU64::new(8 << 20).unwrap(),
                 NonZeroU16::new(8).unwrap(),
             )
@@ -72,7 +78,19 @@ fn wal_only_blob_drop_removes_real_chunks_and_releases_their_extents() {
         ))
         .unwrap()
         .wait()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn wal_only_blob_drop_removes_real_chunks_and_releases_their_extents() {
+    let home = Home::new();
+    let writer = home.open(PhysicalOpenMode::CreateNew).unwrap().runtime;
+    let token = abandon_blob(&home, &writer);
+    writer.publish_committed_backlog().unwrap();
+    let source = artifact_snapshot(home.path());
+    let (identity, wal) = home.wal().pop().unwrap();
+    let before_bytes = fs::metadata(&wal).unwrap().len() as usize;
+    let reclaim = reclaim_abandoned(&home, &writer, token);
     assert_eq!(reclaim.disposition(), BlobReclaimDisposition::Dropped);
     let records = reclaim.dropped_records().to_vec();
     assert_eq!(records.len(), 2);
@@ -141,6 +159,97 @@ fn wal_only_blob_drop_removes_real_chunks_and_releases_their_extents() {
         bytes: last_completion.bytes,
     };
     assert!(reopened.runtime.completed_displaced_exact(exact).is_some());
+}
+
+#[test]
+fn pending_extent_retirement_settles_before_rebuilding_a_stale_blob_catalog() {
+    let home = Home::new();
+    let writer = home.open(PhysicalOpenMode::CreateNew).unwrap().runtime;
+    let token = abandon_blob(&home, &writer);
+    let blobs = writer.blobs().unwrap();
+    let scope = blob_scope();
+    let limits = BlobReadLimits::new(NonZeroU64::new(512).unwrap());
+    let object = blobs.issue_object_id(limits).unwrap();
+    let declaration = BlobIngestDeclaration::new(
+        object,
+        BlobChunkSize::from_bytes(CHUNK).unwrap(),
+        CHUNK + 97,
+        &scope,
+        BlobCheckpointLimit::bounded_horizon(16).unwrap(),
+        PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
+    )
+    .unwrap();
+    let mut ingest = blobs
+        .begin_ingest(declaration, home.placement, CHUNK, limits)
+        .unwrap();
+    ingest.push(&vec![13; CHUNK as usize]).unwrap();
+    ingest.push(&[13; 97]).unwrap();
+    let residency = writer.residency_observation();
+    // Leave room for the publication append but less than catalog validation needs.
+    let append_headroom = 3584 * 1024;
+    let available = residency.admitted_policy().operation_bytes()
+        - residency.counters().active_operation_bytes();
+    let pressure = writer
+        .physical_allocations()
+        .admit_maintenance(NonZeroU64::new(available - append_headroom).unwrap())
+        .unwrap();
+    let published = match ingest.finish() {
+        Err(BlobIngestFailure::PublishedIndexPending {
+            published,
+            cause: PhysicalLayoutMaintenanceFailure::FullAuthority(cause),
+        }) if matches!(*cause, LayoutRebuildFailure::Allocation(_)) => published,
+        other => panic!("expected a published blob with a stale catalog, got {other:?}"),
+    };
+    drop(pressure);
+    assert!(matches!(
+        writer
+            .layouts()
+            .unwrap()
+            .btree(DurableArtifactFamilyId::BlobCatalog),
+        Err(PhysicalLayoutDenial::IndexStaleRequiresRebuild { .. })
+    ));
+
+    let reclaim = reclaim_abandoned(&home, &writer, token);
+    assert_eq!(reclaim.disposition(), BlobReclaimDisposition::Dropped);
+    drop(writer);
+    let (identity, path) = home.wal().pop().unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let segment = inspect_verified_wal_segment(identity, &bytes).unwrap();
+    let last = segment.frames().last().unwrap();
+    let completion = decode_retirement(last.payload()).unwrap();
+    assert!(completion.completion);
+    assert!(matches!(
+        completion.artifact,
+        RetiredArtifact::Extent { .. }
+    ));
+    // Keep the selected free-space root and interrupt the native completion.
+    fs::write(&path, &bytes[..bytes.len() - last.encoded_bytes() as usize]).unwrap();
+    let exact = DisplacedArtifact {
+        source_root: completion.source_root,
+        artifact: completion.artifact,
+        bytes: completion.bytes,
+    };
+
+    let opened = home.open(PhysicalOpenMode::OpenExisting).unwrap();
+    assert!(opened.report.blob_catalog_verified);
+    assert!(opened.runtime.completed_displaced_exact(exact).is_some());
+    drop(opened);
+    let clean = home.open(PhysicalOpenMode::OpenExisting).unwrap();
+    assert_eq!(clean.report.replayed_wal_frames, 0);
+    assert_eq!(
+        clean
+            .runtime
+            .blobs()
+            .unwrap()
+            .resolve_publication(
+                object.bytes(),
+                published.generation().sequence(),
+                &scope,
+                limits,
+            )
+            .unwrap(),
+        published,
+    );
 }
 
 fn restore_artifacts(

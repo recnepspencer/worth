@@ -126,6 +126,7 @@ pub(in crate::physical_runtime) enum CommittedRootMembers {
         wal_bytes: u64,
         candidate_mutations: Vec<crate::physical_runtime::PhysicalMutationIdentity>,
         retain_history_root: bool,
+        retain_source_root: bool,
     },
 }
 

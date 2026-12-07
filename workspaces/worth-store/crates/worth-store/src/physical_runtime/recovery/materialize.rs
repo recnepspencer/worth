@@ -70,15 +70,16 @@ pub(super) fn publish(
     if applied.frames != 0 || wal.truncated || wal.removed_segments != 0 {
         report.outcome = RecoveryOutcomeKind::ReplayedWalTail;
     }
+    // Settle the native intent before a rebuild acquires publication authority.
+    if blob_retirement::settle(runtime, applied.blob_drops, report)? {
+        report.outcome = RecoveryOutcomeKind::ReplayedWalTail;
+    }
     if matches!(catalog, blob_catalog::CatalogState::NeedsRebuild) {
         blob_catalog::rebuild(runtime, *placement)?;
         director
             .publish_committed_chain()
             .map_err(|failure| publication_failure(failure.into()))?;
         report.recovered_generation = director.recovery_base().0.generation();
-    }
-    if blob_retirement::settle(runtime, applied.blob_drops, report)? {
-        report.outcome = RecoveryOutcomeKind::ReplayedWalTail;
     }
     cleanup_orphans::remove(
         media,

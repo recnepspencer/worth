@@ -32,6 +32,7 @@ pub(super) struct RecoveredGroupProjection {
     pub(super) completions: Vec<RecoveredCompletion>,
     pub(super) growth: Vec<PhysicalMutationIdentity>,
     pub(super) retain_history_root: bool,
+    pub(super) retain_source_root: bool,
 }
 
 impl RecordPublicationDirector {
@@ -47,11 +48,14 @@ impl RecordPublicationDirector {
         let mut completions = Vec::with_capacity(group.len());
         let mut growth = Vec::new();
         let mut retain_history_root = false;
+        let mut retain_source_root = false;
         for member in group {
             let (projected_member, frames) = match &member.payload {
                 RedoPayload::Projection { projection, drop } => {
                     if let worth_store_physical_format::PersistedPhysicalRecoveryPayload::SourceCopy(recipe) = projection.payload() {
                         retain_history_root = true;
+                        // Reopen attributes the displaced extent to this transition's source.
+                        retain_source_root = true;
                         self.admit_recovered_copy(member, projection, *recipe, base)
                             .map_err(|failure| append(Replay::CopySourceRequired, failure))?;
                     }
@@ -116,6 +120,7 @@ impl RecordPublicationDirector {
             completions,
             growth,
             retain_history_root,
+            retain_source_root,
         })
     }
 
