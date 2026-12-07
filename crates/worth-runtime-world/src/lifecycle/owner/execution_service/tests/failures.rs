@@ -348,3 +348,52 @@ fn signal_only_horizon_creation_rejects_mismatched_native_predecessor() {
         Err(Denial::CreationEvidenceMismatch)
     ));
 }
+
+/// A commit's occurrence follower waits out a checkpoint capture reservation
+/// rather than refusing its commit, then claims its flight once it releases.
+#[test]
+fn occurrence_follower_waits_out_a_checkpoint_capture_then_claims_its_flight() {
+    use super::durability_unresolved::ScriptedHistoryMedium;
+    use crate::durability::WorldDurableMediumDenial as Denial;
+    use crate::durability::{WorldDurableMediumBinding, WorldDurablePublicationStop};
+    let serial = crate::test_execution_policy::serial_request();
+    let exec = worth_execution::ExecutionRequest::serial(&serial);
+    let binding =
+        WorldDurableMediumBinding::new(ScriptedHistoryMedium::new(vec![]), &exec).unwrap();
+    let owner = binding.binding().owner();
+    let commits =
+        [worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(owner, 1)];
+    let input = crate::durability::WorldArtifactInput::HistoryRetired {
+        owner,
+        commits: &commits,
+        retiring_incarnation: binding.binding().incarnation(),
+    };
+    let subject = crate::durability::WorldDurableArtifact::from_input(input, &exec).unwrap();
+    let capture = binding.reserve_checkpoint_capture().unwrap();
+    std::thread::scope(|scope| {
+        let capture = capture;
+        let follower = scope.spawn(|| binding.claim_follower_flight(&subject));
+        while binding.capture_waiters() == 0 && !follower.is_finished() {
+            std::thread::yield_now();
+        }
+        assert!(
+            !follower.is_finished(),
+            "the follower refused the capture instead of waiting"
+        );
+        // An ordinary submission still refuses beside the capture.
+        let refused = binding.publish(&subject, &exec);
+        assert!(matches!(refused, Err(WorldDurablePublicationStop::Busy)));
+        drop(capture);
+        let claim = follower
+            .join()
+            .unwrap()
+            .expect("the flight is claimed after the capture");
+        assert_eq!(binding.capture_waiters(), 0);
+        // The claimed flight in turn refuses the next capture until it settles.
+        let next = binding.reserve_checkpoint_capture();
+        assert!(matches!(next, Err(Denial::PublicationBusy)));
+        claim.settle(crate::durability::WorldOccurrenceFollowerFate::Declined);
+    });
+    let settled = binding.reserve_checkpoint_capture();
+    assert!(settled.is_ok(), "a settled flight admits the next capture");
+}
