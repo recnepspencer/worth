@@ -50,8 +50,8 @@ The reachability and anchor-locality invariant holds across every operation
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/current.rs:72-82 sha256:b547bd706e42d712f269ec68308950db118c155c7d5cd67a5562742ad7934b77
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/operation/anchor_step.rs:31-96 sha256:7bbab5a2038264cebab2998598ac46589f56f3a700782425c0acdc23a87972a8
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/member.rs:123-134 sha256:780b04c646417dcee12bb64beaa9b761593ef2b7636892d7aa1dbcbff4356794
--- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:94-149 sha256:4be250c7db66d0747a50d9caf61eb193f8bb28ea842f55a01e32159dea976a68
--- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:151-172 sha256:e6cba2e10b4fca9cdd1e49b34bb116ffda9a191c421ca208f8a598254dfe7456
+-- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:143-198 sha256:4be250c7db66d0747a50d9caf61eb193f8bb28ea842f55a01e32159dea976a68
+-- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:200-221 sha256:ec72a13349d43cc9730111d24533a4eed5a100b6b1678415a7f43388850e5ab6
 import Std
 
 namespace AnchoredStagedMembers

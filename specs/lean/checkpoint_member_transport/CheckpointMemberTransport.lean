@@ -29,8 +29,8 @@ between the two bills admits only the shared transport (`red_to_green`). A
 member whose key does not hash its bytes is refused in either custody
 (`corrupted_refused`).
 -/
--- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:56-92 sha256:2dc4308d28be427cf1360c654f1124603fc27f0e445ccfc49597dd13c2fd9ea3
--- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:151-172 sha256:e6cba2e10b4fca9cdd1e49b34bb116ffda9a191c421ca208f8a598254dfe7456
+-- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:99-141 sha256:1803e4eb8413db24e6d7e6b09b3bb0c5b0a8855e4387a50f6b42391600da6cf6
+-- proof-mirror: workspaces/worth-store/crates/worth-store-relational/src/section/checkpoint/members.rs:200-221 sha256:ec72a13349d43cc9730111d24533a4eed5a100b6b1678415a7f43388850e5ab6
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/member.rs:108-152 sha256:e8c1d806847ab5018e65ea750e606295da809ca083b03527571dd14eedd7a280
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/admission.rs:32-52 sha256:e783812e24346f4bb65c3e0b9d71c50e2e8d1663e0460ab8f191e092dd6e39b5
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/admission.rs:130-139 sha256:42bb387cc7cdcc84ecc7747c3f802c37b692802fa3ceff7a94039ffb2f284519

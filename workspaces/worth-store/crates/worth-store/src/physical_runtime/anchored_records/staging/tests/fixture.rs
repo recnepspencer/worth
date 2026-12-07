@@ -56,14 +56,17 @@ fn media(root: &Path) -> MediaOwnedPhysicalRuntime {
     media
 }
 
-fn durability(media: &MediaOwnedPhysicalRuntime) -> AdmittedPhysicalDurabilityPolicy {
+fn durability(
+    media: &MediaOwnedPhysicalRuntime,
+    wal: (u64, u64),
+) -> AdmittedPhysicalDurabilityPolicy {
     let TransitionOutcome::Success(policy) = PhysicalDurabilityDeclaration::builder()
         .group_commit(
             GroupCommitLimit::new(NonZeroU32::new(32).unwrap()),
             GroupCommitDelay::new(NonZeroU64::new(1).unwrap()),
         )
         .wal(PhysicalWalPolicy::segmented(
-            WalSegmentByteLimit::new(NonZeroU64::new(16 << 20).unwrap()),
+            WalSegmentByteLimit::new(NonZeroU64::new(wal.0).unwrap()),
             WalSegmentInventoryLimit::new(NonZeroU32::new(1_024).unwrap()),
         ))
         .idempotency(PhysicalIdempotencyPolicy::new(
@@ -73,7 +76,7 @@ fn durability(media: &MediaOwnedPhysicalRuntime) -> AdmittedPhysicalDurabilityPo
         ))
         .checkpoint(PhysicalCheckpointPolicy::fuzzy(
             CheckpointMemoryLimit::new(NonZeroU64::new(16 << 20).unwrap()),
-            RetainedWalTailLimit::new(NonZeroU64::new(64 << 20).unwrap()),
+            RetainedWalTailLimit::new(NonZeroU64::new(wal.1).unwrap()),
         ))
         .admit(media.physical_durability_admission_basis().unwrap())
         .into_raw()
@@ -84,9 +87,13 @@ fn durability(media: &MediaOwnedPhysicalRuntime) -> AdmittedPhysicalDurabilityPo
 }
 
 pub(super) fn initialize(root: &Path) -> ServingPhysicalRuntime {
+    initialize_with_wal(root, (16 << 20, 64 << 20))
+}
+
+pub(super) fn initialize_with_wal(root: &Path, wal: (u64, u64)) -> ServingPhysicalRuntime {
     let (format, placement, access) = configuration();
     let media = media(root);
-    let durability = durability(&media);
+    let durability = durability(&media, wal);
     let request = PhysicalRecordInitialization::new(format, placement, access, durability);
     let TransitionOutcome::Success(serving) = media.initialize_record_store(request).into_raw()
     else {
@@ -97,9 +104,13 @@ pub(super) fn initialize(root: &Path) -> ServingPhysicalRuntime {
 
 /// Reopens the home after `close` through production open and recovery.
 pub(super) fn reopen(root: &Path) -> ServingPhysicalRuntime {
+    reopen_with_wal(root, (16 << 20, 64 << 20))
+}
+
+pub(super) fn reopen_with_wal(root: &Path, wal: (u64, u64)) -> ServingPhysicalRuntime {
     let (format, _, access) = configuration();
     let media = media(root);
-    let durability = durability(&media);
+    let durability = durability(&media, wal);
     let request = PhysicalRecordOpen::new(format, access, durability);
     let TransitionOutcome::Success(serving) = media.open_record_store(request).into_raw() else {
         panic!("record store open must succeed");

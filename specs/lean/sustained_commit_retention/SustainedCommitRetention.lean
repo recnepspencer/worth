@@ -32,7 +32,32 @@ journal transition on the clean path.
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-obligations/src/query_obligations/managed_run/mod.rs:118-129 sha256:2fb57c38f1155cab075f262959254b36968a2d641a113fd832fa3d1fa6f9b00c
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/managed_run.rs:121-171 sha256:47f690fbf4936da9bfb0788ab6d2795ebfed87facff857fa8a687de71a70b39f
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/managed_run/durable_custody.rs:270-279 sha256:f136cde9e41f7341a17d1e59e8cfb75fd4ed692e1ea4b2956d4d4bab1a502107
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/lifecycle.rs:6-12 sha256:f9e21cf55d08899b5d9b15a21883101d221ec9d9fe26e44b54cd950168adcf90
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/retention/publication_group.rs:112-139 sha256:103541f419f47dd83176d5c1f793e45ad5a16e85e0f5a2b4a56a8416f634545a
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/operation/retention.rs:15-79 sha256:a5609a1f571d47a15e17bcdab38859360a6cb755ba7feba0592163d74381cd1b
 namespace SustainedCommitRetention
+
+/-! ## WAL growth between staged writes -/
+
+/-- The retained-growth gate checks the combined charge before the next
+    write. Only covered WAL reclaimed by the Store can reduce that charge. -/
+def growthAfterReclaim (charged reclaimed next : Nat) : Nat :=
+  charged - reclaimed + next
+
+theorem half_limit_leaves_step_room (charged next limit : Nat)
+    (below : 2 * charged < limit) (step : 2 * next ≤ limit) :
+    charged + next ≤ limit := by omega
+
+theorem reclaimed_step_fits (charged reclaimed next limit : Nat)
+    (admitted : charged ≤ limit) (refund : next ≤ reclaimed) (step : next ≤ limit) :
+    growthAfterReclaim charged reclaimed next ≤ limit := by
+  unfold growthAfterReclaim
+  omega
+
+/-- Keeping the pre-checkpoint charge refuses the next step in this state.
+    Reclaiming a covered prefix admits it without changing the ceiling. -/
+theorem staging_without_reclaim_exhausts_growth :
+    11 + 2 > 12 ∧ growthAfterReclaim 11 4 2 ≤ 12 := by decide
 
 /-! ## TimeM -/
 
