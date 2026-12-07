@@ -1,7 +1,6 @@
 pub use {std::path::Path, std::path::PathBuf};
 
-pub const HEADER: usize = 116;
-pub const FOOTER: usize = 32;
+pub const HEADER: usize = 88;
 pub const DOMAIN: &[u8] = b"store.physical.extent-copy.v1";
 pub const CLASSIFIED_DOMAIN: &[u8] = b"store.physical.extent-copy.v2";
 
@@ -28,16 +27,13 @@ pub fn produced_copy_intents(root: &Path) -> Vec<IndependentCopyIntent> {
         let bytes = std::fs::read(&path).unwrap();
         let mut offset = 0usize;
         while let Some(header) = bytes.get(offset..offset + HEADER) {
-            assert_eq!(&header[..8], b"WORTHWAL", "bad WAL frame in {path:?}");
+            assert_eq!(&header[..8], b"WRSTWAL1", "bad WAL frame in {path:?}");
             let length = usize::try_from(number(header, 44)).unwrap();
             let start = offset + HEADER;
             let end = start.checked_add(length).unwrap();
             let Some(payload) = bytes.get(start..end) else {
                 break;
             };
-            if bytes.get(end..end + FOOTER).is_none() {
-                break;
-            }
             let intent = payload
                 .strip_prefix(CLASSIFIED_DOMAIN)
                 .map(|bytes| (bytes, true))
@@ -89,7 +85,7 @@ pub fn produced_copy_intents(root: &Path) -> Vec<IndependentCopyIntent> {
                     payload_bytes: number(body, 144),
                 });
             }
-            offset = end + FOOTER;
+            offset = end;
         }
     }
     intents

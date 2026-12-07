@@ -5,7 +5,9 @@ use super::{
     BoundedWalSegmentVerificationRequest,
 };
 
-const C9_WAL_V1_GOLDEN: &str = "574f52544857414c0100740001000000000000000200000000000000030000000000000004000000000000000300000000000000d675c4a7b3dc55cebb3c413a084473b6e80a549d48106af3439bbdf5c76eb5768e1336ab78ebe687fd8056a37f2d3b0c32f4cf8fa8b691b653800fa693d570b9102030c8b5e38493d6397d83ab40999718d0fcaf7354454bff68c9a716003b636fa681";
+/// `WRSTWAL1` frame: segment 1, generation 2, LSN 3..4, identity
+/// `c9-wal-v1-golden`, payload `10 20 30`, CRC32C seal `1ff77112` (LE).
+const C9_WAL_V1_GOLDEN: &str = "5752535457414c310100580001000000000000000200000000000000030000000000000004000000000000000300000000000000d675c4a7b3dc55cebb3c413a084473b6e80a549d48106af3439bbdf5c76eb5761ff77112102030";
 
 #[test]
 fn owner_append_mapping_reproduces_the_frozen_wal_v1_frame() {
@@ -53,19 +55,16 @@ fn literal(hex: &str) -> Vec<u8> {
 }
 
 #[test]
-fn owner_decode_rejects_rehashed_payload_corruption() {
+fn owner_decode_rejects_payload_corruption_by_its_seal() {
     let fixture = WalSegmentFixture::new();
     let mut corrupted = fixture.bytes.clone();
-    corrupted[116] ^= 0x40;
+    corrupted[90] ^= 0x40;
     std::fs::write(&fixture.path, &corrupted).expect("mutated WAL");
 
     let denial = verify_bounded_wal_segment(&fixture.path, fixture.request(&corrupted))
         .expect_err("outer digest cannot replace WAL frame integrity");
 
-    assert!(matches!(
-        denial,
-        BoundedWalSegmentDenial::PayloadDigestMismatch
-    ));
+    assert!(matches!(denial, BoundedWalSegmentDenial::SealMismatch));
 }
 
 struct WalSegmentFixture {

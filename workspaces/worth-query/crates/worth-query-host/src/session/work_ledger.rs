@@ -1,18 +1,14 @@
-//! `session.with_work_ledger()`: the same calls, plus a count of the declared
-//! work each one caused.
+//! `session.with_work_ledger()`: count evaluations and graph reads per call.
 //!
-//! A ledger counts evaluations by declared identity. It holds no row or value,
-//! and nothing that runs reads it, so a call answers, commits and is limited
-//! exactly as it would be without one.
-//!
-//! ```text
-//! let (commit, ledger) = session.with_work_ledger().run(SetLength { .. })?;
-//! assert_eq!(ledger.invariant_evals::<CadCellIntegrity>(), 1);
-//! ```
+//! A ledger holds counts and declared identities. It has no effect on answers,
+//! commits or execution limits.
 use std::{fmt, marker::PhantomData, sync::Arc};
 
 use serde::Serialize;
-use worth_execution::{staged_work_identity, WorkLedgerEvent as Event, WorkLedgerSink};
+pub use worth_execution::ReadWork;
+use worth_execution::{
+    staged_work_identity, WorkLedgerEvent as Event, WorkLedgerSink, WorkLedgerSnapshot,
+};
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
@@ -35,25 +31,31 @@ use super::{
     WorthQuerySessionCommit, WorthQuerySessionRunDenial,
 };
 
-/// What one call evaluated, asked for by declared marker type.
+/// The evaluations and logical graph reads a recorded call performed.
 pub struct OperationWorkLedger<Schema> {
-    sink: Arc<WorkLedgerSink>,
+    snapshot: WorkLedgerSnapshot,
     schema: PhantomData<fn() -> Schema>,
 }
 
 impl<Schema> fmt::Debug for OperationWorkLedger<Schema> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.sink.fmt(formatter)
+        self.snapshot.fmt(formatter)
     }
 }
 
 impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
+    /// Logical graph reads performed by this call and its nested execution.
+    pub const fn read_work(&self) -> ReadWork {
+        self.snapshot.read_work()
+    }
+
     /// Evaluations of one declared invariant.
     pub fn invariant_evals<Rule>(&self) -> u64
     where
         Rule: ApplicationInvariantMarkerIdentity<Schema>,
     {
-        self.sink.count(Event::InvariantEvaluated, Rule::IDENTIFIER)
+        self.snapshot
+            .count(Event::InvariantEvaluated, Rule::IDENTIFIER)
     }
 
     /// Runs of one producer's handler.
@@ -61,7 +63,7 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
     where
         Producer: WorthQueryApplicationProducerBinding<Schema>,
     {
-        self.sink
+        self.snapshot
             .count(Event::ProducerEvaluated, Producer::IDENTITY)
     }
 
@@ -70,28 +72,30 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
     where
         Producer: WorthQueryApplicationProducerBinding<Schema>,
     {
-        self.sink.count(Event::ProducerCutOff, Producer::IDENTITY)
+        self.snapshot
+            .count(Event::ProducerCutOff, Producer::IDENTITY)
     }
 
     /// Computations of one reading.
     pub fn reading_computes<R: WorthQueryReadingMeta<Schema>>(&self) -> u64 {
-        self.sink.count(Event::ReadingComputed, R::IDENTITY)
+        self.snapshot.count(Event::ReadingComputed, R::IDENTITY)
     }
 
     /// Answers of one reading returned from its memo.
     pub fn reading_cache_hits<R: WorthQueryReadingMeta<Schema>>(&self) -> u64 {
-        self.sink.count(Event::ReadingCacheHit, R::IDENTITY)
+        self.snapshot.count(Event::ReadingCacheHit, R::IDENTITY)
     }
 
     /// Nodes recomputed on the compared branch of an installed Signal reading.
     pub fn signal_branch_recomputed<R: WorthQueryReadingMeta<Schema>>(&self) -> u64 {
-        self.sink
+        self.snapshot
             .count(Event::SignalBranchNodeRecomputed, R::IDENTITY)
     }
 
     /// Nodes sharing their evaluated artifacts with the comparison target.
     pub fn signal_branch_shared<R: WorthQueryReadingMeta<Schema>>(&self) -> u64 {
-        self.sink.count(Event::SignalBranchNodeShared, R::IDENTITY)
+        self.snapshot
+            .count(Event::SignalBranchNodeShared, R::IDENTITY)
     }
 
     /// Incremental updates of one managed index.
@@ -99,7 +103,7 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
     where
         Index: ApplicationManagedIndexBinding<Schema>,
     {
-        self.sink.count(Event::ManagedIndexUpdated, Index::NAME)
+        self.snapshot.count(Event::ManagedIndexUpdated, Index::NAME)
     }
 
     /// Authorization paths evaluated against a snapshot, initial checks and
@@ -135,8 +139,7 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
     }
 
     fn authorization(&self, event: Event) -> u64 {
-        self.sink
-            .snapshot()
+        self.snapshot
             .entries()
             .filter(|(recorded, _, _)| *recorded == event)
             .map(|(_, _, count)| count)
@@ -147,7 +150,7 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
     pub fn signal_node_evals<Node: WorthQueryConditionalNodeMarker<Schema>>(&self) -> u64 {
         let location = Node::node_location();
         let identity = staged_work_identity(location.stage_identity(), location.node_identity());
-        self.sink.count(Event::SignalNodeEvaluated, &identity)
+        self.snapshot.count(Event::SignalNodeEvaluated, &identity)
     }
 }
 
@@ -170,6 +173,9 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
 impl<'home, Schema: ApplicationSchema, Program> SessionWorkLedger<'home, Schema, Program> {
     /// Counts everything `calls` causes through the session it is lent,
     /// refused calls included.
+    ///
+    /// Open a pin with `session.snapshot(..)` inside `calls` to record pinned
+    /// reads or queries. Owned sessions can lend this API via `with_session`.
     pub fn record<Output>(
         &self,
         calls: impl FnOnce(&WorthQueryHostSession<'home, Schema, Program>) -> Output,
@@ -177,11 +183,15 @@ impl<'home, Schema: ApplicationSchema, Program> SessionWorkLedger<'home, Schema,
         let sink = Arc::new(WorkLedgerSink::default());
         let mut session = self.session.clone();
         session.settings.work_ledger = Some(Arc::clone(&sink));
+        let output = calls(&session);
+        drop(session);
+        let snapshot = Arc::try_unwrap(sink)
+            .map_or_else(|shared| shared.snapshot(), WorkLedgerSink::into_snapshot);
         let ledger = OperationWorkLedger {
-            sink,
+            snapshot,
             schema: PhantomData,
         };
-        (calls(&session), ledger)
+        (output, ledger)
     }
 
     /// [`WorthQueryHostSession::read`] with its ledger.

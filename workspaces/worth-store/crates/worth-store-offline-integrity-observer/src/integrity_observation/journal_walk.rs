@@ -11,6 +11,7 @@ use worth_foundational::{
     PhysicalArtifactFamily as Family, PhysicalArtifactGeneration, PhysicalArtifactIdentity,
     PhysicalByteRange,
 };
+use worth_store_physical_format::integrity_declarations::families::WAL_FRAME_V1_HEADER_BYTES;
 use worth_store_physical_format::integrity_declarations::{
     families::PHYSICAL_WORK_OBLIGATION_V6_RECORD_BYTES,
     wal_payloads::PhysicalRecordFormatDeclaration,
@@ -150,8 +151,10 @@ pub(crate) fn observe_journals(
                     for frame in frames {
                         if let Some((start, end)) = frame.lsn {
                             wal_coverage.admit(segment, generation, start, end);
-                            let begin = frame.offset as usize + 116;
-                            let payload_end = (frame.offset + frame.length) as usize - 32;
+                            // A `WRSTWAL1` frame is its fixed header then its
+                            // payload; there is no footer.
+                            let begin = frame.offset as usize + WAL_FRAME_V1_HEADER_BYTES;
+                            let payload_end = (frame.offset + frame.length) as usize;
                             retirements.observe(
                                 (start, end),
                                 store,

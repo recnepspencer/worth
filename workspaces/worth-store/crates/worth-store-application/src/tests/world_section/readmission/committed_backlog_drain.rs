@@ -289,3 +289,98 @@ fn a_publication_waiting_out_an_in_flight_drain_stops_at_its_deadline_before_eff
         committed + 1
     );
 }
+
+#[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "category: coordinated storage-owner unit-test harness; purpose: a commit that waited out a drain publishes only a backlog still due; source: worth-store-application::world_section::readmission::tests::committed_backlog_drain::a_commit_that_waited_out_a_drain_publishes_only_a_backlog_still_due; lexical counts: std::thread::spawn=0, std::thread::scope=1, std::thread::Scope::spawn=2, available_parallelism=0; a pause gate released on unwind and the scope join bound both threads"
+)]
+fn a_commit_that_waited_out_a_drain_publishes_only_a_backlog_still_due() {
+    let directory = tempfile::tempdir().unwrap();
+    let policy = serial_policy();
+    let execution = ExecutionRequest::serial(&policy);
+    let home = super::open_attached_home(&directory, &execution);
+    let operation = home
+        .checkpoint_operation(crate::ApplicationHomeCheckpointLimits::default())
+        .unwrap();
+    operation.install_home_checkpoint_maintenance().unwrap();
+    let serving = &home.home.context.serving;
+    let runtime = home.relational().runtime();
+    let mut committed = 0;
+    while !serving.committed_backlog_drain_due() {
+        assert!(
+            committed < OUTRUN_LIMIT,
+            "the backlog never reached the soft bound"
+        );
+        crate::tests::native_schema::commit(runtime, &execution, &format!("before-{committed}"));
+        committed += 1;
+    }
+    let writeback = serving
+        .pause_physical_mutation_at(PhysicalMutationCheckpoint::DuringCheckpointFrameWriteback);
+    let journal = crate::query_journal::ApplicationQueryJournal::new(serving, "query.obligations");
+    let mut position = 1;
+    std::thread::scope(|scope| {
+        let release = Joined::<()> {
+            stop: Box::new(|| writeback.release()),
+            thread: None,
+        };
+        let drain = scope.spawn(|| serving.publish_committed_backlog());
+        assert!(writeback.await_arrival());
+        // The paused drain's taken chain stays charged until it ends.
+        let taken = serving.committed_backlog_bytes();
+        let clock = worth_execution::MonotonicClock::system();
+        loop {
+            assert!(
+                position < 2 * OUTRUN_LIMIT as u64,
+                "no publication reached the hard bound"
+            );
+            let bounded = worth_execution::SerialRequest::from_memory(
+                worth_execution::SerialMemoryBudget::new(Some(16 << 20)),
+                worth_execution::CancellationToken::new(),
+                Some(clock.deadline_at(clock.now() + COMMIT_DEADLINE)),
+            );
+            match settle(&journal, &ExecutionRequest::serial(&bounded), position) {
+                QueryJournalPublicationOutcome::Committed { .. } => position += 1,
+                _ => break,
+            }
+        }
+        // At the hard bound, a commit with no deadline waits for the drain.
+        let waiting = scope.spawn(|| {
+            let policy = serial_policy();
+            crate::tests::native_schema::commit(
+                runtime,
+                &ExecutionRequest::serial(&policy),
+                "waited",
+            );
+        });
+        std::thread::sleep(COMMIT_DEADLINE / 4);
+        let residual = serving.committed_backlog_bytes() - taken;
+        assert!(residual > 0, "nothing installed beside the paused drain");
+        drop(release);
+        assert!(drain.join().unwrap().unwrap());
+        waiting.join().unwrap();
+        // With the drain's chain published, what installed after its take is
+        // below the bound: the waiting commit published none of it.
+        assert!(
+            serving.committed_backlog_bytes() > residual,
+            "the waiting commit republished a backlog no longer due"
+        );
+    });
+    let settled = settle(&journal, &execution, position);
+    assert!(
+        matches!(
+            settled,
+            QueryJournalPublicationOutcome::ProvenNoEffect { .. }
+        ),
+        "the stopped probe did not settle as no-effect: {settled:?}"
+    );
+    let acknowledged = crate::tests::native_schema::artifacts(&execution, runtime);
+    assert_eq!(acknowledged.len(), committed + 1);
+    drop(operation);
+    drop(home);
+    let reopened = super::open_attached_home(&directory, &execution);
+    assert_eq!(
+        crate::tests::native_schema::artifacts(&execution, reopened.relational().runtime()),
+        acknowledged
+    );
+}

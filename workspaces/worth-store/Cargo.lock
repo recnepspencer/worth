@@ -2158,7 +2158,6 @@ dependencies = [
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-signal",
  "worth-store-buffer-pool",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",

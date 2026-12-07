@@ -38,12 +38,15 @@ pub enum ReleaseCheckpointCertificateDenial {
     InvalidBinding,
 }
 
+/// The WAL frame that carried one released drop: its LSN interval, declared
+/// identity digest and frame digest (`WalFrameV1Header::frame_digest`, the
+/// seal-based identity of the sealed `WRSTWAL1` header).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReleasedDropWalFateWitnessV1 {
     lsn_start: u64,
     lsn_end_exclusive: u64,
     identity_digest: CanonicalDigestId,
-    payload_digest: CanonicalDigestId,
+    frame_digest: CanonicalDigestId,
 }
 
 impl ReleasedDropWalFateWitnessV1 {
@@ -51,12 +54,12 @@ impl ReleasedDropWalFateWitnessV1 {
         lsn_start: u64,
         lsn_end_exclusive: u64,
         identity_digest: [u8; 32],
-        payload_digest: [u8; 32],
+        frame_digest: [u8; 32],
     ) -> Result<Self, ReleaseCheckpointCertificateDenial> {
         if lsn_start == 0
             || lsn_start >= lsn_end_exclusive
             || identity_digest == [0; 32]
-            || payload_digest == [0; 32]
+            || frame_digest == [0; 32]
         {
             return Err(ReleaseCheckpointCertificateDenial::InvalidBinding);
         }
@@ -64,7 +67,7 @@ impl ReleasedDropWalFateWitnessV1 {
             lsn_start,
             lsn_end_exclusive,
             identity_digest: CanonicalDigestId::new(identity_digest),
-            payload_digest: CanonicalDigestId::new(payload_digest),
+            frame_digest: CanonicalDigestId::new(frame_digest),
         })
     }
 
@@ -77,15 +80,15 @@ impl ReleasedDropWalFateWitnessV1 {
     pub const fn identity_digest(self) -> [u8; 32] {
         *self.identity_digest.bytes()
     }
-    pub const fn payload_digest(self) -> [u8; 32] {
-        *self.payload_digest.bytes()
+    pub const fn frame_digest(self) -> [u8; 32] {
+        *self.frame_digest.bytes()
     }
 
     fn write(self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.lsn_start.to_le_bytes());
         out.extend_from_slice(&self.lsn_end_exclusive.to_le_bytes());
         out.extend_from_slice(self.identity_digest.bytes());
-        out.extend_from_slice(self.payload_digest.bytes());
+        out.extend_from_slice(self.frame_digest.bytes());
     }
 
     fn read(cursor: &mut Cursor<'_>) -> Result<Self, ReleaseCheckpointCertificateDenial> {

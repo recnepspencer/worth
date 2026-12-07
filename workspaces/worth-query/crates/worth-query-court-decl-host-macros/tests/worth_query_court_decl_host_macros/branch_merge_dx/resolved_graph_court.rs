@@ -187,6 +187,53 @@ fn a_child_cannot_be_restored_without_its_parent() {
 }
 
 #[test]
+fn a_child_deleted_under_a_live_parent_is_restored_with_its_ownership() {
+    on_each_medium("review-restore-owned-child", |room| {
+        let main = room.main();
+        room.edit(main, "bolt", Edit::AddComponent("wing".into()));
+        let side = room.cut(main, "incoming");
+        room.edit(
+            side,
+            "bolt",
+            Edit::RetitleComponent("wing".into(), "wing nut".into()),
+        );
+        room.edit(main, "bolt", Edit::DiscardComponent("wing".into()));
+        assert!(component(&room, main).is_none());
+
+        let at = head(&room, main);
+        let agent = room.session();
+        let mut draft = conflicted(propose(&room, main, side, "restore child"));
+        let Some(MergeConflict::Lifecycle(conflict)) = draft.next_unresolved(&agent).unwrap()
+        else {
+            panic!("the child's edit conflicts with its deletion");
+        };
+        draft
+            .resolve_lifecycle(
+                &agent,
+                conflict,
+                LifecycleResolution::KeepModifiedAndRestore,
+            )
+            .unwrap();
+        let id = draft.id();
+        let room = room.reopened();
+        let agent = room.session();
+        let ResumedReview::Open(draft) = agent.branches().resume_review(id).unwrap() else {
+            panic!("the restoration choice survives reopen");
+        };
+        let proposal = draft.seal_and_submit(&agent).unwrap();
+        approve(&room, &proposal, digest(&room, &proposal), at, "restore").unwrap();
+        let room = room.reopened();
+        let main = room.main();
+        assert_eq!(component(&room, main).unwrap().title, "wing nut");
+        room.edit(main, "bolt", Edit::Discard);
+        assert!(
+            component(&room, main).is_none(),
+            "the restored ownership edge still cascades"
+        );
+    });
+}
+
+#[test]
 fn accepting_the_deletion_cascades_on_the_review_target() {
     on_each_medium("review-accept-delete", |room| {
         let main = room.main();

@@ -1,8 +1,9 @@
 use super::super::physical_format;
 use super::super::RecoveryObserverWalTopologyDenial;
 
-const HEADER_BYTES: usize = 116;
-const FOOTER_BYTES: usize = 32;
+const HEADER_BYTES: usize = 88;
+/// The CRC32C seal covers the header bytes before it, then the payload.
+const SEAL_OFFSET: usize = 84;
 
 pub(super) struct DecodedWalFrame {
     pub(super) segment_id: u64,
@@ -47,10 +48,7 @@ pub(super) fn decode(
     else {
         return FrameDecode::Stop(None);
     };
-    let Some(total_bytes) = HEADER_BYTES
-        .checked_add(payload_bytes)
-        .and_then(|value| value.checked_add(FOOTER_BYTES))
-    else {
+    let Some(total_bytes) = HEADER_BYTES.checked_add(payload_bytes) else {
         return FrameDecode::Stop(None);
     };
     let Some(frame) = bytes.get(offset..offset.saturating_add(total_bytes)) else {
@@ -98,10 +96,8 @@ pub(super) fn decode(
     if let Some(topology) = topology {
         return FrameDecode::Stop(Some(topology));
     }
-    let payload = &frame[HEADER_BYTES..HEADER_BYTES + payload_bytes];
-    let payload_digest = physical_format::digest_bytes(payload);
-    let frame_digest = physical_format::digest_bytes(&frame[..HEADER_BYTES + payload_bytes]);
-    if header[84..116] != payload_digest || frame[HEADER_BYTES + payload_bytes..] != frame_digest {
+    let seal = physical_format::crc32c(&[&header[..SEAL_OFFSET], &frame[HEADER_BYTES..]]);
+    if header[SEAL_OFFSET..HEADER_BYTES] != seal.to_le_bytes() {
         return FrameDecode::Stop(None);
     }
     FrameDecode::Valid(DecodedWalFrame {

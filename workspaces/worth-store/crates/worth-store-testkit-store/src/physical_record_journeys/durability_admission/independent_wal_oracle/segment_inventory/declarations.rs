@@ -1,11 +1,40 @@
 pub use std::path::Path;
 
-pub use {sha2::Digest, sha2::Sha256};
-
-pub const MAGIC: &[u8; 8] = b"WORTHWAL";
+pub const MAGIC: &[u8; 8] = b"WRSTWAL1";
 pub const VERSION: u16 = 1;
-pub const HEADER_BYTES: usize = 116;
-pub const FOOTER_BYTES: usize = 32;
+pub const HEADER_BYTES: usize = 88;
+/// The CRC32C seal covers the header bytes before it, then the payload.
+pub const SEAL_OFFSET: usize = 84;
+
+/// Bit-at-a-time CRC32C (Castagnoli, reflected), independent of the writer.
+pub fn independent_crc32c(parts: &[&[u8]]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in parts.iter().flat_map(|part| part.iter()) {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0x82f6_3b78 & 0u32.wrapping_sub(crc & 1));
+        }
+    }
+    !crc
+}
+
+/// Recomputes and writes the seal of the frame at `offset` in `bytes`.
+pub fn reseal_frame(bytes: &mut [u8], offset: usize, payload_end: usize) {
+    let seal = independent_crc32c(&[
+        &bytes[offset..offset + SEAL_OFFSET],
+        &bytes[offset + HEADER_BYTES..payload_end],
+    ]);
+    bytes[offset + SEAL_OFFSET..offset + HEADER_BYTES].copy_from_slice(&seal.to_le_bytes());
+}
+
+/// Whether the frame at `offset` carries the seal of its header and payload.
+pub fn frame_seal_holds(bytes: &[u8], offset: usize, payload_end: usize) -> bool {
+    let seal = independent_crc32c(&[
+        &bytes[offset..offset + SEAL_OFFSET],
+        &bytes[offset + HEADER_BYTES..payload_end],
+    ]);
+    bytes[offset + SEAL_OFFSET..offset + HEADER_BYTES] == seal.to_le_bytes()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndependentWalInventory {
@@ -162,18 +191,10 @@ pub fn inspect_segment(
         let payload_end = header_end
             .checked_add(payload_bytes)
             .ok_or(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::IndependentWalInventoryDenial::InvalidFrame)?;
-        let frame_end = payload_end
-            .checked_add(FOOTER_BYTES)
-            .ok_or(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::IndependentWalInventoryDenial::InvalidFrame)?;
-        let payload = bytes
-            .get(header_end..payload_end)
-            .ok_or(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::IndependentWalInventoryDenial::InvalidFrame)?;
-        let footer = bytes
-            .get(payload_end..frame_end)
-            .ok_or(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::IndependentWalInventoryDenial::InvalidFrame)?;
-        if sha2::Sha256::digest(payload)[..] != header[84..116]
-            || sha2::Sha256::digest(&bytes[offset..payload_end])[..] != *footer
-        {
+        if bytes.get(header_end..payload_end).is_none() {
+            return Err(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::IndependentWalInventoryDenial::InvalidFrame);
+        }
+        if !frame_seal_holds(bytes, offset, payload_end) {
             return Err(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::IndependentWalInventoryDenial::DigestMismatch);
         }
         first_lsn.get_or_insert(frame.lsn_start);
@@ -181,7 +202,7 @@ pub fn inspect_segment(
         frame_count = frame_count
             .checked_add(1)
             .ok_or(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::IndependentWalInventoryDenial::CounterOverflow)?;
-        offset = frame_end;
+        offset = payload_end;
     }
     Ok(IndependentSegmentObservation {
         first_lsn: first_lsn.ok_or(crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::IndependentWalInventoryDenial::InvalidFrame)?,

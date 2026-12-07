@@ -1,7 +1,15 @@
 use super::{ExecutionRequest, RequestBacking};
-use crate::{WorkLedgerEvent, WorkLedgerSink};
+use crate::{ReadWorkKind, WorkLedgerEvent, WorkLedgerSink};
 
 impl<'request> ExecutionRequest<'request, '_> {
+    /// Record one source visit when this call has a ledger.
+    #[inline]
+    pub fn record_read_work(self, kind: ReadWorkKind) {
+        if let Some(ledger) = self.work_ledger() {
+            ledger.record_read_work(kind);
+        }
+    }
+
     /// The host call's ledger, when it asked for one.
     pub fn work_ledger(self) -> Option<&'request WorkLedgerSink> {
         match self.form {

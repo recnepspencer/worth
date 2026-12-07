@@ -5,12 +5,12 @@ use super::*;
 fn wire_budget_matches_extent_compaction_model_vectors() {
     let empty = MemberWalBudget::new(u64::MAX, 16384, 0);
     let reused = MemberWalBudget::new(u64::MAX, 16384, 1);
-    assert_eq!(empty.envelope, 903);
-    assert_eq!(reused.envelope, 39373);
+    assert_eq!(empty.envelope, 843);
+    assert_eq!(reused.envelope, 39313);
     assert_eq!(reused.record_bytes(97, false), 16853);
     assert_eq!(reused.record_bytes(16272, true), 16890);
     assert_eq!(reused.record_bytes(16273, true), 17221);
-    let exactly = MemberWalBudget::new(39373 + 16853 + 17221, 16384, 1);
+    let exactly = MemberWalBudget::new(39313 + 16853 + 17221, 16384, 1);
     assert!(exactly.fits(16853, 17221));
     assert!(!exactly.fits(16854, 17221));
 }

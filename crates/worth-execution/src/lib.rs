@@ -45,8 +45,8 @@ pub use authority::{
     ExecutionMemoryReservation, ExecutionPhysicalAllocationDenialKind, ExecutionPolicyDenial,
     ExecutionRequest, ExecutionRequestArrayBuilder, ExecutionRequestArrayDenial,
     ExecutionResourceLease, ExecutionResultMemory, LeaseDenial, LeaseRequest, MemoryLimitDenial,
-    MemoryLimitLevel, SerialMemoryBudget, SerialRequest, WorkLedgerEvent, WorkLedgerSink,
-    WorkLedgerSnapshot,
+    MemoryLimitLevel, ReadWork, ReadWorkKind, SerialMemoryBudget, SerialRequest, WorkLedgerEvent,
+    WorkLedgerSink, WorkLedgerSnapshot,
 };
 pub use oracle::{compare_canonical_values, CanonicalBits};
 

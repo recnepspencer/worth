@@ -208,7 +208,7 @@ In memory, you can fork not just the database rows but also the live reactive si
 - **Tie in when:** Supporting Directory Homes or promoting previews — full signal-branch previews are currently Memory-only, and promoting must check that `main` hasn't moved and detach preview subscriptions cleanly.
 
 ### Diagnostics Tiers & Execution Work Ledger
-Every database exposes configurable runtime diagnostics (`Minimal`, `Standard`, `Exhaustive`), structured operator error reports preserving full cause chains, user-facing output demand summaries with the original redacted report and retry hint, and an opt-in zero-overhead **Work Ledger** that counts exact invariant runs, producer recomputes, early cutoffs, cache hits, and index updates per operation.
+Every database exposes configurable runtime diagnostics (`Minimal`, `Standard`, `Exhaustive`), structured operator error reports preserving full cause chains, user-facing output demand summaries with the original redacted report and retry hint, and an opt-in **Work Ledger**. The ledger counts invariant evaluations, producer runs, early cutoffs, cache hits, index updates and logical graph reads per operation. The read counters expose how much graph data commits, readings and pinned queries visit.
 - **Tie in when:** Adding new refresh engines, merge steps, or index adapters — hook into structured error reports and the Work Ledger so performance regressions and duplicate work show up immediately in tests.
 
 ### Governed Inspection & WORTH DevTools

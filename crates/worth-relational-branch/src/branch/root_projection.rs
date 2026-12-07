@@ -59,8 +59,10 @@ impl<'a> SnapshotProjectionRoot<'a> {
         execution: &ExecutionRequest<'_, '_>,
         id: PartitionId,
         locus: crate::storage::residency::RegionRecordLocus,
-    ) -> Result<Option<crate::storage::residency::RegionRecordLease>, RelationalResidencyDemandFailure>
-    {
+    ) -> Result<
+        Option<crate::storage::residency::RegionRecordLease>,
+        RelationalResidencyDemandFailure,
+    > {
         self.regions
             .get(id)
             .map(|region| region.partition.borrow_record_lazy(execution, locus, 1 << 30))

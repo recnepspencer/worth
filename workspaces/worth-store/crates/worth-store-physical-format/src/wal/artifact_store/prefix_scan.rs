@@ -2,8 +2,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use crate::wal_frame::{
-    decode_wal_frame_v1_header, WalFrameV1ChecksumCalculator, WAL_FRAME_V1_FOOTER_BYTES,
-    WAL_FRAME_V1_HEADER_BYTES,
+    decode_wal_frame_v1_header, WalFrameV1SealCalculator, WAL_FRAME_V1_HEADER_BYTES,
 };
 
 use super::segment_inventory::wal_segment_relative_path;
@@ -23,7 +22,7 @@ pub(super) struct WalPrefixScan {
 pub(super) struct WalFrameObservation {
     pub payload_offset: u64,
     pub payload_bytes: u64,
-    pub payload_digest: [u8; 32],
+    pub header: [u8; WAL_FRAME_V1_HEADER_BYTES],
     pub lsn_end: u64,
     pub encoded_end: u64,
 }
@@ -87,7 +86,7 @@ pub(super) fn scan_segment_reader(
         if last_lsn_end.is_some_and(|last| last != fields.lsn_start()) {
             return Err(WalArtifactStoreDenial::NonContiguousLsn);
         }
-        let encoded_bytes = ((WAL_FRAME_V1_HEADER_BYTES + WAL_FRAME_V1_FOOTER_BYTES) as u64)
+        let encoded_bytes = (WAL_FRAME_V1_HEADER_BYTES as u64)
             .checked_add(fields.payload_bytes())
             .ok_or(WalArtifactStoreDenial::InvalidFrame)?;
         if encoded_bytes > observed_file_bytes - offset {
@@ -97,7 +96,7 @@ pub(super) fn scan_segment_reader(
         observe(WalFrameObservation {
             payload_offset: offset + WAL_FRAME_V1_HEADER_BYTES as u64,
             payload_bytes: fields.payload_bytes(),
-            payload_digest: fields.payload_digest(),
+            header,
             lsn_end: fields.lsn_end(),
             encoded_end: offset + encoded_bytes,
         });
@@ -123,24 +122,18 @@ fn verify_frame(
     header_bytes: &[u8; WAL_FRAME_V1_HEADER_BYTES],
     header: crate::wal_frame::WalFrameV1Header,
 ) -> Result<(), WalArtifactStoreDenial> {
-    let mut checksums = WalFrameV1ChecksumCalculator::new(header_bytes);
+    let mut seal = WalFrameV1SealCalculator::new(header_bytes);
     let mut remaining = header.payload_bytes();
     while remaining > 0 {
         let take = usize::try_from(remaining.min(chunk.len() as u64))
             .expect("bounded WAL scan chunk fits usize");
         file.read_exact(&mut chunk[..take])
             .map_err(|_| WalArtifactStoreDenial::Io)?;
-        checksums
-            .update_payload(&chunk[..take])
+        seal.update_payload(&chunk[..take])
             .map_err(super::map_wal_frame_denial)?;
         remaining -= take as u64;
     }
-    let mut footer = [0u8; WAL_FRAME_V1_FOOTER_BYTES];
-    file.read_exact(&mut footer)
-        .map_err(|_| WalArtifactStoreDenial::Io)?;
-    checksums
-        .finish(header, &footer)
-        .map_err(super::map_wal_frame_denial)?;
+    seal.finish(header).map_err(super::map_wal_frame_denial)?;
     Ok(())
 }
 

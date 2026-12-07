@@ -1,6 +1,5 @@
 use crate::wal_frame::{
-    decode_wal_frame_v1_header, WalFrameV1ChecksumCalculator, WAL_FRAME_V1_FOOTER_BYTES,
-    WAL_FRAME_V1_HEADER_BYTES,
+    decode_wal_frame_v1_header, WalFrameV1SealCalculator, WAL_FRAME_V1_HEADER_BYTES,
 };
 use sha2::{Digest, Sha256};
 
@@ -168,8 +167,7 @@ pub fn inspect_bounded_wal_active_tail_with_evidence(
         frames.push(VerifiedWalFramePayload {
             lsn_range,
             payload,
-            encoded_bytes: (WAL_FRAME_V1_HEADER_BYTES + payload.len() + WAL_FRAME_V1_FOOTER_BYTES)
-                as u64,
+            encoded_bytes: (WAL_FRAME_V1_HEADER_BYTES + payload.len()) as u64,
         });
         frame_count = frame_count.checked_add(1).ok_or_else(|| {
             inspection_failure(WalArtifactStoreDenial::InvalidFrame, frame_count + 1)
@@ -249,25 +247,17 @@ fn inspect_active_tail_frame<'segment>(
     }
     let payload_bytes = usize::try_from(fields.payload_bytes())
         .map_err(|_| WalArtifactStoreDenial::InvalidFrame)?;
-    let payload_end = header_end
+    let frame_end = header_end
         .checked_add(payload_bytes)
-        .ok_or(WalArtifactStoreDenial::InvalidFrame)?;
-    let frame_end = payload_end
-        .checked_add(WAL_FRAME_V1_FOOTER_BYTES)
         .ok_or(WalArtifactStoreDenial::InvalidFrame)?;
     if frame_end > bytes.len() {
         return Ok(ActiveTailFrame::Interrupted);
     }
-    let payload = &bytes[header_end..payload_end];
-    let footer: &[u8; WAL_FRAME_V1_FOOTER_BYTES] = bytes[payload_end..frame_end]
-        .try_into()
-        .expect("fixed WAL footer");
-    let mut checksums = WalFrameV1ChecksumCalculator::new(header);
-    checksums
-        .update_payload(payload)
+    let payload = &bytes[header_end..frame_end];
+    let mut seal = WalFrameV1SealCalculator::new(header);
+    seal.update_payload(payload)
         .map_err(super::super::map_wal_frame_denial)?;
-    checksums
-        .finish(fields, footer)
+    seal.finish(fields)
         .map_err(super::super::map_wal_frame_denial)?;
     Ok(ActiveTailFrame::Complete {
         lsn_start: fields.lsn_start(),

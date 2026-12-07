@@ -23,6 +23,7 @@ pub use signal::{
     SignalReadmittedApplicationHome,
 };
 mod signal_overlay;
+pub(crate) use signal_overlay::signal_overlay_head;
 pub use signal_overlay::DirectorySignalOverlay;
 mod refusal;
 pub(in crate::world_section) mod standalone_signal;

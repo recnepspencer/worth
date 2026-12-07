@@ -47,6 +47,7 @@ impl VisibilityProjectionView {
             execution,
             |context, memory| {
                 self.entity_relations_of_kind(
+                    execution,
                     entity_id,
                     kind_id,
                     AdjacencyDirection::Outgoing,
@@ -196,6 +197,7 @@ impl VisibilityProjectionView {
             execution,
             |_context, memory| {
                 self.entity_relations_of_kind(
+                    execution,
                     entity_id,
                     kind_id,
                     direction,
@@ -244,6 +246,7 @@ impl VisibilityProjectionView {
             execution,
             |context, memory| {
                 self.entity_relations_of_kind(
+                    execution,
                     entity_id,
                     kind_id,
                     direction,
@@ -268,6 +271,7 @@ impl VisibilityProjectionView {
 
     fn entity_relations_of_kind<E>(
         &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
         entity_id: EntityId,
         kind_id: KindId,
         direction: AdjacencyDirection,
@@ -311,6 +315,7 @@ impl VisibilityProjectionView {
                 Ok(())
             })?;
             for id in ids.copied() {
+                execution.record_read_work(worth_execution::ReadWorkKind::AdjacencyEntry);
                 spend(
                     super::super::read_prices::EXAMINE_SLOT,
                     examined,

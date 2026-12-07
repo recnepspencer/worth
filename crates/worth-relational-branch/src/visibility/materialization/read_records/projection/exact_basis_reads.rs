@@ -74,7 +74,8 @@ impl<'view> ExactProjectionReader<'view> {
         Ok(lease)
     }
 
-    pub(in crate::internal_port::visibility::materialization::read_records) fn borrow_record_lazy(
+    /// Lend payload for an already enumerated scan entry.
+    pub(in crate::internal_port::visibility::materialization::read_records) fn borrow_scan_slot(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         partition: PartitionId,

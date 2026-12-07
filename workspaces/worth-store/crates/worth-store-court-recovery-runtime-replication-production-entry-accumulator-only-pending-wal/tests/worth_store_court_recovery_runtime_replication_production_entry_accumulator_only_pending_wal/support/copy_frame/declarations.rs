@@ -10,8 +10,7 @@ pub(crate) use {
     worth_store_physical_format::PhysicalRecoveryProjectionDecodeLimits,
 };
 
-pub(crate) const HEADER: usize = 116;
-pub(crate) const FOOTER: usize = 32;
+pub(crate) const HEADER: usize = 88;
 pub(crate) const FINAL_DOMAIN: &[u8] = b"store.physical.extent-copy-publication.v1";
 pub(crate) const CANONICAL_REDO_DOMAIN: &[u8] = b"store.physical.wal.canonical-redo.v3";
 
@@ -24,15 +23,15 @@ pub(crate) fn current_copy_publication_lsn(root: &Path) -> u64 {
     let mut copy_lsn = None;
     for path in paths {
         let bytes = std::fs::read(path).unwrap();
-        if !bytes.starts_with(b"WORTHWAL") {
+        if !bytes.starts_with(b"WRSTWAL1") {
             continue;
         }
         let mut offset = 0;
         while let Some(header) = bytes.get(offset..offset + HEADER) {
             let length = usize::try_from(number(header, 44)).unwrap();
-            let end = offset.checked_add(HEADER + length + FOOTER).unwrap();
+            let end = offset.checked_add(HEADER + length).unwrap();
             let frame = bytes.get(offset..end).expect("complete selected WAL frame");
-            let mut payload = &frame[HEADER..frame.len() - FOOTER];
+            let mut payload = &frame[HEADER..];
             if payload.len() < 8 || number(payload, 0) > payload.len() as u64 {
                 offset = end;
                 continue;
@@ -76,13 +75,13 @@ pub(crate) fn current_blob_generation_lsn(root: &Path) -> u64 {
     let mut generation = None;
     for path in paths {
         let bytes = std::fs::read(path).unwrap();
-        if !bytes.starts_with(b"WORTHWAL") {
+        if !bytes.starts_with(b"WRSTWAL1") {
             continue;
         }
         let mut offset = 0;
         while let Some(header) = bytes.get(offset..offset + HEADER) {
             let length = usize::try_from(number(header, 44)).unwrap();
-            let end = offset.checked_add(HEADER + length + FOOTER).unwrap();
+            let end = offset.checked_add(HEADER + length).unwrap();
             let frame = bytes
                 .get(offset..end)
                 .expect("complete generation WAL frame");
@@ -104,17 +103,17 @@ pub(crate) fn assert_no_published_copy_resolution(root: &Path) {
     let mut published = 0;
     for path in paths {
         let bytes = std::fs::read(path).unwrap();
-        if !bytes.starts_with(b"WORTHWAL") {
+        if !bytes.starts_with(b"WRSTWAL1") {
             continue;
         }
         let mut offset = 0;
         while let Some(header) = bytes.get(offset..offset + HEADER) {
             let length = usize::try_from(number(header, 44)).unwrap();
-            let end = offset.checked_add(HEADER + length + FOOTER).unwrap();
+            let end = offset.checked_add(HEADER + length).unwrap();
             let frame = bytes.get(offset..end).expect("complete retained WAL frame");
             if let Ok(worth_store_physical_format::PhysicalExtentCopyRecord::Resolved(resolution)) =
                 worth_store_physical_format::PhysicalExtentCopyRecord::decode(
-                    &frame[HEADER..frame.len() - FOOTER],
+                    &frame[HEADER..],
                     format,
                 )
             {
@@ -133,7 +132,7 @@ pub(crate) fn assert_no_published_copy_resolution(root: &Path) {
 }
 
 pub(crate) fn frame_has_generation(frame: &[u8]) -> bool {
-    let mut payload = &frame[HEADER..frame.len() - FOOTER];
+    let mut payload = &frame[HEADER..];
     if payload.len() < 8 || number(payload, 0) > payload.len() as u64 {
         return false;
     }

@@ -75,6 +75,7 @@ fn lookup_prefix(
         )
     };
 
+    execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
     let rows = all.get(&(*request.owner_ordered()).parent_entity_id());
     let (start, end, comparisons) = range::select(read, request, &prepared, rows, meter)?;
     let count = (end - start).min((*request.owner_ordered()).page_width());
@@ -83,6 +84,7 @@ fn lookup_prefix(
     let mut ids = ExecutionArrayBuilder::allocate(count, allocation).map_err(Denial::Allocation)?;
     for offset in start..start + count {
         let entry = range::entry(rows.expect(/* Proof: The selected range was tested nonempty against this same immutable posting map before extracting its rows. */ "nonempty selected range"), offset, meter)?;
+        execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
         validation::row(
             read,
             &projection,

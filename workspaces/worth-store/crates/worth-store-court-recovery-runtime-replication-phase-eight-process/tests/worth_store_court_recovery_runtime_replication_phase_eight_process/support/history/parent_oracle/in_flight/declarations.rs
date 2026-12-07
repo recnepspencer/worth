@@ -7,8 +7,18 @@ pub(crate) use {
 
 pub(crate) use crate::phase_eight_process::history::parent_oracle::in_flight::checkpoint_binding::scan_checkpoint_binding;
 
-pub(crate) const WAL_HEADER_BYTES: usize = 116;
-pub(crate) const WAL_FOOTER_BYTES: usize = 32;
+pub(crate) const WAL_HEADER_BYTES: usize = 88;
+/// The CRC32C seal covers the header bytes before it, then the payload.
+pub(crate) const WAL_SEAL_OFFSET: usize = 84;
+
+/// Whether `header` carries the seal of its first 84 bytes and `payload`.
+pub(crate) fn wal_seal_holds(header: &[u8], payload: &[u8]) -> bool {
+    crate::phase_eight_process::history::parent_oracle::wire::checkpoint::crc32c(
+        &[&header[..WAL_SEAL_OFFSET], payload].concat(),
+    )
+    .to_le_bytes()
+        == header[WAL_SEAL_OFFSET..WAL_HEADER_BYTES]
+}
 pub(crate) const COMPACTION_DOMAIN: &[u8] =
     worth_store_physical_format::PHYSICAL_MUTATION_BINDING_COMPACTION_RECORD_DOMAIN;
 pub(crate) const ATTEMPT_DOMAIN: &[u8] = b"store.physical.mutation-attempt-binding.v1";
@@ -23,7 +33,7 @@ pub(crate) fn classify(
     let mut identity_present = false;
     let mut payload_present = false;
     for (_, bytes) in files {
-        let (identity, payload) = if bytes.starts_with(b"WORTHWAL") {
+        let (identity, payload) = if bytes.starts_with(b"WRSTWAL1") {
             scan_wal(bytes, identity, payload)?
         } else if bytes.starts_with(b"WCP7REC\0") {
             scan_checkpoint(bytes, identity)?
@@ -48,7 +58,7 @@ pub(crate) fn scan_wal(
         let header = bytes
             .get(offset..offset + WAL_HEADER_BYTES)
             .ok_or_else(|| "semantic WAL oracle found a truncated header".to_owned())?;
-        if &header[..8] != b"WORTHWAL" || read_u16(header, 8) != Some(1) {
+        if &header[..8] != b"WRSTWAL1" || read_u16(header, 8) != Some(1) {
             return Err("semantic WAL oracle found an invalid frame header".to_owned());
         }
         let payload_bytes = read_u64(header, 44)
@@ -56,16 +66,12 @@ pub(crate) fn scan_wal(
             .ok_or_else(|| "semantic WAL oracle found an invalid payload length".to_owned())?;
         let total = WAL_HEADER_BYTES
             .checked_add(payload_bytes)
-            .and_then(|value| value.checked_add(WAL_FOOTER_BYTES))
             .ok_or_else(|| "semantic WAL oracle frame length overflowed".to_owned())?;
         let frame = bytes
             .get(offset..offset + total)
             .ok_or_else(|| "semantic WAL oracle found a truncated frame".to_owned())?;
-        let frame_payload = &frame[WAL_HEADER_BYTES..WAL_HEADER_BYTES + payload_bytes];
-        if sha2::Sha256::digest(frame_payload)[..] != header[84..116]
-            || sha2::Sha256::digest(&frame[..WAL_HEADER_BYTES + payload_bytes])[..]
-                != frame[WAL_HEADER_BYTES + payload_bytes..]
-        {
+        let frame_payload = &frame[WAL_HEADER_BYTES..];
+        if !wal_seal_holds(header, frame_payload) {
             return Err("semantic WAL oracle rejected a frame checksum".to_owned());
         }
         let (binding, remaining) = take_field(frame_payload)?;

@@ -1,7 +1,7 @@
 use crate::wal_frame_validation::support::{
-    assert_damage, assert_independent_frame_checksums, assert_rejected_counters, literal,
-    rejection, scope, store, CLEAN_HEX, FOOTER_CHECKSUM_HEX, FRAME_OFFSET, GENERATION_HEX,
-    HEADER_LENGTH_HEX, LENGTH_HEX, LSN_HEX, MAGIC_HEX, PAYLOAD_BYTE_HEX, PAYLOAD_CHECKSUM_HEX,
+    assert_damage, assert_independent_frame_seal, assert_rejected_counters, literal, rejection,
+    scope, store, CLEAN_HEX, FRAME_OFFSET, GENERATION_HEX, HEADER_LENGTH_HEX,
+    HEADER_PREFIX_BYTE_HEX, LENGTH_HEX, LSN_HEX, MAGIC_HEX, PAYLOAD_BYTE_HEX, SEAL_HEX,
     SEGMENT_HEX, VERSION_HEX, ZERO_GENERATION_HEX, ZERO_SEGMENT_HEX,
 };
 
@@ -21,7 +21,7 @@ fn magic_and_family_denials_preserve_exact_scope() {
     );
     assert_rejected_counters(
         counters,
-        151,
+        91,
         worth_store_physical_format::integrity::PhysicalDamageCause::WrongMagic,
     );
 
@@ -54,7 +54,7 @@ fn magic_and_family_denials_preserve_exact_scope() {
 #[test]
 fn unsupported_version_is_not_collapsed_into_damage() {
     let bytes = literal(VERSION_HEX);
-    assert_independent_frame_checksums(&bytes);
+    assert_independent_frame_seal(&bytes);
     let scope = scope(7, 1, 2, bytes.len() as u64);
     let (rejection, counters) = rejection(&bytes, scope);
     let worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unsupported(
@@ -82,7 +82,7 @@ fn unsupported_version_is_not_collapsed_into_damage() {
 fn checksum_valid_framing_lies_name_the_encoded_length_field() {
     for (vector, offset) in [(HEADER_LENGTH_HEX, 10), (LENGTH_HEX, 44)] {
         let bytes = literal(vector);
-        assert_independent_frame_checksums(&bytes);
+        assert_independent_frame_seal(&bytes);
         let scope = scope(7, 1, 2, bytes.len() as u64);
         let (rejection, counters) = rejection(&bytes, scope);
         assert_damage(
@@ -96,7 +96,7 @@ fn checksum_valid_framing_lies_name_the_encoded_length_field() {
         );
         assert_rejected_counters(
             counters,
-            151,
+            91,
             worth_store_physical_format::integrity::PhysicalDamageCause::FramingLengthMismatch,
         );
     }
@@ -120,7 +120,7 @@ fn checksum_valid_segment_and_generation_substitution_are_distinct() {
     ];
     for (vector, cause, offset, field) in cases {
         let bytes = literal(vector);
-        assert_independent_frame_checksums(&bytes);
+        assert_independent_frame_seal(&bytes);
         let scope = scope(7, 1, 2, bytes.len() as u64);
         let (rejection, counters) = rejection(&bytes, scope);
         assert_damage(
@@ -132,7 +132,7 @@ fn checksum_valid_segment_and_generation_substitution_are_distinct() {
             Some(field),
             worth_store_physical_format::integrity::PhysicalBlastRadius::CompleteArtifact,
         );
-        assert_rejected_counters(counters, 151, cause);
+        assert_rejected_counters(counters, 91, cause);
     }
 }
 
@@ -154,7 +154,7 @@ fn checksum_valid_zero_segment_and_generation_localize_separately() {
     ];
     for (vector, cause, offset, field) in cases {
         let bytes = literal(vector);
-        assert_independent_frame_checksums(&bytes);
+        assert_independent_frame_seal(&bytes);
         let scope = scope(7, 1, 2, bytes.len() as u64);
         let (rejection, counters) = rejection(&bytes, scope);
         assert_damage(
@@ -166,14 +166,14 @@ fn checksum_valid_zero_segment_and_generation_localize_separately() {
             Some(field),
             worth_store_physical_format::integrity::PhysicalBlastRadius::CompleteArtifact,
         );
-        assert_rejected_counters(counters, 151, cause);
+        assert_rejected_counters(counters, 91, cause);
     }
 }
 
 #[test]
 fn checksum_valid_invalid_lsn_order_is_exposed_only_as_sequence_damage() {
     let bytes = literal(LSN_HEX);
-    assert_independent_frame_checksums(&bytes);
+    assert_independent_frame_seal(&bytes);
     let scope = scope(7, 1, 2, bytes.len() as u64);
     let (rejection, counters) = rejection(&bytes, scope);
     assert_damage(
@@ -187,7 +187,7 @@ fn checksum_valid_invalid_lsn_order_is_exposed_only_as_sequence_damage() {
     );
     assert_rejected_counters(
         counters,
-        151,
+        91,
         worth_store_physical_format::integrity::PhysicalDamageCause::SequenceMismatch,
     );
 }
@@ -196,7 +196,7 @@ fn checksum_valid_invalid_lsn_order_is_exposed_only_as_sequence_damage() {
 fn checksum_rejection_precedes_scope_identity_and_lsn_semantics() {
     for vector in [SEGMENT_HEX, LSN_HEX] {
         let mut bytes = literal(vector);
-        bytes[116] ^= 1;
+        bytes[88] ^= 1;
         let scope = scope(7, 1, 2, bytes.len() as u64);
         let (rejection, counters) = rejection(&bytes, scope);
         assert_damage(
@@ -210,38 +210,15 @@ fn checksum_rejection_precedes_scope_identity_and_lsn_semantics() {
         );
         assert_rejected_counters(
             counters,
-            151,
+            91,
             worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch,
         );
     }
 }
 
 #[test]
-fn checksum_coverage_distinguishes_combined_and_isolated_failures() {
-    let cases = [
-        (
-            PAYLOAD_BYTE_HEX,
-            0,
-            151,
-            None,
-            worth_store_physical_format::integrity::PhysicalBlastRadius::CanonicalFrame,
-        ),
-        (
-            PAYLOAD_CHECKSUM_HEX,
-            84,
-            32,
-            Some(worth_store_physical_format::integrity::PhysicalFormatField::Checksum),
-            worth_store_physical_format::integrity::PhysicalBlastRadius::DamagedRange,
-        ),
-        (
-            FOOTER_CHECKSUM_HEX,
-            119,
-            32,
-            Some(worth_store_physical_format::integrity::PhysicalFormatField::Checksum),
-            worth_store_physical_format::integrity::PhysicalBlastRadius::DamagedRange,
-        ),
-    ];
-    for (vector, offset, length, field, blast_radius) in cases {
+fn a_seal_mismatch_localizes_to_the_whole_frame_whichever_covered_byte_changed() {
+    for vector in [HEADER_PREFIX_BYTE_HEX, SEAL_HEX, PAYLOAD_BYTE_HEX] {
         let bytes = literal(vector);
         let scope = scope(7, 1, 2, bytes.len() as u64);
         let (rejection, counters) = rejection(&bytes, scope);
@@ -249,14 +226,14 @@ fn checksum_coverage_distinguishes_combined_and_isolated_failures() {
             rejection,
             scope,
             worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch,
-            offset,
-            length,
-            field,
-            blast_radius,
+            0,
+            bytes.len() as u64,
+            None,
+            worth_store_physical_format::integrity::PhysicalBlastRadius::CanonicalFrame,
         );
         assert_rejected_counters(
             counters,
-            151,
+            91,
             worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch,
         );
     }

@@ -7,8 +7,8 @@ pub(crate) use worth_store_physical_format::integrity_declarations::PhysicalInte
 
 pub(crate) use crate::sha256::independent_sha256;
 pub(crate) use crate::wal_frame_validation::support::{
-    assert_damage, assert_independent_frame_checksums, assert_rejected_counters, literal,
-    rejection, scope, store, CLEAN_HEX, FRAME_OFFSET,
+    assert_damage, assert_independent_frame_seal, assert_rejected_counters, literal, rejection,
+    scope, store, CLEAN_HEX, FRAME_OFFSET,
 };
 
 pub(crate) fn intact_record(

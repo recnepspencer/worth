@@ -1,10 +1,7 @@
 use std::sync::Arc;
 
 use super::assembly::{WalFrameV1Assembly, WalFrameV1Coordinates};
-use super::{
-    WalFrameV1Denial, WalFrameV1Header, WalSegmentIdentity, WAL_FRAME_V1_FOOTER_BYTES,
-    WAL_FRAME_V1_HEADER_BYTES,
-};
+use super::{WalFrameV1Denial, WalFrameV1Header, WalSegmentIdentity, WAL_FRAME_V1_HEADER_BYTES};
 
 /// Descriptive request for canonical WAL v1 byte construction.
 pub struct WalFrameV1EncodeRequest<'a> {
@@ -55,9 +52,9 @@ impl<'a> WalFrameV1EncodeRequest<'a> {
     }
 }
 
-/// One canonical WAL v1 frame with the header and whole-frame digest its
-/// encoder established while writing it. Only the encoder constructs one, so
-/// the header and digest describe exactly these bytes without a re-decode.
+/// One canonical WAL v1 frame with the header and frame digest its encoder
+/// established while sealing it. Only the encoder constructs one, so the
+/// header and digest describe exactly these bytes without a re-decode.
 /// The bytes are one immutable allocation: every reader, including the
 /// effect that writes them, shares it instead of copying the frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +86,7 @@ impl EncodedWalFrameV1 {
         self.header
     }
 
-    /// SHA-256 of the complete frame, footer included.
+    /// The frame's identity, `WalFrameV1Header::frame_digest`.
     pub const fn frame_digest(&self) -> [u8; 32] {
         self.frame_digest
     }
@@ -101,16 +98,15 @@ pub fn encode_wal_frame_v1(request: WalFrameV1EncodeRequest<'_>) -> Vec<u8> {
     frame
 }
 
-/// Encodes one frame in one pass over header and payload: the footer is the
-/// digest of `header ‖ payload`, and the whole-frame digest continues that
-/// same state over the footer.
+/// Encodes one frame with one CRC32C pass over the header before its seal
+/// and the payload; no frame byte is hashed with SHA-256.
 pub fn encode_admitted_wal_frame_v1(request: WalFrameV1EncodeRequest<'_>) -> EncodedWalFrameV1 {
     let mut frame = frame_buffer(request.payload.len());
     assemble(&mut frame, &request).share()
 }
 
 fn frame_buffer(payload_bytes: usize) -> Vec<u8> {
-    Vec::with_capacity(WAL_FRAME_V1_HEADER_BYTES + payload_bytes + WAL_FRAME_V1_FOOTER_BYTES)
+    Vec::with_capacity(WAL_FRAME_V1_HEADER_BYTES + payload_bytes)
 }
 
 fn assemble<'b>(
@@ -128,7 +124,6 @@ fn assemble<'b>(
 mod tests {
     use super::*;
     use crate::wal_frame::decode_bounded_wal_frame_v1;
-    use sha2::{Digest, Sha256};
 
     #[test]
     fn admitted_header_and_frame_digest_match_the_bounded_decode_of_the_bytes() {
@@ -136,9 +131,7 @@ mod tests {
         let encoded = encode_admitted_wal_frame_v1(request);
         let decoded = decode_bounded_wal_frame_v1(encoded.bytes()).unwrap();
         assert_eq!(encoded.header(), decoded.header());
-        assert_eq!(
-            encoded.frame_digest(),
-            <[u8; 32]>::from(Sha256::digest(encoded.bytes()))
-        );
+        assert_eq!(encoded.frame_digest(), decoded.frame_digest());
+        assert_eq!(encoded.frame_digest(), decoded.header().frame_digest());
     }
 }

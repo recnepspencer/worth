@@ -5,6 +5,7 @@ use super::{
     ApplicationHomeReclaimStopped, ApplicationHomeStorage, PhysicalReclaimBudget,
     PhysicalReclaimPass,
 };
+use crate::world_section::signal_overlay_head;
 use worth_execution::ExecutionRequest;
 use worth_runtime_world::facade::{WorldDurableMediumDenial, WorldReadmissionDenial};
 use worth_store::physical_runtime::{PhysicalReclaimPassEnd as End, PhysicalRetirementDenial};
@@ -54,7 +55,7 @@ impl ApplicationHomeStorage<'_> {
             request,
             overlay_budget,
             history.retired_branch_incarnations(),
-            superseded,
+            superseded.map(signal_overlay_head),
         ) {
             Ok(overlays) => {
                 pass.retired_artifacts += overlays.retired_artifacts;

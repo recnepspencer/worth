@@ -11,6 +11,7 @@ use worth_store_physical_format::integrity::{
     IntegrityValidatedWalFrame, PhysicalArtifactScope, PhysicalByteRange,
     UntrustedPhysicalArtifact, WalPayloadProjectionDenial,
 };
+use worth_store_physical_format::wal_frame::WalFrameV1Header;
 use worth_store_physical_format::{store_namespace::NamespaceEntryType, WalSegmentIdentity};
 
 mod allocation;
@@ -29,10 +30,7 @@ pub struct IntegrityAdmittedRecoveryWalFrame {
     source_incarnation: crate::physical_runtime::RecoveryWalObservationIdentity,
     scope: PhysicalArtifactScope,
     segment_identity: WalSegmentIdentity,
-    lsn_start: u64,
-    lsn_end: u64,
-    identity_digest: [u8; 32],
-    payload_digest: [u8; 32],
+    header: WalFrameV1Header,
     payload_range: std::ops::Range<usize>,
     backing: Arc<AdmittedWalFrameData>,
 }
@@ -86,10 +84,7 @@ impl IntegrityAdmittedRecoveryWalFrame {
             source_incarnation: observed.observation_identity(),
             scope: expected_scope,
             segment_identity: validated.segment_identity(),
-            lsn_start: validated.lsn_start(),
-            lsn_end: validated.lsn_end(),
-            identity_digest: validated.identity_digest(),
-            payload_digest: validated.payload_digest(),
+            header: validated.header(),
             payload_range: source.payload_range,
             backing,
         })
@@ -108,23 +103,25 @@ impl IntegrityAdmittedRecoveryWalFrame {
         self.segment_identity
     }
     pub const fn lsn_start(&self) -> u64 {
-        self.lsn_start
+        self.header.lsn_start()
     }
     pub const fn lsn_end(&self) -> u64 {
-        self.lsn_end
+        self.header.lsn_end()
     }
     pub fn lsn_range(&self) -> worth_store_physical_format::wal::WalLsnRange {
         worth_store_physical_format::wal::WalLsnRange::new(
-            worth_store_physical_format::wal::LogSequenceNumber::new(self.lsn_start),
-            worth_store_physical_format::wal::LogSequenceNumber::new(self.lsn_end),
+            worth_store_physical_format::wal::LogSequenceNumber::new(self.lsn_start()),
+            worth_store_physical_format::wal::LogSequenceNumber::new(self.lsn_end()),
         )
         .expect("C9 admitted WAL frame carries an ordered LSN range")
     }
     pub const fn identity_digest(&self) -> [u8; 32] {
-        self.identity_digest
+        self.header.identity_digest()
     }
-    pub const fn payload_digest(&self) -> [u8; 32] {
-        self.payload_digest
+    /// The frame's seal-based identity (`WalFrameV1Header::frame_digest`):
+    /// SHA-256 of its fixed-size sealed header, never of its payload.
+    pub fn frame_digest(&self) -> [u8; 32] {
+        self.header.frame_digest()
     }
     pub fn encoded_byte_count(&self) -> u64 {
         self.backing.encoded.len() as u64
@@ -134,6 +131,12 @@ impl IntegrityAdmittedRecoveryWalFrame {
     }
     pub(in crate::physical_runtime) fn payload(&self) -> &[u8] {
         &self.backing.encoded[self.payload_range.clone()]
+    }
+    /// Whether this admitted frame carries exactly `record` as its payload:
+    /// a byte comparison, so a caller binding a known record to its frame
+    /// needs neither the payload nor a digest of it.
+    pub fn carries_payload(&self, record: &[u8]) -> bool {
+        self.payload() == record
     }
 }
 

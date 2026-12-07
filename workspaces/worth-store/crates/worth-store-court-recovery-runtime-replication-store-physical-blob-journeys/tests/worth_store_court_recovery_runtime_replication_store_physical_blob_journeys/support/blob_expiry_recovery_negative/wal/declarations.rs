@@ -31,8 +31,7 @@ pub(crate) use {
     worth_store_physical_format::wal::WalLsnRange,
 };
 
-pub(crate) const WAL_HEADER: usize = 116;
-pub(crate) const WAL_FOOTER: usize = 32;
+pub(crate) const WAL_HEADER: usize = 88;
 pub(crate) const REDO_DOMAIN: &[u8] = b"store.physical.wal.canonical-redo.v3";
 
 pub(crate) fn reseal_one_expiry_witness_after_selected_checkpoint(root: &Path) -> u64 {
@@ -43,17 +42,15 @@ pub(crate) fn reseal_one_expiry_witness_after_selected_checkpoint(root: &Path) -
     let mut original_witness = None;
     for path in paths {
         let bytes = std::fs::read(&path).unwrap();
-        if !bytes.starts_with(b"WORTHWAL") {
+        if !bytes.starts_with(b"WRSTWAL1") {
             continue;
         }
         let mut rewritten = Vec::with_capacity(bytes.len());
         let mut offset = 0;
         while let Some(header) = bytes.get(offset..offset + WAL_HEADER) {
-            assert_eq!(&header[..8], b"WORTHWAL");
+            assert_eq!(&header[..8], b"WRSTWAL1");
             let length = usize::try_from(number(header, 44)).unwrap();
-            let end = offset
-                .checked_add(WAL_HEADER + length + WAL_FOOTER)
-                .unwrap();
+            let end = offset.checked_add(WAL_HEADER + length).unwrap();
             let frame = bytes.get(offset..end).expect("complete retained WAL frame");
             if let Some((replacement, witness)) = rewrite_expiry_frame(frame, format) {
                 assert!(
@@ -87,11 +84,10 @@ pub(crate) fn rewrite_expiry_frame(
     frame: &[u8],
     format: PhysicalRecordFormatDeclaration,
 ) -> Option<(Vec<u8>, u64)> {
-    let mut payload = frame.get(WAL_HEADER..frame.len().checked_sub(WAL_FOOTER)?)?;
-    assert_eq!(&frame[84..116], sha2::Sha256::digest(payload).as_slice());
+    let mut payload = frame.get(WAL_HEADER..)?;
     assert_eq!(
-        &frame[frame.len() - WAL_FOOTER..],
-        sha2::Sha256::digest(&frame[..frame.len() - WAL_FOOTER]).as_slice()
+        crate::physical_blob_journeys::blob_expiry::wal_oracle::frame_seal(frame, payload),
+        frame[84..WAL_HEADER]
     );
     let binding = field(&mut payload)?;
     let redo = field(&mut payload)?;
@@ -267,12 +263,14 @@ pub(crate) fn rewrite_expiry_frame(
     let mut changed_payload = Vec::new();
     write_field(&mut changed_payload, &changed_binding);
     write_field(&mut changed_payload, &changed_redo);
-    assert_eq!(changed_payload.len(), frame.len() - WAL_HEADER - WAL_FOOTER);
+    assert_eq!(changed_payload.len(), frame.len() - WAL_HEADER);
     let mut changed_frame = frame[..WAL_HEADER].to_vec();
-    changed_frame[84..116].copy_from_slice(&sha2::Sha256::digest(&changed_payload));
+    let seal = crate::physical_blob_journeys::blob_expiry::wal_oracle::frame_seal(
+        &changed_frame,
+        &changed_payload,
+    );
+    changed_frame[84..WAL_HEADER].copy_from_slice(&seal);
     changed_frame.extend_from_slice(&changed_payload);
-    let footer = sha2::Sha256::digest(&changed_frame);
-    changed_frame.extend_from_slice(&footer);
     assert_eq!(changed_frame.len(), frame.len());
     Some((changed_frame, checkpoint_sequence.get()))
 }

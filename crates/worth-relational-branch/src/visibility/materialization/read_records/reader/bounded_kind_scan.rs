@@ -138,6 +138,7 @@ impl ProjectionRecordReader<'_> {
             let id = id.map_err(|cause| {
                 RequestOr::Request(RelationalExecutionDenialCause::StorageUnavailable(cause))
             })?;
+            execution.record_read_work(worth_execution::ReadWorkKind::ScanEntry);
             scan.examine_slot()?;
             let partition = id.partition_id;
             let mut slot_lease = None;
@@ -152,7 +153,7 @@ impl ProjectionRecordReader<'_> {
                         slot: id.slot_index() as u64,
                     };
                     match source
-                        .borrow_record_lazy(execution, partition, locus)
+                        .borrow_scan_slot(execution, partition, locus)
                         .map_err(RequestOr::Request)?
                     {
                         crate::storage::residency::RegionRecordLease::Region(lease) => {

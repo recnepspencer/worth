@@ -17,6 +17,7 @@ use crate::transactions::data::primitives::RecordRef;
 use crate::visibility::materialization::read_records::projection::ProjectionRecordSource;
 
 pub(in crate::internal_port::visibility::materialization::read_records::reader) fn execute_leased_explicit_fragment(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
     projection: &impl ProjectionRecordSource,
     current_version: crate::identity::data::VersionId,
     state_access: &(dyn PartitionAccess + Sync),
@@ -49,6 +50,7 @@ pub(in crate::internal_port::visibility::materialization::read_records::reader) 
             )?;
             touched_partitions.insert(partition_id);
         }
+        execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
         let Some(partition) = state_access.get_partition(partition_id) else {
             continue;
         };

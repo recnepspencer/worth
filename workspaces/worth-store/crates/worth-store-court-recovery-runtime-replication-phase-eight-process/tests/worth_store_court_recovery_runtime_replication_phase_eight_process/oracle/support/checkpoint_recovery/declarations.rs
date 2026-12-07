@@ -65,8 +65,9 @@ pub(crate) fn wal_contains_bound_payload(
     idempotency: &[u8; 32],
     payload: &[u8],
 ) -> bool {
-    const HEADER_BYTES: usize = 116;
-    const FOOTER_BYTES: usize = 32;
+    use crate::oracle::support::checkpoint_selection::selected_wal::{
+        crc32c, WAL_HEADER_BYTES as HEADER_BYTES, WAL_SEAL_OFFSET,
+    };
     let Some((path_segment, path_generation)) = wal_path_identity(path) else {
         return false;
     };
@@ -84,7 +85,7 @@ pub(crate) fn wal_contains_bound_payload(
         ) else {
             return false;
         };
-        if &header[..8] != b"WORTHWAL"
+        if &header[..8] != b"WRSTWAL1"
             || read_u16(header, 8) != Some(1)
             || read_u16(header, 10) != Some(HEADER_BYTES as u16)
             || segment != path_segment
@@ -104,19 +105,15 @@ pub(crate) fn wal_contains_bound_payload(
         if payload_bytes == 0 {
             return false;
         }
-        let Some(total) = HEADER_BYTES
-            .checked_add(payload_bytes)
-            .and_then(|value| value.checked_add(FOOTER_BYTES))
-        else {
+        let Some(total) = HEADER_BYTES.checked_add(payload_bytes) else {
             return false;
         };
         let Some(frame) = bytes.get(offset..offset + total) else {
             return false;
         };
-        let frame_payload = &frame[HEADER_BYTES..HEADER_BYTES + payload_bytes];
-        if sha2::Sha256::digest(frame_payload)[..] != header[84..116]
-            || sha2::Sha256::digest(&frame[..HEADER_BYTES + payload_bytes])[..]
-                != frame[HEADER_BYTES + payload_bytes..]
+        let frame_payload = &frame[HEADER_BYTES..];
+        if crc32c(&[&header[..WAL_SEAL_OFFSET], frame_payload].concat()).to_le_bytes()
+            != header[WAL_SEAL_OFFSET..HEADER_BYTES]
         {
             return false;
         }

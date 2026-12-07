@@ -1,6 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use super::WalArtifactStoreDenial;
+use crate::wal_frame::{
+    decode_wal_frame_v1_header, WalFrameV1SealCalculator, WAL_FRAME_V1_HEADER_BYTES,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct WalArtifactInventoryIdentity {
@@ -19,7 +22,17 @@ pub struct WalArtifactObservation {
     pub(super) path: PathBuf,
     pub(super) offset: u64,
     pub(super) byte_count: u64,
-    pub(super) digest: [u8; 32],
+    pub(super) check: WalArtifactObservationCheck,
+}
+
+/// How a later bounded read proves it found the bytes the scan observed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WalArtifactObservationCheck {
+    /// A whole checkpoint artifact: SHA-256 of its bytes at scan time.
+    ArtifactSha256([u8; 32]),
+    /// One WAL frame payload: its sealed header, whose CRC32C seal covers
+    /// the payload read back.
+    WalFrameSeal([u8; WAL_FRAME_V1_HEADER_BYTES]),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,8 +123,6 @@ impl WalArtifactObservation {
     ) -> Result<WalArtifactObservationRead, WalArtifactStoreDenial> {
         use std::io::{Read, Seek, SeekFrom};
 
-        use sha2::{Digest, Sha256};
-
         if self.byte_count > maximum_bytes {
             return Err(WalArtifactStoreDenial::ArtifactReadBudgetExceeded {
                 bytes: self.byte_count,
@@ -130,13 +141,31 @@ impl WalArtifactObservation {
             .map_err(|_| WalArtifactStoreDenial::Io)?;
         file.read_exact(&mut bytes)
             .map_err(|_| WalArtifactStoreDenial::Io)?;
-        if <[u8; 32]>::from(Sha256::digest(&bytes)) != self.digest {
+        if !self.check.admits(&bytes) {
             return Err(WalArtifactStoreDenial::DigestMismatch);
         }
         Ok(WalArtifactObservationRead {
             bytes,
             bytes_read: self.byte_count,
         })
+    }
+}
+
+impl WalArtifactObservationCheck {
+    fn admits(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::ArtifactSha256(digest) => {
+                use sha2::{Digest, Sha256};
+                <[u8; 32]>::from(Sha256::digest(bytes)) == digest
+            }
+            Self::WalFrameSeal(header_bytes) => {
+                let Ok(header) = decode_wal_frame_v1_header(&header_bytes) else {
+                    return false;
+                };
+                let mut seal = WalFrameV1SealCalculator::new(&header_bytes);
+                seal.update_payload(bytes).is_ok() && seal.finish(header).is_ok()
+            }
+        }
     }
 }
 

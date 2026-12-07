@@ -42,7 +42,7 @@ pub(crate) fn require_bound_record(
         crate::phase_eight_process::history::parent_oracle::selected_basis::select(files)?;
     let mut matches = 0;
     for (_, bytes) in selected {
-        if bytes.starts_with(b"WORTHWAL") {
+        if bytes.starts_with(b"WRSTWAL1") {
             matches += scan_wal(&bytes, idempotency, record, payload, expected_redo_digest)?;
         } else if bytes.starts_with(b"WCP7REC\0") {
             matches +=
@@ -74,23 +74,12 @@ pub(crate) fn scan_wal(
             .ok_or_else(|| "parent oracle found an invalid WAL payload length".to_owned())?;
         let total = crate::history::parent_oracle::in_flight::WAL_HEADER_BYTES
             .checked_add(payload_bytes)
-            .and_then(|value| {
-                value.checked_add(crate::history::parent_oracle::in_flight::WAL_FOOTER_BYTES)
-            })
             .ok_or_else(|| "parent oracle WAL frame length overflowed".to_owned())?;
         let frame = bytes
             .get(offset..offset + total)
             .ok_or_else(|| "parent oracle found a truncated WAL frame".to_owned())?;
-        let frame_payload = &frame[crate::history::parent_oracle::in_flight::WAL_HEADER_BYTES
-            ..crate::history::parent_oracle::in_flight::WAL_HEADER_BYTES + payload_bytes];
-        if sha2::Sha256::digest(frame_payload)[..] != header[84..116]
-            || sha2::Sha256::digest(
-                &frame
-                    [..crate::history::parent_oracle::in_flight::WAL_HEADER_BYTES + payload_bytes],
-            )[..]
-                != frame
-                    [crate::history::parent_oracle::in_flight::WAL_HEADER_BYTES + payload_bytes..]
-        {
+        let frame_payload = &frame[crate::history::parent_oracle::in_flight::WAL_HEADER_BYTES..];
+        if !crate::history::parent_oracle::in_flight::wal_seal_holds(header, frame_payload) {
             return Err("parent oracle rejected a WAL frame checksum".to_owned());
         }
         let (binding, remaining) =

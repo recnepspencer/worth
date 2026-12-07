@@ -18,7 +18,8 @@ mod maintenance_checkpoint;
 mod maintenance_run;
 mod repack;
 pub use repack::{
-    PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd, PhysicalSealedRepackCeiling,
+    PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd, PhysicalSealedRepackCandidate,
+    PhysicalSealedRepackCeiling, PhysicalSealedRepackSelection,
 };
 #[cfg(feature = "certification-test-authority")]
 #[path = "serving_runtime/certification/mod.rs"]
@@ -33,6 +34,7 @@ mod root_pins;
 mod scrub;
 mod shutdown;
 mod signal_overlay;
+pub use signal_overlay::{VolatileOverlayHead, VolatileOverlayPageKey};
 mod signal_overlay_reclaim;
 mod terminal_head_retirement;
 

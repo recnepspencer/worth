@@ -28,6 +28,7 @@ mod readmission;
 pub(crate) use attachment::ApplicationHomeBridgeComposition;
 pub(crate) use attachment::UnclaimedWorldSlot;
 pub use query_root::ApplicationHomeQueryRootDenial;
+pub(crate) use readmission::signal_overlay_head;
 pub use readmission::{readmit_query_world, ApplicationHomeQueryCompositionDenial};
 pub use readmission::{readmit_world, WorldHomeReadmissionRefused, WorldReadmittedApplicationHome};
 pub use readmission::{ApplicationHomeOwnerAdmissionRefused, NoPendingApplicationHomeTransition};

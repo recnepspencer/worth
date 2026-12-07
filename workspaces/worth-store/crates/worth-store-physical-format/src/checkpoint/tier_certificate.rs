@@ -21,7 +21,10 @@ pub enum TierEpochCheckpointCertificateDenial {
     InvalidBinding,
 }
 
-/// Exact selected C9 frame identity and payload digests for one typed WAL member.
+/// One typed WAL member's LSN interval and declared identity digest, and the
+/// SHA-256 of the activation record it carries (`payload_digest`). The record
+/// digest is computed from the record itself by its tier owner; the WAL frame
+/// stores no payload digest and is sealed by CRC32C only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TierEpochWalFrameWitnessV1 {
     lsn_start: u64,

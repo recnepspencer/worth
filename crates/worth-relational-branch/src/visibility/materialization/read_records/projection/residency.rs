@@ -108,6 +108,7 @@ impl VisibilityProjectionView {
     ) -> Result<Option<crate::storage::residency::RegionRecordLease>, RelationalExecutionDenialCause>
     {
         crate::execution::request_custody::check_request(execution)?;
+        execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
         if let Some(resident) = &self.resident {
             let root = resident.basis().projection_root();
             let Some(lease) = root.borrow_region_record_lazy(execution, partition, locus)? else {

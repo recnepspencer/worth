@@ -35,7 +35,8 @@ pub fn lookup(
             .expect(/* Proof: The owner-admitted snapshot/current projection is built from an exact retained root; speculative projections do not reach this index entry point. */ "resolved snapshot projection must carry an exact basis");
     let prepared = prepare_related_lookup(read.selected_index(request.index_id()), &request)?;
     let page = select_page(
-        &prepared.parent_entries(),
+        execution.work_ledger(),
+        &prepared.parent_entries(execution),
         prepared.contract.ordering(),
         &request,
     )?;
@@ -59,11 +60,13 @@ pub(super) struct PreparedRelatedLookup<'request> {
 impl PreparedRelatedLookup<'_> {
     fn parent_entries(
         &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> crate::contracts::indexes::data::entry_map::DerivedIndexRows<RelatedEntityOrderingEntry>
     {
         let DerivedIndexEntries::RelatedEntityOrdering(entries) = &self.generation.entries else {
             return Default::default();
         };
+        execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
         entries
             .get(&self.contract.parent)
             .cloned()
@@ -177,6 +180,7 @@ struct SelectedPage {
 }
 
 fn select_page(
+    ledger: Option<&worth_execution::WorkLedgerSink>,
     entries: &crate::contracts::indexes::data::entry_map::DerivedIndexRows<
         RelatedEntityOrderingEntry,
     >,
@@ -203,7 +207,12 @@ fn select_page(
     let returned = available.min(request.page_width());
     Ok(SelectedPage {
         rows: (start..start + returned)
-            .map(|i| entries.get(i).expect(/* Proof: Page bounds and posting offsets were checked against these same immutable retained rows; no row mutation occurs during page extraction. */ "bounded page index").clone())
+            .map(|i| {
+                if let Some(ledger) = ledger {
+                    ledger.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
+                }
+                entries.get(i).expect(/* Proof: Page bounds and posting offsets were checked against these same immutable retained rows; no row mutation occurs during page extraction. */ "bounded page index").clone()
+            })
             .collect(),
         has_more: available > returned,
         seek_comparison_count,
@@ -327,7 +336,7 @@ fn certify_storage_parity(
             contract.request,
         )
     })?;
-    let expected = select_page(&storage.into(), contract.ordering(), contract.request)?;
+    let expected = select_page(None, &storage.into(), contract.ordering(), contract.request)?;
     let expected = outcome_from_page(indexed.generation_id(), expected, indexed.parity_mode());
     if expected.child_entity_ids() == indexed.child_entity_ids()
         && expected.next_boundary() == indexed.next_boundary()

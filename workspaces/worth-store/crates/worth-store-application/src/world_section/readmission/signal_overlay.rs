@@ -8,9 +8,29 @@ use worth_runtime_world::facade::{
 };
 use worth_signal::facade::durability::{
     DisclosureScopeKey, OverlayEntryKey, SchemaVersionDigest, SignalDurableBranchSourcePort,
-    SignalOverlayBasis, SignalOverlayPage,
+    SignalOverlayBasis, SignalOverlayPage, SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
 };
-use worth_store::physical_runtime::ServingPhysicalRuntime;
+use worth_store::physical_runtime::{
+    ServingPhysicalRuntime, VolatileOverlayHead, VolatileOverlayPageKey,
+};
+
+/// The Store addresses a Signal page root by its exact basis coordinates;
+/// framing and basis readmission stay with the Signal page codec.
+pub(crate) fn signal_overlay_head(basis: SignalOverlayBasis) -> VolatileOverlayHead {
+    VolatileOverlayHead::new(
+        basis.branch(),
+        basis.head_commit().ordinal(),
+        *basis.schema_version().0.bytes(),
+    )
+}
+
+fn signal_overlay_page_key(
+    basis: SignalOverlayBasis,
+    scope: DisclosureScopeKey,
+    slot: u32,
+) -> VolatileOverlayPageKey {
+    VolatileOverlayPageKey::new(signal_overlay_head(basis), *scope.0.bytes(), slot)
+}
 
 /// A discardable sidecar for an admitted branch and program. The retained
 /// observation remains the authority for recomputing on a cache miss.
@@ -106,10 +126,18 @@ where
         request: &ExecutionRequest<'_, '_>,
         inspect: impl FnOnce(SignalOverlayPage<'_>) -> Option<R>,
     ) -> Option<R> {
+        let key = signal_overlay_page_key(self.basis, scope, slot);
         self.branch_is_retained()
             .then(|| {
-                self.serving
-                    .inspect_signal_overlay_page(self.basis, scope, slot, request, inspect)
+                self.serving.inspect_signal_overlay_page(
+                    key,
+                    SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES as u64,
+                    request,
+                    |bytes| {
+                        let page = SignalOverlayPage::readmit(self.basis, scope, bytes, request)?;
+                        inspect(page)
+                    },
+                )
             })
             .flatten()
     }
@@ -145,8 +173,9 @@ where
         if !self.nodes_are_persistable(request, &nodes) {
             return None;
         }
+        let key = signal_overlay_page_key(page.basis(), page.scope(), slot);
         self.serving
-            .persist_signal_overlay_page(slot, request, &page, || self.branch_is_retained())
+            .persist_signal_overlay_page(key, request, page.bytes(), || self.branch_is_retained())
     }
 
     fn nodes_are_persistable(

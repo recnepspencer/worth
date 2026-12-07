@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use worth_execution::{WorkLedgerEvent as Work, WorkLedgerSnapshot};
+use worth_execution::{ReadWork, WorkLedgerEvent as Work, WorkLedgerSnapshot};
 
 use super::RefusedTransaction;
 use crate::session::UndoHeadToken;
@@ -121,9 +121,10 @@ pub enum TransactionOutcome {
     Committed { revision: Option<u64> },
 }
 
-/// The declared work one call caused, by identity. Never a row or a value.
+/// Evaluations and logical graph reads caused by one call.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkLedgerSummary {
+    pub read_work: ReadWork,
     pub invariant_evals: BTreeMap<String, u64>,
     pub managed_index_updates: BTreeMap<String, u64>,
     pub producer_evals: BTreeMap<String, u64>,
@@ -149,7 +150,10 @@ pub struct WorkLedgerSummary {
 
 impl WorkLedgerSummary {
     pub(crate) fn of(ledger: &WorkLedgerSnapshot) -> Self {
-        let mut summary = Self::default();
+        let mut summary = Self {
+            read_work: ledger.read_work(),
+            ..Self::default()
+        };
         for (event, identity, count) in ledger.entries() {
             let counts = match event {
                 Work::InvariantEvaluated => &mut summary.invariant_evals,

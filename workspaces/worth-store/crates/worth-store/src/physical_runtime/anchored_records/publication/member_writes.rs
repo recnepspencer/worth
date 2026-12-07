@@ -300,7 +300,7 @@ mod tests {
             bytes: u64::MAX,
             extents: 10,
             extent_threshold: 4096,
-            wal: MemberWalBudget::new(39373 + 16853 + 17221, 16384, 1),
+            wal: MemberWalBudget::new(39313 + 16853 + 17221, 16384, 1),
         };
         let mut grouped = BatchGrouping::default();
         for (key, length) in [(1, 97), (2, 16273), (3, 97)] {
@@ -330,10 +330,10 @@ mod tests {
             bytes: u64::MAX,
             extents: 10,
             extent_threshold: 4096,
-            wal: MemberWalBudget::new(39373 + 16853 + 17221, 16384, 1),
+            wal: MemberWalBudget::new(39313 + 16853 + 17221, 16384, 1),
         };
         let isolated_capacity = BatchCapacity {
-            wal: MemberWalBudget::new(39373 + 715, 16384, 1),
+            wal: MemberWalBudget::new(39313 + 715, 16384, 1),
             ..capacity
         };
         let bytes = vec![2; 97];

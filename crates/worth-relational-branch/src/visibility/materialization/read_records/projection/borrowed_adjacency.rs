@@ -148,7 +148,14 @@ impl VisibilityProjectionView {
                         kind,
                         direction,
                         &self.instrumentation,
-                        visit,
+                        |event| {
+                            if matches!(event, RelationalAdjacencyVisit::Relation(_)) {
+                                execution.record_read_work(
+                                    worth_execution::ReadWorkKind::AdjacencyEntry,
+                                );
+                            }
+                            visit(event)
+                        },
                     )
                 },
             );
@@ -195,6 +202,7 @@ impl VisibilityProjectionView {
                 while let Some(id) = ids.try_next(|work, bytes| {
                     visit(RelationalAdjacencyVisit::Prepare { work, bytes })
                 })? {
+                    execution.record_read_work(worth_execution::ReadWorkKind::AdjacencyEntry);
                     visit(RelationalAdjacencyVisit::Relation(*id))?;
                 }
                 Ok(())

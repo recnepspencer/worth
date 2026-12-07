@@ -1,5 +1,5 @@
+use crate::durable_artifact_checksum;
 use crate::store_namespace::StableStoreIdentity;
-use crate::wal_frame::wal_frame_v1_validation_digest;
 use crate::WalSegmentIdentity;
 
 use super::{PhysicalArtifactScope, PhysicalArtifactScopeIdentity};
@@ -29,7 +29,7 @@ impl PhysicalArtifactScope {
         matches!(self.identity, PhysicalArtifactScopeIdentity::WalFrame(_))
     }
 
-    pub(crate) fn exact_wal_scope_digest(self) -> [u8; 32] {
+    pub(crate) fn exact_wal_scope_digest(self) -> u32 {
         const DOMAIN: &[u8; 40] = b"worth-store-wal-frame-integrity-scope-v1";
         let identity = self
             .wal_segment_identity()
@@ -44,6 +44,6 @@ impl PhysicalArtifactScope {
         let version = self.format_version();
         preimage[88..90].copy_from_slice(&version.format_version().to_le_bytes());
         preimage[90..92].copy_from_slice(&version.envelope_schema().unwrap_or(0).to_le_bytes());
-        wal_frame_v1_validation_digest(&preimage)
+        durable_artifact_checksum(&preimage)
     }
 }

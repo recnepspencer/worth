@@ -1,55 +1,101 @@
-//! Exact tier authorization checks consume witnesses without materialization.
+//! Exact tier authorization checks bind selected frames to known records by
+//! byte comparison, without hashing any WAL frame byte.
 
 use super::*;
 
-fn witness(start: u64, end: u64, identity: u8, payload: u8) -> TierEpochWalFrameWitnessV1 {
-    TierEpochWalFrameWitnessV1::new(start, end, [identity; 32], [payload; 32]).unwrap()
+/// A selected frame that carries `record` under a declared identity.
+struct Frame {
+    start: u64,
+    end: u64,
+    identity: [u8; 32],
+    record: Vec<u8>,
 }
 
-fn witnesses(
-    frames: &[TierEpochWalFrameWitnessV1],
-) -> impl Iterator<Item = Option<TierEpochWalFrameWitnessV1>> + Clone + '_ {
-    frames.iter().copied().map(Some)
+impl SelectedWalFrame for Frame {
+    fn lsn_start(&self) -> u64 {
+        self.start
+    }
+    fn lsn_end(&self) -> u64 {
+        self.end
+    }
+    fn identity_digest(&self) -> [u8; 32] {
+        self.identity
+    }
+    fn carries_payload(&self, record: &[u8]) -> bool {
+        self.record == record
+    }
+}
+
+fn frame(start: u64, end: u64, identity: u8, record: &[u8]) -> Frame {
+    Frame {
+        start,
+        end,
+        identity: [identity; 32],
+        record: record.to_vec(),
+    }
+}
+
+fn witness(start: u64, end: u64, identity: u8, record: &[u8]) -> TierEpochWalFrameWitnessV1 {
+    TierEpochWalFrameWitnessV1::new(start, end, [identity; 32], Sha256::digest(record).into())
+        .unwrap()
 }
 
 #[test]
-fn selected_pair_requires_exact_interval_and_payload_not_an_overlapping_member() {
-    let expected = witness(10, 20, 1, 2);
+fn selected_pair_requires_exact_interval_and_record_not_an_overlapping_member() {
+    let record = b"intent";
     assert_eq!(
-        exact_selected_frame(witnesses(&[expected]), 10, 20, [2; 32]),
-        Some(expected)
+        exact_selected_frame([frame(10, 20, 1, record)].iter(), 10, 20, record),
+        Some(witness(10, 20, 1, record))
     );
     for frames in [
-        &[witness(10, 19, 1, 2)][..],
-        &[witness(11, 20, 1, 2)][..],
-        &[witness(10, 20, 1, 3)][..],
-        &[expected, expected][..],
+        vec![frame(10, 19, 1, record)],
+        vec![frame(11, 20, 1, record)],
+        vec![frame(10, 20, 1, b"other")],
+        vec![frame(10, 20, 1, record), frame(10, 20, 1, record)],
     ] {
-        assert!(exact_selected_frame(witnesses(frames), 10, 20, [2; 32]).is_none());
+        assert!(exact_selected_frame(frames.iter(), 10, 20, record).is_none());
     }
 }
 
 #[test]
 fn checkpoint_witness_denies_torn_or_conflicting_retained_c9_member() {
-    let expected = witness(100, 110, 4, 5);
-    assert!(retained_witness_agrees(witnesses(&[]), expected));
-    assert!(retained_witness_agrees(witnesses(&[expected]), expected));
+    let record = b"completed";
+    let expected = witness(100, 110, 4, record);
+    assert!(retained_witness_agrees(
+        std::iter::empty::<&Frame>(),
+        expected,
+        record
+    ));
+    assert!(retained_witness_agrees(
+        [frame(100, 110, 4, record)].iter(),
+        expected,
+        record
+    ));
     for frames in [
-        &[witness(100, 109, 4, 5)][..],
-        &[witness(100, 110, 9, 5)][..],
-        &[witness(100, 110, 4, 9)][..],
-        &[expected, expected][..],
+        vec![frame(100, 109, 4, record)],
+        vec![frame(100, 110, 9, record)],
+        vec![frame(100, 110, 4, b"substituted")],
+        vec![frame(100, 110, 4, record), frame(100, 110, 4, record)],
     ] {
-        assert!(!retained_witness_agrees(witnesses(frames), expected));
+        assert!(!retained_witness_agrees(frames.iter(), expected, record));
     }
 }
 
 #[test]
-fn malformed_witness_is_denied_even_outside_the_requested_interval() {
-    let expected = witness(10, 20, 1, 2);
-    let frames = [Some(witness(100, 110, 4, 5)), None, Some(expected)];
-    assert!(exact_selected_frame(frames.into_iter(), 10, 20, [2; 32]).is_none());
-    assert!(!retained_witness_agrees(frames.into_iter(), expected));
+fn an_unwitnessable_frame_is_denied_even_outside_the_requested_interval() {
+    let record = b"intent";
+    assert!(!any_frame_unwitnessable(
+        [frame(10, 20, 1, record), frame(100, 110, 4, b"x")].iter()
+    ));
+    for malformed in [
+        frame(0, 5, 4, b"x"),
+        frame(7, 7, 4, b"x"),
+        frame(100, 110, 0, b"x"),
+    ] {
+        assert!(any_frame_unwitnessable(
+            [frame(10, 20, 1, record), malformed].iter()
+        ));
+    }
 }
 
 #[test]
@@ -58,40 +104,38 @@ fn folded_checkpoint_denies_conflicting_selected_tail_activation() {
         [1; 16], [2; 16], 3, [4; 32], [5; 32], 7, 4, [6; 32], 4096, 8,
     )
     .unwrap();
-    let intent_digest: [u8; 32] = Sha256::digest(intent.encode()).into();
-    let completed_digest: [u8; 32] = Sha256::digest(intent.completed().encode()).into();
-    let first = TierEpochWalFrameWitnessV1::new(10, 20, [1; 32], intent_digest).unwrap();
-    let second = TierEpochWalFrameWitnessV1::new(30, 40, [2; 32], completed_digest).unwrap();
-    let matches =
-        |frames: &[TierEpochWalFrameWitnessV1], observed_intent, intent_range, completed_range| {
-            selected_pair_matches_certificate(
-                witnesses(frames),
-                intent,
-                first,
-                second,
-                observed_intent,
-                intent_range,
-                completed_range,
-            )
-        };
-    assert!(matches(&[first, second], intent, (10, 20), Some((30, 40))));
-    assert!(!matches(&[first, second], intent, (10, 20), None));
-    assert!(!matches(&[first, second], intent, (10, 20), Some((41, 50))));
-    assert!(!matches(&[first, second], intent, (11, 20), Some((30, 40))));
+    let intent_record = intent.encode();
+    let completed_record = intent.completed().encode();
+    let first = witness(10, 20, 1, &intent_record);
+    let second = witness(30, 40, 2, &completed_record);
+    let pair = || {
+        vec![
+            frame(10, 20, 1, &intent_record),
+            frame(30, 40, 2, &completed_record),
+        ]
+    };
+    let matches = |frames: &[Frame], observed_intent, intent_range, completed_range| {
+        selected_pair_matches_certificate(
+            frames.iter(),
+            intent,
+            first,
+            second,
+            observed_intent,
+            intent_range,
+            completed_range,
+        )
+    };
+    assert!(matches(&pair(), intent, (10, 20), Some((30, 40))));
+    assert!(!matches(&pair(), intent, (10, 20), None));
+    assert!(!matches(&pair(), intent, (10, 20), Some((41, 50))));
+    assert!(!matches(&pair(), intent, (11, 20), Some((30, 40))));
+    let mut duplicated = pair();
+    duplicated.push(frame(30, 40, 2, &completed_record));
+    assert!(!matches(&duplicated, intent, (10, 20), Some((30, 40))));
+    let substituted = vec![frame(10, 20, 1, &intent_record), frame(30, 40, 9, b"other")];
+    assert!(!matches(&substituted, intent, (10, 20), Some((30, 40))));
     assert!(!matches(
-        &[first, second, second],
-        intent,
-        (10, 20),
-        Some((30, 40))
-    ));
-    assert!(!matches(
-        &[first, witness(30, 40, 9, 9)],
-        intent,
-        (10, 20),
-        Some((30, 40)),
-    ));
-    assert!(!matches(
-        &[first, second],
+        &pair(),
         intent.completed(),
         (10, 20),
         Some((30, 40)),

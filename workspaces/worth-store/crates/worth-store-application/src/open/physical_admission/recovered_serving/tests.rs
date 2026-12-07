@@ -1,6 +1,5 @@
 use super::*;
 use crate::tests::{lifecycle, native_schema};
-use sha2::{Digest, Sha256};
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_store::physical_runtime::{
     AdmittedPhysicalDurabilityPolicy, MediaOwnedPhysicalRuntime, OwnershipReleaseOutcome,
@@ -142,11 +141,11 @@ fn free_space_path(root: &Path, generation: u64) -> std::path::PathBuf {
 }
 
 fn reseal_outer_wal_frame_with_damaged_redo(path: &Path) -> Vec<u8> {
-    // WAL frame V1 stores the payload length at byte 44 and starts its payload
-    // at byte 116. Renew the outer digests while leaving the member's
-    // authenticated binding to its original redo bytes intact.
+    // WAL frame V1 stores the payload length at byte 44, its CRC32C seal at
+    // byte 84 and starts its payload at byte 88. Renew the outer seal while
+    // leaving the member's authenticated binding to its original redo bytes.
     let mut bytes = std::fs::read(path).unwrap();
-    let payload_start = 116;
+    let payload_start = 88;
     let payload_end =
         payload_start + u64::from_le_bytes(bytes[44..52].try_into().unwrap()) as usize;
     let redo_domain = b"store.physical.wal.canonical-redo.v3";
@@ -155,10 +154,20 @@ fn reseal_outer_wal_frame_with_damaged_redo(path: &Path) -> Vec<u8> {
         .position(|window| window == redo_domain)
         .expect("the first frame contains the canonical redo payload");
     bytes[payload_start + redo] ^= 1;
-    let payload_digest = Sha256::digest(&bytes[payload_start..payload_end]);
-    bytes[84..payload_start].copy_from_slice(&payload_digest);
-    let frame_digest = Sha256::digest(&bytes[..payload_end]);
-    bytes[payload_end..payload_end + 32].copy_from_slice(&frame_digest);
+    let seal = reference_crc32c(&[&bytes[..84], &bytes[payload_start..payload_end]]);
+    bytes[84..payload_start].copy_from_slice(&seal.to_le_bytes());
     std::fs::write(path, &bytes).unwrap();
     bytes
+}
+
+/// Bit-at-a-time CRC32C, independent of the frame writer.
+fn reference_crc32c(parts: &[&[u8]]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in parts.iter().flat_map(|part| part.iter()) {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0x82f6_3b78 & 0_u32.wrapping_sub(crc & 1));
+        }
+    }
+    !crc
 }

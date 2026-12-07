@@ -1,7 +1,7 @@
 //! A sealed WAL frame written through the scheduled append and new-file
-//! write leaves the same file bytes and the same completion receipt as the
-//! raw scheduled write of those bytes; only where the receipt digest comes
-//! from differs. A raw write of other bytes keeps its own hashed digest.
+//! write leaves the same file bytes and receipt range as the raw scheduled
+//! write of those bytes; its receipt names the frame's sealed identity
+//! instead of a hash of the bytes. A raw write keeps its own hashed digest.
 use super::super::*;
 use super::artifact_metadata_read::binding;
 use crate::BackendQueueExecutionAdaptation;
@@ -91,7 +91,7 @@ fn write(
 }
 
 #[test]
-fn sealed_frame_writes_match_raw_writes_byte_for_byte() {
+fn sealed_frame_writes_match_raw_writes_byte_for_byte_and_report_the_frame_identity() {
     let parent = tempfile::tempdir().unwrap();
     let first = frame(10, &vec![0x11; 16_384]);
     let second = frame(11, b"second member redo");
@@ -102,9 +102,13 @@ fn sealed_frame_writes_match_raw_writes_byte_for_byte() {
         Some(&second),
     );
     let raw = write(&parent.path().join("raw"), &first, second.bytes(), None);
-    assert_eq!(sealed, raw);
+    assert_eq!(sealed.2, raw.2, "same file bytes");
+    assert_eq!((sealed.0 .0, sealed.0 .1), (raw.0 .0, raw.0 .1));
+    assert_eq!((sealed.1 .0, sealed.1 .1), (raw.1 .0, raw.1 .1));
     assert_eq!(sealed.0 .2, first.frame_digest());
     assert_eq!(sealed.1 .2, second.frame_digest());
+    assert_eq!(raw.0 .2, <[u8; 32]>::from(Sha256::digest(first.bytes())));
+    assert_eq!(raw.1 .2, <[u8; 32]>::from(Sha256::digest(second.bytes())));
     assert_eq!(sealed.2, [first.bytes(), second.bytes()].concat());
 }
 

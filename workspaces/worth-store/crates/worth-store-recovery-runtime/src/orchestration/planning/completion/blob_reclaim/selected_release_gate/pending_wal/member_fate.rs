@@ -56,7 +56,7 @@ pub(super) fn witness(
         frame.lsn_start(),
         frame.lsn_end(),
         frame.identity_digest(),
-        frame.payload_digest(),
+        frame.frame_digest(),
     )
     .ok()?;
     if frames.next().is_some() {

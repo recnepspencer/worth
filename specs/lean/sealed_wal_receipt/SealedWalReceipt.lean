@@ -33,18 +33,22 @@ Mirrors
     frame.rs      `PersistedPhysicalRecoveryFrame::{new, shared}`, `frame_matches`
                                                        -> `projectCopied`, `projectShared`
 
-Receipt. A sealed frame's digest is the hash of its bytes by construction:
-only the sealer builds one, and its one allocation never changes. A write
-payload is either raw bytes, hashed after the effect, or a sealed frame,
-whose digest is carried. So every receipt reports the hash of exactly the
-bytes written (`receipt_is_hash`); a sealed write and the raw write of the
-same bytes leave the same bytes and the same receipt (`sealed_write_eq_raw`);
-a raw payload's receipt is its own hash and cannot be chosen by the caller,
-so frame-shaped or forged raw bytes are still hashed (`raw_receipt_iff`,
-`forged_raw_differs`). The command binds the frame's sealed digest, and the
-settlement compares it with the receipt: a sealed write settles exactly when
-the old raw write of those bytes settled (`settlement_parity`), which is
-always (`sealed_write_settles`).
+Receipt. A sealed `WRSTWAL1` frame carries its identity: the digest of its
+fixed-size sealed header, whose CRC32C seal covers the payload. Only the
+sealer builds one, and its one allocation never changes, so the identity is
+a function of exactly its bytes. A write payload is either raw bytes, hashed
+after the effect, or a sealed frame, whose identity is carried. A raw
+receipt is the hash of exactly the bytes written (`raw_receipt_is_hash`) and
+cannot be chosen by the caller, so frame-shaped or forged raw bytes are
+still hashed (`raw_receipt_iff`, `forged_raw_differs`); a sealed receipt is
+the frame identity of exactly the bytes written (`sealed_receipt_is_identity`).
+A sealed write and the raw write of the same bytes leave the same file bytes
+at the same offset and length (`sealed_write_bytes_eq_raw`). The command
+binds the frame identity, and the settlement compares it with the receipt: a
+sealed write always settles (`sealed_write_settles`), and a raw write of the
+same bytes cannot stand in for it wherever the hash separates from the
+identity (`raw_substitute_refused`). The identity reads at most the header
+slot, whatever the payload size (`identity_input_bounded`).
 
 Cost. The raw write hashed every frame byte once more after the effect; the
 sealed write hashes none (`sealed_elides_one_pass`), at every frame size
@@ -67,9 +71,9 @@ cell changes the projection (`mutant_in_place_restamp_corrupts`); a sharing
 constructor without `frame_matches` admits a frame the copying one refuses
 (`mutant_unchecked_shared_admits_wrong_length`).
 -/
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal_frame/encode.rs:63-96 sha256:4ce740788390e19c9b1a350bf0b9354a9e8f71f195df893b5fca53fcb9af12e1
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal_frame/assembly.rs:132-136 sha256:e99952ec15353a97f7a3620f92f5058b44f619ede61899fea6aa27b617e3c39a
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_write_payload.rs:15-56 sha256:b95b3af77ddf4cf55ab2230296e6e8ffec2576dd29098d6ef1b95dfd217b3cc8
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal_frame/encode.rs:60-93 sha256:62716b6f53a62a841c1189c706537e465ff63a28336b26be0be8496326f84951
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal_frame/assembly.rs:127-131 sha256:e99952ec15353a97f7a3620f92f5058b44f619ede61899fea6aa27b617e3c39a
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_write_payload.rs:15-56 sha256:37f007469d9866e5640098b518b96ada1e46340278b6fb18deed94fe8f8348fa
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/sealed_wal_frame_write.rs:16-54 sha256:d261bd2bd94e449ea4a5333f56da2fef78d70fa133fbc31dbc82b0b962937cab
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/execution/command/wal.rs:75-89 sha256:a3e03100c39cfd6e06a8bf360acde0cacfd1fb1ff7b1dfcde5b836f019b79cd0
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/wal_append.rs:17-47 sha256:8bf2635a22600453c3fdbad3bdcc214ed33de95465f459208f4fa08181b95325
@@ -87,57 +91,63 @@ variable {B D : Type}
 
 /-! ## Sealed frames and write payloads -/
 
-/-- `EncodedWalFrameV1`: the sealer's bytes and the digest it computed over
-them. Rust makes the constructor private to the sealer; here the field
+/-- `EncodedWalFrameV1`: the sealer's bytes and the frame identity it computed
+for them. Rust makes the constructor private to the sealer; here the field
 `sealed` is that invariant. -/
-structure SealedFrame (hash : List B → D) where
+structure SealedFrame (identity : List B → D) where
   bytes : List B
   digest : D
-  sealed : digest = hash bytes
+  sealed : digest = identity bytes
 
 /-- `SealedWalFrameV1::share`: the one place a sealed frame is made. -/
-def share (hash : List B → D) (bytes : List B) : SealedFrame hash :=
-  ⟨bytes, hash bytes, rfl⟩
+def share (identity : List B → D) (bytes : List B) : SealedFrame identity :=
+  ⟨bytes, identity bytes, rfl⟩
 
 /-- `ArtifactWritePayload`: raw bytes, or a sealed frame. A caller cannot name
 a digest. -/
-inductive Payload (hash : List B → D) where
+inductive Payload (identity : List B → D) where
   | raw (bytes : List B)
-  | sealed (frame : SealedFrame hash)
+  | sealed (frame : SealedFrame identity)
 
-variable {hash : List B → D}
+variable {hash identity : List B → D}
 
-def Payload.bytes : Payload hash → List B
+def Payload.bytes : Payload identity → List B
   | .raw bytes => bytes
   | .sealed frame => frame.bytes
 
-/-- `receipt_digest`: computed after the effect for raw bytes, carried for a
-sealed frame. -/
-def receiptDigest : Payload hash → D
+/-- `receipt_digest`: the hash computed after the effect for raw bytes, the
+carried identity for a sealed frame. -/
+def receiptDigest (hash : List B → D) : Payload identity → D
   | .raw bytes => hash bytes
   | .sealed frame => frame.digest
 
-theorem receipt_is_hash (payload : Payload hash) :
-    receiptDigest payload = hash payload.bytes := by
-  cases payload with
-  | raw bytes => rfl
-  | sealed frame => exact frame.sealed
+theorem raw_receipt_is_hash (bytes : List B) :
+    receiptDigest hash (Payload.raw (identity := identity) bytes) = hash bytes := rfl
 
-theorem sealed_receipt_eq_raw (frame : SealedFrame hash) :
-    receiptDigest (Payload.sealed frame) = receiptDigest (Payload.raw (hash := hash) frame.bytes) := by
-  simp [receiptDigest, frame.sealed]
+theorem sealed_receipt_is_identity (frame : SealedFrame identity) :
+    receiptDigest hash (Payload.sealed frame) = identity frame.bytes := frame.sealed
 
 /-- A raw payload reports a digest exactly when that digest is its hash. -/
 theorem raw_receipt_iff (bytes : List B) (digest : D) :
-    receiptDigest (Payload.raw (hash := hash) bytes) = digest ↔ hash bytes = digest :=
+    receiptDigest hash (Payload.raw (identity := identity) bytes) = digest
+      ↔ hash bytes = digest :=
   Iff.rfl
 
-/-- Raw bytes that differ from a sealed frame's under a hash that separates
-them report their own digest, never the frame's. -/
-theorem forged_raw_differs (frame : SealedFrame hash) (forged : List B)
-    (separated : hash forged ≠ hash frame.bytes) :
-    receiptDigest (Payload.raw (hash := hash) forged) ≠ frame.digest := by
+/-- Raw bytes whose hash separates from a sealed frame's identity report
+their own digest, never the frame's. -/
+theorem forged_raw_differs (frame : SealedFrame identity) (forged : List B)
+    (separated : hash forged ≠ identity frame.bytes) :
+    receiptDigest hash (Payload.raw (identity := identity) forged) ≠ frame.digest := by
   simpa [receiptDigest, frame.sealed] using separated
+
+/-- The frame identity reads only the header slot of the frame. -/
+def identityInput (slot : Nat) (frame : SealedFrame identity) : List B :=
+  frame.bytes.take slot
+
+theorem identity_input_bounded (slot : Nat) (frame : SealedFrame identity) :
+    (identityInput slot frame).length ≤ slot := by
+  simp only [identityInput, List.length_take]
+  exact Nat.min_le_left _ _
 
 /-! ## The write effect and its settlement -/
 
@@ -151,33 +161,38 @@ structure Written (B D : Type) where
 
 /-- The scheduled append (a new-file write is the append at offset 0 of an
 empty file): the same effect for both payloads. -/
-def write (file : List B) (payload : Payload hash) : Written B D :=
-  ⟨file ++ payload.bytes, file.length, payload.bytes.length, receiptDigest payload⟩
+def write (hash : List B → D) (file : List B) (payload : Payload identity) : Written B D :=
+  ⟨file ++ payload.bytes, file.length, payload.bytes.length, receiptDigest hash payload⟩
 
-theorem sealed_write_eq_raw (file : List B) (frame : SealedFrame hash) :
-    write file (Payload.sealed frame) = write file (Payload.raw (hash := hash) frame.bytes) := by
-  simp [write, Payload.bytes, sealed_receipt_eq_raw]
+theorem sealed_write_bytes_eq_raw (file : List B) (frame : SealedFrame identity) :
+    (write hash file (Payload.sealed frame)).file
+        = (write hash file (Payload.raw (identity := identity) frame.bytes)).file
+      ∧ (write hash file (Payload.sealed frame)).offset
+        = (write hash file (Payload.raw (identity := identity) frame.bytes)).offset
+      ∧ (write hash file (Payload.sealed frame)).length
+        = (write hash file (Payload.raw (identity := identity) frame.bytes)).length := by
+  simp [write, Payload.bytes]
 
-/-- `wal_frame_completion_binding`: the command binds the sealed digest. -/
-def bindingDigest (frame : SealedFrame hash) : D := frame.digest
+/-- `wal_frame_completion_binding`: the command binds the frame identity. -/
+def bindingDigest (frame : SealedFrame identity) : D := frame.digest
 
 /-- Settlement accepts a completion whose receipt reports the bound digest. -/
-def settles [DecidableEq D] (frame : SealedFrame hash) (written : Written B D) : Bool :=
+def settles [DecidableEq D] (frame : SealedFrame identity) (written : Written B D) : Bool :=
   decide (written.digest = bindingDigest frame)
 
-theorem settlement_parity [DecidableEq D] (file : List B) (frame : SealedFrame hash) :
-    settles frame (write file (Payload.sealed frame))
-      = settles frame (write file (Payload.raw (hash := hash) frame.bytes)) := by
-  rw [sealed_write_eq_raw]
-
-theorem sealed_write_settles [DecidableEq D] (file : List B) (frame : SealedFrame hash) :
-    settles frame (write file (Payload.sealed frame)) = true := by
+theorem sealed_write_settles [DecidableEq D] (file : List B) (frame : SealedFrame identity) :
+    settles frame (write hash file (Payload.sealed frame)) = true := by
   simp [settles, write, receiptDigest, bindingDigest]
+
+theorem raw_substitute_refused [DecidableEq D] (file : List B) (frame : SealedFrame identity)
+    (separated : hash frame.bytes ≠ identity frame.bytes) :
+    settles frame (write hash file (Payload.raw (identity := identity) frame.bytes)) = false := by
+  simp [settles, write, receiptDigest, bindingDigest, Payload.bytes, frame.sealed, separated]
 
 /-! ## Hash cost -/
 
 /-- Bytes the backend hashes for one write. -/
-def backendHashed : Payload hash → Nat
+def backendHashed : Payload identity → Nat
   | .raw bytes => bytes.length
   | .sealed _ => 0
 
@@ -186,21 +201,21 @@ the receipt, on the maintenance frame path. -/
 def maintenancePassesBefore : Nat := 2  -- command rehash + backend receipt
 def maintenancePassesAfter : Nat := 0
 
-theorem sealed_elides_one_pass (frame : SealedFrame hash) :
-    backendHashed (Payload.raw (hash := hash) frame.bytes)
+theorem sealed_elides_one_pass (frame : SealedFrame identity) :
+    backendHashed (Payload.raw (identity := identity) frame.bytes)
       = backendHashed (Payload.sealed frame) + frame.bytes.length := by
   simp [backendHashed]
 
-theorem elided_bytes_scale (first second : SealedFrame hash)
+theorem elided_bytes_scale (first second : SealedFrame identity)
     (tenfold : second.bytes.length = 10 * first.bytes.length) :
-    backendHashed (Payload.raw (hash := hash) second.bytes)
-      = 10 * backendHashed (Payload.raw (hash := hash) first.bytes) := by
+    backendHashed (Payload.raw (identity := identity) second.bytes)
+      = 10 * backendHashed (Payload.raw (identity := identity) first.bytes) := by
   simp [backendHashed, tenfold]
 
 theorem maintenance_passes : maintenancePassesAfter + 2 = maintenancePassesBefore := rfl
 
 theorem share_receipt (bytes : List B) :
-    receiptDigest (Payload.sealed (share hash bytes)) = hash bytes := rfl
+    receiptDigest hash (Payload.sealed (share identity bytes)) = identity bytes := rfl
 
 /-! ## Recovery projection frames -/
 

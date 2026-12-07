@@ -21,7 +21,7 @@ fn raw_bytes_are_hashed_after_the_effect() {
 }
 
 #[test]
-fn a_sealed_frame_reports_the_digest_a_fresh_hash_would_compute() {
+fn a_sealed_frame_reports_its_sealed_header_identity_without_hashing_the_frame() {
     for length in [1, 7, 4_096, 16_384 + 3] {
         let redo = vec![0xa5; length];
         let frame = encode_admitted_wal_frame_v1(request(&redo));
@@ -29,20 +29,28 @@ fn a_sealed_frame_reports_the_digest_a_fresh_hash_would_compute() {
         let raw = ArtifactWritePayload::raw(frame.bytes());
         assert_eq!(sealed.bytes(), raw.bytes());
         assert_eq!(sealed.bytes().as_ptr(), frame.bytes().as_ptr());
-        assert_eq!(sealed.receipt_digest(), raw.receipt_digest());
         assert_eq!(sealed.receipt_digest(), frame.frame_digest());
+        assert_eq!(sealed.receipt_digest(), frame.header().frame_digest());
+        assert_eq!(
+            sealed.receipt_digest(),
+            <[u8; 32]>::from(Sha256::digest(&frame.bytes()[..88]))
+        );
     }
 }
 
 #[test]
 fn frame_shaped_raw_bytes_are_still_hashed() {
     let frame = encode_admitted_wal_frame_v1(request(b"redo"));
-    // The same frame encoded without sealing, and a forged copy whose last
-    // byte differs, both arrive as raw bytes: each receipt hashes what it
-    // carries and never borrows the sealed frame's digest.
+    // The same frame bytes encoded without the shared handle, and a forged
+    // copy whose last byte differs, both arrive as raw bytes: each receipt
+    // hashes what it carries and never borrows the sealed frame's identity.
     let unsealed = encode_wal_frame_v1(request(b"redo"));
     assert_eq!(unsealed, frame.bytes());
     assert_eq!(
+        ArtifactWritePayload::raw(&unsealed).receipt_digest(),
+        <[u8; 32]>::from(Sha256::digest(&unsealed))
+    );
+    assert_ne!(
         ArtifactWritePayload::raw(&unsealed).receipt_digest(),
         frame.frame_digest()
     );
