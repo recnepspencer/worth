@@ -165,16 +165,24 @@ where
         let WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {
             return outcome;
         };
-        if receipt.dispatch_outbox().is_none() {
+        let Some(record) = receipt.dispatch_outbox() else {
             return WorthQueryApplicationCommitOutcome::Committed(receipt);
-        }
-        let isolated = self
+        };
+        let environment = self
             .product_runtime
-            .environment_of_relational(&receipt.commit_reference().branch_id.0)
-            .is_some();
+            .environment_of_relational(&receipt.commit_reference().branch_id.0);
         let transport = self.aftermath.external_effect_transport.get();
-        if transport.is_none() && !isolated {
-            return WorthQueryApplicationCommitOutcome::Committed(receipt);
+        let scoped = environment.as_deref().is_some_and(|owner| {
+            owner.isolation().outbound() == worth_foundational::facade::OutboundPosture::Scoped
+        });
+        if transport.is_none() {
+            if scoped {
+                self.primary_provider
+                    .release_contained_dispatch(record.correlation());
+            }
+            if environment.is_none() {
+                return WorthQueryApplicationCommitOutcome::Committed(receipt);
+            }
         }
         let committed =
             match self.observe_committed_dispatch_outbox_with_request(execution, &receipt) {

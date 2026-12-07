@@ -193,21 +193,22 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         use crate::domain_computation::primary_graph::provider::outstanding_dispatch::WorthQueryOutstandingInFlightDenial;
         use worth_foundational::facade::OutboundPosture;
         let provider = &self.primary_provider;
-        let admitted = provider.begin_external_dispatch_in_flight(original);
-        if !matches!(
-            admitted,
-            Ok(None) | Err(WorthQueryOutstandingInFlightDenial::Missing)
-        ) || !environment
-            .is_some_and(|owner| owner.isolation().outbound() == OutboundPosture::Scoped)
+        if !environment.is_some_and(|owner| owner.isolation().outbound() == OutboundPosture::Scoped)
         {
-            return admitted
+            return provider
+                .begin_external_dispatch_in_flight(original)
                 .map(CommittedContact::from)
                 .map_err(denial::from_in_flight);
         }
         let publication = original.committed_product_publication();
         let occurrence = publication.product_incarnation();
         let lane = provider.application_branch_commit_lane_for_occurrence(occurrence);
-        let _commit = lane.enter();
+        let Some(_commit) = lane.try_enter() else {
+            provider.release_contained_dispatch(original.record().correlation());
+            return Err(denial::from_in_flight(
+                WorthQueryOutstandingInFlightDenial::PendingPublication,
+            ));
+        };
         let runtime = &self.product_runtime;
         let _branch = runtime
             .admit_product_occurrence(occurrence)
@@ -219,7 +220,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 worth_foundational::facade::OutboundDecision::EffectQuarantinedByForkPolicy,
             )
         };
-        if admitted.is_ok() {
+        if original.record().inbound().is_none() {
             return provider
                 .begin_scoped_transport_dispatch(original, admit_new)
                 .map(CommittedContact::ScopedTransport)
@@ -228,20 +229,28 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     other => denial::from_in_flight(other),
                 });
         }
-        if !admit_new {
+        let correlation = original.record().correlation();
+        if !admit_new && !provider.dispatch_contact_started(correlation) {
+            provider.release_contained_dispatch(correlation);
             return Err(retired());
         }
-        provider
-            .reserve_dispatch_for_contact(
-                execution,
-                original,
-                &runtime.owner_ref().observation_port(),
-                &runtime.owner_ref().inspection_port(),
-            )
-            .map_err(WorthQueryExternalDispatchPreparationDenial::OwnerReadDenied)?;
-        provider
-            .begin_external_dispatch_in_flight(original)
-            .map(CommittedContact::from)
-            .map_err(denial::from_in_flight)
+        let lease = match provider.begin_external_dispatch_in_flight(original) {
+            Err(WorthQueryOutstandingInFlightDenial::Missing) if admit_new => {
+                provider
+                    .reserve_dispatch_for_contact(
+                        execution,
+                        original,
+                        &runtime.owner_ref().observation_port(),
+                        &runtime.owner_ref().inspection_port(),
+                    )
+                    .map_err(WorthQueryExternalDispatchPreparationDenial::OwnerReadDenied)?;
+                provider.begin_external_dispatch_in_flight(original)
+            }
+            admitted => admitted,
+        }
+        .map_err(denial::from_in_flight)?;
+        Ok(CommittedContact::from(lease.map(
+            OutstandingDispatchInFlightLease::releasing_uncontacted,
+        )))
     }
 }

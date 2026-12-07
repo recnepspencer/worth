@@ -1,6 +1,7 @@
 //! What an environment fork sends to the outside: nothing it did not commit,
 //! and nothing at all unless its recorded isolation sends effects. Decided by
 //! the fork's branch, on both media, across execution and reopening.
+mod inbound_contact;
 mod isolation;
 mod listing;
 mod reopening_isolation;
@@ -284,11 +285,23 @@ fn emit_inbound_notice(
     fork: &Fork<DispatchHomeProgram, worth_query_host::facade::forks::Live>,
     key: u64,
 ) -> worth_query_host::facade::primary_graph::ExternalEffectCorrelationIdentity {
-    use dispatch::inbound_action::InboundNoticeIntent;
-    use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
-    let (_, scope) = pending_support::scope();
+    let scope = pending_support::scope().1;
     let principal = world.principal();
     let session = fork.session(&principal, &scope).unwrap();
+    commit_inbound_notice(world, &session, key).0
+}
+
+fn commit_inbound_notice(
+    world: &World,
+    session: &DispatchSession<'_>,
+    key: u64,
+) -> (
+    worth_query_host::facade::primary_graph::ExternalEffectCorrelationIdentity,
+    Option<worth_query_host::facade::primary_graph::WorthQueryExternalDispatchPreparationDenial>,
+) {
+    use dispatch::inbound_action::InboundNoticeIntent;
+    use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
+    let scope = pending_support::scope().1;
     let outcome = session
         .request(&scope)
         .advanced()
@@ -300,10 +313,9 @@ fn emit_inbound_notice(
             ExecutionAllocationPolicy::SystemAllocation,
         )
         .expect("the fork commits the original outbox");
-    *outcome
-        .receipt()
-        .unwrap()
-        .dispatch_outbox()
-        .unwrap()
-        .correlation()
+    let receipt = outcome.receipt().unwrap();
+    (
+        *receipt.dispatch_outbox().unwrap().correlation(),
+        receipt.external_dispatch_preparation_denial(),
+    )
 }

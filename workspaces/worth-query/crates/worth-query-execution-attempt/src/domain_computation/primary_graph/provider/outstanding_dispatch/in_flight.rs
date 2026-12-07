@@ -14,6 +14,7 @@ pub struct OutstandingDispatchInFlightLease {
     owner: OutstandingDispatchOwner,
     basis_retention: Arc<Mutex<super::super::session_commit::WorthQueryReceiptBasisRetentionStore>>,
     correlation: ExternalEffectCorrelationIdentity,
+    release_when_uncontacted: bool,
 }
 
 impl OutstandingDispatchOwner {
@@ -84,11 +85,18 @@ impl OutstandingDispatchOwner {
             owner: self.clone(),
             basis_retention,
             correlation: *record.correlation(),
+            release_when_uncontacted: false,
         })
     }
 }
 
 impl OutstandingDispatchInFlightLease {
+    /// Give back a scoped reservation if the last attempt stops before contact.
+    pub fn releasing_uncontacted(mut self) -> Self {
+        self.release_when_uncontacted = true;
+        self
+    }
+
     /// Retain custody once an external provider may have observed the effect.
     pub fn mark_contact_started(&self) {
         self.owner
@@ -132,7 +140,9 @@ impl Drop for OutstandingDispatchInFlightLease {
             "in-flight dispatch lease remains counted"
         );
         entry.in_flight -= 1;
-        if entry.in_flight != 0 || entry.terminal_world.is_none() {
+        let releasable = entry.terminal_world.is_some()
+            || (self.release_when_uncontacted && !entry.contact_started);
+        if entry.in_flight != 0 || !releasable {
             return;
         }
         let Some(commit) = entry.commit else {
