@@ -143,10 +143,7 @@ where
             empty = MultikeyPostingIndex::new();
             &empty
         };
-        let payload = seal_persisted_pages(index, stamp)?;
-        rmp_serde::to_vec(&payload)
-            .map(Some)
-            .map_err(|cause| cause.to_string())
+        seal_persisted_pages(index, stamp)?.encode().map(Some)
     }
 
     fn readmit_root(
@@ -155,6 +152,7 @@ where
     ) -> Option<Self::Node> {
         use worth_relational::facade::indexes::{
             reopen_persisted_pages, AuthorityReopenContext, PersistedIndexReopenOutcome,
+            PersistedMultikeyIndexRoot,
         };
         let position = &artifact.position;
         let authority = AuthorityReopenContext {
@@ -164,7 +162,7 @@ where
             expected_domain_version: D::VERSION,
             authoritative_data_basis: position.version,
         };
-        let persisted = rmp_serde::from_slice(&artifact.contents.postings).ok()?;
+        let persisted = PersistedMultikeyIndexRoot::decode(&artifact.contents.postings)?;
         match reopen_persisted_pages(&authority, Some(&persisted), &[]) {
             PersistedIndexReopenOutcome::Ready(index) => Some(WorthQueryMultikeyRootNode {
                 index: Arc::new(index),

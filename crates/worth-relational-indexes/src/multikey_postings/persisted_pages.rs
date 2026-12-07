@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{BufWriter, Write};
+use worth_relational_contracts::internal_port::durability::binary_payload;
 
 use super::bm25_topk::Bm25BlockSummary;
 use super::posting_index::{MultikeyPostingIndex, RowDocMeta, POSTING_BLOCK_SIZE};
@@ -17,7 +18,7 @@ mod packed_postings;
 #[cfg(test)]
 mod tests;
 
-const FORMAT_VERSION: u8 = 2;
+const FORMAT_VERSION: u8 = 3;
 const MAX_PAGE_BYTES: usize = 64 * 1024;
 
 /// Authority & domain version stamp carried by every persisted derived index root.
@@ -51,11 +52,35 @@ pub struct PersistedMultikeyIndexManifest<K, R> {
 }
 
 /// An owned checkpoint image, with posting and document bodies in manifest order.
+/// Each body is one binary string in the encoded image.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PersistedMultikeyIndexRoot<K, R> {
     pub manifest: PersistedMultikeyIndexManifest<K, R>,
+    #[serde(with = "binary_payload::pages")]
     pub docs_pages: Vec<Vec<u8>>,
+    #[serde(with = "binary_payload::pages")]
     pub posting_pages: Vec<Vec<u8>>,
+}
+
+impl<K: Serialize, R: Serialize> PersistedMultikeyIndexRoot<K, R> {
+    /// The image's encoding, allocated once at its exact length.
+    pub fn encode(&self) -> Result<Vec<u8>, String> {
+        let mut length = EncodedLength(0);
+        rmp_serde::encode::write(&mut length, self).map_err(|error| error.to_string())?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(length.0)
+            .map_err(|error| error.to_string())?;
+        rmp_serde::encode::write(&mut bytes, self).map_err(|error| error.to_string())?;
+        Ok(bytes)
+    }
+}
+
+impl<K: for<'de> Deserialize<'de>, R: for<'de> Deserialize<'de>> PersistedMultikeyIndexRoot<K, R> {
+    /// Decodes an image [`Self::encode`] wrote; any other bytes are refused.
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        rmp_serde::from_slice(bytes).ok()
+    }
 }
 
 /// Authoritative reopen context established from the durable data root.
@@ -249,6 +274,20 @@ fn encode_page<T: Serialize>(value: &T) -> Result<Vec<u8>, String> {
     let mut bytes = BoundedPage::default();
     rmp_serde::encode::write(&mut bytes, value).map_err(|error| error.to_string())?;
     Ok(bytes.0)
+}
+
+/// Counts the bytes an encoding pass would write.
+struct EncodedLength(usize);
+
+impl std::io::Write for EncodedLength {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 #[derive(Default)]

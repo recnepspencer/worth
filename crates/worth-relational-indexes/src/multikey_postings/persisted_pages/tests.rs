@@ -43,8 +43,8 @@ fn small_lists_share_pages_and_a_large_list_spans_bounded_pages() {
     assert_eq!(first_later_page.key, 9);
     assert!(first_later_page.block_ordinal > 0);
 
-    let bytes = rmp_serde::to_vec(&root).unwrap();
-    let persisted = rmp_serde::from_slice(&bytes).unwrap();
+    let bytes = root.encode().unwrap();
+    let persisted = PersistedMultikeyIndexRoot::decode(&bytes).unwrap();
     let PersistedIndexReopenOutcome::Ready(reopened) =
         reopen_persisted_pages(&authority(), Some(&persisted), &[])
     else {
@@ -52,7 +52,38 @@ fn small_lists_share_pages_and_a_large_list_spans_bounded_pages() {
     };
     assert_eq!(reopened, index);
     let resealed = seal_persisted_pages(&reopened, stamp()).unwrap();
-    assert_eq!(rmp_serde::to_vec(&resealed).unwrap(), bytes);
+    assert_eq!(resealed.encode().unwrap(), bytes);
+}
+
+#[test]
+fn encoded_image_carries_page_bodies_as_binary_strings() {
+    let rows: Vec<_> = (1..=6000u64)
+        .map(|row| [(row % 7, row), (u64::MAX - row % 3, u64::MAX)])
+        .collect();
+    let index = MultikeyPostingIndex::rebuild(
+        (1..)
+            .zip(&rows)
+            .map(|(row, terms)| (u64::MAX - row, terms.as_slice(), u64::MAX - row)),
+    );
+    let root = seal_persisted_pages(&index, stamp()).unwrap();
+    let bodies: Vec<_> = root.docs_pages.iter().chain(&root.posting_pages).collect();
+    assert!(bodies.len() > 4, "the image spans several pages");
+    let body_bytes: usize = bodies.iter().map(|page| page.len()).sum();
+    // High row ids and term frequencies make most body bytes >= 0x80, which
+    // an integer-sequence encoding would spend two bytes on.
+    let high = bodies
+        .iter()
+        .flat_map(|page| page.iter())
+        .filter(|byte| **byte >= 0x80);
+    assert!(high.count() * 3 > body_bytes);
+
+    let encoded = root.encode().unwrap();
+    let manifest = rmp_serde::to_vec(&root.manifest).unwrap().len();
+    // Two list headers, then one binary header (at most 5 bytes) per body.
+    let ceiling = 1 + manifest + 2 * 5 + body_bytes + 5 * bodies.len();
+    assert!(encoded.len() <= ceiling, "{} > {ceiling}", encoded.len());
+    assert_eq!(encoded.capacity(), encoded.len());
+    assert_eq!(PersistedMultikeyIndexRoot::decode(&encoded).unwrap(), root);
 }
 
 #[test]

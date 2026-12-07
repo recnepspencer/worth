@@ -1,6 +1,6 @@
 // proof-mirror: crates/worth-relational-indexes/src/multikey_postings/posting_index.rs:153-206 sha256:ceb27ee6aff673ce38c7618638a6996828fa0e2c24cf203448aa289f755c08b7
 // proof-mirror: crates/worth-relational-indexes/src/multikey_postings/bm25_topk.rs:136-303 sha256:a27ddc508808bc76101c939ced3df21e5b71dad728e2dfb397de80a3a415b9fb
-// proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:138-287 sha256:c74cd89e1d9b43ba581d0377955474bf135ef9d87c551c71afccfa9ffee6c2b0
+// proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:163-326 sha256:9c94f7715939b7ded601799f40730688f533ede55a324c0bbbf21c000ac3f842
 // -*- mode: Bluespec; -*-
 /**
  * Issue #610: Multi-key (posting-list) managed index, quantized integer BM25

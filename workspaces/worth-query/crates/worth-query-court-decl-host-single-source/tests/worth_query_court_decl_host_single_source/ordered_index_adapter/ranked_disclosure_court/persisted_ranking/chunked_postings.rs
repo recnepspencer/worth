@@ -8,6 +8,7 @@ use worth_foundational::facade::{
 };
 
 mod default_allowance;
+mod retained_roots;
 mod scopes;
 
 /// One workspace scope's documents (its Source admits 128 rows), each long

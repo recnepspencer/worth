@@ -5,7 +5,13 @@
 //! carried; a streamed placement hands every other chunk to the destination
 //! at once, so the capture holds one artifact and one chunk at a time. Prior
 //! entries the capture did not reopen are carried by locator, without a read.
+//!
+//! Only roots a live branch currently selects are encoded. A root an external
+//! hold retains at an earlier position would cost a full index image per
+//! position; a reader that later selects such a position rebuilds its index
+//! from the Source instead.
 use super::super::checkpoint_components::CapturedCompleteComponents;
+use super::branches::BranchImages;
 use crate::durability::data::{
     RelationalCheckpointArtifactPolicy, RelationalCheckpointManifest, RelationalCheckpointMember,
     RelationalIsolatedMemberPlacement, RelationalManagedIndexCheckpointEntry as Entry,
@@ -36,6 +42,7 @@ type Members = ExecutionOrderedMap<Locator, RelationalCheckpointMember>;
 /// added to `members`.
 pub(super) fn capture(
     components: &CapturedCompleteComponents,
+    branches: &BranchImages,
     prior: Option<&RelationalCheckpointManifest>,
     placement: &RelationalCheckpointArtifactPolicy<'_>,
     isolated: &mut RelationalIsolatedMemberPlacement<'_>,
@@ -47,7 +54,10 @@ pub(super) fn capture(
     // One entry per identity: a reader takes the first, so a repeat is
     // neither encoded nor staged.
     let mut identities = BTreeSet::new();
-    for (basis, root) in components.observations() {
+    for (basis, root) in components
+        .observations()
+        .filter(|(basis, _)| branches.is_current_component(basis))
+    {
         let Some(image) = root.managed_source_image.for_branch(basis.branch_id()) else {
             continue;
         };
@@ -60,7 +70,11 @@ pub(super) fn capture(
             continue;
         };
         image.visit_checkpoint_artifacts(execution, &position, failure, |artifact| {
-            if !identities.insert((artifact.program, artifact.scope, artifact.position.branch_lineage)) {
+            if !identities.insert((
+                artifact.program,
+                artifact.scope,
+                artifact.position.branch_lineage,
+            )) {
                 return Ok(());
             }
             let chunks = place_artifact(&artifact, &current, isolated, members, execution)?;
