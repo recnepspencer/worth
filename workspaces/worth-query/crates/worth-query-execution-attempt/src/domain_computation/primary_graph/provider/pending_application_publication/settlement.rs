@@ -1,6 +1,9 @@
 //! Exact per-writer lineage and receipt settlement after the one World movement.
 use super::custody::PendingPublicationRoot;
 use super::*;
+use crate::domain_computation::primary_graph::{
+    output_lineage::RecordedSettlementIdentity, WorthQueryCommittedProductPublication,
+};
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -90,15 +93,13 @@ pub(super) fn finish_writer(
 /// Complete a settlement-rooted pending publication once all coupled members
 /// have settled. No application attempt, idempotency, or root receipt is
 /// fabricated: the settlement publishes its real World movement, predicate
-/// notices, member emissions, and durable coupled-output queue entries.
+/// notices, member emissions, retained checkpoints, and durable queue entries.
 pub(super) fn finish_settlement(
     provider: &WorthQueryPrimaryGraphProvider,
     runtime: &worth_relational::facade::runtime::RelationalRuntime,
     pending: &mut WorthQueryPendingApplicationPublication,
     retired: &mut PredicatePreparationRetirement,
-    member_settlements: &[Arc<
-        crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
-    >],
+    member_settlements: &[Arc<RecordedSettlementIdentity>],
 ) {
     let PendingPublicationRoot::Settlement(root) =
         std::mem::replace(&mut pending.root, PendingPublicationRoot::Settled)
@@ -112,11 +113,7 @@ pub(super) fn finish_settlement(
         completion,
     } = *root;
     pending.release_before(runtime);
-    let publication =
-        crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication::from_receipt(
-            product_publication,
-        );
-    let settled = publication.composite_commit().clone();
+    let publication = WorthQueryCommittedProductPublication::from_receipt(product_publication);
     let notices = pending
         .predicate
         .as_ref()
@@ -132,27 +129,43 @@ pub(super) fn finish_settlement(
         notices,
     );
     retired.retain_wakes(live_wakes);
-    if let Some(owner) = settled.owner_identity().durable() {
-        let commit = worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
-            owner,
-            settled.ordinal(),
-        );
-        let branch = publication.product_branch().name().as_str();
-        let mut lineage = provider
-            .graph
-            .output_lineage_ref()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _ = lineage.enqueue_coupled_outputs_from_settlements(
-            commit,
-            branch,
-            member_settlements.iter().map(Arc::as_ref),
-        );
-    }
+    record_settled_outputs(provider, &publication, member_settlements);
     completion.complete(
         crate::domain_computation::primary_graph::provider::WorthQueryPublishedSettlement {
             publication,
             committed: Arc::clone(&pending.committed),
         },
     );
+}
+
+fn record_settled_outputs(
+    provider: &WorthQueryPrimaryGraphProvider,
+    publication: &WorthQueryCommittedProductPublication,
+    member_settlements: &[Arc<RecordedSettlementIdentity>],
+) {
+    if member_settlements.is_empty() {
+        return;
+    }
+    let mut lineage = provider
+        .graph
+        .output_lineage_ref()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Ok(checkpoints) =
+        lineage.retain_owned_settlement_checkpoints(member_settlements.iter().map(Arc::as_ref))
+    else {
+        return;
+    };
+    let settled = publication.composite_commit();
+    if let Some(owner) = settled.owner_identity().durable() {
+        let commit = worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
+            owner,
+            settled.ordinal(),
+        );
+        lineage.enqueue_coupled_checkpoints(
+            commit,
+            publication.product_branch().name().as_str(),
+            checkpoints,
+        );
+    }
 }

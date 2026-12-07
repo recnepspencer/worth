@@ -3,8 +3,11 @@ use super::owned_selection::OutputPublicationSelection;
 use super::*;
 use crate::domain_computation::primary_graph::{
     application_checkpoint::decode_checkpoint_computation,
-    application_output_demand::WorthQueryReadmittedAcceptedOutput,
+    application_output_demand::{
+        WorthQueryAcceptedOutputCheckpointIdentity, WorthQueryReadmittedAcceptedOutput,
+    },
     application_query::WorthQueryCheckpointSourceIdentity,
+    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding as Scope;
 use worth_relational::facade::{history::CommitId, mvcc::CompanionPreflightStop as Stop};
@@ -20,6 +23,28 @@ pub(super) struct OwnedOutputCheckpoints {
 }
 
 impl WorthQueryApplicationOutputLineage {
+    /// Retain coupled settlements by their owned origin for Native navigation
+    /// and return the accepted checkpoints for optional durable retention.
+    pub fn retain_owned_settlement_checkpoints<'a>(
+        &mut self,
+        settlements: impl Iterator<Item = &'a RecordedSettlementIdentity>,
+    ) -> Result<Vec<WorthQueryAcceptedOutputCheckpointIdentity>, WorthQueryOutputDemandDenial> {
+        let mut checkpoints = Vec::new();
+        for settlement in settlements {
+            let Some(output) = self.capture_checkpoint_output(settlement, false)? else {
+                continue;
+            };
+            self.index_owned_checkpoint(&output).map_err(|_| {
+                WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
+                    "coupled owned output checkpoint",
+                )
+            })?;
+            checkpoints.push(output.checkpoint);
+        }
+        Ok(checkpoints)
+    }
+
     /// Keep the descriptor of an installed owned family by its Native origin.
     /// A non-owned checkpoint stays in its own branch's lineage.
     pub(super) fn index_owned_checkpoint(

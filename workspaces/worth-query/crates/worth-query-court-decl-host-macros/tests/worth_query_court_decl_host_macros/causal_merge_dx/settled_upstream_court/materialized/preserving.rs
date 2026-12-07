@@ -5,12 +5,37 @@ use super::{readers::ObserveOutput, *};
 fn a_warm_materialized_approval_supports_the_first_preserving_edit() {
     let _gauges = GaugeSettlement::enable();
     let path = temp_home("materialized-preserve-warm");
-    let workshop = land_materialized_review(&path);
+    let workshop = land_materialized_review(Some(&path));
+    assert_warm_preserving_edit(&workshop);
+    workshop.close();
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn a_memory_materialized_approval_supports_the_first_preserving_edit() {
+    let _gauges = GaugeSettlement::enable();
+    let workshop = land_materialized_review(None);
+    assert_warm_preserving_edit(&workshop);
+
+    let session = workshop.session();
+    let undo = session.undo();
+    undo.undo(undo.cursor().unwrap().head).unwrap();
+    session
+        .run(ObserveOutput {
+            part: 3,
+            expected: 21,
+        })
+        .expect("the current and prior readers agree on the approved output");
+    drop(session);
+    workshop.close();
+}
+
+fn assert_warm_preserving_edit(workshop: &Workshop) {
     let session = workshop.session();
     let undo = session.undo();
     let approved = undo.cursor().unwrap().head;
     publish_width(&session, 3, 9);
-    assert_eq!(measure(&workshop, &session, 3), 0);
+    assert_eq!(measure(workshop, &session, 3), 0);
     assert_eq!(footprint(&session, 3), Some(27));
     let edited = undo.cursor().unwrap().head;
     let restored = undo.undo(edited).unwrap();
@@ -18,23 +43,20 @@ fn a_warm_materialized_approval_supports_the_first_preserving_edit() {
         restored.current_head.selected_commit(),
         approved.selected_commit()
     );
-    assert_current_output(&workshop, &session, 21);
+    assert_current_output(workshop, &session, 21);
     let restored = undo.redo(restored.current_head).unwrap();
     assert_eq!(
         restored.current_head.selected_commit(),
         edited.selected_commit()
     );
-    assert_current_output(&workshop, &session, 27);
-    drop(session);
-    workshop.close();
-    std::fs::remove_dir_all(path).unwrap();
+    assert_current_output(workshop, &session, 27);
 }
 
 #[test]
 fn a_cold_materialized_approval_supports_the_first_preserving_edit() {
     let _gauges = GaugeSettlement::enable();
     let path = temp_home("materialized-preserve-cold");
-    land_materialized_review(&path).close();
+    land_materialized_review(Some(&path)).close();
     let workshop = open(Some(&path), &Trace::default(), None);
     let session = workshop.session();
     assert_eq!(footprint(&session, 3), Some(21));
@@ -91,7 +113,7 @@ fn current_and_prior_readers_agree_on_the_approved_output_warm_and_cold() {
         } else {
             "materialized-read-warm"
         });
-        let mut workshop = land_materialized_review(&path);
+        let mut workshop = land_materialized_review(Some(&path));
         if reopen {
             checkpoint(&workshop);
             workshop.close();
@@ -111,8 +133,8 @@ fn current_and_prior_readers_agree_on_the_approved_output_warm_and_cold() {
     }
 }
 
-fn land_materialized_review(path: &Path) -> Workshop {
-    let workshop = open(Some(path), &Trace::default(), None);
+fn land_materialized_review(path: Option<&Path>) -> Workshop {
+    let workshop = open(path, &Trace::default(), None);
     let session = workshop.session();
     seed(&session);
     let main = session.branch();
@@ -124,6 +146,8 @@ fn land_materialized_review(path: &Path) -> Workshop {
     assert_eq!(footprint(&on_side, 3), Some(21));
     assert_eq!(footprint(&session, 2), Some(14));
     assert_eq!(footprint(&session, 3), Some(6));
+    let sibling = cut(&session, main, "sibling");
+    let on_sibling = session.clone().on_branch(sibling);
     let branches = session.branches();
     let proposal = propose(&session, side);
     let candidate = branches.materialize_review(proposal.id()).unwrap();
@@ -141,6 +165,16 @@ fn land_materialized_review(path: &Path) -> Workshop {
     assert_eq!(footprint(&on_side, 2), Some(8));
     assert_eq!(footprint(&on_side, 3), Some(21));
     assert_eq!(footprint(&session, 3), Some(21));
+    assert!(on_sibling.branches().resolve_ref(&foreign).is_err());
+    on_sibling
+        .run(ObserveOutput {
+            part: 3,
+            expected: 6,
+        })
+        .expect("the sibling readers agree on their own output");
+    measure(&workshop, &on_sibling, 3);
+    assert_eq!(footprint(&on_sibling, 3), Some(6));
+    drop(on_sibling);
     drop(on_side);
     drop(session);
     workshop
@@ -163,6 +197,7 @@ fn publish_width(session: &Session<'_>, part: u64, width: u64) {
     );
 }
 
+#[track_caller]
 fn assert_current_output(workshop: &Workshop, session: &Session<'_>, expected: u64) {
     assert_eq!(measure(workshop, session, 3), 0);
     assert_eq!(footprint(session, 3), Some(expected));
