@@ -1,8 +1,8 @@
 use worth_store_physical_backend::{ArtifactTreeFailureKind, QualifiedFilesystemMedia};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use crate::physical_runtime::integrity::resident_admission::root_manifest::admit_loaded_root_manifest;
 use crate::physical_runtime::integrity::resident_admission::{

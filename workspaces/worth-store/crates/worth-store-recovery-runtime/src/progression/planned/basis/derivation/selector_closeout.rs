@@ -122,7 +122,7 @@ mod tests {
                 },
             denial:
                 crate::entry::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(
                         localization,
                     ),
                 ),
@@ -133,11 +133,11 @@ mod tests {
         };
         assert_eq!(
             localization.cause(),
-            worth_store_physical_integrity::PhysicalDamageCause::MalformedStructure
+            worth_store_physical_format::integrity::PhysicalDamageCause::MalformedStructure
         );
         assert_eq!(
             localization.field(),
-            Some(worth_store_physical_integrity::PhysicalFormatField::Reserved)
+            Some(worth_store_physical_format::integrity::PhysicalFormatField::Reserved)
         );
         assert_eq!(localization.damaged_range().offset(), 22);
         assert_eq!(localization.damaged_range().length(), 2);

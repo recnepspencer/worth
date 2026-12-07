@@ -92,7 +92,7 @@ fn resident_admission_failure(
     denial: crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial,
 ) -> RecordReadDenial {
     use crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial;
-    use worth_store_physical_integrity::PhysicalIntegrityRejection;
+    use worth_store_physical_format::integrity::PhysicalIntegrityRejection;
 
     if let Some(residency) = denial.residency_unavailability() {
         return RecordReadDenial::from_residency(residency);

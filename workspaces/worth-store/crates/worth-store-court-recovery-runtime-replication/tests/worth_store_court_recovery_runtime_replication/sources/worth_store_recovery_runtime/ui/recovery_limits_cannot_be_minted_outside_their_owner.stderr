@@ -25,7 +25,7 @@ error[E0308]: mismatched types
    |             |
    |             arguments to this function are incorrect
    |
-   = note: expected struct `Performed<BudgetRefused, worth_store_physical_integrity::artifact::release_custody_head::walk_budget::ReleaseCustodyHeadWalkBudgetAuthority, LimitCounts>`
+   = note: expected struct `Performed<BudgetRefused, integrity::artifact::release_custody_head::walk_budget::ReleaseCustodyHeadWalkBudgetAuthority, LimitCounts>`
               found struct `Performed<BudgetRefused, RecoveryForgerAuthority, LimitCounts>`
 note: function defined here
   --> tests/ui/recovery_limits_cannot_be_minted_outside_their_owner.rs:17:4

@@ -56,7 +56,7 @@ const CONTRACTS: [(
 
 pub(super) struct InstalledRecoverySemantics {
     pub(super) profile: PhysicalWorkProfileDeclaration,
-    pub(super) work_security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+    pub(super) work_custody: worth_store_physical_format::AdmittedStoreCustodyScope,
     pub(super) bases: [PhysicalWorkSemanticBasis; 5],
 }
 
@@ -65,7 +65,7 @@ pub(super) fn install(
     session: [u8; 16],
     capacity: PhysicalWorkCapacity,
 ) -> InstalledRecoverySemantics {
-    let witness = crate::physical_runtime::record_serving::work_semantics::security_admission::
+    let witness = crate::physical_runtime::record_serving::work_semantics::custody_admission::
         physical_witness();
     let partitions = recovery_partitions(store, session);
     let installed = std::array::from_fn(|index| {
@@ -76,10 +76,10 @@ pub(super) fn install(
         .basis
         .projection_fact()
         .expect("discovery semantics are projection authority");
-    let security = crate::physical_runtime::record_serving::work_semantics::security_admission::
-        admit_record_security_scope(authority_fact);
+    let custody = crate::physical_runtime::record_serving::work_semantics::custody_admission::
+        admit_record_custody_scope(authority_fact);
     let profile = PhysicalWorkProfileDeclaration::from_signal_aspects(
-        security,
+        custody,
         [
             discovery.declaration,
             redo.declaration,
@@ -92,7 +92,7 @@ pub(super) fn install(
     .with_capacity(capacity);
     InstalledRecoverySemantics {
         profile,
-        work_security: security,
+        work_custody: custody,
         bases: [
             discovery.basis,
             redo.basis,

@@ -10,10 +10,10 @@ use worth_store_buffer_pool::{
     PhysicalOperationAllocationScope as Scope, PhysicalResidencyDimension as Dimension,
 };
 use worth_store_physical_backend::{ReadGrant, UnchargedRead};
-use worth_store_physical_format::wal_frame::{encode_wal_frame_v1, WalFrameV1EncodeRequest};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_wal_frame_prefix, UntrustedPhysicalArtifact, WalFrameIntegrityValidation,
 };
+use worth_store_physical_format::wal_frame::{encode_wal_frame_v1, WalFrameV1EncodeRequest};
 
 fn fixture() -> (
     tempfile::TempDir,

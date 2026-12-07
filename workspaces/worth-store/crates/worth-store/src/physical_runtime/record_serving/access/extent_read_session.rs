@@ -1,9 +1,9 @@
 use std::ops::Range;
+use worth_store_physical_format::integrity::IntegrityValidatedExtentMembership;
 use worth_store_physical_format::{
     DurableExtentManifest, ExtentArenaFrameLayout, ExtentChunkFrame,
     PhysicalRecordFormatDeclaration, RecordArtifactFile, RecordFrameCoordinate,
 };
-use worth_store_physical_integrity::IntegrityValidatedExtentMembership;
 
 use super::super::{
     residency::frame_loading::LoadedPhysicalFrame, RecordReadObservation, RecordStreamFailure,

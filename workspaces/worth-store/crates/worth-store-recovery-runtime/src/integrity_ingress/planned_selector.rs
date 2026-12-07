@@ -1,9 +1,9 @@
-use worth_store_physical_format::{
-    store_namespace::StableStoreIdentity, PhysicalRecordFormatDeclaration, ROOT_SELECTOR_BYTES,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_current_root_selector, CurrentRootSelectorIntegrityValidation, PhysicalArtifactScope,
     PhysicalByteRange, UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::{
+    store_namespace::StableStoreIdentity, PhysicalRecordFormatDeclaration, ROOT_SELECTOR_BYTES,
 };
 
 use super::families::root::IntegrityAdmittedStagedCurrentSelector;

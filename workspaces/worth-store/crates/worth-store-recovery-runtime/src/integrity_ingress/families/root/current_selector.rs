@@ -1,5 +1,5 @@
+use worth_store_physical_format::integrity::IntegrityValidatedCurrentRootSelector;
 use worth_store_physical_format::{DurableRootSelector, RootSelectorRole};
-use worth_store_physical_integrity::IntegrityValidatedCurrentRootSelector;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{ObservedRecoverySource, RecoveryIntegrityIngressRejection};

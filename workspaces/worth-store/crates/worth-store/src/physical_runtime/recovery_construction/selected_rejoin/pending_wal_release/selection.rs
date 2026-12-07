@@ -70,7 +70,7 @@ pub(super) fn observe(
     discovery: &mut BoundedRecoveryFilesystemDiscovery,
     reopen: &CompletedPhysicalRecoveryFreshReopen,
     claim: &VerifiedPendingWalReleaseCustody,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
 ) -> Result<Selection, Denial> {
     let format = reopen.format();
     let published = claim.published_root().ok_or(Denial::RootBinding)?;
@@ -359,7 +359,7 @@ fn read_page(
 
 fn no_release_roster_matches(
     claim: &VerifiedPendingWalReleaseCustody,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
 ) -> bool {
     let Some(marker) = claim.marker() else {
         return false;

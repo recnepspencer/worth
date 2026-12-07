@@ -35,7 +35,7 @@ impl CanonicalRecordReadPort {
         let request = PhysicalReadWorkRequest::new(
             PhysicalWorkScope::inspection(range),
             self.record.read_basis(RecordReadPartition::Artifact),
-            self.record.security(),
+            self.record.custody(),
         )
         .map_err(|_| ScrubReadDeferral::Submission)?;
         let receipt = match self.submission.submit(request).into_raw() {

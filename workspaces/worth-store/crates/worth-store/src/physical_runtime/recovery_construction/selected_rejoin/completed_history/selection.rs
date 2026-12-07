@@ -68,7 +68,7 @@ pub(super) fn observe(
     discovery: &mut BoundedRecoveryFilesystemDiscovery,
     reopen: &CompletedPhysicalRecoveryFreshReopen,
     claim: &VerifiedOrderedHistoricalReleaseCustody,
-    checkpoint_stream: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint_stream: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
     window: &mut PhysicalRecoveryReadAllocation<'_>,
     resident: &mut StoreRejoinResidentLedger,
 ) -> Result<Selection, Denial> {
@@ -282,7 +282,7 @@ fn read_denial(
 
 fn no_release_roster_matches(
     expected: worth_store_physical_format::ReleaseCheckpointNoReleaseV1,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
     window: &PhysicalRecoveryReadAllocation<'_>,
     resident: &mut StoreRejoinResidentLedger,
 ) -> Result<bool, Denial> {

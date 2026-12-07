@@ -1,11 +1,8 @@
-use worth_store_physical_format::QueueProducerResourceShape;
-use worth_store_security::{
-    StoreAuthenticityRequirement, StoreKeyScope, StoreSecurityScopeIdentity, StoreTenantScope,
-};
+use worth_store_physical_format::{QueueProducerResourceShape, StoreCustodyScopeIdentity};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BufferPoolQueueGroupingScope {
-    security_scope_identity: StoreSecurityScopeIdentity,
+    custody_scope: StoreCustodyScopeIdentity,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -16,26 +13,12 @@ pub struct BufferPoolQueueDeclarationContext {
 }
 
 impl BufferPoolQueueGroupingScope {
-    pub const fn new(security_scope_identity: StoreSecurityScopeIdentity) -> Self {
-        Self {
-            security_scope_identity,
-        }
+    pub const fn new(custody_scope: StoreCustodyScopeIdentity) -> Self {
+        Self { custody_scope }
     }
 
-    pub const fn security_scope_identity(self) -> StoreSecurityScopeIdentity {
-        self.security_scope_identity
-    }
-
-    pub const fn tenant_scope(self) -> StoreTenantScope {
-        self.security_scope_identity.tenant_scope()
-    }
-
-    pub const fn key_scope(self) -> StoreKeyScope {
-        self.security_scope_identity.key_scope()
-    }
-
-    pub const fn authenticity_requirement(self) -> StoreAuthenticityRequirement {
-        self.security_scope_identity.authenticity_requirement()
+    pub const fn custody_scope(self) -> StoreCustodyScopeIdentity {
+        self.custody_scope
     }
 }
 

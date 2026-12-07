@@ -55,7 +55,7 @@ fn bounded_scrub_preserves_foreground_progress_at_thirty_two_times_residency() {
         };
         assert_eq!(window.ordinal, ordinal as u64);
         assert!(
-            matches!(window.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Intact(scope) if scope == target.scope())
+            matches!(window.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Intact(scope) if scope == target.scope())
         );
         assert_eq!(window.validation_counters.inspected_frames(), 1);
         assert_eq!(

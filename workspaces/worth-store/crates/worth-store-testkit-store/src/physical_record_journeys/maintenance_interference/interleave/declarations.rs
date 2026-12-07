@@ -19,13 +19,13 @@ pub use {
     worth_store::physical_runtime::RecordReadLimits,
 };
 pub use {
+    worth_store_physical_format::integrity::PhysicalArtifactScope,
+    worth_store_physical_format::integrity::PhysicalByteRange,
+};
+pub use {
     worth_store_physical_format::PhysicalArtifactReadTarget,
     worth_store_physical_format::PhysicalRecordFormatDeclaration,
     worth_store_physical_format::RecordArtifactFile,
-};
-pub use {
-    worth_store_physical_integrity::PhysicalArtifactScope,
-    worth_store_physical_integrity::PhysicalByteRange,
 };
 
 pub use worth_store::physical_runtime::PhysicalWorkCapacity;
@@ -327,12 +327,12 @@ pub fn inspect_selector(
         worth_store_physical_format::PhysicalArtifactReadTarget::Record(
             worth_store_physical_format::RecordArtifactFile::CurrentRootSelector,
         ),
-        worth_store_physical_integrity::PhysicalArtifactScope::current_root_selector(
+        worth_store_physical_format::integrity::PhysicalArtifactScope::current_root_selector(
             serving.store_identity(),
             worth_store_physical_format::PhysicalRecordFormatDeclaration::builder()
                 .admit()
                 .unwrap(),
-            worth_store_physical_integrity::PhysicalByteRange::new(0, length).unwrap(),
+            worth_store_physical_format::integrity::PhysicalByteRange::new(0, length).unwrap(),
         ),
     )
     .unwrap();

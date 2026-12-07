@@ -13,14 +13,14 @@ impl PhysicalSignalProfileIdentity {
 }
 
 pub(super) fn profile_identity(
-    security_authorities: &[[u8; 32]],
+    custody_authorities: &[[u8; 32]],
     aspects: &[PhysicalSignalAspectDeclaration],
     capacity: PhysicalWorkCapacity,
 ) -> PhysicalSignalProfileIdentity {
     let mut digest = Sha256::new();
     digest.update(PROFILE_DOMAIN);
-    digest.update((security_authorities.len() as u64).to_le_bytes());
-    for authority in security_authorities {
+    digest.update((custody_authorities.len() as u64).to_le_bytes());
+    for authority in custody_authorities {
         digest.update(authority);
     }
     digest.update((aspects.len() as u64).to_le_bytes());

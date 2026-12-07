@@ -5,13 +5,13 @@ use std::num::NonZeroU64;
 
 use sha2::{Digest, Sha256};
 use worth_store::physical_runtime::{ReadGrant, UnchargedRead};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     decode_extent_chunk, BlobAbandonmentReasonV1, BlobRecordV1, BlobSessionAbandonedV1,
     BlobSessionDeclarationV1, CurrentPhysicalRecordPlacement, DurableExtentManifest,
     ExtentArenaFrameLayout, ExtentChunkFrame, PersistedPhysicalRecoveryOperation,
     BLOB_RECORD_HEADER_BYTES,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use super::super::manifest_entry_budget::{EntryAdmission, ManifestEntryBudget};
 use super::super::{context::PlanningContext, resolved_basis::ResolvedPlanningState};

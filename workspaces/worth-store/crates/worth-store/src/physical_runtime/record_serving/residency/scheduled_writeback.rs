@@ -28,7 +28,7 @@ pub enum PhysicalScheduledWritebackAdmissionDenial {
     PoolIncarnationMismatch,
     FrameMismatch,
     RangePostureMismatch,
-    SecurityScopeMismatch,
+    CustodyScopeMismatch,
     CanonicalWorkMismatch,
     Residency(PhysicalResidencyDenial),
 }
@@ -94,7 +94,7 @@ impl PhysicalScheduledWriteback {
 
     /// Requires the pool's declaration to name exactly the claimed frame of
     /// `intent`: one frame of the same store, pool incarnation, coordinate,
-    /// range posture and security scope.
+    /// range posture and custody scope.
     pub(in crate::physical_runtime) fn validate(
         claim: &PhysicalWritebackClaim,
         declaration: &BufferPoolWritebackQueueExecutionDeclaration,
@@ -117,8 +117,8 @@ impl PhysicalScheduledWriteback {
             return Err(PhysicalScheduledWritebackAdmissionDenial::FrameMismatch);
         }
         require_matching_range_posture(claim.range_posture(0), declaration.range_posture())?;
-        if declaration.grouping_scope().security_scope_identity() != intent.security() {
-            return Err(PhysicalScheduledWritebackAdmissionDenial::SecurityScopeMismatch);
+        if declaration.grouping_scope().custody_scope() != intent.custody_scope() {
+            return Err(PhysicalScheduledWritebackAdmissionDenial::CustodyScopeMismatch);
         }
         if intent.operation() != PhysicalWorkOperationFamily::ArtifactRangeWrite {
             return Err(PhysicalScheduledWritebackAdmissionDenial::CanonicalWorkMismatch);
@@ -132,11 +132,7 @@ impl PhysicalScheduledWriteback {
         adaptation: BackendQueueExecutionAdaptation,
     ) -> PhysicalScheduledWritebackEffectResult {
         let grouping = self.declaration.grouping_scope();
-        let scope = BackendQueueSpeculativeScope::admitted(
-            grouping.security_scope_identity(),
-            grouping.tenant_scope(),
-            grouping.key_scope(),
-        );
+        let scope = BackendQueueSpeculativeScope::admitted(grouping.custody_scope());
         let coordinate = self.claim.frames()[0].coordinate();
         let bytes = self.claim.frame_bytes(0).expect("one admitted frame");
         let binding = self.plan.binding();

@@ -1,14 +1,14 @@
-use worth_store_physical_format::{
-    store_namespace::StableStoreIdentity, CheckpointBindingCompactionHeader,
-    CheckpointStreamFooter, PhysicalCheckpointIdentity, PhysicalCheckpointSource,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     project_checkpoint_binding_frame_length, validate_checkpoint_binding,
     validate_checkpoint_binding_compaction, validate_checkpoint_footer_envelope,
     validate_checkpoint_stream_header, CheckpointBindingCompactionIntegrityValidation,
     CheckpointBindingIntegrityValidation, CheckpointFooterEnvelopeIntegrityValidation,
     CheckpointStreamHeaderIntegrityValidation, CheckpointStreamHeaderScopeIdentity,
     PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::{
+    store_namespace::StableStoreIdentity, CheckpointBindingCompactionHeader,
+    CheckpointStreamFooter, PhysicalCheckpointIdentity, PhysicalCheckpointSource,
 };
 
 use super::super::PhysicalBindingCompactionReopenFailure;

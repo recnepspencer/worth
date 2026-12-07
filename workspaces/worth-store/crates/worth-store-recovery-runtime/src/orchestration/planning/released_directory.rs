@@ -2,11 +2,11 @@
 //! WAL metadata names the source; integrity admission supplies its exact bytes.
 
 use worth_store::physical_runtime::{BoundedRecoveryFilesystemDiscovery, ReadGrant, UnchargedRead};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, PhysicalRecordFormatDeclaration, RecordArtifactFile,
     SelectedRecordContentClass, MAX_DERIVED_FAMILY_ROOTS,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use super::{
     manifest_entry_budget::{EntryAdmission, ManifestEntryBudget},

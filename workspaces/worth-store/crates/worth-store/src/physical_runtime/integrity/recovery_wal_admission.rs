@@ -7,11 +7,11 @@ use std::{
 };
 use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_backend::ObservedWalArtifact;
-use worth_store_physical_format::{store_namespace::NamespaceEntryType, WalSegmentIdentity};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     IntegrityValidatedWalFrame, PhysicalArtifactScope, PhysicalByteRange,
     UntrustedPhysicalArtifact, WalPayloadProjectionDenial,
 };
+use worth_store_physical_format::{store_namespace::NamespaceEntryType, WalSegmentIdentity};
 
 mod allocation;
 mod segment;

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use worth_store_physical_backend::AdmittedRecoveryFilesystemMedia;
+use worth_store_physical_format::integrity::VerifiedCheckpointFacts;
 use worth_store_physical_format::wal::{WalLsnRange, WalSegmentArtifactIdentity};
-use worth_store_physical_integrity::VerifiedCheckpointFacts;
 
 use crate::physical_runtime::{CompletedPhysicalRecoveryFreshReopen, PhysicalRecoveryCoordination};
 

@@ -214,7 +214,7 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
     assert_eq!(window.scope.blob_record_identity().unwrap().0, record);
     assert!(matches!(
         window.outcome,
-        worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(
+        worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(
             localization
         )) if localization.scope().blob_record_identity().unwrap().0 == record
     ));

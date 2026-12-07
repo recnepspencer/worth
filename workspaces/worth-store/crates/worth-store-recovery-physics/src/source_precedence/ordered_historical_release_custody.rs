@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, ReleaseCheckpointNoReleaseV1,
 };
-use worth_store_physical_integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 
 use super::{
     no_release_custody::selected_checkpoint_marker, PhysicalSourceSelection,

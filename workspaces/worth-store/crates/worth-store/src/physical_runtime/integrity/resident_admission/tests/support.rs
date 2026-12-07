@@ -4,6 +4,7 @@ use worth_store_buffer_pool::{
     PhysicalFrameAccess, PhysicalFrameKey, PhysicalOperationAllocationScope,
     PhysicalResidencyLimits, PhysicalResidencyPool, PhysicalSpeculativeWorkKind,
 };
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StableStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
@@ -11,7 +12,6 @@ use worth_store_physical_format::{
     DurablePhysicalRootManifest, FreeSpaceBlockReference, FreeSpaceKey, PhysicalPageSizeClass,
     PhysicalRecordFormatDeclaration, RecordArtifactFile, RecordFrameCoordinate,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use crate::physical_runtime::lifecycle::LifecycleCoordinator;
 

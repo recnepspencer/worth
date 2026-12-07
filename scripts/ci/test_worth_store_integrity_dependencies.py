@@ -26,8 +26,8 @@ class IntegrityDependencyGuardTests(unittest.TestCase):
         self.assertEqual(GUARD.OBSERVER_DEPENDENCIES, {
             "worth-foundational", "worth-store-physical-format", "serde", "serde_json",
         })
-        for owner in ("worth-store", "worth-store-physical-integrity",
-                      "worth-store-recovery-runtime", "worth-store-offline-verifier"):
+        for owner in ("worth-store", "worth-store-recovery-runtime",
+                      "worth-store-offline-verifier"):
             self.assertNotIn(owner, GUARD.OBSERVER_DEPENDENCIES)
 
     def test_declaration_import_is_the_only_allowed_physical_format_route(self) -> None:
@@ -44,15 +44,21 @@ class IntegrityDependencyGuardTests(unittest.TestCase):
         owners = sorted(GUARD.LIMIT_OWNERS)
         test_only = {
             "dev-dependencies": {
-                owner: {"workspace": True, "features": ["test-support"]} for owner in owners
+                owner: {"workspace": True, "features": [GUARD.LIMIT_OWNERS[owner]]}
+                for owner in owners
             },
             "features": {"test-support": ["worth-store-physical-backend/test-support"]},
         }
         self.assertEqual(GUARD.production_test_support(test_only), [])
         for table in ("dependencies", "build-dependencies"):
             for owner in owners:
-                edge = {table: {owner: {"workspace": True, "features": ["test-support"]}}}
+                mint = GUARD.LIMIT_OWNERS[owner]
+                edge = {table: {owner: {"workspace": True, "features": [mint]}}}
                 self.assertEqual(GUARD.production_test_support(edge), [owner])
+        format_without_mint = {"dependencies": {
+            "worth-store-physical-format": {"workspace": True, "features": ["test-support"]},
+        }}
+        self.assertEqual(GUARD.production_test_support(format_without_mint), [])
         renamed = {"dependencies": {"physics": {
             "package": "worth-store-recovery-physics", "features": ["test-support"],
         }}}
@@ -62,10 +68,12 @@ class IntegrityDependencyGuardTests(unittest.TestCase):
         }}}}
         self.assertEqual(GUARD.production_test_support(targeted), ["worth-store"])
         inherited = {"workspace": {"dependencies": {
-            "worth-store-physical-integrity": {"path": "x", "features": ["test-support"]},
+            "worth-store-physical-format": {
+                "path": "x", "features": ["certification-test-authority"],
+            },
         }}}
         self.assertEqual(
-            GUARD.production_test_support(inherited), ["worth-store-physical-integrity"]
+            GUARD.production_test_support(inherited), ["worth-store-physical-format"]
         )
         by_default = {"package": {"name": "worth-store"}, "features": {"default": [
             "test-support", "worth-store-physical-backend?/test-support", "other/test-support",

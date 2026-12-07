@@ -38,7 +38,7 @@ impl FrameWritebackPort {
         let request = match PhysicalMutationWorkRequest::exact_write(
             PhysicalWorkScope::one(dirty.coordinate()),
             self.record.frame_writeback_basis(),
-            self.record.security(),
+            self.record.custody(),
             durability,
         ) {
             Ok(request) => request,

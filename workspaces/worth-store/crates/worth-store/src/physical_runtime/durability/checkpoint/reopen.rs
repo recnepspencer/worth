@@ -30,7 +30,7 @@ pub enum PhysicalBindingCompactionReopenFailure {
     ArtifactTooShort,
     ArtifactLayoutMismatch,
     ForeignStore,
-    Integrity(worth_store_physical_integrity::PhysicalIntegrityRejection),
+    Integrity(worth_store_physical_format::integrity::PhysicalIntegrityRejection),
     SourceIncarnationMismatch,
     CounterOverflow,
     AllocationRejected,

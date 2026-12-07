@@ -47,12 +47,12 @@ pub use admission::{
 pub use anchored_records::*;
 pub use availability::{CapabilityAvailability, InstalledCapabilityStatus, PhysicalCapability};
 pub use blob::{
-    AdmittedBlobScope, AdmittedBlobScopeDenial, BlobAppendFailure, BlobCheckpointLimit,
-    BlobChunkSize, BlobChunkSizeDenial, BlobDeclarationDenial, BlobDedupeFailure, BlobFacadeDenial,
-    BlobGeneration, BlobIngestClaimDenial, BlobIngestDeclaration, BlobIngestFailure,
-    BlobIngestFrontier, BlobIngestSession, BlobMemoryDenial, BlobMemoryObservation,
-    BlobMovementFailure, BlobMovementReadHold, BlobMovementReceipt, BlobMovementSession,
-    BlobObjectId, BlobReachabilityFailure, BlobReachabilityLimits, BlobReachabilityObservation,
+    AdmittedBlobScope, BlobAppendFailure, BlobCheckpointLimit, BlobChunkSize, BlobChunkSizeDenial,
+    BlobDeclarationDenial, BlobDedupeFailure, BlobFacadeDenial, BlobGeneration,
+    BlobIngestClaimDenial, BlobIngestDeclaration, BlobIngestFailure, BlobIngestFrontier,
+    BlobIngestSession, BlobMemoryDenial, BlobMemoryObservation, BlobMovementFailure,
+    BlobMovementReadHold, BlobMovementReceipt, BlobMovementSession, BlobObjectId,
+    BlobReachabilityFailure, BlobReachabilityLimits, BlobReachabilityObservation,
     BlobReachabilityRecord, BlobReadFailure, BlobReadLimits, BlobReadObservation,
     BlobReadOpenFailure, BlobReadSession, BlobReclaimContinuationFailure, BlobReclaimDeferral,
     BlobReclaimDisplacedExtent, BlobReclaimDisposition, BlobReclaimFailure, BlobReclaimHandle,

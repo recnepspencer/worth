@@ -31,9 +31,7 @@ worth-execution = { path = "../../../../crates/worth-execution" }
 worth-store-buffer-pool.workspace = true
 worth-store-physical-backend = { workspace = true, features = ["store-runtime-owner"] }
 worth-store-physical-format.workspace = true
-worth-store-physical-integrity.workspace = true
 worth-store-recovery-physics.workspace = true
-worth-store-security.workspace = true
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-signal = { path = "../../../../crates/worth-signal" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }

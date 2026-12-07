@@ -1,6 +1,13 @@
 use std::num::NonZeroU64;
 use std::path::Path;
 
+use worth_store_physical_format::integrity::{
+    validate_checkpoint_binding_compaction, validate_checkpoint_footer,
+    validate_checkpoint_stream_header, CheckpointBindingCompactionIntegrityValidation,
+    CheckpointFooterIntegrityValidation, CheckpointFooterValidationBasis,
+    CheckpointStreamHeaderIntegrityValidation, CheckpointStreamHeaderScopeIdentity,
+    PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact, VerifiedCheckpointStream,
+};
 use worth_store_physical_format::wal::{
     inspect_verified_wal_segment, prepare_wal_frame_append, WalSegmentArtifactIdentity,
     WalSegmentGeneration, WalSegmentId,
@@ -14,13 +21,6 @@ use worth_store_physical_format::{
     PhysicalRecordSlot, PhysicalRootRoutingBlock, PhysicalSegmentId, RootSelectorIdentity,
     RootSelectorRole, CHECKPOINT_BINDING_COMPACTION_HEADER_RECORD_BYTES,
     CHECKPOINT_STREAM_FOOTER_RECORD_BYTES, CHECKPOINT_STREAM_HEADER_RECORD_BYTES,
-};
-use worth_store_physical_integrity::{
-    validate_checkpoint_binding_compaction, validate_checkpoint_footer,
-    validate_checkpoint_stream_header, CheckpointBindingCompactionIntegrityValidation,
-    CheckpointFooterIntegrityValidation, CheckpointFooterValidationBasis,
-    CheckpointStreamHeaderIntegrityValidation, CheckpointStreamHeaderScopeIdentity,
-    PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact, VerifiedCheckpointStream,
 };
 use worth_store_recovery_physics::{
     admit_physical_page_facts, admit_physical_wal_tail, observe_structured_physical_root_candidate,
@@ -163,12 +163,13 @@ fn checkpoint_base(
         PhysicalByteRange::new(0, root_bytes.len() as u64).unwrap(),
     )
     .unwrap();
-    let worth_store_physical_integrity::RootManifestIntegrityValidation::Intact(source_root) =
-        worth_store_physical_integrity::validate_root_manifest(
-            UntrustedPhysicalArtifact::from_bounded_bytes(&root_bytes),
-            scope,
-        )
-        .0
+    let worth_store_physical_format::integrity::RootManifestIntegrityValidation::Intact(
+        source_root,
+    ) = worth_store_physical_format::integrity::validate_root_manifest(
+        UntrustedPhysicalArtifact::from_bounded_bytes(&root_bytes),
+        scope,
+    )
+    .0
     else {
         panic!("canonical checkpoint source root must validate")
     };

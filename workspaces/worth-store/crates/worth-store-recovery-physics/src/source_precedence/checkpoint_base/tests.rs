@@ -1,5 +1,9 @@
 use std::num::NonZeroU64;
 
+use worth_store_physical_format::integrity::{
+    validate_root_manifest, PhysicalArtifactScope, PhysicalByteRange,
+    RootManifestIntegrityValidation, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     store_namespace::{
         ProposedStoreIdentity, StableStoreIdentity, StoreNamespaceIdentityRecord,
@@ -9,10 +13,6 @@ use worth_store_physical_format::{
     DurableRootSelector, FreeSpaceBlockReference, FreeSpaceKey, PhysicalCheckpointIdentity,
     PhysicalCheckpointSource, PhysicalPageSizeClass, PhysicalRecordFormatDeclaration,
     RootSelectorIdentity, RootSelectorRole,
-};
-use worth_store_physical_integrity::{
-    validate_root_manifest, PhysicalArtifactScope, PhysicalByteRange,
-    RootManifestIntegrityValidation, UntrustedPhysicalArtifact,
 };
 
 use super::*;

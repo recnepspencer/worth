@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::PhysicalIntegrityValidationRecord;
+use worth_store_physical_format::integrity::PhysicalIntegrityValidationRecord;
 
 /// Process-local identity of one byte image installed in a residency entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

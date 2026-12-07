@@ -2,12 +2,12 @@
 
 use super::*;
 use worth_proof::TransitionOutcome;
+use worth_store_physical_format::integrity::*;
 use worth_store_physical_format::{
     CheckpointBindingCompactionHeader, CheckpointCertificateKind, CheckpointRootBasis,
     CheckpointStreamEncoder, CheckpointWalSourceRange, PhysicalCheckpointIdentity,
     PhysicalCheckpointSource, ReleaseCheckpointNoReleaseV1,
 };
-use worth_store_physical_integrity::*;
 
 pub(super) fn coordination() -> (
     tempfile::TempDir,

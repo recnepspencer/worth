@@ -82,7 +82,7 @@ mod tests {
     fn policy_binding_is_projection_only_dependency_for_exact_c7_families() {
         let partition = format!("physical-durability-policy/{}", "07".repeat(32));
         let installed = install_for_partition(
-            super::super::super::security_admission::physical_witness(),
+            super::super::super::custody_admission::physical_witness(),
             partition.clone(),
         );
         assert_eq!(

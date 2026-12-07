@@ -1,6 +1,7 @@
 //! Encoded routing and segment-membership blocks, the references their
 //! parents hold, and the production fresh admission the carried courts
 //! compare against.
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     certification_crc32c_invocations, durable_artifact_checksum, CurrentPhysicalRecordPlacement,
     DurableExtentRecordPlacement, ExtentArenaId, ExtentArenaRange, ManifestBlockReference,
@@ -10,7 +11,6 @@ use worth_store_physical_format::{
     RecordSegmentPageManifestEntry, RootRoutingBlockScopeIdentity, SegmentManifestBlockReference,
     SegmentMembershipBlockScopeIdentity,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use super::super::load::ResidentAdmissionContext;
 use super::super::root_tree::{

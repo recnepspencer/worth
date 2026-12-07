@@ -1,4 +1,10 @@
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
+use worth_store_physical_format::integrity::{
+    validate_checkpoint_footer_envelope, validate_checkpoint_stream_header,
+    CheckpointFooterEnvelopeIntegrityValidation, CheckpointStreamHeaderIntegrityValidation,
+    CheckpointStreamHeaderScopeIdentity, PhysicalArtifactScope, PhysicalByteRange,
+    UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, CheckpointStreamFooter,
     CHECKPOINT_BINDING_COMPACTION_HEADER_RECORD_BYTES, CHECKPOINT_BINDING_RECORD_PREFIX_BYTES,
@@ -6,12 +12,6 @@ use worth_store_physical_format::{
     CHECKPOINT_DIRTY_FRAME_RECORD_BYTES, CHECKPOINT_STREAM_FOOTER_RECORD_BYTES,
     CHECKPOINT_STREAM_HEADER_RECORD_BYTES, MAX_CHECKPOINT_CERTIFICATE_BYTES,
     MAX_CHECKPOINT_CERTIFICATE_RECORDS,
-};
-use worth_store_physical_integrity::{
-    validate_checkpoint_footer_envelope, validate_checkpoint_stream_header,
-    CheckpointFooterEnvelopeIntegrityValidation, CheckpointStreamHeaderIntegrityValidation,
-    CheckpointStreamHeaderScopeIdentity, PhysicalArtifactScope, PhysicalByteRange,
-    UntrustedPhysicalArtifact,
 };
 
 use crate::integrity_ingress::{

@@ -115,60 +115,6 @@ fn every_truth_row_retains_physical_identity_recovery_relevance_and_evidence_ref
     assert_eq!(references.media_source_index(), 0);
     assert_eq!(references.observed_content_digest(), expected_digest);
     assert_eq!(references.declared_expected_digest(), Some(expected_digest));
-    assert_eq!(references.security_scope_receipt(), None);
-}
-
-#[test]
-fn admitted_security_evidence_survives_truth_composition_with_its_exact_receipt() {
-    use worth_store_security::{
-        admit_store_authenticity_witness_observation,
-        admitted_wrong_io_qos_security_scope_for_test, StoreAuthenticityCheck,
-        StoreAuthenticityWitnessObservationDeclaration,
-    };
-
-    let directory = tempfile::tempdir().expect("temp directory");
-    let path = directory.path().join("secured.page");
-    let bytes = b"authenticated-owner-media";
-    std::fs::write(&path, bytes).expect("media");
-    let digest: [u8; 32] = Sha256::digest(bytes).into();
-    let admitted_scope = admitted_wrong_io_qos_security_scope_for_test();
-    let authenticity_scope = admitted_scope.witnesses().authenticity_scope();
-    let authenticity = StoreAuthenticityCheck::for_requirement(authenticity_scope.requirement())
-        .with_security_scope(authenticity_scope)
-        .with_physical_identity(digest)
-        .with_witness(admit_store_authenticity_witness_observation(
-            authenticity_scope,
-            digest,
-            StoreAuthenticityWitnessObservationDeclaration::verified(),
-        ))
-        .admit()
-        .expect("owner authenticity evidence");
-    let receipt = admitted_scope.receipt();
-    let evidence = OfflineTruthEvidenceSet::from_entries(
-        [OfflineFileTruthEvidence::from_admitted_security_evidence(
-            &path,
-            digest,
-            authenticity,
-            receipt,
-        )
-        .expect("security evidence")],
-        4096,
-    )
-    .expect("evidence set");
-
-    let report = compose_operational_truth(
-        inspect(&path, bytes),
-        &evidence,
-        OperationalTruthCompositionBudget::bounded(64 * 1024).expect("budget"),
-    )
-    .expect("truth composition");
-    let region = report.regions()[0].evidence();
-
-    assert_eq!(region.security_scope(), Some(receipt.identity()));
-    assert_eq!(
-        region.evidence_references().security_scope_receipt(),
-        Some(receipt.receipt_id())
-    );
 }
 
 fn inspect(path: &std::path::Path, bytes: &[u8]) -> crate::StructurallyWalkedMedia {

@@ -1,7 +1,7 @@
+use worth_store_physical_format::integrity::IntegrityValidatedFreeSpaceMembershipBlock;
 use worth_store_physical_format::{
     FreeSpaceBlockReference, FreeSpaceMembershipBlockScopeIdentity, RecordFreeSpaceManifestEntry,
 };
-use worth_store_physical_integrity::IntegrityValidatedFreeSpaceMembershipBlock;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{

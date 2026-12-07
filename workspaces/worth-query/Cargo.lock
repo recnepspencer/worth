@@ -2867,9 +2867,7 @@ dependencies = [
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
- "worth-store-physical-integrity",
  "worth-store-recovery-physics",
- "worth-store-security",
 ]
 
 [[package]]
@@ -2892,7 +2890,6 @@ dependencies = [
  "worth-store",
  "worth-store-ordered-journal",
  "worth-store-physical-format",
- "worth-store-physical-integrity",
  "worth-store-recovery-runtime",
  "worth-store-relational",
 ]
@@ -2907,8 +2904,6 @@ version = "0.1.0"
 dependencies = [
  "worth-execution",
  "worth-store-physical-format",
- "worth-store-physical-integrity",
- "worth-store-security",
 ]
 
 [[package]]
@@ -2944,7 +2939,6 @@ dependencies = [
  "worth-foundational-identities",
  "worth-proof",
  "worth-store-physical-format",
- "worth-store-security",
 ]
 
 [[package]]
@@ -2960,21 +2954,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-physical-integrity"
-version = "0.1.0"
-dependencies = [
- "worth-foundational",
- "worth-store-physical-format",
-]
-
-[[package]]
 name = "worth-store-recovery-physics"
 version = "0.1.0"
 dependencies = [
  "sha2",
  "worth-foundational",
  "worth-store-physical-format",
- "worth-store-physical-integrity",
 ]
 
 [[package]]
@@ -2987,7 +2972,6 @@ dependencies = [
  "worth-proof",
  "worth-store",
  "worth-store-physical-format",
- "worth-store-physical-integrity",
  "worth-store-recovery-physics",
 ]
 
@@ -3003,17 +2987,6 @@ dependencies = [
  "worth-relational",
  "worth-store",
  "worth-store-ordered-journal",
- "worth-store-physical-format",
- "worth-store-physical-integrity",
-]
-
-[[package]]
-name = "worth-store-security"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-foundational",
- "worth-proof",
  "worth-store-physical-format",
 ]
 

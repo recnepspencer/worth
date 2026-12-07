@@ -71,7 +71,7 @@ pub enum PhysicalLayoutMaintenanceFailure {
     DirectoryRead(PhysicalLayoutPageReadFailure),
     DirectoryFormat(DerivedFamilyDirectoryDenial),
     NodeRead(PhysicalLayoutPageReadFailure),
-    NodeIntegrity(worth_store_physical_integrity::PhysicalIntegrityRejection),
+    NodeIntegrity(worth_store_physical_format::integrity::PhysicalIntegrityRejection),
     NodeFormat(worth_store_physical_format::BTreeNodeDenial),
     WriterAllocation(PhysicalScopedAllocationFailure),
     TreeTopologyDamaged,

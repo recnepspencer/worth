@@ -3,7 +3,7 @@
 use std::{collections::TryReserveError, num::NonZeroU64, sync::Arc};
 
 use worth_store_buffer_pool::{OperationAllocationGrant, PhysicalOperationAllocationScope};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     ValidatedCheckpointStreamAssembly, VerifiedCheckpointFacts, VerifiedCheckpointStream,
     VerifiedCheckpointStreamAssemblyDenial,
 };

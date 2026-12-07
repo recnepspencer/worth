@@ -17,11 +17,9 @@ tracking-allocator = { version = "0.4", default-features = false }
 "worth-proof" = { "path" = "../../../../crates/worth-proof" }
 "worth-relational" = { "path" = "../../../../crates/worth-relational" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority", "recovery-runtime-owner", "test-support"] }
-"worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
-"worth-store-physical-integrity" = { "path" = "../worth-store-physical-integrity", "features" = ["test-support"] }
+"worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
 "worth-store-recovery-physics" = { "path" = "../worth-store-recovery-physics", "features" = ["test-support"] }
 "worth-store-recovery-runtime" = { "path" = "../worth-store-recovery-runtime" }
-"worth-store-security" = { "path" = "../worth-store-security" }
 "worth-store-test-support" = { "path" = "../worth-store-test-support", "features" = ["recovery-runtime-fixtures"], "default-features" = false }
 "worth-store-testkit-recovery-runtime" = { "path" = "../worth-store-testkit-recovery-runtime" }
 

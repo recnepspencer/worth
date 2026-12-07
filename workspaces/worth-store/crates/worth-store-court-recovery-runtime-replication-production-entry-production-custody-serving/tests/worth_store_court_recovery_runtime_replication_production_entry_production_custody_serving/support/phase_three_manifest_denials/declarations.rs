@@ -13,8 +13,8 @@ pub(crate) use {
     worth_store_testkit_recovery_runtime::phase_three_support::limit_declaration,
 };
 pub(crate) use {
-    worth_store_physical_integrity::PhysicalDamageCause,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
+    worth_store_physical_format::integrity::PhysicalDamageCause,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
 };
 pub(crate) use {
     worth_store_recovery_runtime::PhysicalManifestObservationDenial,

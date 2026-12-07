@@ -1,6 +1,6 @@
 pub(crate) use std::collections::BTreeSet;
 
-pub(crate) use worth_store_physical_integrity::PhysicalDamageCause;
+pub(crate) use worth_store_physical_format::integrity::PhysicalDamageCause;
 pub(crate) use {
     worth_store_physical_format::DurablePhysicalRootManifest,
     worth_store_physical_format::RecordArtifactFile,

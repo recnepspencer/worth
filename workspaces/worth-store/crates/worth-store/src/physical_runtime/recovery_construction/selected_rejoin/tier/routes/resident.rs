@@ -4,15 +4,15 @@
 use sha2::{Digest, Sha256};
 
 use worth_store_physical_backend::{BoundedRecoveryFilesystemDiscovery, PageAddress};
+use worth_store_physical_format::integrity::{
+    validate_root_routing_block_borrowed, BorrowedRootRoutingBlockIntegrityValidation,
+    PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
     ManifestBlockReference, PhysicalInventoryTranscriptBuilderV1, PhysicalRecordFormatDeclaration,
     PhysicalTreeIdentity, RecordArtifactFile, RootRoutingBlockDecodeLimits,
     RootRoutingBlockPreflight, RootRoutingBlockScopeIdentity, RootRoutingCoordinateKey,
-};
-use worth_store_physical_integrity::{
-    validate_root_routing_block_borrowed, BorrowedRootRoutingBlockIntegrityValidation,
-    PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact,
 };
 
 use super::{

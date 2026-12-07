@@ -1,11 +1,11 @@
 use worth_store_buffer_pool::PhysicalFrameLease;
+use worth_store_physical_format::integrity::{
+    validate_root_manifest, IntegrityValidatedRootManifest, PhysicalArtifactScope,
+    PhysicalByteRange, RootManifestIntegrityValidation, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, DurablePhysicalRootManifest,
     PhysicalRecordFormatDeclaration, RecordArtifactFile,
-};
-use worth_store_physical_integrity::{
-    validate_root_manifest, IntegrityValidatedRootManifest, PhysicalArtifactScope,
-    PhysicalByteRange, RootManifestIntegrityValidation, UntrustedPhysicalArtifact,
 };
 
 use super::{

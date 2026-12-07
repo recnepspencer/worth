@@ -1,6 +1,6 @@
 use crate::orchestration::NativeWalRoster;
 use std::sync::Arc;
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalIntegrityRejection};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalIntegrityRejection};
 
 mod assembly;
 pub(crate) use assembly::WalIntegrityObservationBuilder;

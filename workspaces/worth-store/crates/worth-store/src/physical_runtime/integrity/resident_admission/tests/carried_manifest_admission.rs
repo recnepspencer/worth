@@ -2,11 +2,11 @@
 //! admits exactly what fresh resident admission of the same bytes admits,
 //! for no CRC32C pass instead of three and one decode however often the
 //! commit reads it, and refuses every other frame, scope and incarnation.
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     durable_artifact_checksum, ManifestBlockReference, PhysicalTreeIdentity, RecordArtifactFile,
     RecordFrameCoordinate,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use super::super::carried_manifest::{CarriedManifestFrames, MAX_CARRIED_MANIFEST_BYTES};
 use super::super::free_space::admit_resident_free_space_membership_block;

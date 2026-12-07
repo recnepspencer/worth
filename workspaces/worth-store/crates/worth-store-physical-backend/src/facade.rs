@@ -20,12 +20,11 @@ pub use crate::durability_profile::{
     WalDurabilityBarrierReceipt, WalDurabilityBarrierSet, WindowsFlushFileBuffersProfile,
 };
 pub use crate::execution::queue::{
-    preserve_secure_io_for_backend_completion, BackendQueueExecutionAdaptation,
-    BackendQueueExecutionBackpressure, BackendQueueExecutionBudgetBinding,
-    BackendQueueExecutionCompletion, BackendQueueExecutionPlanBinding,
-    BackendQueueExecutionPosture, BackendQueueExecutionPostureDenial,
-    BackendQueueExecutionReplayBinding, BackendQueueSpeculativeScope,
-    BackendSecureIoPreservationDenial, BackendSecureIoPreservationReceipt, BackendSecureIoScope,
+    BackendQueueExecutionAdaptation, BackendQueueExecutionBackpressure,
+    BackendQueueExecutionBudgetBinding, BackendQueueExecutionCompletion,
+    BackendQueueExecutionPlanBinding, BackendQueueExecutionPosture,
+    BackendQueueExecutionPostureDenial, BackendQueueExecutionReplayBinding,
+    BackendQueueSpeculativeScope,
 };
 #[cfg(feature = "store-runtime-owner")]
 #[doc(hidden)]

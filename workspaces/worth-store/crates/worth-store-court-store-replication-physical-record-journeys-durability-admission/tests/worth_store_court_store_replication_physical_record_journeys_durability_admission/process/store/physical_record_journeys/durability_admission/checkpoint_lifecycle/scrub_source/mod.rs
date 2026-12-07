@@ -12,9 +12,10 @@ fn scrub_checkpoint_publication_between_windows_is_source_change_not_damage() {
         .len();
     let footer = worth_store::physical_runtime::PhysicalIntegrityScrubTarget::new(
         worth_store_physical_format::PhysicalArtifactReadTarget::Checkpoint(first),
-        worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_footer(
+        worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_footer(
             first,
-            worth_store_physical_integrity::PhysicalByteRange::new(length - 156, 156).unwrap(),
+            worth_store_physical_format::integrity::PhysicalByteRange::new(length - 156, 156)
+                .unwrap(),
         ),
     )
     .unwrap();
@@ -28,14 +29,14 @@ fn scrub_checkpoint_publication_between_windows_is_source_change_not_damage() {
     .unwrap();
     let mut handle = serving.start_physical_integrity_scrub(request).unwrap();
     assert!(
-        matches!(handle.next_window(), worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation) if matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Intact(_)))
+        matches!(handle.next_window(), worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation) if matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Intact(_)))
     );
     let second = publish(&serving, 132);
     assert_ne!(first, second);
     let progress = handle.next_window();
     assert!(
         matches!(progress, worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation)
-        if matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Indeterminate(posture)) if posture.cause() == worth_store_physical_integrity::IndeterminatePhysicalIntegrityCause::SourceChangedDuringInspection)
+        if matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Indeterminate(posture)) if posture.cause() == worth_store_physical_format::integrity::IndeterminatePhysicalIntegrityCause::SourceChangedDuringInspection)
         && observation.quarantine.is_none() && observation.validation_counters.inspected_frames() == 0),
         "{progress:?}"
     );
@@ -63,7 +64,7 @@ fn scrub_stale_checkpoint_request_is_unknown_without_quarantine() {
     let mut handle = serving.start_physical_integrity_scrub(request).unwrap();
     assert!(
         matches!(handle.next_window(), worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation)
-        if matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Unknown(_))) && observation.quarantine.is_none())
+        if matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unknown(_))) && observation.quarantine.is_none())
     );
     serving.close();
 }
@@ -79,9 +80,9 @@ fn scrub_stale_checkpoint_body_without_header_cannot_manufacture_damage() {
     // header is the independently specified 36-byte compaction record.
     let compaction = worth_store::physical_runtime::PhysicalIntegrityScrubTarget::new(
         worth_store_physical_format::PhysicalArtifactReadTarget::Checkpoint(first),
-        worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_binding_compaction(
+        worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_binding_compaction(
             first,
-            worth_store_physical_integrity::PhysicalByteRange::new(164, 36).unwrap(),
+            worth_store_physical_format::integrity::PhysicalByteRange::new(164, 36).unwrap(),
         ),
     )
     .unwrap();
@@ -96,7 +97,7 @@ fn scrub_stale_checkpoint_body_without_header_cannot_manufacture_damage() {
     let mut handle = serving.start_physical_integrity_scrub(request).unwrap();
     assert!(
         matches!(handle.next_window(), worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation)
-        if matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Unknown(_))) && observation.quarantine.is_none())
+        if matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unknown(_))) && observation.quarantine.is_none())
     );
     serving.close();
 }

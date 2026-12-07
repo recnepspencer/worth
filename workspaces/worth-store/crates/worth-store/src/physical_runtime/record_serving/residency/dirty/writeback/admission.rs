@@ -17,7 +17,7 @@ use crate::physical_runtime::record_serving::residency::scheduled_writeback::Phy
 impl FrameWritebackPort {
     /// Admits one ready writeback for dispatch on the record write route.
     ///
-    /// The pool declares the exact frame, store, security scope and range
+    /// The pool declares the exact frame, store, custody scope and range
     /// posture of the claim; a declaration naming other work than the ready
     /// intent is refused before dispatch.
     pub(in crate::physical_runtime::record_serving) fn admit(
@@ -78,7 +78,7 @@ impl FrameWritebackPort {
         let intent = ready.intent();
         let resources = intent.resources();
         let context = BufferPoolQueueDeclarationContext::new(
-            BufferPoolQueueGroupingScope::new(intent.security()),
+            BufferPoolQueueGroupingScope::new(intent.custody_scope()),
             resources.flush_epoch(),
             resources.queue_shape(),
         );

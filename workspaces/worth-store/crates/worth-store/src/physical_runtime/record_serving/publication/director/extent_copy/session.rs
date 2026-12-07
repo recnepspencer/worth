@@ -30,7 +30,7 @@ pub(in crate::physical_runtime::record_serving::publication::director) struct Ex
     pub(super) pending: Option<(RecordFrameCoordinate, Vec<u8>)>,
     pub(super) synchronization: Option<super::ExtentCopySynchronization>,
     pub(super) verified_membership:
-        Option<worth_store_physical_integrity::IntegrityValidatedExtentMembership>,
+        Option<worth_store_physical_format::integrity::IntegrityValidatedExtentMembership>,
     pub(super) intent_escaped: bool,
     pub(super) phase: CopyPhase,
 }

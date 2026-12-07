@@ -13,7 +13,6 @@
 sha2 = "0.10"
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-store-physical-format.workspace = true
-worth-store-physical-integrity.workspace = true
 
 [features]
 default = []

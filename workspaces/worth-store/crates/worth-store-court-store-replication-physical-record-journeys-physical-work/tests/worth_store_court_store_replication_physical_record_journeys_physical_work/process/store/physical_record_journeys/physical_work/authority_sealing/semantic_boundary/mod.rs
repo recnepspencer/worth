@@ -4,7 +4,7 @@ use {worth_foundational::AspectMask, worth_foundational::MutationMask};
 use {
     worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope,
+    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::mutation_pair::disjoint_artifact_mutation_fixture,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
@@ -40,14 +40,14 @@ fn raw_signal_slots_cannot_become_semantic_authority() {
         admitted_named_contract("store.physical.slot.second", 902, 1);
     let first = worth_store::physical_runtime::PhysicalSignalAspectBindingSet::from_profile(
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(first_witness),
+            custody_scope(first_witness),
             [first],
         )
         .unwrap(),
     );
     let second = worth_store::physical_runtime::PhysicalSignalAspectBindingSet::from_profile(
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(second_witness),
+            custody_scope(second_witness),
             [second],
         )
         .unwrap(),
@@ -71,7 +71,7 @@ fn foundational_masks_cannot_substitute_for_native_bindings() {
             .unwrap();
     assert!(
         matches!(
-            worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(security_scope(witness), [mutation_only]),
+            worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(custody_scope(witness), [mutation_only]),
             Err(worth_store::physical_runtime::PhysicalWorkProfileDenial::DependencyProjectionMaskAbsent)
         ),
         "C5_PREDICATE:foundational-mask-substitution: Signal mask substituted for absent native projection authority"

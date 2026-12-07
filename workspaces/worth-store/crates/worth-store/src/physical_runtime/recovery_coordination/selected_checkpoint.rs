@@ -1,7 +1,7 @@
 //! One installed selected checkpoint, or an authenticated absent observation.
 
 use worth_store_physical_backend::{ObservedRecoveryArtifact, RecoveryDiscoveryArtifact};
-use worth_store_physical_integrity::VerifiedCheckpointFacts;
+use worth_store_physical_format::integrity::VerifiedCheckpointFacts;
 use worth_store_recovery_physics::PhysicalCheckpointBase;
 
 use crate::physical_runtime::StoreRecoveryCheckpointBindingBasis;

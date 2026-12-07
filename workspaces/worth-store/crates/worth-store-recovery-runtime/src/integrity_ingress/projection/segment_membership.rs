@@ -1,10 +1,12 @@
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
+use worth_store_physical_format::integrity::{
+    validate_segment_membership_block, PhysicalArtifactScope,
+};
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, PhysicalRecordFormatDeclaration,
     PhysicalSegmentMembershipBlock, PhysicalTreeIdentity, SegmentManifestBlockReference,
     SegmentMembershipBlockScopeIdentity,
 };
-use worth_store_physical_integrity::{validate_segment_membership_block, PhysicalArtifactScope};
 
 use super::membership_budget::{admit_membership_entries, MembershipProjectionFailure};
 use super::{expected_range, source_input, source_range};

@@ -38,9 +38,9 @@ impl CanonicalRecordReadPort {
         let request = PhysicalReadWorkRequest::new(
             PhysicalWorkScope::one(coordinate),
             self.record.read_basis(partition),
-            self.record.security(),
+            self.record.custody(),
         )
-        .expect("background record coordinates carry admitted read and security bases");
+        .expect("background record coordinates carry admitted read and custody bases");
         let receipt = match self.submission.submit(request).into_raw() {
             TransitionOutcome::Success(receipt) => receipt,
             _ => return Err(Evidence::before_work(Failure::SubmissionRejected)),
@@ -75,9 +75,9 @@ impl CanonicalRecordReadPort {
         let request = PhysicalMetadataReadWorkRequest::new(
             artifact,
             self.record.read_basis(partition),
-            self.record.security(),
+            self.record.custody(),
         )
-        .expect("background metadata carries admitted read and security bases");
+        .expect("background metadata carries admitted read and custody bases");
         let receipt = match self.submission.submit_metadata(request).into_raw() {
             TransitionOutcome::Success(receipt) => receipt,
             _ => return Err(Evidence::before_work(Failure::SubmissionRejected)),

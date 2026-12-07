@@ -1,5 +1,5 @@
 use worth_store_buffer_pool::PhysicalFrameLease;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_free_space_header, validate_free_space_membership_block,
     FreeSpaceHeaderIntegrityValidation, FreeSpaceMembershipBlockIntegrityValidation,
     IntegrityValidatedFreeSpaceHeader, IntegrityValidatedFreeSpaceMembershipBlock,

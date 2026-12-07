@@ -1,5 +1,5 @@
 use worth_store_buffer_pool::PhysicalFrameLease;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     PhysicalArtifactScope, PhysicalIntegrityRejection, PhysicalIntegrityValidationRecord,
 };
 
@@ -64,7 +64,7 @@ impl<'counter> ResidentAdmissionContext<'counter> {
         lease: &'lease PhysicalFrameLease,
         scope: PhysicalArtifactScope,
     ) -> Result<
-        worth_store_physical_integrity::UntrustedPhysicalArtifact<'lease>,
+        worth_store_physical_format::integrity::UntrustedPhysicalArtifact<'lease>,
         ResidentIntegrityAdmissionDenial,
     > {
         self.require_live()?;

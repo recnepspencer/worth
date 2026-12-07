@@ -1,5 +1,7 @@
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
-use worth_store_physical_integrity::{InlinePageIntegrityValidation, PhysicalArtifactScope};
+use worth_store_physical_format::integrity::{
+    InlinePageIntegrityValidation, PhysicalArtifactScope,
+};
 
 use super::super::admitted_artifact::IntegrityAdmittedRecoveryArtifact;
 use super::super::families::page::IntegrityAdmittedPageFrame;

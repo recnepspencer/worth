@@ -1,11 +1,11 @@
 use super::observation::observe_with_read;
 use super::storage::HeadWalkStorage;
 use super::*;
+use worth_store_physical_format::integrity::ReleaseCustodyHeadWalkLimitsV1;
 use worth_store_physical_format::{
     PersistedRecordIdentity, ReleaseCustodyHeadBlockV1, ReleaseCustodyHeadKeyV1,
     ReleaseCustodyHeadRosterDigestV1,
 };
-use worth_store_physical_integrity::ReleaseCustodyHeadWalkLimitsV1;
 
 mod fingerprint_lifetime;
 mod fixture;

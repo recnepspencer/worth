@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::PhysicalArtifactScope;
+use worth_store_physical_format::integrity::PhysicalArtifactScope;
 
 use super::RecoveryIntegrityIngressRejection;
 

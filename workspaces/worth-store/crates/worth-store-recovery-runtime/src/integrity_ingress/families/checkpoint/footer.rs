@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::IntegrityValidatedCheckpointFooter;
+use worth_store_physical_format::integrity::IntegrityValidatedCheckpointFooter;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{ObservedRecoverySource, RecoveryIntegrityIngressRejection};
@@ -19,7 +19,7 @@ impl<'media> IntegrityAdmittedCheckpointFooter<'media> {
         Ok(Self { source, validated })
     }
 
-    pub(crate) fn scope(&self) -> worth_store_physical_integrity::PhysicalArtifactScope {
+    pub(crate) fn scope(&self) -> worth_store_physical_format::integrity::PhysicalArtifactScope {
         self.source.scope()
     }
 

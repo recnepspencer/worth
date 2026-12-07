@@ -21,8 +21,8 @@ pub(crate) use {
 pub(crate) use {
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_contract,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::alternative_physical_witness,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope_from_authority,
+    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope,
+    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope_from_authority,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::EXPECTED_NATIVE_RECORD_BINDING_COUNT,
 };

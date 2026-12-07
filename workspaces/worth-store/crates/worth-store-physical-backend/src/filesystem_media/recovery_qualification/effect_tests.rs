@@ -231,35 +231,25 @@ fn publication_binding(
     parts: &super::AdmittedRecoveryParts,
 ) -> crate::BackendQueueExecutionPlanBinding {
     use worth_store_physical_format::StorePhysicalBoundaryWitness;
+    use worth_store_physical_format::{StoreCustodyScope, StoreCustodyScopeIdentity};
     use worth_store_physical_format::{
         StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
-    };
-    use worth_store_security::{
-        StoreAuthenticityRequirement, StoreCustodyPosture, StoreKeyScope, StoreKeyVersionPosture,
-        StoreSecurityScopeIdentity, StoreTenantScope,
     };
 
     let authority = StorePhysicalAuthorityWitness::for_aspect_native_boundary(
         ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
     )
     .expect("physical authority");
-    let scope = StoreSecurityScopeIdentity::from_physical_security_scope(
+    let scope = StoreCustodyScopeIdentity::new(
         StorePhysicalBoundaryWitness::from_physical_authority(authority)
             .expect("physical boundary"),
-        StoreKeyScope::StoreManagedRoot,
-        StoreKeyVersionPosture::Current,
-        StoreTenantScope::StoreInternal,
-        StoreAuthenticityRequirement::not_required(),
-        StoreCustodyPosture::InternalStoreCustody,
+        StoreCustodyScope::ManagedRecords,
     );
     let replay = crate::BackendQueueExecutionReplayBinding::from_store_queue_replay(
         1,
         1,
         1,
         scope,
-        scope.tenant_scope(),
-        scope.key_scope(),
-        scope.authenticity_requirement(),
         1,
         0,
         0,

@@ -20,13 +20,13 @@ pub(in crate::physical_runtime) use retirement::{
     SelectedTreeRetirement,
 };
 
+use worth_store_physical_format::integrity::{
+    validate_btree_node, BTreeNodeIntegrityValidation, PhysicalArtifactScope, PhysicalByteRange,
+    UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::DurableArtifactFamilyId;
 use worth_store_physical_format::{
     BTreeNodeCellV1, BTreeNodeKind, BTreeNodeV1, PersistedRecordIdentity,
-};
-use worth_store_physical_integrity::{
-    validate_btree_node, BTreeNodeIntegrityValidation, PhysicalArtifactScope, PhysicalByteRange,
-    UntrustedPhysicalArtifact,
 };
 
 use crate::physical_runtime::{

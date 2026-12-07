@@ -46,7 +46,7 @@ pub(crate) use trace::RecoveryIntegrityIngressTrace;
 
 #[cfg(test)]
 mod owner_valid_compile_contracts {
-    use worth_store_physical_integrity::*;
+    use worth_store_physical_format::integrity::*;
 
     use super::*;
 

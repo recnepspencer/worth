@@ -1,5 +1,5 @@
 use worth_store_physical_backend::ArtifactTreeFailureKind;
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalIntegrityRejection};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalIntegrityRejection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalWorkRecoveryIngressRejection {

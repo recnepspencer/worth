@@ -1,5 +1,5 @@
+use worth_store_physical_format::integrity::IntegrityValidatedCheckpointStreamHeader;
 use worth_store_physical_format::PhysicalCheckpointIdentity;
-use worth_store_physical_integrity::IntegrityValidatedCheckpointStreamHeader;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{ObservedRecoverySource, RecoveryIntegrityIngressRejection};

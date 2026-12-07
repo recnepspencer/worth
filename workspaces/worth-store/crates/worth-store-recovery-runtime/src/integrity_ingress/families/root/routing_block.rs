@@ -1,5 +1,5 @@
+use worth_store_physical_format::integrity::IntegrityValidatedRootRoutingBlock;
 use worth_store_physical_format::{CurrentPhysicalRecordPlacement, ManifestBlockReference};
-use worth_store_physical_integrity::IntegrityValidatedRootRoutingBlock;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{

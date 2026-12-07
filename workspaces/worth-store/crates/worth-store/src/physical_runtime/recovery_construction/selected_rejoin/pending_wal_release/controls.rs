@@ -80,7 +80,7 @@ pub(super) fn observe(
     format: PhysicalRecordFormatDeclaration,
     claim: &VerifiedPendingWalReleaseCustody,
     recovery_allocation: PhysicalRecoveryAllocationAdmission,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
 ) -> Result<Controls, Denial> {
     let (expected_source, expected_published) = claim.topologies().ok_or(Denial::RoutingFrame)?;
     let mut source_builder = PhysicalInventoryTranscriptBuilderV1::new(

@@ -1,5 +1,5 @@
 use {worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::EXTENT_PAYLOAD_BYTES, worth_store_testkit_store::physical_record_journeys::manifest_fixture::IndependentExtentRoute, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::arena_range_bytes, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::completed, worth_store_testkit_store::physical_record_journeys::configuration, worth_store_testkit_store::physical_record_journeys::manifest_fixture::current_extent_route, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::extent_frame_fixture::extent_payload, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::prepare, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::prepare_extent_rewrite, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_from_reader, worth_store_testkit_store::physical_record_journeys::durability_admission::managed_mutation::extent_record_rewrite::read_record, worth_store_testkit_store::physical_record_journeys::serving_from_initialization};
-use worth_store_physical_integrity::validate_extent_arena_frame;
+use worth_store_physical_format::integrity::validate_extent_arena_frame;
 
 #[test]
 fn held_reader_prevents_reuse_and_reused_frame_rejects_forged_old_route() {
@@ -62,38 +62,42 @@ fn held_reader_prevents_reuse_and_reused_frame_rejects_forged_old_route() {
         )
         .unwrap()
     };
-    let new_scope = worth_store_physical_integrity::PhysicalArtifactScope::extent_manifest(
+    let new_scope = worth_store_physical_format::integrity::PhysicalArtifactScope::extent_manifest(
         store,
         format.declaration(),
         scoped_placement(new_identity, new_route),
-        worth_store_physical_integrity::PhysicalByteRange::new(new_route.offset, 104).unwrap(),
+        worth_store_physical_format::integrity::PhysicalByteRange::new(new_route.offset, 104)
+            .unwrap(),
     );
     assert!(matches!(
         validate_extent_arena_frame(
-            worth_store_physical_integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
+            worth_store_physical_format::integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
                 &frame[..104]
             ),
-            worth_store_physical_integrity::ExtentArenaFrameExpectation::Manifest(new_scope),
+            worth_store_physical_format::integrity::ExtentArenaFrameExpectation::Manifest(
+                new_scope
+            ),
         )
         .0,
-        worth_store_physical_integrity::ExtentArenaFrameIntegrityValidation::Manifest(_)
+        worth_store_physical_format::integrity::ExtentArenaFrameIntegrityValidation::Manifest(_)
     ));
-    let old_scope = worth_store_physical_integrity::PhysicalArtifactScope::extent_manifest(
+    let old_scope = worth_store_physical_format::integrity::PhysicalArtifactScope::extent_manifest(
         store,
         format.declaration(),
         scoped_placement(old_identity, old_route),
-        worth_store_physical_integrity::PhysicalByteRange::new(old_route.offset, 104).unwrap(),
+        worth_store_physical_format::integrity::PhysicalByteRange::new(old_route.offset, 104)
+            .unwrap(),
     );
     assert!(
         matches!(
             validate_extent_arena_frame(
-                worth_store_physical_integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
+                worth_store_physical_format::integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
                     &frame[..104]
                 ),
-                worth_store_physical_integrity::ExtentArenaFrameExpectation::Manifest(old_scope),
+                worth_store_physical_format::integrity::ExtentArenaFrameExpectation::Manifest(old_scope),
             )
             .0,
-            worth_store_physical_integrity::ExtentArenaFrameIntegrityValidation::Rejected(_)
+            worth_store_physical_format::integrity::ExtentArenaFrameIntegrityValidation::Rejected(_)
         ),
         "a forged old route must not accept the new extent frame as stale bytes"
     );

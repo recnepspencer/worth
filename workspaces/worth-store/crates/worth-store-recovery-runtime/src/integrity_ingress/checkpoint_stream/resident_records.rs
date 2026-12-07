@@ -5,7 +5,7 @@ use worth_store::physical_runtime::{
     PhysicalRecoveryReadAllocation, PhysicalRecoveryRejoinResidentDenial,
     SharedCheckpointAdmissionDenial, SharedRecoveryCheckpoint,
 };
-use worth_store_physical_integrity::ValidatedCheckpointStreamAssembly;
+use worth_store_physical_format::integrity::ValidatedCheckpointStreamAssembly;
 
 use super::CheckpointStreamAdmissionFailure as Failure;
 
@@ -74,8 +74,8 @@ impl<'window, 'owner> RecordEvidenceAllocation<'window, 'owner> {
     pub(in crate::integrity_ingress) fn consume_binding(
         &mut self,
         rebuilder: &mut worth_store::physical_runtime::StoreRecoveryCheckpointBindingRebuilder,
-        binding: &worth_store_physical_integrity::IntegrityValidatedCheckpointBinding<'_>,
-        record: worth_store_physical_integrity::UntrustedPhysicalArtifact<'_>,
+        binding: &worth_store_physical_format::integrity::IntegrityValidatedCheckpointBinding<'_>,
+        record: worth_store_physical_format::integrity::UntrustedPhysicalArtifact<'_>,
     ) -> Result<(), Failure> {
         rebuilder
             .consume(binding, record, self.window)

@@ -1,5 +1,5 @@
 pub(crate) use std::time::Duration;
-pub(crate) use worth_store_physical_integrity::PhysicalIntegrityObservationOutcome;
+pub(crate) use worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome;
 pub(crate) use {
     crate::physical_record_journeys::integrity_scrub::pressure_world::read_record,
     crate::physical_record_journeys::integrity_scrub::pressure_world::snapshot,

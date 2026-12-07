@@ -10,12 +10,12 @@ pub(crate) use {
     worth_store::physical_runtime::RecoveryDiscoveryArtifact,
 };
 pub(crate) use {
-    worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily,
-    worth_store_physical_format::RecordArtifactFile,
+    worth_store_physical_format::integrity::PhysicalDamageCause,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
 };
 pub(crate) use {
-    worth_store_physical_integrity::PhysicalDamageCause,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
+    worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily,
+    worth_store_physical_format::RecordArtifactFile,
 };
 pub(crate) use {
     worth_store_recovery_runtime::PhysicalRecoveryBlockKind,

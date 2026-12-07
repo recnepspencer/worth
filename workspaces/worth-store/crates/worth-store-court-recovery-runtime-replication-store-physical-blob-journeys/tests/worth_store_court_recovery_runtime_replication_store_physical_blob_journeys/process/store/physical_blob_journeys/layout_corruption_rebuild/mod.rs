@@ -131,7 +131,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
     assert_eq!(window.scope.btree_node_identity().unwrap().0, target_record);
     assert!(matches!(
         window.outcome,
-        worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(
+        worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(
             localization
         )) if localization.scope().btree_node_identity().unwrap().0 == target_record
     ));

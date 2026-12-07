@@ -4,7 +4,7 @@ use tempfile::tempdir;
 
 use {
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope,
+    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
 };
 
@@ -17,7 +17,7 @@ fn disjoint_read_bindings_progress_through_independent_routes() {
         admitted_named_contract("store.physical.work.right-read", 912, 1);
     let profile =
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
-            security_scope(witness),
+            custody_scope(witness),
             [
                 read_dependency(left_admission.clone()),
                 read_dependency(right_admission.clone()),

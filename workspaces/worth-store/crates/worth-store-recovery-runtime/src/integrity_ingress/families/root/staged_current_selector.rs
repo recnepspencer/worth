@@ -1,7 +1,7 @@
-use worth_store_physical_format::{DurableRootSelector, RootSelectorRole};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     IntegrityValidatedCurrentRootSelector, UntrustedPhysicalArtifact,
 };
+use worth_store_physical_format::{DurableRootSelector, RootSelectorRole};
 
 use super::super::super::RecoveryIntegrityIngressRejection;
 

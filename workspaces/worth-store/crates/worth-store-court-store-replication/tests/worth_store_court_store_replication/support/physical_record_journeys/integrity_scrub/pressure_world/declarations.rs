@@ -4,15 +4,15 @@ pub(crate) use {
     std::path::PathBuf,
 };
 pub(crate) use {
+    worth_store_physical_format::integrity::PhysicalArtifactScope,
+    worth_store_physical_format::integrity::PhysicalByteRange,
+};
+pub(crate) use {
     worth_store_physical_format::PhysicalArtifactReadTarget,
     worth_store_physical_format::PhysicalGeneration,
     worth_store_physical_format::PhysicalGenerationAuthority,
     worth_store_physical_format::PhysicalPageId, worth_store_physical_format::PhysicalSegmentId,
     worth_store_physical_format::RecordArtifactFile,
-};
-pub(crate) use {
-    worth_store_physical_integrity::PhysicalArtifactScope,
-    worth_store_physical_integrity::PhysicalByteRange,
 };
 pub(crate) use {
     worth_store_testkit_store::durable_publication,
@@ -89,11 +89,11 @@ impl PressureWorld {
                         segment: page.segment(),
                         generation: page.data_generation(),
                     }),
-                    worth_store_physical_integrity::PhysicalArtifactScope::inline_page(
+                    worth_store_physical_format::integrity::PhysicalArtifactScope::inline_page(
                         serving.store_identity(),
                         format.declaration(),
                         cell,
-                        worth_store_physical_integrity::PhysicalByteRange::new(
+                        worth_store_physical_format::integrity::PhysicalByteRange::new(
                             u64::from(page.frame_index()) * u64::from(PAGE_BYTES),
                             u64::from(PAGE_BYTES),
                         )

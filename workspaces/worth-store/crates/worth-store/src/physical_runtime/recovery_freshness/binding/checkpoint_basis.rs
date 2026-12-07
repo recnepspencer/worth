@@ -1,9 +1,9 @@
 use std::num::NonZeroU64;
 
-use worth_store_physical_format::CheckpointSelectiveRecordAggregate;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     IntegrityValidatedCheckpointBinding, UntrustedPhysicalArtifact, VerifiedCheckpointFacts,
 };
+use worth_store_physical_format::CheckpointSelectiveRecordAggregate;
 
 use crate::physical_runtime::durability::PhysicalBindingDecodingContext;
 use crate::physical_runtime::{

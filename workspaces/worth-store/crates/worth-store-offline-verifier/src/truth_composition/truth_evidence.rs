@@ -1,9 +1,4 @@
 use std::path::{Path, PathBuf};
-use worth_store_security::{
-    StoreAuthenticityResult, StoreAuthenticityResultKind, StoreCustodyPosture,
-    StoreSecurityScopeAdmissionReceipt, StoreSecurityScopeAdmissionReceiptId,
-    StoreSecurityScopeIdentity,
-};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OfflineSecurityEvidencePosture {
@@ -28,15 +23,10 @@ pub struct OfflineFileTruthEvidence {
     authenticity: OfflineSecurityEvidencePosture,
     custody: OfflineSecurityEvidencePosture,
     recovery_availability: OfflineRecoveryAvailability,
-    security_scope: Option<StoreSecurityScopeIdentity>,
-    security_scope_receipt: Option<StoreSecurityScopeAdmissionReceiptId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OfflineTruthEvidenceAdmissionDenial {
-    DigestIdentityMismatch,
-    SecurityScopeMismatch,
-    CustodyNotAdmitted,
     DuplicatePhysicalSource,
     AllocationFailed,
     OwnedAllocationBudgetExceeded { admitted: u64, limit: u64 },
@@ -50,14 +40,13 @@ impl OfflineFileTruthEvidence {
             authenticity: OfflineSecurityEvidencePosture::Unavailable,
             custody: OfflineSecurityEvidencePosture::Unavailable,
             recovery_availability: OfflineRecoveryAvailability::Unknown,
-            security_scope: None,
-            security_scope_receipt: None,
         }
     }
     pub const fn with_expected_digest(mut self, digest: [u8; 32]) -> Self {
         self.expected_digest = Some(digest);
         self
     }
+    #[cfg(test)]
     pub(crate) const fn with_authenticity(
         mut self,
         posture: OfflineSecurityEvidencePosture,
@@ -65,6 +54,7 @@ impl OfflineFileTruthEvidence {
         self.authenticity = posture;
         self
     }
+    #[cfg(test)]
     pub(crate) const fn with_custody(mut self, posture: OfflineSecurityEvidencePosture) -> Self {
         self.custody = posture;
         self
@@ -76,34 +66,6 @@ impl OfflineFileTruthEvidence {
     ) -> Self {
         self.recovery_availability = availability;
         self
-    }
-    pub fn from_admitted_security_evidence(
-        path: impl Into<PathBuf>,
-        expected_digest: [u8; 32],
-        authenticity: StoreAuthenticityResult<[u8; 32]>,
-        security_scope: StoreSecurityScopeAdmissionReceipt,
-    ) -> Result<Self, OfflineTruthEvidenceAdmissionDenial> {
-        if authenticity.kind() != StoreAuthenticityResultKind::Verified
-            || authenticity.physical_identity() != expected_digest
-        {
-            return Err(OfflineTruthEvidenceAdmissionDenial::DigestIdentityMismatch);
-        }
-        if authenticity.scope_identity() != security_scope.identity() {
-            return Err(OfflineTruthEvidenceAdmissionDenial::SecurityScopeMismatch);
-        }
-        if !matches!(
-            security_scope.identity().custody_posture(),
-            StoreCustodyPosture::InternalStoreCustody
-                | StoreCustodyPosture::ExportPrepared
-                | StoreCustodyPosture::Readmitted
-        ) {
-            return Err(OfflineTruthEvidenceAdmissionDenial::CustodyNotAdmitted);
-        }
-        Ok(Self::new(path)
-            .with_expected_digest(expected_digest)
-            .with_authenticity(OfflineSecurityEvidencePosture::Confirmed)
-            .with_custody(OfflineSecurityEvidencePosture::Confirmed)
-            .with_security_scope(security_scope))
     }
     pub fn path(&self) -> &Path {
         &self.path
@@ -119,18 +81,6 @@ impl OfflineFileTruthEvidence {
     }
     pub const fn recovery_availability(&self) -> OfflineRecoveryAvailability {
         self.recovery_availability
-    }
-    pub const fn security_scope(&self) -> Option<StoreSecurityScopeIdentity> {
-        self.security_scope
-    }
-    pub const fn security_scope_receipt(&self) -> Option<StoreSecurityScopeAdmissionReceiptId> {
-        self.security_scope_receipt
-    }
-
-    const fn with_security_scope(mut self, receipt: StoreSecurityScopeAdmissionReceipt) -> Self {
-        self.security_scope = Some(receipt.identity());
-        self.security_scope_receipt = Some(receipt.receipt_id());
-        self
     }
 }
 

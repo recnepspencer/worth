@@ -50,14 +50,14 @@ fn crc_valid_noncanonical_successor_metadata_is_rejected() {
                     worth_store_recovery_runtime::PhysicalRecoverySuccessorCandidateDenial::RootProtocol {
                         artifact,
                         denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                            worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                         ),
                         ..
                     }
                 )) if artifact == expected
-                    && localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::MalformedStructure
-                    && localization.damaged_range() == worth_store_physical_integrity::PhysicalByteRange::new(36, 8).unwrap()
-                    && localization.field() == Some(worth_store_physical_integrity::PhysicalFormatField::Reserved)
+                    && localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::MalformedStructure
+                    && localization.damaged_range() == worth_store_physical_format::integrity::PhysicalByteRange::new(36, 8).unwrap()
+                    && localization.field() == Some(worth_store_physical_format::integrity::PhysicalFormatField::Reserved)
                 ),
                 "unexpected successor free-space denial: {:?}",
                 blocked.evidence().planning_denial

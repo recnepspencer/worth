@@ -1,8 +1,8 @@
 use std::num::NonZeroU64;
 
 use worth_proof::TransitionOutcome;
+use worth_store_physical_format::integrity::{validate_wal_frame, UntrustedPhysicalArtifact};
 use worth_store_physical_format::wal_frame::{encode_wal_frame_v1, WalFrameV1EncodeRequest};
-use worth_store_physical_integrity::{validate_wal_frame, UntrustedPhysicalArtifact};
 
 use super::*;
 use crate::physical_runtime::{
@@ -68,7 +68,8 @@ fn c4_observation_cannot_be_substituted_during_segment_assembly() {
         scope,
     )
     .0;
-    let worth_store_physical_integrity::WalFrameIntegrityValidation::Intact(validated) = validation
+    let worth_store_physical_format::integrity::WalFrameIntegrityValidation::Intact(validated) =
+        validation
     else {
         panic!("fixture frame must be intact")
     };

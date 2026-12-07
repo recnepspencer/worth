@@ -1,9 +1,9 @@
 use worth_store::physical_runtime::RecoveryDiscoveryArtifact;
+use worth_store_physical_format::integrity::PhysicalArtifactScope;
 use worth_store_physical_format::{
     integrity_declarations::PhysicalIntegrityArtifactFamily as Family,
     RecordArtifactFile as Artifact, RootSelectorRole,
 };
-use worth_store_physical_integrity::PhysicalArtifactScope;
 
 pub(super) fn matches_artifact(
     artifact: &RecoveryDiscoveryArtifact,

@@ -1,12 +1,12 @@
 //! Complete checkpoint-source Batch/Accumulator admission from witnessed media.
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::integrity::VerifiedCheckpointStream;
 use worth_store_physical_format::{
     decode_blob_record, BlobReclaimSourceBasisV1, BlobReclaimSourceKind, BlobRecordKind,
     BlobRecordV1, PersistedRecordIdentity, PhysicalRecordFormatDeclaration,
     ReleaseCheckpointBatchV1, ReleasedDropCumulativeEvidenceV1, ReleasedDropWalFateWitnessV1,
 };
-use worth_store_physical_integrity::VerifiedCheckpointStream;
 
 use super::{
     checks::{require_addressed_fate, require_frame, verify_lineage},

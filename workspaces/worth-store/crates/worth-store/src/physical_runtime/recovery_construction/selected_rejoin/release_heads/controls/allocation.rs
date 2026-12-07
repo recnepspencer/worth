@@ -3,8 +3,8 @@
 //! existing separate admission until their ordinary path is cut over.
 
 use worth_store_physical_backend::BoundedRecoveryFilesystemDiscovery;
+use worth_store_physical_format::integrity::IntegrityValidatedSelectedExtentPayload;
 use worth_store_physical_format::{DurableExtentRecordPlacement, PhysicalRecordFormatDeclaration};
-use worth_store_physical_integrity::IntegrityValidatedSelectedExtentPayload;
 
 use super::super::super::{
     control_frames::{read_extent, read_extent_with_resident, SelectedArtifactSlice},

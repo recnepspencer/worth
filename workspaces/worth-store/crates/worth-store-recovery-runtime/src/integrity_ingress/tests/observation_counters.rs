@@ -4,17 +4,17 @@ use worth_store::physical_runtime::{
     FilesystemAccessPosture, FilesystemMediaAdmission, PhysicalRuntimeAdmission, PhysicalStore,
     QualifiedRecoveryFilesystemMedia,
 };
-use worth_store_physical_format::store_namespace::{
-    ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
-};
-use worth_store_physical_format::PhysicalRecordFormatDeclaration;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     BootstrapCatalogIntegrityValidation, IndeterminatePhysicalIntegrityCause,
     IndeterminatePhysicalIntegrityPosture, PhysicalArtifactScope, PhysicalBlastRadius,
     PhysicalByteRange, PhysicalDamageCause, PhysicalDamageLocalization, PhysicalIntegrityRejection,
     PhysicalIntegrityVersionAxis, UnknownPhysicalIntegrityCause, UnknownPhysicalIntegrityPosture,
     UnsupportedPhysicalIntegrityVersion,
 };
+use worth_store_physical_format::store_namespace::{
+    ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
+};
+use worth_store_physical_format::PhysicalRecordFormatDeclaration;
 
 use super::super::{
     admitted_artifact::IntegrityAdmittedRecoveryArtifact, observe_absent_recovery_artifact,

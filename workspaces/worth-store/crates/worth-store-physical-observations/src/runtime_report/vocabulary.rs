@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::*;
+use worth_store_physical_format::integrity::*;
 
 pub(super) fn family(
     value: worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily,

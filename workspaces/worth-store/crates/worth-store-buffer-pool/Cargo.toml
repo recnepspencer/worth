@@ -11,11 +11,9 @@
 
 [dependencies]
 worth-execution = { path = "../../../../crates/worth-execution" }
-worth-store-physical-integrity.workspace = true
 worth-store-physical-format.workspace = true
-worth-store-security.workspace = true
 [dev-dependencies]
-"worth-store-physical-integrity" = { "workspace" = true, "features" = ["test-support"] }
+"worth-store-physical-format" = { "workspace" = true, "features" = ["certification-test-authority"] }
 
 
 [features]

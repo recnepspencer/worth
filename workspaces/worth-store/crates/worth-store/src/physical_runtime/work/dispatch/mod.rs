@@ -28,7 +28,7 @@ pub enum PhysicalDispatchDenial {
         operation: PhysicalWorkOperationFamily,
         route: PhysicalDispatchRoute,
     },
-    /// A residency claim names another store, frame or security scope than
+    /// A residency claim names another store, frame or custody scope than
     /// the work it would admit.
     ResidencyWorkMismatch,
 }

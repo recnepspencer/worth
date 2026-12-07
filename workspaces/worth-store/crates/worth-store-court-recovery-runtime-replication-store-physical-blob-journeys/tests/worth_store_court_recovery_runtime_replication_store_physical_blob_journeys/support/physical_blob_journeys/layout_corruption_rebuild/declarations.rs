@@ -21,8 +21,8 @@ pub(crate) use {
     worth_store::physical_runtime::ServingPhysicalRuntime,
 };
 pub(crate) use {
-    worth_store_physical_integrity::PhysicalIntegrityObservationOutcome,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
+    worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
 };
 
 pub(crate) use {

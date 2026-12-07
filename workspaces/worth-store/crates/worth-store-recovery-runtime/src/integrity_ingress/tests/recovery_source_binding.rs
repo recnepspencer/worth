@@ -4,14 +4,14 @@ use worth_store::physical_runtime::{
     FilesystemAccessPosture, FilesystemMediaAdmission, PhysicalRuntimeAdmission, PhysicalStore,
     QualifiedRecoveryFilesystemMedia,
 };
-use worth_store_physical_format::{
-    BootstrapCatalog, CurrentRootCatalogEntry, CurrentRootCatalogGeneration, DurableRootSelector,
-    PhysicalRecordFormatDeclaration, RootSelectorIdentity, RootSelectorRole, ROOT_SELECTOR_BYTES,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_bootstrap_catalog, validate_current_root_selector,
     CurrentRootSelectorIntegrityValidation, IntegrityValidatedCurrentRootSelector,
     PhysicalArtifactScope, PhysicalByteRange,
+};
+use worth_store_physical_format::{
+    BootstrapCatalog, CurrentRootCatalogEntry, CurrentRootCatalogGeneration, DurableRootSelector,
+    PhysicalRecordFormatDeclaration, RootSelectorIdentity, RootSelectorRole, ROOT_SELECTOR_BYTES,
 };
 
 use super::super::admitted_artifact::IntegrityAdmittedRecoveryArtifact;

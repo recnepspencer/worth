@@ -59,7 +59,7 @@ fn proof_lifetime_denials_are_unavailable_without_accusing_resident_bytes() {
 
 #[test]
 fn validated_damage_and_unsupported_format_remain_distinct() {
-    use worth_store_physical_integrity::{
+    use worth_store_physical_format::integrity::{
         PhysicalBlastRadius, PhysicalByteRange, PhysicalDamageCause, PhysicalDamageLocalization,
         PhysicalIntegrityRejection, PhysicalIntegrityVersionAxis,
         UnsupportedPhysicalIntegrityVersion,
@@ -112,7 +112,7 @@ fn validated_damage_and_unsupported_format_remain_distinct() {
 
 #[test]
 fn selected_chunk_identity_and_projection_mismatches_are_not_local_crc_damage() {
-    use worth_store_physical_integrity::{
+    use worth_store_physical_format::integrity::{
         ExtentChunkProjectionDenial, PhysicalBlastRadius, PhysicalByteRange, PhysicalDamageCause,
         PhysicalDamageLocalization, PhysicalFormatField, PhysicalIntegrityRejection,
     };
@@ -165,7 +165,7 @@ fn frame_generation_change_preserves_the_exact_residency_form() {
     );
 }
 
-fn fixture_scope() -> worth_store_physical_integrity::PhysicalArtifactScope {
+fn fixture_scope() -> worth_store_physical_format::integrity::PhysicalArtifactScope {
     use worth_store_physical_format::store_namespace::{
         ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
     };
@@ -178,11 +178,11 @@ fn fixture_scope() -> worth_store_physical_integrity::PhysicalArtifactScope {
     let format = worth_store_physical_format::PhysicalRecordFormatDeclaration::builder()
         .admit()
         .unwrap();
-    worth_store_physical_integrity::PhysicalArtifactScope::root_manifest(
+    worth_store_physical_format::integrity::PhysicalArtifactScope::root_manifest(
         store,
         format,
         1,
-        worth_store_physical_integrity::PhysicalByteRange::new(0, 64).unwrap(),
+        worth_store_physical_format::integrity::PhysicalByteRange::new(0, 64).unwrap(),
     )
     .unwrap()
 }

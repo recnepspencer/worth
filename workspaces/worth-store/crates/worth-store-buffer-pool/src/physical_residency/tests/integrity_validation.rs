@@ -1,9 +1,9 @@
 use super::*;
-use worth_store_physical_format::PhysicalRecordFormatDeclaration;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     PhysicalArtifactScope, PhysicalByteRange, PhysicalIntegrityValidationDigest,
     PhysicalIntegrityValidationMechanism, PhysicalIntegrityValidationRecord,
 };
+use worth_store_physical_format::PhysicalRecordFormatDeclaration;
 
 fn validation(
     identity: worth_store_physical_format::store_namespace::StableStoreIdentity,

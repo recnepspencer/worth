@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::VerifiedCheckpointCompactionCutover;
+use worth_store_physical_format::integrity::VerifiedCheckpointCompactionCutover;
 
 use super::PhysicalCheckpointBase;
 

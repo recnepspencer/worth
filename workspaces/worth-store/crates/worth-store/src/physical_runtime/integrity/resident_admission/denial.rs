@@ -1,5 +1,5 @@
 use worth_store_buffer_pool::CleanFrameIntegrityValidationDenial;
-use worth_store_physical_integrity::PhysicalIntegrityRejection;
+use worth_store_physical_format::integrity::PhysicalIntegrityRejection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum ResidentIntegrityAdmissionDenial {
@@ -10,8 +10,10 @@ pub(in crate::physical_runtime) enum ResidentIntegrityAdmissionDenial {
     RetainedRecordInvalidated,
     RetainedRecordChanged,
     Validation(PhysicalIntegrityRejection),
-    BootstrapScopeMismatch(worth_store_physical_integrity::BootstrapCatalogScopeMismatch),
-    BootstrapUnsupportedFormat(worth_store_physical_integrity::BootstrapCatalogUnsupportedFormat),
+    BootstrapScopeMismatch(worth_store_physical_format::integrity::BootstrapCatalogScopeMismatch),
+    BootstrapUnsupportedFormat(
+        worth_store_physical_format::integrity::BootstrapCatalogUnsupportedFormat,
+    ),
     Frame(CleanFrameIntegrityValidationDenial),
 }
 

@@ -9,8 +9,8 @@ use crate::physical_runtime::{
 };
 use std::{num::NonZeroU64, path::Path};
 use worth_proof::TransitionOutcome;
+use worth_store_physical_format::integrity::*;
 use worth_store_physical_format::*;
-use worth_store_physical_integrity::*;
 
 pub(super) fn coordination() -> (
     tempfile::TempDir,

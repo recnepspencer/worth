@@ -1,15 +1,15 @@
-use worth_store_physical_format::{
-    checkpoint_certificate_frame_bytes, decode_checkpoint_certificate,
-    CHECKPOINT_BINDING_COMPACTION_HEADER_RECORD_BYTES, CHECKPOINT_BINDING_RECORD_PREFIX_BYTES,
-    CHECKPOINT_CERTIFICATE_PREFIX_BYTES, CHECKPOINT_DIRTY_FRAME_RECORD_BYTES,
-    CHECKPOINT_STREAM_HEADER_RECORD_BYTES,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     project_checkpoint_binding_frame_length, validate_checkpoint_binding,
     validate_checkpoint_binding_compaction, validate_checkpoint_dirty_basis,
     validate_checkpoint_footer, CheckpointBindingCompactionIntegrityValidation,
     CheckpointBindingIntegrityValidation, CheckpointDirtyBasisIntegrityValidation,
     CheckpointFooterIntegrityValidation, CheckpointFooterValidationBasis, PhysicalArtifactScope,
+};
+use worth_store_physical_format::{
+    checkpoint_certificate_frame_bytes, decode_checkpoint_certificate,
+    CHECKPOINT_BINDING_COMPACTION_HEADER_RECORD_BYTES, CHECKPOINT_BINDING_RECORD_PREFIX_BYTES,
+    CHECKPOINT_CERTIFICATE_PREFIX_BYTES, CHECKPOINT_DIRTY_FRAME_RECORD_BYTES,
+    CHECKPOINT_STREAM_HEADER_RECORD_BYTES,
 };
 
 use crate::integrity_ingress::OwnerCheckpointProjection;
@@ -34,7 +34,7 @@ pub(super) struct CheckpointBodyAdmission<'media> {
     compaction: IntegrityAdmittedCheckpointBindingCompaction<'media>,
     bindings: Vec<IntegrityAdmittedCheckpointBinding<'media>>,
     certificates: Vec<(
-        worth_store_physical_integrity::PhysicalByteRange,
+        worth_store_physical_format::integrity::PhysicalByteRange,
         &'media [u8],
     )>,
 }

@@ -1,11 +1,11 @@
 use worth_store::physical_runtime::{
     BoundedRecoveryFilesystemDiscovery, ObservedRecoveryArtifact, PhysicalRecoveryReadAllocation,
 };
+use worth_store_physical_format::integrity::{PhysicalDamageCause, PhysicalIntegrityRejection};
 use worth_store_physical_format::{
     DurablePhysicalRootManifest, DurableRootSelector, PhysicalRecordFormatDeclaration,
     RootSelectorRole,
 };
-use worth_store_physical_integrity::{PhysicalDamageCause, PhysicalIntegrityRejection};
 use worth_store_recovery_physics::{
     observe_structured_physical_root_candidate, PhysicalRootManifestDenial,
     PhysicalRootSelectorDenial, PhysicalRootSlotObservation,

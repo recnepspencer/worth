@@ -111,11 +111,11 @@ fn checksum_valid_wrong_pending_scope_is_rejected_before_owner_interpretation() 
         observations[0].outcome(),
         worth_store::physical_runtime::PhysicalWorkRecoveryAdmissionOutcome::Rejected {
             rejection: worth_store::physical_runtime::PhysicalWorkRecoveryIngressRejection::Integrity(
-                worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
             ),
             ..
         } if localization.cause()
-            == worth_store_physical_integrity::PhysicalDamageCause::ArtifactIdentityMismatch
+            == worth_store_physical_format::integrity::PhysicalDamageCause::ArtifactIdentityMismatch
     ));
     let counters = serving.physical_recovery_admission_counters();
     assert_eq!(counters.attempted(), 1);

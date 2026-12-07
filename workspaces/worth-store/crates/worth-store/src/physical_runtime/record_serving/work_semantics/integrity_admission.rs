@@ -1,13 +1,13 @@
 use std::ops::Range;
 
-use worth_store_physical_format::{
-    store_namespace::StableStoreIdentity, DurableExtentManifest, DurableExtentRecordPlacement,
-    DurableInlineRecordPlacement, ExtentChunkCoordinate, PhysicalRecordFormatDeclaration,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     ExtentChunkProjectionDenial, InlineRecordProjectionDenial, PhysicalArtifactScope,
     PhysicalBlastRadius, PhysicalByteRange, PhysicalDamageCause, PhysicalFormatField,
     PhysicalIntegrityRejection,
+};
+use worth_store_physical_format::{
+    store_namespace::StableStoreIdentity, DurableExtentManifest, DurableExtentRecordPlacement,
+    DurableInlineRecordPlacement, ExtentChunkCoordinate, PhysicalRecordFormatDeclaration,
 };
 
 use super::super::residency::frame_loading::LoadedPhysicalFrame;
@@ -125,7 +125,7 @@ fn admitted_clean_page(
 
 pub(in crate::physical_runtime::record_serving) struct AdmittedCleanExtentManifest {
     pub manifest: DurableExtentManifest,
-    pub membership: worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+    pub membership: worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
 }
 
 pub(in crate::physical_runtime::record_serving) struct AdmittedCleanExtentChunk {
@@ -190,7 +190,7 @@ pub(in crate::physical_runtime::record_serving) fn admit_extent_chunk(
     store: StableStoreIdentity,
     format: PhysicalRecordFormatDeclaration,
     coordinate: ExtentChunkCoordinate,
-    membership: worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+    membership: worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
 ) -> Result<AdmittedCleanExtentChunk, CleanExtentAdmissionDenial> {
     let scope = PhysicalArtifactScope::extent_chunk(
         store,

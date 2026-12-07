@@ -1,5 +1,5 @@
+use worth_store_physical_format::integrity::IntegrityValidatedFreeSpaceHeader;
 use worth_store_physical_format::{FreeSpaceBlockReference, FreeSpaceHeaderScopeIdentity};
-use worth_store_physical_integrity::IntegrityValidatedFreeSpaceHeader;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{

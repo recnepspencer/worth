@@ -8,8 +8,8 @@ use {
 use {
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_contract,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::alternative_physical_witness,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope_from_authority,
+    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope,
+    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope_from_authority,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::validated_value,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
 };
@@ -48,7 +48,7 @@ fn semantic_basis_rejects_same_identity_and_revision_with_a_different_shape() {
 }
 
 #[test]
-fn request_security_scope_must_share_the_semantic_physical_witness() {
+fn request_custody_scope_must_share_the_semantic_physical_witness() {
     let (contract, identity, admission, witness) = admitted_contract(1);
     let fact = projection_fact(&contract, identity, witness, "security-scope");
     let basis =
@@ -58,14 +58,14 @@ fn request_security_scope_must_share_the_semantic_physical_witness() {
         worth_store::physical_runtime::PhysicalReadWorkRequest::new(
             request_scope(),
             basis,
-            security_scope(alternative_physical_witness()),
+            custody_scope(alternative_physical_witness()),
         ),
-        Err(worth_store::physical_runtime::PhysicalWorkSubmissionDenial::SecurityScopeWitnessMismatch)
+        Err(worth_store::physical_runtime::PhysicalWorkSubmissionDenial::CustodyScopeWitnessMismatch)
     );
 }
 
 #[test]
-fn profile_security_authority_rejects_a_foreign_admitted_receipt_before_retention() {
+fn profile_custody_authority_rejects_a_foreign_admitted_receipt_before_retention() {
     let root = tempdir().unwrap();
     let (contract, identity, admission, witness) = admitted_contract(1);
     let fact = projection_fact(&contract, identity, witness, "foreign-security-authority");
@@ -77,13 +77,13 @@ fn profile_security_authority_rejects_a_foreign_admitted_receipt_before_retentio
     let request = worth_store::physical_runtime::PhysicalReadWorkRequest::new(
         request_scope(),
         basis,
-        security_scope_from_authority("store.physical.foreign_authority", witness),
+        custody_scope_from_authority("store.physical.foreign_authority", witness),
     )
     .unwrap();
     let serving = serving_from_initialization_with_work_profile(
         root.path(),
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
+            custody_scope(witness),
             [admission],
         )
         .unwrap(),
@@ -95,7 +95,7 @@ fn profile_security_authority_rejects_a_foreign_admitted_receipt_before_retentio
             .submit(request)
             .into_raw(),
         worth_proof::TransitionOutcome::Denied(
-            worth_store::physical_runtime::PhysicalWorkSubmissionDenial::SecurityAuthorityMismatch
+            worth_store::physical_runtime::PhysicalWorkSubmissionDenial::CustodyAuthorityMismatch
         )
     ));
     assert_eq!(serving.close().work().declared(), 0);
@@ -119,13 +119,13 @@ fn installed_profile_rejects_an_exact_contract_from_another_physical_boundary() 
     let request = worth_store::physical_runtime::PhysicalReadWorkRequest::new(
         request_scope(),
         basis,
-        security_scope(alternate_witness),
+        custody_scope(alternate_witness),
     )
     .unwrap();
     let serving = serving_from_initialization_with_work_profile(
         root.path(),
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
+            custody_scope(witness),
             [installed],
         )
         .unwrap(),
@@ -338,14 +338,14 @@ fn installed_profile_rejects_a_different_valid_mutation_mask() {
     let request = worth_store::physical_runtime::PhysicalMutationWorkRequest::exact_write(
         request_scope(),
         basis,
-        security_scope(witness),
+        custody_scope(witness),
         worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement::BufferedWrite,
     )
     .unwrap();
     let serving = serving_from_initialization_with_work_profile(
         root.path(),
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
+            custody_scope(witness),
             [installed],
         )
         .unwrap(),

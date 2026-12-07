@@ -1,5 +1,5 @@
 use worth_store_buffer_pool::PhysicalFrameLease;
-use worth_store_physical_integrity::PhysicalIntegrityValidationRecord;
+use worth_store_physical_format::integrity::PhysicalIntegrityValidationRecord;
 
 #[expect(
     dead_code,

@@ -132,11 +132,11 @@ fn missing_and_truncated_manifest_blocks_retain_exact_typed_denials() {
         worth_store_recovery_runtime::PhysicalManifestObservationDenial::Integrity {
             reference,
             denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
             ),
         } if reference.generation() == 1
             && reference.block() == 1
-            && localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::Truncated
+            && localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::Truncated
     ));
     assert_eq!(undecodable.evidence().integrity_observation_count(), 1);
     assert!(matches!(
@@ -148,9 +148,9 @@ fn missing_and_truncated_manifest_blocks_retain_exact_typed_denials() {
                     observation.outcome(),
                     worth_store_recovery_runtime::PhysicalRecoveryIntegrityObservationOutcome::Rejected(
                         worth_store_recovery_runtime::PhysicalRecoveryIntegrityRejection::Integrity(
-                            worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                         )
-                    ) if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::Truncated
+                    ) if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::Truncated
                 )
     ));
 }

@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
 use worth_store::physical_runtime::{BoundedRecoveryFilesystemDiscovery, ReadGrant, UnchargedRead};
+use worth_store_physical_format::integrity::{
+    IntegrityValidatedExtentMembership, PhysicalArtifactScope, PhysicalByteRange,
+};
 use worth_store_physical_format::{
     DurableExtentManifest, DurableExtentRecordPlacement, ExtentArenaFrameLayout,
     ExtentChunkCoordinate, ExtentChunkFrame, PhysicalRecordFormatDeclaration, RecordArtifactFile,
     RecordFrameCoordinate,
-};
-use worth_store_physical_integrity::{
-    IntegrityValidatedExtentMembership, PhysicalArtifactScope, PhysicalByteRange,
 };
 use worth_store_recovery_physics::{
     PhysicalRedoTarget, PhysicalRedoTargetIdentity, RecoveryPageObservation,

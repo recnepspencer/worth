@@ -15,24 +15,24 @@ pub enum PhysicalWorkProfileDenial {
 
 #[derive(Debug, Clone)]
 pub struct PhysicalWorkProfileDeclaration {
-    security_authorities: Box<[[u8; 32]]>,
+    custody_authorities: Box<[[u8; 32]]>,
     aspects: Box<[PhysicalSignalAspectDeclaration]>,
     capacity: PhysicalWorkCapacity,
 }
 
 pub(super) struct PhysicalWorkProfileParts {
-    pub(super) security_authorities: Box<[[u8; 32]]>,
+    pub(super) custody_authorities: Box<[[u8; 32]]>,
     pub(super) aspects: Box<[PhysicalSignalAspectDeclaration]>,
     pub(super) capacity: PhysicalWorkCapacity,
 }
 
 impl PhysicalWorkProfileDeclaration {
     pub fn new(
-        security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+        custody: worth_store_physical_format::AdmittedStoreCustodyScope,
         source: impl IntoIterator<Item = StoreAspectContractAdmission>,
     ) -> Result<Self, PhysicalWorkProfileDenial> {
         Self::from_signal_aspects(
-            security,
+            custody,
             source
                 .into_iter()
                 .map(PhysicalSignalAspectDeclaration::from_contract),
@@ -40,19 +40,19 @@ impl PhysicalWorkProfileDeclaration {
     }
 
     pub fn from_signal_aspects(
-        security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+        custody: worth_store_physical_format::AdmittedStoreCustodyScope,
         source: impl IntoIterator<Item = PhysicalSignalAspectDeclaration>,
     ) -> Result<Self, PhysicalWorkProfileDenial> {
-        Self::from_security_authorities([security.authority_identity().fingerprint()], source)
+        Self::from_custody_authorities([custody.authority_identity().fingerprint()], source)
     }
 
-    fn from_security_authorities(
-        security_authorities: impl IntoIterator<Item = [u8; 32]>,
+    fn from_custody_authorities(
+        custody_authorities: impl IntoIterator<Item = [u8; 32]>,
         source: impl IntoIterator<Item = PhysicalSignalAspectDeclaration>,
     ) -> Result<Self, PhysicalWorkProfileDenial> {
-        let mut security_authorities = security_authorities.into_iter().collect::<Vec<_>>();
-        security_authorities.sort_unstable();
-        security_authorities.dedup();
+        let mut custody_authorities = custody_authorities.into_iter().collect::<Vec<_>>();
+        custody_authorities.sort_unstable();
+        custody_authorities.dedup();
         let mut aspects = source.into_iter().collect::<Vec<_>>();
         for aspect in &aspects {
             if aspect.families().is_empty() {
@@ -83,7 +83,7 @@ impl PhysicalWorkProfileDeclaration {
             return Err(PhysicalWorkProfileDenial::DuplicateAspectContract);
         }
         Ok(Self {
-            security_authorities: security_authorities.into_boxed_slice(),
+            custody_authorities: custody_authorities.into_boxed_slice(),
             aspects: aspects.into_boxed_slice(),
             capacity: PhysicalWorkCapacity::default(),
         })
@@ -91,20 +91,20 @@ impl PhysicalWorkProfileDeclaration {
 
     pub(in crate::physical_runtime) fn with_native_extensions(
         self,
-        security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+        custody: worth_store_physical_format::AdmittedStoreCustodyScope,
         source: impl IntoIterator<Item = PhysicalSignalAspectDeclaration>,
     ) -> Result<Self, PhysicalWorkProfileDenial> {
         let Self {
-            security_authorities,
+            custody_authorities,
             aspects,
             capacity,
         } = self;
-        let security_authorities = security_authorities
+        let custody_authorities = custody_authorities
             .into_vec()
             .into_iter()
-            .chain([security.authority_identity().fingerprint()]);
+            .chain([custody.authority_identity().fingerprint()]);
         let aspects = aspects.into_vec().into_iter().chain(source);
-        Self::from_security_authorities(security_authorities, aspects)
+        Self::from_custody_authorities(custody_authorities, aspects)
             .map(|profile| profile.with_capacity(capacity))
     }
 
@@ -114,7 +114,7 @@ impl PhysicalWorkProfileDeclaration {
     }
 
     pub fn identity(&self) -> PhysicalSignalProfileIdentity {
-        profile_identity(&self.security_authorities, &self.aspects, self.capacity)
+        profile_identity(&self.custody_authorities, &self.aspects, self.capacity)
     }
 
     pub const fn contract_count(&self) -> usize {
@@ -126,7 +126,7 @@ impl PhysicalWorkProfileDeclaration {
 
     pub(super) fn into_parts(self) -> PhysicalWorkProfileParts {
         PhysicalWorkProfileParts {
-            security_authorities: self.security_authorities,
+            custody_authorities: self.custody_authorities,
             aspects: self.aspects,
             capacity: self.capacity,
         }
@@ -135,7 +135,7 @@ impl PhysicalWorkProfileDeclaration {
 
 impl Default for PhysicalWorkProfileDeclaration {
     fn default() -> Self {
-        Self::from_security_authorities([], [])
+        Self::from_custody_authorities([], [])
             .expect("an empty physical work profile declares no aspect")
     }
 }

@@ -2,17 +2,17 @@
 //! leaves are streamed by `tier::routes`; no whole inventory map is retained.
 
 use worth_store_physical_backend::{BoundedRecoveryFilesystemDiscovery, PageAddress};
+use worth_store_physical_format::integrity::{
+    validate_free_space_membership_block, validate_segment_membership_block,
+    FreeSpaceMembershipBlockIntegrityValidation, PhysicalArtifactScope, PhysicalByteRange,
+    SegmentMembershipBlockIntegrityValidation, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
     FreeSpaceMembershipBlockScopeIdentity, PhysicalInventoryTranscriptBuilderV1,
     PhysicalInventoryTranscriptV1, PhysicalRecordFormatDeclaration, PhysicalTreeIdentity,
     RecordArtifactFile, RecordFreeSpaceManifestEntry, RecordSegmentPageManifestEntry,
     SegmentMembershipBlockScopeIdentity,
-};
-use worth_store_physical_integrity::{
-    validate_free_space_membership_block, validate_segment_membership_block,
-    FreeSpaceMembershipBlockIntegrityValidation, PhysicalArtifactScope, PhysicalByteRange,
-    SegmentMembershipBlockIntegrityValidation, UntrustedPhysicalArtifact,
 };
 
 use super::super::tier::routes::{RouteWalkStorage, VisitedNodes};

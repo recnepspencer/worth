@@ -116,7 +116,7 @@ enum CheckpointReleasePosture {
 
 fn checkpoint_posture(
     selected: &worth_store_recovery_physics::PhysicalSourceSelection,
-    stream: Option<&worth_store_physical_integrity::VerifiedCheckpointStream>,
+    stream: Option<&worth_store_physical_format::integrity::VerifiedCheckpointStream>,
 ) -> Result<CheckpointReleasePosture, ()> {
     let Some(checkpoint) = selected.checkpoint() else {
         return if stream.is_none() {

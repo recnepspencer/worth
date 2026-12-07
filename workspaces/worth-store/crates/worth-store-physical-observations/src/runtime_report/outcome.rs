@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
+use worth_store_physical_format::integrity::*;
 use worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily;
-use worth_store_physical_integrity::*;
 
 pub(super) fn project(outcome: PhysicalIntegrityObservationOutcome) -> Value {
     match outcome {

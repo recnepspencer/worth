@@ -1,7 +1,7 @@
 use worth_store::physical_runtime::{
     ObservedWalArtifact, RecoveryWalAllocationDenial, RecoveryWalIntegrityAdmissionDenial,
 };
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     PhysicalArtifactScope, PhysicalByteRange, WalFrameIntegrityValidation,
 };
 

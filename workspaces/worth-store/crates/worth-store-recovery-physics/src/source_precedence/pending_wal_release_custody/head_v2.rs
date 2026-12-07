@@ -2,8 +2,8 @@
 //! A keyed predecessor is proved from the actual selected WAL source path,
 //! never from the Store-wide tip or a lifetime manifest ancestry scan.
 
+use worth_store_physical_format::integrity::VerifiedCheckpointStream;
 use worth_store_physical_format::ReleasedDropWalFateWitnessV1;
-use worth_store_physical_integrity::VerifiedCheckpointStream;
 
 use super::{
     PendingReleaseCheckpointBase, PendingWalReleaseCustodyDenial, VerifiedPendingWalReleaseCustody,

@@ -161,14 +161,14 @@ fn hostile_successor_candidates_block_before_recovery_effects() {
                         artifact: worth_store_physical_format::RecordArtifactFile::RootManifest { generation: observed },
                         generation: denied,
                         denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                            worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(
+                            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(
                                 localization
                             )
                         ),
                     }
                 )) if observed == candidate_generation
                     && denied == candidate_generation
-                    && localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::WrongMagic
+                    && localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::WrongMagic
             ));
         } else {
             crate::production::writer_crash::successor_integrity_expectation::require(

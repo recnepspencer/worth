@@ -1,10 +1,10 @@
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     certification_crc32c_invocations, durable_artifact_checksum, DurableArtifactCrc32c,
     DurableFreeSpaceManifestHeader, FreeSpaceHeaderScopeIdentity,
     FreeSpaceMembershipBlockScopeIdentity, PhysicalFreeSpaceMembershipBlock, PhysicalGeneration,
     PhysicalTreeIdentity, RecordArtifactFile, RecordFrameCoordinate, RecordFreeSpaceManifestEntry,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use super::super::free_space::{
     admit_resident_free_space_header, admit_resident_free_space_membership_block,

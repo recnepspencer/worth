@@ -178,7 +178,7 @@ pub(super) fn prepare_wal_frame_command(
     let request = PhysicalMutationWorkRequest::wal_append(
         scope,
         port.record.wal_append_basis(),
-        port.record.security(),
+        port.record.custody(),
     )
     .map_err(PhysicalWalAppendFailureCause::SubmissionDenied)?;
     let receipt = match runtime

@@ -1,10 +1,10 @@
 //! Earlier C9 rejection is checked by named cause, not flattened to legacy invalidity.
 pub(crate) use {
-    worth_store_physical_integrity::PhysicalBlastRadius,
-    worth_store_physical_integrity::PhysicalByteRange,
-    worth_store_physical_integrity::PhysicalDamageCause as Cause,
-    worth_store_physical_integrity::PhysicalFormatField as Field,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
+    worth_store_physical_format::integrity::PhysicalBlastRadius,
+    worth_store_physical_format::integrity::PhysicalByteRange,
+    worth_store_physical_format::integrity::PhysicalDamageCause as Cause,
+    worth_store_physical_format::integrity::PhysicalFormatField as Field,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
 };
 pub(crate) use {
     worth_store_recovery_runtime::PhysicalRecoveryPlanningDenial as Planning,
@@ -32,7 +32,7 @@ pub(crate) fn require(actual: Option<Planning>, expected: Planning, hostile: &st
             generation,
             denial:
                 worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(
                         localization,
                     ),
                 ),
@@ -45,10 +45,10 @@ pub(crate) fn require(actual: Option<Planning>, expected: Planning, hostile: &st
     assert_eq!(generation, expected_generation);
     let (cause, range, field, blast) = if hostile == "conflicting" {
         (
-            worth_store_physical_integrity::PhysicalDamageCause::ArtifactIdentityMismatch,
-            worth_store_physical_integrity::PhysicalByteRange::new(48, 8).unwrap(),
-            worth_store_physical_integrity::PhysicalFormatField::TreeIdentity,
-            worth_store_physical_integrity::PhysicalBlastRadius::ReachableSubtree,
+            worth_store_physical_format::integrity::PhysicalDamageCause::ArtifactIdentityMismatch,
+            worth_store_physical_format::integrity::PhysicalByteRange::new(48, 8).unwrap(),
+            worth_store_physical_format::integrity::PhysicalFormatField::TreeIdentity,
+            worth_store_physical_format::integrity::PhysicalBlastRadius::ReachableSubtree,
         )
     } else {
         assert!(matches!(
@@ -56,10 +56,10 @@ pub(crate) fn require(actual: Option<Planning>, expected: Planning, hostile: &st
             "root-routing-child" | "segment-membership-child" | "free-space-child"
         ));
         (
-            worth_store_physical_integrity::PhysicalDamageCause::WrongMagic,
-            worth_store_physical_integrity::PhysicalByteRange::new(0, 8).unwrap(),
-            worth_store_physical_integrity::PhysicalFormatField::Magic,
-            worth_store_physical_integrity::PhysicalBlastRadius::CompleteArtifact,
+            worth_store_physical_format::integrity::PhysicalDamageCause::WrongMagic,
+            worth_store_physical_format::integrity::PhysicalByteRange::new(0, 8).unwrap(),
+            worth_store_physical_format::integrity::PhysicalFormatField::Magic,
+            worth_store_physical_format::integrity::PhysicalBlastRadius::CompleteArtifact,
         )
     };
     assert_eq!(localization.cause(), cause, "{hostile}");

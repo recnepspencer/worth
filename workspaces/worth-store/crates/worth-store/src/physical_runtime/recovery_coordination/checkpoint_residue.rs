@@ -9,8 +9,8 @@ use worth_store_physical_backend::{
     AdmittedRecoveryFilesystemMedia, ArtifactTreeFailure, BackendRecoveryArtifactExpectation,
     BackendRecoveryCleanupRemovalRequest,
 };
+use worth_store_physical_format::integrity::VerifiedCheckpointFacts;
 use worth_store_physical_format::PhysicalCheckpointIdentity;
-use worth_store_physical_integrity::VerifiedCheckpointFacts;
 
 use super::selected_checkpoint::RecoveryCheckpointSelection;
 use super::PhysicalRecoveryCoordination;

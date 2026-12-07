@@ -1,12 +1,12 @@
 //! Selected tag-7 V2 roster; V1 released checkpoints never downgrade into it.
 
+use worth_store_physical_format::integrity::VerifiedCheckpointStream;
 use worth_store_physical_format::{
     decode_checkpoint_certificate, release_checkpoint_batch_records_digest_v1,
     CheckpointCertificateKind, ReleaseCheckpointAccumulatorV2, ReleaseCheckpointBatchV1,
     ReleaseCheckpointCertificateV1, ReleasedDropCumulativeEvidenceV1,
     RELEASE_CHECKPOINT_BATCH_WIRE_BYTES,
 };
-use worth_store_physical_integrity::VerifiedCheckpointStream;
 
 use super::SelectedCustodyDenial;
 use crate::source_precedence::PhysicsAllowance;

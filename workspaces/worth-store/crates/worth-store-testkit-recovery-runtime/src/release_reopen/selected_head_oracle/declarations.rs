@@ -5,16 +5,16 @@ pub use {std::fs, std::path::Path};
 
 pub use {sha2::Digest, sha2::Sha256};
 pub use {
+    worth_store_physical_format::integrity::walk_release_custody_head,
+    worth_store_physical_format::integrity::ReleaseCustodyHeadWalkLimitsV1,
+};
+pub use {
     worth_store_physical_format::DurablePhysicalRootManifest,
     worth_store_physical_format::PhysicalCheckpointSource,
     worth_store_physical_format::RecordArtifactFile,
     worth_store_physical_format::ReleaseCheckpointAccumulatorV2,
     worth_store_physical_format::ReleaseCustodyHeadEntryV1,
     worth_store_physical_format::CHECKPOINT_STREAM_HEADER_RECORD_BYTES,
-};
-pub use {
-    worth_store_physical_integrity::walk_release_custody_head,
-    worth_store_physical_integrity::ReleaseCustodyHeadWalkLimitsV1,
 };
 
 pub fn selected_heads(
@@ -48,7 +48,7 @@ pub fn selected_heads(
     let expected = accumulator.head_count();
     assert!(expected <= 1024, "fixture head walk must remain bounded");
     let max_nodes = expected.saturating_mul(2).saturating_add(16);
-    let limits = worth_store_physical_integrity::ReleaseCustodyHeadWalkLimitsV1::new(
+    let limits = worth_store_physical_format::integrity::ReleaseCustodyHeadWalkLimitsV1::new(
         max_nodes,
         expected,
         max_nodes * u64::from(format.page_size().bytes()),

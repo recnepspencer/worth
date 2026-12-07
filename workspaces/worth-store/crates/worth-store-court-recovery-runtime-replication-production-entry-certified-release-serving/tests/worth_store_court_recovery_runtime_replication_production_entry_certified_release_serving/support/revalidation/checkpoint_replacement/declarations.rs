@@ -21,27 +21,27 @@ pub(crate) use {
     worth_store_physical_format::CHECKPOINT_STREAM_HEADER_RECORD_BYTES,
 };
 pub(crate) use {
-    worth_store_physical_integrity::project_checkpoint_binding_frame_length,
-    worth_store_physical_integrity::validate_checkpoint_binding,
-    worth_store_physical_integrity::validate_checkpoint_binding_compaction,
-    worth_store_physical_integrity::validate_checkpoint_dirty_basis,
-    worth_store_physical_integrity::validate_checkpoint_footer,
-    worth_store_physical_integrity::validate_checkpoint_footer_envelope,
-    worth_store_physical_integrity::validate_checkpoint_stream_header,
-    worth_store_physical_integrity::CheckpointBindingCompactionIntegrityValidation,
-    worth_store_physical_integrity::CheckpointBindingIntegrityValidation,
-    worth_store_physical_integrity::CheckpointDirtyBasisIntegrityValidation,
-    worth_store_physical_integrity::CheckpointFooterEnvelopeIntegrityValidation,
-    worth_store_physical_integrity::CheckpointFooterIntegrityValidation,
-    worth_store_physical_integrity::CheckpointFooterValidationBasis,
-    worth_store_physical_integrity::CheckpointStreamHeaderIntegrityValidation,
-    worth_store_physical_integrity::CheckpointStreamHeaderScopeIdentity,
-    worth_store_physical_integrity::IntegrityValidatedCheckpointBinding,
-    worth_store_physical_integrity::IntegrityValidatedCheckpointBindingCompaction,
-    worth_store_physical_integrity::IntegrityValidatedCheckpointDirtyBasis,
-    worth_store_physical_integrity::PhysicalArtifactScope,
-    worth_store_physical_integrity::PhysicalByteRange,
-    worth_store_physical_integrity::UntrustedPhysicalArtifact,
+    worth_store_physical_format::integrity::project_checkpoint_binding_frame_length,
+    worth_store_physical_format::integrity::validate_checkpoint_binding,
+    worth_store_physical_format::integrity::validate_checkpoint_binding_compaction,
+    worth_store_physical_format::integrity::validate_checkpoint_dirty_basis,
+    worth_store_physical_format::integrity::validate_checkpoint_footer,
+    worth_store_physical_format::integrity::validate_checkpoint_footer_envelope,
+    worth_store_physical_format::integrity::validate_checkpoint_stream_header,
+    worth_store_physical_format::integrity::CheckpointBindingCompactionIntegrityValidation,
+    worth_store_physical_format::integrity::CheckpointBindingIntegrityValidation,
+    worth_store_physical_format::integrity::CheckpointDirtyBasisIntegrityValidation,
+    worth_store_physical_format::integrity::CheckpointFooterEnvelopeIntegrityValidation,
+    worth_store_physical_format::integrity::CheckpointFooterIntegrityValidation,
+    worth_store_physical_format::integrity::CheckpointFooterValidationBasis,
+    worth_store_physical_format::integrity::CheckpointStreamHeaderIntegrityValidation,
+    worth_store_physical_format::integrity::CheckpointStreamHeaderScopeIdentity,
+    worth_store_physical_format::integrity::IntegrityValidatedCheckpointBinding,
+    worth_store_physical_format::integrity::IntegrityValidatedCheckpointBindingCompaction,
+    worth_store_physical_format::integrity::IntegrityValidatedCheckpointDirtyBasis,
+    worth_store_physical_format::integrity::PhysicalArtifactScope,
+    worth_store_physical_format::integrity::PhysicalByteRange,
+    worth_store_physical_format::integrity::UntrustedPhysicalArtifact,
 };
 
 pub(crate) fn replace_with_distinct_valid_checkpoint(
@@ -105,12 +105,15 @@ pub(crate) struct AdmittedOriginal {
 pub(crate) fn admit_original(bytes: &[u8], store: StableStoreIdentity) -> AdmittedOriginal {
     let header_range = range(0, CHECKPOINT_STREAM_HEADER_RECORD_BYTES);
     let header_scope =
-        worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_stream_header(
-            worth_store_physical_integrity::CheckpointStreamHeaderScopeIdentity::staged(store),
+        worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_stream_header(
+            worth_store_physical_format::integrity::CheckpointStreamHeaderScopeIdentity::staged(
+                store,
+            ),
             header_range,
         );
-    let worth_store_physical_integrity::CheckpointStreamHeaderIntegrityValidation::Intact(header) =
-        validate_checkpoint_stream_header(input(bytes, header_range), header_scope).0
+    let worth_store_physical_format::integrity::CheckpointStreamHeaderIntegrityValidation::Intact(
+        header,
+    ) = validate_checkpoint_stream_header(input(bytes, header_range), header_scope).0
     else {
         panic!("original checkpoint header must be admitted")
     };
@@ -118,10 +121,11 @@ pub(crate) fn admit_original(bytes: &[u8], store: StableStoreIdentity) -> Admitt
     let identity = source.identity();
     let certified = bytes[8] == CHECKPOINT_CERTIFIED_SCHEMA;
     let (footer_range, footer) = admit_footer_envelope(bytes, identity, certified);
-    let footer_scope = worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_footer(
-        identity,
-        footer_range,
-    );
+    let footer_scope =
+        worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_footer(
+            identity,
+            footer_range,
+        );
     let (dirty, offset) =
         admit_dirty_records(bytes, identity, &footer, header_range.end_exclusive());
     let (compaction, offset) = admit_compaction(bytes, identity, offset);
@@ -134,11 +138,11 @@ pub(crate) fn admit_original(bytes: &[u8], store: StableStoreIdentity) -> Admitt
     );
     assert_eq!(certificates.len() as u64, footer.certificate_record_count());
     assert!(certified || certificates.is_empty());
-    let worth_store_physical_integrity::CheckpointFooterIntegrityValidation::Intact(_) =
+    let worth_store_physical_format::integrity::CheckpointFooterIntegrityValidation::Intact(_) =
         validate_checkpoint_footer(
             input(bytes, footer_range),
             footer_scope,
-            worth_store_physical_integrity::CheckpointFooterValidationBasis::new(
+            worth_store_physical_format::integrity::CheckpointFooterValidationBasis::new(
                 &header,
                 &dirty,
                 &compaction,
@@ -175,11 +179,12 @@ pub(crate) fn admit_footer_envelope(
         CHECKPOINT_STREAM_FOOTER_RECORD_BYTES
     };
     let footer_range = range(bytes.len() - footer_bytes, footer_bytes);
-    let footer_scope = worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_footer(
-        identity,
-        footer_range,
-    );
-    let worth_store_physical_integrity::CheckpointFooterEnvelopeIntegrityValidation::Intact(
+    let footer_scope =
+        worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_footer(
+            identity,
+            footer_range,
+        );
+    let worth_store_physical_format::integrity::CheckpointFooterEnvelopeIntegrityValidation::Intact(
         envelope,
     ) = validate_checkpoint_footer_envelope(input(bytes, footer_range), footer_scope).0
     else {
@@ -223,12 +228,14 @@ pub(crate) fn admit_dirty_records<'a>(
     let mut records = Vec::new();
     for _ in 0..footer.dirty_record_count() {
         let record_range = range(offset as usize, CHECKPOINT_DIRTY_FRAME_RECORD_BYTES);
-        let scope = worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_dirty_basis(
-            identity,
-            record_range,
-        );
-        let worth_store_physical_integrity::CheckpointDirtyBasisIntegrityValidation::Intact(record) =
-            validate_checkpoint_dirty_basis(input(bytes, record_range), scope).0
+        let scope =
+            worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_dirty_basis(
+                identity,
+                record_range,
+            );
+        let worth_store_physical_format::integrity::CheckpointDirtyBasisIntegrityValidation::Intact(
+            record,
+        ) = validate_checkpoint_dirty_basis(input(bytes, record_range), scope).0
         else {
             panic!("dirty basis must be admitted")
         };
@@ -248,11 +255,11 @@ pub(crate) fn admit_compaction<'a>(
         CHECKPOINT_BINDING_COMPACTION_HEADER_RECORD_BYTES,
     );
     let scope =
-        worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_binding_compaction(
+        worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_binding_compaction(
             identity,
             record_range,
         );
-    let worth_store_physical_integrity::CheckpointBindingCompactionIntegrityValidation::Intact(
+    let worth_store_physical_format::integrity::CheckpointBindingCompactionIntegrityValidation::Intact(
         record,
     ) = validate_checkpoint_binding_compaction(input(bytes, record_range), scope).0
     else {
@@ -272,21 +279,24 @@ pub(crate) fn admit_bindings<'a>(
     for _ in 0..count {
         let prefix = range(offset as usize, CHECKPOINT_BINDING_RECORD_PREFIX_BYTES);
         let prefix_scope =
-            worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_binding(
+            worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_binding(
                 identity, prefix,
             );
         let encoded = project_checkpoint_binding_frame_length(input(bytes, prefix), prefix_scope)
             .unwrap()
             .encoded_bytes();
         let record_range =
-            worth_store_physical_integrity::PhysicalByteRange::new(offset, encoded).unwrap();
-        let scope = worth_store_physical_integrity::PhysicalArtifactScope::checkpoint_binding(
-            identity,
-            record_range,
-        );
+            worth_store_physical_format::integrity::PhysicalByteRange::new(offset, encoded)
+                .unwrap();
+        let scope =
+            worth_store_physical_format::integrity::PhysicalArtifactScope::checkpoint_binding(
+                identity,
+                record_range,
+            );
         let record_input = input(bytes, record_range);
-        let worth_store_physical_integrity::CheckpointBindingIntegrityValidation::Intact(record) =
-            validate_checkpoint_binding(record_input, scope).0
+        let worth_store_physical_format::integrity::CheckpointBindingIntegrityValidation::Intact(
+            record,
+        ) = validate_checkpoint_binding(record_input, scope).0
         else {
             panic!("binding must be admitted")
         };
@@ -308,11 +318,12 @@ pub(crate) fn offset_of_footer(
 }
 
 pub(crate) fn range(offset: usize, length: usize) -> PhysicalByteRange {
-    worth_store_physical_integrity::PhysicalByteRange::new(offset as u64, length as u64).unwrap()
+    worth_store_physical_format::integrity::PhysicalByteRange::new(offset as u64, length as u64)
+        .unwrap()
 }
 
 pub(crate) fn input(bytes: &[u8], range: PhysicalByteRange) -> UntrustedPhysicalArtifact<'_> {
-    worth_store_physical_integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
+    worth_store_physical_format::integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
         &bytes[range.offset() as usize..range.end_exclusive() as usize],
     )
 }

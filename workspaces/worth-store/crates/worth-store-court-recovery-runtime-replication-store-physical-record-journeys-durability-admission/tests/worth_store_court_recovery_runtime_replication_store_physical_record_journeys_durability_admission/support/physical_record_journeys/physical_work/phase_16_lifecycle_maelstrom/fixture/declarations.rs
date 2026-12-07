@@ -1,7 +1,7 @@
 pub(crate) use std::path::Path;
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_store_security::StoreAuthorityBoundSecurityScopeReceipt;
+pub(crate) use worth_store_physical_format::AdmittedStoreCustodyScope;
 pub(crate) use {worth_foundational::aspects, worth_foundational::AspectContract};
 pub(crate) use {
     worth_store::aspect_native::StoreAspectAuthorityInput,
@@ -68,7 +68,7 @@ pub(crate) struct MaelstromBindings {
     pub(crate) second_read: AdmittedBinding,
     pub(crate) write: AdmittedBinding,
     pub(crate) witness: StorePhysicalBoundaryWitness,
-    pub(crate) security: StoreAuthorityBoundSecurityScopeReceipt,
+    pub(crate) security: AdmittedStoreCustodyScope,
 }
 
 pub(crate) struct MaelstromSemanticBases {
@@ -167,7 +167,7 @@ pub(crate) fn admitted_bindings() -> MaelstromBindings {
             admission,
         },
         witness,
-        security: worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope(witness),
+        security: worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope(witness),
     }
 }
 

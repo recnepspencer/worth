@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn every_publication_stage_selects_its_distinct_admitted_native_basis() {
-        let installed = install(super::super::security_admission::physical_witness());
+        let installed = install(super::super::custody_admission::physical_witness());
         let bases = installed.bases;
         let expected = [
             (

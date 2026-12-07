@@ -1,11 +1,11 @@
 use std::num::NonZeroU64;
 
-use worth_store_physical_format::store_namespace::{
-    ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_physical_work_obligation, PhysicalDamageCause,
     PhysicalWorkObligationIntegrityValidation, UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::store_namespace::{
+    ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
 
 use super::{admit_bounded_obligation, project_validated_obligation, scope_from_pending_name};
@@ -35,7 +35,7 @@ fn wrong_filename_scope_is_rejected_before_owner_interpretation() {
     assert!(matches!(
         rejection,
         PhysicalWorkRecoveryIngressRejection::Integrity(
-            worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
         ) if localization.cause() == PhysicalDamageCause::ArtifactIdentityMismatch
     ));
     assert_eq!(counters.owner_interpretation_entries(), 0);

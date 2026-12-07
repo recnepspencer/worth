@@ -82,7 +82,7 @@ pub(super) fn observe_once(
     resident: &mut StoreRejoinResidentLedger,
     claim: &VerifiedSelectedReleaseHeadCustodyV2,
     tier_claim: Option<&VerifiedSelectedTierEpochCustody>,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
 ) -> Result<ObservedHeadV2Rejoin, Denial> {
     let format = reopen.format();
     let store = discovery.store_identity();

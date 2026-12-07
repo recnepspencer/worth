@@ -15,8 +15,8 @@ use crate::physical_runtime::{
 };
 use std::num::NonZeroU64;
 use worth_proof::TransitionOutcome;
+use worth_store_physical_format::integrity::*;
 use worth_store_physical_format::*;
-use worth_store_physical_integrity::*;
 
 mod generation_zero;
 mod native_owner;

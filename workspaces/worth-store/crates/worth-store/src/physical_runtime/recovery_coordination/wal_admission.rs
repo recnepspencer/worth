@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     IntegrityValidatedWalFrame, PhysicalArtifactScope, PhysicalByteRange,
 };
 

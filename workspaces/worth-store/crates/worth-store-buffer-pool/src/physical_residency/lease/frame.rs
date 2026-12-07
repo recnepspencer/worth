@@ -5,7 +5,7 @@ use crate::physical_residency::pool::PoolInner;
 use crate::physical_residency::PhysicalFrameKey;
 use crate::PhysicalResidencyDenial;
 use std::{ops::Deref, sync::Arc};
-use worth_store_physical_integrity::PhysicalIntegrityValidationRecord;
+use worth_store_physical_format::integrity::PhysicalIntegrityValidationRecord;
 
 #[derive(Debug)]
 pub struct PhysicalFrameLease {

@@ -1,6 +1,6 @@
 pub use worth_proof::TransitionOutcome;
+pub use worth_store_physical_format::AdmittedStoreCustodyScope;
 pub use worth_store_physical_format::ROADMAP_2_REPLAY_PHYSICAL_BOUNDARY;
-pub use worth_store_security::StoreAuthorityBoundSecurityScopeReceipt;
 pub use {
     worth_foundational::aspects, worth_foundational::AspectMask, worth_foundational::AspectValue,
     worth_foundational::ContractValidationInput, worth_foundational::InternedString,
@@ -76,22 +76,39 @@ pub fn alternative_physical_witness() -> StorePhysicalBoundaryWitness {
     .unwrap()
 }
 
-pub fn security_scope(
-    witness: StorePhysicalBoundaryWitness,
-) -> StoreAuthorityBoundSecurityScopeReceipt {
-    worth_store_security::admitted_store_internal_security_scope_for_physical_witness_test(witness)
-        .authority_bound_receipt()
+pub fn custody_scope(witness: StorePhysicalBoundaryWitness) -> AdmittedStoreCustodyScope {
+    custody_scope_from_authority("store.physical.test_instance", witness)
 }
 
-pub fn security_scope_from_authority(
+/// The Store-managed record custody scope admitted by the current authority
+/// named `authority_key` at `witness`, through the production admission path.
+pub fn custody_scope_from_authority(
     authority_key: &str,
     witness: StorePhysicalBoundaryWitness,
-) -> StoreAuthorityBoundSecurityScopeReceipt {
-    worth_store_security::admitted_store_internal_security_scope_for_named_physical_witness_test(
-        authority_key,
-        witness,
+) -> AdmittedStoreCustodyScope {
+    let key = aspects().vocabulary().key(authority_key).unwrap();
+    let contract = aspects()
+        .contract()
+        .for_key(key.clone())
+        .identified_by(aspects().vocabulary().identity(1))
+        .at_revision(aspects().vocabulary().revision(1))
+        .scalar(worth_foundational::ScalarAspectType::String);
+    let state = match aspects()
+        .authoritative_state()
+        .admit([validated_value(&contract, "test-current")])
+    {
+        worth_proof::TransitionOutcome::Success(state) => state,
+        outcome => panic!("custody authority state should admit: {outcome:?}"),
+    };
+    let fact = worth_store::aspect_native::StoreAspectBoundaryFact::from_admitted_state(
+        StoreAspectIdentity::from_aspect_key(key),
+        worth_store::aspect_native::StoreAspectAuthorityInput::new(state, witness),
     )
-    .authority_bound_receipt()
+    .expect("Store boundary fact should admit matching identity");
+    AdmittedStoreCustodyScope::admit(
+        &worth_store_physical_format::require_current_store_authority(fact),
+        worth_store_physical_format::StoreCustodyScope::ManagedRecords,
+    )
 }
 
 pub fn validated_value(

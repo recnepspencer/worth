@@ -1,5 +1,5 @@
+use worth_store_physical_format::integrity::IntegrityValidatedBootstrapCatalog;
 use worth_store_physical_format::{CurrentRootCatalogGeneration, PhysicalRecordFormatDeclaration};
-use worth_store_physical_integrity::IntegrityValidatedBootstrapCatalog;
 
 use super::super::admission::require_observed_recovery_source;
 use super::super::{
@@ -38,7 +38,7 @@ impl<'media> IntegrityAdmittedBootstrapCatalog<'media> {
         }
     }
 
-    pub(crate) fn scope(&self) -> worth_store_physical_integrity::PhysicalArtifactScope {
+    pub(crate) fn scope(&self) -> worth_store_physical_format::integrity::PhysicalArtifactScope {
         self.source.scope()
     }
 }

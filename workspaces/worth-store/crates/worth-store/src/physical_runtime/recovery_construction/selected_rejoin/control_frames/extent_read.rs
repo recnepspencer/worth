@@ -1,15 +1,15 @@
 //! C.9 extent-frame reading for a selected reclaim control.
 
 use worth_store_physical_backend::BoundedRecoveryFilesystemDiscovery;
-use worth_store_physical_format::{
-    decode_extent_chunk, DurableExtentManifest, DurableExtentRecordPlacement,
-    ExtentArenaFrameLayout, ExtentChunkFrame, PhysicalRecordFormatDeclaration, RecordArtifactFile,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_extent_chunk_membership, validate_extent_manifest, ExtentChunkIntegrityValidation,
     ExtentManifestIntegrityValidation, IntegrityValidatedSelectedExtentPayload,
     PhysicalArtifactScope, PhysicalByteRange, SelectedExtentPayloadBuilder,
     UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::{
+    decode_extent_chunk, DurableExtentManifest, DurableExtentRecordPlacement,
+    ExtentArenaFrameLayout, ExtentChunkFrame, PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
 
 use super::{super::SelectedMediaRejoinDenial as Denial, SelectedArtifactSlice};

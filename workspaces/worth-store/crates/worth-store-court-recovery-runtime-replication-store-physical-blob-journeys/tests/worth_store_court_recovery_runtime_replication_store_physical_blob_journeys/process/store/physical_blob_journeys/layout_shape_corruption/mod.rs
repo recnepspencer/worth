@@ -89,11 +89,11 @@ fn resealed_valid_wrong_catalog_cell_width_is_damaged_to_store_and_offline_scrub
     assert_eq!(window.scope.btree_node_identity().unwrap().0, target_record);
     assert!(matches!(
         window.outcome,
-        worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(
+        worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(
             localization
         )) if localization.scope().btree_node_identity().unwrap().0 == target_record
-            && localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::MalformedStructure
-            && localization.field() == Some(worth_store_physical_integrity::PhysicalFormatField::Payload)
+            && localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::MalformedStructure
+            && localization.field() == Some(worth_store_physical_format::integrity::PhysicalFormatField::Payload)
     ));
     assert_eq!(window.validation_counters.inspected_frames(), 1);
     assert_eq!(window.validation_counters.rejected_frames(), 1);

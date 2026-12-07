@@ -1,7 +1,7 @@
 //! Exact C9 record assembly for issued-key codec histories, not WAL authority.
 
+use worth_store_physical_format::integrity::*;
 use worth_store_physical_format::*;
-use worth_store_physical_integrity::*;
 
 pub(super) fn with_bindings<R>(
     source: PhysicalCheckpointSource,
