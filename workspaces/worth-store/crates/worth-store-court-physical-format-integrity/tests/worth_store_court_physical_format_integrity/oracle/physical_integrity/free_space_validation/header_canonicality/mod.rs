@@ -8,7 +8,7 @@ fn resealed_metadata_page_lsn_is_denied_before_complete_child_admission() {
             worth_store_physical_format::integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
                 HEADER_LITERAL
             ),
-            header_scope(store(7), independent_crc32c(&[HEADER_LITERAL])),
+            header_scope(store(7), independent_seal(HEADER_LITERAL)),
         )
         .0,
         worth_store_physical_format::integrity::FreeSpaceHeaderIntegrityValidation::Intact(_)
@@ -19,7 +19,7 @@ fn resealed_metadata_page_lsn_is_denied_before_complete_child_admission() {
         reseal(&mut bytes);
         // Reseal the independently supplied parent binding too: stale CRC must
         // not be what prevents this noncanonical header from becoming a view.
-        let scope = header_scope(store(7), independent_crc32c(&[&bytes]));
+        let scope = header_scope(store(7), independent_seal(&bytes));
         assert!(matches!(
             worth_store_physical_format::DurableFreeSpaceManifestHeader::decode(&bytes, 2),
             Err(worth_store_physical_format::FreeSpaceRoutingDenial::Frame(
@@ -44,9 +44,7 @@ fn absent_root_requires_its_entire_reference_region_to_remain_zero() {
                 worth_store_physical_format::PhysicalGeneration::from_raw(6).unwrap(),
                 worth_store_physical_format::PhysicalTreeIdentity::new(8).unwrap(),
                 None,
-                worth_store_physical_format::DurableArtifactCrc32c::new(independent_crc32c(&[
-                    bytes,
-                ])),
+                worth_store_physical_format::DurableArtifactCrc32c::new(independent_seal(bytes)),
             ),
             worth_store_physical_format::integrity::PhysicalByteRange::new(
                 HEADER_OFFSET,

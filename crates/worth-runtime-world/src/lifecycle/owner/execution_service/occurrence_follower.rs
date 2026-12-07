@@ -25,6 +25,8 @@ pub(super) struct BundledOccurrenceFollower {
     binding: Arc<WorldDurableMediumBinding>,
     cell: ProductBranchReferenceCell,
     expected: ProductBranchObservation,
+    head_moves: crate::publication::HeadMoves,
+    head_move: crate::head_move::WorldHeadMove,
     state: Mutex<FollowerState>,
 }
 
@@ -36,6 +38,9 @@ struct FollowerState {
     fate: Option<WorldOccurrenceFollowerFate>,
     /// The occurrences journal flight, from framing until the member's fate.
     flight: Option<FollowerFlightClaim>,
+    /// The commit's admitted head move and the entry its member carries.
+    admission: Option<crate::head_move::HeadMoveAdmission>,
+    head_follower: Option<Arc<dyn crate::head_move::WorldHeadMoveFollower>>,
 }
 
 pub(super) struct BundledOccurrenceFollowerGuard {
@@ -59,11 +64,14 @@ impl BundledOccurrenceFollower {
         expected: ProductBranchObservation,
         custody: &mut ActiveAttemptCustody,
     ) -> Option<BundledOccurrenceFollowerGuard> {
+        let (head_moves, head_move) = custody.bundled_head_move(&expected);
         let occurrence = custody.lend_occurrence()?;
         let follower = Arc::new(Self {
             binding,
             cell,
             expected,
+            head_moves,
+            head_move,
             state: Mutex::new(FollowerState {
                 occurrence: Some(occurrence),
                 ..FollowerState::default()
@@ -82,8 +90,12 @@ impl BundledOccurrenceFollower {
     pub(super) fn reclaim(&self, custody: &mut ActiveAttemptCustody) {
         let mut state = self.state();
         let occurrence = state.occurrence.take();
+        let admission = state.admission.take();
         let (permit, bundled) = match state.fate {
             Some(WorldOccurrenceFollowerFate::Committed) => {
+                if let Some(admission) = admission {
+                    custody.return_commit_admission(admission);
+                }
                 (state.permit.take(), state.evidence.take())
             }
             // An unknown member keeps its movement barrier for recovery.
@@ -135,15 +147,54 @@ impl WorldOccurrenceFollower for BundledOccurrenceFollower {
                 return Err(WorldDurableMediumDenial::PublicationBusy);
             }
         };
+        // The cross-branch admission is judged under the same writer, before
+        // the commit carrying it can be written.
+        let mut head_move = self.head_move.clone();
+        head_move.kind = crate::head_move::WorldHeadMoveKind::Commit {
+            relational: Some(worth_relational::facade::history::CommitId(commit.commit)),
+        };
+        let mut admission =
+            match crate::head_move::admit_head_move(self.head_moves.as_ref(), &head_move) {
+                Ok(admission) => admission,
+                Err(_) => {
+                    flight.settle(WorldOccurrenceFollowerFate::ProvenNoEffect);
+                    permit.proven_no_effect();
+                    return Err(WorldDurableMediumDenial::PublicationBusy);
+                }
+            };
+        state.head_follower = admission.take_follower();
+        state.admission = Some(admission);
         state.permit = Some(permit);
         state.evidence = Some(evidence);
         state.flight = Some(flight);
         Ok(subject)
     }
 
+    fn is_mandatory(&self) -> bool {
+        self.head_moves.is_some()
+    }
+
+    fn head_move(&self) -> Option<Arc<dyn crate::head_move::WorldHeadMoveFollower>> {
+        self.state().head_follower.clone()
+    }
+
     fn settle(&self, fate: WorldOccurrenceFollowerFate) {
         let mut state = self.state();
         state.fate = Some(fate);
+        if let Some(head) = state.head_follower.take() {
+            head.settle(match fate {
+                WorldOccurrenceFollowerFate::Committed => {
+                    crate::head_move::WorldHeadMoveFate::Published
+                }
+                WorldOccurrenceFollowerFate::Unresolved => {
+                    crate::head_move::WorldHeadMoveFate::Unresolved
+                }
+                WorldOccurrenceFollowerFate::ProvenNoEffect
+                | WorldOccurrenceFollowerFate::Declined => {
+                    crate::head_move::WorldHeadMoveFate::ProvenNoEffect
+                }
+            });
+        }
         if let Some(flight) = state.flight.take() {
             flight.settle(fate);
         }

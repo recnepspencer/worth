@@ -20,7 +20,7 @@ pub(crate) use worth_store_physical_format::{
 
 pub(crate) const SELECTOR_OFFSET: u64 = 4_096;
 pub(crate) const MANIFEST_OFFSET: u64 = 16_384;
-pub(crate) const MANIFEST_BYTES: u64 = 384;
+pub(crate) const MANIFEST_BYTES: u64 = 736;
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum SelectorKind {

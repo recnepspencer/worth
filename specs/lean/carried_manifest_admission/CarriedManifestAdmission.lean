@@ -32,17 +32,17 @@ Model.
   seal (`sealed`: the header and payload CRC32C, kind and format
   `decode_durable_frame` verifies), projects the payload (`project`, the pure
   projection a memo-reusing read also runs), and binds the scope: the
-  whole-frame checksum (`checksum`, `durable_artifact_checksum`) is the
+  frame seal (`checksum`, recomputed by `decode_durable_frame`) is the
   reference's checksum (`refCk`), the block's tree identity is `t`, and the
   block's reference under that checksum is `ref` (generation, block, level,
   first and last key). Nothing is assumed about any oracle function.
-* Derived checksum. A carried admission binds the scope with the whole-frame
-  checksum derived from the 48 header bytes (`derived`,
-  `sealed_frame_artifact_checksum`) instead of a pass over every byte.
-  `DerivedLaw` states the relation `specs/lean/crc32c_field_restamp` proves
-  (`sealed_artifact_eq_artifact_checksum`): on a sealed frame the derived
-  checksum is the whole-frame checksum. It is a hypothesis of the theorems,
-  not an axiom.
+* Stored seal. A manifest-block reference names its frame's seal, the
+  checksum of the header and payload the decode recomputes (`checksum`). A
+  carried admission binds the scope with the seal stored in the 48 header
+  bytes (`derived`, `durable_frame_seal`) instead of a pass over every byte.
+  `DerivedLaw` states what the seal check means: on a sealed frame the stored
+  seal is the recomputed one. It is a hypothesis of the theorems, not an
+  axiom.
 * Proof carriage. A carry holds a frame's artifact name and the exact bytes
   staging retained (staging proved the resident copy equal to them,
   `RetainedCopyProof`). Those bytes are what the format encoder produced, and
@@ -67,16 +67,16 @@ Model.
 * Bound. `fromStaged` keeps only routing and membership frames and carries
   nothing when their bytes exceed the cap (`fromStaged_bounded`).
 * Cost. Reading one block `n ≥ 1` times in a commit costs fresh validation
-  three CRC32C passes and `n` projections (`freshRun`); a carried block costs
+  two CRC32C passes and `n` projections (`freshRun`); a carried block costs
   no CRC32C pass and one projection (`carriedRun`), whatever `n`
-  (`carried_saves`). The full-checksum carry it replaces paid one pass
+  (`carried_saves`). A carry recomputing the checksum would pay one pass
   (`fullRun`, `derived_saves_one_pass`).
 -/
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:66-94 sha256:47eac1e99b1b2c873090d7f9c57b999406da81cf4043d5a197373137762e68c1
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:137-178 sha256:fb0b1370f6e55476f86f1559b081eb18e7fcac45469098c8cda6e3d78d5848aa
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:229-238 sha256:0c0372d3aaa4351f693b76fdc89c6f39c41db9bd5450c401d1dc19a32fb163f4
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:280-289 sha256:67ccdbd6442ed9753ec4c9037b0113f06668af146b6c8dbc366099b183d8f2d4
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:331-340 sha256:42dc0b90da52ca01fd37e6ecc0e32b3da5693b5005f882f9769cd84fb63a449b
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:65-93 sha256:47eac1e99b1b2c873090d7f9c57b999406da81cf4043d5a197373137762e68c1
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:136-177 sha256:83a4c59102d65eb7e45058a75ea988390c010394b65f5e06b00d25abdc62aa9d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:228-237 sha256:0c0372d3aaa4351f693b76fdc89c6f39c41db9bd5450c401d1dc19a32fb163f4
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:279-288 sha256:67ccdbd6442ed9753ec4c9037b0113f06668af146b6c8dbc366099b183d8f2d4
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:330-339 sha256:42dc0b90da52ca01fd37e6ecc0e32b3da5693b5005f882f9769cd84fb63a449b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:150-152 sha256:24e944596a651d7885c0a2acbd3502bdb8bb3d8956a9510374830ce7a47413f5
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:210-224 sha256:963eac79e42115e57c9de30c6d9558c42ce47179bf4581fbffb9b632ad388f09
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/segment_membership.rs:156-166 sha256:3f75e926dd72dc81ed0530a23a597a84c926492615388d8f0613ac8b1b8174e2
@@ -109,8 +109,7 @@ def binds (o : Oracle Bytes Ref Ck Tree Blk) (r : Bytes) (t : Tree) (ref : Ref) 
     Bool :=
   bindsCk o (o.checksum r) t ref b
 
-/-- On a sealed frame the header-derived checksum is the checksum of every
-byte (`crc32c_field_restamp.sealed_artifact_eq_artifact_checksum`). -/
+/-- On a sealed frame the stored seal is the seal the decode recomputes. -/
 def DerivedLaw (o : Oracle Bytes Ref Ck Tree Blk) : Prop :=
   ∀ r, o.sealed r = true → o.derived r = o.checksum r
 
@@ -425,19 +424,20 @@ structure Cost where
   projects : Nat
 deriving DecidableEq, Repr
 
-/-- Fresh: the first read validates (two frame passes, the checksum and a
-projection); each later read reuses the memo and projects again. -/
-def freshRun (n : Nat) : Cost := ⟨3, n⟩
+/-- Fresh: the first read validates (two frame passes and a projection; the
+reference is bound to the stored seal); each later read reuses the memo and
+projects again. -/
+def freshRun (n : Nat) : Cost := ⟨2, n⟩
 
-/-- Carried: the first read derives the checksum from the header (no pass)
-and projects once; later reads return the held block. -/
+/-- Carried: the first read binds the stored seal (no pass) and projects
+once; later reads return the held block. -/
 def carriedRun (_n : Nat) : Cost := ⟨0, 1⟩
 
-/-- The full-checksum carry this replaces: one pass over every byte. -/
+/-- A carry recomputing the seal: one pass over every byte. -/
 def fullRun (_n : Nat) : Cost := ⟨1, 1⟩
 
 theorem carried_saves (n : Nat) (hn : 1 ≤ n) :
-    (carriedRun n).crc + 3 = (freshRun n).crc ∧
+    (carriedRun n).crc + 2 = (freshRun n).crc ∧
       (carriedRun n).projects + (n - 1) = (freshRun n).projects := by
   simp [carriedRun, freshRun]; omega
 
@@ -445,11 +445,11 @@ theorem derived_saves_one_pass (n : Nat) :
     (carriedRun n).crc + 1 = (fullRun n).crc ∧ (carriedRun n).projects = (fullRun n).projects := by
   simp [carriedRun, fullRun]
 
-/-- A commit reads the root and tail leaf of its trees: three CRC32C passes per
-block fresh, none carried, however many blocks or reads; the full-checksum
-carry paid one per block. -/
+/-- A commit reads the root and tail leaf of its trees: two CRC32C passes per
+block fresh, none carried, however many blocks or reads; a recomputing carry
+would pay one per block. -/
 theorem commit_crc_saving (blocks reads : Nat) :
-    blocks * (freshRun reads).crc = blocks * (carriedRun reads).crc + 3 * blocks ∧
+    blocks * (freshRun reads).crc = blocks * (carriedRun reads).crc + 2 * blocks ∧
       blocks * (fullRun reads).crc = blocks * (carriedRun reads).crc + blocks := by
   simp [freshRun, carriedRun, fullRun, Nat.mul_comm]
 

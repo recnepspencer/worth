@@ -355,6 +355,59 @@ Entity and record declarations inherit their fragment's truth class. Native
 relations live within one truth class. A branched record can store a global
 record's application key for lookup through the global session.
 
+#### Cross-branch projections and invariants
+
+A cross-branch projection reduces one value per key over every branch of a
+Home, and its invariants judge every head move before it takes effect: a
+commit, a merge, an undo or redo, a fork, a fast-forward and a branch delete.
+Declare the projection with `#[derive(WorthCrossBranchProjection)]`, naming the
+schema and an explicit `ability`, and implement `WorthCrossBranchProjectionSpec`:
+
+- `Row: CrossBranchProjectionRow` decodes the declared fields of one entity
+  version with `fields.get(Row::COL.field)`.
+- `map_entity(entity, delta)` maps one changed entity to at most one
+  `(Key, Contribution)`. It sees only that entity's before and after rows.
+- `reduce_key(key, contributions, global)` folds every branch's contributions
+  to one key. Contributing branches are opaque labels. `global` reads global
+  records at the revision being judged, with `global.find(Row::COL.key, &value)`
+  and `global.get(entity, Row::COL.field)`.
+
+An invariant implements `WorthQueryCrossBranchInvariant` and returns a
+`CrossBranchInvariantRefusal { code, detail }` to refuse the move. Codes follow
+the domain refusal grammar: lowercase ASCII, digits, `_`, `.` and `-`.
+
+```rust,ignore
+let projection = WorthQueryCrossBranchProjection::<SlotsInUse>::declare(
+    CrossBranchInvariants::default().with(SlotCapacity),
+);
+```
+
+Declare the commit boundary as an invariant member that carries the
+projection as a configured value, then install the projection right after the
+Home opens and before it serves requests:
+
+```rust,ignore
+invariant(SlotCommits) {
+    definition: slot_commits::definition();
+    rule: |projection| move |resolver| CrossBranchCommitRule::resolve(resolver, projection);
+    configured: slot_projection: Arc<WorthQueryCrossBranchProjection<SlotsInUse>>;
+};
+
+let home = Home::open_directory(path, config_with(SlotRuntime::new(projection.clone())))?;
+home.install_cross_branch_projection(&projection)?;
+```
+
+A refused commit fails with the invariant's domain refusal and writes nothing.
+Undo, fork, delete and adoption refusals return the operation's typed
+cross-branch refusal and leave the head unchanged; an undo or redo refusal is
+`UndoDenial::CrossBranchRefused { code }`. Directory Homes journal each move's
+reachability change with the move in one WAL member; installing on a reopened
+Home rebuilds the projection from every live and archived branch head and
+checks it against that journal. The rebuild is authoritative: the returned
+`CrossBranchJournalCheck` counts keys whose journaled count it superseded,
+which happens when a head moved while no projection was installed. A later undo, redo or fork that selects an
+older retained head maps that head's rows when it is first selected. See the [cross-branch court](../workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/application_home/global_substrate/cross_branch.rs).
+
 Seed global records and relations with
 `WorthQueryHomeConfig::with_global_initial_state`. Include the global principal
 mappings and grants the application will use to authorize access. Directory

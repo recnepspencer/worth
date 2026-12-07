@@ -89,7 +89,7 @@ pub(crate) fn full_member_metadata_ceiling(entries: u64) -> u64 {
     let tree = |leaf_width, branch_width| {
         leaves * (header + capacity * leaf_width) + branches * (header + capacity * branch_width)
     };
-    let fixed = (DURABLE_FRAME_HEADER_BYTES as u64 + 336)
+    let fixed = (DURABLE_FRAME_HEADER_BYTES as u64 + 688)
         + (DURABLE_FRAME_HEADER_BYTES as u64 + 168)
         + (2 * ROOT_SELECTOR_BYTES + BOOTSTRAP_CATALOG_BYTES) as u64;
     fixed + tree(88, 72) + tree(40, 56) + tree(40, 72)

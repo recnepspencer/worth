@@ -17,7 +17,7 @@ chain. Reverting such a commit is a forward commit the custody gate refuses
 history, the same holds after reopening.
 
 proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:78-100 sha256:ff8616ab8d451cb6063366e8c9b56243be3199a55fe75d90deaf8bfe4c0a195b
-proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:125-200 sha256:508cbcc10a7e7ab8750b8413f744fb0215ca21f6dcf9f81071685110ba873947
+proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:125-220 sha256:9bf627296270aeedf93c6c9ed545f4bbd331e888a6b80423077660e2c5413483
 proof-mirror: crates/worth-runtime-world-history-dag/src/dag/first_parent.rs:62-145 sha256:3bb6ca93141514181fb07d9d8eebe68726b8fbf3967ca026fbd70ac357983905
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:78-96 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:34-86 sha256:fcd72c30862d3a130da6c7ec4ec6997f7760aa3fa0717a8dcb7da7d7a228602f

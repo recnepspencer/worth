@@ -99,14 +99,14 @@ where
             return Err(Denial::ActiveBranch);
         }
         super::port::admit_branch_gesture(execution).map_err(Denial::Request)?;
-        let (permit, snapshot) =
-            cell.begin_durable_retirement(None)
-                .map_err(|denial| match denial {
-                    CellDenial::RecoveryRequired => Denial::ReopenRequired,
-                    CellDenial::MovementInFlight => Denial::Busy,
-                    CellDenial::Protection(denial) => Denial::Protection(denial),
-                    _ => Denial::BranchUnavailable,
-                })?;
+        let (permit, snapshot) = cell
+            .begin_durable_retirement(None, &crate::head_move::head_unchanged())
+            .map_err(|denial| match denial {
+                CellDenial::RecoveryRequired => Denial::ReopenRequired,
+                CellDenial::MovementInFlight => Denial::Busy,
+                CellDenial::Protection(denial) => Denial::Protection(denial),
+                _ => Denial::BranchUnavailable,
+            })?;
         if let Some(binding) = self.state.durable.as_ref() {
             let subject = WorldHeadInput::from_snapshot(&snapshot).and_then(|head| {
                 WorldDurableArtifact::from_input(

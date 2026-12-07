@@ -79,7 +79,7 @@ impl WorldStagedSubjects {
     }
 }
 
-fn committed(
+pub(super) fn committed(
     journal: WorldDurableJournal,
     entry: OrderedJournalEntry,
 ) -> WorldPublicationObservation {
@@ -106,6 +106,12 @@ pub(super) fn stage(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> WorldPublicationObservation {
     let serving = medium.serving();
+    if serving
+        .as_ref()
+        .is_ok_and(|serving| super::publication::requires_led_publication(serving, subject))
+    {
+        return super::publication::publish(medium, subject, execution);
+    }
     let required = serving
         .as_ref()
         .is_ok_and(|serving| serving.requires_successor_root_pin());
@@ -164,7 +170,24 @@ pub(super) fn observe(
         SubjectFate::Committed(entry) => return Some(committed(retained.journal, entry)),
         SubjectFate::Staged(ticket) => ticket,
     };
-    let fate = match medium.serving() {
+    let serving = medium.serving();
+    if serving
+        .as_ref()
+        .is_ok_and(|serving| super::publication::requires_led_publication(serving, subject))
+    {
+        return Some(WorldPublicationObservation::Finished(
+            if withdraw_ticket(&ticket, serving.as_deref().ok()) {
+                WorldPublicationCompletion::proven_no_effect(Denial::PublicationBusy)
+            } else {
+                medium.staged.insert(StagedSubject {
+                    fate: SubjectFate::Staged(ticket),
+                    ..retained
+                });
+                WorldPublicationCompletion::indeterminate(Denial::PublicationUnresolved)
+            },
+        ));
+    }
+    let fate = match serving {
         Ok(serving) => ticket.settle(&serving),
         // A retired medium cannot publish what is staged; the Home's close
         // drain decides it, and recovery answers it to World.
@@ -249,6 +272,10 @@ struct OccurrenceFollower {
 }
 
 impl OrderedJournalFollower for OccurrenceFollower {
+    fn is_mandatory(&self) -> bool {
+        self.world.is_mandatory()
+    }
+
     fn follow(
         &self,
         lead: &OrderedJournalLead,
@@ -264,14 +291,20 @@ impl OrderedJournalFollower for OccurrenceFollower {
             .map_err(|denial| refused(format!("{denial:?}")))?;
         let journal = OrderedJournalName::new(subject.journal().name())
             .map_err(|denial| refused(format!("{denial:?}")))?;
-        Ok(vec![(journal, subject.as_bytes().to_vec())])
+        let mut entries = vec![(journal, subject.as_bytes().to_vec())];
+        if let Some(head_move) = self.world.head_move() {
+            entries.push(super::head_move_follower::entry(head_move.as_ref()));
+        }
+        Ok(entries)
     }
 
     fn settle(&self, fate: OrderedJournalFollowerFate) {
         let world = match fate {
             OrderedJournalFollowerFate::Committed(entries) => {
                 for (journal, entry) in entries {
-                    if journal == OrderedJournalName::physical_root_pins() {
+                    if journal == OrderedJournalName::physical_root_pins()
+                        || journal.as_str() == crate::registry::GLOBAL_REACHABILITY_JOURNAL
+                    {
                         continue;
                     }
                     self.staged.insert(StagedSubject {

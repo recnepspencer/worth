@@ -3,7 +3,7 @@
 //! compare against.
 use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
-    certification_crc32c_invocations, durable_artifact_checksum, CurrentPhysicalRecordPlacement,
+    certification_crc32c_invocations, durable_frame_seal, CurrentPhysicalRecordPlacement,
     DurableExtentRecordPlacement, ExtentArenaId, ExtentArenaRange, ManifestBlockReference,
     PersistedRecordIdentity, PhysicalExtentId, PhysicalGeneration, PhysicalGenerationAuthority,
     PhysicalPageId, PhysicalRootRoutingBlock, PhysicalSegmentId, PhysicalSegmentMembershipBlock,
@@ -45,7 +45,8 @@ pub(super) fn routing(block: u64) -> (Vec<u8>, ManifestBlockReference, RecordArt
     let entries = (first..first + 4).map(route).collect();
     let leaf = PhysicalRootRoutingBlock::leaf(TREE, GENERATION, block, entries, CAPACITY).unwrap();
     let bytes = leaf.encode(format());
-    let reference = leaf.reference(durable_artifact_checksum(&bytes));
+    let reference =
+        leaf.reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"));
     let artifact = RecordArtifactFile::RootRoutingBlock {
         generation: GENERATION,
         block,
@@ -73,7 +74,8 @@ pub(super) fn membership(
     let leaf =
         PhysicalSegmentMembershipBlock::leaf(TREE, GENERATION, block, entries, CAPACITY).unwrap();
     let bytes = leaf.encode(format());
-    let reference = leaf.reference(durable_artifact_checksum(&bytes));
+    let reference =
+        leaf.reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"));
     let artifact = RecordArtifactFile::SegmentMembershipBlock {
         generation: GENERATION,
         block,

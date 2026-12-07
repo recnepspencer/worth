@@ -10,12 +10,12 @@ pub(crate) use worth_store_physical_format::{
 };
 
 pub(crate) use crate::literal_vectors::root_tree_family_validation::{
-    ROOT_ROUTING_LEAF_COMPLETE_CRC32C, ROOT_ROUTING_LEAF_LITERAL,
+    ROOT_ROUTING_LEAF_LITERAL, ROOT_ROUTING_LEAF_SEAL,
 };
 pub(crate) use crate::support::root_tree_family_validation::{
     assert_damage, assert_rejected_counters, assert_root_checksum_mutation_contract,
-    assert_root_mutation_contract, field_range, format, independent_crc32c, reseal_durable_frame,
-    root_branch, root_leaf, root_rejection as validate_rejection, root_scope,
+    assert_root_mutation_contract, field_range, format, independent_crc32c, independent_seal,
+    reseal_durable_frame, root_branch, root_leaf, root_rejection as validate_rejection, root_scope,
     root_scope_with_reference, store, validate_root_intact as validate_intact, ROOT_BLOCK_OFFSET,
 };
 

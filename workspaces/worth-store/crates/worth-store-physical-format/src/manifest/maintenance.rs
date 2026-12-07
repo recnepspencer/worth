@@ -1,8 +1,4 @@
 use super::DurablePhysicalRootManifest;
-use crate::record_framing::{
-    DIRECTORY_BOUND_MAINTENANCE_ROOT_SCHEMA, MAINTENANCE_ROOT_SCHEMA,
-    QUARANTINE_BOUND_MAINTENANCE_ROOT_SCHEMA, TIER_ANCHORED_MAINTENANCE_ROOT_SCHEMA,
-};
 
 impl DurablePhysicalRootManifest {
     pub const fn requires_maintenance_protocol(&self) -> bool {
@@ -13,24 +9,12 @@ impl DurablePhysicalRootManifest {
         self.requires_maintenance_protocol = true;
         self
     }
-
-    pub(super) fn with_root_schema(mut self, schema: u8) -> Self {
-        self.requires_maintenance_protocol = matches!(
-            schema,
-            MAINTENANCE_ROOT_SCHEMA
-                | DIRECTORY_BOUND_MAINTENANCE_ROOT_SCHEMA
-                | QUARANTINE_BOUND_MAINTENANCE_ROOT_SCHEMA
-                | TIER_ANCHORED_MAINTENANCE_ROOT_SCHEMA
-                | 10
-                | 12
-        );
-        self
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::DurablePhysicalRootManifest;
+    use crate::record_framing::FRAME_SCHEMA;
     use crate::{
         DerivedFamilyRootDirectoryBinding, FreeSpaceBlockReference, FreeSpaceKey,
         IndexedThroughBlobPublication, ManifestBlockReference, PersistedRecordIdentity,
@@ -52,12 +36,13 @@ mod tests {
     }
 
     #[test]
-    fn maintenance_root_is_a_distinct_envelope() {
+    fn maintenance_is_a_payload_flag_of_the_one_root_envelope() {
         let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
         let ordinary = manifest(false).encode(format);
         let maintained = manifest(true).encode(format);
-        assert_eq!(ordinary[9], 2);
-        assert_eq!(maintained[9], 3);
+        assert_eq!(ordinary[9], FRAME_SCHEMA);
+        assert_eq!(maintained[9], FRAME_SCHEMA);
+        assert_eq!(ordinary.len(), maintained.len());
         assert!(!DurablePhysicalRootManifest::decode(&ordinary, u16::MAX)
             .unwrap()
             .0
@@ -69,7 +54,7 @@ mod tests {
     }
 
     #[test]
-    fn directory_bound_root_preserves_current_schemas_and_exact_marker_binding() {
+    fn directory_bound_root_roundtrips_its_exact_marker_binding() {
         let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
         let publication = PersistedRecordIdentity::new([7; 16], 1).unwrap();
         let directory = PersistedRecordIdentity::new([7; 16], 2).unwrap();
@@ -86,10 +71,10 @@ mod tests {
             )))
             .admit()
             .unwrap();
-        for (candidate, schema) in [(root.clone(), 4), (root.with_maintenance_protocol(), 5)] {
+        for candidate in [root.clone(), root.clone().with_maintenance_protocol()] {
             let bytes = candidate.encode(format);
-            assert_eq!(bytes.len(), 544);
-            assert_eq!(bytes[9], schema);
+            assert_eq!(bytes.len(), candidate.encoded_frame_bytes());
+            assert_eq!(bytes[9], FRAME_SCHEMA);
             assert_eq!(
                 DurablePhysicalRootManifest::decode(&bytes, u16::MAX)
                     .unwrap()
@@ -97,12 +82,15 @@ mod tests {
                 candidate
             );
         }
-        assert_eq!(manifest(false).encode(format).len(), 384);
-        assert_eq!(manifest(true).encode(format).len(), 384);
+        assert_eq!(
+            manifest(false).encode(format).len(),
+            root.encoded_frame_bytes(),
+            "every root manifest has the one canonical length"
+        );
     }
 
     #[test]
-    fn quarantined_root_binds_exact_selected_record_in_new_schema() {
+    fn quarantined_root_binds_exact_selected_record() {
         let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
         let publication = PersistedRecordIdentity::new([7; 16], 1).unwrap();
         let quarantine = PersistedRecordIdentity::new([7; 16], 2).unwrap();
@@ -116,10 +104,9 @@ mod tests {
             .latest_blob_quarantine(Some(quarantine))
             .admit()
             .unwrap();
-        for (candidate, schema) in [(root.clone(), 6), (root.with_maintenance_protocol(), 7)] {
+        for candidate in [root.clone(), root.with_maintenance_protocol()] {
             let bytes = candidate.encode(format);
-            assert_eq!(bytes.len(), 576);
-            assert_eq!(bytes[9], schema);
+            assert_eq!(bytes[9], FRAME_SCHEMA);
             assert_eq!(
                 DurablePhysicalRootManifest::decode(&bytes, u16::MAX)
                     .unwrap()
@@ -138,8 +125,7 @@ mod tests {
             .unwrap();
         assert!(root.requires_maintenance_protocol());
         let bytes = root.encode(format);
-        assert_eq!(bytes.len(), 608);
-        assert_eq!(bytes[9], 9);
+        assert_eq!(bytes[9], FRAME_SCHEMA);
         assert_eq!(
             DurablePhysicalRootManifest::decode(&bytes, u16::MAX)
                 .unwrap()

@@ -37,7 +37,7 @@ fn hard_link_alias_is_reported_twice_but_read_once() {
     assert_eq!(report.counters().checksum_calculations(), 4);
     assert_eq!(report.counters().selector_payload_decoder_entries(), 2);
     assert_eq!(report.counters().duplicate_identities(), 1);
-    assert_eq!(report.counters().bytes_read(), 706);
+    assert_eq!(report.counters().bytes_read(), 1058);
     assert_eq!(
         report.counters().files_opened(),
         if cfg!(windows) { 34 } else { 20 }
@@ -118,7 +118,7 @@ fn unknown_hard_link_is_visible_as_a_physical_alias_without_reinspection() {
         [worth_store_offline_integrity_observer::OfflineArtifactDuplicateEvidence::PhysicalAlias { first_path }]
             if &**first_path == "families/records/root-current.selector"
     ));
-    assert_eq!(report.counters().bytes_read(), 706);
+    assert_eq!(report.counters().bytes_read(), 1058);
     assert_eq!(report.counters().duplicate_identities(), 1);
 }
 
@@ -144,5 +144,5 @@ fn unknown_directory_is_classified_without_being_traversed() {
         .artifacts()
         .iter()
         .all(|artifact| !artifact.relative_path().contains("hidden")));
-    assert_eq!(report.counters().bytes_read(), 706);
+    assert_eq!(report.counters().bytes_read(), 1058);
 }

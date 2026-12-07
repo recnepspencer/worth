@@ -100,6 +100,13 @@ pub(crate) fn from_frame_denial(
             PhysicalFormatField::ArtifactFamily,
             PhysicalBlastRadius::CompleteArtifact,
         ),
+        DurableFrameDenial::UnsupportedStoreFormatVersion { found, .. } => {
+            PhysicalIntegrityRejection::Unsupported(UnsupportedPhysicalIntegrityVersion::new(
+                scope,
+                PhysicalIntegrityVersionAxis::StoreFormat,
+                u32::from(found),
+            ))
+        }
         DurableFrameDenial::UnsupportedSchema(observed) => {
             PhysicalIntegrityRejection::Unsupported(UnsupportedPhysicalIntegrityVersion::new(
                 scope,

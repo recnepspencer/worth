@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_store_physical_format::{
-    durable_artifact_checksum, CurrentPhysicalRecordPlacement, DurableFreeSpaceManifestHeader,
+    durable_frame_seal, CurrentPhysicalRecordPlacement, DurableFreeSpaceManifestHeader,
     DurablePhysicalRootManifest, PersistedRecordIdentity, RecordArtifactFile,
 };
 
@@ -97,7 +97,7 @@ pub(in crate::physical_runtime::record_serving) fn plan_manifest_residue_cleanup
         generation,
         projected.root.tree_identity(),
         projected.root.node_capacity(),
-        durable_artifact_checksum(&free_bytes),
+        durable_frame_seal(&free_bytes).expect("an encoded block is a sealed frame"),
     )
     .record_count(projected.root.record_count())
     .next_block(projected.root.next_block())

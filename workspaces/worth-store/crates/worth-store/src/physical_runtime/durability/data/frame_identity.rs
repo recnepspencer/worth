@@ -1,7 +1,6 @@
 use worth_store_physical_format::{
-    decode_extent_chunk_with_page_lsn, inspect_inline_page, ExtentChunkCoordinate,
-    InlinePageGeometry, PageGenerationCell, PersistedPhysicalDataFrameSubject, PhysicalPageLsn,
-    PhysicalRecordFormatDeclaration, RecordArtifactFile, RecordFrameCoordinate,
+    ExtentChunkCoordinate, PageGenerationCell, PersistedPhysicalDataFrameSubject,
+    PhysicalRecordFormatDeclaration, RecordArtifactFile, RecordFrameCoordinate, UnsealedDataFrame,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,11 +72,27 @@ impl PhysicalDataFrameIdentity {
         self.coordinate
     }
 
+    /// Whether the encoder that built `frame` built it as this target: the
+    /// same subject, format and frame length. Reads no frame byte.
+    pub(in crate::physical_runtime) fn admits_unsealed(
+        self,
+        format: PhysicalRecordFormatDeclaration,
+        frame: &UnsealedDataFrame,
+    ) -> bool {
+        frame.len() == self.coordinate.length() as usize
+            && frame.format() == format
+            && frame.subject() == self.persisted_subject()
+    }
+
+    #[cfg(test)]
     pub(in crate::physical_runtime) fn admits_bytes(
         self,
         format: PhysicalRecordFormatDeclaration,
         bytes: &[u8],
-    ) -> Option<PhysicalPageLsn> {
+    ) -> Option<worth_store_physical_format::PhysicalPageLsn> {
+        use worth_store_physical_format::{
+            decode_extent_chunk_with_page_lsn, inspect_inline_page, InlinePageGeometry,
+        };
         if bytes.len() != self.coordinate.length() as usize {
             return None;
         }

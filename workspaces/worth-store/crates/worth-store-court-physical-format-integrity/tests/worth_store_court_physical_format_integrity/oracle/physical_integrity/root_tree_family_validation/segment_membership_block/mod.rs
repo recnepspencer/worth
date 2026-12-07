@@ -2,14 +2,14 @@
 use crate::root_tree_family_validation::segment_membership_block::*;
 
 #[test]
-fn membership_literal_vector_has_independent_complete_child_crc_and_validates() {
+fn membership_literal_vector_has_independent_child_seal_and_validates() {
     assert_eq!(
         segment_leaf().encode(format()),
         SEGMENT_MEMBERSHIP_LEAF_LITERAL
     );
     assert_eq!(
-        independent_crc32c(&[&SEGMENT_MEMBERSHIP_LEAF_LITERAL]),
-        SEGMENT_MEMBERSHIP_LEAF_COMPLETE_CRC32C
+        independent_seal(&SEGMENT_MEMBERSHIP_LEAF_LITERAL),
+        SEGMENT_MEMBERSHIP_LEAF_SEAL
     );
     assert_eq!(
         u32::from_le_bytes(SEGMENT_MEMBERSHIP_LEAF_LITERAL[44..48].try_into().unwrap()),
@@ -26,7 +26,7 @@ fn membership_literal_vector_has_independent_complete_child_crc_and_validates() 
         11,
         5,
         0,
-        SEGMENT_MEMBERSHIP_LEAF_COMPLETE_CRC32C,
+        SEGMENT_MEMBERSHIP_LEAF_SEAL,
         key,
         key,
     )
@@ -48,7 +48,7 @@ fn membership_literal_vector_has_independent_complete_child_crc_and_validates() 
     assert_eq!(
         record.byte_range_digest(),
         worth_store_physical_format::integrity::PhysicalIntegrityValidationDigest::crc32c(
-            SEGMENT_MEMBERSHIP_LEAF_COMPLETE_CRC32C
+            SEGMENT_MEMBERSHIP_LEAF_SEAL
         )
     );
     assert_eq!(

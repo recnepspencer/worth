@@ -116,9 +116,14 @@ fn exhausted_arena_header_preserves_geometry_without_free_runs() {
     assert_eq!(decoded.arena_capacity(), 65536);
     assert_eq!(decoded.arena_alignment(), 4096);
     assert!(decoded.root().is_none());
-    let root = DurablePhysicalRootManifest::builder(1, 1, 2, durable_artifact_checksum(&encoded))
-        .admit()
-        .unwrap();
+    let root = DurablePhysicalRootManifest::builder(
+        1,
+        1,
+        2,
+        durable_frame_seal(&encoded).expect("an encoded block is a sealed frame"),
+    )
+    .admit()
+    .unwrap();
     assert!(root.free_space_root().is_none());
     assert_eq!(
         DurablePhysicalRootManifest::decode(&root.encode(format), 2)
@@ -153,14 +158,16 @@ fn fully_occupied_extent_arena_root_has_no_free_tree() {
         2,
     )
     .unwrap();
-    let reference = routing.reference(durable_artifact_checksum(&routing.encode(format)));
+    let reference = routing.reference(
+        durable_frame_seal(&routing.encode(format)).expect("an encoded block is a sealed frame"),
+    );
     let free = DurableFreeSpaceManifestHeader::new(1, 1, 2, 4, 0, 1, 1, 2, 2, 20480, 4096, 1, None)
         .unwrap();
     let root = DurablePhysicalRootManifest::builder(
         1,
         1,
         2,
-        durable_artifact_checksum(&free.encode(format)),
+        durable_frame_seal(&free.encode(format)).expect("an encoded block is a sealed frame"),
     )
     .record_count(1)
     .next_block(2)

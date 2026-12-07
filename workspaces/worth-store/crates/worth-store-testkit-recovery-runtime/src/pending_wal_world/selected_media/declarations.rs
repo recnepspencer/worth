@@ -4,8 +4,7 @@
 pub use {std::fs, std::path::Path};
 
 pub use {
-    worth_store_physical_format::durable_artifact_checksum,
-    worth_store_physical_format::BlobRecordKind,
+    worth_store_physical_format::durable_frame_seal, worth_store_physical_format::BlobRecordKind,
     worth_store_physical_format::CurrentPhysicalRecordPlacement,
     worth_store_physical_format::DurablePhysicalRootManifest,
     worth_store_physical_format::DurableRootSelector,
@@ -60,7 +59,8 @@ pub fn read(root: &Path) -> Snapshot {
             .unwrap();
         assert_eq!(observed_format, format);
         assert_eq!(
-            block.reference(durable_artifact_checksum(&bytes)),
+            block
+                .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")),
             reference
         );
         match block {

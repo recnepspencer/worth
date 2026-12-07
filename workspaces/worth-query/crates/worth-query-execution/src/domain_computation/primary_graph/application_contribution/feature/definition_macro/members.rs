@@ -166,11 +166,23 @@ macro_rules! __worth_query_complete_feature {
     };
     (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $readings:tt $indexes:tt
         [$($invariants:tt)*] $aliases:tt $spec:tt;
+        invariant($Invariant:ty) {
+            definition: $definition:expr; rule: $rule:expr; configured: $field:ident: $Value:ty;
+        }; $($rest:tt)*
+    ) => {
+        $crate::__worth_query_complete_feature!(@members $head $actions $handlers $bodies $roles
+            $queries $readings $indexes
+            [$($invariants)* ($Invariant, $definition, [configured_rule $field, $Value, $rule])]
+            $aliases $spec; $($rest)*
+        );
+    };
+    (@members $head:tt $actions:tt $handlers:tt $bodies:tt $roles:tt $queries:tt $readings:tt $indexes:tt
+        [$($invariants:tt)*] $aliases:tt $spec:tt;
         invariant($Invariant:ty) { definition: $definition:expr; rule: $rule:expr; }; $($rest:tt)*
     ) => {
         $crate::__worth_query_complete_feature!(@members $head $actions $handlers $bodies $roles
-            $queries $readings $indexes [$($invariants)* ($Invariant, $definition, $rule)] $aliases $spec;
-            $($rest)*
+            $queries $readings $indexes [$($invariants)* ($Invariant, $definition, [static_rule $rule])]
+            $aliases $spec; $($rest)*
         );
     };
     (@members $head:tt $actions:tt $handlers:tt $bodies:tt [$($roles:tt)*] $queries:tt $readings:tt $indexes:tt

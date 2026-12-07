@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use worth_store_physical_format::{
-    durable_artifact_checksum, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
+    durable_frame_seal, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, ExtentArenaId, ExtentArenaRange,
     IndexedThroughBlobPublication, ManifestBlockReference, PersistedRecordIdentity,
     PhysicalExtentId, PhysicalGeneration, PhysicalGenerationAuthority,
@@ -152,7 +152,7 @@ fn root(
         generation,
         7,
         4,
-        durable_artifact_checksum(&free.encode(format)),
+        durable_frame_seal(&free.encode(format)).expect("an encoded block is a sealed frame"),
     )
     .record_count(2)
     .next_block(2)

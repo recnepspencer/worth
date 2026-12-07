@@ -119,7 +119,7 @@ pub(crate) fn alter_retained_destination_page_lsn(
             .chunk_offset(1)
             .unwrap() as usize;
     let chunk = start + relative;
-    assert_eq!(&arena[chunk..chunk + 8], b"WRC5FRM\0");
+    assert_eq!(&arena[chunk..chunk + 8], b"WRST0001");
     assert_eq!(
         arena[chunk + 8],
         worth_store_physical_format::DurableFrameKind::Extent as u8

@@ -2,7 +2,7 @@ use super::{WorldDurableArtifact, WorldDurableFrameDenial};
 use std::fmt::Debug;
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 use worth_foundational::facade::{
-    DurableWorldOwnerIdentity, HomeIncarnation, HomeIncarnationDomain,
+    DurableWorldOwnerIdentity, HomeIncarnation, HomeIncarnationDomain, WorldDurableJournal,
 };
 mod completion;
 mod follower;
@@ -278,6 +278,17 @@ pub trait RuntimeWorldDurableMedium: Debug + Send + Sync {
     /// acquisition to share the canonical Relational commit's WAL member.
     fn requires_occurrence_follower(&self) -> bool {
         false
+    }
+
+    /// Offers an admitted head move's entry as a mandatory follower of the
+    /// next World record this thread publishes on `journal`. The lead must
+    /// refuse rather than publish without it. `None` refuses the head move.
+    fn scope_head_move_follower(
+        &self,
+        _journal: WorldDurableJournal,
+        _follower: std::sync::Arc<dyn crate::head_move::WorldHeadMoveFollower>,
+    ) -> Option<crate::head_move::HeadMoveFollowerScope> {
+        None
     }
 }
 

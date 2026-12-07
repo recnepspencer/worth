@@ -42,6 +42,10 @@ pub(crate) struct ActiveAttemptResources {
     pub(crate) creation: Option<super::ActiveCreationResources>,
     pub(super) operation: Option<RuntimeWorldOperationReservation>,
     pub(super) publication_capacity: Option<ReservedPublicationAttemptCapacity>,
+    /// The installed cross-branch admission this attempt's head move passes.
+    pub(super) head_moves: crate::publication::HeadMoves,
+    /// The admission obtained before a durable occurrence was published.
+    pub(super) head_move: Option<crate::head_move::HeadMoveAdmission>,
 }
 
 #[derive(Debug)]

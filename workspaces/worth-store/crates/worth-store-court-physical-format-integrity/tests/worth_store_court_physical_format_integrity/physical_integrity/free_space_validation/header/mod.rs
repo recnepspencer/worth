@@ -3,7 +3,7 @@ use crate::free_space_validation::header::*;
 
 #[test]
 fn header_framing_version_kind_length_and_truncation_are_precisely_localized() {
-    let scope = header_scope(store(7), HEADER_COMPLETE_CRC32C);
+    let scope = header_scope(store(7), HEADER_SEAL);
 
     let mut covered_byte_flip = HEADER_LITERAL.to_vec();
     covered_byte_flip[80] ^= 1;
@@ -96,7 +96,7 @@ fn header_framing_version_kind_length_and_truncation_are_precisely_localized() {
 
 #[test]
 fn header_format_generation_tree_root_and_complete_crc_substitution_fail_closed() {
-    let scope = header_scope(store(7), HEADER_COMPLETE_CRC32C);
+    let scope = header_scope(store(7), HEADER_SEAL);
 
     let other_format = worth_store_physical_format::PhysicalRecordFormatDeclaration::builder()
         .page_size(worth_store_physical_format::PhysicalPageSizeClass::KiB32)
@@ -151,7 +151,7 @@ fn header_format_generation_tree_root_and_complete_crc_substitution_fail_closed(
         worth_store_physical_format::integrity::PhysicalBlastRadius::ReachableSubtree,
     );
 
-    let wrong_crc_scope = header_scope(store(7), HEADER_COMPLETE_CRC32C ^ 1);
+    let wrong_crc_scope = header_scope(store(7), HEADER_SEAL ^ 1);
     assert_header_damage(
         HEADER_LITERAL,
         wrong_crc_scope,
@@ -164,11 +164,11 @@ fn header_format_generation_tree_root_and_complete_crc_substitution_fail_closed(
 
 #[test]
 fn header_validation_record_binds_store_and_range_without_claiming_embedded_store_bytes() {
-    let left = header_scope(store(7), HEADER_COMPLETE_CRC32C);
-    let right = header_scope(store(8), HEADER_COMPLETE_CRC32C);
+    let left = header_scope(store(7), HEADER_SEAL);
+    let right = header_scope(store(8), HEADER_SEAL);
     let shifted = header_scope_at(
         store(7),
-        HEADER_COMPLETE_CRC32C,
+        HEADER_SEAL,
         worth_store_physical_format::integrity::PhysicalByteRange::new(
             HEADER_OFFSET + 512,
             HEADER_LITERAL.len() as u64,
@@ -177,7 +177,7 @@ fn header_validation_record_binds_store_and_range_without_claiming_embedded_stor
     );
     let shorter = header_scope_at(
         store(7),
-        HEADER_COMPLETE_CRC32C,
+        HEADER_SEAL,
         worth_store_physical_format::integrity::PhysicalByteRange::new(
             HEADER_OFFSET,
             HEADER_LITERAL.len() as u64 - 1,
@@ -241,7 +241,7 @@ fn header_validation_record_binds_store_and_range_without_claiming_embedded_stor
     let mut changed = HEADER_LITERAL.to_vec();
     changed[88..96].copy_from_slice(&11_u64.to_le_bytes());
     reseal(&mut changed);
-    let changed_crc = independent_crc32c(&[&changed]);
+    let changed_crc = independent_seal(&changed);
     let changed_scope = header_scope(store(7), changed_crc);
     let (
         worth_store_physical_format::integrity::FreeSpaceHeaderIntegrityValidation::Intact(

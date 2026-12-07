@@ -100,6 +100,9 @@ where
     pub(super) frontiers: Arc<FrontierLedger>,
     pub(super) frontier_retention:
         std::sync::OnceLock<Arc<dyn crate::retention::frontier_pin::RuntimeWorldRetentionPort>>,
+    /// The cross-branch admission every head move passes, when installed.
+    pub(crate) head_moves:
+        std::sync::OnceLock<Arc<dyn crate::head_move::RuntimeWorldHeadMoveProvider>>,
     /// Whose decisions may move this World's protected references.
     pub(super) move_authority: std::sync::OnceLock<worth_proof::InstalledReferenceMoveAuthority>,
     pub(super) branches: ProductBranchRegistry,
@@ -194,6 +197,7 @@ where
                 retention,
                 frontiers,
                 frontier_retention: std::sync::OnceLock::new(),
+                head_moves: std::sync::OnceLock::new(),
                 move_authority: std::sync::OnceLock::new(),
                 branches,
                 adopted_groups: Mutex::default(),

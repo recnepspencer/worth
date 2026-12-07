@@ -71,7 +71,11 @@ impl ProductBranchReferenceCell {
 impl WorldProductNavigationPermit {
     /// Install `successor`, the expected head's step at the next generation.
     /// The permit excludes every competing mutation of this reference.
-    pub(crate) fn install(mut self, mut successor: ProductBranchHeadProtection) {
+    pub(crate) fn install(
+        mut self,
+        mut successor: ProductBranchHeadProtection,
+        _admitted: &crate::head_move::HeadMoveAdmission,
+    ) {
         let mut current = self.cell.state.write();
         let fenced = matches!(current.movement, ProductMovementPhase::NavigationInFlight)
             && current.snapshot == self.expected

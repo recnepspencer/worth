@@ -13,7 +13,7 @@ use worth_store_physical_format::wal::{
     WalSegmentGeneration, WalSegmentId,
 };
 use worth_store_physical_format::{
-    durable_artifact_checksum, CheckpointBindingCompactionHeader, CheckpointRootBasis,
+    durable_frame_seal, CheckpointBindingCompactionHeader, CheckpointRootBasis,
     CheckpointStreamEncoder, CheckpointWalSourceRange, CurrentPhysicalRecordPlacement,
     DurableInlineRecordPlacement, DurablePhysicalRootManifest, DurableRootSelector,
     FreeSpaceBlockReference, FreeSpaceKey, PersistedRecordIdentity, PhysicalGeneration,
@@ -119,7 +119,8 @@ fn root_manifest(
     )
     .unwrap();
     let block_bytes = block.encode(format);
-    let block_reference = block.reference(durable_artifact_checksum(&block_bytes));
+    let block_reference = block
+        .reference(durable_frame_seal(&block_bytes).expect("an encoded block is a sealed frame"));
     let free_space_key = FreeSpaceKey::inline(1).unwrap();
     let free_space = FreeSpaceBlockReference::new(1, 1, 0, 1, free_space_key, free_space_key);
     let manifest = DurablePhysicalRootManifest::builder(1, 1, 2, 1)

@@ -16,6 +16,13 @@ impl WorthQueryPrimaryGraphIntegrationHandle {
         self.source_owner.with_runtime(execution, read)
     }
 
+    /// The source runtime, reachable only while the Home still holds it.
+    pub fn weak_relational_runtime(
+        &self,
+    ) -> worth_relational::facade::change_source::WeakRelationalRuntimeHandle {
+        self.source_owner.retain_live().downgrade_runtime()
+    }
+
     pub fn with_query_runtime<T>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

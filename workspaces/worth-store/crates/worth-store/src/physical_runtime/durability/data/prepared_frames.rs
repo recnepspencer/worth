@@ -1,11 +1,13 @@
 use worth_proof::CanonicalVec;
 use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
-use worth_store_physical_format::{PhysicalRecordFormatDeclaration, PhysicalRewriteRedo};
+use worth_store_physical_format::{
+    PhysicalRecordFormatDeclaration, PhysicalRewriteRedo, UnsealedDataFrame,
+};
 
 use super::page_wal_basis::PageWalStampDenial;
 use super::{
-    AdmittedDataFrame, CertifiedPriorPageBasis, PageWalBasis, PhysicalDataFrameIdentity,
-    PhysicalRedoLsn, PhysicalRedoTargetClaim,
+    AdmittedDataFrame, BoundDataFrame, CertifiedPriorPageBasis, PageWalBasis,
+    PhysicalDataFrameIdentity, PhysicalRedoLsn, PhysicalRedoTargetClaim,
 };
 
 #[cfg(test)]
@@ -36,7 +38,7 @@ pub(in crate::physical_runtime) struct PreparedFrameDataPlan {
 
 pub(in crate::physical_runtime) struct WalBoundPhysicalDataFrame {
     basis: PageWalBasis,
-    frame: AdmittedDataFrame,
+    frame: BoundDataFrame,
 }
 
 pub(in crate::physical_runtime) struct WalBoundFrameDataPlan {
@@ -47,21 +49,21 @@ pub(in crate::physical_runtime) struct WalBoundFrameDataPlan {
 }
 
 impl PreparedPhysicalDataFrame {
-    /// Admits one candidate data frame with a single decode: admission
-    /// verifies framing, CRC32C, kind, format, length, and the target's page
-    /// or chunk identity, and carries the verified embedded page LSN so this
-    /// check ties the frame bytes to `prior.page_lsn()` without decoding twice.
+    /// Admits one unsealed candidate data frame without reading its bytes:
+    /// the encoder recorded the subject, format, length and page LSN it
+    /// wrote, and admission ties them to `target` and `prior.page_lsn()`. The
+    /// frame is sealed once, when the plan binds to its WAL range.
     pub(in crate::physical_runtime) fn new(
         target: PhysicalDataFrameIdentity,
         prior: CertifiedPriorPageBasis,
         redo_ordinals: Vec<u32>,
-        bytes: Vec<u8>,
+        frame: UnsealedDataFrame,
         format: PhysicalRecordFormatDeclaration,
     ) -> Result<Self, PhysicalDataPlanBindingDenial> {
         if !prior.admits_target(target) {
             return Err(PhysicalDataPlanBindingDenial::InvalidFrame);
         }
-        let frame = AdmittedDataFrame::admit(target, format, bytes)
+        let frame = AdmittedDataFrame::admit(target, format, frame)
             .filter(|frame| frame.page_lsn() == prior.page_lsn())
             .ok_or(PhysicalDataPlanBindingDenial::InvalidFrame)?;
         let redo_ordinals = CanonicalVec::try_from_sorted(redo_ordinals)
@@ -80,7 +82,7 @@ impl PreparedPhysicalDataFrame {
 impl PreparedFrameDataPlan {
     pub(in crate::physical_runtime) fn frame_count_and_bytes(&self) -> (u64, u64) {
         let bytes = self.frames.iter().fold(0u64, |acc, frame| {
-            acc.saturating_add(frame.frame.bytes().len() as u64)
+            acc.saturating_add(frame.frame.len() as u64)
         });
         (self.frames.len() as u64, bytes)
     }
@@ -217,29 +219,38 @@ fn bind_frames(
     let mut bound = Vec::with_capacity(frames.len());
     let mut targets = vec![Vec::new(); record_count as usize];
     let mut remaining = frames.into_iter();
-    while let Some(mut frame) = remaining.next() {
+    while let Some(frame) = remaining.next() {
         let delta = match bind_delta(&frame, range) {
             Ok(delta) => delta,
             Err(denial) => return Err((restore(bound, frame, remaining), denial)),
         };
-        // The stamp leaves the bytes unchanged when it refuses, so the
-        // restored frame is exactly the frame that was admitted.
-        let basis = match PageWalBasis::stamp_frame(frame.prior, delta, &mut frame.frame) {
-            Ok(basis) => basis,
-            Err(PageWalStampDenial::NotCausalExtension) => {
+        let PreparedPhysicalDataFrame {
+            prior,
+            redo_ordinals,
+            frame: admitted,
+        } = frame;
+        // A refused stamp returns the admitted frame unchanged.
+        let (basis, sealed) = match PageWalBasis::stamp_frame(prior, delta, admitted) {
+            Ok(stamped) => stamped,
+            Err((PageWalStampDenial::NotCausalExtension, admitted)) => {
+                let current = PreparedPhysicalDataFrame {
+                    prior,
+                    redo_ordinals,
+                    frame: admitted,
+                };
                 return Err((
-                    restore(bound, frame, remaining),
+                    restore(bound, current, remaining),
                     PhysicalDataPlanBindingDenial::InvalidWalBasis,
                 ));
             }
         };
         let claim = PhysicalRedoTargetClaim::new(basis.target(), basis.resulting_payload_digest());
-        for ordinal in frame.redo_ordinals.as_slice() {
+        for ordinal in redo_ordinals.as_slice() {
             targets[*ordinal as usize].push(claim);
         }
         bound.push(WalBoundPhysicalDataFrame {
             basis,
-            frame: frame.frame,
+            frame: sealed,
         });
     }
     let mut redo_targets = Vec::with_capacity(targets.len());
@@ -298,10 +309,9 @@ fn restore(
         .collect()
 }
 
-/// Restamps the prior page LSN the frame was admitted at, restoring the
-/// admitted bytes exactly.
-fn unbind_frame(mut frame: WalBoundPhysicalDataFrame) -> PreparedPhysicalDataFrame {
-    frame.frame.restamp(frame.basis.prior().page_lsn());
+/// Abandons the seal at the prior page LSN the frame was admitted at,
+/// restoring the admitted frame exactly.
+fn unbind_frame(frame: WalBoundPhysicalDataFrame) -> PreparedPhysicalDataFrame {
     PreparedPhysicalDataFrame {
         prior: frame.basis.prior(),
         redo_ordinals: CanonicalVec::try_from_sorted(
@@ -313,6 +323,6 @@ fn unbind_frame(mut frame: WalBoundPhysicalDataFrame) -> PreparedPhysicalDataFra
                 .collect(),
         )
         .expect("the bound delta preserves canonical nonempty ordinals"),
-        frame: frame.frame,
+        frame: frame.frame.unseal(frame.basis.prior().page_lsn()),
     }
 }

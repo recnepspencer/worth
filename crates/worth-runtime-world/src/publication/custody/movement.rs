@@ -15,6 +15,8 @@ use super::{ActiveAttemptCustody, ActiveHistoryCustody, ActivePinCustody};
 pub(crate) enum AttemptProductMovementFailure {
     Observation(crate::retention::RetentionObligationDenial),
     Reference(ProductBranchReferenceLoss),
+    /// The installed cross-branch admission refused the head move.
+    CrossBranch,
 }
 
 impl ActiveAttemptCustody {
@@ -47,6 +49,9 @@ impl ActiveAttemptCustody {
             Arc::clone(commit),
         )
         .expect("the successor has the expected owner and lineage");
+        let admitted = self
+            .take_commit_admission(expected, commit)
+            .map_err(|_| AttemptProductMovementFailure::CrossBranch)?;
         self.prepare_successor_observation(&snapshot)
             .map_err(AttemptProductMovementFailure::Observation)?;
         let mut lease = self.lease_resources();
@@ -70,6 +75,7 @@ impl ActiveAttemptCustody {
                     &snapshot,
                     &mut lease.resources_mut().product_head,
                     record,
+                    &admitted,
                 )
             })
         } else {
@@ -83,6 +89,7 @@ impl ActiveAttemptCustody {
                     &mut lease.resources_mut().product_head
                 },
                 record,
+                &admitted,
             )
         };
         if let Err(loss) = movement {
@@ -92,6 +99,7 @@ impl ActiveAttemptCustody {
             lease.resources_mut().product_comparison_costs = Some(*counters);
             return Err(AttemptProductMovementFailure::Reference(loss));
         }
+        admitted.published();
         let resources = lease.resources_mut();
         let delivery = resources
             .delivery

@@ -124,7 +124,7 @@ fn partial_directory_prefix_is_reported_without_loss() {
         worth_store_offline_integrity_observer::OfflineIntegrityReportCompleteness::BoundExhausted
     );
     assert_eq!(report.counters().entries_visited(), 6);
-    assert_eq!(report.counters().bytes_read(), 715);
+    assert_eq!(report.counters().bytes_read(), 1067);
     assert_eq!(
         report.counters().files_opened(),
         if cfg!(windows) { 35 } else { 20 }

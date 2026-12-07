@@ -64,7 +64,7 @@ pub(crate) fn observe(bytes: &[u8]) -> ArtifactFacts {
 
 pub(crate) fn decode(bytes: &[u8]) -> Option<RawFrame<'_>> {
     if bytes.len() < DURABLE_HEADER_BYTES
-        || bytes.get(..8) != Some(b"WRC5FRM\0")
+        || bytes.get(..8) != Some(b"WRST0001")
         || !matches!(bytes[8], 1..=11)
         || bytes[9] != 2
         || read_u16(bytes, 20)? as usize != DURABLE_HEADER_BYTES
@@ -174,7 +174,9 @@ pub(crate) fn selector(frame: &RawFrame<'_>) -> Option<Semantic> {
 
 pub(crate) fn root_manifest(frame: &RawFrame<'_>) -> Option<Semantic> {
     let payload = frame.payload;
-    if payload.len() != 336
+    if payload.len() < 688
+        || usize::from(payload[680]) > 32
+        || payload.len() != 688 + usize::from(payload[680]) * 96
         || frame.identity == 0
         || read_u64(payload, 0)? != frame.identity
         || payload[18..24] != [0; 6]

@@ -247,7 +247,9 @@ fn place(
 }
 
 fn reference(block: &PhysicalFreeSpaceMembershipBlock) -> FreeSpaceBlockReference {
-    block.reference(durable_artifact_checksum(&block.encode(format())))
+    block.reference(
+        durable_frame_seal(&block.encode(format())).expect("an encoded block is a sealed frame"),
+    )
 }
 
 fn artifact(block: &PhysicalFreeSpaceMembershipBlock) -> (RecordArtifactFile, Vec<u8>) {

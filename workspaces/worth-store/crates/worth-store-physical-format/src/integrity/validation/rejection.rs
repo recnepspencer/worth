@@ -4,6 +4,8 @@ use super::PhysicalArtifactScope;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalIntegrityVersionAxis {
+    /// A retired pre-consolidation store format; `observed` is its envelope schema.
+    StoreFormat,
     EnvelopeSchema,
     PhysicalFormat,
     PhysicalWorkObligation,

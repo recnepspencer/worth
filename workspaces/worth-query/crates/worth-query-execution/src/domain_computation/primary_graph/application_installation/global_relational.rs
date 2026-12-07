@@ -1,6 +1,7 @@
 //! Install the global declaration without a branch or a product graph.
 mod action;
 mod authorization;
+mod cross_branch_reads;
 mod initial_state;
 mod migration;
 mod registry;

@@ -75,9 +75,10 @@ fn independent_decode_fixtures_recover_every_phase_one_artifact() {
     block_payload[120..124].copy_from_slice(&1024_u32.to_le_bytes());
     block_payload[124..126].copy_from_slice(&1_u16.to_le_bytes());
     let block_bytes = independent_frame(8, 1, &block_payload);
-    let block_checksum = durable_artifact_checksum(&block_bytes);
+    let block_checksum =
+        durable_frame_seal(&block_bytes).expect("an encoded block is a sealed frame");
 
-    let mut manifest_payload = vec![0_u8; 336];
+    let mut manifest_payload = vec![0_u8; 688];
     manifest_payload[..8].copy_from_slice(&5_u64.to_le_bytes());
     manifest_payload[8..16].copy_from_slice(&9_u64.to_le_bytes());
     manifest_payload[16..18].copy_from_slice(&2_u16.to_le_bytes());
@@ -107,6 +108,7 @@ fn independent_decode_fixtures_recover_every_phase_one_artifact() {
     manifest_payload[312] = 1;
     manifest_payload[320..328].copy_from_slice(&1_u64.to_le_bytes());
     manifest_payload[328..336].copy_from_slice(&1_u64.to_le_bytes());
+    manifest_payload[568..576].copy_from_slice(&1_u64.to_le_bytes());
     let manifest_bytes = independent_frame(2, 5, &manifest_payload);
     let manifest = DurablePhysicalRootManifest::decode(&manifest_bytes, 2)
         .unwrap()
@@ -196,7 +198,7 @@ const INDEPENDENT_CHECKSUM_OFFSET: usize = 44;
 
 fn independent_frame(kind: u8, identity: u64, payload: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0_u8; INDEPENDENT_FRAME_HEADER_BYTES + payload.len()];
-    bytes[..8].copy_from_slice(b"WRC5FRM\0");
+    bytes[..8].copy_from_slice(b"WRST0001");
     bytes[8] = kind;
     bytes[9] = 2;
     bytes[10..20].copy_from_slice(&canonical_format_bytes());

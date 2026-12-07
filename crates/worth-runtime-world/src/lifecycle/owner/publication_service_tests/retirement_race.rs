@@ -28,7 +28,7 @@ fn retirement_tombstones_a_cell_already_held_by_a_ready_publisher() {
         let (_, _, retirement, _) = owner
             .state
             .branches
-            .retire(&expected)
+            .retire(&expected, &crate::head_move::without_provider())
             .expect("retirement wins before the parked publisher resumes");
         let (retired_head, released_head) = retirement.into_parts();
         drop(released_head);
@@ -54,10 +54,7 @@ fn retirement_tombstones_a_cell_already_held_by_a_ready_publisher() {
     assert_eq!(costs.cas_losses(), 1);
     assert_eq!(costs.history_slots_installed(), 0);
     assert_eq!(owner.state.history.len(), history_before);
-    assert_eq!(
-        cell.atomic_snapshot().selected_commit(),
-        &retired_head
-    );
+    assert_eq!(cell.atomic_snapshot().selected_commit(), &retired_head);
     assert!(matches!(
         cell.observe(&owner.state.history, &owner.state.retention),
         Err(crate::branch::ProductBranchReferenceObservationFailure::Retired)

@@ -46,6 +46,7 @@ pub use crate::change_source::{
     RelationalRuntimeHandleAliasRetirementDenial, RelationalRuntimeLockObservationForTest,
     RelationalSelectedCommit, RetiredMemoryRelationalAllocation,
     RetiredRelationalRetainedObservation, RetiredRelationalRuntimeHandleAlias,
+    WeakRelationalRuntimeHandle,
 };
 
 pub use crate::change_source::RelationalReadCustodyHolders;

@@ -23,7 +23,9 @@ use worth_query_host::{
     GlobalAction, GlobalFieldRead, GlobalInitialState, GlobalSnapshotReader, InstallableProgram,
 };
 
+use super::cross_branch::projection::GrantCommits;
 use super::schema::{branched::*, global, SettingsSchema};
+use worth_query_decl::facade::application_program::*;
 
 worth_query_decl::facade::worth_query_principal_issuer!(CourtIssuer);
 worth_query_decl::facade::worth_query_authentication_audience!(CourtAudience);
@@ -42,6 +44,13 @@ const SUBJECTS: [(&str, u64); 3] = [(OWNER, 1), (BRANCH_ONLY, 2), (READER, 3)];
 worth_query_application_program! {
     pub program SettingsProgram for SettingsSchema {
         identity: "worth.query.global.settings.program.v1",
+        rules: ApplicationRuleList<
+            ApplicationRuleAt<
+                ApplicationLocalRuleRef<SettingsSchema, SettingsFeature, GrantCommits>,
+                ApplicationCommitBoundary,
+            >,
+            ApplicationRuleLeaf,
+        >,
         contribution: SettingsContribution {
             identity: "worth.query.global.settings.branch.v1",
             members: [BranchRecords, BranchContext, BranchAccess],
@@ -50,6 +59,11 @@ worth_query_application_program! {
             identity: "worth.query.global.settings.feature.v1",
             body_action(EnableGrantBinding, GrantChanged) as ChangeGrant {
                 operation: grant_operation();
+            };
+            invariant(GrantCommits) {
+                definition: super::cross_branch::projection::definition();
+                rule: super::cross_branch::projection::bind;
+                configured: grant_projection: std::sync::Arc<super::cross_branch::projection::Projection>;
             };
         }
     }
@@ -65,7 +79,12 @@ impl InstallableProgram for SettingsProgram {
 
     fn branch_authorization() -> Option<BranchAuthorization<SettingsSchema>> {
         let manages = || grant_question(ModifyGrant::reference(), KEYS[1]);
-        Some(BranchAuthorization::reading(manages()).creating(manages()))
+        Some(
+            BranchAuthorization::reading(manages())
+                .creating(manages())
+                .deleting(manages())
+                .merging(manages()),
+        )
     }
 }
 
@@ -78,14 +97,17 @@ pub(super) type Reader<'call, 'home> =
 pub(super) struct World {
     pub(super) home: Home,
     clock: WorthQueryAdmissionClock,
+    /// The cross-branch projection this Home's commit rule judges with.
+    pub(super) projection: std::sync::Arc<super::cross_branch::projection::Projection>,
 }
 
 impl World {
     pub(super) fn open(path: Option<&Path>, initialize: bool) -> Self {
+        let projection = super::cross_branch::projection::declare();
         let clock = WorthQueryAdmissionClock::system();
         let config = WorthQueryHomeConfig::new(
             ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
-            (SettingsRuntime::new(),),
+            (SettingsRuntime::new(projection.clone()),),
         )
         .with_clock(clock.clone())
         .with_initial_state(move |_, graph, schema| {
@@ -101,7 +123,11 @@ impl World {
             None => Home::open_memory(config),
         }
         .unwrap_or_else(|cause| panic!("open global settings Home at {path:?}: {cause:?}"));
-        Self { home, clock }
+        Self {
+            home,
+            clock,
+            projection,
+        }
     }
 
     pub(super) fn scope(&self) -> WorthQueryRequestScope {

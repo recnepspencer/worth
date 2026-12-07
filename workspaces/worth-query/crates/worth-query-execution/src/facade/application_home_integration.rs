@@ -95,3 +95,6 @@ pub use crate::domain_computation::primary_graph::product_operation::{
 };
 
 pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::computation::unplaced::run_unplaced_computation;
+pub use crate::domain_computation::primary_graph::home_cross_branch::{
+    install_cross_branch_projection, WorthQueryCrossBranchInstallDenial,
+};

@@ -87,7 +87,11 @@ impl ProductBranchReferenceCell {
         let current = self.state.read();
         let denial = current.durable_movement_denial(expected).or_else(|| {
             self.policy
-                .admit(&current, expected.publication_kind(), expected.move_decision())
+                .admit(
+                    &current,
+                    expected.publication_kind(),
+                    expected.move_decision(),
+                )
                 .err()
         });
         match denial {
@@ -254,6 +258,7 @@ impl WorldProductMovementPermit {
         candidate: &ProductBranchReferenceSnapshot,
         successor: &mut Option<ProductBranchHeadProtection>,
         publication: crate::history::PreparedPublicationRecord,
+        admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<ProductBranchReferenceMovement, ProductBranchReferenceLoss> {
         let result = self.cell.replace_expected_permitted(
             expected,
@@ -262,6 +267,7 @@ impl WorldProductMovementPermit {
             |successor| successor,
             Some(publication),
             Some(&self),
+            admitted,
         );
         if result.is_ok() {
             self.armed = false;
@@ -283,6 +289,9 @@ impl WorldProductMovementPermit {
             &record.after
         );
         let _actual_location = record.location();
+        // The occurrence is durable truth recovered at readmission; the
+        // provider is rebuilt from the readmitted heads.
+        let admitted = crate::head_move::readmitted_head();
         let result = self.cell.replace_expected_permitted(
             expected,
             &record.after,
@@ -290,6 +299,7 @@ impl WorldProductMovementPermit {
             |slot| slot,
             None,
             Some(&self),
+            &admitted,
         );
         if result.is_ok() {
             self.armed = false;

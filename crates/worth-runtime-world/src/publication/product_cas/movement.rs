@@ -34,6 +34,14 @@ pub(super) fn attempt_product_movement(
                 disposition,
             ))
         }
+        Err(crate::publication::custody::AttemptProductMovementFailure::CrossBranch) => {
+            // A concurrent cross-branch move won; the head did not move.
+            RuntimeWorldPublicationOutcome::ProductUnpublished(ready.custody.retain(
+                ProductUnpublishedCause::ProductPublicationLost,
+                None,
+                disposition,
+            ))
+        }
         Err(crate::publication::custody::AttemptProductMovementFailure::Reference(loss)) => {
             let cause = match (loss.is_retired(), loss.cutoff_denial()) {
                 (true, _) => ProductUnpublishedCause::StaleProductHead,

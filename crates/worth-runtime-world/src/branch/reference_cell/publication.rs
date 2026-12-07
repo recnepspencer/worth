@@ -8,6 +8,7 @@ impl ProductBranchReferenceCell {
         argument: &mut A,
         materialize: impl FnOnce(&mut A) -> &mut Option<ProductBranchHeadProtection>,
         publication: crate::history::PreparedPublicationRecord,
+        admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<ProductBranchReferenceMovement, ProductBranchReferenceLoss> {
         self.replace_expected_permitted(
             expected,
@@ -16,6 +17,7 @@ impl ProductBranchReferenceCell {
             materialize,
             Some(publication),
             None,
+            admitted,
         )
     }
 
@@ -27,6 +29,7 @@ impl ProductBranchReferenceCell {
         materialize: impl FnOnce(&mut A) -> &mut Option<ProductBranchHeadProtection>,
         publication: Option<crate::history::PreparedPublicationRecord>,
         permit: Option<&WorldProductMovementPermit>,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<ProductBranchReferenceMovement, ProductBranchReferenceLoss> {
         let expected_snapshot = expected.snapshot();
         let mut current = self.state.write();
@@ -187,13 +190,22 @@ impl ProductBranchReferenceCell {
     ) -> Result<ProductBranchReferenceMovement, ProductBranchReferencePublishFailure> {
         let candidate = successor.snapshot().clone();
         let mut held = Some(successor);
-        self.replace_expected_permitted(expected, &candidate, &mut held, |held| held, None, None)
-            .map_err(|loss| ProductBranchReferencePublishFailure {
-                denial: loss.denial,
-                observed_head: loss.observed_head,
-                successor_protection: held
-                    .take()
-                    .expect("a losing test CAS retains its successor"),
-            })
+        let admitted = crate::head_move::without_provider();
+        self.replace_expected_permitted(
+            expected,
+            &candidate,
+            &mut held,
+            |held| held,
+            None,
+            None,
+            &admitted,
+        )
+        .map_err(|loss| ProductBranchReferencePublishFailure {
+            denial: loss.denial,
+            observed_head: loss.observed_head,
+            successor_protection: held
+                .take()
+                .expect("a losing test CAS retains its successor"),
+        })
     }
 }

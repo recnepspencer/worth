@@ -7,6 +7,7 @@ impl ProductBranchRegistryReservation {
         branch: ProductBranchIdentity,
         lifecycle: ProductBranchIncarnation,
         cell: &mut Option<ProductBranchReferenceCell>,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<(), ProductBranchRegistryDenial> {
         if source.owner_identity() != self.owner {
             return Err(ProductBranchRegistryDenial::ForeignOwner);

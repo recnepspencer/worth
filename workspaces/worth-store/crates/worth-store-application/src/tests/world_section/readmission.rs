@@ -20,6 +20,8 @@ mod committed_backlog_drain;
 mod discard_derived;
 #[path = "readmission/maintenance_allowance.rs"]
 mod maintenance_allowance;
+#[path = "readmission/mandatory_world_lead.rs"]
+mod mandatory_world_lead;
 #[path = "readmission/not_due_maintenance.rs"]
 mod not_due_maintenance;
 #[path = "readmission/reclamation_writer_deferral.rs"]

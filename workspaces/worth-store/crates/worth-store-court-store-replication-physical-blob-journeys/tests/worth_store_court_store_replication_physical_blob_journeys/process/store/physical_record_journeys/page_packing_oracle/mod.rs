@@ -47,7 +47,7 @@ fn batch_packing_matches_an_independent_page_oracle() {
     )
     .unwrap();
     assert_eq!(page.len(), 16_384);
-    assert_eq!(&page[..8], b"WRC5FRM\0");
+    assert_eq!(&page[..8], b"WRST0001");
     assert_eq!(page[8], 3);
     assert_eq!(u64::from_le_bytes(page[28..36].try_into().unwrap()), 1);
     assert_eq!(page[9], 2);

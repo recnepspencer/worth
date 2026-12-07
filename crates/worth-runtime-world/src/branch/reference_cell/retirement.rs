@@ -154,6 +154,7 @@ impl ProductBranchReferenceCell {
     pub(crate) fn retire(
         &self,
         decision: Option<&ReferenceMoveDecision>,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<ProductBranchReferenceRetirement, ProductBranchReferenceCellDenial> {
         self.retire_judged(|policy, current| {
             policy.admit(current, ReferenceMoveKind::Retire, decision)
@@ -194,6 +195,7 @@ impl ProductBranchReferenceCell {
     pub(crate) fn begin_durable_retirement(
         &self,
         decision: Option<&ReferenceMoveDecision>,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<
         (WorldProductRetirementPermit, ProductBranchReferenceSnapshot),
         ProductBranchReferenceCellDenial,

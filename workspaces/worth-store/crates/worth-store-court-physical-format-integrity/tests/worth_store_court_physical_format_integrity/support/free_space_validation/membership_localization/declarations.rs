@@ -11,8 +11,8 @@ pub(crate) use worth_store_physical_format::{
 
 pub(crate) use crate::support::free_space_validation::{
     assert_damage, assert_intact_counters, assert_rejected_counters, format, independent_crc32c,
-    membership_reference, membership_scope, range, reseal, store, MEMBERSHIP_COMPLETE_CRC32C,
-    MEMBERSHIP_LITERAL, MEMBERSHIP_OFFSET,
+    independent_seal, membership_reference, membership_scope, range, reseal, store,
+    MEMBERSHIP_LITERAL, MEMBERSHIP_OFFSET, MEMBERSHIP_SEAL,
 };
 
 pub(crate) fn branch_fixture() -> (Vec<u8>, PhysicalArtifactScope, [FreeSpaceBlockReference; 2]) {
@@ -27,7 +27,7 @@ pub(crate) fn branch_fixture() -> (Vec<u8>, PhysicalArtifactScope, [FreeSpaceBlo
     )
     .unwrap();
     let bytes = branch.encode(format());
-    let checksum = independent_crc32c(&[&bytes]);
+    let checksum = independent_seal(&bytes);
     let scope =
         worth_store_physical_format::integrity::PhysicalArtifactScope::free_space_membership_block(
             store(7),
@@ -57,7 +57,7 @@ pub(crate) fn one_child_branch_fixture() -> (Vec<u8>, PhysicalArtifactScope) {
     )
     .unwrap();
     let bytes = branch.encode(format());
-    let checksum = independent_crc32c(&[&bytes]);
+    let checksum = independent_seal(&bytes);
     let scope =
         worth_store_physical_format::integrity::PhysicalArtifactScope::free_space_membership_block(
             store(7),

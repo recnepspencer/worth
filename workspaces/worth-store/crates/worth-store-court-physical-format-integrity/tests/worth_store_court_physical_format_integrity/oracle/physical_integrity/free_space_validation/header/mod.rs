@@ -3,15 +3,12 @@ use crate::free_space_validation::header::*;
 
 #[test]
 fn independent_literal_header_seals_root_issued_identity_and_owner_projection() {
-    assert_eq!(
-        independent_crc32c(&[HEADER_LITERAL]),
-        HEADER_COMPLETE_CRC32C
-    );
+    assert_eq!(independent_seal(HEADER_LITERAL), HEADER_SEAL);
     assert_eq!(
         independent_crc32c(&[&HEADER_LITERAL[..44], &HEADER_LITERAL[48..]]),
         u32::from_le_bytes(HEADER_LITERAL[44..48].try_into().unwrap())
     );
-    let scope = header_scope(store(7), HEADER_COMPLETE_CRC32C);
+    let scope = header_scope(store(7), HEADER_SEAL);
     let artifact =
         worth_store_physical_format::integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
             HEADER_LITERAL,
@@ -39,10 +36,7 @@ fn independent_literal_header_seals_root_issued_identity_and_owner_projection() 
     assert_eq!(validated.arena_alignment(), 16 * 1024);
     assert_eq!(validated.next_block(), 2);
     assert_eq!(validated.root().unwrap().block(), 1);
-    assert_eq!(
-        validated.complete_child_checksum().get(),
-        HEADER_COMPLETE_CRC32C
-    );
+    assert_eq!(validated.complete_child_checksum().get(), HEADER_SEAL);
     assert!(validated.matches_input(artifact));
     let identical_copy = HEADER_LITERAL.to_vec();
     assert!(!validated.matches_input(

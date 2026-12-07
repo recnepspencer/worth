@@ -34,15 +34,31 @@ where
             let decision = self.prepare_recovered_decision(execution, &record, claim.custody())?;
             claim.custody().decision = Some(decision);
         }
+        // A continuing original's selection carries its admitted fork's plan,
+        // as a live creation's does. An already committed decision settled
+        // its plan when it published.
+        let mut admitted = crate::head_move::readmitted_head();
         if claim.custody().committed.is_none() {
+            if let RecoveredCreationFate::Continue(_) = &claim.custody().fate {
+                admitted = self.admit_recovered_fork(&record)?;
+            }
+            let _offer = admitted
+                .offer_durable(
+                    &record.binding,
+                    worth_foundational::facade::WorldDurableJournal::Branches,
+                )
+                .map_err(|_| Denial::Busy)?;
             let committed = publish_decision(execution, &record, claim.custody())?;
             claim.custody().committed = Some(committed);
         }
         let observation = match &claim.custody().fate {
             RecoveredCreationFate::Release => None,
-            RecoveredCreationFate::Continue(_) => {
-                Some(self.install_recovered_creation(execution, &record, claim.custody())?)
-            }
+            RecoveredCreationFate::Continue(_) => Some(self.install_recovered_creation(
+                execution,
+                &record,
+                claim.custody(),
+                &admitted,
+            )?),
             RecoveredCreationFate::CompleteSignalFork(_) => {
                 unreachable!("Signal's fork completes before the decision")
             }
@@ -126,12 +142,28 @@ where
         })
     }
 
+    fn admit_recovered_fork(
+        &self,
+        record: &RecoveredWorldCreationRecord,
+    ) -> Result<crate::head_move::HeadMoveAdmission, Denial> {
+        let target = match &record.intent.relational {
+            crate::durability::WorldRecordedRelationalCreationPlan::ReuseExact => None,
+            crate::durability::WorldRecordedRelationalCreationPlan::ForkExact {
+                target, ..
+            } => Some(target),
+        };
+        let head_move = crate::head_move::planned_fork_head_move(&record.source, target);
+        crate::head_move::admit_head_move(self.state.head_moves.get(), &head_move)
+            .map_err(|_| Denial::CrossBranchRefused)
+    }
+
     /// The durable selection installs through the same cold installer reopen uses.
     fn install_recovered_creation(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         record: &RecoveredWorldCreationRecord,
         custody: &mut crate::recovery::RecoveredCreationCustody,
+        admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<ProductBranchObservation, Denial> {
         let Some(WorldRecord::BranchCreated(created)) =
             custody.decision.as_ref().map(WorldDurableArtifact::record)
@@ -152,6 +184,7 @@ where
                 forks.signal.as_deref(),
                 &mut custody.destination,
                 execution,
+                admitted,
             )
             .map_err(|_| Denial::ReopenRequired)?;
         record.binding.retain_checkpoint_occurrence(origin);

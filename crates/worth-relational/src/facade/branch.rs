@@ -1,5 +1,5 @@
 pub use crate::branch::{
-    relational_branch_observation, AdmittedRelationalBranchBasis,
+    relational_branch_observation, relational_branch_reference_name, AdmittedRelationalBranchBasis,
     AdmittedRelationalForkSourceBasis, AdmittedRelationalMemoryComponent,
     AdmittedRelationalRetainedForkSource, ArchivedRelationalBranch, DeletedRelationalBranch,
     ObservedRelationalMemoryComponent, PendingRelationalMaterializationSuspension,

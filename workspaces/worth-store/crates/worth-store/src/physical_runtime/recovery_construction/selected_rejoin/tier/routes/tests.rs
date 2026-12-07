@@ -2,7 +2,7 @@ use std::path::Path;
 
 use worth_proof::TransitionOutcome;
 use worth_store_physical_format::{
-    durable_artifact_checksum, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
+    durable_frame_seal, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, ExtentArenaId, ExtentArenaRange,
     PersistedRecordIdentity, PhysicalExtentId, PhysicalGeneration, PhysicalGenerationAuthority,
     PhysicalRecordFormatDeclaration, PhysicalRootRoutingBlock, RecordArtifactFile,
@@ -143,11 +143,13 @@ fn routing_fixture(
         11,
         7,
         4,
-        durable_artifact_checksum(&free.encode(format)),
+        durable_frame_seal(&free.encode(format)).expect("an encoded block is a sealed frame"),
     )
     .record_count(record_count)
     .next_block(2)
-    .routing_root(Some(block.reference(durable_artifact_checksum(&bytes))))
+    .routing_root(Some(block.reference(
+        durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"),
+    )))
     .free_space_root(free.root())
     .admit()
     .unwrap();

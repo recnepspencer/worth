@@ -13,7 +13,7 @@ pub(crate) fn literal_page(
     let page_bytes = page_size.bytes() as usize;
     let payload_bytes = page_bytes - 48;
     let mut bytes = vec![0_u8; page_bytes];
-    bytes[..8].copy_from_slice(b"WRC5FRM\0");
+    bytes[..8].copy_from_slice(b"WRST0001");
     bytes[8] = 3;
     bytes[9] = 2;
     bytes[10..20].copy_from_slice(&format_bytes);

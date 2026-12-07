@@ -1,5 +1,5 @@
 pub(crate) use crate::phase_4_literal_vectors::{bootstrap_catalog, routing_block};
-use crate::support::checksum::{checksum, refresh_crc32c};
+use crate::support::checksum::refresh_crc32c;
 pub(crate) use crate::support::fixtures::{clean_store, StoreFixture};
 pub(crate) use serde_json::{json, Value};
 pub(crate) use std::{fs, path::Path, process::Command};
@@ -23,7 +23,8 @@ pub(crate) fn addressed_routing(fixture: &StoreFixture) -> Vec<u8> {
     root[88] = 1;
     root[96..104].copy_from_slice(&1_u64.to_le_bytes());
     root[104..112].copy_from_slice(&3_u64.to_le_bytes());
-    root[116..120].copy_from_slice(&checksum(&[&tree]).to_le_bytes());
+    // The routing reference names the block's seal.
+    root[116..120].copy_from_slice(&tree[44..48]);
     root[120..144].copy_from_slice(&tree[88..112]);
     root[144..168].copy_from_slice(&tree[88..112]);
     refresh_crc32c(&mut root);

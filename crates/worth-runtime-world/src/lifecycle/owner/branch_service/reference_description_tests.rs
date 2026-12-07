@@ -3,14 +3,20 @@ use super::tests::{create_reused_branch, reuse_intent, setup};
 use crate::branch::{
     ProductBranchReferenceDescription, ProductBranchReferenceReadmissionDenial as Denial,
 };
-use crate::lifecycle::{RuntimeWorldObservationService};
+use crate::lifecycle::RuntimeWorldObservationService;
 
 #[test]
 fn stored_reference_description_refuses_retirement_and_same_name_recreation() {
     let (_fixture, owner, source) = setup(3);
     let branch = create_reused_branch(&owner, &source, reuse_intent("stored-candidate"));
     let description = ProductBranchReferenceDescription::from_observation(&branch);
-    drop(owner.state.branches.retire(&branch).unwrap());
+    drop(
+        owner
+            .state
+            .branches
+            .retire(&branch, &crate::head_move::without_provider())
+            .unwrap(),
+    );
     drop(branch);
     assert!(matches!(
         owner.readmit_product_branch_reference(&description),

@@ -1,7 +1,6 @@
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableFreeSpaceManifestHeader, FreeSpaceBlockReference,
-    FreeSpaceKey, PhysicalFreeSpaceMembershipBlock, RecordArtifactFile,
-    RecordFreeSpaceManifestEntry,
+    durable_frame_seal, DurableFreeSpaceManifestHeader, FreeSpaceBlockReference, FreeSpaceKey,
+    PhysicalFreeSpaceMembershipBlock, RecordArtifactFile, RecordFreeSpaceManifestEntry,
 };
 
 use super::super::{encoding, inventory, CandidateBuildDenial};
@@ -302,7 +301,8 @@ impl Planner<'_, '_> {
         block: PhysicalFreeSpaceMembershipBlock,
     ) -> Result<FreeSpaceBlockReference, CandidateBuildDenial> {
         let bytes = encoding::free_block(&block, self.matcher.format, self.allowance)?;
-        let reference = block.reference(durable_artifact_checksum(&bytes));
+        let reference = block
+            .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"));
         let block_bytes = block
             .owned_heap_bytes()
             .ok_or(CandidateBuildDenial::Invalid)?;

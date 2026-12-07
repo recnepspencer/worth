@@ -91,10 +91,8 @@ pub(crate) fn exercise_routing_corruption(parent: &std::path::Path, corruption: 
 
     let root_path = root.join("families/records/roots/root-0000000000000002.manifest");
     let mut root_bytes = std::fs::read(&root_path).unwrap();
-    let block_checksum =
-        worth_store_testkit_store::durable_frame_oracle::independent_crc32c(&[&block]);
     worth_store_testkit_store::durable_frame_oracle::payload_mut(&mut root_bytes)[68..72]
-        .copy_from_slice(&block_checksum.to_le_bytes());
+        .copy_from_slice(&block[44..48]);
     reseal_frame(&mut root_bytes);
     std::fs::write(&root_path, root_bytes).unwrap();
 

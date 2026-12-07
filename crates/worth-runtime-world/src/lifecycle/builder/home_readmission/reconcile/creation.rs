@@ -76,6 +76,9 @@ where
         custody.creation_signals[index].as_ref(),
         &mut destination,
         request,
+        // Durable truth replayed at readmission: the provider is rebuilt
+        // from the readmitted heads afterwards.
+        &crate::head_move::readmitted_head(),
     )?;
     custody.checkpoint_origins.push(origin);
     Ok(observed)

@@ -5,11 +5,13 @@ pub use alias_retirement::{
 };
 mod lock_observation;
 mod memory_close;
+mod weak;
 pub use lock_observation::RelationalRuntimeLockObservationForTest;
 pub use memory_close::{
     RelationalMemoryClose, RelationalMemoryCloseDenial, RelationalMemoryCloseObservation,
     RelationalMemoryCloseRefused, RetiredMemoryRelationalAllocation,
 };
+pub use weak::WeakRelationalRuntimeHandle;
 
 use crate::runtime::RelationalRuntime;
 

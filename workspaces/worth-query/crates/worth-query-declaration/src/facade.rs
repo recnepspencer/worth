@@ -1,5 +1,10 @@
 //! Public declaration-authority contract.
 
+/// Typed entity mapping, key reduction and explicit ability declarations.
+pub mod cross_branch_projection {
+    pub use crate::cross_branch_projection::*;
+}
+
 /// Application schema declaration: marker identity traits and typed
 /// references for entities, aspects, fields, relations, operations, effects,
 /// abilities, and policies, and the builder that assembles and validates an

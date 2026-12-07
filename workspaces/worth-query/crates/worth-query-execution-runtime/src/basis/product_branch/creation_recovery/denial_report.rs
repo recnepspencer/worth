@@ -94,6 +94,11 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchRecoveryDenia
             InvalidInput,
             "Product branch recovery: not branch creation.",
         ),
+        Self::CrossBranchRefused => description!(
+            "query.runtime.product_branch_recovery.cross_branch_refused",
+            Conflict,
+            "Product branch recovery: a cross-branch invariant refused the fork.",
+        ),
     }
 });
 
@@ -118,7 +123,8 @@ impl std::error::Error for WorthQueryProductBranchRecoveryDenial {
             | Self::SettlementRequired
             | Self::SettlementEvidenceUnavailable
             | Self::CleanupCapacityExhausted
-            | Self::NotBranchCreation => None,
+            | Self::NotBranchCreation
+            | Self::CrossBranchRefused => None,
         }
     }
 }

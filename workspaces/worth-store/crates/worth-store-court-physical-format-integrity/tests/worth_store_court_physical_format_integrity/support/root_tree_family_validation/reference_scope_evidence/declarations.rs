@@ -9,9 +9,9 @@ pub(crate) use worth_store_physical_format::{
 
 pub(crate) use crate::support::root_tree_family_validation::{
     assert_damage, assert_rejected_counters, assert_root_mutation_contract,
-    assert_segment_mutation_contract, field_range, independent_crc32c, root_leaf, root_rejection,
-    root_scope_with_reference, segment_leaf, segment_rejection, segment_scope_with_reference,
-    store, ROOT_BLOCK_OFFSET, SEGMENT_BLOCK_OFFSET,
+    assert_segment_mutation_contract, field_range, independent_crc32c, independent_seal, root_leaf,
+    root_rejection, root_scope_with_reference, segment_leaf, segment_rejection,
+    segment_scope_with_reference, store, ROOT_BLOCK_OFFSET, SEGMENT_BLOCK_OFFSET,
 };
 
 pub(crate) fn assert_root_damage(

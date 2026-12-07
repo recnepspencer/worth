@@ -12,7 +12,7 @@ pub(crate) use {
 };
 pub(crate) use {
     worth_store_physical_format::decode_extent_chunk,
-    worth_store_physical_format::durable_artifact_checksum,
+    worth_store_physical_format::durable_frame_seal,
     worth_store_physical_format::encode_extent_chunk,
     worth_store_physical_format::CurrentPhysicalRecordPlacement,
     worth_store_physical_format::DerivedFamilyRootDirectoryV1,
@@ -75,7 +75,8 @@ pub(crate) fn routes(
         )
         .unwrap();
         assert_eq!(
-            block.reference(durable_artifact_checksum(&bytes)),
+            block
+                .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")),
             reference
         );
         match block {

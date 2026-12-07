@@ -18,6 +18,7 @@ mod budget;
 mod denial_report;
 mod durability;
 mod global_relational;
+mod head_move;
 mod history;
 mod identity;
 mod lifecycle;

@@ -29,6 +29,7 @@
       "domain_computation::primary_graph::bootstrap_publication",
       "domain_computation::primary_graph::causal_inspection",
       "domain_computation::primary_graph::home_branch_catalog",
+      "domain_computation::primary_graph::home_cross_branch",
       "domain_computation::primary_graph::home_environments",
       "domain_computation::primary_graph::home_world_management",
       "domain_computation::primary_graph::typed_bootstrap",
@@ -86,7 +87,8 @@
       "domain_computation::primary_graph::application_invariant",
       "domain_computation::primary_graph::application_invariant_preparation",
       "domain_computation::primary_graph::invariant_installation",
-      "domain_computation::primary_graph::invariant_projection"
+      "domain_computation::primary_graph::invariant_projection",
+      "domain_computation::primary_graph::cross_branch"
     ],
     "aftermath": [
       "domain_computation::application_aftermath",

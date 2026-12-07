@@ -10,8 +10,8 @@ pub(crate) use worth_store_physical_format::{
 
 pub(crate) use crate::support::free_space_validation::{
     assert_damage, assert_intact_counters, assert_rejected_counters, format, header_scope,
-    header_scope_at, independent_crc32c, range, reseal, store, HEADER_COMPLETE_CRC32C,
-    HEADER_LITERAL, HEADER_OFFSET,
+    header_scope_at, independent_crc32c, independent_seal, range, reseal, store, HEADER_LITERAL,
+    HEADER_OFFSET, HEADER_SEAL,
 };
 
 pub(crate) fn assert_header_unsupported(

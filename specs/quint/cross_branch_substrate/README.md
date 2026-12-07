@@ -86,3 +86,40 @@ quint test "$model/PrincipalRegistry.qnt" --main=CheckedPrincipalRegistry --back
 python -X utf8 tools/quint/run_quint.py check "$model/PrincipalRegistry.qnt" CheckedPrincipalRegistry RegistrySafety --samples 10000 --steps 16 --verify 7
 python -X utf8 tools/quint/run_quint.py trace "$model/PrincipalRegistryTrace.qnt" "$WORTH_PRINCIPAL_REGISTRY_ITF"/*.itf.json
 ```
+
+## Mandatory ordered-journal follower
+
+The model follows a mandatory one-entry follower. It treats stage capacity,
+the callback decision, and batch fit as distinct admission outcomes. On success,
+it advances the lead and follower together. The mutant takes the optional
+fallback on batch overflow, leaving unequal journal heads.
+
+```sh
+model=specs/quint/cross_branch_substrate/MandatoryJournalFollower.qnt
+python -X utf8 tools/quint/run_quint.py check "$model" CheckedMandatoryJournalFollower FollowerRefusalAbortsLead --samples 2000 --steps 16 --verify 6
+python -X utf8 tools/quint/run_quint.py refute "$model" DeclinesMandatoryFollower FollowerRefusalAbortsLead --verify 6
+```
+
+## Reachability count transitions
+
+The reachability model compares an incrementally maintained count with the
+cardinality of the active membership set. It checks the intermediate count
+during a transfer and the reclamation decision after the complete update. It
+assumes the caller supplied exact membership changes for the affected key.
+
+```sh
+model=specs/quint/cross_branch_substrate/ReachabilityDelta.qnt
+python -X utf8 tools/quint/run_quint.py check "$model" CheckedReachabilityDelta ReachabilitySafety --samples 2000 --steps 16 --verify 5
+python -X utf8 tools/quint/run_quint.py refute "$model" RetiresBeforeTransfer ZeroDipPromotionCustody --verify 5
+python -X utf8 tools/quint/run_quint.py refute "$model" KeepsRetiredCount IncrementalEqualsFullRebuild --verify 5
+```
+
+The per-branch model checks the earlier entity-to-membership boundary. In
+particular, removing one of two contributing entities preserves the branch's
+membership.
+
+```sh
+model=specs/quint/cross_branch_substrate/BranchKeyMembership.qnt
+python -X utf8 tools/quint/run_quint.py check "$model" CheckedBranchKeyMembership OneMembershipPerBranch --samples 2000 --steps 16 --verify 5
+python -X utf8 tools/quint/run_quint.py refute "$model" DropsMembershipAtFirstRemoval OneMembershipPerBranch --verify 5
+```

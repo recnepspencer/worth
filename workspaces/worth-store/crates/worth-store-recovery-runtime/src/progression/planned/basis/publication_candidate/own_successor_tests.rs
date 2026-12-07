@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use worth_store_physical_format::{
-    durable_artifact_checksum,
+    durable_frame_seal,
     store_namespace::{ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion},
     CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement, DurableFreeSpaceManifestHeader,
     ExtentArenaId, ExtentArenaRange, PersistedRecordIdentity, PhysicalExtentId, PhysicalGeneration,
@@ -87,10 +87,16 @@ impl Selected {
             CAPACITY,
         )
         .unwrap();
-        let routing_root = routing.reference(durable_artifact_checksum(&routing.encode(format)));
+        let routing_root = routing.reference(
+            durable_frame_seal(&routing.encode(format))
+                .expect("an encoded block is a sealed frame"),
+        );
         let segments =
             PhysicalSegmentMembershipBlock::leaf(TREE, 2, 1, vec![page(6)], CAPACITY).unwrap();
-        let segment_root = segments.reference(durable_artifact_checksum(&segments.encode(format)));
+        let segment_root = segments.reference(
+            durable_frame_seal(&segments.encode(format))
+                .expect("an encoded block is a sealed frame"),
+        );
         let free = DurableFreeSpaceManifestHeader::new(
             SELECTED, TREE, CAPACITY, 16, 0, 1, 1, 3, 2, 8192, 4096, 1, None,
         )
@@ -99,7 +105,7 @@ impl Selected {
             SELECTED,
             TREE,
             CAPACITY,
-            durable_artifact_checksum(&free.encode(format)),
+            durable_frame_seal(&free.encode(format)).expect("an encoded block is a sealed frame"),
         )
         .record_count(2)
         .next_block(2)

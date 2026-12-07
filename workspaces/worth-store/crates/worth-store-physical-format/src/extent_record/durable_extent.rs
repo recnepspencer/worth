@@ -1,10 +1,11 @@
 use crate::record_framing::{
-    decode_durable_frame, initialize_durable_frame_reusing, reseal_durable_frame,
+    decode_durable_frame, initialize_durable_frame_reusing, seal_durable_frame,
     DURABLE_FRAME_HEADER_BYTES,
 };
 use crate::{
-    DurableFrameDenial, DurableFrameKind, PersistedRecordIdentity, PhysicalRecordFormatDeclaration,
-    RecordExtentGenerationCell,
+    DurableFrameDenial, DurableFrameKind, PersistedPhysicalDataFrameSubject,
+    PersistedRecordIdentity, PhysicalPageLsn, PhysicalRecordFormatDeclaration,
+    RecordExtentGenerationCell, UnsealedDataFrame,
 };
 
 pub const EXTENT_CHUNK_METADATA_BYTES: usize = 64;
@@ -63,7 +64,7 @@ impl ExtentChunkCoordinate {
 pub struct UnsealedExtentChunk {
     frame: Vec<u8>,
     format: PhysicalRecordFormatDeclaration,
-    ordinal: u32,
+    coordinate: ExtentChunkCoordinate,
 }
 
 impl UnsealedExtentChunk {
@@ -71,14 +72,26 @@ impl UnsealedExtentChunk {
         &mut self.frame[DURABLE_FRAME_HEADER_BYTES + EXTENT_CHUNK_METADATA_BYTES..]
     }
 
+    /// Seals the filled chunk at the genesis page LSN.
     pub fn seal(mut self) -> Vec<u8> {
-        reseal_durable_frame(
+        seal_durable_frame(
             &mut self.frame,
             DurableFrameKind::Extent,
             self.format,
-            u64::from(self.ordinal),
+            u64::from(self.coordinate.ordinal),
         );
         self.frame
+    }
+
+    /// The filled chunk as an unsealed data frame, for a binding that seals
+    /// it once at the page LSN it assigns.
+    pub fn into_data_frame(self) -> UnsealedDataFrame {
+        UnsealedDataFrame::from_encoder(
+            PersistedPhysicalDataFrameSubject::ExtentChunk(self.coordinate),
+            self.format,
+            PhysicalPageLsn::GENESIS,
+            self.frame,
+        )
     }
 }
 
@@ -126,7 +139,7 @@ pub fn prepare_extent_chunk_reusing(
     Ok(UnsealedExtentChunk {
         frame,
         format,
-        ordinal: coordinate.ordinal,
+        coordinate,
     })
 }
 

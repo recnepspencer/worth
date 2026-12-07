@@ -97,8 +97,8 @@ pub use reservation::{
     PlannedProductReferenceSuccessor, ReservedCompositePublicationAttempt,
 };
 pub(crate) use reservation::{
-    ReservedAttemptCapacities, ReservedAttemptCapacityInputs, ReservedBranchCreationAttempt,
-    ReservedBranchCreationInputs, ReservedPublicationAttemptParts,
+    HeadMoves, ReservedAttemptCapacities, ReservedAttemptCapacityInputs,
+    ReservedBranchCreationAttempt, ReservedBranchCreationInputs, ReservedPublicationAttemptParts,
 };
 pub(crate) use settled_adoption::SettledRelationalPublicationAdoption;
 

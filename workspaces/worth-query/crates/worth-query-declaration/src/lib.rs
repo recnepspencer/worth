@@ -136,4 +136,5 @@ mod feature_spec_macro_tests;
 #[cfg(test)]
 mod principal_binding_tests;
 
+mod cross_branch_projection;
 pub mod facade;

@@ -42,4 +42,13 @@ pub trait WorldOccurrenceFollower: std::fmt::Debug + Send + Sync {
         evidence: WorldRelationalCommitEvidence,
     ) -> Result<WorldDurableArtifact, WorldDurableMediumDenial>;
     fn settle(&self, fate: WorldOccurrenceFollowerFate);
+    /// Whether the commit must refuse unless the complete bundle publishes.
+    fn is_mandatory(&self) -> bool {
+        false
+    }
+    /// The admitted head move's entry, after `occurrence` succeeded. Its
+    /// fate is the shared member's fate.
+    fn head_move(&self) -> Option<std::sync::Arc<dyn crate::head_move::WorldHeadMoveFollower>> {
+        None
+    }
 }

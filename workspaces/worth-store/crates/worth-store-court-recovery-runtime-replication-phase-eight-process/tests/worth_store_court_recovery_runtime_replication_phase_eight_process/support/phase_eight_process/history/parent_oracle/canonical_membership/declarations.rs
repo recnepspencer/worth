@@ -66,7 +66,9 @@ pub(crate) fn current_root_records(
     if manifest.kind != ROOT_MANIFEST_KIND
         || manifest.format != selector.format
         || manifest.identity != generation
-        || manifest.payload.len() != 336
+        || manifest.payload.len() < 688
+        || usize::from(manifest.payload[680]) > 32
+        || manifest.payload.len() != 688 + usize::from(manifest.payload[680]) * 96
         || manifest.payload[40] != 1
     {
         return Err("parent oracle selected root manifest has no valid routing root".to_owned());

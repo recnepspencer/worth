@@ -4,7 +4,7 @@
 //! the successor generation.
 
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
+    durable_frame_seal, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
     PersistedTerminalReleaseHeadRetirementV1, RecordArtifactFile,
 };
 
@@ -54,7 +54,7 @@ pub(super) fn project(
         generation,
         current.tree_identity(),
         current.node_capacity(),
-        durable_artifact_checksum(&free_bytes),
+        durable_frame_seal(&free_bytes).expect("an encoded block is a sealed frame"),
     )
     .record_count(current.record_count())
     .next_block(current.next_block())

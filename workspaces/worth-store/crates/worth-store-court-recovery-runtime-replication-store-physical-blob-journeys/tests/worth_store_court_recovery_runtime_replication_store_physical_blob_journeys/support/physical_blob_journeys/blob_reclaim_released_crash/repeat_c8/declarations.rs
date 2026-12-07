@@ -48,7 +48,7 @@ pub(crate) fn mutate_selected_descriptor_custody(root: &Path) {
             if !media[inner..].starts_with(b"WRC11BLB")
                 || media[inner + 8]
                     != worth_store_physical_format::BlobRecordKind::ReclaimDescriptorV3 as u8
-                || !media[outer..].starts_with(b"WRC5FRM\0")
+                || !media[outer..].starts_with(b"WRST0001")
                 || media[outer + 8] != 4
             {
                 continue;

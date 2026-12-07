@@ -133,6 +133,7 @@ impl ProductBranchRegistryReservation {
         branch: ProductBranchIdentity,
         lifecycle: ProductBranchIncarnation,
         cell: &mut Option<ProductBranchReferenceCell>,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<(), ProductBranchRegistryDenial> {
         self.install_borrowed(name, branch, lifecycle, cell, true, None)
     }
@@ -144,6 +145,7 @@ impl ProductBranchRegistryReservation {
         lifecycle: ProductBranchIncarnation,
         cell: &mut Option<ProductBranchReferenceCell>,
         retirement_boundary: Option<crate::identity::CompositeCommitIdentity>,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<(), ProductBranchRegistryDenial> {
         self.install_borrowed(name, branch, lifecycle, cell, false, retirement_boundary)
     }
@@ -187,6 +189,7 @@ impl ProductBranchRegistryReservation {
         lifecycle: ProductBranchIncarnation,
         cell: &mut Option<ProductBranchReferenceCell>,
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<(), ProductBranchSourceInstallFailure> {
         self.install_from_source_kind(
             source,
@@ -205,6 +208,7 @@ impl ProductBranchRegistryReservation {
         lifecycle: ProductBranchIncarnation,
         cell: &mut Option<ProductBranchReferenceCell>,
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<(), ProductBranchSourceInstallFailure> {
         self.install_from_source_kind(
             source,

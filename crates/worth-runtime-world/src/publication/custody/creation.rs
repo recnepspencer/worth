@@ -153,6 +153,7 @@ impl ActiveAttemptCustody {
         &mut self,
         reservation: ProductBranchRegistryReservation,
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
+        admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<ProductBranchObservation, ProductBranchSourceInstallFailure> {
         let source = self.record.expected.clone();
         let witness = self
@@ -176,6 +177,7 @@ impl ActiveAttemptCustody {
                 incarnation,
                 &mut creation.cell,
                 cancellation,
+                admitted,
             ),
             crate::branch::BranchCreationSourceKind::Retained => reservation
                 .install_from_retained_source(
@@ -184,6 +186,7 @@ impl ActiveAttemptCustody {
                     incarnation,
                     &mut creation.cell,
                     cancellation,
+                    admitted,
                 ),
         }?;
         assert!(

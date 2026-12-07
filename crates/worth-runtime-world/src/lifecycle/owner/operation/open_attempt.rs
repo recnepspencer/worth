@@ -228,6 +228,7 @@ where
             identities.commit_identity,
             identities.product_unpublished_identity,
             operation,
+            self.state.head_moves.get().cloned(),
         );
         let custody = crate::publication::ActiveAttemptCustody::register(
             identities.attempt_identity.clone(),

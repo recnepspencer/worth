@@ -117,7 +117,8 @@ pub use owner_services::{
 };
 pub use reference::RelationalBranchCellDenial;
 pub use reference::{
-    relational_branch_observation, RelationalBranchComparisonBasis, RelationalBranchForkBasis,
+    relational_branch_observation, relational_branch_reference_name,
+    RelationalBranchComparisonBasis, RelationalBranchForkBasis,
     RelationalBranchObservationConstructionDenial, RelationalBranchReferenceObservation,
 };
 pub(crate) use reference::{RelationalBranchReferenceCell, RelationalBranchReferenceMutableState};

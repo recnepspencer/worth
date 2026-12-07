@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 
 use crate::record_framing::{
-    decode_durable_frame, initialize_durable_frame, reseal_durable_frame,
-    DURABLE_FRAME_HEADER_BYTES,
+    decode_durable_frame, initialize_durable_frame, seal_durable_frame,
+    write_unsealed_durable_header, DURABLE_FRAME_HEADER_BYTES,
 };
 use crate::{
     DurableFrameDenial, DurableFrameKind, PageGenerationCell, PersistedRecordIdentity,
@@ -131,6 +131,23 @@ pub fn append_inline_records_owned(
     existing: Option<Vec<u8>>,
     records: &[InlineRecordAppend<'_>],
 ) -> Result<(Vec<u8>, Vec<AppendedInlineRecord>), InlinePageDenial> {
+    let (mut page, appended) = fill_inline_records(format, candidate_page, existing, records)?;
+    seal_durable_frame(
+        &mut page,
+        DurableFrameKind::InlinePage,
+        format,
+        candidate_page.generation().get(),
+    );
+    Ok((page, appended))
+}
+
+/// The appended candidate page, unsealed at the page LSN `existing` carried.
+pub(super) fn fill_inline_records(
+    format: PhysicalRecordFormatDeclaration,
+    candidate_page: PageGenerationCell,
+    existing: Option<Vec<u8>>,
+    records: &[InlineRecordAppend<'_>],
+) -> Result<(Vec<u8>, Vec<AppendedInlineRecord>), InlinePageDenial> {
     if records.is_empty() {
         return Err(InlinePageDenial::InvalidGeometry);
     }
@@ -198,7 +215,7 @@ pub fn append_inline_records_owned(
         });
     }
     payload[16..18].copy_from_slice(&new_count.to_le_bytes());
-    reseal_durable_frame(
+    write_unsealed_durable_header(
         &mut page,
         DurableFrameKind::InlinePage,
         format,
@@ -207,34 +224,20 @@ pub fn append_inline_records_owned(
     Ok((page, appended))
 }
 
-/// Copies an admitted inline page and reseals it at the successor page generation.
-///
-/// Record slots and payload bytes stay in place. The previous page LSN is preserved
-/// until the WAL bind stamps the rewrite's physical coverage.
-pub fn restamp_inline_page_generation(
-    format: PhysicalRecordFormatDeclaration,
-    page: &[u8],
-    generation: u64,
-) -> Result<Vec<u8>, InlinePageDenial> {
-    if page.len() != format.page_bytes() as usize {
-        return Err(InlinePageDenial::InvalidGeometry);
-    }
-    let current = inspect_inline_page(format, page)?;
-    if generation <= current.page_cell().generation().get() {
-        return Err(InlinePageDenial::InvalidPageIdentity);
-    }
-    let mut bytes = page.to_vec();
-    reseal_durable_frame(&mut bytes, DurableFrameKind::InlinePage, format, generation);
-    Ok(bytes)
-}
-
 pub fn encode_inline_page(
     format: PhysicalRecordFormatDeclaration,
     page: PageGenerationCell,
     records: &[InlineRecordAppend<'_>],
 ) -> Result<Vec<u8>, InlinePageDenial> {
     if records.is_empty() {
-        return Ok(new_inline_page(format, page));
+        let mut empty = new_inline_page(format, page);
+        seal_durable_frame(
+            &mut empty,
+            DurableFrameKind::InlinePage,
+            format,
+            page.generation().get(),
+        );
+        return Ok(empty);
     }
     append_inline_records_owned(format, page, None, records).map(|(page, _)| page)
 }
@@ -290,7 +293,11 @@ fn inspect_inline_page_from_frame(bytes: &[u8]) -> Result<InlinePageGeometry, In
     inspect_inline_page(format, bytes)
 }
 
-fn new_inline_page(format: PhysicalRecordFormatDeclaration, page: PageGenerationCell) -> Vec<u8> {
+/// An empty candidate page, unsealed.
+pub(super) fn new_inline_page(
+    format: PhysicalRecordFormatDeclaration,
+    page: PageGenerationCell,
+) -> Vec<u8> {
     let mut frame = initialize_durable_frame(
         DurableFrameKind::InlinePage,
         format,
@@ -300,12 +307,6 @@ fn new_inline_page(format: PhysicalRecordFormatDeclaration, page: PageGeneration
     let payload = &mut frame[DURABLE_FRAME_HEADER_BYTES..];
     payload[..8].copy_from_slice(&page.segment_id().get().to_le_bytes());
     payload[8..16].copy_from_slice(&page.page_id().get().to_le_bytes());
-    reseal_durable_frame(
-        &mut frame,
-        DurableFrameKind::InlinePage,
-        format,
-        page.generation().get(),
-    );
     frame
 }
 

@@ -2,6 +2,7 @@
 use super::publication_task::{Endpoint, WorldPublicationTask};
 use super::ApplicationWorldMedium;
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use worth_execution::{ExecutionRequest, ExecutionResourceLease};
 use worth_runtime_world::facade::WorldPublicationCompletion;
 use worth_runtime_world::facade::{
@@ -9,6 +10,14 @@ use worth_runtime_world::facade::{
 };
 use worth_store::physical_runtime::*;
 use worth_store_ordered_journal::facade::OrderedJournalName;
+
+pub(super) fn requires_led_publication(
+    serving: &ServingPhysicalRuntime,
+    subject: &WorldDurableArtifact,
+) -> bool {
+    let name = OrderedJournalName::new(subject.journal().name()).expect("closed World journal");
+    serving.requires_journal_follower(name)
+}
 
 pub(super) fn publish(
     medium: &ApplicationWorldMedium,
@@ -40,17 +49,26 @@ pub(super) fn publish(
         Ok(serving) => serving,
         Err(cause) => return task.remember_refusal(no_effect(cause)),
     };
+    let name = OrderedJournalName::new(subject.journal().name()).expect("closed World journal");
+    let required_follower = serving.requires_journal_follower(name);
     let mut returned = None;
     let mut run = |lease: Option<&ExecutionResourceLease<'_>>| {
         execution
             .run_native_with_checkpoint(|context| {
                 returned = Some((|| {
                     let journal = serving
-                        .ordered_journal(
-                            OrderedJournalName::new(subject.journal().name())
-                                .expect("closed World journal"),
-                        )
+                        .ordered_journal(name)
                         .map_err(|cause| Denial::Storage(format!("{cause:?}")))?;
+                    if required_follower {
+                        if task.started() || task.take_admission().is_some() {
+                            return Err(Denial::PublicationUnresolved);
+                        }
+                        let (_, publication) = prepare(medium, &journal, subject, execution)?;
+                        let view = context
+                            .retain_interruption_view(lease)
+                            .map_err(|cause| Denial::Storage(format!("{cause:?}")))?;
+                        return Ok(publish_led(&task, &serving, name, publication, view));
+                    }
                     if !task.started() {
                         let (position, admission) = match task.take_admission() {
                             Some(original) => original,
@@ -215,4 +233,33 @@ fn matches_source(
 }
 fn no_effect(detail: Denial) -> WorldPublicationObservation {
     WorldPublicationObservation::Finished(WorldPublicationCompletion::proven_no_effect(detail))
+}
+
+/// Publishes a World lead through the same writer used for canonical commits.
+fn publish_led(
+    task: &WorldPublicationTask,
+    serving: &ServingPhysicalRuntime,
+    name: OrderedJournalName,
+    publication: OrderedJournalPublication,
+    view: worth_execution::ExecutionInterruptionView,
+) -> Option<WorldPublicationObservation> {
+    if !serving.requires_journal_follower(name) {
+        return Some(no_effect(Denial::PublicationBusy));
+    }
+    let digest = Sha256::digest(task.subject.as_bytes()).into();
+    match serving.publish_led(name, publication, (0, digest), Some(Arc::new(view))) {
+        Ok(published) => {
+            task.restore(Endpoint::BundledCommitted(published.entry()));
+            None
+        }
+        Err(failure) => {
+            let denial = Denial::Storage(format!("{failure:?}"));
+            let completion = if failure.proven_no_effect() {
+                WorldPublicationCompletion::proven_no_effect(denial)
+            } else {
+                WorldPublicationCompletion::indeterminate(denial)
+            };
+            Some(WorldPublicationObservation::Finished(completion))
+        }
+    }
 }

@@ -43,12 +43,11 @@ pub use derived_family_directory::{
 pub use durable_extent::DurableExtentManifest;
 pub use durable_free_space_header::DurableFreeSpaceManifestHeader;
 pub use durable_membership::{
-    maximum_segment_manifest_pages, DurableSegmentManifest, MembershipManifestDenial,
-    RecordSegmentPageManifestEntry,
+    maximum_segment_manifest_pages, MembershipManifestDenial, RecordSegmentPageManifestEntry,
 };
 pub use durable_root::{
     durable_root_manifest_frame_digest, maximum_current_root_entries, DurablePhysicalRootManifest,
-    DurablePhysicalRootManifestBuilder, RootManifestDenial,
+    DurablePhysicalRootManifestBuilder, RootManifestDenial, MAXIMUM_ROOT_MANIFEST_FRAME_BYTES,
 };
 pub use durable_root_placement::{
     CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement, DurableInlineRecordPlacement,

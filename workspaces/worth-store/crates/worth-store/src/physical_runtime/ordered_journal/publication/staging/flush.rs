@@ -10,8 +10,9 @@ type Failure = OrderedJournalBundleFailure;
 type Interruption = Option<Arc<worth_execution::ExecutionInterruptionView>>;
 type Cell = Arc<Mutex<OrderedJournalStagedFate>>;
 
+mod mandatory;
+mod optional_tail;
 mod planning;
-mod required_pin;
 
 fn set(cell: &Cell, fate: OrderedJournalStagedFate) {
     *cell.lock().unwrap_or_else(|p| p.into_inner()) = fate;
@@ -154,8 +155,9 @@ impl ServingPhysicalRuntime {
     /// Publishes `publication` as the next entry of `journal` behind every
     /// staged entry, with the entries this thread's follower supplies, as one
     /// WAL member when they fit one record batch. Otherwise the staged entries
-    /// publish first and the lead follows; a follower whose entries no longer
-    /// fit beside the lead is declined and its owner publishes them later.
+    /// publish first for an optional follower, whose entries may be declined.
+    /// A mandatory follower refuses the entire publication if the stage is
+    /// full or planning cannot place every entry together.
     pub fn publish_led(
         &self,
         journal: OrderedJournalName,
@@ -190,8 +192,15 @@ impl ServingPhysicalRuntime {
         let deadline = publication.deadline;
         let writer = admit_home_writer(self, &[journal], deadline, interruption.as_deref())?;
         let (payload_bytes, digest) = publication.payload_identity();
+        let (follower, mandatory) = self
+            .take_follower(journal)
+            .map_err(|refusal| Failure::FollowerRefused {
+                detail: refusal.detail,
+            })?
+            .map_or((None, false), |(follower, mandatory)| {
+                (Some(follower), mandatory)
+            });
         let (staged, _taken) = self.take_staged(&writer);
-        let follower = self.take_follower(journal);
         if pin.is_some() && follower.is_none() {
             self.restore_staged(staged);
             return Err(Failure::FollowerRefused {
@@ -205,7 +214,14 @@ impl ServingPhysicalRuntime {
             owner_identity: owner.0,
             owner_digest: owner.1,
         };
-        let followers = match follower.as_ref().map(|follower| follower.follow(&lead)) {
+        let followers = match follower.as_ref().map(|follower| {
+            if mandatory && staged.len() >= MAXIMUM_STAGED_ENTRIES {
+                return Err(OrderedJournalFollowerRefusal {
+                    detail: "The Home ordered journal stage is full".to_owned(),
+                });
+            }
+            follower.follow(&lead)
+        }) {
             Some(Err(refusal)) => {
                 self.restore_staged(staged);
                 follower
@@ -239,6 +255,11 @@ impl ServingPhysicalRuntime {
                 if let Some(follower) = &follower {
                     follower.settle(OrderedJournalFollowerFate::ProvenNoEffect);
                 }
+                if mandatory {
+                    return Err(Failure::FollowerRefused {
+                        detail: format!("Mandatory follower position refused: {read:?}"),
+                    });
+                }
                 return Err(Failure::Journal {
                     journal,
                     failure: OrderedJournalPublicationFailure::Read(read),
@@ -250,13 +271,14 @@ impl ServingPhysicalRuntime {
                 follower.settle(fate);
             }
         };
-        if let Some(pin) = pin {
+        if mandatory || pin.is_some() {
             let mut tail = vec![(journal, publication)];
             tail.extend(followers);
-            return self.publish_required_pin(
+            return self.publish_mandatory_bundle(
                 staged,
                 tail,
                 pin,
+                mandatory,
                 &writer,
                 interruption,
                 settle_follower,
@@ -340,37 +362,6 @@ impl ServingPhysicalRuntime {
             tail
         };
         self.publish_tail(tail, journal, &writer, interruption, &settle_follower)
-    }
-
-    /// The lead, with its followers when they fit one batch beside it. A
-    /// follower that supplied no entries is settled with the lead's fate.
-    fn publish_tail(
-        &self,
-        mut tail: Vec<(OrderedJournalName, OrderedJournalPublication)>,
-        journal: OrderedJournalName,
-        writer: &AdmissionReservation,
-        interruption: Interruption,
-        settle_follower: &dyn Fn(OrderedJournalFollowerFate),
-    ) -> Result<OrderedJournalPublished, Failure> {
-        let declined = tail.len() > 1 && !self.fits(shape(tail.iter().map(|(n, p)| (*n, p))));
-        if declined {
-            tail.truncate(1);
-            settle_follower(OrderedJournalFollowerFate::Declined);
-        }
-        match self.publish_planned(tail, writer, interruption, None) {
-            Ok(Ok(published)) if !declined => {
-                Ok(self.settle_tail(published.entries(), journal, settle_follower))
-            }
-            Ok(Ok(published)) => Ok(published.entries()[0].1),
-            Ok(Err(failure)) | Err((_, failure)) if !declined => {
-                settle_follower(match failure.proven_no_effect() {
-                    true => OrderedJournalFollowerFate::ProvenNoEffect,
-                    false => OrderedJournalFollowerFate::Unresolved,
-                });
-                Err(failure)
-            }
-            Ok(Err(failure)) | Err((_, failure)) => Err(failure),
-        }
     }
 
     /// Settles the follower, if any, from the receipts after the lead's; a

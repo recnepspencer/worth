@@ -1,5 +1,5 @@
 pub(crate) use {
-    std::path::Path, worth_store_physical_format::durable_artifact_checksum,
+    std::path::Path, worth_store_physical_format::durable_frame_seal,
     worth_store_physical_format::CurrentPhysicalRecordPlacement,
     worth_store_physical_format::DurableExtentRecordPlacement,
     worth_store_physical_format::DurablePhysicalRootManifest,
@@ -27,7 +27,8 @@ pub(crate) fn publish_synthetic_nonempty_genesis(
     let block = worth_store_physical_format::PhysicalRootRoutingBlock::leaf(7, 1, 1, placements, 4)
         .unwrap();
     let block_bytes = block.encode(format);
-    let reference = block.reference(durable_artifact_checksum(&block_bytes));
+    let reference = block
+        .reference(durable_frame_seal(&block_bytes).expect("an encoded block is a sealed frame"));
     let free_key = worth_store_physical_format::FreeSpaceKey::arena(
         worth_store_physical_format::ExtentArenaId::new(1).unwrap(),
         0,
@@ -72,8 +73,10 @@ pub(crate) fn publish_synthetic_branched_genesis(
     .unwrap();
     let left_bytes = left.encode(format);
     let right_bytes = right.encode(format);
-    let left_reference = left.reference(durable_artifact_checksum(&left_bytes));
-    let right_reference = right.reference(durable_artifact_checksum(&right_bytes));
+    let left_reference = left
+        .reference(durable_frame_seal(&left_bytes).expect("an encoded block is a sealed frame"));
+    let right_reference = right
+        .reference(durable_frame_seal(&right_bytes).expect("an encoded block is a sealed frame"));
     let branch = worth_store_physical_format::PhysicalRootRoutingBlock::branch(
         7,
         1,
@@ -84,7 +87,8 @@ pub(crate) fn publish_synthetic_branched_genesis(
     )
     .unwrap();
     let branch_bytes = branch.encode(format);
-    let branch_reference = branch.reference(durable_artifact_checksum(&branch_bytes));
+    let branch_reference = branch
+        .reference(durable_frame_seal(&branch_bytes).expect("an encoded block is a sealed frame"));
     let free_key = worth_store_physical_format::FreeSpaceKey::arena(
         worth_store_physical_format::ExtentArenaId::new(1).unwrap(),
         0,
@@ -131,7 +135,8 @@ pub(crate) fn publish_synthetic_chained_genesis(
         worth_store_physical_format::PhysicalRootRoutingBlock::leaf(7, 1, 1, vec![placement(1)], 2)
             .unwrap();
     let mut blocks = vec![leaf.encode(format)];
-    let mut reference = leaf.reference(durable_artifact_checksum(&blocks[0]));
+    let mut reference =
+        leaf.reference(durable_frame_seal(&blocks[0]).expect("an encoded block is a sealed frame"));
     for level in 1..=branches {
         let block = u64::from(level) + 1;
         let branch = worth_store_physical_format::PhysicalRootRoutingBlock::branch(
@@ -144,7 +149,8 @@ pub(crate) fn publish_synthetic_chained_genesis(
         )
         .expect("a branch of one child is a sound routing block");
         let encoded = branch.encode(format);
-        reference = branch.reference(durable_artifact_checksum(&encoded));
+        reference = branch
+            .reference(durable_frame_seal(&encoded).expect("an encoded block is a sealed frame"));
         blocks.push(encoded);
     }
     let free_key = worth_store_physical_format::FreeSpaceKey::arena(
@@ -200,7 +206,11 @@ pub(crate) fn publish_synthetic_paired_genesis(
         )
         .expect("a leaf of one or two ordered entries");
         let encoded = leaf.encode(format);
-        level.push(leaf.reference(durable_artifact_checksum(&encoded)));
+        level.push(
+            leaf.reference(
+                durable_frame_seal(&encoded).expect("an encoded block is a sealed frame"),
+            ),
+        );
         blocks.push(encoded);
     }
     let mut height = 0;
@@ -219,7 +229,9 @@ pub(crate) fn publish_synthetic_paired_genesis(
             )
             .expect("a branch of one or two ordered children");
             let encoded = branch.encode(format);
-            level.push(branch.reference(durable_artifact_checksum(&encoded)));
+            level.push(branch.reference(
+                durable_frame_seal(&encoded).expect("an encoded block is a sealed frame"),
+            ));
             blocks.push(encoded);
         }
     }

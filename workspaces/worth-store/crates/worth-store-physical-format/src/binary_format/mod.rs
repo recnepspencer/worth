@@ -26,6 +26,8 @@ mod record_membership_golden_bytes;
 mod record_page_lsn;
 mod reserved_fields;
 #[cfg(test)]
+mod retired_format_fail_closed;
+#[cfg(test)]
 mod tests;
 mod witness;
 
