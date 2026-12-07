@@ -2,23 +2,26 @@
 use crate::wal_frame_v1_golden::*;
 
 #[test]
-fn wal_frame_v1_matches_frozen_literal_and_independent_digests() {
+fn wal_frame_v1_matches_frozen_literal_and_independent_seal() {
     let expected_header = literal(HEADER_HEX);
-    let expected_payload_sha = literal(PAYLOAD_SHA_HEX);
     let expected_frame = literal(FRAME_HEX);
-    let expected_footer = literal(FOOTER_SHA_HEX);
+    let expected_frame_digest = literal(FRAME_DIGEST_HEX);
     let payload = [0x10, 0x20, 0x30];
 
     assert_eq!(expected_header.len(), WAL_FRAME_V1_HEADER_BYTES);
-    assert_eq!(expected_frame.len(), 151);
-    assert_eq!(expected_footer.len(), WAL_FRAME_V1_FOOTER_BYTES);
+    assert_eq!(expected_frame.len(), 91);
+    assert_eq!(&expected_frame[..8], b"WRSTWAL1");
     assert_eq!(
-        independent_sha256(&payload).as_slice(),
-        expected_payload_sha
+        independent_crc32c(&[&expected_header[..WAL_FRAME_V1_SEAL_OFFSET], &payload]),
+        SEAL
     );
     assert_eq!(
-        independent_sha256(&expected_frame[..WAL_FRAME_V1_HEADER_BYTES + payload.len()]).as_slice(),
-        expected_footer
+        expected_header[WAL_FRAME_V1_SEAL_OFFSET..],
+        SEAL.to_le_bytes()
+    );
+    assert_eq!(
+        independent_sha256(&expected_header).as_slice(),
+        expected_frame_digest
     );
 
     let encoded = encode_wal_frame_v1(
@@ -41,15 +44,15 @@ fn wal_frame_v1_matches_frozen_literal_and_independent_digests() {
     let decoded = decode_wal_frame_v1_header(header).expect("literal header decodes");
     assert_eq!((decoded.segment_id(), decoded.generation()), (1, 2));
     assert_eq!((decoded.lsn_start(), decoded.lsn_end()), (3, 4));
-    let mut calculator =
-        worth_store_physical_format::wal_frame::WalFrameV1ChecksumCalculator::new(header);
+    assert_eq!(decoded.seal(), SEAL);
+    let mut calculator = WalFrameV1SealCalculator::new(header);
     calculator.update_payload(&payload[..1]).unwrap();
     calculator.update_payload(&payload[1..]).unwrap();
-    let footer: &[u8; 32] = expected_footer.as_slice().try_into().unwrap();
-    calculator.finish(decoded, footer).unwrap();
+    calculator.finish(decoded).unwrap();
 
     let bounded = decode_bounded_wal_frame_v1(&expected_frame).unwrap();
     assert_eq!(bounded.header(), decoded);
     assert_eq!(bounded.payload(), payload);
-    assert_eq!(bounded.frame_digest().as_slice(), expected_footer);
+    assert_eq!(bounded.frame_digest().as_slice(), expected_frame_digest);
+    assert_eq!(decoded.frame_digest().as_slice(), expected_frame_digest);
 }

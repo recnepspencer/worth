@@ -1,15 +1,17 @@
 use super::durable_frame::{damaged_field, read_u16, read_u64};
 use super::physical_fields::{scope, shape};
 use crate::integrity_observation::{
-    record_walk::damage, sha256::sha256, OfflineIntegrityObservationCounters,
+    crc32c::crc32c, record_walk::damage, OfflineIntegrityObservationCounters,
     OfflineIntegrityOutcome as Outcome, OfflinePhysicalBlastRadius as Blast,
     OfflinePhysicalDamageCause as Cause, OfflinePhysicalFormatField as Field,
     OfflineUnsupportedPhysicalVersion, OfflineUnsupportedVersionAxis,
 };
 use worth_foundational::PhysicalByteRange;
 use worth_store_physical_format::integrity_declarations::families::{
-    WAL_FRAME_V1_FOOTER_BYTES, WAL_FRAME_V1_HEADER_BYTES, WAL_FRAME_V1_VERSION,
+    WAL_FRAME_V1_HEADER_BYTES, WAL_FRAME_V1_SEAL_OFFSET, WAL_FRAME_V1_VERSION,
 };
+
+const MAGIC: &[u8; 8] = b"WRSTWAL1";
 
 pub(crate) struct WalFrameObservation {
     pub(crate) offset: u64,
@@ -95,7 +97,7 @@ fn read_frame(
             Blast::Frame,
         ));
     }
-    if &bytes[..8] != b"WORTHWAL" {
+    if &bytes[..8] != MAGIC {
         return Err(damaged_field(Cause::Framing, 0, 8, Field::Magic));
     }
     let version = read_u16(bytes, 8);
@@ -116,7 +118,7 @@ fn read_frame(
     )?;
     let payload = read_u64(bytes, 44);
     let length = payload
-        .checked_add((WAL_FRAME_V1_HEADER_BYTES + WAL_FRAME_V1_FOOTER_BYTES) as u64)
+        .checked_add(WAL_FRAME_V1_HEADER_BYTES as u64)
         .and_then(|length| usize::try_from(length).ok())
         .ok_or_else(|| damaged_field(Cause::Framing, 44, 8, Field::PayloadLength))?;
     shape(payload != 0, 44, 8)?;
@@ -127,20 +129,16 @@ fn read_frame(
             Blast::Frame,
         ));
     }
-    let footer = length - WAL_FRAME_V1_FOOTER_BYTES;
+    // One CRC32C seal over the header bytes before it, then the payload.
     counters.checksum_calculations += 1;
-    if sha256(&bytes[WAL_FRAME_V1_HEADER_BYTES..footer]) != bytes[84..116] {
+    let seal = crc32c(&[
+        &bytes[..WAL_FRAME_V1_SEAL_OFFSET],
+        &bytes[WAL_FRAME_V1_HEADER_BYTES..length],
+    ]);
+    if seal.to_le_bytes() != bytes[WAL_FRAME_V1_SEAL_OFFSET..WAL_FRAME_V1_HEADER_BYTES] {
         return Err(damage(
             Cause::ChecksumMismatch,
-            Some((WAL_FRAME_V1_HEADER_BYTES as u64, payload)),
-            Blast::Frame,
-        ));
-    }
-    counters.checksum_calculations += 1;
-    if sha256(&bytes[..footer]) != bytes[footer..length] {
-        return Err(damage(
-            Cause::ChecksumMismatch,
-            Some((0, footer as u64)),
+            Some((0, length as u64)),
             Blast::Frame,
         ));
     }

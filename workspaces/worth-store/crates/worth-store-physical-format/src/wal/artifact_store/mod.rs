@@ -40,9 +40,17 @@ pub enum WalArtifactStoreDenial {
     InvalidArtifactPath,
     StoreBindingMismatch,
     InvalidFrame,
+    /// A retired pre-consolidation WAL envelope (Law 21): refused unread.
+    UnsupportedStoreFormatVersion {
+        found: u16,
+        supported: u16,
+    },
     DigestMismatch,
     NonContiguousLsn,
-    ArtifactReadBudgetExceeded { bytes: u64, maximum: u64 },
+    ArtifactReadBudgetExceeded {
+        bytes: u64,
+        maximum: u64,
+    },
     Io,
 }
 
@@ -161,6 +169,9 @@ fn map_wal_frame_denial(denial: crate::wal_frame::WalFrameV1Denial) -> WalArtifa
 
     match denial {
         WalFrameV1Denial::ChecksumMismatch => WalArtifactStoreDenial::DigestMismatch,
+        WalFrameV1Denial::UnsupportedStoreFormatVersion { found, supported } => {
+            WalArtifactStoreDenial::UnsupportedStoreFormatVersion { found, supported }
+        }
         WalFrameV1Denial::WrongMagic
         | WalFrameV1Denial::UnsupportedVersion(_)
         | WalFrameV1Denial::HeaderLengthMismatch(_)
@@ -196,7 +207,8 @@ impl WalFrameAppendPlan {
         self.frame.header()
     }
 
-    /// SHA-256 of `encoded_frame`, computed while encoding it.
+    /// The frame's identity (`WalFrameV1Header::frame_digest`), established
+    /// while sealing it.
     pub const fn frame_digest(&self) -> [u8; 32] {
         self.frame.frame_digest()
     }

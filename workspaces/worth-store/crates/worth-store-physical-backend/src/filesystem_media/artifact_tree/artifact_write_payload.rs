@@ -1,14 +1,14 @@
-//! The bytes one artifact write effect carries, and where the SHA-256 its
+//! The bytes one artifact write effect carries, and where the digest its
 //! completion receipt reports for them comes from.
 //!
-//! Raw bytes are hashed here, after the effect, as every raw write always
-//! was. A sealed WAL v1 frame already carries the SHA-256 its encoder
-//! computed over exactly its bytes: only the physical-format sealer builds an
-//! `EncodedWalFrameV1`, and its one immutable allocation cannot change after
-//! sealing. Hashing those bytes again would only rediscover that digest, so
-//! the receipt reports the sealed one. A caller cannot name a digest: it can
-//! hand over raw bytes, which are hashed, or a sealed frame, whose digest is
-//! the sealer's.
+//! Raw bytes are hashed with SHA-256 here, after the effect, as every raw
+//! write always was. A sealed `WRSTWAL1` frame already carries its identity:
+//! the digest of its sealed fixed-size header, whose CRC32C seal covers the
+//! payload. Only the physical-format sealer builds an `EncodedWalFrameV1`, and
+//! its one immutable allocation cannot change after sealing, so the receipt
+//! reports that identity and no frame byte is hashed. A caller cannot name a
+//! digest: it can hand over raw bytes, which are hashed, or a sealed frame,
+//! whose identity is the sealer's.
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::wal_frame::EncodedWalFrameV1;
 
@@ -23,7 +23,7 @@ pub(super) struct ArtifactWritePayload<'a> {
 enum ReceiptDigest {
     /// Hashed by the backend over the bytes it wrote.
     HashedAfterEffect,
-    /// Sealed by the WAL frame encoder over exactly these bytes.
+    /// The frame identity the WAL frame encoder sealed for exactly these bytes.
     SealedByEncoder([u8; 32]),
 }
 
@@ -46,7 +46,7 @@ impl<'a> ArtifactWritePayload<'a> {
         self.bytes
     }
 
-    /// SHA-256 of `bytes`: computed now for raw bytes, carried for a frame.
+    /// SHA-256 of raw `bytes`, computed now; a sealed frame's carried identity.
     pub(super) fn receipt_digest(self) -> [u8; 32] {
         match self.receipt_digest {
             ReceiptDigest::HashedAfterEffect => Sha256::digest(self.bytes).into(),

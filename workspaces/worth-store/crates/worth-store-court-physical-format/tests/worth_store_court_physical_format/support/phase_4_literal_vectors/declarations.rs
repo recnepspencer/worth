@@ -33,8 +33,8 @@ pub(crate) fn wal_range(segment: u64, start: u64, end: u64) -> Vec<u8> {
     bytes[12..20].copy_from_slice(&segment.to_le_bytes());
     bytes[28..36].copy_from_slice(&start.to_le_bytes());
     bytes[36..44].copy_from_slice(&end.to_le_bytes());
-    let footer = bytes.len() - 32;
-    let digest = crate::oracle::support::literal_vectors::sha256(&[&bytes[..footer]]);
-    bytes[footer..].copy_from_slice(&digest);
+    // Reseal: the `WRSTWAL1` seal is CRC32C over header[..84] then payload.
+    let seal = crate::oracle::support::literal_vectors::crc32c(&[&bytes[..84], &bytes[88..]]);
+    bytes[84..88].copy_from_slice(&seal.to_le_bytes());
     bytes
 }

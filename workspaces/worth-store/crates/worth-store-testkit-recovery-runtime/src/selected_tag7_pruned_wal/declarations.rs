@@ -71,8 +71,7 @@ pub fn rotate_completed_wal(serving: &worth_store::physical_runtime::ServingPhys
 }
 
 pub fn retained_wal_interval(root: &Path, start: u64, end: u64) -> bool {
-    const HEADER: usize = 116;
-    const FOOTER: usize = 32;
+    const HEADER: usize = 88;
     for entry in std::fs::read_dir(root.join("families/wal")).unwrap() {
         let bytes = std::fs::read(entry.unwrap().path()).unwrap();
         let mut offset = 0_usize;
@@ -80,7 +79,7 @@ pub fn retained_wal_interval(root: &Path, start: u64, end: u64) -> bool {
             let header = bytes
                 .get(offset..offset + HEADER)
                 .expect("complete WAL header");
-            assert_eq!(&header[..8], b"WORTHWAL");
+            assert_eq!(&header[..8], b"WRSTWAL1");
             let frame_start = u64::from_le_bytes(header[28..36].try_into().unwrap());
             let frame_end = u64::from_le_bytes(header[36..44].try_into().unwrap());
             let payload =
@@ -88,7 +87,6 @@ pub fn retained_wal_interval(root: &Path, start: u64, end: u64) -> bool {
             let next = offset
                 .checked_add(HEADER)
                 .and_then(|value| value.checked_add(payload))
-                .and_then(|value| value.checked_add(FOOTER))
                 .expect("bounded WAL frame extent");
             assert!(next <= bytes.len() && frame_start < frame_end);
             if frame_start == start && frame_end == end {

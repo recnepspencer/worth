@@ -67,23 +67,29 @@ valid and is 8 bytes.
 
 ## WAL frame
 
-A WAL segment is a sequence of WAL frames: a 116-byte header, the payload,
-and a 32-byte footer.
+A WAL segment is a sequence of WAL frames: an 88-byte header followed by the
+payload. There is no footer.
 
 | Offset | Bytes | Field |
 | ---: | ---: | --- |
-| 0 | 8 | magic `WORTHWAL` |
+| 0 | 8 | magic `WRSTWAL1` |
 | 8 | 2 | version `1` |
-| 10 | 2 | header length, always 116 |
+| 10 | 2 | header length, always 88 |
 | 12 | 8 | segment id (nonzero) |
 | 20 | 8 | segment generation (nonzero) |
 | 28 | 8 | first LSN |
 | 36 | 8 | end LSN (exclusive, greater than the first) |
 | 44 | 8 | payload length (nonzero) |
 | 52 | 32 | SHA-256 of the declared member identity |
-| 84 | 32 | SHA-256 of the payload |
+| 84 | 4 | seal: CRC32C of `header[0..84] ‖ payload` |
 
-The footer is the SHA-256 of `header ‖ payload`.
+The seal is written once, after every other header field is final, in one
+CRC32C pass over the header bytes before it and the payload where it already
+lies. No payload byte is hashed with SHA-256. A decoder checks the magic,
+version, header length and exact frame length, then the seal, and only then
+exposes the segment, generation, LSN and length fields; any covered bit flip
+or truncation is refused. The frame's identity, which receipts and recovery
+witnesses bind, is the SHA-256 of its 88-byte sealed header.
 
 ## Refusal of other envelopes
 
@@ -92,5 +98,15 @@ A durable frame whose magic is the retired pre-consolidation magic
 carrying its envelope schema, and integrity validation reports it on the
 `StoreFormat` version axis. A frame with the current magic and any schema
 other than those listed is refused as `UnsupportedSchema`. Any other magic is
-`WrongMagic`. No refusal writes a byte: a decoder takes the bytes read-only,
-and the page-LSN stamp verifies the frame before it writes.
+`WrongMagic`.
+
+A WAL frame whose magic is the retired pre-consolidation magic `WORTHWAL` is
+refused as `WalFrameV1Denial::UnsupportedStoreFormatVersion` carrying its
+version field, integrity validation reports it on the `StoreFormat` version
+axis, and opening a Store whose WAL segment holds one fails with
+`WalArtifactStoreDenial::UnsupportedStoreFormatVersion`. Any other WAL magic
+is `WrongMagic`.
+
+No refusal writes a byte: a decoder takes the bytes read-only, the page-LSN
+stamp verifies the frame before it writes, and WAL reopen does not treat a
+refused complete header as an interrupted tail to truncate.

@@ -7,7 +7,7 @@ pub(crate) use {
 };
 
 pub(crate) const DURABLE_MAGIC: &[u8; 8] = b"WRST0001";
-pub(crate) const WAL_MAGIC: &[u8; 8] = b"WORTHWAL";
+pub(crate) const WAL_MAGIC: &[u8; 8] = b"WRSTWAL1";
 pub(crate) const CHECKPOINT_STREAM_MAGIC: &[u8; 8] = b"WCP7REC\0";
 
 #[derive(Debug, Clone, Copy)]

@@ -235,16 +235,24 @@ fn independent_wal_and_pending_readers_preserve_scope_and_version() {
     let report = super::wal::read_wal_segment(&wal, 1, 2, 10, &mut Counters::default());
     assert_eq!(report.len(), 1);
     assert_eq!(report[0].outcome, Outcome::Intact);
-    assert_eq!(report[0].length, 151);
+    assert_eq!(report[0].length, 91);
     let wrong = super::wal::read_wal_segment(&wal, 2, 2, 10, &mut Counters::default());
     assert!(
         matches!(&wrong[0].outcome,Outcome::Damaged(damage) if damage.cause()==Cause::ScopeMismatch)
     );
-    let mut poisoned = wal.clone();
-    poisoned[116] ^= 1;
-    let report = super::wal::read_wal_segment(&poisoned, 1, 2, 10, &mut Counters::default());
+    for offset in [30, 85, 88] {
+        let mut poisoned = wal.clone();
+        poisoned[offset] ^= 1;
+        let report = super::wal::read_wal_segment(&poisoned, 1, 2, 10, &mut Counters::default());
+        assert!(
+            matches!(&report[0].outcome,Outcome::Damaged(damage) if damage.cause()==Cause::ChecksumMismatch)
+        );
+    }
+    let mut retired = wal.clone();
+    retired[..8].copy_from_slice(b"WORTHWAL");
+    let report = super::wal::read_wal_segment(&retired, 1, 2, 10, &mut Counters::default());
     assert!(
-        matches!(&report[0].outcome,Outcome::Damaged(damage) if damage.cause()==Cause::ChecksumMismatch)
+        matches!(&report[0].outcome,Outcome::Damaged(damage) if damage.cause()==Cause::Framing)
     );
     let pending = hex(physical_work_obligation::OPERATION_3_HEX);
     let store = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];

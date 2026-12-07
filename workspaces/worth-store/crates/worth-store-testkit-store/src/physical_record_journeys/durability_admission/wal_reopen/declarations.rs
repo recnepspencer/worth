@@ -2,7 +2,7 @@ pub use std::path::Path;
 pub use {std::num::NonZeroU32, std::num::NonZeroU64};
 
 pub use worth_store_physical_backend::MediaOperationRole;
-pub use {sha2::Digest, sha2::Sha256};
+pub use crate::physical_record_journeys::durability_admission::independent_wal_oracle::segment_inventory::reseal_frame;
 pub use {worth_proof::NonEmpty, worth_proof::TransitionOutcome};
 pub use {
     worth_store::physical_runtime::PhysicalDurabilityStateReopenFailure,
@@ -29,9 +29,10 @@ pub use {
     crate::physical_record_journeys::media, crate::physical_record_journeys::success,
 };
 
-// One two-member group fills the current projection segment exactly.
+// One two-member group fills the current projection segment exactly: two
+// 88-byte `WRSTWAL1` headers each carrying a 1,249-byte member projection.
 // Keep this aligned with the independent rotation inventory oracle.
-pub const SEGMENT_BYTES: u64 = 35_320;
+pub const SEGMENT_BYTES: u64 = 2_674;
 
 #[derive(Debug, Clone, Copy)]
 pub enum HostileInventory {
@@ -40,7 +41,7 @@ pub enum HostileInventory {
     EmptySegment,
     SegmentIdentityMismatch,
     TornFrame,
-    PayloadDigestMismatch,
+    SealMismatch,
     SegmentGap,
     LsnGap,
     GenerationMismatch,
@@ -77,7 +78,7 @@ impl HostileInventory {
                     worth_store_physical_format::wal::WalArtifactStoreDenial::InvalidFrame,
                 )
             }
-            Self::PayloadDigestMismatch => {
+            Self::SealMismatch => {
                 worth_store::physical_runtime::PhysicalWalOpenFailure::SegmentInspection(
                     worth_store_physical_format::wal::WalArtifactStoreDenial::DigestMismatch,
                 )
@@ -118,10 +119,10 @@ impl HostileInventory {
                     .set_len(length - 1)
                     .unwrap();
             }
-            Self::PayloadDigestMismatch => {
+            Self::SealMismatch => {
                 let path = segment_path(store_root, 1, 1);
                 let mut bytes = std::fs::read(&path).unwrap();
-                bytes[116] ^= 0xff;
+                bytes[88] ^= 0xff;
                 std::fs::write(path, bytes).unwrap();
             }
             Self::SegmentGap => std::fs::remove_file(segment_path(store_root, 2, 1)).unwrap(),
@@ -264,15 +265,13 @@ pub fn shift_segment_lsns(path: &Path, delta: u64) {
     let mut offset = 0usize;
     while offset < bytes.len() {
         let payload_bytes = read_u64(&bytes, offset + 44) as usize;
-        let payload_end = offset + 116 + payload_bytes;
-        let frame_end = payload_end + 32;
+        let payload_end = offset + 88 + payload_bytes;
         for field in [offset + 28, offset + 36] {
             let shifted = read_u64(&bytes, field) + delta;
             bytes[field..field + 8].copy_from_slice(&shifted.to_le_bytes());
         }
-        let digest = sha2::Sha256::digest(&bytes[offset..payload_end]);
-        bytes[payload_end..frame_end].copy_from_slice(&digest);
-        offset = frame_end;
+        reseal_frame(&mut bytes, offset, payload_end);
+        offset = payload_end;
     }
     std::fs::write(path, bytes).unwrap();
 }
@@ -289,11 +288,9 @@ pub fn replace_segment_generation(path: &Path, generation: u64) {
     while offset < bytes.len() {
         bytes[offset + 20..offset + 28].copy_from_slice(&generation.to_le_bytes());
         let payload_bytes = read_u64(&bytes, offset + 44) as usize;
-        let payload_end = offset + 116 + payload_bytes;
-        let frame_end = payload_end + 32;
-        let digest = sha2::Sha256::digest(&bytes[offset..payload_end]);
-        bytes[payload_end..frame_end].copy_from_slice(&digest);
-        offset = frame_end;
+        let payload_end = offset + 88 + payload_bytes;
+        reseal_frame(&mut bytes, offset, payload_end);
+        offset = payload_end;
     }
     std::fs::write(path, bytes).unwrap();
 }

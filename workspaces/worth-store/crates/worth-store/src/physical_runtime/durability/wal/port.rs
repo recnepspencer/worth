@@ -139,6 +139,7 @@ impl PhysicalWalAppendPort {
     pub(in crate::physical_runtime) fn plan_maintenance_frame(
         &self,
         payload: &[u8],
+        payload_digest: [u8; 32],
     ) -> Result<
         (
             worth_store_physical_backend::ArtifactTreeFile,
@@ -149,7 +150,7 @@ impl PhysicalWalAppendPort {
         ),
         (),
     > {
-        self.owner.plan_maintenance_frame(payload)
+        self.owner.plan_maintenance_frame(payload, payload_digest)
     }
 
     pub(in crate::physical_runtime) fn abort_maintenance_frame(&self) {

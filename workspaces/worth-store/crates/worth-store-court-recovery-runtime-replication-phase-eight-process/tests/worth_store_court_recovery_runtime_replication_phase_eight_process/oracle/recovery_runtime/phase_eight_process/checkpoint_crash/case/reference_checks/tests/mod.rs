@@ -91,10 +91,10 @@ fn authenticated_canonical_redo_binding_proves_payload() {
     let mut member = Vec::new();
     append_field(&mut member, &binding);
     append_field(&mut member, &redo);
-    let mut wal = vec![0; 116];
-    wal[..8].copy_from_slice(b"WORTHWAL");
+    let mut wal = vec![0; 88];
+    wal[..8].copy_from_slice(b"WRSTWAL1");
     wal[8..10].copy_from_slice(&1_u16.to_le_bytes());
-    wal[10..12].copy_from_slice(&116_u16.to_le_bytes());
+    wal[10..12].copy_from_slice(&88_u16.to_le_bytes());
     wal[12..20].copy_from_slice(&1_u64.to_le_bytes());
     wal[20..28].copy_from_slice(&1_u64.to_le_bytes());
     wal[28..36].copy_from_slice(&1_u64.to_le_bytes());
@@ -107,9 +107,8 @@ fn authenticated_canonical_redo_binding_proves_payload() {
         hex(&fingerprint)
     );
     wal[52..84].copy_from_slice(&sha2::Sha256::digest(declared_identity.as_bytes()));
-    wal[84..116].copy_from_slice(&sha2::Sha256::digest(&member));
     wal.extend_from_slice(&member);
-    reseal_footer(&mut wal);
+    reseal_frame(&mut wal);
     let path = "families/wal/segment-1-generation-1.wal".to_owned();
     let checkpoint = checkpoint_current(1);
     let files = vec![
@@ -183,8 +182,7 @@ fn authenticated_canonical_redo_binding_proves_payload() {
         "authenticated pre-frontier WAL is not a selected durable effect"
     );
     wal[10..12].copy_from_slice(&0_u16.to_le_bytes());
-    wal.truncate(wal.len() - 32);
-    reseal_footer(&mut wal);
+    reseal_frame(&mut wal);
     assert_eq!(
         fate_from_files(
             &[

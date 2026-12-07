@@ -7,7 +7,7 @@ use super::{checkpoint_observation, durable_observation, wal_observation};
 
 pub(super) const DURABLE_FRAME_MAGIC: &[u8; 8] = b"WRST0001";
 pub(super) const DURABLE_FRAME_HEADER_BYTES: usize = 48;
-pub(super) const WAL_MAGIC: &[u8; 8] = b"WORTHWAL";
+pub(super) const WAL_MAGIC: &[u8; 8] = b"WRSTWAL1";
 pub(super) const CHECKPOINT_MAGIC: &[u8; 8] = b"WORTHCKP";
 pub(super) const CHECKPOINT_STREAM_MAGIC: &[u8; 8] = b"WCP7REC\0";
 
@@ -69,6 +69,18 @@ pub(super) fn read_u64(bytes: &[u8], offset: usize) -> Option<u64> {
 
 pub(super) fn digest_bytes(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
+}
+
+/// Bit-at-a-time CRC32C (Castagnoli, reflected) over `parts` in order.
+pub(super) fn crc32c(parts: &[&[u8]]) -> u32 {
+    let mut crc = u32::MAX;
+    for byte in parts.iter().flat_map(|part| part.iter()) {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0x82f6_3b78 & 0_u32.wrapping_sub(crc & 1));
+        }
+    }
+    !crc
 }
 
 pub(super) struct DurableFrame<'a> {

@@ -95,7 +95,7 @@ fn oversized_input_scope_mismatch_does_not_invent_a_corrupt_length_field() {
         scope,
         worth_store_physical_format::integrity::PhysicalDamageCause::FramingLengthMismatch,
         0,
-        150,
+        90,
         None,
         worth_store_physical_format::integrity::PhysicalBlastRadius::CanonicalFrame,
     );

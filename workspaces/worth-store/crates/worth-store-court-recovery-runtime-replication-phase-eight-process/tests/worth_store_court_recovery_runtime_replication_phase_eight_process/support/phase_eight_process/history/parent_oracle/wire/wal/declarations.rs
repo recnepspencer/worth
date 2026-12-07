@@ -9,8 +9,7 @@ pub(crate) use {
     crate::phase_eight_process::history::parent_oracle::artifact_facts::WalFacts,
 };
 
-pub(crate) const WAL_HEADER_BYTES: usize = 116;
-pub(crate) const WAL_FOOTER_BYTES: usize = 32;
+pub(crate) const WAL_HEADER_BYTES: usize = 88;
 
 pub(crate) fn observe_wal(bytes: &[u8]) -> ArtifactFacts {
     let mut offset: usize = 0;
@@ -27,10 +26,10 @@ pub(crate) fn observe_wal(bytes: &[u8]) -> ArtifactFacts {
         b"worth.store.recovery-observer.generation-link.v1",
     );
     while let Some(header) = bytes.get(offset..offset.saturating_add(WAL_HEADER_BYTES)) {
-        if header.len() != WAL_HEADER_BYTES || header.get(..8) != Some(b"WORTHWAL") {
+        if header.len() != WAL_HEADER_BYTES || header.get(..8) != Some(b"WRSTWAL1") {
             break;
         }
-        if read_u16(header, 8) != Some(1) || read_u16(header, 10) != Some(116) {
+        if read_u16(header, 8) != Some(1) || read_u16(header, 10) != Some(88) {
             break;
         }
         let Some(payload_bytes) =
@@ -38,10 +37,7 @@ pub(crate) fn observe_wal(bytes: &[u8]) -> ArtifactFacts {
         else {
             break;
         };
-        let Some(total) = WAL_HEADER_BYTES
-            .checked_add(payload_bytes)
-            .and_then(|value| value.checked_add(WAL_FOOTER_BYTES))
-        else {
+        let Some(total) = WAL_HEADER_BYTES.checked_add(payload_bytes) else {
             break;
         };
         let Some(frame) = bytes.get(offset..offset.saturating_add(total)) else {
@@ -58,16 +54,12 @@ pub(crate) fn observe_wal(bytes: &[u8]) -> ArtifactFacts {
         ) else {
             break;
         };
-        let payload = &frame[WAL_HEADER_BYTES..WAL_HEADER_BYTES + payload_bytes];
-        let payload_digest: [u8; 32] = sha2::Sha256::digest(payload).into();
-        let frame_digest: [u8; 32] =
-            sha2::Sha256::digest(&frame[..WAL_HEADER_BYTES + payload_bytes]).into();
+        let payload = &frame[WAL_HEADER_BYTES..];
         if frame_segment == 0
             || frame_generation == 0
             || start >= end
             || payload_bytes == 0
-            || header[84..116] != payload_digest
-            || frame[WAL_HEADER_BYTES + payload_bytes..] != frame_digest
+            || !crate::history::parent_oracle::in_flight::wal_seal_holds(header, payload)
             || segment.is_some_and(|value| value != frame_segment)
             || generation.is_some_and(|value| value != frame_generation)
             || previous_end.is_some_and(|value| value != start)

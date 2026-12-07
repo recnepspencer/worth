@@ -139,7 +139,7 @@ impl ReleasedDropCumulativeEvidenceV1 {
         digest.update(self.fate.lsn_start().to_le_bytes());
         digest.update(self.fate.lsn_end_exclusive().to_le_bytes());
         digest.update(self.fate.identity_digest());
-        digest.update(self.fate.payload_digest());
+        digest.update(self.fate.frame_digest());
         digest.update(self.candidate_root_generation.to_le_bytes());
         digest.update(*self.candidate_root_sha256.bytes());
         if let Some(prior) = self.predecessor {

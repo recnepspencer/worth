@@ -44,7 +44,7 @@ fn every_frozen_current_family_has_an_exact_named_declaration() {
         ),
         (worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily::PageFrame, 2, Some(2), 1),
         (worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily::ExtentChunk, 2, Some(2), 1),
-        (worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily::WalFrame, 1, None, 2),
+        (worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily::WalFrame, 1, None, 1),
         (
             worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily::CheckpointStreamHeader,
             1,

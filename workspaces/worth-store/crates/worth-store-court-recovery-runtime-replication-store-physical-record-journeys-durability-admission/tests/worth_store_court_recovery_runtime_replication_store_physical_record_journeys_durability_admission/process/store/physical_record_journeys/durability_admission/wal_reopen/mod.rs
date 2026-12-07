@@ -16,7 +16,7 @@ fn hostile_wal_inventories_fail_with_the_exact_reopen_denial() {
         worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::EmptySegment,
         worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SegmentIdentityMismatch,
         worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::TornFrame,
-        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::PayloadDigestMismatch,
+        worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SealMismatch,
         worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::SegmentGap,
         worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::LsnGap,
         worth_store_testkit_store::physical_record_journeys::durability_admission::wal_reopen::HostileInventory::GenerationMismatch,
@@ -137,4 +137,72 @@ fn oversized_first_segment_is_rejected_before_its_payload_is_read() {
         oversized_reads, empty_reads,
         "oversized WAL rejection must add no payload read to ordinary bootstrap I/O",
     );
+}
+
+/// SHA-256 of every Store file, keyed by relative path. The media mutation
+/// lease (`namespace/mutation.lock`) is excluded: acquiring media mutation
+/// ownership rewrites it on every open attempt, before any Store format is
+/// read, so it is media ownership state rather than Store content.
+fn store_file_digests(
+    store_root: &Path,
+) -> std::collections::BTreeMap<std::path::PathBuf, [u8; 32]> {
+    use sha2::Digest as _;
+    let mut digests = std::collections::BTreeMap::new();
+    let mut pending = vec![store_root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path != store_root.join("namespace").join("mutation.lock") {
+                let digest = sha2::Sha256::digest(std::fs::read(&path).unwrap()).into();
+                digests.insert(path.strip_prefix(store_root).unwrap().to_path_buf(), digest);
+            }
+        }
+    }
+    digests
+}
+
+/// Law 21 on real disk: a segment whose first frame carries the retired
+/// `WORTHWAL` envelope is refused at reopen as an unsupported store format,
+/// before any interrupted-tail repair, and reopen writes no byte of any Store
+/// file. Restoring the current `WRSTWAL1` magic reopens the Store.
+#[test]
+fn retired_wal_envelope_refuses_reopen_typed_and_mutates_no_store_byte() {
+    let parent = tempfile::tempdir().unwrap();
+    let store_root = parent.path().join("store");
+    build_three_segment_inventory(&store_root);
+    let segment = segment_path(&store_root, 1, 1);
+    let current = std::fs::read(&segment).unwrap();
+    assert_eq!(&current[..8], b"WRSTWAL1");
+    let mut retired = current.clone();
+    retired[..8].copy_from_slice(b"WORTHWAL");
+    std::fs::write(&segment, &retired).unwrap();
+    let before = store_file_digests(&store_root);
+
+    assert_eq!(
+        reopen_failure(&store_root, wal_policy(SEGMENT_BYTES, 3)),
+        worth_store::physical_runtime::PhysicalWalOpenFailure::SegmentInspection(
+            worth_store_physical_format::wal::WalArtifactStoreDenial::UnsupportedStoreFormatVersion {
+                found: 1,
+                supported: worth_store_physical_format::STORE_FORMAT_VERSION,
+            }
+        ),
+    );
+    assert_eq!(
+        store_file_digests(&store_root),
+        before,
+        "refusal mutates no Store byte"
+    );
+
+    std::fs::write(&segment, &current).unwrap();
+    let media_owner = media(&store_root);
+    let durability = durability_with_wal_policy(&media_owner, wal_policy(SEGMENT_BYTES, 3));
+    let (format, _, access) = configuration();
+    success(
+        media_owner.open_record_store(worth_store::physical_runtime::PhysicalRecordOpen::new(
+            format, access, durability,
+        )),
+    )
+    .close();
 }

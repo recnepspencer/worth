@@ -1,31 +1,40 @@
-//! Frame assembly writes exactly the bytes, header and digest of the
-//! copy-then-hash encoder it replaced, and refuses what that encoder refused.
-use sha2::{Digest, Sha256};
-
-use super::super::header::write_header;
+//! Frame assembly writes exactly the bytes and header of the copy-then-seal
+//! reference encoder, and refuses what that encoder refused.
+use super::super::header::write_unsealed_header;
 use super::*;
 use crate::wal_frame::{
-    decode_bounded_wal_frame_v1, encode_wal_frame_v1, WalFrameV1BoundedDecodeDenial,
-    WalFrameV1EncodeRequest,
+    decode_bounded_wal_frame_v1, encode_wal_frame_v1, wal_frame_v1_declared_identity_digest,
+    WalFrameV1BoundedDecodeDenial, WalFrameV1EncodeRequest,
 };
 
-/// The encoder before assembly: hash the payload, copy header and payload
-/// into a fresh frame, then append the digest of that frame.
+/// Bit-at-a-time CRC32C, independent of the slicing implementation.
+fn reference_crc32c(parts: &[&[u8]]) -> u32 {
+    let mut crc = !0_u32;
+    for byte in parts.iter().flat_map(|part| part.iter()) {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0x82f6_3b78 & 0_u32.wrapping_sub(crc & 1));
+        }
+    }
+    !crc
+}
+
+/// The reference encoder: stamp the header, copy header and payload into a
+/// fresh frame, then seal header-before-seal and payload in one CRC32C.
 fn copying_reference(coordinates: [u64; 4], identity: &[u8], payload: &[u8]) -> Vec<u8> {
     let [segment, generation, start, end] = coordinates;
-    let header = write_header(
+    let header = write_unsealed_header(
         segment,
         generation,
         start,
         end,
-        Sha256::digest(identity).into(),
-        Sha256::digest(payload).into(),
-        payload.len(),
+        wal_frame_v1_declared_identity_digest(identity),
+        payload.len() as u64,
     );
     let mut frame = header.to_vec();
     frame.extend_from_slice(payload);
-    let footer = Sha256::digest(&frame);
-    frame.extend_from_slice(&footer);
+    let seal = reference_crc32c(&[&frame[..WAL_FRAME_V1_SEAL_OFFSET], payload]);
+    frame[WAL_FRAME_V1_SEAL_OFFSET..WAL_FRAME_V1_HEADER_BYTES].copy_from_slice(&seal.to_le_bytes());
     frame
 }
 
@@ -65,9 +74,10 @@ fn assembled_frames_equal_the_copying_encoder_byte_for_byte() {
         assert_eq!(frame.bytes(), reference.as_slice(), "payload {length}");
         let decoded = decode_bounded_wal_frame_v1(&reference).unwrap();
         assert_eq!(frame.header(), decoded.header());
+        assert_eq!(frame.frame_digest(), decoded.frame_digest());
         assert_eq!(
-            frame.frame_digest(),
-            <[u8; 32]>::from(Sha256::digest(&reference))
+            frame.header().encode()[..],
+            reference[..WAL_FRAME_V1_HEADER_BYTES]
         );
         let [segment, generation, start, end] = coordinates;
         let request = WalFrameV1EncodeRequest::new(
@@ -84,9 +94,9 @@ fn assembled_frames_equal_the_copying_encoder_byte_for_byte() {
 }
 
 #[test]
-fn a_payload_after_earlier_bytes_in_the_writer_slot_is_hashed_in_place() {
+fn a_payload_after_earlier_bytes_in_the_writer_slot_is_sealed_in_place() {
     // A writer may stage a fixed prefix and backpatch it after the body, as
-    // the member payload prefix does; only the final bytes are hashed.
+    // the member payload prefix does; only the final bytes are sealed.
     let body = payload(9_000, 4);
     let mut buffer = Vec::new();
     let mut assembly = WalFrameV1Assembly::begin(&mut buffer);
@@ -120,10 +130,7 @@ fn sharing_copies_the_frame_once_and_every_handle_reads_that_copy() {
             "payload {length}"
         );
         assert_eq!(first.frame_digest(), frame.frame_digest());
-        assert_eq!(
-            first.bytes().len(),
-            WAL_FRAME_V1_HEADER_BYTES + length + WAL_FRAME_V1_FOOTER_BYTES
-        );
+        assert_eq!(first.bytes().len(), WAL_FRAME_V1_HEADER_BYTES + length);
     }
 }
 
@@ -175,7 +182,7 @@ fn a_corrupted_or_truncated_assembled_frame_still_fails_decode() {
     flipped[WAL_FRAME_V1_HEADER_BYTES + 100] ^= 0x40;
     assert!(matches!(
         decode_bounded_wal_frame_v1(&flipped),
-        Err(WalFrameV1BoundedDecodeDenial::ChecksumMismatch(_))
+        Err(WalFrameV1BoundedDecodeDenial::SealMismatch { .. })
     ));
     let truncated = &frame.bytes()[..frame.bytes().len() - 1];
     assert!(decode_bounded_wal_frame_v1(truncated).is_err());

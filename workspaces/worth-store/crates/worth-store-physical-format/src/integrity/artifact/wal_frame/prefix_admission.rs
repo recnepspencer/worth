@@ -1,8 +1,5 @@
 use crate::store_namespace::StableStoreIdentity;
-use crate::wal_frame::{
-    decode_wal_frame_v1_header, WalSegmentIdentity, WAL_FRAME_V1_FOOTER_BYTES,
-    WAL_FRAME_V1_HEADER_BYTES,
-};
+use crate::wal_frame::{decode_wal_frame_v1_header, WalSegmentIdentity, WAL_FRAME_V1_HEADER_BYTES};
 
 use crate::integrity::{
     PhysicalArtifactScope, PhysicalByteRange, PhysicalIntegrityObservationCounters,
@@ -53,7 +50,6 @@ fn inspected_frame_length(bytes: &[u8]) -> usize {
     usize::try_from(header.payload_bytes())
         .ok()
         .and_then(|payload| WAL_FRAME_V1_HEADER_BYTES.checked_add(payload))
-        .and_then(|framed| framed.checked_add(WAL_FRAME_V1_FOOTER_BYTES))
         .unwrap_or(bytes.len())
 }
 
@@ -89,11 +85,11 @@ mod tests {
         assert_eq!(damage.cause(), PhysicalDamageCause::Truncated);
         assert_eq!(
             damage.scope().byte_range(),
-            PhysicalByteRange::new(23, 116).unwrap()
+            PhysicalByteRange::new(23, WAL_FRAME_V1_HEADER_BYTES as u64).unwrap()
         );
         assert_eq!(
             damage.damaged_range(),
-            PhysicalByteRange::new(40, 99).unwrap()
+            PhysicalByteRange::new(40, WAL_FRAME_V1_HEADER_BYTES as u64 - 17).unwrap()
         );
     }
 
@@ -106,7 +102,7 @@ mod tests {
         .published_identity();
         let identity = WalSegmentIdentity::new(3, 4).unwrap();
         let mut header = [0_u8; WAL_FRAME_V1_HEADER_BYTES];
-        header[..8].copy_from_slice(b"WORTHWAL");
+        header[..8].copy_from_slice(b"WRSTWAL1");
         header[8..10].copy_from_slice(&1_u16.to_le_bytes());
         header[10..12].copy_from_slice(&(WAL_FRAME_V1_HEADER_BYTES as u16).to_le_bytes());
         header[12..20].copy_from_slice(&3_u64.to_le_bytes());

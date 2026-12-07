@@ -18,8 +18,7 @@ use worth_store_physical_format::PersistedRecordIdentity;
 
 pub(super) const EXTENT_PAYLOAD_BYTES: usize = 40_000;
 const RETIREMENT_DOMAIN: &[u8] = b"store.physical.retirement.v2";
-const FRAME_HEADER_BYTES: usize = 116;
-const FRAME_FOOTER_BYTES: usize = 32;
+const FRAME_HEADER_BYTES: usize = 88;
 const PAYLOAD_LENGTH_AT: usize = 44;
 const BODY_BYTES: usize = 121;
 
@@ -325,7 +324,7 @@ pub(super) fn produced_retirement_records(root: &Path) -> Vec<WalRetirementRecor
         };
         let mut off = 0usize;
         while let Some(hdr) = bytes.get(off..off + FRAME_HEADER_BYTES) {
-            if &hdr[..8] != b"WORTHWAL" {
+            if &hdr[..8] != b"WRSTWAL1" {
                 break;
             }
             let len = usize::try_from(u64::from_le_bytes(
@@ -339,10 +338,7 @@ pub(super) fn produced_retirement_records(root: &Path) -> Vec<WalRetirementRecor
             let Some(payload) = bytes.get(start..end) else {
                 break;
             };
-            if bytes.get(end..end + FRAME_FOOTER_BYTES).is_none() {
-                break;
-            }
-            off = end + FRAME_FOOTER_BYTES;
+            off = end;
             if payload.len() == 8 + RETIREMENT_DOMAIN.len() + BODY_BYTES
                 && u64::from_le_bytes(payload[..8].try_into().unwrap())
                     == RETIREMENT_DOMAIN.len() as u64

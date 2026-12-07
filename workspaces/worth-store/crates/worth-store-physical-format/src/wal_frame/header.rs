@@ -1,7 +1,14 @@
-use super::{WalSegmentIdentity, WAL_FRAME_V1_HEADER_BYTES, WAL_FRAME_V1_VERSION};
+use sha2::{Digest, Sha256};
 use worth_foundational_identities::facade::CanonicalDigestId;
 
-const MAGIC: &[u8; 8] = b"WORTHWAL";
+use super::{
+    WalSegmentIdentity, WAL_FRAME_V1_HEADER_BYTES, WAL_FRAME_V1_SEAL_OFFSET, WAL_FRAME_V1_VERSION,
+};
+use crate::STORE_FORMAT_VERSION;
+
+const MAGIC: &[u8; 8] = b"WRSTWAL1";
+/// The retired pre-consolidation WAL envelope (Law 21): refused, never read.
+const RETIRED_MAGIC: &[u8; 8] = b"WORTHWAL";
 
 /// Descriptive fields decoded from one WAL v1 header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,7 +18,7 @@ pub struct WalFrameV1Header {
     lsn_end: u64,
     payload_bytes: u64,
     identity_digest: CanonicalDigestId,
-    payload_digest: CanonicalDigestId,
+    seal: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,12 +29,18 @@ pub(super) struct UnverifiedWalFrameV1Header {
     lsn_end: u64,
     payload_bytes: u64,
     identity_digest: CanonicalDigestId,
-    payload_digest: CanonicalDigestId,
+    seal: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalFrameV1Denial {
     WrongMagic,
+    /// A retired pre-consolidation `WORTHWAL` frame; `found` is its own
+    /// frame version field.
+    UnsupportedStoreFormatVersion {
+        found: u16,
+        supported: u16,
+    },
     UnsupportedVersion(u16),
     HeaderLengthMismatch(u16),
     InvalidSegmentIdentity,
@@ -47,6 +60,12 @@ pub fn decode_wal_frame_v1_header(
 pub(super) fn decode_unverified_wal_frame_v1_header(
     header: &[u8; WAL_FRAME_V1_HEADER_BYTES],
 ) -> Result<UnverifiedWalFrameV1Header, WalFrameV1Denial> {
+    if &header[..8] == RETIRED_MAGIC {
+        return Err(WalFrameV1Denial::UnsupportedStoreFormatVersion {
+            found: read_u16(header, 8),
+            supported: STORE_FORMAT_VERSION,
+        });
+    }
     if &header[..8] != MAGIC {
         return Err(WalFrameV1Denial::WrongMagic);
     }
@@ -67,8 +86,10 @@ pub(super) fn decode_unverified_wal_frame_v1_header(
         identity_digest: CanonicalDigestId::new(
             header[52..84].try_into().expect("fixed identity digest"),
         ),
-        payload_digest: CanonicalDigestId::new(
-            header[84..116].try_into().expect("fixed payload digest"),
+        seal: u32::from_le_bytes(
+            header[WAL_FRAME_V1_SEAL_OFFSET..]
+                .try_into()
+                .expect("fixed seal"),
         ),
     })
 }
@@ -95,7 +116,7 @@ impl UnverifiedWalFrameV1Header {
             lsn_end: self.lsn_end,
             payload_bytes: self.payload_bytes,
             identity_digest: CanonicalDigestId::new(*self.identity_digest.bytes()),
-            payload_digest: CanonicalDigestId::new(*self.payload_digest.bytes()),
+            seal: self.seal,
         })
     }
 
@@ -103,8 +124,8 @@ impl UnverifiedWalFrameV1Header {
         self.payload_bytes
     }
 
-    pub(super) const fn payload_digest(self) -> [u8; 32] {
-        *self.payload_digest.bytes()
+    pub(super) const fn seal(self) -> u32 {
+        self.seal
     }
 }
 
@@ -137,19 +158,47 @@ impl WalFrameV1Header {
         *self.identity_digest.bytes()
     }
 
-    pub const fn payload_digest(self) -> [u8; 32] {
-        *self.payload_digest.bytes()
+    /// The CRC32C over every header byte before the seal, then the payload.
+    pub const fn seal(self) -> u32 {
+        self.seal
+    }
+
+    /// The exact header bytes these fields were decoded from or sealed into.
+    pub fn encode(self) -> [u8; WAL_FRAME_V1_HEADER_BYTES] {
+        let mut header = write_unsealed_header(
+            self.segment_id(),
+            self.generation(),
+            self.lsn_start,
+            self.lsn_end,
+            self.identity_digest(),
+            self.payload_bytes,
+        );
+        header[WAL_FRAME_V1_SEAL_OFFSET..].copy_from_slice(&self.seal.to_le_bytes());
+        header
+    }
+
+    /// The frame's identity: SHA-256 of its sealed fixed-size header. The
+    /// header carries every coordinate, the payload length and the seal over
+    /// header and payload, so this names the whole frame while hashing no
+    /// payload byte.
+    pub fn frame_digest(self) -> [u8; 32] {
+        sealed_header_digest(&self.encode())
     }
 }
 
-pub(super) fn write_header(
+pub(super) fn sealed_header_digest(header: &[u8; WAL_FRAME_V1_HEADER_BYTES]) -> [u8; 32] {
+    Sha256::digest(header).into()
+}
+
+/// Every header field stamped, with the seal still zero: the seal is the
+/// last field, computed over these bytes and the payload.
+pub(super) fn write_unsealed_header(
     segment_id: u64,
     generation: u64,
     lsn_start: u64,
     lsn_end: u64,
     identity_digest: [u8; 32],
-    payload_digest: [u8; 32],
-    payload_bytes: usize,
+    payload_bytes: u64,
 ) -> [u8; WAL_FRAME_V1_HEADER_BYTES] {
     let mut header = [0; WAL_FRAME_V1_HEADER_BYTES];
     header[..8].copy_from_slice(MAGIC);
@@ -159,9 +208,8 @@ pub(super) fn write_header(
     header[20..28].copy_from_slice(&generation.to_le_bytes());
     header[28..36].copy_from_slice(&lsn_start.to_le_bytes());
     header[36..44].copy_from_slice(&lsn_end.to_le_bytes());
-    header[44..52].copy_from_slice(&(payload_bytes as u64).to_le_bytes());
+    header[44..52].copy_from_slice(&payload_bytes.to_le_bytes());
     header[52..84].copy_from_slice(&identity_digest);
-    header[84..116].copy_from_slice(&payload_digest);
     header
 }
 

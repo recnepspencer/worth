@@ -2,8 +2,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::wal_frame::{
-    decode_wal_frame_v1_header, WalFrameV1ChecksumCalculator, WAL_FRAME_V1_FOOTER_BYTES,
-    WAL_FRAME_V1_HEADER_BYTES,
+    decode_wal_frame_v1_header, WalFrameV1SealCalculator, WAL_FRAME_V1_HEADER_BYTES,
 };
 use sha2::{Digest, Sha256};
 
@@ -33,7 +32,7 @@ impl BoundedWalSegmentVerificationRequest {
             && generation > 0
             && start_lsn < end_exclusive_lsn
             && expected_bytes > 0
-            && max_buffer_bytes > WAL_FRAME_V1_HEADER_BYTES + WAL_FRAME_V1_FOOTER_BYTES)
+            && max_buffer_bytes > WAL_FRAME_V1_HEADER_BYTES)
             .then_some(Self {
                 segment_id,
                 generation,
@@ -53,8 +52,7 @@ pub enum BoundedWalSegmentDenial {
     CounterOverflow,
     LengthMismatch { expected: u64, actual: u64 },
     InvalidFrame,
-    FrameDigestMismatch,
-    PayloadDigestMismatch,
+    SealMismatch,
     ArtifactDigestMismatch,
     SegmentBindingMismatch,
     GenerationBindingMismatch,
@@ -130,9 +128,7 @@ pub fn verify_bounded_wal_segment_from_reader(
         });
     }
 
-    let chunk_bytes =
-        (request.max_buffer_bytes - WAL_FRAME_V1_HEADER_BYTES - WAL_FRAME_V1_FOOTER_BYTES)
-            .min(64 * 1024);
+    let chunk_bytes = (request.max_buffer_bytes - WAL_FRAME_V1_HEADER_BYTES).min(64 * 1024);
     let mut buffer = Vec::new();
     buffer
         .try_reserve_exact(chunk_bytes)
@@ -144,7 +140,7 @@ pub fn verify_bounded_wal_segment_from_reader(
     let mut prior_lsn_end = None;
 
     while bytes_read < actual {
-        if actual - bytes_read < (WAL_FRAME_V1_HEADER_BYTES + WAL_FRAME_V1_FOOTER_BYTES) as u64 {
+        if actual - bytes_read < WAL_FRAME_V1_HEADER_BYTES as u64 {
             return Err(BoundedWalSegmentDenial::InvalidFrame);
         }
         let mut header = [0_u8; WAL_FRAME_V1_HEADER_BYTES];
@@ -166,13 +162,12 @@ pub fn verify_bounded_wal_segment_from_reader(
         if frame_count == 0 && fields.lsn_start() != request.start_lsn {
             return Err(BoundedWalSegmentDenial::CoverageMismatch);
         }
-        let encoded_bytes =
-            (WAL_FRAME_V1_HEADER_BYTES + WAL_FRAME_V1_FOOTER_BYTES) as u64 + fields.payload_bytes();
+        let encoded_bytes = WAL_FRAME_V1_HEADER_BYTES as u64 + fields.payload_bytes();
         if encoded_bytes > actual - bytes_read {
             return Err(BoundedWalSegmentDenial::InvalidFrame);
         }
 
-        let mut checksums = WalFrameV1ChecksumCalculator::new(&header);
+        let mut seal = WalFrameV1SealCalculator::new(&header);
         let mut payload_remaining = fields.payload_bytes();
         while payload_remaining > 0 {
             let take = usize::try_from(payload_remaining.min(chunk_bytes as u64))
@@ -180,25 +175,16 @@ pub fn verify_bounded_wal_segment_from_reader(
             reader
                 .read_exact(&mut buffer[..take])
                 .map_err(BoundedWalSegmentDenial::Io)?;
-            checksums
-                .update_payload(&buffer[..take])
+            seal.update_payload(&buffer[..take])
                 .map_err(|_| BoundedWalSegmentDenial::InvalidFrame)?;
             artifact_digest.update(&buffer[..take]);
             payload_remaining -= take as u64;
         }
-        let mut footer = [0_u8; WAL_FRAME_V1_FOOTER_BYTES];
-        reader
-            .read_exact(&mut footer)
-            .map_err(BoundedWalSegmentDenial::Io)?;
-        artifact_digest.update(footer);
-        let calculated = checksums
+        let calculated = seal
             .finish_calculation(fields)
             .map_err(|_| BoundedWalSegmentDenial::InvalidFrame)?;
-        if calculated.payload() != fields.payload_digest() {
-            return Err(BoundedWalSegmentDenial::PayloadDigestMismatch);
-        }
-        if calculated.frame() != footer {
-            return Err(BoundedWalSegmentDenial::FrameDigestMismatch);
+        if calculated != fields.seal() {
+            return Err(BoundedWalSegmentDenial::SealMismatch);
         }
 
         prior_lsn_end = Some(fields.lsn_end());
@@ -224,8 +210,7 @@ pub fn verify_bounded_wal_segment_from_reader(
         frame_count,
         bytes_read,
         decoder_allocation_bytes: chunk_bytes as u64,
-        peak_buffer_bytes: (WAL_FRAME_V1_HEADER_BYTES + WAL_FRAME_V1_FOOTER_BYTES + chunk_bytes)
-            as u64,
+        peak_buffer_bytes: (WAL_FRAME_V1_HEADER_BYTES + chunk_bytes) as u64,
         artifact_digest: request.expected_digest,
     })
 }

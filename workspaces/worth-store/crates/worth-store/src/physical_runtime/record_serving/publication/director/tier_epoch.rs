@@ -3,21 +3,21 @@
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    RecordArtifactFile, TierEpochActivationV1, TierEpochWalFrameWitnessV1, tier_epoch_anchor,
+    tier_epoch_anchor, RecordArtifactFile, TierEpochActivationV1, TierEpochWalFrameWitnessV1,
 };
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::{
-    AdmittedRecordPlacementPolicy, PhysicalMutationIdentity,
     durability::{
-        DurableMaintenanceReceipt, ScheduledMaintenanceDenial, publish_tier_epoch_candidate,
+        publish_tier_epoch_candidate, DurableMaintenanceReceipt, ScheduledMaintenanceDenial,
     },
     record_serving::{
-        PreparedPhysicalRootCandidate, arena::ArenaTierEpochFence,
-        planning::rebased_root::plan_tier_epoch_activation,
+        arena::ArenaTierEpochFence, planning::rebased_root::plan_tier_epoch_activation,
         publication::write_root_candidate_artifacts,
         residency::publication_artifacts::PublicationRecordArtifacts,
+        PreparedPhysicalRootCandidate,
     },
+    AdmittedRecordPlacementPolicy, PhysicalMutationIdentity,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -286,13 +286,15 @@ fn receipt_frame_witness(
     receipt: &DurableMaintenanceReceipt,
     payload: &[u8],
 ) -> Option<TierEpochWalFrameWitnessV1> {
+    // The witness binds the activation record the frame carries by that
+    // record's own digest; the WAL frame itself is sealed by CRC32C only.
     let payload_digest: [u8; 32] = Sha256::digest(payload).into();
-    let (identity_digest, frame_payload_digest) = receipt.frame_digests()?;
-    if receipt.payload_digest() != payload_digest || frame_payload_digest != payload_digest {
+    let (identity_digest, _frame_digest) = receipt.frame_digests()?;
+    if receipt.payload_digest() != payload_digest {
         return None;
     }
     let (_, _, start, end, _, _) = receipt.interval();
-    TierEpochWalFrameWitnessV1::new(start, end, identity_digest, frame_payload_digest)
+    TierEpochWalFrameWitnessV1::new(start, end, identity_digest, payload_digest)
 }
 
 fn wal_denial(denial: ScheduledMaintenanceDenial) -> TierEpochActivationFailure {

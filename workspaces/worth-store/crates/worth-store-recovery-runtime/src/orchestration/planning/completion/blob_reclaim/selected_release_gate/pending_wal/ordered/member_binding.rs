@@ -82,16 +82,16 @@ pub(super) fn join(
                 frame.lsn_start(),
                 frame.lsn_end(),
                 frame.identity_digest(),
-                frame.payload_digest(),
+                frame.frame_digest(),
             )
         });
         (binding, frames.next().is_some())
     };
-    let (Some((lsn_start, lsn_end, identity_digest, payload_digest)), false) = frame_binding else {
+    let (Some((lsn_start, lsn_end, identity_digest, frame_digest)), false) = frame_binding else {
         return Err(failure(Join::AdmittedWalFrame));
     };
     let wal_fate =
-        ReleasedDropWalFateWitnessV1::new(lsn_start, lsn_end, identity_digest, payload_digest)
+        ReleasedDropWalFateWitnessV1::new(lsn_start, lsn_end, identity_digest, frame_digest)
             .map_err(|cause| Denial::WalFate {
                 operation: release.operation,
                 cause,

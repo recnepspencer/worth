@@ -18,8 +18,9 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn verif
         .checkpoint()
         .compaction_cutover()
         .wal_cutoff_lsn_exclusive();
-    let intent_matches = exact_overlap(inventory, intent)?;
-    let completed_matches = exact_overlap(inventory, completed)?;
+    let activation = claim.intent();
+    let intent_matches = exact_overlap(inventory, intent, &activation.encode())?;
+    let completed_matches = exact_overlap(inventory, completed, &activation.completed().encode())?;
     match claim.source() {
         SelectedTierEpochCustodySource::SelectedWalPair
             if intent_matches
@@ -64,9 +65,12 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn verif
     exact.then_some(()).ok_or(Denial::WalFate)
 }
 
+/// A retained frame overlapping `witness` must be exactly its frame and carry
+/// exactly `record`, the activation record whose digest the witness binds.
 fn exact_overlap(
     inventory: &AdmittedWalInventory,
     witness: TierEpochWalFrameWitnessV1,
+    record: &[u8],
 ) -> Result<bool, Denial> {
     let mut found = false;
     for frame in inventory.frames() {
@@ -76,7 +80,7 @@ fn exact_overlap(
                 || frame.lsn_start() != witness.lsn_start()
                 || frame.lsn_end() != witness.lsn_end_exclusive()
                 || frame.identity_digest() != witness.identity_digest()
-                || frame.payload_digest() != witness.payload_digest()
+                || !frame.carries_payload(record)
             {
                 return Err(Denial::WalFate);
             }

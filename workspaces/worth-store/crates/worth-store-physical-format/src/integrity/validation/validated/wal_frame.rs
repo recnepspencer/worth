@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::wal_frame::{BoundedWalFrameV1, WAL_FRAME_V1_HEADER_BYTES};
+use crate::wal_frame::{BoundedWalFrameV1, WalFrameV1Header, WAL_FRAME_V1_HEADER_BYTES};
 use crate::WalSegmentIdentity;
 
 use super::super::{
@@ -11,10 +11,7 @@ use super::super::{
 #[derive(Debug)]
 pub struct IntegrityValidatedWalFrame<'media> {
     scope: PhysicalArtifactScope,
-    lsn_start: u64,
-    lsn_end: u64,
-    identity_digest: [u8; 32],
-    payload_digest: [u8; 32],
+    header: WalFrameV1Header,
     payload_range: Range<usize>,
     validation_record: PhysicalIntegrityValidationRecord,
     inspected: UntrustedPhysicalArtifact<'media>,
@@ -46,16 +43,13 @@ impl<'media> IntegrityValidatedWalFrame<'media> {
         }
         let validation_record = PhysicalIntegrityValidationRecord::from_validated_scope(
             scope,
-            PhysicalIntegrityValidationDigest::sha256(scope.exact_wal_scope_digest()),
-            PhysicalIntegrityValidationDigest::sha256(decoded.frame_digest()),
-            PhysicalIntegrityValidationMechanism::Sha256V1,
+            PhysicalIntegrityValidationDigest::crc32c(scope.exact_wal_scope_digest()),
+            PhysicalIntegrityValidationDigest::crc32c(header.seal()),
+            PhysicalIntegrityValidationMechanism::Crc32cV1,
         )?;
         Some(Self {
             scope,
-            lsn_start: header.lsn_start(),
-            lsn_end: header.lsn_end(),
-            identity_digest: header.identity_digest(),
-            payload_digest: header.payload_digest(),
+            header,
             payload_range: WAL_FRAME_V1_HEADER_BYTES
                 ..WAL_FRAME_V1_HEADER_BYTES + decoded.payload().len(),
             validation_record,
@@ -75,19 +69,21 @@ impl<'media> IntegrityValidatedWalFrame<'media> {
     }
 
     pub const fn lsn_start(&self) -> u64 {
-        self.lsn_start
+        self.header.lsn_start()
     }
 
     pub const fn lsn_end(&self) -> u64 {
-        self.lsn_end
+        self.header.lsn_end()
     }
 
     pub const fn identity_digest(&self) -> [u8; 32] {
-        self.identity_digest
+        self.header.identity_digest()
     }
 
-    pub const fn payload_digest(&self) -> [u8; 32] {
-        self.payload_digest
+    /// The admitted frame's sealed header: coordinates, payload length and
+    /// seal, from which its `frame_digest` identity is derived.
+    pub const fn header(&self) -> WalFrameV1Header {
+        self.header
     }
 
     pub fn project_payload<'view>(

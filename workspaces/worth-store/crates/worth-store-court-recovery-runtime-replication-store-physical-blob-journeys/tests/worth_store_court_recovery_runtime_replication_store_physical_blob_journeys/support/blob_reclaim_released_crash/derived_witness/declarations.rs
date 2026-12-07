@@ -19,8 +19,7 @@ pub(crate) use {
     worth_store_physical_format::SlotGenerationCell,
 };
 
-pub(crate) const HEADER: usize = 116;
-pub(crate) const FOOTER: usize = 32;
+pub(crate) const HEADER: usize = 88;
 
 pub(crate) struct RetiredInlineWitness {
     pub(crate) record: PersistedRecordIdentity,
@@ -38,7 +37,7 @@ pub(crate) fn retired_inline_directory_slots(
     let mut observed = Vec::new();
     for path in paths {
         let bytes = std::fs::read(path).unwrap();
-        if !bytes.starts_with(b"WORTHWAL") {
+        if !bytes.starts_with(b"WRSTWAL1") {
             continue;
         }
         let mut offset = 0;
@@ -46,9 +45,9 @@ pub(crate) fn retired_inline_directory_slots(
             let header = bytes
                 .get(offset..offset + HEADER)
                 .expect("complete WAL header");
-            assert_eq!(&header[..8], b"WORTHWAL");
+            assert_eq!(&header[..8], b"WRSTWAL1");
             let length = usize::try_from(number(header, 44)).unwrap();
-            let end = offset.checked_add(HEADER + length + FOOTER).unwrap();
+            let end = offset.checked_add(HEADER + length).unwrap();
             let frame = bytes.get(offset..end).expect("complete WAL member");
             if let Some(record) = inspect_member(frame, format) {
                 observed.push(record);
@@ -67,10 +66,9 @@ pub(crate) fn inspect_member(
     frame: &[u8],
     format: PhysicalRecordFormatDeclaration,
 ) -> Option<RetiredInlineWitness> {
-    let mut payload = frame.get(HEADER..frame.len().checked_sub(FOOTER)?)?;
-    if &frame[84..HEADER] != sha2::Sha256::digest(payload).as_slice()
-        || &frame[frame.len() - FOOTER..]
-            != sha2::Sha256::digest(&frame[..frame.len() - FOOTER]).as_slice()
+    let mut payload = frame.get(HEADER..)?;
+    if crate::physical_blob_journeys::blob_expiry::wal_oracle::frame_seal(frame, payload)
+        != frame[84..HEADER]
     {
         return None;
     }

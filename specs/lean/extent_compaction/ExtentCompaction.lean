@@ -4,7 +4,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:13-15 sha256:c59b669aea830e3600785122d5ee2069d739b77ece039697d764c85ddd3019a4
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/member_writes.rs:179-226 sha256:e8bb1e20570154bcb67781f95fb87b918953b233cefbf17ce9aefe939110f49b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/free_ranges.rs:147-165 sha256:2cccb5285b85deacdd9b616e1c35377df171fb8fc1633ef9f1708163d4c7b7a4
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-103 sha256:f24755c8b9591d454aca5190cc86bf7aaf28ca8cff8f605527988f1cd8e0dd41
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-101 sha256:203f96012b3b998c68adc7fb7b2d4594f0e4f2a6f9918859b6375962748cf1b8
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:34-42 sha256:37e404ab42e52c9884ccbc9811ee7cb796b0168d4290dcc04ad19300669439d1
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:287-295 sha256:36922f0dd1928d9b7816c59b68bbf088e8e988d7d21089821ba763d3a5ea943e
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_evacuation.rs:114-154 sha256:764083e56e7daa755471f9b771d95f99d9b01aa665470521ac98a4d822241490
@@ -13,10 +13,11 @@ import Lean
 
 namespace ExtentCompaction
 
--- Canonical v3 member binding and v19 recovery projection. The reusable
--- page can carry one route per existing 40-byte inline slot.
+-- Canonical v3 member binding and v19 recovery projection inside one
+-- 88-byte `WRSTWAL1` frame header (no footer). The reusable page can carry
+-- one route per existing 40-byte inline slot.
 def memberEnvelope (page reused : Nat) : Nat :=
-  903 + reused * (24 + page / 40 * 94)
+  843 + reused * (24 + page / 40 * 94)
 
 def recordBytes (page payload : Nat) (extent : Bool) : Nat :=
   if extent then
@@ -72,7 +73,7 @@ theorem evacuation_precedes_deferral (maximum reserved holes : Nat)
     omega
 
 theorem wire_vectors :
-    memberEnvelope 16384 0 = 903 ∧ memberEnvelope 16384 1 = 39373 ∧
+    memberEnvelope 16384 0 = 843 ∧ memberEnvelope 16384 1 = 39313 ∧
     recordBytes 16384 97 false = 16853 ∧ recordBytes 16384 16272 true = 16890 ∧
     recordBytes 16384 16273 true = 17221 := by decide
 
