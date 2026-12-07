@@ -79,6 +79,32 @@ class IntegrityDependencyGuardTests(unittest.TestCase):
         unrelated = {"dependencies": {"other": {"features": ["test-support"]}, "plain": "1"}}
         self.assertEqual(GUARD.production_test_support(unrelated), [])
 
+    def test_only_dev_dependencies_request_volatile_sync(self) -> None:
+        volatile = {"features": ["store-runtime-owner", "volatile-sync-for-tests"]}
+        self.assertEqual(GUARD.production_volatile_sync({
+            "dev-dependencies": {"worth-store-physical-backend": volatile},
+            "features": {"volatile-sync-for-tests": [
+                "worth-store-physical-backend/volatile-sync-for-tests",
+            ]},
+        }), [])
+        for table in ("dependencies", "build-dependencies"):
+            edge = {table: {"worth-store-physical-backend": volatile}}
+            self.assertEqual(
+                GUARD.production_volatile_sync(edge), ["worth-store-physical-backend"]
+            )
+        court = {"package": {"name": "worth-store-court-store"},
+                 "dependencies": {"store": {"package": "worth-store", **volatile}}}
+        self.assertEqual(GUARD.production_volatile_sync(court), ["worth-store"])
+        targeted = {"target": {"cfg(unix)": {"dependencies": {"worth-store": volatile}}}}
+        self.assertEqual(GUARD.production_volatile_sync(targeted), ["worth-store"])
+        by_default = {"package": {"name": "worth-store"}, "features": {"default": [
+            "volatile-sync-for-tests", "worth-store-physical-backend?/volatile-sync-for-tests",
+        ]}}
+        self.assertEqual(
+            GUARD.production_volatile_sync(by_default),
+            ["worth-store", "worth-store-physical-backend"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

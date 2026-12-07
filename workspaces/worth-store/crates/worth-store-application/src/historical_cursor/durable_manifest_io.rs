@@ -6,7 +6,7 @@
 //! `O(tree_height)` (`<= 3`), NEVER `O(N_chunks)`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use worth_relational::facade::history::CommitId;
 use worth_runtime_world::facade::HistoricalReadDenial;
@@ -27,6 +27,7 @@ use super::continuation_manifest::{
     collect_all_continuation_refs, partition_continuation_index, partition_continuation_leaves,
     ContIndexChild, ContRefEntry,
 };
+use super::corrupt_member_overrides::CorruptMemberOverrides;
 use super::durable_io::{
     basis_stage_anchor_name, corrupt, encode_basis_header, publish_anchor, DurableCatalogState,
     DurableMemberReader,
@@ -295,7 +296,7 @@ pub(super) fn load_basis_manifest_on_demand(
 pub(super) fn consolidate_durable_chunks(
     residency: &HistoricalWorkingSetPool,
     pinned_reader: PhysicalRecordReader,
-    corrupted_overrides: Arc<RwLock<BTreeMap<ChunkMemberId, Vec<u8>>>>,
+    corrupted_overrides: CorruptMemberOverrides,
     chunks: &[SealedChunkDescriptor],
     expected_root: [u8; 32],
 ) -> Result<(Vec<SealedChunkDescriptor>, BTreeMap<ChunkMemberId, Vec<u8>>), HistoricalReadDenial> {

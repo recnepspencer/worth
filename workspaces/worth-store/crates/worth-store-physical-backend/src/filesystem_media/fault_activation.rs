@@ -1,22 +1,36 @@
+#[cfg(any(test, feature = "certification-test-authority"))]
 use std::num::NonZeroU64;
+#[cfg(any(test, feature = "certification-test-authority"))]
+use std::sync::atomic::Ordering;
 use std::sync::{
-    atomic::{AtomicU64, AtomicU8, Ordering},
+    atomic::{AtomicU64, AtomicU8},
     Arc,
 };
 
 #[cfg(any(test, feature = "certification-test-authority"))]
 const DISARMED: u8 = 0;
+#[cfg(any(test, feature = "certification-test-authority"))]
 const ARMED: u8 = 1;
+#[cfg(any(test, feature = "certification-test-authority"))]
 const CONSUMED: u8 = 2;
 
 /// One-shot certification authority for a fault whose operation identity is
-/// allocated only after media admission.
+/// allocated only after media admission. Only certification builds can mint
+/// one, so ordinary builds never read its state.
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    not(any(test, feature = "certification-test-authority")),
+    allow(dead_code)
+)]
 pub struct CertificationMediaFaultActivation {
     state: Arc<CertificationMediaFaultActivationState>,
 }
 
 #[derive(Debug)]
+#[cfg_attr(
+    not(any(test, feature = "certification-test-authority")),
+    allow(dead_code)
+)]
 struct CertificationMediaFaultActivationState {
     disposition: AtomicU8,
     matching_operations: AtomicU64,
@@ -62,6 +76,7 @@ impl CertificationMediaFaultActivation {
         self.state.matching_operations.load(Ordering::Acquire)
     }
 
+    #[cfg(any(test, feature = "certification-test-authority"))]
     pub(super) fn consume_if_armed_on_match(&self, selected_match: NonZeroU64) -> bool {
         if self.state.disposition.load(Ordering::Acquire) != ARMED {
             return false;

@@ -14,7 +14,7 @@ use super::{
 
 pub(super) fn create_or_open(
     root: &Path,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<AdmittedStoreNamespace, NamespaceAdmissionFailure> {
     let mut effect_fate = MediaOwnerAdmissionEffectFate::DeniedBeforeEffect;
     let name = root.file_name().ok_or_else(|| {
@@ -59,7 +59,7 @@ pub(super) fn create_or_open(
 #[cfg(feature = "recovery-runtime-owner")]
 pub(super) fn open_existing(
     root: &Path,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<AdmittedStoreNamespace, NamespaceAdmissionFailure> {
     let effect_fate = MediaOwnerAdmissionEffectFate::DeniedBeforeEffect;
     let name = root.file_name().ok_or_else(|| {
@@ -108,7 +108,7 @@ pub(super) fn open_existing(
 fn require_existing_root_entry(
     publication_parent: &Dir,
     name: &std::ffi::OsStr,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     effect_fate: MediaOwnerAdmissionEffectFate,
 ) -> Result<(), NamespaceAdmissionFailure> {
     let metadata = super::admitted_namespace::boundary_io_call(
@@ -123,7 +123,7 @@ fn require_existing_root_entry(
 fn admit_root_entry(
     publication_parent: &Dir,
     name: &std::ffi::OsStr,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     effect_fate: &mut MediaOwnerAdmissionEffectFate,
 ) -> Result<bool, NamespaceAdmissionFailure> {
     match super::admitted_namespace::boundary_io_call(
@@ -168,7 +168,7 @@ fn admit_root_entry(
 fn classify_root(
     root_was_absent: bool,
     directory: &Dir,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     effect_fate: MediaOwnerAdmissionEffectFate,
 ) -> Result<StoreNamespaceClassification, NamespaceAdmissionFailure> {
     if root_was_absent {
@@ -190,7 +190,7 @@ fn requires_scaffold(classification: &StoreNamespaceClassification) -> bool {
 
 fn bind_initialized_store(
     classification: &StoreNamespaceClassification,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) {
     if let StoreNamespaceClassification::Initialized { identity, .. } = classification {
         boundary.bind_store(*identity);
@@ -218,7 +218,7 @@ fn require_admissible_classification(
 
 fn create_fixed_scaffold(
     namespace: &AdmittedStoreNamespace,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     effect_fate: &mut MediaOwnerAdmissionEffectFate,
 ) -> Result<(), NamespaceAdmissionFailure> {
     for role in [
@@ -239,7 +239,7 @@ fn create_fixed_scaffold(
 fn admit_scaffold_directory(
     root: &Dir,
     name: &str,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     effect_fate: &mut MediaOwnerAdmissionEffectFate,
 ) -> Result<(), NamespaceAdmissionFailure> {
     match super::admitted_namespace::boundary_io_call(
@@ -285,7 +285,7 @@ struct NamespaceMutationFailure {
 }
 
 fn namespace_mutation_call<T>(
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
     role: super::MediaOperationRole,
     call: impl FnOnce() -> std::io::Result<T>,
 ) -> Result<T, NamespaceMutationFailure> {
@@ -324,7 +324,7 @@ fn namespace_mutation_call<T>(
 pub(super) fn require_opened_root_identity(
     root: &Path,
     directory: &Dir,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<(), NamespaceConfinementDenial> {
     let (opened, current) = super::admitted_namespace::boundary_io_call(
         boundary,

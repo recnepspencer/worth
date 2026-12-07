@@ -7,14 +7,14 @@ use worth_store_physical_format::store_namespace::{
     StoreNamespaceRelativeRole, STORE_NAMESPACE_IDENTITY_RECORD_LENGTH,
 };
 
-use super::fault_interposition::MediaFaultInterposer;
+use super::media_boundary::MediaOperationBoundary;
 use super::{MediaOperationRole, NamespaceConfinementDenial};
 
 const MAX_NAMESPACE_ENTRIES: usize = 1_024;
 
 pub(super) fn classify_opened_root(
     root: &Dir,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<StoreNamespaceClassification, NamespaceConfinementDenial> {
     complete_scaffold_snapshot(classify_once(root, boundary)?, root, boundary)
 }
@@ -22,7 +22,7 @@ pub(super) fn classify_opened_root(
 fn complete_scaffold_snapshot(
     first: StoreNamespaceClassification,
     root: &Dir,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<StoreNamespaceClassification, NamespaceConfinementDenial> {
     // Identity publication follows all three fixed directories. A root walk
     // can start before that scaffold exists and read identity after publication.
@@ -42,7 +42,7 @@ fn complete_scaffold_snapshot(
 
 fn classify_once(
     root: &Dir,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<StoreNamespaceClassification, NamespaceConfinementDenial> {
     let mut observations = Vec::new();
     let entries = entries(root, boundary)?;
@@ -88,7 +88,7 @@ mod snapshot_tests;
 
 fn observe_namespace_directory(
     root: &Dir,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
     observations: &mut Vec<NamespaceEntryObservation>,
 ) -> Result<(), NamespaceConfinementDenial> {
     let namespace = super::admitted_namespace::boundary_io_call(
@@ -139,7 +139,7 @@ fn observe_namespace_directory(
 
 fn entries(
     directory: &Dir,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<cap_std::fs::ReadDir, NamespaceConfinementDenial> {
     super::admitted_namespace::boundary_io_call(boundary, MediaOperationRole::ListDirectory, || {
         directory.entries()
@@ -149,7 +149,7 @@ fn entries(
 
 fn read_identity(
     namespace: &Dir,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<Vec<u8>, NamespaceConfinementDenial> {
     let mut options = OpenOptions::new();
     options.read(true).follow(FollowSymlinks::No);

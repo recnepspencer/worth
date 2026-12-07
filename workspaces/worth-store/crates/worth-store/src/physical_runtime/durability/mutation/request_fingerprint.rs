@@ -1,10 +1,13 @@
+//! The v1 physical mutation request fingerprint.
+//!
+//! The digest encodes the request's effect-relevant fields and its security
+//! bases in canonical (ascending, unique) order. Bases already in canonical
+//! order, as every production write supplies them, are hashed in place with
+//! no heap allocation; any other order is sorted into a scratch copy first.
 use sha2::{Digest, Sha256};
-use worth_foundational::canonicalization_api::lower_lane::basis::CanonicalizationRuleVersion;
-use worth_proof::TransitionOutcome;
 use worth_store_aspect_native::{
-    StoreCanonicalBasisConstruction, StoreCanonicalBasisFamily, StoreDigestEquivalenceBasis,
-    StoreEquivalenceBasisIdentity, StorePhysicalMutationRequestCanonicalFields,
-    StorePhysicalMutationRequestCanonicalSource,
+    StoreCanonicalBasisFamily, StoreDigestEquivalenceBasis, StoreEquivalenceBasisIdentity,
+    StorePhysicalMutationRequestCanonicalFields,
 };
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
@@ -12,6 +15,11 @@ use super::request::PhysicalMutationDurabilityRequest;
 use crate::physical_runtime::PhysicalDurabilityPolicyIdentity;
 
 const DOMAIN: &str = "store.physical.mutation.request-fingerprint.v1";
+const EXACT_NATIVE_BASIS: StoreEquivalenceBasisIdentity =
+    StoreDigestEquivalenceBasis::exact_native_basis(
+        StoreCanonicalBasisFamily::PhysicalMutationRequestFingerprint,
+    )
+    .identity();
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhysicalMutationRequestFingerprint {
@@ -54,8 +62,8 @@ pub(in crate::physical_runtime) struct PhysicalMutationFingerprintInput<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum PhysicalMutationFingerprintDenial {
-    InvalidCanonicalSource,
-    CanonicalAdmissionDenied,
+    MissingSecurityBasis,
+    DuplicateSecurityBasis,
 }
 
 pub(super) fn reopen_exact_native_fingerprint(
@@ -63,10 +71,7 @@ pub(super) fn reopen_exact_native_fingerprint(
 ) -> PhysicalMutationRequestFingerprint {
     PhysicalMutationRequestFingerprint {
         digest,
-        basis: StoreDigestEquivalenceBasis::exact_native_basis(
-            StoreCanonicalBasisFamily::PhysicalMutationRequestFingerprint,
-        )
-        .identity(),
+        basis: EXACT_NATIVE_BASIS,
     }
 }
 
@@ -74,13 +79,7 @@ impl PhysicalMutationRequestFingerprint {
     pub(in crate::physical_runtime) fn derive(
         input: PhysicalMutationFingerprintInput<'_>,
     ) -> Result<Self, PhysicalMutationFingerprintDenial> {
-        let mut security_bases = input
-            .security_bases
-            .iter()
-            .map(|basis| basis.0)
-            .collect::<Vec<_>>();
-        security_bases.sort_unstable();
-        let canonical_fields = StorePhysicalMutationRequestCanonicalFields {
+        let fields = StorePhysicalMutationRequestCanonicalFields {
             store: input.store.bytes(),
             durability_policy: input.durability_policy.bytes(),
             scope_family: input.scope.family,
@@ -89,29 +88,23 @@ impl PhysicalMutationRequestFingerprint {
             durability_request: durability_code(input.durability_request),
             operation_family: operation_code(input.operation_family),
         };
-        let source = StorePhysicalMutationRequestCanonicalSource::new(
-            canonical_fields,
-            security_bases.iter().copied(),
-        )
-        .map_err(|_| PhysicalMutationFingerprintDenial::InvalidCanonicalSource)?;
-        let version = CanonicalizationRuleVersion::new(DOMAIN)
-            .ok_or(PhysicalMutationFingerprintDenial::CanonicalAdmissionDenied)?;
-        match StoreCanonicalBasisConstruction::for_family(
-            StoreCanonicalBasisFamily::PhysicalMutationRequestFingerprint,
-        )
-        .with_physical_mutation_request(&source)
-        .prepare(version)
-        {
-            TransitionOutcome::Success(_) => {}
-            _ => return Err(PhysicalMutationFingerprintDenial::CanonicalAdmissionDenied),
+        let bases = input.security_bases;
+        if bases.is_empty() {
+            return Err(PhysicalMutationFingerprintDenial::MissingSecurityBasis);
         }
-        let digest = fingerprint_bytes(canonical_fields, &security_bases);
+        let digest = if bases.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            fingerprint_bytes(fields, bases)
+        } else {
+            let mut canonical = bases.to_vec();
+            canonical.sort_unstable_by_key(|basis| basis.0);
+            if canonical.windows(2).any(|pair| pair[0] == pair[1]) {
+                return Err(PhysicalMutationFingerprintDenial::DuplicateSecurityBasis);
+            }
+            fingerprint_bytes(fields, &canonical)
+        };
         Ok(Self {
             digest,
-            basis: StoreDigestEquivalenceBasis::exact_native_basis(
-                StoreCanonicalBasisFamily::PhysicalMutationRequestFingerprint,
-            )
-            .identity(),
+            basis: EXACT_NATIVE_BASIS,
         })
     }
 
@@ -145,9 +138,10 @@ impl PhysicalMutationSecurityBasis {
     }
 }
 
+/// Hashes `security_bases`, which the caller has put in canonical order.
 fn fingerprint_bytes(
     fields: StorePhysicalMutationRequestCanonicalFields,
-    security_bases: &[[u8; 32]],
+    security_bases: &[PhysicalMutationSecurityBasis],
 ) -> [u8; 32] {
     let mut digest = Sha256::new();
     write_field(&mut digest, DOMAIN.as_bytes());
@@ -160,7 +154,7 @@ fn fingerprint_bytes(
     write_field(&mut digest, &[fields.operation_family]);
     write_field(&mut digest, &(security_bases.len() as u32).to_le_bytes());
     for basis in security_bases {
-        write_field(&mut digest, basis);
+        write_field(&mut digest, &basis.0);
     }
     digest.finalize().into()
 }
@@ -188,62 +182,7 @@ const fn operation_code(family: PhysicalMutationOperationFamily) -> u8 {
     }
 }
 
+#[cfg(all(test, feature = "recovery-runtime-owner"))]
+mod allocation_probe;
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn v1_golden_vector_changes_every_effect_relevant_field() {
-        let fields = StorePhysicalMutationRequestCanonicalFields {
-            store: [1; 16],
-            durability_policy: [2; 32],
-            scope_family: 1,
-            scope_identity: [3; 32],
-            payload: [4; 32],
-            durability_request: 1,
-            operation_family: 1,
-        };
-        let base = fingerprint_bytes(fields, &[[5; 32]]);
-        assert_eq!(
-            hex(&base),
-            "150043ebf5c10d8d0fba65839c8cfde0772e6d842b7536766cc02848afe42b62"
-        );
-        for changed_fields in [
-            StorePhysicalMutationRequestCanonicalFields {
-                store: [9; 16],
-                ..fields
-            },
-            StorePhysicalMutationRequestCanonicalFields {
-                durability_policy: [9; 32],
-                ..fields
-            },
-            StorePhysicalMutationRequestCanonicalFields {
-                scope_family: 9,
-                ..fields
-            },
-            StorePhysicalMutationRequestCanonicalFields {
-                scope_identity: [9; 32],
-                ..fields
-            },
-            StorePhysicalMutationRequestCanonicalFields {
-                payload: [9; 32],
-                ..fields
-            },
-            StorePhysicalMutationRequestCanonicalFields {
-                durability_request: 9,
-                ..fields
-            },
-            StorePhysicalMutationRequestCanonicalFields {
-                operation_family: 9,
-                ..fields
-            },
-        ] {
-            assert_ne!(base, fingerprint_bytes(changed_fields, &[[5; 32]]));
-        }
-        assert_ne!(base, fingerprint_bytes(fields, &[[9; 32]]));
-    }
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-    }
-}
+mod tests;

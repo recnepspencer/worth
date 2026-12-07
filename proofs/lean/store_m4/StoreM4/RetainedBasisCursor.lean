@@ -4,7 +4,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/historical_cursor/chunk_format.rs:133-254 sha256:4a88fa983c42c43eb39b9657cbcdce9f120efe1b43b9f0a8071be7707853229e
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/historical_cursor/chunk_scan.rs:26-385 sha256:0158b848c4afe39aba70f0d97d1c9e79493e306099c6ef00302f4f1a034675eb
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/historical_cursor/durable_reconcile.rs:44-298 sha256:8011d7c5e684f1da70d962347bb5f4ba301ae0a3d662a12bfc940cbaa958670a
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/historical_cursor/durable_mutations.rs:28-360 sha256:e7e46aedf6ff4058d18b865263c55b177ac4b9e60e2725fb0379319c8e523f54
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/historical_cursor/durable_mutations.rs:28-360 sha256:a524527c24b183b84163758cdc3b3065c0227498cb337a57a3edb1eb6ec0cafc
 
 /-!
 # `RetainedBasisCursorImmutable` (Store Milestone 4, Phase M4.4)

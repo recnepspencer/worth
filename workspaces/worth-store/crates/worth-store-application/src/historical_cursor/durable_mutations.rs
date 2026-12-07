@@ -185,7 +185,7 @@ impl DurableHistoricalBasisStore {
         let pinned_reader = pin_loan.records().map_err(|_| corrupt())?;
         let manifest_reader = DurableMemberReader::new(
             pin_loan.records().map_err(|_| corrupt())?,
-            Arc::clone(&self.inner.corrupted_overrides),
+            self.inner.corrupted_overrides.clone(),
         );
         let existing_chunks =
             load_basis_manifest_on_demand(&self.inner.residency, &manifest_reader, &entry)?;
@@ -195,7 +195,7 @@ impl DurableHistoricalBasisStore {
             consolidate_durable_chunks(
                 &self.inner.residency,
                 pinned_reader,
-                Arc::clone(&self.inner.corrupted_overrides),
+                self.inner.corrupted_overrides.clone(),
                 &existing_chunks,
                 entry.root_semantic_commitment,
             )?

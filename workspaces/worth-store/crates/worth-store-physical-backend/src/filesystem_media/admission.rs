@@ -167,7 +167,7 @@ impl FilesystemMediaOwner {
             .into();
         };
         let preflight_counters = Arc::new(super::operation_counters::MediaCounterCells::default());
-        let preflight_boundary = super::fault_interposition::MediaFaultInterposer::new(
+        let preflight_boundary = super::media_boundary::MediaOperationBoundary::new(
             std::mem::take(&mut request.fault_schedule),
             Arc::clone(&preflight_counters),
         );

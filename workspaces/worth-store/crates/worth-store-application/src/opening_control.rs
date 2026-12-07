@@ -1,5 +1,13 @@
 //! Sealed placement carried through the actual Host/Store opening recipe.
-use std::sync::{Arc, Mutex, Weak};
+//!
+//! Only `certification-test-authority` builds can arm an observer or carry an
+//! opening control. Every other build keeps the opening recipe's observation
+//! points as zero-sized no-ops and exposes an uninhabited control type, so no
+//! production binary can reach a test door into Home opening.
+use std::sync::Arc;
+#[cfg(feature = "certification-test-authority")]
+use std::sync::{Mutex, Weak};
+#[cfg(feature = "certification-test-authority")]
 use worth_store::physical_runtime::{FilesystemMediaAdmission, PhysicalRecoveryProcessYieldpoint};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,9 +55,12 @@ pub enum ApplicationHomeTransitionOpeningObservation {
 /// the Store certification constructor below. It returns no proof or authority.
 #[derive(Clone, Default)]
 pub struct ApplicationHomeOpeningObservation {
+    #[cfg(feature = "certification-test-authority")]
     observer: Option<Arc<dyn Fn(ApplicationHomeOpeningArrival) + Send + Sync>>,
+    #[cfg(feature = "certification-test-authority")]
     transition_observer:
         Option<Arc<dyn Fn(ApplicationHomeTransitionOpeningObservation) + Send + Sync>>,
+    #[cfg(feature = "certification-test-authority")]
     physical: Option<Arc<Mutex<Weak<worth_store::physical_runtime::ServingPhysicalRuntime>>>>,
 }
 impl ApplicationHomeOpeningObservation {
@@ -57,37 +68,64 @@ impl ApplicationHomeOpeningObservation {
         &self,
         serving: &Arc<worth_store::physical_runtime::ServingPhysicalRuntime>,
     ) {
+        #[cfg(feature = "certification-test-authority")]
         if let Some(slot) = &self.physical {
             *slot.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(serving);
         }
+        #[cfg(not(feature = "certification-test-authority"))]
+        let _ = serving;
     }
     pub fn arrive_for_test(
         &self,
         stage: ApplicationHomeOpeningStage,
         edge: ApplicationHomeOpeningEdge,
     ) {
+        #[cfg(feature = "certification-test-authority")]
         if let Some(observer) = &self.observer {
             observer(ApplicationHomeOpeningArrival { stage, edge });
         }
+        #[cfg(not(feature = "certification-test-authority"))]
+        let _ = (stage, edge);
     }
     pub(crate) fn observe_transition_for_test(
         &self,
         state: ApplicationHomeTransitionOpeningObservation,
     ) {
+        #[cfg(feature = "certification-test-authority")]
         if let Some(observer) = &self.transition_observer {
             observer(state);
         }
+        #[cfg(not(feature = "certification-test-authority"))]
+        let _ = state;
     }
 }
 
 /// No public ordinary constructor, clone, Default, or deserializer.
+#[cfg(feature = "certification-test-authority")]
 pub struct ApplicationHomeOpeningControlForTest {
     observation: ApplicationHomeOpeningObservation,
     media: Option<FilesystemMediaAdmission>,
     recovery: Option<PhysicalRecoveryProcessYieldpoint>,
 }
+
+/// An ordinary build has no opening control: the type is uninhabited, so the
+/// Host's optional control is always absent and the door below is dead code.
+///
+/// ```compile_fail,E0599
+/// use worth_store_application::ApplicationHomeOpeningControlForTest;
+/// let _control = ApplicationHomeOpeningControlForTest::new_for_test(|_| {});
+/// ```
+///
+/// Nor can an ordinary build reach the receiver's physical scheduling control:
+///
+/// ```compile_fail,E0432
+/// use worth_store_application::ApplicationHomePhysicalControlForTest;
+/// ```
+#[cfg(not(feature = "certification-test-authority"))]
+pub enum ApplicationHomeOpeningControlForTest {}
+
+#[cfg(feature = "certification-test-authority")]
 impl ApplicationHomeOpeningControlForTest {
-    #[cfg(feature = "certification-test-authority")]
     pub fn new_for_test(
         observer: impl Fn(ApplicationHomeOpeningArrival) + Send + Sync + 'static,
     ) -> Self {
@@ -101,7 +139,6 @@ impl ApplicationHomeOpeningControlForTest {
             recovery: None,
         }
     }
-    #[cfg(feature = "certification-test-authority")]
     pub fn with_transition_observer_for_test(
         mut self,
         observer: impl Fn(ApplicationHomeTransitionOpeningObservation) + Send + Sync + 'static,
@@ -109,12 +146,10 @@ impl ApplicationHomeOpeningControlForTest {
         self.observation.transition_observer = Some(Arc::new(observer));
         self
     }
-    #[cfg(feature = "certification-test-authority")]
     pub fn with_media_for_test(mut self, media: FilesystemMediaAdmission) -> Self {
         self.media = Some(media);
         self
     }
-    #[cfg(feature = "certification-test-authority")]
     pub fn with_recovery_yieldpoint_for_test(
         mut self,
         recovery: PhysicalRecoveryProcessYieldpoint,
@@ -122,10 +157,8 @@ impl ApplicationHomeOpeningControlForTest {
         self.recovery = Some(recovery);
         self
     }
-    #[cfg(feature = "certification-test-authority")]
     pub fn physical_control_for_test(&self) -> ApplicationHomePhysicalControlForTest {
         ApplicationHomePhysicalControlForTest {
-            _private: (),
             serving: self
                 .observation
                 .physical
@@ -138,44 +171,59 @@ impl ApplicationHomeOpeningControlForTest {
         self.observation.clone()
     }
 }
+
+#[cfg(not(feature = "certification-test-authority"))]
+impl ApplicationHomeOpeningControlForTest {
+    pub fn observation(&self) -> ApplicationHomeOpeningObservation {
+        match *self {}
+    }
+}
+
+#[cfg(feature = "certification-test-authority")]
 impl crate::ApplicationHomeRequest {
-    /// Transfers only placement into this same production request. The owned
-    /// control is impossible to construct in an ordinary Store build.
+    /// Transfers only placement into this same production request.
     pub fn with_opening_control_for_test(
         mut self,
         control: ApplicationHomeOpeningControlForTest,
     ) -> Self {
         self.opening_observation = control.observation;
-        #[cfg(feature = "certification-test-authority")]
-        {
-            let mut opening = crate::open::physical_admission::PhysicalOpening::production();
-            if let Some(media) = control.media {
-                opening = opening.with_media(media);
-            }
-            if let Some(recovery) = control.recovery {
-                opening = opening.with_recovery_yieldpoint(recovery);
-            }
-            self.controls.opening = Some(opening);
+        let mut opening = crate::open::physical_admission::PhysicalOpening::production();
+        if let Some(media) = control.media {
+            opening = opening.with_media(media);
         }
-        #[cfg(not(feature = "certification-test-authority"))]
-        let _ = (control.media, control.recovery);
+        if let Some(recovery) = control.recovery {
+            opening = opening.with_recovery_yieldpoint(recovery);
+        }
+        self.controls.opening = Some(opening);
         self
     }
 }
 
+#[cfg(not(feature = "certification-test-authority"))]
+impl crate::ApplicationHomeRequest {
+    /// The control is uninhabited in an ordinary Store build, so this door
+    /// cannot be entered.
+    pub fn with_opening_control_for_test(
+        self,
+        control: ApplicationHomeOpeningControlForTest,
+    ) -> Self {
+        match control {}
+    }
+}
+
 /// Scheduling only, weakly attached to this exact actual Store receiver.
+#[cfg(feature = "certification-test-authority")]
 pub struct ApplicationHomePhysicalControlForTest {
-    _private: (),
-    #[cfg(feature = "certification-test-authority")]
     serving: Arc<Mutex<Weak<worth_store::physical_runtime::ServingPhysicalRuntime>>>,
 }
+#[cfg(feature = "certification-test-authority")]
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum ApplicationHomePhysicalControlDenial {
     Unavailable,
     Poisoned,
 }
+#[cfg(feature = "certification-test-authority")]
 impl ApplicationHomePhysicalControlForTest {
-    #[cfg(feature = "certification-test-authority")]
     pub fn pause_mutation_for_test(
         &self,
         seam: worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint,

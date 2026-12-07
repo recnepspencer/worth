@@ -9,7 +9,6 @@
 
 [dependencies]
 "worth-store-aspect-native" = { "path" = "../worth-store-aspect-native" }
-"worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 
 [[test]]
 name = "worth_store_court_aspect_native"

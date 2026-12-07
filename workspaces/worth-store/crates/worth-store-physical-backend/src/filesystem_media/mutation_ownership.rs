@@ -155,7 +155,7 @@ impl MutationOwnershipLease {
     pub(super) fn try_acquire_or_create(
         owner: MediaOwnerIdentity,
         namespace_directory: &NamespaceDirectoryHandle,
-        boundary: &super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::media_boundary::MediaOperationBoundary,
     ) -> Result<Self, super::owner_admission_effect::MutationOwnershipAcquisitionFailure> {
         Self::try_acquire_with(
             owner,
@@ -171,7 +171,7 @@ impl MutationOwnershipLease {
     pub(super) fn try_acquire_existing(
         owner: MediaOwnerIdentity,
         namespace_directory: &NamespaceDirectoryHandle,
-        boundary: &super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::media_boundary::MediaOperationBoundary,
     ) -> Result<Self, super::owner_admission_effect::MutationOwnershipAcquisitionFailure> {
         Self::try_acquire_with(
             owner,
@@ -186,11 +186,11 @@ impl MutationOwnershipLease {
     fn try_acquire_with(
         owner: MediaOwnerIdentity,
         namespace_directory: &NamespaceDirectoryHandle,
-        boundary: &super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::media_boundary::MediaOperationBoundary,
         open_lock: impl FnOnce(
             MediaOwnerIdentity,
             &NamespaceDirectoryHandle,
-            &super::fault_interposition::MediaFaultInterposer,
+            &super::media_boundary::MediaOperationBoundary,
         ) -> Result<
             super::mutation_lock_file::OpenedMutationLock,
             super::owner_admission_effect::MutationOwnershipAcquisitionFailure,
@@ -249,7 +249,7 @@ impl MutationOwnershipLease {
 
     pub(super) fn release(
         self,
-        boundary: &super::fault_interposition::MediaFaultInterposer,
+        boundary: &super::media_boundary::MediaOperationBoundary,
     ) -> OwnershipReleaseOutcome {
         let attempt = boundary.begin_lease_release();
         if let Some(error) = attempt.fail_before_error() {
@@ -292,7 +292,7 @@ impl Drop for MutationOwnershipLease {
 
 fn acquire_os_lease(
     lock: &std::fs::File,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<(), MutationOwnershipDenial> {
     let attempt = boundary.begin(super::MediaOperationRole::AcquireMutationLease, 0);
     if let Some(error) = attempt.fail_before_error() {

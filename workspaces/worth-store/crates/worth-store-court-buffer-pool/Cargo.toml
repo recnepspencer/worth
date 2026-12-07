@@ -10,7 +10,6 @@
 [dependencies]
 "worth-store-buffer-pool" = { "path" = "../worth-store-buffer-pool" }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
-"worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 
 [dev-dependencies]
 proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }

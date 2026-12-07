@@ -2151,6 +2151,7 @@ dependencies = [
  "arc-swap",
  "getrandom",
  "sha2",
+ "stats_alloc",
  "tempfile",
  "tracking-allocator",
  "worth-execution",
@@ -2274,7 +2275,6 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-relational",
  "worth-store-testkit-application-oracle",
- "worth-store-testkit-executables",
  "worth-store-testkit-sweep",
 ]
 
@@ -2301,7 +2301,6 @@ name = "worth-store-court-aspect-native"
 version = "0.1.0"
 dependencies = [
  "worth-store-aspect-native",
- "worth-store-testkit-executables",
 ]
 
 [[package]]
@@ -2311,7 +2310,6 @@ dependencies = [
  "proptest",
  "worth-store-buffer-pool",
  "worth-store-physical-format",
- "worth-store-testkit-executables",
 ]
 
 [[package]]
@@ -2345,7 +2343,6 @@ dependencies = [
  "sha2",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
- "worth-store-testkit-executables",
  "worth-testkit-compiler",
 ]
 
@@ -2353,8 +2350,8 @@ dependencies = [
 name = "worth-store-court-recovery-runtime-replication"
 version = "0.1.0"
 dependencies = [
+ "worth-store",
  "worth-store-recovery-runtime",
- "worth-store-testkit-executables",
  "worth-store-testkit-recovery-runtime",
  "worth-testkit-compiler",
 ]
@@ -2377,7 +2374,6 @@ dependencies = [
  "worth-store-recovery-runtime",
  "worth-store-security",
  "worth-store-test-support",
- "worth-store-testkit-executables",
  "worth-store-testkit-recovery-runtime",
  "worth-store-testkit-sweep",
 ]
@@ -2403,7 +2399,6 @@ dependencies = [
  "worth-store-recovery-runtime",
  "worth-store-security",
  "worth-store-test-support",
- "worth-store-testkit-executables",
  "worth-store-testkit-recovery-runtime",
  "worth-store-testkit-sweep",
 ]
@@ -2429,7 +2424,6 @@ dependencies = [
  "worth-store-recovery-runtime",
  "worth-store-security",
  "worth-store-test-support",
- "worth-store-testkit-executables",
  "worth-store-testkit-recovery-runtime",
 ]
 
@@ -2487,7 +2481,6 @@ dependencies = [
  "worth-store-recovery-physics",
  "worth-store-security",
  "worth-store-test-support",
- "worth-store-testkit-executables",
  "worth-store-testkit-store",
  "worth-store-wal",
 ]
@@ -2514,7 +2507,6 @@ dependencies = [
  "worth-store-physical-integrity",
  "worth-store-security",
  "worth-store-test-support",
- "worth-store-testkit-executables",
  "worth-store-testkit-store",
  "worth-store-wal",
 ]
@@ -2537,7 +2529,6 @@ dependencies = [
  "worth-store-physical-integrity",
  "worth-store-security",
  "worth-store-test-support",
- "worth-store-testkit-executables",
  "worth-store-testkit-store",
 ]
 
@@ -2556,7 +2547,6 @@ dependencies = [
  "stats_alloc",
  "worth-execution",
  "worth-store",
- "worth-store-testkit-executables",
  "worth-testkit-compiler",
 ]
 
@@ -2578,7 +2568,6 @@ dependencies = [
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
- "worth-store-testkit-executables",
  "worth-store-testkit-store",
 ]
 
@@ -2605,7 +2594,6 @@ dependencies = [
  "worth-store-physical-integrity",
  "worth-store-physical-observations",
  "worth-store-security",
- "worth-store-testkit-executables",
  "worth-store-testkit-store",
  "worth-testkit-compiler",
 ]
@@ -2653,7 +2641,6 @@ dependencies = [
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-security",
- "worth-store-testkit-executables",
  "worth-store-testkit-store",
  "worth-testkit-compiler",
 ]

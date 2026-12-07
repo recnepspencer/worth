@@ -65,8 +65,8 @@ fn publish_identity(root: &std::path::Path) {
     std::fs::rename(staged, root.join("namespace/identity")).unwrap();
 }
 
-fn boundary() -> MediaFaultInterposer {
-    MediaFaultInterposer::new(
+fn boundary() -> MediaOperationBoundary {
+    MediaOperationBoundary::new(
         Default::default(),
         Arc::new(super::super::operation_counters::MediaCounterCells::default()),
     )

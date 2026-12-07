@@ -65,7 +65,7 @@ fn qualify_recovery_with_schedule(
 ) -> Result<QualifiedRecoveryParts, RecoveryFilesystemQualificationError> {
     let counters = Arc::new(super::operation_counters::MediaCounterCells::default());
     let boundary =
-        super::fault_interposition::MediaFaultInterposer::new(schedule, Arc::clone(&counters));
+        super::media_boundary::MediaOperationBoundary::new(schedule, Arc::clone(&counters));
     let access = FilesystemAccessPosture::CoordinatedServiceAccount
         .admitted_contract()
         .expect("coordinated access has one contract");

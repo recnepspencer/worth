@@ -20,11 +20,10 @@ worth-store-ordered-journal.workspace = true
 "worth-store-buffer-pool" = { "path" = "../worth-store-buffer-pool" }
 "worth-store-contracts" = { "path" = "../worth-store-contracts" }
 "worth-store-io-scheduler" = { "path" = "../worth-store-io-scheduler" }
-"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner", "volatile-sync-for-tests"] }
+"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
 "worth-store-physical-integrity" = { "path" = "../worth-store-physical-integrity" }
 "worth-store-security" = { "path" = "../worth-store-security" }
-"worth-store-testkit-executables" = { "path" = "../worth-store-testkit-executables" }
 "worth-store-testkit-store" = { "path" = "../worth-store-testkit-store" }
 
 [[test]]
@@ -35,4 +34,5 @@ path = "tests/worth_store_court_store_replication_physical_record_journeys_physi
 workspace = true
 
 [dev-dependencies]
+"worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["volatile-sync-for-tests"] }
 worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }

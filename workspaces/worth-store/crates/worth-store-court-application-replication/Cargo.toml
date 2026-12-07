@@ -16,7 +16,7 @@ worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-runtime-bridge = { path = "../../../../crates/worth-runtime-bridge" }
 worth-signal = { path = "../../../../crates/worth-signal" }
-worth-store = { path = "../worth-store", features = ["certification-test-authority", "volatile-sync-for-tests"] }
+worth-store = { path = "../worth-store", features = ["certification-test-authority"] }
 worth-store-application = { path = "../worth-store-application", features = ["certification-test-authority"] }
 worth-store-testkit-store = { path = "../worth-store-testkit-store" }
 
@@ -28,4 +28,5 @@ path = "tests/worth_store_court_application_replication.rs"
 workspace = true
 
 [dev-dependencies]
+"worth-store" = { "path" = "../worth-store", "features" = ["volatile-sync-for-tests"] }
 worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }

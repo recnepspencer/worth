@@ -5,7 +5,7 @@ use super::{
 };
 use crate::filesystem_media::{
     admitted_namespace::boundary_io_call, directory_synchronization::synchronize_directory_handle,
-    fault_interposition::MediaFaultInterposer, MediaOperationRole as Role,
+    media_boundary::MediaOperationBoundary, MediaOperationRole as Role,
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
@@ -16,7 +16,7 @@ pub(super) fn discard(
     namespace: &Dir,
     parent: &Dir,
     intent: &[u8],
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<(), Denial> {
     publish_intent(root, intent, boundary)?;
     sync(root, boundary, Stage::Tombstone)?;
@@ -39,7 +39,7 @@ pub(super) fn discard(
 fn publish_intent(
     root: &Dir,
     intent: &[u8],
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<(), Denial> {
     match root.symlink_metadata(HOME_DISCARD_TOMBSTONE) {
         Ok(_) => return Ok(()),
@@ -70,7 +70,7 @@ fn publish_intent(
 fn remove_contents(
     directory: &Dir,
     keep: Option<&str>,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<(), Denial> {
     for entry in directory
         .entries()
@@ -88,7 +88,7 @@ fn remove_contents(
 fn remove_entry(
     directory: &Dir,
     entry: &cap_std::fs::DirEntry,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<(), Denial> {
     remove_name(directory, &entry.file_name(), boundary)
 }
@@ -96,7 +96,7 @@ fn remove_entry(
 fn remove_name(
     directory: &Dir,
     name: &std::ffi::OsStr,
-    boundary: &MediaFaultInterposer,
+    boundary: &MediaOperationBoundary,
 ) -> Result<(), Denial> {
     let kind = directory
         .symlink_metadata(name)
@@ -118,7 +118,7 @@ fn remove_name(
     }
 }
 
-fn sync(directory: &Dir, boundary: &MediaFaultInterposer, stage: Stage) -> Result<(), Denial> {
+fn sync(directory: &Dir, boundary: &MediaOperationBoundary, stage: Stage) -> Result<(), Denial> {
     boundary_io_call(boundary, Role::SynchronizeDirectoryPublication, || {
         synchronize_directory_handle(directory)
     })

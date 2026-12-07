@@ -337,7 +337,7 @@ fn failed_open<'owner, Access>(
 }
 
 fn terminalize_open_failure(
-    attempt: super::fault_interposition::MediaBoundaryAttempt<'_>,
+    attempt: super::media_boundary::MediaBoundaryAttempt<'_>,
     failure: super::MediaOperationFailureKind,
 ) {
     if matches!(

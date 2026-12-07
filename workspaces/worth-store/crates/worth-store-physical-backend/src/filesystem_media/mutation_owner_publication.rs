@@ -29,7 +29,7 @@ pub(super) fn publish_owner_observation(
     lock: &std::fs::File,
     owner: MediaOwnerIdentity,
     ownership_attempt: MutationOwnershipAttempt,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<(), MutationLeasePublicationFailure> {
     use std::fmt::Write as _;
 
@@ -52,7 +52,7 @@ pub(super) fn publish_owner_observation(
 fn publish_observation_bytes(
     lock: &std::fs::File,
     observation: &str,
-    boundary: &super::fault_interposition::MediaFaultInterposer,
+    boundary: &super::media_boundary::MediaOperationBoundary,
 ) -> Result<(), MutationLeasePublicationFailure> {
     use std::io::{Seek, Write};
 

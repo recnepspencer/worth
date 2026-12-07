@@ -2,9 +2,6 @@
 //! O(1) direct pinned-root member reads (ZERO basis-wide member-table scans or
 //! secondary maps on cold admission), and self-describing `WHPIN1` payloads.
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, RwLock};
-
 use worth_relational::facade::history::CommitId;
 use worth_relational::facade::identity::PartitionId;
 use worth_relational::facade::storage::RelationalStorageSubject;
@@ -18,6 +15,7 @@ use worth_store::physical_runtime::{
 
 use super::catalog::{HistoricalBasisCatalog, RetainedBranchIndex};
 use super::chunk_format::{verify_member_digest, ChunkMemberId};
+use super::corrupt_member_overrides::CorruptMemberOverrides;
 use super::stream::LoanedMemberReader;
 
 pub(super) use super::durable_manifest_io::{
@@ -96,13 +94,13 @@ impl DurableCatalogState {
 
 pub(super) struct DurableMemberReader {
     pinned_reader: PhysicalRecordReader,
-    corrupted_overrides: Arc<RwLock<BTreeMap<ChunkMemberId, Vec<u8>>>>,
+    corrupted_overrides: CorruptMemberOverrides,
 }
 
 impl DurableMemberReader {
     pub(super) fn new(
         pinned_reader: PhysicalRecordReader,
-        corrupted_overrides: Arc<RwLock<BTreeMap<ChunkMemberId, Vec<u8>>>>,
+        corrupted_overrides: CorruptMemberOverrides,
     ) -> Self {
         Self {
             pinned_reader,
@@ -117,13 +115,8 @@ impl LoanedMemberReader for DurableMemberReader {
         id: ChunkMemberId,
         locator_bytes: Option<&[u8; 64]>,
     ) -> Result<Vec<u8>, HistoricalReadDenial> {
-        if let Some(bytes) = self
-            .corrupted_overrides
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&id)
-        {
-            return Ok(bytes.clone());
+        if let Some(bytes) = self.corrupted_overrides.get(&id) {
+            return Ok(bytes);
         }
         let raw_locator = locator_bytes.ok_or_else(corrupt)?;
         let locator = AnchoredRecordMemberLocator::from_bytes(raw_locator).ok_or_else(corrupt)?;

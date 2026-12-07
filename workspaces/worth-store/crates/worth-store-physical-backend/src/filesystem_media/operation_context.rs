@@ -23,6 +23,7 @@ pub struct MediaOperationContext {
     identified_operation_ordinal: Option<u64>,
 }
 
+#[cfg(any(test, feature = "certification-test-authority"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct MediaOperationIdentityBinding {
     pub(super) owner: Option<MediaOwnerIdentity>,
@@ -83,6 +84,7 @@ impl MediaOperationCoordinates {
 }
 
 impl MediaOperationContext {
+    #[cfg(any(test, feature = "certification-test-authority"))]
     pub(super) const fn new(
         binding: MediaOperationIdentityBinding,
         role: MediaOperationRole,

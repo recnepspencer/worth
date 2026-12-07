@@ -35,7 +35,7 @@ impl FilesystemMediaAdmissionAuthority {
 /// process mutation lease.
 #[derive(Debug)]
 pub struct FilesystemMediaOwner {
-    boundary: super::fault_interposition::MediaFaultInterposer,
+    boundary: super::media_boundary::MediaOperationBoundary,
     namespace: AdmittedStoreNamespace,
     namespace_directory: super::NamespaceDirectoryHandle,
     families: ArtifactFamilyDirectory,
@@ -73,7 +73,7 @@ impl FilesystemMediaOwner {
         request: &super::FilesystemQualificationRequest,
     ) {
         self.artifact_handles.invalidate();
-        self.boundary = super::fault_interposition::MediaFaultInterposer::new(
+        self.boundary = super::media_boundary::MediaOperationBoundary::new(
             request.fault_schedule.clone(),
             Arc::new(super::operation_counters::MediaCounterCells::default()),
         );
@@ -189,7 +189,7 @@ impl FilesystemMediaOwner {
         next_identity(&self.next_operation_identity).map(super::MediaOperationIdentity::new)
     }
 
-    pub(super) const fn boundary(&self) -> &super::fault_interposition::MediaFaultInterposer {
+    pub(super) const fn boundary(&self) -> &super::media_boundary::MediaOperationBoundary {
         &self.boundary
     }
 
