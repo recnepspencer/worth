@@ -10,6 +10,7 @@ use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     application_installation::WorthQueryApplicationLimits,
     branches::{BranchName, BranchSignalRoot},
+    WorthQueryApplicationHomeCheckpointLimits, WorthQueryMaintenanceExecutionMode,
 };
 use worth_runtime_world::facade::{
     RuntimeWorldBranchBudgetInstallation, RuntimeWorldCustodyBudgetInstallation,
@@ -20,6 +21,10 @@ use worth_runtime_world::facade::{
 fn durable_signal_overlays_retain_only_divergence_and_local_edits_allocate_flatly() {
     let small = sample(10);
     let large = sample(100);
+    eprintln!(
+        "Warm Directory edit medians across 9 samples, 10 → 100 branches: {small:?} → {large:?}, elapsed ratio {:.3}",
+        large.elapsed.as_secs_f64() / small.elapsed.as_secs_f64()
+    );
     assert!(large.overlay_bytes <= 10 * small.overlay_bytes);
     for (small, large) in [(small.calls, large.calls), (small.bytes, large.bytes)] {
         assert!(small > 0);
@@ -28,10 +33,6 @@ fn durable_signal_overlays_retain_only_divergence_and_local_edits_allocate_flatl
             "warm edit allocation {small} → {large}"
         );
     }
-    eprintln!(
-        "Warm Directory edit medians across 9 samples, 10 → 100 branches: {small:?} → {large:?}, elapsed ratio {:.3}",
-        large.elapsed.as_secs_f64() / small.elapsed.as_secs_f64()
-    );
 }
 
 #[derive(Debug)]
@@ -65,7 +66,20 @@ fn sample(branch_count: usize) -> Sample {
         })
         .install()
         .unwrap();
-    let config = program::config(&clock, &probe, false).with_limits(limits);
+    // Settle the same amount of setup history between checkpoints in both
+    // Homes. Keep checkpoint work off the measured edit.
+    let checkpoint_limits = WorthQueryApplicationHomeCheckpointLimits::default()
+        .with_maintenance_mode(WorthQueryMaintenanceExecutionMode::SynchronousOnCommit);
+    let checkpoint_funding = worth_execution::SerialRequest::from_memory(
+        worth_execution::SerialMemoryBudget::new(Some(
+            checkpoint_limits.maintenance_memory_bytes().get(),
+        )),
+        worth_execution::CancellationSource::new().token(),
+        None,
+    );
+    let config = program::config(&clock, &probe, false)
+        .with_limits(limits)
+        .with_checkpoint_limits(checkpoint_limits);
     let home = program::BodyHome::open_directory(directory.path(), config).unwrap();
     let session = home
         .local_session(program::local(OWNERS[0]), &clock)
@@ -99,6 +113,12 @@ fn sample(branch_count: usize) -> Sample {
         assert_eq!(comparison.recomputed_nodes_on_branch(), 2);
         assert_eq!(comparison.shared_unchanged_nodes(), 198);
         selected.get_or_insert(draft);
+        if (index + 1) % 10 == 0 {
+            home.checkpoint(&worth_execution::ExecutionRequest::serial(
+                &checkpoint_funding,
+            ))
+            .unwrap_or_else(|cause| panic!("checkpoint after fork {index}: {cause:?}"));
+        }
     }
     assert_eq!(
         home.diagnostics().signal_nodes_copied_on_forks(),
