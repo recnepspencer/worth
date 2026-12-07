@@ -37,7 +37,7 @@ mod publication_cause;
 mod publication_input;
 pub(in crate::physical_runtime) use publication::JournalPublicationShared;
 pub use publication::*;
-pub use publication_input::OrderedJournalPublication;
+pub use publication_input::{OrderedJournalPublication, OrderedJournalTailAppend};
 
 use worth_store_ordered_journal::facade::{JournalHeadMemo, OrderedJournalName};
 

@@ -12,20 +12,24 @@
 //! readmits nor refuses, so a World Home reopens over them.
 mod coalescing;
 mod conflict;
+mod contention;
 mod durability;
 mod pinned_home_read;
 mod pinned_read;
 mod queued_deadline;
 mod seeded_schedules;
+mod tail_cohort;
 
 use super::placement;
 use worth_store::physical_runtime::{
     OrderedJournalBundleFailure, OrderedJournalBundlePublished, OrderedJournalPublication,
-    PhysicalMutationDeadline, ServingPhysicalRuntime,
+    OrderedJournalPublished, OrderedJournalTailAppend, PhysicalMutationDeadline,
+    ServingPhysicalRuntime,
 };
 use worth_store_ordered_journal::facade::OrderedJournalName;
 
 type Published = Result<OrderedJournalBundlePublished, OrderedJournalBundleFailure>;
+type Appended = Result<OrderedJournalPublished, OrderedJournalBundleFailure>;
 
 /// The reserved journals the court's bundles append to.
 fn journal(index: usize) -> OrderedJournalName {
@@ -75,6 +79,19 @@ fn publish_bundle(
         )
         .unwrap();
     bundle.publish_after_writer()
+}
+
+/// Appends one entry at a journal's tail, naming no position.
+fn append_at_tail(
+    serving: &ServingPhysicalRuntime,
+    journal_index: usize,
+    bytes: Vec<u8>,
+    deadline: PhysicalMutationDeadline,
+) -> Appended {
+    serving
+        .ordered_journal(journal(journal_index))
+        .unwrap()
+        .append_at_tail(OrderedJournalTailAppend::new(bytes, placement(), deadline))
 }
 
 /// One writer of a cohort: its journal, position and payload variant.

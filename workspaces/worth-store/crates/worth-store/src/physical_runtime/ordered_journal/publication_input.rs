@@ -92,6 +92,89 @@ impl OrderedJournalPublication {
     }
 }
 
+/// One requested publication at its journal's tail. No position is named:
+/// the WAL group commit leader that plans its cohort under the Home journal
+/// writer assigns the journal's next position, so concurrent tail appends to
+/// one journal never race for the same position.
+pub struct OrderedJournalTailAppend {
+    payload: JournalPublicationBytes,
+    placement: AdmittedRecordPlacementPolicy,
+    deadline: PhysicalMutationDeadline,
+    input_memory: Option<worth_execution::ExecutionMemoryReservation>,
+}
+
+impl OrderedJournalTailAppend {
+    pub fn new(
+        payload: Vec<u8>,
+        placement: AdmittedRecordPlacementPolicy,
+        deadline: PhysicalMutationDeadline,
+    ) -> Self {
+        Self {
+            payload: JournalPublicationBytes::Owned(payload),
+            placement,
+            deadline,
+            input_memory: None,
+        }
+    }
+
+    /// Lend the encoder's immutable allocation through journal settlement.
+    pub fn from_immutable_bytes(
+        payload: worth_execution::ExecutionImmutableBytes,
+        placement: AdmittedRecordPlacementPolicy,
+        deadline: PhysicalMutationDeadline,
+    ) -> Self {
+        Self {
+            payload: JournalPublicationBytes::Immutable(payload),
+            placement,
+            deadline,
+            input_memory: None,
+        }
+    }
+
+    /// Carries the encoder's original input charge until actual settlement.
+    pub fn with_input_memory(
+        mut self,
+        memory: worth_execution::ExecutionMemoryReservation,
+    ) -> Self {
+        self.input_memory = Some(memory);
+        self
+    }
+
+    pub(super) fn deadline(&self) -> PhysicalMutationDeadline {
+        self.deadline
+    }
+
+    pub(super) fn payload_bytes(&self) -> u64 {
+        self.payload.len() as u64
+    }
+
+    /// The leader's assignment: this append becomes the publication of
+    /// `position`, judged exactly as an explicitly positioned entry.
+    pub(super) fn at_position(self, position: u64) -> OrderedJournalPublication {
+        OrderedJournalPublication {
+            position,
+            payload: self.payload,
+            chunked: None,
+            placement: self.placement,
+            deadline: self.deadline,
+            input_memory: self.input_memory,
+        }
+    }
+}
+
+impl OrderedJournalPublication {
+    /// Withdraws a leader's assignment from a tail append its cohort did not
+    /// carry; the next cohort assigns afresh against its own heads.
+    pub(super) fn into_tail_append(self) -> OrderedJournalTailAppend {
+        OrderedJournalTailAppend {
+            payload: self.payload,
+            placement: self.placement,
+            deadline: self.deadline,
+            input_memory: self.input_memory,
+        }
+    }
+}
+
 /// The bytes remain with their original funding until the last owner drops.
 pub(super) enum JournalPublicationBytes {
     Owned(Vec<u8>),
