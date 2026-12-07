@@ -121,6 +121,12 @@ fn range_mismatch(
         first_range_offset(block)
     } else if observed.last() != expected.last() {
         last_range_offset(block)
+    } else if !observed.matches_selection(expected) {
+        return Some(body_damage(
+            scope,
+            PhysicalDamageCause::ChildReferenceMismatch,
+            field,
+        ));
     } else {
         return None;
     };

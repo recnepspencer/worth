@@ -31,6 +31,8 @@ pub(crate) fn reference(
             block,
             level: read_u16(bytes, 16),
             capacity,
+            blob_manifests_absent: family == PhysicalArtifactFamily::RootRoutingBlock
+                && bytes[18] == 1,
             first: bytes[24..24 + width].to_vec(),
             last: bytes[24 + width..].to_vec(),
         },
@@ -46,6 +48,7 @@ pub(crate) fn branches(
         tree,
         capacity,
         level,
+        blob_manifests_absent,
         first,
         last,
         ..
@@ -82,7 +85,9 @@ pub(crate) fn branches(
             _ => bytes[18..20] == [0; 2],
         };
         scope(
-            flags_valid && ordered(expected.family, child_first, child_last, false),
+            flags_valid
+                && (!blob_manifests_absent || bytes[18] == 1)
+                && ordered(expected.family, child_first, child_last, false),
             start + 18,
             width - 18,
             Field::ManifestPointer,

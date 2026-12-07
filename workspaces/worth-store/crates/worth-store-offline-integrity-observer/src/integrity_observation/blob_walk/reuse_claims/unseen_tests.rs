@@ -164,6 +164,7 @@ fn a_walk_cut_short_leaves_absence_undecided_and_hides_no_contradiction() {
             block: 1,
             level: 0,
             capacity: 4,
+            blob_manifests_absent: false,
             first: Vec::new(),
             last: Vec::new(),
         },

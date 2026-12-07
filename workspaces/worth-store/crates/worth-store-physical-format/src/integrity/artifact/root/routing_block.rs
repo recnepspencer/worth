@@ -10,6 +10,8 @@ use super::routing_block_rejection::{
 
 #[path = "routing_block/borrowed.rs"]
 mod borrowed;
+#[cfg(test)]
+mod manifest_presence_tests;
 use crate::integrity::artifact::durable_frame_rejection::{input_length, wrong_scope};
 use crate::integrity::observation::PhysicalIntegrityObservationCounters;
 use crate::integrity::validation::{

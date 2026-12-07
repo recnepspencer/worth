@@ -28,7 +28,13 @@ pub(crate) fn read_root_routing(
     if frame.level != 0 {
         return branches(frame.body, frame.width, expected);
     }
-    let ChildScope::Tree { first, last, .. } = &expected.scope else {
+    let ChildScope::Tree {
+        first,
+        last,
+        blob_manifests_absent,
+        ..
+    } = &expected.scope
+    else {
         unreachable!()
     };
     scope(
@@ -49,6 +55,12 @@ pub(crate) fn read_root_routing(
                 && entry[86..88] == [0; 2],
             start,
             88,
+            Field::ManifestPointer,
+        )?;
+        scope(
+            !blob_manifests_absent || !may_contain_blob_manifest(entry),
+            start + 25,
+            2,
             Field::ManifestPointer,
         )?;
         if let Some(previous) = previous {
@@ -144,4 +156,9 @@ fn route_class_valid(entry: &[u8], schema: u8) -> bool {
         return field == [0; 7];
     }
     schema == 3 && route_metadata_valid(field)
+}
+
+fn may_contain_blob_manifest(entry: &[u8]) -> bool {
+    // All schema-2 routes carry the legacy unknown class.
+    entry[25] == 0 || (entry[25] == 2 && matches!(entry[26], 7 | 9 | 13))
 }
