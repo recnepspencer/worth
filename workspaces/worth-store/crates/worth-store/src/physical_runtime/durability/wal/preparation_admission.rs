@@ -1,5 +1,5 @@
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
-use worth_store_wal::WalFramePlanningDenial;
+use worth_store_physical_format::wal::WalFramePlanningDenial;
 
 use crate::physical_runtime::record_serving::PreparedPhysicalMutation;
 use crate::physical_runtime::{PhysicalSignalProfileIdentity, RuntimeIdentity};

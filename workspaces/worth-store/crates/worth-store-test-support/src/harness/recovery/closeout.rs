@@ -1,6 +1,6 @@
+use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_recovery_physics::PageLsn;
 use worth_store_recovery_runtime::{complete_recovery, RecoveryCompletion};
-use worth_store_wal::LogSequenceNumber;
 
 /// Supplies descriptive terminal facts for consumers of the runtime completion boundary.
 ///

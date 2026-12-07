@@ -96,6 +96,11 @@ impl RecoveredPhysicalServingHandoff {
 }
 
 impl RecoveredMediaOwnedPhysicalRuntime {
+    /// The coupled storage budget validated when this runtime was admitted.
+    pub const fn storage_budget(&self) -> crate::physical_runtime::StorageBudgetEnvelope {
+        self.media.storage_budget()
+    }
+
     pub fn physical_durability_admission_basis(
         &self,
     ) -> Result<

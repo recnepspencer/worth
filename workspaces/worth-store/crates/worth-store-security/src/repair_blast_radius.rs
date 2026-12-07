@@ -1,5 +1,5 @@
 use worth_proof::TransitionOutcome;
-use worth_store_authority::StoreCurrentAuthorityWitness;
+use worth_store_physical_format::StoreCurrentAuthorityWitness;
 
 use crate::{
     admit_store_security_scope, readmit_deserialized_security_scope_declaration,

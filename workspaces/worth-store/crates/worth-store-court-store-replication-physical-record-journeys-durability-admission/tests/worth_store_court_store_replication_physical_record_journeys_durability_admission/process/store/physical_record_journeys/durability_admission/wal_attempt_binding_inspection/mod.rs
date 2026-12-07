@@ -1,5 +1,5 @@
 use sha2::Digest;
-use worth_store_wal::artifact_store::verify_bounded_wal_segment;
+use worth_store_physical_format::wal::artifact_store::verify_bounded_wal_segment;
 
 use {
     worth_store_testkit_store::durability_admission::independent_wal_oracle::independent_canonical_redo,
@@ -143,7 +143,7 @@ fn real_wal_attempt_binding_is_independently_decoded_and_substitution_hostile() 
         .join("wal")
         .join("segment-1-generation-1.wal");
     let bytes = std::fs::read(&artifact).unwrap();
-    let request = worth_store_wal::artifact_store::BoundedWalSegmentVerificationRequest::new(
+    let request = worth_store_physical_format::wal::artifact_store::BoundedWalSegmentVerificationRequest::new(
         declaration.segment().get(),
         declaration.generation().get(),
         declaration.lsn_range().start().get(),

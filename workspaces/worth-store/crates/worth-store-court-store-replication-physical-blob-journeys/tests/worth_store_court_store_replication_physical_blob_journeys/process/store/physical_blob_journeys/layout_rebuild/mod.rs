@@ -39,7 +39,7 @@ fn full_selected_authority_rebuild_restores_catalog_and_dedupe_after_derived_roo
     let before = serving
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(key)
         .unwrap()
@@ -55,7 +55,7 @@ fn full_selected_authority_rebuild_restores_catalog_and_dedupe_after_derived_roo
         .unwrap();
     assert_eq!(
         held_layout
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(key)
             .unwrap()
@@ -74,7 +74,7 @@ fn full_selected_authority_rebuild_restores_catalog_and_dedupe_after_derived_roo
         serving
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(key)
             .unwrap()
@@ -87,7 +87,7 @@ fn full_selected_authority_rebuild_restores_catalog_and_dedupe_after_derived_roo
     );
     assert!(matches!(
         serving.layouts().unwrap().rebuild(
-            worth_store_contracts::DurableArtifactFamilyId::BlobCatalog,
+            worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
             insufficient,
             placement(),
             worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(30_000)
@@ -99,7 +99,7 @@ fn full_selected_authority_rebuild_restores_catalog_and_dedupe_after_derived_roo
         serving
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(key)
             .unwrap()
@@ -114,7 +114,7 @@ fn full_selected_authority_rebuild_restores_catalog_and_dedupe_after_derived_roo
         .layouts()
         .unwrap()
         .rebuild(
-            worth_store_contracts::DurableArtifactFamilyId::DedupeIndex,
+            worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex,
             bounded,
             placement(),
             worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(30_000)
@@ -137,7 +137,7 @@ fn full_selected_authority_rebuild_restores_catalog_and_dedupe_after_derived_roo
         serving
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(key)
             .unwrap()
@@ -152,7 +152,7 @@ fn full_selected_authority_rebuild_restores_catalog_and_dedupe_after_derived_roo
         reopened
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(key)
             .unwrap()
@@ -197,7 +197,7 @@ fn held_catalog_root_survives_ordinary_second_publication_cow_and_reopen() {
     .unwrap();
     let held = serving.layouts().unwrap();
     let first_record = held
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(first_key)
         .unwrap()
@@ -226,7 +226,7 @@ fn held_catalog_root_survives_ordinary_second_publication_cow_and_reopen() {
     )
     .unwrap();
     assert_eq!(
-        held.btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        held.btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(first_key)
             .unwrap()
@@ -234,7 +234,7 @@ fn held_catalog_root_survives_ordinary_second_publication_cow_and_reopen() {
         Some(first_record)
     );
     assert_eq!(
-        held.btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        held.btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(second_key)
             .unwrap()
@@ -244,7 +244,7 @@ fn held_catalog_root_survives_ordinary_second_publication_cow_and_reopen() {
     let current = serving.layouts().unwrap();
     assert_eq!(
         current
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(first_key)
             .unwrap()
@@ -252,7 +252,7 @@ fn held_catalog_root_survives_ordinary_second_publication_cow_and_reopen() {
         Some(first_record)
     );
     assert!(current
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(second_key)
         .unwrap()
@@ -266,7 +266,7 @@ fn held_catalog_root_survives_ordinary_second_publication_cow_and_reopen() {
         reopened
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(first_key)
             .unwrap()
@@ -276,7 +276,7 @@ fn held_catalog_root_survives_ordinary_second_publication_cow_and_reopen() {
     assert!(reopened
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(second_key)
         .unwrap()

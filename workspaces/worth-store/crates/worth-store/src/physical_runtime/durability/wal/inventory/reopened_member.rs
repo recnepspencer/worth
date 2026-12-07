@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_store_wal::{LogSequenceNumber, VerifiedWalFramePayload, WalLsnRange};
+use worth_store_physical_format::wal::{LogSequenceNumber, VerifiedWalFramePayload, WalLsnRange};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum PhysicalWalBindingReopenCutoff {

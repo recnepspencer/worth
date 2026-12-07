@@ -2,13 +2,13 @@
 //! range by a restamp that reads no payload byte: the bound bytes are the
 //! codec stamp's bytes, the basis is what they decode to, and nothing
 //! re-decodes them.
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     certification_crc32c_invocations, decode_data_frame_page_lsn, encode_data_frame_page_lsn,
     encode_inline_page, DurableFrameKind, PhysicalGeneration, PhysicalGenerationAuthority,
     PhysicalPageId, PhysicalPageLsn, PhysicalRecordFormatDeclaration, PhysicalSegmentId,
     RecordArtifactFile,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use super::{PhysicalDataPlanBindingDenial, PreparedFrameDataPlan, PreparedPhysicalDataFrame};
 use crate::physical_runtime::durability::{CertifiedPriorPageBasis, PhysicalDataFrameIdentity};

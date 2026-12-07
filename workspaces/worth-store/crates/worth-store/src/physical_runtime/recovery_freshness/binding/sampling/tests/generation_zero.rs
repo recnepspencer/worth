@@ -12,7 +12,7 @@ use crate::physical_runtime::{
     WalSegmentInventoryLimit,
 };
 use std::num::NonZeroU32;
-use worth_store_wal::{LogSequenceNumber, WalLsnRange, WAL_ORIGIN};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange, WAL_ORIGIN};
 
 struct Frame {
     range: WalLsnRange,

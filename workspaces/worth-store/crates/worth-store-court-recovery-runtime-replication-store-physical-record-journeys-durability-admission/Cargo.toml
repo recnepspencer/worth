@@ -18,7 +18,6 @@
 "worth-proof" = { "path" = "../../../../crates/worth-proof" }
 "worth-signal" = { "path" = "../../../../crates/worth-signal" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority"] }
-"worth-store-contracts" = { "path" = "../worth-store-contracts" }
 "worth-store-offline-verifier" = { "path" = "../worth-store-offline-verifier" }
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
@@ -26,7 +25,6 @@
 "worth-store-security" = { "path" = "../worth-store-security" }
 "worth-store-test-support" = { "path" = "../worth-store-test-support", "default-features" = false }
 "worth-store-testkit-store" = { "path" = "../worth-store-testkit-store" }
-"worth-store-wal" = { "path" = "../worth-store-wal" }
 
 [dev-dependencies]
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["volatile-sync-for-tests"] }

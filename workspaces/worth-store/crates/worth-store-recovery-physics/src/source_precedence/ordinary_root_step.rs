@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, DerivedFamilyRootDirectoryBinding, ExtentArenaId,
     ExtentArenaRange, FreeSpaceKey, IndexedThroughBlobPublication,
@@ -11,7 +12,6 @@ use worth_store_physical_format::{
     PhysicalRecordFormatDeclaration, RecordFreeSpaceManifestEntry, RecordSegmentPageManifestEntry,
     SegmentPageKey,
 };
-use worth_store_wal::WalLsnRange;
 
 use super::{ExceededRootHistoryBound, ReleasedInventoryView, RootHistoryAllowance};
 use crate::{AdmittedRootStepMemberView, PhysicalRedoGroupBinding, RecoveryOperationFate};

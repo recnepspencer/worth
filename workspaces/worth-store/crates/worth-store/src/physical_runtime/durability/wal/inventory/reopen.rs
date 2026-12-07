@@ -1,5 +1,5 @@
 use worth_store_physical_backend::QualifiedFilesystemMedia;
-use worth_store_wal::{
+use worth_store_physical_format::wal::{
     WalAppendFrontier, WalSegmentArtifactIdentity, WalSegmentScanRecord, WalTopologyScan,
 };
 
@@ -64,7 +64,7 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
         .last()
         .expect("a nonempty retained inventory has one active segment");
     let mut scans = Vec::with_capacity(segments.len());
-    let mut inspections: Vec<worth_store_wal::WalSegmentInspection> =
+    let mut inspections: Vec<worth_store_physical_format::wal::WalSegmentInspection> =
         Vec::with_capacity(segments.len());
     let mut total_frames = 0u64;
     let mut total_bytes = 0u64;
@@ -126,7 +126,7 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                 let previous = inspections
                     .last()
                     .ok_or(PhysicalWalOpenFailure::SegmentInspection(
-                        worth_store_wal::WalArtifactStoreDenial::InvalidFrame,
+                        worth_store_physical_format::wal::WalArtifactStoreDenial::InvalidFrame,
                     ))?
                     .identity();
                 interrupted_segment = Some(candidate.admit_after(previous)?);
@@ -340,7 +340,7 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
         copy_obligations,
         checkpoint_cutoff: cutoff
             .lsn()
-            .unwrap_or(worth_store_wal::WAL_ORIGIN.lsn())
+            .unwrap_or(worth_store_physical_format::wal::WAL_ORIGIN.lsn())
             .get(),
         frontier: WalAppendFrontier::observed(
             active.segment(),
@@ -386,7 +386,7 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
 fn map_inventory_failure(
     denial: PhysicalWalSegmentInventoryUpdateDenial,
 ) -> PhysicalWalOpenFailure {
-    use worth_store_wal::WalTopologyDenialKind as Kind;
+    use worth_store_physical_format::wal::WalTopologyDenialKind as Kind;
     let kind = match denial {
         PhysicalWalSegmentInventoryUpdateDenial::ArtifactOrder => Kind::StaleSegment,
         PhysicalWalSegmentInventoryUpdateDenial::GenerationMismatch => Kind::WrongGeneration,

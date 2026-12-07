@@ -5,7 +5,7 @@ use super::super::{
 pub(super) fn require_checkpoint_cutoff_within_retained_wal(
     cutoff: PhysicalWalBindingReopenCutoff,
     inventory: &PhysicalWalSegmentInventory,
-    active_lsn_end: worth_store_wal::LogSequenceNumber,
+    active_lsn_end: worth_store_physical_format::wal::LogSequenceNumber,
 ) -> Result<(), PhysicalWalOpenFailure> {
     let Some(cutoff) = cutoff.lsn() else {
         return Ok(());

@@ -16,9 +16,9 @@ use super::{
     LocalSamplingBudget,
 };
 use crate::physical_runtime::durability::RetirementRecord;
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{BlobManifestResidueCleanup, TierEpochActivationV1};
 use worth_store_recovery_physics::RetirementReleaseIntent;
-use worth_store_wal::WalLsnRange;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn observe_wal<'frame, Frame: RecoveryWalFrameInput + 'frame>(

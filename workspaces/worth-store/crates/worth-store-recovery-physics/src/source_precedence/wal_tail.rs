@@ -1,4 +1,4 @@
-use worth_store_wal::WalLsnRange;
+use worth_store_physical_format::wal::WalLsnRange;
 
 mod admission;
 mod candidate;

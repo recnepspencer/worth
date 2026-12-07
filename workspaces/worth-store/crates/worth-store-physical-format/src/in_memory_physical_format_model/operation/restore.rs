@@ -1,9 +1,9 @@
+use crate::AcceptedHandoffReadiness;
 use crate::{
     InMemoryPhysicalFormatModelCounterSnapshot, InMemoryPhysicalFormatModelRequest,
     MinimalManifestVerifierReport, OfflinePhysicalVerifier, PersistedPhysicalLayout,
     PhysicalHeaderAuthority,
 };
-use worth_store_contracts::AcceptedHandoffReadiness;
 
 use super::denials::{InMemoryPhysicalFormatModelDenial, InMemoryPhysicalFormatModelDenialKind};
 use super::storage::InMemoryPhysicalFormatModelStorage;

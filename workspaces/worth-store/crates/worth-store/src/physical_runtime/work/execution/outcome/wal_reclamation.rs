@@ -1,8 +1,8 @@
 use worth_store_physical_backend::{
     ArtifactTreeFailure, MediaOperationIdentity, MediaOperationRole,
 };
+use worth_store_physical_format::wal::{WalLsnRange, WalSegmentArtifactIdentity};
 use worth_store_physical_format::PhysicalCheckpointIdentity;
-use worth_store_wal::{WalLsnRange, WalSegmentArtifactIdentity};
 
 pub struct CompletedPhysicalWalReclamationAction {
     checkpoint: PhysicalCheckpointIdentity,

@@ -6,12 +6,14 @@ use worth_foundational::{
     aspects, AspectContract, AspectKey, AspectValue, InternedString, ScalarAspectType,
 };
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::{
+use worth_store_physical_format::{require_current_store_authority, StoreCurrentAuthorityWitness};
+use worth_store_physical_format::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StoreAspectIdentity,
     StorePhysicalBoundaryWitness,
 };
-use worth_store_authority::{require_current_store_authority, StoreCurrentAuthorityWitness};
-use worth_store_contracts::{StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE};
+use worth_store_physical_format::{
+    StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
+};
 
 pub(super) fn current_authority(identity_key: &str, value: &str) -> StoreCurrentAuthorityWitness {
     require_current_store_authority(boundary_fact(identity_key, value))

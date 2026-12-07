@@ -151,7 +151,7 @@ fn forced_unequal_candidate_is_durably_quarantined_and_rebuild_never_reuses_its_
         serving
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::DedupeIndex),
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex),
         Err(worth_store::physical_runtime::PhysicalLayoutDenial::DedupeQuarantinePending { .. })
     ));
     serving.close();
@@ -161,14 +161,14 @@ fn forced_unequal_candidate_is_durably_quarantined_and_rebuild_never_reuses_its_
         reopened
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::DedupeIndex),
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex),
         Err(worth_store::physical_runtime::PhysicalLayoutDenial::DedupeQuarantinePending { .. })
     ));
     let rebuilt = reopened
         .layouts()
         .unwrap()
         .rebuild(
-            worth_store_contracts::DurableArtifactFamilyId::DedupeIndex,
+            worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex,
             worth_store::physical_runtime::LayoutRebuildLimits::new(
                 std::num::NonZeroU64::new(1_000).unwrap(),
                 std::num::NonZeroU64::new(1_000).unwrap(),
@@ -181,7 +181,7 @@ fn forced_unequal_candidate_is_durably_quarantined_and_rebuild_never_reuses_its_
     reopened
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::DedupeIndex)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex)
         .unwrap();
 
     let blobs = reopened.blobs().unwrap();

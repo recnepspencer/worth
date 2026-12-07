@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use worth_proof::CanonicalVec;
+use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::PhysicalPageLsn;
-use worth_store_wal::LogSequenceNumber;
 
 use super::{AdmittedDataFrame, CertifiedPriorPageBasis, PhysicalDataFrameIdentity};
 

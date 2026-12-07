@@ -1,8 +1,8 @@
+use crate::StoreAspectIdentity;
 use crate::{
     ExtentGenerationCell, PhysicalBinaryEncodingWitness, PhysicalHeaderAuthority,
     SlotGenerationCell,
 };
-use worth_store_aspect_native::StoreAspectIdentity;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PhysicalStoreIdentity(StoreAspectIdentity);
@@ -16,8 +16,8 @@ impl PhysicalStoreIdentity {
         &self.0
     }
 
-    pub fn authority_identity(&self) -> worth_store_authority::StoreCurrentAuthorityIdentity {
-        worth_store_authority::StoreCurrentAuthorityIdentity::from_aspect_identity(&self.0)
+    pub fn authority_identity(&self) -> crate::StoreCurrentAuthorityIdentity {
+        crate::StoreCurrentAuthorityIdentity::from_aspect_identity(&self.0)
     }
 
     pub fn physical_format_default() -> Self {

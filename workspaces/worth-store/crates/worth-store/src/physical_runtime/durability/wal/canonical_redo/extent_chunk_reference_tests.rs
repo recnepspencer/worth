@@ -5,6 +5,7 @@ use super::{encode, RedoRecord};
 use crate::physical_runtime::durability::{PhysicalDataFrameIdentity, PhysicalRedoTargetClaim};
 use sha2::{Digest, Sha256};
 use worth_proof::CanonicalVec;
+use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::{
     decode_canonical_redo_v3, prepare_extent_chunk, CanonicalRedoWireDenial,
     CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement, ExtentArenaId, ExtentArenaRange,
@@ -13,7 +14,6 @@ use worth_store_physical_format::{
     PersistedRecordIdentity, PhysicalExtentId, PhysicalGeneration, PhysicalGenerationAuthority,
     PhysicalRecordFormatDeclaration, PhysicalRecoveryProjectionDecodeLimits, RecordArtifactFile,
 };
-use worth_store_wal::LogSequenceNumber;
 
 /// One record split over a full chunk and a partial one, as the data plan
 /// frames a canonical commit larger than one page.

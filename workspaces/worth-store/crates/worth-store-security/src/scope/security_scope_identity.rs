@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_store_aspect_native::StorePhysicalBoundaryWitness;
+use worth_store_physical_format::StorePhysicalBoundaryWitness;
 
 use crate::{
     StoreAuthenticityRequirement, StoreCustodyPosture, StoreKeyScope, StoreKeyVersionPosture,
@@ -83,8 +83,10 @@ fn update_text(digest: &mut Sha256, value: &str) {
     digest.update(value.as_bytes());
 }
 
-const fn physical_authority_scope_code(scope: worth_store_contracts::PhysicalAuthorityScope) -> u8 {
-    use worth_store_contracts::PhysicalAuthorityScope;
+const fn physical_authority_scope_code(
+    scope: worth_store_physical_format::PhysicalAuthorityScope,
+) -> u8 {
+    use worth_store_physical_format::PhysicalAuthorityScope;
     match scope {
         PhysicalAuthorityScope::AspectNativeBoundaryVocabulary => 1,
         PhysicalAuthorityScope::PhysicalFoundationVocabulary => 2,

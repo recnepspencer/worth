@@ -1,5 +1,7 @@
+use worth_store_physical_format::wal::{
+    LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity,
+};
 use worth_store_physical_format::PhysicalCheckpointIdentity;
-use worth_store_wal::{LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity};
 
 /// Exact proof-bound target for one obsolete WAL artifact removal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

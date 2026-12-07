@@ -1,4 +1,4 @@
-use worth_store_contracts::DurableArtifactFamilyId;
+use worth_store_physical_format::DurableArtifactFamilyId;
 use worth_store_physical_format::{
     BTreeNodeV1, BlobRecordKind, DerivedFamilyRootDirectoryBinding, DerivedFamilyRootDirectoryV1,
     SelectedRecordContentClass,

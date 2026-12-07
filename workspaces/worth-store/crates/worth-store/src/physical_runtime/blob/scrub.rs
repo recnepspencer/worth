@@ -1,6 +1,6 @@
 use std::num::NonZeroU64;
 
-use worth_store_contracts::DurableArtifactFamilyId;
+use worth_store_physical_format::DurableArtifactFamilyId;
 use worth_store_physical_format::{
     BlobGenerationPublicationV1, BlobTreeEntryV1, BlobTreeNodeKind, BlobTreeNodeV1,
     PersistedRecordIdentity, BLOB_TREE_NODE_FRAME_MAX_BYTES,

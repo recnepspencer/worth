@@ -5,6 +5,7 @@ use super::{encode, RedoRecord};
 use crate::physical_runtime::durability::{PhysicalDataFrameIdentity, PhysicalRedoTargetClaim};
 use sha2::{Digest, Sha256};
 use worth_proof::CanonicalVec;
+use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::{
     decode_canonical_redo_v3, encode_inline_page, inspect_inline_page, CanonicalRedoWireDenial,
     InlineRecordAppend, PersistedPhysicalDataFrameSubject, PersistedPhysicalRecoveryFrame,
@@ -13,7 +14,6 @@ use worth_store_physical_format::{
     PhysicalRecordFormatDeclaration, PhysicalRecordSlot, PhysicalRecoveryProjectionDecodeLimits,
     PhysicalSegmentId, RecordArtifactFile,
 };
-use worth_store_wal::LogSequenceNumber;
 
 const LSN: u64 = 41;
 const RECORD_BYTES: usize = 2_800;

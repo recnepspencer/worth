@@ -1,8 +1,8 @@
 pub(crate) use {std::fs, std::num::NonZeroU64, std::path::Path, std::time::Duration};
 
 pub(crate) use worth_store::physical_runtime::BlobChunkSize;
-pub(crate) use worth_store_contracts::DurableArtifactFamilyId;
 pub(crate) use worth_store_physical_format::BlobRecordDenial;
+pub(crate) use worth_store_physical_format::DurableArtifactFamilyId;
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,
     worth_store::physical_runtime::BlobIngestDeclaration,

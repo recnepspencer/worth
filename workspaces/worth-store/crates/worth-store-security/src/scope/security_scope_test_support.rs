@@ -2,12 +2,14 @@ use worth_foundational::{
     aspects, AspectContract, AspectKey, AspectValue, InternedString, ScalarAspectType,
 };
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::{
+use worth_store_physical_format::{require_current_store_authority, StoreCurrentAuthorityWitness};
+use worth_store_physical_format::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StoreAspectIdentity,
     StorePhysicalBoundaryWitness,
 };
-use worth_store_authority::{require_current_store_authority, StoreCurrentAuthorityWitness};
-use worth_store_contracts::{StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE};
+use worth_store_physical_format::{
+    StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
+};
 
 use crate::{
     readmit_deserialized_security_scope_declaration, store_backup_restore_boundary_fact,

@@ -1,4 +1,4 @@
-use worth_store_contracts::QueueProducerResourceShape;
+use worth_store_physical_format::QueueProducerResourceShape;
 use worth_store_security::{
     StoreAuthenticityRequirement, StoreKeyScope, StoreSecurityScopeIdentity, StoreTenantScope,
 };

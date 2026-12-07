@@ -1,3 +1,5 @@
+use crate::PhysicalAuthorityScope;
+use crate::StorePhysicalBoundaryWitness;
 use worth_foundational::canonicalization_api::lower_lane::basis::{
     prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
     CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisReadyArtifact, CanonicalBasisValue,
@@ -5,8 +7,6 @@ use worth_foundational::canonicalization_api::lower_lane::basis::{
 };
 use worth_foundational::{CanonicalBasisConstructionDenial, InternedString};
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::StorePhysicalBoundaryWitness;
-use worth_store_contracts::PhysicalAuthorityScope;
 
 use crate::{
     PhysicalCellReuseDomain, PhysicalFrameKind, PhysicalHeaderDecodeWitness, PhysicalHeaderKind,

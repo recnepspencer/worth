@@ -1,4 +1,4 @@
-use worth_store_wal::{WalSegmentArtifactIdentity, WalSegmentInspection};
+use worth_store_physical_format::wal::{WalSegmentArtifactIdentity, WalSegmentInspection};
 
 use super::{
     PhysicalRecoveryResidueKind, PhysicalWalFrameFacts, PhysicalWalInterruptionFacts,

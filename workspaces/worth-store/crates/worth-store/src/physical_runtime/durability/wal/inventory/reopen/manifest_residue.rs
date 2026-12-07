@@ -1,8 +1,8 @@
 //! Typed root-only cleanup frames do not belong to ordinary mutation groups.
 
 use std::collections::BTreeMap;
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{BlobManifestResidueCleanup, BlobManifestResidueCleanupPhaseV1};
-use worth_store_wal::WalLsnRange;
 
 use super::{PhysicalWalBindingReopenCutoff, PhysicalWalOpenFailure};
 
@@ -42,8 +42,8 @@ pub(super) fn observe(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use worth_store_physical_format::wal::LogSequenceNumber;
     use worth_store_physical_format::{BlobManifestResidueCleanupV1, PersistedRecordIdentity};
-    use worth_store_wal::LogSequenceNumber;
 
     #[test]
     fn observe_records_manifest_residue_metadata_and_rejects_mismatch() {

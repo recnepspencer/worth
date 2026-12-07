@@ -230,8 +230,8 @@ fn assert_protocol_bytes(root: &std::path::Path) {
 fn publication_binding(
     parts: &super::AdmittedRecoveryParts,
 ) -> crate::BackendQueueExecutionPlanBinding {
-    use worth_store_aspect_native::StorePhysicalBoundaryWitness;
-    use worth_store_contracts::{
+    use worth_store_physical_format::StorePhysicalBoundaryWitness;
+    use worth_store_physical_format::{
         StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
     };
     use worth_store_security::{

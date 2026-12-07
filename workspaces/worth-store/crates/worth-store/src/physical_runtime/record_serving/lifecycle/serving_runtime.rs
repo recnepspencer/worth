@@ -105,6 +105,11 @@ impl ServingPhysicalRuntime {
         self.parts.core.runtime_identity()
     }
 
+    /// The coupled storage budget validated when this runtime was admitted.
+    pub const fn storage_budget(&self) -> crate::physical_runtime::StorageBudgetEnvelope {
+        self.parts.core.storage_budget()
+    }
+
     pub fn store_identity(&self) -> StableStoreIdentity {
         self.parts
             .work_runtime
@@ -139,7 +144,7 @@ impl ServingPhysicalRuntime {
 
     pub(in crate::physical_runtime) fn registered_btree_family(
         &self,
-        family: worth_store_contracts::DurableArtifactFamilyId,
+        family: worth_store_physical_format::DurableArtifactFamilyId,
     ) -> Result<
         crate::physical_runtime::artifact_family::RegisteredDerivedFamily,
         crate::physical_runtime::artifact_family::RegisteredFamilyDenial,

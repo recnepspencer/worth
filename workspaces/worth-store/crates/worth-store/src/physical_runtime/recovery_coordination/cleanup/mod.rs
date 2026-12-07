@@ -80,7 +80,7 @@ impl PhysicalRecoveryCoordination {
         &self,
         media: &worth_store_physical_backend::AdmittedRecoveryFilesystemMedia,
         plan: &mut StoreRecoveryCleanupPlan,
-        artifact: worth_store_wal::WalSegmentArtifactIdentity,
+        artifact: worth_store_physical_format::wal::WalSegmentArtifactIdentity,
     ) -> StoreRecoveryCleanupAttempt {
         let admission = match crate::physical_runtime::recovery_freshness::cleanup::sample(
             self.freshness(),

@@ -51,7 +51,7 @@ impl PhysicalCurrentReachabilitySource {
         &self.store_identity
     }
 
-    pub fn store_authority_identity(&self) -> worth_store_authority::StoreCurrentAuthorityIdentity {
+    pub fn store_authority_identity(&self) -> crate::StoreCurrentAuthorityIdentity {
         self.store_identity.authority_identity()
     }
 

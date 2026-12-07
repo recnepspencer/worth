@@ -32,9 +32,13 @@ fn address(
     {
         Target::Record(record) => record_address(record, scope, observation),
         Target::Wal(identity) => {
-            let file = worth_store_wal::WalSegmentArtifactIdentity::new(
-                worth_store_wal::WalSegmentId::new(identity.segment().get()).unwrap(),
-                worth_store_wal::WalSegmentGeneration::new(identity.generation().get()).unwrap(),
+            let file = worth_store_physical_format::wal::WalSegmentArtifactIdentity::new(
+                worth_store_physical_format::wal::WalSegmentId::new(identity.segment().get())
+                    .unwrap(),
+                worth_store_physical_format::wal::WalSegmentGeneration::new(
+                    identity.generation().get(),
+                )
+                .unwrap(),
             )
             .file_name();
             (

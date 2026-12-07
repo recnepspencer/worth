@@ -6,7 +6,7 @@ use worth_foundational::{
     AspectContract, AspectValue, AuthoritativeRecordAspectStateArtifact,
     ContractValidatedAspectArtifact, StructAspectValue,
 };
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
     StoreAspectBoundaryFact, StoreAspectBoundaryLocator, StoreAspectFieldBoundaryLocator,
     StoreAspectIdentity, StoreAspectPatchBoundaryFact, StoreAspectValueBoundaryLocator,
     StorePhysicalBoundaryWitness,

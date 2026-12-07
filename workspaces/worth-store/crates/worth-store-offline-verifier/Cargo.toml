@@ -15,17 +15,13 @@ sha2 = "0.10"
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-proof = { path = "../../../../crates/worth-proof" }
-worth-store-contracts.workspace = true
 worth-store-physical-backend.workspace = true
 worth-store-physical-format.workspace = true
 worth-store-physical-integrity.workspace = true
 worth-store-security.workspace = true
-worth-store-wal.workspace = true
 [dev-dependencies]
 "filetime" = "0.2"
 "tempfile" = "3"
-"worth-store-aspect-native" = { "workspace" = true }
-"worth-store-authority" = { "workspace" = true }
 "worth-store-security" = { "workspace" = true, "features" = ["certification-test-authority"] }
 
 

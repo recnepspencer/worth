@@ -1,7 +1,7 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use worth_store_physical_backend::ArtifactTreeDirectory;
-use worth_store_wal::{
+use worth_store_physical_format::wal::{
     LogSequenceNumber, WalAppendFrontier, WalLsnRange, WalSegmentArtifactIdentity,
     WalSegmentGeneration, WalSegmentId,
 };

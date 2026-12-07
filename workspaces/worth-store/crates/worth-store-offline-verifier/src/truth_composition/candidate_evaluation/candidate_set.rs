@@ -1,5 +1,5 @@
 use crate::{OfflinePhysicalArtifactFamily, VerifiedRootManifestArtifact};
-use worth_store_wal::artifact_store::BoundedWalSegmentObservation;
+use worth_store_physical_format::wal::artifact_store::BoundedWalSegmentObservation;
 
 use crate::backup_verification::BoundedCheckpointBackupObservation;
 

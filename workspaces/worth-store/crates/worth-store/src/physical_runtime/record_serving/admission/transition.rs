@@ -41,6 +41,10 @@ pub(in crate::physical_runtime) fn initialize(
         ))
         .into();
     }
+    if let Err(reason) = runtime.enforce_storage_budget(access, &residency_policy, &durability) {
+        return TransitionOutcome::denied(RecordStoreInitializationDenial::new(runtime, reason))
+            .into();
+    }
     let read_protection =
         match crate::physical_runtime::stability::PhysicalReadProtectionOwner::admit(
             read_protection,
@@ -180,6 +184,9 @@ pub(in crate::physical_runtime) fn open(
             },
         ))
         .into();
+    }
+    if let Err(reason) = runtime.enforce_storage_budget(access, &residency_policy, &durability) {
+        return TransitionOutcome::denied(RecordStoreOpenDenial::new(runtime, reason)).into();
     }
     let (residency, recovered_checkpoint_custody) = match recovered_residency::admit(
         recovered_checkpoint_custody,

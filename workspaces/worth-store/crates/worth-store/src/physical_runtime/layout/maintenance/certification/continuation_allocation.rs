@@ -1,7 +1,7 @@
 //! Certification orchestration through the ordinary consuming COW insertion.
 
 use sha2::{Digest, Sha256};
-use worth_store_contracts::DurableArtifactFamilyId;
+use worth_store_physical_format::DurableArtifactFamilyId;
 use worth_store_physical_format::{
     BlobGenerationPublicationV1, IndexedThroughBlobPublication, PersistedRecordIdentity,
 };

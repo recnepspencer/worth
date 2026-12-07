@@ -1,5 +1,5 @@
 use worth_foundational::aspects;
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
     StoreAspectBoundaryFact, StoreAspectIdentity, StorePhysicalBoundaryWitness,
 };
 

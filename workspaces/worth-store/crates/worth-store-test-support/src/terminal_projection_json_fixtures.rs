@@ -1,5 +1,5 @@
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
     project_store_boundary_fact_to_terminal_json, StoreAspectBoundaryFact,
     StoreTerminalJsonProjection, StoreTerminalProjectionDenial,
 };

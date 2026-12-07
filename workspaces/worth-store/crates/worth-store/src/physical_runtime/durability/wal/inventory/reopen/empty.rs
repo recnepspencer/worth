@@ -1,6 +1,6 @@
 use super::*;
 use worth_store_physical_backend::ArtifactTreeDirectory;
-use worth_store_wal::WAL_ORIGIN;
+use worth_store_physical_format::wal::WAL_ORIGIN;
 
 pub(super) fn empty_inventory(
     directory: &ArtifactTreeDirectory,

@@ -80,6 +80,7 @@ pub enum RecordBootstrapDenial {
         configured: worth_store_physical_format::PhysicalRecordFormatDeclaration,
         admitted: worth_store_physical_format::PhysicalRecordFormatDeclaration,
     },
+    StorageBudgetMismatch(crate::physical_runtime::StorageBudgetMismatch),
     RecordFamilyAlreadyExists,
     RecordFamilyAbsent,
     AmbiguousRecordFamilyResidue,

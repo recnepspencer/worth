@@ -1,10 +1,10 @@
 use super::*;
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     DurableExtentRecordPlacement, ExtentArenaId, ExtentArenaRange, PersistedExtentCopyRecipe,
     PersistedRecordIdentity, PhysicalExtentCopyIntent, PhysicalExtentId, PhysicalGeneration,
     PhysicalGenerationAuthority,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 fn copy_fixture() -> (
     PhysicalRecordFormatDeclaration,

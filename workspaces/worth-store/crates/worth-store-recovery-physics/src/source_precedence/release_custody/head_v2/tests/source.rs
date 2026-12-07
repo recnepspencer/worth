@@ -2,6 +2,10 @@ use std::num::NonZeroU64;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::{
+    inspect_verified_wal_segment, prepare_wal_frame_append, WalSegmentArtifactIdentity,
+    WalSegmentGeneration, WalSegmentId,
+};
 use worth_store_physical_format::{
     release_checkpoint_batch_records_digest_v1,
     store_namespace::{ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion},
@@ -21,10 +25,6 @@ use worth_store_physical_integrity::{
     CheckpointFooterValidationBasis, CheckpointStreamHeaderIntegrityValidation,
     CheckpointStreamHeaderScopeIdentity, PhysicalArtifactScope, PhysicalByteRange,
     RootManifestIntegrityValidation, UntrustedPhysicalArtifact, VerifiedCheckpointStream,
-};
-use worth_store_wal::{
-    inspect_verified_wal_segment, prepare_wal_frame_append, WalSegmentArtifactIdentity,
-    WalSegmentGeneration, WalSegmentId,
 };
 
 use super::super::*;

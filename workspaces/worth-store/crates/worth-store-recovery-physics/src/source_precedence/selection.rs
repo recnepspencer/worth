@@ -49,7 +49,10 @@ pub enum PhysicalSourceSelectionDenial {
 /// canonical WAL origin with no cutoff.
 pub fn checkpoint_wal_basis(checkpoint: Option<&PhysicalCheckpointBase>) -> (u64, Option<u64>) {
     checkpoint.map_or(
-        (worth_store_wal::WAL_ORIGIN.lsn().get(), None),
+        (
+            worth_store_physical_format::wal::WAL_ORIGIN.lsn().get(),
+            None,
+        ),
         |checkpoint| {
             (
                 checkpoint.wal_tail_begin_lsn(),
@@ -77,7 +80,7 @@ fn admit_generation_zero(
         return Err(PhysicalSourceSelectionDenial::TierAnchorRequiresCheckpoint);
     }
     let retains_origin = match wal_tail.segments().first() {
-        Some(first) => worth_store_wal::WAL_ORIGIN
+        Some(first) => worth_store_physical_format::wal::WAL_ORIGIN
             .begins(first.identity(), first.inspection().lsn_range().start()),
         None => manifest.generation() == 1,
     };

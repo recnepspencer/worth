@@ -5,11 +5,11 @@
 //! order, as every production write supplies them, are hashed in place with
 //! no heap allocation; any other order is sorted into a scratch copy first.
 use sha2::{Digest, Sha256};
-use worth_store_aspect_native::{
+use worth_store_physical_format::store_namespace::StableStoreIdentity;
+use worth_store_physical_format::{
     StoreCanonicalBasisFamily, StoreDigestEquivalenceBasis, StoreEquivalenceBasisIdentity,
     StorePhysicalMutationRequestCanonicalFields,
 };
-use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::request::PhysicalMutationDurabilityRequest;
 use crate::physical_runtime::PhysicalDurabilityPolicyIdentity;

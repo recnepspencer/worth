@@ -18,7 +18,7 @@ pub(crate) mod pin_table_kernel;
 pub(crate) mod reclamation_plan_validator;
 
 pub mod aspect_native {
-    pub use worth_store_aspect_native::{
+    pub use worth_store_physical_format::{
         canonical_basis_source_owner_for_family, certify_canonical_basis_field_role,
         certify_canonical_basis_source, deny_basis_free_digest_comparison, deny_basis_free_parity,
         deny_basis_free_reuse, deny_basis_free_suppression, StoreAspectAuthorityInput,
@@ -39,13 +39,13 @@ pub mod aspect_native {
         StorePerformanceReceiptEvidence, StorePhysicalBoundaryWitness,
         StoreValidatedAspectValueAdmission, STORE_CANONICAL_BASIS_SOURCE_OWNERS,
     };
-    pub use worth_store_contracts::{
+    pub use worth_store_physical_format::{
         StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
     };
 }
 
 pub mod contracts {
-    pub use worth_store_contracts::{
+    pub use worth_store_physical_format::{
         RoadmapScope, StableArtifactId, StableDigest, StoreContractError, StoreContractResult,
     };
 }
@@ -57,7 +57,7 @@ pub mod physical_format {
 }
 
 pub mod terminal_projection {
-    pub use worth_store_aspect_native::{
+    pub use worth_store_physical_format::{
         project_store_boundary_fact_to_terminal_json,
         readmit_external_terminal_projection_document_as_store_aspect_state,
         readmit_terminal_json_projection_as_store_aspect_state, StoreTerminalChecksumAlgorithm,
@@ -68,7 +68,7 @@ pub mod terminal_projection {
     };
 }
 
-pub use worth_store_contracts::{
+pub use worth_store_physical_format::{
     RoadmapScope, StableArtifactId, StableDigest, StoreContractError, StoreContractResult,
 };
 

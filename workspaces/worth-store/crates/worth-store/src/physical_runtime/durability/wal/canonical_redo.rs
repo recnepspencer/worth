@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use worth_proof::{CanonicalVec, NonEmpty};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::PersistedPhysicalRecoveryProjection;
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use crate::physical_runtime::durability::PhysicalRedoTargetClaim;
 
@@ -267,6 +267,7 @@ mod tests {
     use super::{encode, write_field, RedoRecord, REDO_DOMAIN};
     use crate::physical_runtime::durability::{PhysicalDataFrameIdentity, PhysicalRedoTargetClaim};
     use worth_proof::CanonicalVec;
+    use worth_store_physical_format::wal::LogSequenceNumber;
     use worth_store_physical_format::{
         CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement, ExtentArenaId,
         ExtentArenaRange, ExtentChunkCoordinate, PersistedPhysicalDataFrameSubject,
@@ -274,7 +275,6 @@ mod tests {
         PersistedPhysicalRecoveryRootState, PersistedRecordIdentity, PhysicalExtentId,
         PhysicalGeneration, PhysicalGenerationAuthority, RecordArtifactFile, RecordFrameCoordinate,
     };
-    use worth_store_wal::LogSequenceNumber;
 
     #[test]
     fn redo_preserves_wire_fields_for_targets_and_large_frames() {

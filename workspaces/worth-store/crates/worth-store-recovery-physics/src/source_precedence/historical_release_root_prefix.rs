@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, PhysicalInventoryTranscriptV1,
     PhysicalRecordFormatDeclaration,
 };
-use worth_store_wal::WalLsnRange;
 
 use super::{HistoricalReleaseRootChainDenial as Denial, VerifiedOrdinaryRootStep};
 use crate::AdmittedRootStepMemberView;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::physical_runtime::durability::retention::PhysicalRetentionProfile;
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 
 fn admission() -> Arc<PhysicalPublicationAdmission> {
     Arc::new(PhysicalPublicationAdmission::new(

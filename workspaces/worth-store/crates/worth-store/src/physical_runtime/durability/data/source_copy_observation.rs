@@ -1,6 +1,6 @@
 use crate::physical_runtime::record_serving::AdoptedExtentCopy;
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::ExtentArenaRange;
-use worth_store_wal::WalLsnRange;
 
 /// Bounded observation of actual pre-publication copy effects. This copyable
 /// report grants no write, publication, retirement, or retry authority.

@@ -1,3 +1,4 @@
+use crate::RoadmapScope;
 use crate::{
     ExtentBackedRecordView, InMemoryPhysicalFormatModelCounterSnapshot,
     InMemoryPhysicalFormatModelEvidence, ManifestTraversalReport, MinimalManifestVerifierReport,
@@ -5,7 +6,6 @@ use crate::{
     PhysicalHeaderAuthority, PhysicalReference, PhysicalStoreIdentity, RecordAppendReport,
     RecordLocateReport,
 };
-use worth_store_contracts::RoadmapScope;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlatformPhysicalAppendReport {

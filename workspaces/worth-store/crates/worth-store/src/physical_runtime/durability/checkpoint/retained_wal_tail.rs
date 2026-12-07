@@ -2,10 +2,10 @@ use std::cmp::Ordering;
 use std::num::NonZeroUsize;
 
 use worth_proof::{CanonicalVec, NonEmpty};
-use worth_store_physical_format::{PhysicalCheckpointIdentity, PhysicalCheckpointSource};
-use worth_store_wal::{
+use worth_store_physical_format::wal::{
     LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity, WalSegmentGeneration,
 };
+use worth_store_physical_format::{PhysicalCheckpointIdentity, PhysicalCheckpointSource};
 
 use crate::physical_runtime::durability::wal::inventory::PhysicalWalInventorySnapshot;
 use crate::physical_runtime::durability::RetainedWalTailLimit;

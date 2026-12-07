@@ -3,12 +3,12 @@
 //! holds: every carried path frame is re-read from selected media, and the
 //! recomputed result is that tree minus exactly that entry.
 
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{
     DurablePhysicalRootManifest, PersistedPhysicalRecoveryOperation, PersistedReleaseHeadTreeClaim,
     PersistedTerminalReleaseHeadRetirementV1, PhysicalRecordFormatDeclaration,
     ReleaseCustodyHeadBlockReferenceV1,
 };
-use worth_store_wal::WalLsnRange;
 
 use super::selected_path::{require_claim_bounds, reread_source_path};
 use super::{AdmittedRootStepMemberView, SelectedReleaseHeadReplayDenial};

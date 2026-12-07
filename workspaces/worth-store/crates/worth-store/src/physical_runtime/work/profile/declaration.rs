@@ -1,4 +1,4 @@
-use worth_store_aspect_native::StoreAspectContractAdmission;
+use worth_store_physical_format::StoreAspectContractAdmission;
 
 use super::{
     identity::profile_identity, PhysicalSignalAspectDeclaration, PhysicalSignalProfileIdentity,

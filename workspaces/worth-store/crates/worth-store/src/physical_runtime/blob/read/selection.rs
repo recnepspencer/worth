@@ -12,7 +12,7 @@ use crate::physical_runtime::{
     RecordCountLimit, RecordReadLimits, RecordScanOutcome, RecordScanRequest,
     ServingPhysicalRuntime,
 };
-use worth_store_contracts::DurableArtifactFamilyId;
+use worth_store_physical_format::DurableArtifactFamilyId;
 
 use super::super::{BlobGeneration, BlobObjectId, BlobSessionId};
 use super::{

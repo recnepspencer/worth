@@ -26,7 +26,10 @@ pub(crate) use {
     worth_store_physical_format::PhysicalRecoveryProjectionDecodeLimits,
     worth_store_physical_format::RecordArtifactFile,
 };
-pub(crate) use {worth_store_wal::LogSequenceNumber, worth_store_wal::WalLsnRange};
+pub(crate) use {
+    worth_store_physical_format::wal::LogSequenceNumber,
+    worth_store_physical_format::wal::WalLsnRange,
+};
 
 pub(crate) const WAL_HEADER: usize = 116;
 pub(crate) const WAL_FOOTER: usize = 32;
@@ -239,9 +242,9 @@ pub(crate) fn rewrite_expiry_frame(
     assert_eq!(changed_redo.len(), redo.len());
     let lsn = number(record_header, 4);
     assert_eq!(lsn, number(frame, 28), "one WAL member binds its redo LSN");
-    let range = worth_store_wal::WalLsnRange::new(
-        worth_store_wal::LogSequenceNumber::new(lsn),
-        worth_store_wal::LogSequenceNumber::new(lsn.checked_add(1).unwrap()),
+    let range = worth_store_physical_format::wal::WalLsnRange::new(
+        worth_store_physical_format::wal::LogSequenceNumber::new(lsn),
+        worth_store_physical_format::wal::LogSequenceNumber::new(lsn.checked_add(1).unwrap()),
     )
     .unwrap();
     decode_physical_redo_records(&changed_redo, range, 16, format)

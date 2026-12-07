@@ -17,7 +17,7 @@ impl RetainedMaintenanceIntent {
         segment: u64,
         generation: u64,
         offset: u64,
-        frame: worth_store_wal::VerifiedWalFramePayload<'_>,
+        frame: worth_store_physical_format::wal::VerifiedWalFramePayload<'_>,
     ) -> Option<Self> {
         let record =
             crate::physical_runtime::durability::retention::decode_retirement(frame.payload())?;

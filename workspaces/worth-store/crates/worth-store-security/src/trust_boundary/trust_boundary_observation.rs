@@ -1,4 +1,4 @@
-use worth_store_aspect_native::StoreAspectBoundaryFact;
+use worth_store_physical_format::StoreAspectBoundaryFact;
 
 use crate::{
     StoreBackupRestoreBoundaryFactInput, StoreCustodyDomainBoundaryFactInput,

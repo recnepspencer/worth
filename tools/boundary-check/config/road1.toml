@@ -10,7 +10,7 @@ guidance = "Ordered journal framing and declarations stay below Store's live run
 [[source_dependency_allowlists]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = ["worth-store-physical-observations"]
-allowed_targets = ["serde_json", "worth-store", "worth-store-physical-format", "worth-store-physical-integrity", "worth-store-wal"]
+allowed_targets = ["serde_json", "worth-store", "worth-store-physical-format", "worth-store-physical-integrity"]
 guidance = "Integrity report serialization consumes the managed scrub handle and has no recovery or media dependency."
 
 [[source_dependency_allowlists]]
@@ -473,13 +473,11 @@ guidance = "Branch custody has no ownership of global rows or their revisions."
 [[dependency_denials]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = [
-  "worth-store-aspect-native",
   "worth-store-buffer-pool",
   "worth-store-physical-backend",
   "worth-store-physical-format",
   "worth-store-physical-integrity",
   "worth-store-recovery-physics",
-  "worth-store-wal",
 ]
 forbidden_targets = ["worth-signal"]
 guidance = "only the worth-store composition owner may bind physical mechanisms into the private physical Signal runtime"
@@ -511,7 +509,7 @@ guidance = "physical Signal composition remains behind Store-owned construction 
 workspace_manifest = "Cargo.toml"
 sources = ["worth-signal"]
 source_prefixes = ["worth-signal"]
-forbidden_targets = ["worth-store", "worth-store-aspect-native"]
+forbidden_targets = ["worth-store"]
 forbidden_target_prefixes = ["worth-store"]
 guidance = "generic Signal cannot import Store composition or Store-owned physical aspect vocabulary"
 

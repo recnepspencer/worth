@@ -1,4 +1,4 @@
-use worth_store_aspect_native::StorePhysicalBoundaryWitness;
+use worth_store_physical_format::StorePhysicalBoundaryWitness;
 
 use crate::physical_runtime::work::{
     PhysicalSignalAspectDeclaration, PhysicalWorkSemanticBasis, PhysicalWorkSignalFamily,

@@ -5,14 +5,14 @@ use worth_foundational::{
     ScalarAspectType, StructAspectValue,
 };
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
+    PhysicalAuthorityBoundaryInstance, StorePhysicalAuthorityWitness,
+    ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE, ROADMAP_2_PRIMARY_PHYSICAL_BOUNDARY,
+};
+use worth_store_physical_format::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StoreAspectBoundaryLocator,
     StoreAspectFieldBoundaryLocator, StoreAspectIdentity, StoreAspectPatchAuthorityInput,
     StoreAspectPatchBoundaryFact, StoreAspectValueBoundaryLocator, StorePhysicalBoundaryWitness,
-};
-use worth_store_contracts::{
-    PhysicalAuthorityBoundaryInstance, StorePhysicalAuthorityWitness,
-    ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE, ROADMAP_2_PRIMARY_PHYSICAL_BOUNDARY,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]

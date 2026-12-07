@@ -10,7 +10,7 @@ pub(in crate::physical_runtime::durability) struct EligiblePhysicalWalReclamatio
 
 pub(in crate::physical_runtime::durability) struct EligiblePhysicalWalSegmentReclamation {
     checkpoint: PhysicalCheckpointIdentity,
-    retained_boundary: worth_store_wal::LogSequenceNumber,
+    retained_boundary: worth_store_physical_format::wal::LogSequenceNumber,
     last_copy: ProvenNoLiveBindingLastCopyObligation,
 }
 
@@ -25,7 +25,7 @@ impl EligiblePhysicalWalReclamation {
         checkpoint: PhysicalCheckpointIdentity,
         compaction_generation: u64,
         compaction_digest: [u8; 32],
-        retained_boundary: worth_store_wal::LogSequenceNumber,
+        retained_boundary: worth_store_physical_format::wal::LogSequenceNumber,
         segments: NonEmpty<PhysicalWalSegmentInventoryEntry>,
     ) -> Self {
         Self {
@@ -64,7 +64,9 @@ impl EligiblePhysicalWalSegmentReclamation {
         self.last_copy.compaction_digest
     }
 
-    pub(super) const fn retained_boundary(&self) -> worth_store_wal::LogSequenceNumber {
+    pub(super) const fn retained_boundary(
+        &self,
+    ) -> worth_store_physical_format::wal::LogSequenceNumber {
         self.retained_boundary
     }
 

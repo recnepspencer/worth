@@ -17,7 +17,6 @@ PHYSICAL_OWNERS = {
     "worth-store-physical-format",
     "worth-store-physical-integrity",
     "worth-store-recovery-physics",
-    "worth-store-wal",
 }
 UPWARD_CRATES = {
     "worth-store-test-support",

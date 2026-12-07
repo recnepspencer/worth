@@ -7,7 +7,7 @@ use crate::physical_runtime::{
     PhysicalDurabilityGroupIdentity, PhysicalDurabilityGroupMemberBinding,
     PhysicalMutationIdempotencyMaterial, PhysicalWalMemberBasis, PhysicalWalMemberIdentity,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 
 /// Codec fields derive their Store, key, policy, and mutation from a real owner.
 /// The local reopened group and LSN values test serialization, not WAL authority.

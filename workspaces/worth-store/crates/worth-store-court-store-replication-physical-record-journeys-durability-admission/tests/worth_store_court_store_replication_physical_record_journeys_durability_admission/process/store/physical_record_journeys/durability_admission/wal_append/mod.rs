@@ -2,7 +2,7 @@
 use worth_store_testkit_store::physical_record_journeys::durability_admission::wal_append::*;
 
 use sha2::Digest;
-use worth_store_wal::artifact_store::verify_bounded_wal_segment;
+use worth_store_physical_format::wal::artifact_store::verify_bounded_wal_segment;
 
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
@@ -114,7 +114,7 @@ fn ordinary_prepared_mutation_appends_one_independently_verifiable_wal_frame() {
     assert!(contains(&bytes, b"second-redo"));
 
     let artifact_digest = sha2::Sha256::digest(&bytes).into();
-    let request = worth_store_wal::artifact_store::BoundedWalSegmentVerificationRequest::new(
+    let request = worth_store_physical_format::wal::artifact_store::BoundedWalSegmentVerificationRequest::new(
         declaration.segment().get(),
         declaration.generation().get(),
         declaration.lsn_range().start().get(),
@@ -207,7 +207,7 @@ fn torn_wal_frame_is_indeterminate_and_seals_later_range_allocation() {
     let artifact = wal_artifact(&store_root);
     let bytes = std::fs::read(&artifact).unwrap();
     assert_eq!(bytes.len(), 3);
-    let request = worth_store_wal::artifact_store::BoundedWalSegmentVerificationRequest::new(
+    let request = worth_store_physical_format::wal::artifact_store::BoundedWalSegmentVerificationRequest::new(
         declaration.segment().get(),
         declaration.generation().get(),
         declaration.lsn_range().start().get(),
@@ -220,7 +220,7 @@ fn torn_wal_frame_is_indeterminate_and_seals_later_range_allocation() {
     assert!(matches!(
         verify_bounded_wal_segment(&artifact, request),
         Err(
-            worth_store_wal::artifact_store::BoundedWalSegmentDenial::LengthMismatch {
+            worth_store_physical_format::wal::artifact_store::BoundedWalSegmentDenial::LengthMismatch {
                 expected: _,
                 actual: 3
             }

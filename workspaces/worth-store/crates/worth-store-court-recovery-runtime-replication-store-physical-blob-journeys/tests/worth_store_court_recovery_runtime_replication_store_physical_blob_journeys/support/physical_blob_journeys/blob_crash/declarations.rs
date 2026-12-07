@@ -6,7 +6,7 @@ pub(crate) use {
 
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use worth_store::physical_runtime::BlobChunkSize;
-pub(crate) use worth_store_contracts::DurableArtifactFamilyId;
+pub(crate) use worth_store_physical_format::DurableArtifactFamilyId;
 pub(crate) use {
     worth_store::physical_runtime::production::PhysicalMutationCheckpoint,
     worth_store::physical_runtime::BlobCheckpointLimit,
@@ -318,7 +318,7 @@ pub(crate) fn assert_reopened(world: &KilledBlobWorld, published: bool, chunks: 
             .layouts()
             .unwrap()
             .rebuild(
-                worth_store_contracts::DurableArtifactFamilyId::BlobCatalog,
+                worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
                 worth_store::physical_runtime::LayoutRebuildLimits::new(
                     std::num::NonZeroU64::new(1024).unwrap(),
                     std::num::NonZeroU64::new(1024).unwrap(),

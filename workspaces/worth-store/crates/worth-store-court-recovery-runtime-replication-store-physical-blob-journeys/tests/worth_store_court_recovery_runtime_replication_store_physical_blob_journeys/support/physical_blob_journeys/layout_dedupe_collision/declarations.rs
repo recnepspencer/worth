@@ -1,7 +1,7 @@
 pub(crate) use std::num::NonZeroU64;
 
 pub(crate) use worth_store::physical_runtime::BlobChunkSize;
-pub(crate) use worth_store_contracts::DurableArtifactFamilyId;
+pub(crate) use worth_store_physical_format::DurableArtifactFamilyId;
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,
     worth_store::physical_runtime::BlobDedupeFailure,

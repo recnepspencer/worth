@@ -10,7 +10,7 @@ use super::super::{
 use super::allocation::StoreRecoveryBindingSampleAllocationDenial as Denial;
 use super::group_validation::RecoveryWalGroupBinding;
 use crate::physical_runtime::durability::RetirementRecord;
-use worth_store_wal::WalLsnRange;
+use worth_store_physical_format::wal::WalLsnRange;
 
 pub(super) struct SamplingCapacity {
     pub(super) operations: RecoveryBindingOperationsCapacity,

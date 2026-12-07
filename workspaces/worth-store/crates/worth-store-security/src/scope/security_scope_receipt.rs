@@ -70,13 +70,13 @@ pub struct StoreSecurityScopeAdmissionReceipt {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoreAuthorityBoundSecurityScopeReceipt {
-    authority_identity: worth_store_authority::StoreCurrentAuthorityIdentity,
+    authority_identity: worth_store_physical_format::StoreCurrentAuthorityIdentity,
     receipt: StoreSecurityScopeAdmissionReceipt,
 }
 
 impl StoreAuthorityBoundSecurityScopeReceipt {
     pub(crate) const fn new(
-        authority_identity: worth_store_authority::StoreCurrentAuthorityIdentity,
+        authority_identity: worth_store_physical_format::StoreCurrentAuthorityIdentity,
         receipt: StoreSecurityScopeAdmissionReceipt,
     ) -> Self {
         Self {
@@ -85,7 +85,9 @@ impl StoreAuthorityBoundSecurityScopeReceipt {
         }
     }
 
-    pub const fn authority_identity(self) -> worth_store_authority::StoreCurrentAuthorityIdentity {
+    pub const fn authority_identity(
+        self,
+    ) -> worth_store_physical_format::StoreCurrentAuthorityIdentity {
         self.authority_identity
     }
 

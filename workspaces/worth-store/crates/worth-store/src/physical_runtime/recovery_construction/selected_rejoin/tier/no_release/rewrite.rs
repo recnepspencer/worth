@@ -2,8 +2,8 @@
 //! exact operation, group, LSN, and root-lineage binding before NoRelease can
 //! exclude it from the canonical record-drop path.
 
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{PhysicalRewriteRedo, PhysicalRewriteRedoDenial};
-use worth_store_wal::WalLsnRange;
 
 use super::Denial;
 

@@ -59,7 +59,7 @@ pub struct AdmittedRootStepMemberView<'a> {
     materialization: &'a PersistedPhysicalRecoveryProjection,
     records: &'a [PhysicalRedoRecord],
 }
-use worth_store_wal::WalLsnRange;
+use worth_store_physical_format::wal::WalLsnRange;
 
 mod accessors;
 mod admission;

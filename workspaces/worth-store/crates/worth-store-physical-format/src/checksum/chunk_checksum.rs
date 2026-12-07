@@ -1,4 +1,4 @@
-use worth_store_contracts::StableDigest;
+use crate::StableDigest;
 
 use crate::{
     ExtentBackedRecordView, FramedRecordView, PhysicalChunkChecksumDenial, RecordPlacementClass,

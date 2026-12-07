@@ -6,7 +6,7 @@ mod tree;
 use std::num::NonZeroU64;
 
 use sha2::{Digest, Sha256};
-use worth_store_contracts::DurableArtifactFamilyId;
+use worth_store_physical_format::DurableArtifactFamilyId;
 use worth_store_physical_format::{
     BlobGenerationPublicationV1, BlobRecordDenial, DerivedFamilyDirectoryDenial,
     DerivedFamilyRootDirectoryBinding, DerivedFamilyRootDirectoryV1, DerivedFamilyRootEntry,

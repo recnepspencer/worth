@@ -11,7 +11,7 @@ pub use {
     worth_store::aspect_native::StorePhysicalBoundaryWitness,
     worth_store::aspect_native::ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
     worth_store::physical_runtime::AdmittedBlobScope,
-    worth_store_authority::require_current_store_authority,
+    worth_store_physical_format::require_current_store_authority,
     worth_store_security::admit_store_security_scope,
     worth_store_security::StoreAuthenticityRequirement,
     worth_store_security::StoreAuthenticityRequirementClass,

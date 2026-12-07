@@ -1,5 +1,5 @@
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::StorePhysicalBoundaryWitness;
+use worth_store_physical_format::StorePhysicalBoundaryWitness;
 
 use crate::{
     StoreAuthenticityRequirement, StoreCurrentSecurityScopeWitnessSet, StoreCustodyPosture,

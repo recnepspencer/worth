@@ -61,12 +61,14 @@ impl WalDurablePhysicalMutation {
         &self,
     ) -> Option<(
         &crate::physical_runtime::record_serving::AdoptedExtentCopy,
-        worth_store_wal::WalLsnRange,
+        worth_store_physical_format::wal::WalLsnRange,
     )> {
         self.appended.reserved().data().source_copy()
     }
 
-    pub(in crate::physical_runtime) fn root_only(&self) -> Option<worth_store_wal::WalLsnRange> {
+    pub(in crate::physical_runtime) fn root_only(
+        &self,
+    ) -> Option<worth_store_physical_format::wal::WalLsnRange> {
         self.appended.reserved().data().root_only()
     }
 

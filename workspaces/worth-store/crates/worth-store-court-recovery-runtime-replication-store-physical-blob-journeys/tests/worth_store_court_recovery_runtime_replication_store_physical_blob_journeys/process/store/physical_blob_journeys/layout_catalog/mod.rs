@@ -41,7 +41,7 @@ fn published_blob_catalog_point_uses_one_protected_leaf_after_fresh_reopen() {
     let before_close = serving
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(key)
         .unwrap();
@@ -58,7 +58,7 @@ fn published_blob_catalog_point_uses_one_protected_leaf_after_fresh_reopen() {
     let after_reopen = reopened
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(key)
         .unwrap();
@@ -151,7 +151,7 @@ fn released_indexed_publication_invalidates_selected_catalog_directory() {
     assert!(serving
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(key)
         .unwrap()
@@ -201,7 +201,7 @@ fn released_indexed_publication_invalidates_selected_catalog_directory() {
     let after = serving
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .expect("stale directory binding must not break layout admission")
         .point(key)
         .unwrap();

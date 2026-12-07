@@ -4,12 +4,12 @@ use worth_proof::NonEmpty;
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
+use worth_store_physical_format::wal::{
+    LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity, WalSegmentGeneration, WalSegmentId,
+};
 use worth_store_physical_format::{
     CheckpointRootBasis, CheckpointWalSourceRange, PhysicalCheckpointIdentity,
     PhysicalCheckpointSource,
-};
-use worth_store_wal::{
-    LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity, WalSegmentGeneration, WalSegmentId,
 };
 
 use super::{ContiguousRetainedWalTail, RetainedWalSegment, RetainedWalTailAdmissionDenial};

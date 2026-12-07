@@ -5,6 +5,7 @@ use sha2::{Digest, Sha256};
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StableStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     BlobGenerationPublicationV1, BlobReclaimSourceBasisV1, CurrentPhysicalRecordPlacement,
     DurableExtentRecordPlacement, DurablePhysicalRootManifest, ExtentArenaId, ExtentArenaRange,
@@ -18,7 +19,6 @@ use worth_store_physical_format::{
     ReleaseCustodyHeadTransitionLimitsV1, ReleaseCustodyHeadTransitionV1,
     ReleasedGenerationReclaimBasisV1, CANONICAL_REDO_V3_DOMAIN,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use crate::{PhysicalRedoMemberInput, RecoveryOperationFate};
 

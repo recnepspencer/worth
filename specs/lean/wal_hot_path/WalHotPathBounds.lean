@@ -16,10 +16,10 @@ Scratch release clears the logical payload on every exit. An oversized
 backing buffer is dropped and the next lease restores the initial reserve.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-wal/src/writer_scratch/claims/mod.rs:18-42 sha256:7acc71efaba0b6d3d71ec859b6f21f61e762d1df8e017b9a4bbeae3edd0f9677
--- proof-mirror: workspaces/worth-store/crates/worth-store-wal/src/writer_scratch.rs:10-11 sha256:571410a4ce6ceaf215e7ca2f165e7ed728cdf90d2e4bb7b3ced223dfab1bd114
--- proof-mirror: workspaces/worth-store/crates/worth-store-wal/src/writer_scratch.rs:46-63 sha256:ed345f68bc106eb7167f8a8dde14664ad8c07af3a923542a514769bfd87519fd
--- proof-mirror: workspaces/worth-store/crates/worth-store-wal/src/writer_scratch.rs:84-91 sha256:b27e6fce18a332efb2b11772cbcdd3c57acd96ade8eca022fef8e501c8569b32
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal/writer_scratch/claims/mod.rs:18-42 sha256:7acc71efaba0b6d3d71ec859b6f21f61e762d1df8e017b9a4bbeae3edd0f9677
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal/writer_scratch.rs:10-11 sha256:571410a4ce6ceaf215e7ca2f165e7ed728cdf90d2e4bb7b3ced223dfab1bd114
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal/writer_scratch.rs:46-63 sha256:ed345f68bc106eb7167f8a8dde14664ad8c07af3a923542a514769bfd87519fd
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal/writer_scratch.rs:84-91 sha256:b27e6fce18a332efb2b11772cbcdd3c57acd96ade8eca022fef8e501c8569b32
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/anchor_advance.rs:7-28 sha256:1e857bc8bfe4b30405b936cdd729de6d61af5b73429c78ac52ed9806c28b1f2f
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/operation.rs:3-4 sha256:e926feb988c1081dab09fc717fe09d07d0c4231e0d2fbf6e8965309ed28b0eb4
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/operation.rs:65-77 sha256:e3090b39fecdbee59536f777c32598955bab9fbf2a249ec789f119856450d4e1
@@ -27,7 +27,7 @@ backing buffer is dropped and the next lease restores the initial reserve.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/cursor.rs:24-32 sha256:912ffdd5f11ab1026d79c0c098b68fb2e93e51a139d168dce2fa123f551b9c09
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay/chain.rs:13-57 sha256:08b41a7f634fabf9b7744b130b4949c38e9580413ecf4156ad041983abff7c48
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-wal/src/writer_scratch.rs:75-82 sha256:0e523604bc12acb6550ca44983b755f960a271e68de3988b8ae9244bf8e57ffc
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/wal/writer_scratch.rs:75-82 sha256:0e523604bc12acb6550ca44983b755f960a271e68de3988b8ae9244bf8e57ffc
 
 namespace WalHotPathBounds
 

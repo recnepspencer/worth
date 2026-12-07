@@ -20,7 +20,7 @@ pub(in crate::physical_runtime) use retirement::{
     SelectedTreeRetirement,
 };
 
-use worth_store_contracts::DurableArtifactFamilyId;
+use worth_store_physical_format::DurableArtifactFamilyId;
 use worth_store_physical_format::{
     BTreeNodeCellV1, BTreeNodeKind, BTreeNodeV1, PersistedRecordIdentity,
 };

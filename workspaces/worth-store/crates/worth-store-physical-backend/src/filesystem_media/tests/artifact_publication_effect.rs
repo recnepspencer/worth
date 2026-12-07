@@ -1,8 +1,10 @@
 use super::super::*;
 use crate::BackendQueueExecutionAdaptation;
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::StorePhysicalBoundaryWitness;
-use worth_store_contracts::{StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE};
+use worth_store_physical_format::StorePhysicalBoundaryWitness;
+use worth_store_physical_format::{
+    StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
+};
 use worth_store_security::{
     StoreAuthenticityRequirement, StoreCustodyPosture, StoreKeyScope, StoreKeyVersionPosture,
     StoreSecurityScopeIdentity, StoreTenantScope,

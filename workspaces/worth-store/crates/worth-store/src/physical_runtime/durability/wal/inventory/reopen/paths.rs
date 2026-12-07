@@ -1,5 +1,5 @@
 use worth_store_physical_backend::{ArtifactTreeDirectory, ArtifactTreeFile};
-use worth_store_wal::WalSegmentArtifactIdentity;
+use worth_store_physical_format::wal::WalSegmentArtifactIdentity;
 
 use super::PhysicalWalOpenFailure;
 
@@ -29,7 +29,7 @@ pub(super) fn artifact(
     identity: WalSegmentArtifactIdentity,
 ) -> ArtifactTreeFile {
     directory
-        .file(&identity.file_name())
+        .file(identity.file_name())
         .expect("canonical WAL artifact names are portable")
 }
 

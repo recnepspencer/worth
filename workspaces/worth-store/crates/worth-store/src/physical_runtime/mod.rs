@@ -40,8 +40,9 @@ pub mod stability;
 mod terminal_head_retirement_fixture;
 mod work;
 pub use admission::{
-    AdmissionError, CancelledPhysicalRuntimeAdmission, DeclaredStoreRootDenialKind,
-    PhysicalRuntimeAdmission, PhysicalStore,
+    AdmissionError, BudgetEnvelopeDenial, CancelledPhysicalRuntimeAdmission,
+    DeclaredStoreRootDenialKind, PhysicalRuntimeAdmission, PhysicalStore, StorageBudgetConfig,
+    StorageBudgetEnvelope, StorageBudgetMismatch, MIN_STORAGE_CHUNK_BYTES,
 };
 pub use anchored_records::*;
 pub use availability::{CapabilityAvailability, InstalledCapabilityStatus, PhysicalCapability};

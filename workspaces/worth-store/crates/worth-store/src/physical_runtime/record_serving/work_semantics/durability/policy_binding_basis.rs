@@ -1,4 +1,4 @@
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StorePhysicalBoundaryWitness,
 };
 

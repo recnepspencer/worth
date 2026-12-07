@@ -2,6 +2,7 @@
 //! Charge reconstruction belongs to the root owner, not to this decoder.
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::{VerifiedWalFramePayload, WalLsnRange};
 use worth_store_physical_format::{
     decode_canonical_redo_v3_with_storage, BoundedDecodeStorage,
     PersistedPhysicalRecoveryOperation, PersistedPhysicalRecoveryProjection,
@@ -9,7 +10,6 @@ use worth_store_physical_format::{
     PhysicalRecoveryProjectionDecodeLimits, PhysicalRewriteRedo, CANONICAL_REDO_V3_DOMAIN,
     REWRITE_REDO_DOMAIN,
 };
-use worth_store_wal::{VerifiedWalFramePayload, WalLsnRange};
 
 use super::PhysicalWalOpenFailure;
 use crate::physical_runtime::durability::{
@@ -85,8 +85,9 @@ impl PublicationRoster {
                 required,
             },
         )?;
-        let slots =
-            available / std::mem::size_of::<worth_store_wal::VerifiedWalFramePayload<'_>>() as u64;
+        let slots = available
+            / std::mem::size_of::<worth_store_physical_format::wal::VerifiedWalFramePayload<'_>>()
+                as u64;
         // The WAL verifier's Vec starts at four slots and grows by doubling.
         // Reallocation can hold old k and new 2k slots at once.
         Ok(if slots < 4 { 0 } else { slots / 3 })
@@ -100,9 +101,9 @@ impl PublicationRoster {
             .checked_mul(3)
             .map(|slots| slots.max(4))
             .and_then(|slots| {
-                slots.checked_mul(
-                    std::mem::size_of::<worth_store_wal::VerifiedWalFramePayload<'_>>() as u64,
-                )
+                slots.checked_mul(std::mem::size_of::<
+                    worth_store_physical_format::wal::VerifiedWalFramePayload<'_>,
+                >() as u64)
             })
             .ok_or(PhysicalWalOpenFailure::CounterOverflow)
     }

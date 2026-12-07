@@ -1,5 +1,5 @@
-use worth_store_contracts::{QueueProducerKind, QueueProducerResourceShape};
 use worth_store_physical_format::{store_namespace::StableStoreIdentity, RecordFrameCoordinate};
+use worth_store_physical_format::{QueueProducerKind, QueueProducerResourceShape};
 
 use super::BufferPoolQueueDeclarationContext;
 use crate::{

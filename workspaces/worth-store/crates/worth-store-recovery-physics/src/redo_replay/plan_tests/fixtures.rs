@@ -1,4 +1,5 @@
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     append_inline_records_owned, encode_data_frame_page_lsn, CurrentPhysicalRecordPlacement,
     DurableFrameKind, DurableInlineRecordPlacement, InlineRecordAppend,
@@ -9,7 +10,6 @@ use worth_store_physical_format::{
     PhysicalRecordSlot, PhysicalSegmentId, RecordArtifactFile, RecordFrameCoordinate,
     RecordSegmentPageManifestEntry,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use crate::{PhysicalRedoTargetIdentity, RecoveryPageObservation};
 

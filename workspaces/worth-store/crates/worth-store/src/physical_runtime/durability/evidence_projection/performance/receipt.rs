@@ -9,7 +9,7 @@ use worth_foundational::{
     FoundationalPerformanceExecutionTemperature, FoundationalPerformanceFallbackDebtPosture,
     FoundationalPerformanceFreshnessRetentionPosture, FoundationalPerformanceWorkClass,
 };
-use worth_store_aspect_native::StorePerformanceReceiptEvidence;
+use worth_store_physical_format::StorePerformanceReceiptEvidence;
 
 use super::{
     PhysicalDurabilityPerformanceClaim, PhysicalDurabilityPerformanceContract,

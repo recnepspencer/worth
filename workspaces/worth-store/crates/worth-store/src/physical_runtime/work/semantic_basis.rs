@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
     StoreAspectBindingStamp, StoreAspectBoundaryFact, StoreAspectContractAdmission,
     StoreAspectContractStamp, StoreAspectIdentity, StoreAspectPatchBoundaryFact,
     StoreCanonicalBasisFamily, StoreDigestEquivalenceBasis, StoreEquivalenceBasisIdentity,

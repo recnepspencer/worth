@@ -1,5 +1,5 @@
+use worth_store_physical_format::wal::WalSegmentArtifactIdentity;
 use worth_store_physical_format::PhysicalCheckpointIdentity;
-use worth_store_wal::WalSegmentArtifactIdentity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhysicalWalReclamationReport {

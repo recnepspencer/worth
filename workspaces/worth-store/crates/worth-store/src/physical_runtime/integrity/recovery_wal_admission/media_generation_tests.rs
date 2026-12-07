@@ -54,8 +54,10 @@ fn coordination_rejects_same_store_observed_under_another_media_generation() {
         ),
         Err(RecoveryWalIntegrityAdmissionDenial::SourceIncarnationMismatch)
     ));
-    let artifact =
-        worth_store_wal::WalSegmentArtifactIdentity::parse("segment-1-generation-1.wal").unwrap();
+    let artifact = worth_store_physical_format::wal::WalSegmentArtifactIdentity::parse(
+        "segment-1-generation-1.wal",
+    )
+    .unwrap();
     assert!(coordination_a
         .begin_recovery_wal_segment(&observed[0], artifact)
         .is_err());

@@ -120,7 +120,7 @@ impl StoreCurrentCustodyScopeWitness {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct StoreCurrentSecurityScopeWitnessSet {
-    authority_identity: worth_store_authority::StoreCurrentAuthorityIdentity,
+    authority_identity: worth_store_physical_format::StoreCurrentAuthorityIdentity,
     key_scope: StoreCurrentKeyScopeWitness,
     key_version_scope: StoreCurrentKeyVersionScopeWitness,
     tenant_scope: StoreCurrentTenantScopeWitness,
@@ -131,7 +131,7 @@ pub struct StoreCurrentSecurityScopeWitnessSet {
 impl StoreCurrentSecurityScopeWitnessSet {
     pub(crate) const fn new(
         identity: StoreSecurityScopeIdentity,
-        authority_identity: worth_store_authority::StoreCurrentAuthorityIdentity,
+        authority_identity: worth_store_physical_format::StoreCurrentAuthorityIdentity,
     ) -> Self {
         Self {
             authority_identity,
@@ -147,7 +147,9 @@ impl StoreCurrentSecurityScopeWitnessSet {
         &self.key_scope
     }
 
-    pub const fn authority_identity(&self) -> worth_store_authority::StoreCurrentAuthorityIdentity {
+    pub const fn authority_identity(
+        &self,
+    ) -> worth_store_physical_format::StoreCurrentAuthorityIdentity {
         self.authority_identity
     }
 

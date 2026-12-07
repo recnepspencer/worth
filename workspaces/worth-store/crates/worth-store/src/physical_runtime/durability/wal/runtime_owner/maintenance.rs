@@ -44,7 +44,7 @@ impl PhysicalWalRuntimeOwner {
             let start = state
                 .frontier
                 .last_lsn_end()
-                .unwrap_or(worth_store_wal::WAL_ORIGIN.lsn())
+                .unwrap_or(worth_store_physical_format::wal::WAL_ORIGIN.lsn())
                 .get();
             super::super::copy_obligation::observe_copy_record(
                 &mut projected,
@@ -59,10 +59,11 @@ impl PhysicalWalRuntimeOwner {
         let start = state
             .frontier
             .last_lsn_end()
-            .unwrap_or(worth_store_wal::WAL_ORIGIN.lsn());
+            .unwrap_or(worth_store_physical_format::wal::WAL_ORIGIN.lsn());
         let end = LogSequenceNumber::new(start.get().checked_add(1).ok_or(())?);
-        let range = worth_store_wal::WalLsnRange::new(start, end).map_err(|_| ())?;
-        let planned = worth_store_wal::plan_wal_frame_append(
+        let range =
+            worth_store_physical_format::wal::WalLsnRange::new(start, end).map_err(|_| ())?;
+        let planned = worth_store_physical_format::wal::plan_wal_frame_append(
             state.frontier,
             range,
             if extent_copy.is_some() {
@@ -209,8 +210,10 @@ impl PhysicalWalRuntimeOwner {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.awaiting_barrier = false;
         let planned = state.maintenance.take().ok_or(())?;
-        let identity =
-            worth_store_wal::WalSegmentArtifactIdentity::new(planned.segment, planned.generation);
+        let identity = worth_store_physical_format::wal::WalSegmentArtifactIdentity::new(
+            planned.segment,
+            planned.generation,
+        );
         if state
             .segments
             .record_completed_append(identity, planned.lsn_range, planned.frame_bytes)

@@ -9,7 +9,9 @@ pub(super) use copy_publication::observe_bound as observe_bound_copy_publication
 pub(super) use retained_maintenance::RetainedMaintenanceIntent;
 
 use worth_store_physical_backend::ArtifactTreeFile;
-use worth_store_wal::{WalAppendFrontier, WalArtifactStoreDenial, WalTopologyDenialKind};
+use worth_store_physical_format::wal::{
+    WalAppendFrontier, WalArtifactStoreDenial, WalTopologyDenialKind,
+};
 
 pub(in crate::physical_runtime::durability) use live_segment_inventory::PhysicalWalSegmentInventoryEntry;
 pub(super) use live_segment_inventory::{

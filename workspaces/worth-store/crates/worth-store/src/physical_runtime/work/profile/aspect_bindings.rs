@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
     StoreAspectBindingStamp, StoreAspectContractAdmission, StoreAspectIdentity,
 };
 

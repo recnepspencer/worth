@@ -97,7 +97,7 @@ fn selected_current_source_copy_and_blob_generation_recover_together() {
         .layouts()
         .unwrap()
         .rebuild(
-            worth_store_contracts::DurableArtifactFamilyId::BlobCatalog,
+            worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
             worth_store::physical_runtime::LayoutRebuildLimits::new(
                 std::num::NonZeroU64::new(1024).unwrap(),
                 std::num::NonZeroU64::new(1024).unwrap(),

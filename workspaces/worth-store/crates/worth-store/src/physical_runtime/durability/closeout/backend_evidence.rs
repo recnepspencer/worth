@@ -4,7 +4,7 @@ use worth_store_physical_backend::{BackendTargetProfile, PhysicalDurabilityAdmis
 pub struct PhysicalBackendDurabilityCloseoutEvidence {
     admission: PhysicalDurabilityAdmissionIdentity,
     profile: BackendTargetProfile,
-    durable_wal_lsn_end: Option<worth_store_wal::LogSequenceNumber>,
+    durable_wal_lsn_end: Option<worth_store_physical_format::wal::LogSequenceNumber>,
     root_namespace: crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence,
 }
 
@@ -12,7 +12,7 @@ impl PhysicalBackendDurabilityCloseoutEvidence {
     pub(in crate::physical_runtime) const fn new(
         admission: PhysicalDurabilityAdmissionIdentity,
         profile: BackendTargetProfile,
-        durable_wal_lsn_end: Option<worth_store_wal::LogSequenceNumber>,
+        durable_wal_lsn_end: Option<worth_store_physical_format::wal::LogSequenceNumber>,
         root_namespace: crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence,
     ) -> Self {
         Self {
@@ -31,7 +31,9 @@ impl PhysicalBackendDurabilityCloseoutEvidence {
         self.profile
     }
 
-    pub const fn durable_wal_lsn_end(self) -> Option<worth_store_wal::LogSequenceNumber> {
+    pub const fn durable_wal_lsn_end(
+        self,
+    ) -> Option<worth_store_physical_format::wal::LogSequenceNumber> {
         self.durable_wal_lsn_end
     }
 

@@ -15,7 +15,7 @@ pub use serving_open_refusal::{
 
 #[cfg(feature = "certification-test-authority")]
 pub use profile::ApplicationHomeCertificationProfile;
-pub(crate) use profile::{placement, WAL_SEGMENT_BYTES};
+pub(crate) use profile::{placement, BUDGET, WAL_SEGMENT_BYTES};
 
 use std::path::Path;
 

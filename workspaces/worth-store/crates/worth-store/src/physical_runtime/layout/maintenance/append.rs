@@ -1,7 +1,7 @@
 use crate::physical_runtime::layout::AdmittedDirectoryRetirement;
 use sha2::{Digest, Sha256};
 use worth_proof::TransitionOutcome;
-use worth_store_contracts::DurableArtifactFamilyId;
+use worth_store_physical_format::DurableArtifactFamilyId;
 use worth_store_physical_format::{DerivedFamilyRootDirectoryBinding, PersistedRecordIdentity};
 
 use crate::physical_runtime::{

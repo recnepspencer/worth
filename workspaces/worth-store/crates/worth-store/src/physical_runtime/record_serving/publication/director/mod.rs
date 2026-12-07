@@ -137,7 +137,7 @@ pub(in crate::physical_runtime) struct RecordPublicationTerminalState {
     pub(in crate::physical_runtime) wal_observation:
         crate::physical_runtime::PhysicalWalObservation,
     pub(in crate::physical_runtime) performance_witness:
-        worth_store_aspect_native::StorePhysicalBoundaryWitness,
+        worth_store_physical_format::StorePhysicalBoundaryWitness,
 }
 
 pub(in crate::physical_runtime) struct RecordPublicationFoundation {

@@ -1,8 +1,8 @@
 //! At most one tier-namespace activation can exist for a Store. The fixed
 //! observation retains exact WAL intervals without a growing recovery buffer.
 
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{TierEpochActivationPhaseV1, TierEpochActivationV1};
-use worth_store_wal::WalLsnRange;
 
 use super::StoreRecoveryBindingSampleDenial;
 
@@ -69,7 +69,7 @@ impl TierEpochObservations {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use worth_store_wal::LogSequenceNumber;
+    use worth_store_physical_format::wal::LogSequenceNumber;
 
     fn range(start: u64) -> WalLsnRange {
         WalLsnRange::new(

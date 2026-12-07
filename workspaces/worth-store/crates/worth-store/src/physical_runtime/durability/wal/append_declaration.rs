@@ -1,5 +1,5 @@
 use worth_store_physical_backend::ArtifactAppendRange;
-use worth_store_wal::{WalLsnRange, WalSegmentGeneration, WalSegmentId};
+use worth_store_physical_format::wal::{WalLsnRange, WalSegmentGeneration, WalSegmentId};
 
 use crate::physical_runtime::PhysicalWalFrameWriteDisposition;
 

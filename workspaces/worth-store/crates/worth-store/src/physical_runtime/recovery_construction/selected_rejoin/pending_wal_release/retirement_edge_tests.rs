@@ -1,8 +1,8 @@
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_recovery_physics::{
     decide_ordered_root_step_basis, CheckpointRetiredReleaseIntent, OrderedRootStepBasis,
     RetirementReleaseIntent,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use super::{check_basis, check_ordinary_run_intermediate_bases};
 use crate::physical_runtime::recovery_construction::selected_rejoin::SelectedMediaRejoinDenial as Denial;

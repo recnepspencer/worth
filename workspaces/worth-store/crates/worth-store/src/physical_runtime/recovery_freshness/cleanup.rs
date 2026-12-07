@@ -1,11 +1,13 @@
 use crate::physical_runtime::SharedRecoveryCheckpoint;
 use worth_store_physical_backend::AdmittedRecoveryFilesystemMedia;
 use worth_store_physical_backend::PhysicalRecoveryMediaGeneration;
+use worth_store_physical_format::wal::{
+    LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity,
+};
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, PhysicalCheckpointIdentity,
     PhysicalRecordFormatDeclaration,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity};
 
 use crate::physical_runtime::recovery_coordination::PhysicalRecoveryCleanupRemovalCommand;
 use crate::physical_runtime::{

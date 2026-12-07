@@ -1,6 +1,6 @@
 use worth_store_physical_backend::ArtifactTreeFile;
+use worth_store_physical_format::wal::{PlannedWalFrameAppend, WalAppendFrontier};
 use worth_store_physical_format::{BlobRecordKind, SelectedRecordContentClass};
-use worth_store_wal::{PlannedWalFrameAppend, WalAppendFrontier};
 
 use crate::physical_runtime::{
     durability::{

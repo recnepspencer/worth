@@ -1,4 +1,4 @@
-use worth_store_contracts::CorruptionHandoffDamageCase;
+use worth_store_physical_format::CorruptionHandoffDamageCase;
 
 use crate::{
     classify_offline_damage_case, OfflineBlobCorruptionClassification,

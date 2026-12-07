@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_backend::ObservedWalArtifact;
-use worth_store_wal::{
+use worth_store_physical_format::wal::{
     LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity, WalSegmentInspection,
 };
 

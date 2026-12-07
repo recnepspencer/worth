@@ -75,8 +75,9 @@ fn c4_observation_cannot_be_substituted_during_segment_assembly() {
     let admitted = coordination_a
         .admit_recovery_wal_frame(&observed_a[0], scope, range, validated)
         .unwrap();
-    let artifact_identity = worth_store_wal::WalSegmentArtifactIdentity::parse(file_name)
-        .expect("canonical fixture identity");
+    let artifact_identity =
+        worth_store_physical_format::wal::WalSegmentArtifactIdentity::parse(file_name)
+            .expect("canonical fixture identity");
     for observed in [&observed_b[0], &repeated_a[0], &rediscovered_a[0]] {
         match coordination_a.begin_recovery_wal_segment(observed, artifact_identity) {
             Ok(mut builder) => assert!(builder.push(admitted.clone()).is_err()),

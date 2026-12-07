@@ -27,7 +27,7 @@ pub(in crate::physical_runtime) struct WalPublicationLease {
 impl WalPublicationReservation {
     pub(in crate::physical_runtime) fn new(
         segment: (u64, u64),
-        range: worth_store_wal::WalLsnRange,
+        range: worth_store_physical_format::wal::WalLsnRange,
         wal_bytes: u64,
         metadata_bytes: u64,
     ) -> Option<Self> {

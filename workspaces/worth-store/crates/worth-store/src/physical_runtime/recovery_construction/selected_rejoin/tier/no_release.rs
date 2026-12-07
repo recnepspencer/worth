@@ -153,7 +153,7 @@ fn tail_drop(
 }
 
 fn matches_exact_copy_intent<'a>(
-    frames: impl Iterator<Item = (worth_store_wal::WalLsnRange, &'a [u8])>,
+    frames: impl Iterator<Item = (worth_store_physical_format::wal::WalLsnRange, &'a [u8])>,
     recipe: worth_store_physical_format::PersistedExtentCopyRecipe,
     format: PhysicalRecordFormatDeclaration,
 ) -> bool {

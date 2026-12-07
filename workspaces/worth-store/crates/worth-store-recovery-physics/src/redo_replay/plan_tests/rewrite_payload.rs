@@ -1,7 +1,7 @@
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     PhysicalRecordFormatDeclaration, PhysicalRecoveryProjectionDecodeLimits, PhysicalRewriteRedo,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use super::{
     encoded_redo, observation, plan_physical_redo, range, test_store, PhysicalRedoMemberInput,

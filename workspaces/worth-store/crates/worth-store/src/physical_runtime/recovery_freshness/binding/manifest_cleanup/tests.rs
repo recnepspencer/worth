@@ -1,6 +1,6 @@
 use super::*;
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::PersistedRecordIdentity;
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 // Native funding is proved by the sampler owner, not these local vectors.
 fn prepared(count: usize) -> ManifestCleanupObservations {

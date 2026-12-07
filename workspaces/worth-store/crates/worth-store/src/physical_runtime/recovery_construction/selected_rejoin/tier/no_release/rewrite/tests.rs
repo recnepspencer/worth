@@ -1,5 +1,5 @@
 use super::*;
-use worth_store_wal::LogSequenceNumber;
+use worth_store_physical_format::wal::LogSequenceNumber;
 
 const OPERATION: [u8; 32] = [3; 32];
 const FINGERPRINT: [u8; 32] = [4; 32];

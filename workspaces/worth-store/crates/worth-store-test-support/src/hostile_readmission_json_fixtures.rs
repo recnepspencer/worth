@@ -1,5 +1,5 @@
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::StoreAspectIdentity;
+use worth_store_physical_format::StoreAspectIdentity;
 
 use crate::{
     json_fixture_boundary::require_hostile_readmission_boundary,

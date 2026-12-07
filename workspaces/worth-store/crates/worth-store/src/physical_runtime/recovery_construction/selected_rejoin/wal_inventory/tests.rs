@@ -1,5 +1,5 @@
 use super::*;
-use worth_store_wal::{WalSegmentGeneration, WalSegmentId};
+use worth_store_physical_format::wal::{WalSegmentGeneration, WalSegmentId};
 
 mod fixture;
 mod native_storage;
