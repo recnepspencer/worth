@@ -39,7 +39,8 @@ impl RelationalRegionResidency {
             .iter()
             .filter_map(|member| match member {
                 RelationalCheckpointMember::Carried { locator } => Some(*locator),
-                RelationalCheckpointMember::New { .. } => None,
+                RelationalCheckpointMember::New { .. }
+                | RelationalCheckpointMember::Placed { .. } => None,
             })
             .collect::<BTreeSet<_>>();
         let mut sources = BTreeMap::new();

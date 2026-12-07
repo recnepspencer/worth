@@ -4,7 +4,7 @@ use worth_execution::ExecutionRequest;
 use super::{RelationalRuntime, WeakRelationalRuntimeState};
 use crate::durability::data::{
     CompleteRelationalNativeCheckpoint, RelationalCheckpointArtifactPolicy,
-    RelationalNativeCheckpointCaptureDenial,
+    RelationalIsolatedMemberPlacement, RelationalNativeCheckpointCaptureDenial,
 };
 
 /// Retains no Runtime, Services, history or lifecycle binding while idle.
@@ -22,10 +22,14 @@ impl RelationalRuntime {
 }
 
 impl CompleteRelationalCheckpointPreparation {
+    /// Captures one Complete checkpoint. `isolated` decides whether its
+    /// managed-index chunks stay in the result or stream to the destination
+    /// as they are encoded.
     pub fn prepare(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         artifact_policy: RelationalCheckpointArtifactPolicy<'_>,
+        isolated: RelationalIsolatedMemberPlacement<'_>,
     ) -> Result<CompleteRelationalNativeCheckpoint, RelationalNativeCheckpointCaptureDenial> {
         crate::execution::check_request(execution)
             .map_err(RelationalNativeCheckpointCaptureDenial::Request)?;
@@ -42,6 +46,6 @@ impl CompleteRelationalCheckpointPreparation {
         // The complete result takes all real holds before this operation ends.
         admitted
             .durability_authority()
-            .complete_native_checkpoint_with_policy(execution, artifact_policy)
+            .complete_native_checkpoint_with_policy(execution, artifact_policy, isolated)
     }
 }

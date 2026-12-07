@@ -89,6 +89,11 @@ impl RelationalCheckpointStaging {
         Ok(())
     }
 
+    /// The checkpoint anchor generation this session will replace.
+    pub fn expected_generation(&self) -> u64 {
+        self.session.expected_generation()
+    }
+
     /// The locators of the chunks this session staged, in locator order.
     pub fn staged_chunks(&self) -> impl ExactSizeIterator<Item = Key> + '_ {
         self.staged.keys().copied()
@@ -127,6 +132,8 @@ impl RelationalCheckpointStaging {
         &self.staged
     }
 }
+
+mod capture_sink;
 
 #[cfg(test)]
 mod tests;

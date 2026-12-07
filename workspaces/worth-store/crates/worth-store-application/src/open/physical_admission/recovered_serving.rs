@@ -40,7 +40,25 @@ pub(super) fn open(
     }
     let commit = opening.commit_durability;
     let media = admit_media(root, opening.media, handoff)?;
-    open_record_store(media, commit)
+    let serving = open_record_store(media, commit)?;
+    release_abandoned_staging(&serving);
+    Ok(serving)
+}
+
+/// Releases the chunks a checkpoint left staged when the Home stopped before
+/// finalizing it, so their space is not held until the next checkpoint. A
+/// refused release keeps the ledger intact: the next checkpoint's staging
+/// session releases it before it stages anything.
+fn release_abandoned_staging(serving: &ServingPhysicalRuntime) {
+    let Ok(records) = serving.anchored_records() else {
+        return;
+    };
+    let deadline =
+        worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(120_000)
+            .expect("fixed positive physical policy");
+    if let Err(deferred) = records.reclaim_abandoned_staging(profile::placement(), deadline) {
+        drop(deferred);
+    }
 }
 
 #[inline(never)]

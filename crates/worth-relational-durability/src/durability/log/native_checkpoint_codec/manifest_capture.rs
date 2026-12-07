@@ -153,7 +153,7 @@ impl CapturedManifest {
                 ),
                 naming: Default::default(),
                 derived_indexes,
-                managed_indexes: None,
+                managed_indexes: Vec::new(),
                 allocations: Default::default(),
             },
             members,

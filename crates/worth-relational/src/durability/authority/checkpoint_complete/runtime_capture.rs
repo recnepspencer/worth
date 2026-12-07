@@ -7,6 +7,7 @@ impl DurabilityAuthority<'_> {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         placement: crate::durability::data::RelationalCheckpointArtifactPolicy<'_>,
+        isolated: crate::durability::data::RelationalIsolatedMemberPlacement<'_>,
     ) -> Result<CompleteRelationalNativeCheckpoint, Denial> {
         crate::execution::check_request(execution).map_err(Denial::Request)?;
         if let (Some(actual), Some(selected)) = (
@@ -16,14 +17,14 @@ impl DurabilityAuthority<'_> {
         {
             return Err(Denial::OriginalAuthorityUnavailable);
         }
-        let frozen =
-            capture::freeze::capture(self.runtime, execution)?.resolve(execution)?;
+        let frozen = capture::freeze::capture(self.runtime, execution)?.resolve(execution)?;
         prepare::prepare(
             frozen,
             self.runtime.durability.checkpoint_selection(),
             self.runtime.durability.medium(),
             execution,
             placement,
+            isolated,
         )
     }
 }

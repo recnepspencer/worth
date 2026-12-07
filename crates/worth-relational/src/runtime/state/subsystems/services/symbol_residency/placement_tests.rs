@@ -274,7 +274,8 @@ fn metadata_pin_refuses_shared_head_until_its_runtime_has_the_aspect_meanings() 
         .iter()
         .map(|member| match member {
             RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-            RelationalCheckpointMember::Carried { .. } => unreachable!(),
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => unreachable!(),
         })
         .collect();
     let source = Arc::new(super::tests::PageSource::with_members(members));

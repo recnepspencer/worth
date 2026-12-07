@@ -11,6 +11,7 @@ use crate::visibility::materialization::read_records::reader::positioned_snapsho
 /// A provider receives descriptive Native coordinates for sealing its derived
 /// payload. Neither these coordinates nor the encoded result grant a Source read.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ManagedIndexCheckpointPosition {
     pub branch: BranchId,
     pub commit: CommitId,
@@ -153,16 +154,20 @@ impl ManagedIndexPublishedSourceRoot {
 }
 
 impl ManagedIndexBranchImage {
-    pub fn append_checkpoint_artifacts(
+    /// Hands each root's checkpoint artifact to `visit` as soon as its
+    /// provider encodes it, so a caller can persist and drop one artifact
+    /// before the next is encoded. A provider refusal becomes `encoding`.
+    pub fn visit_checkpoint_artifacts<E>(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         position: &ManagedIndexCheckpointPosition,
-        artifacts: &mut Vec<ManagedIndexCheckpointArtifact>,
-    ) -> Result<(), String> {
+        encoding: impl Fn(String) -> E,
+        mut visit: impl FnMut(ManagedIndexCheckpointArtifact) -> Result<(), E>,
+    ) -> Result<(), E> {
         let roots = self.directory().clone();
         for root in roots.values() {
-            if let Some(artifact) = root.checkpoint(execution, position)? {
-                artifacts.push(artifact);
+            if let Some(artifact) = root.checkpoint(execution, position).map_err(&encoding)? {
+                visit(artifact)?;
             }
         }
         Ok(())

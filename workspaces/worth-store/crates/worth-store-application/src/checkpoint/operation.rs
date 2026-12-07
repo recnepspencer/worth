@@ -193,7 +193,10 @@ impl ApplicationHomeCheckpointOperation {
             Some(&self.world),
             Some(&self.signal),
             request,
-            |home, through, digest| self.native.prepare_home(home, through, digest, request),
+            |home, through, digest, staging, records| {
+                self.native
+                    .prepare_home(home, through, digest, staging, records, request)
+            },
             None,
             None,
             None,
@@ -211,7 +214,10 @@ impl ApplicationHomeCheckpointOperation {
             Some(&self.world),
             Some(&self.signal),
             request,
-            |home, through, digest| self.native.prepare_home(home, through, digest, request),
+            |home, through, digest, staging, records| {
+                self.native
+                    .prepare_home(home, through, digest, staging, records, request)
+            },
             None,
             None,
             None,
@@ -230,7 +236,10 @@ impl ApplicationHomeCheckpointOperation {
             Some(&self.world),
             Some(&self.signal),
             request,
-            |home, through, digest| self.native.prepare_home(home, through, digest, request),
+            |home, through, digest, staging, records| {
+                self.native
+                    .prepare_home(home, through, digest, staging, records, request)
+            },
             None,
             Some(observer.as_ref()),
             None,
@@ -244,8 +253,15 @@ impl ApplicationHomeCheckpointOperation {
     }
 
     fn checkpoint_global(&self, request: &ExecutionRequest<'_, '_>) -> Result<(), Denial> {
-        if let Some(global) = self.owner.global_relational.get().and_then(std::sync::Weak::upgrade) {
-            global.checkpoint(request).map_err(|cause| Denial::Global(Box::new(cause)))?;
+        if let Some(global) = self
+            .owner
+            .global_relational
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+        {
+            global
+                .checkpoint(request)
+                .map_err(|cause| Denial::Global(Box::new(cause)))?;
         }
         Ok(())
     }

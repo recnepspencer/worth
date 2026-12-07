@@ -44,6 +44,7 @@ fn authored_index_checkpoint_decoding_does_not_mint_live_verification() {
                 current_members: &[],
                 source: None,
             },
+            crate::durability::data::RelationalIsolatedMemberPlacement::Retained,
         )
         .unwrap();
     let decoded = crate::durability::log::native_checkpoint_codec::decode_expanded_checkpoint(

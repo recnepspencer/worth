@@ -154,7 +154,8 @@ pub(super) fn with_cold_lineage_reopened(
             .iter()
             .map(|member| match member {
                 RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-                RelationalCheckpointMember::Carried { .. } => unreachable!(),
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => unreachable!(),
             })
             .collect(),
         failures: Default::default(),

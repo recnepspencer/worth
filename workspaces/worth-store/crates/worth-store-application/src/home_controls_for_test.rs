@@ -84,10 +84,10 @@ impl crate::ReadmittedApplicationHome {
             None,
             None,
             execution,
-            |home, through, digest| {
+            |home, through, digest, staging, records| {
                 self.relational
                     .complete_checkpoint_preparation()
-                    .prepare_home(home, through, digest, execution)
+                    .prepare_home(home, through, digest, staging, records, execution)
             },
             Some(&observer),
             None,
@@ -106,10 +106,10 @@ impl crate::ReadmittedApplicationHome {
             None,
             None,
             execution,
-            |home, through, digest| {
+            |home, through, digest, staging, records| {
                 self.relational
                     .complete_checkpoint_preparation()
-                    .prepare_home(home, through, digest, execution)
+                    .prepare_home(home, through, digest, staging, records, execution)
             },
             None,
             None,

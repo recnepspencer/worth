@@ -72,7 +72,7 @@ fn crossed_runtime(
     let image = capture_external(&original, &medium, execution);
     medium.file_checkpoint(image.checkpoint().clone());
     let bytes = image.checkpoint().bytes();
-    let payload = bytes.strip_prefix(b"WORTH-REL-CHK31\n").unwrap();
+    let payload = bytes.strip_prefix(b"WORTH-REL-CHK32\n").unwrap();
     let rows = crate::messagepack_value_spans::sequence(crate::messagepack_value_spans::field(
         crate::messagepack_value_spans::field(payload, "manifest"),
         "canonical_members",
@@ -147,6 +147,7 @@ fn complete_capture_stopped_request_precedes_proven_selected_damage() {
                         current_members: &[],
                         source: None,
                     },
+                    worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
                 ) {
                     Err(RelationalNativeCheckpointCaptureDenial::Request(cause)) => {
                         assert_eq!(cause, stopped.into())
@@ -265,6 +266,7 @@ fn complete_preserves_partial_update_without_demanding_untouched_aspect_referenc
                 current_members: &[],
                 source: None,
             },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
         )
         .unwrap();
     let image = partition_image(

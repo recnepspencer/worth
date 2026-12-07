@@ -77,7 +77,8 @@ impl ColdCheckpointSource {
                 RelationalCheckpointMember::New { locator, bytes } => {
                     original_members.insert(locator.sha256, locator.length, bytes.clone());
                 }
-                RelationalCheckpointMember::Carried { .. } => {
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => {
                     panic!("first checkpoint owns its members")
                 }
             }
@@ -91,7 +92,8 @@ impl ColdCheckpointSource {
                     RelationalCheckpointMember::New { locator, bytes } => {
                         (*locator, bytes.to_vec())
                     }
-                    RelationalCheckpointMember::Carried { .. } => {
+                    RelationalCheckpointMember::Carried { .. }
+                    | RelationalCheckpointMember::Placed { .. } => {
                         panic!("first checkpoint owns its members")
                     }
                 })

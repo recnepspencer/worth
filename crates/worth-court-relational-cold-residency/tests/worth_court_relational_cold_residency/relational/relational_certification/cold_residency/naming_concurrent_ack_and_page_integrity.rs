@@ -305,7 +305,7 @@ fn retired_unnamed_entity_not_resurrected_in_cold_historical_fork() {
         .chain(ck2.members())
         .filter_map(|m| match m {
             RelationalCheckpointMember::New { locator, bytes } => Some((*locator, bytes.bytes())),
-            RelationalCheckpointMember::Carried { .. } => None,
+            RelationalCheckpointMember::Carried { .. } | RelationalCheckpointMember::Placed { .. } => None,
         })
         .collect();
     let branch_rows = rows(field(field(field(ck2.bytes().strip_prefix(CHECKPOINT_MAGIC).unwrap(), "manifest"), "naming"), "branches"));

@@ -16,9 +16,13 @@ impl CheckpointTitles {
     pub(in crate::ordered_index_adapter) fn new(
         emissions: Option<Arc<AtomicUsize>>,
         damage: Option<Arc<AtomicBool>>,
+        trigrams: bool,
     ) -> Self {
         Self {
-            adapter: WorthQueryMultikeyIndexAdapter::new(TitleTerms(emissions)),
+            adapter: WorthQueryMultikeyIndexAdapter::new(TitleTerms {
+                emissions,
+                trigrams,
+            }),
             damage,
         }
     }

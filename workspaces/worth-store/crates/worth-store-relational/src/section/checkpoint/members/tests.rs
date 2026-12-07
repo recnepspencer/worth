@@ -84,13 +84,13 @@ fn table(count: usize) -> u64 {
 
 fn transport_new(
     members: &[RelationalCheckpointMember],
-    managed_index: Option<Key>,
+    isolated: &[Key],
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<Transport, Denial> {
     let staged = StagedChunks::new();
     transport(
         members,
-        managed_index,
+        isolated,
         std::iter::empty(),
         (&[], &staged),
         execution,
@@ -102,7 +102,7 @@ fn transport_new(
 /// bytes the transport copied: always zero.
 fn copied_bytes(
     members: &[RelationalCheckpointMember],
-    managed_index: Option<Key>,
+    isolated_members: &[Key],
     transported: &[AnchoredRecordMember],
 ) -> usize {
     assert_eq!(transported.len(), members.len());
@@ -117,7 +117,7 @@ fn copied_bytes(
             .iter()
             .find(|candidate| candidate.locator().sha256 == *key)
             .expect("every transported member names a checkpoint member");
-        assert_eq!(isolated, managed_index == Some(source.locator()));
+        assert_eq!(isolated, isolated_members.contains(&source.locator()));
         assert_eq!(bytes.bytes(), source_bytes(source).bytes());
         if !std::ptr::eq(bytes.bytes(), source_bytes(source).bytes()) {
             copied += bytes.len();

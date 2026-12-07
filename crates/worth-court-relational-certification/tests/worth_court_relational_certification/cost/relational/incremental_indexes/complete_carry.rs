@@ -102,6 +102,7 @@ fn complete(
                 current_members: &[],
                 source: None,
             },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
         )
         .unwrap();
     complete.checkpoint().clone()

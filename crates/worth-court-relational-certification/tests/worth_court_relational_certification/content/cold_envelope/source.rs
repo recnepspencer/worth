@@ -64,6 +64,9 @@ impl Source {
                         *locator,
                     ),
                 ),
+                RelationalCheckpointMember::Placed { .. } => {
+                    unreachable!("these captures retain their isolated members")
+                }
             }
         }
         let commits = runtime

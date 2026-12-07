@@ -21,9 +21,9 @@ fn cloned_complete_plan_retries_after_member_read_cancellation_without_directory
             {
                 Some(*locator)
             }
-            RelationalCheckpointMember::New { .. } | RelationalCheckpointMember::Carried { .. } => {
-                None
-            }
+            RelationalCheckpointMember::New { .. }
+            | RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => None,
         })
         .expect("actual canonical frame member");
     let source: Arc<dyn RelationalDurableColdSource> = medium.clone();

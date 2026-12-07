@@ -1,6 +1,7 @@
 //! First ranked read through real Directory media, with and without cache damage.
 use super::*;
 
+mod chunked_postings;
 mod directory_damage;
 pub(in crate::ordered_index_adapter) mod provider;
 use crate::ordered_index_adapter::{seed_workspace, Configuration};

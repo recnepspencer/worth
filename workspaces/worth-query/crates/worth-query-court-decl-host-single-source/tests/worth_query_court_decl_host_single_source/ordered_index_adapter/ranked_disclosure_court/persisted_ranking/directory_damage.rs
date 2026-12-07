@@ -51,8 +51,9 @@ fn directory_rebuilds_from_source_when_the_posting_extent_is_damaged() {
 }
 
 fn damage_posting_extent(path: &Path) -> usize {
-    // Relational's DerivedIndex member frame followed by one managed artifact.
-    const FRAME: &[u8] = b"WORTH-REL-MBR1\n\0\x01\x02\x91\x84\xa8position";
+    // Relational's managed-index chunk frame; its first chunk's payload
+    // begins the managed artifact.
+    const FRAME: &[u8] = b"WORTH-REL-MBR1\n\0\x01\x04\x84\xa8position";
     const BODY: &[u8] = b"filler";
     let mut damaged = 0;
     for entry in fs::read_dir(path).unwrap() {

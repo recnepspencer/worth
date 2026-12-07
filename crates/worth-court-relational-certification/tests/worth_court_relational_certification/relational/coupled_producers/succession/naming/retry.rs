@@ -37,7 +37,8 @@ fn member_source(
             .iter()
             .map(|member| match member {
                 RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-                RelationalCheckpointMember::Carried { .. } => panic!("a first capture"),
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => panic!("a first capture"),
             })
             .collect(),
         commits: artifacts

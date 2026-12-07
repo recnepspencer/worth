@@ -15,7 +15,8 @@ pub(super) fn cold_pin_recovery(
             crate::durability::data::RelationalCheckpointMember::New { locator, bytes } => {
                 (*locator, bytes.clone())
             }
-            crate::durability::data::RelationalCheckpointMember::Carried { .. } => unreachable!(),
+            crate::durability::data::RelationalCheckpointMember::Carried { .. }
+            | crate::durability::data::RelationalCheckpointMember::Placed { .. } => unreachable!(),
         })
         .collect();
     let source = std::sync::Arc::new(ColdPinSource {

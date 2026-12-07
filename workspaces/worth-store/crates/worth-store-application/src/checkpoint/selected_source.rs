@@ -122,6 +122,28 @@ impl SelectedHomeSource {
         });
         Ok((manifest, anchor_generation))
     }
+    /// The Home anchor's current generation, 0 when absent, read through
+    /// this source's reader without reading the manifest payload. Waits for
+    /// the cut; a freshly captured source has no other holder.
+    pub(crate) fn anchor_generation(
+        &self,
+        serving: &ServingPhysicalRuntime,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<u64, Denial> {
+        let cut = self
+            .backing
+            .cut
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let records = serving.anchored_records().map_err(Denial::Unavailable)?;
+        let reader = cut.reader.as_ref().ok_or(Denial::ReadSourceBusy)?;
+        let anchor = AnchoredRecordName::new(crate::registry::CHECKPOINT_ANCHOR)
+            .expect("closed Home anchor");
+        Ok(records
+            .open_payload_from(reader, request, anchor, 1 << 30)
+            .map_err(read::anchor_denial)?
+            .map_or(0, |stream| stream.observed_generation()))
+    }
     pub(crate) fn journal_head(
         &self,
         serving: &ServingPhysicalRuntime,

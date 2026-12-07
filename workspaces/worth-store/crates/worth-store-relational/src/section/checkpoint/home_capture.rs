@@ -9,7 +9,9 @@ use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIdentity;
 use worth_relational::facade::durability::{
     CompleteRelationalNativeCheckpoint, RelationalCheckpointAdmissionArtifact,
+    RelationalIsolatedMemberPlacement,
 };
+use worth_store::physical_runtime::AnchoredRecords;
 
 /// Original Native capture, its sealed image, and the SAME live selection fence.
 /// This phase has no serialized predecessor and cannot be selected or ACKed.
@@ -20,14 +22,24 @@ pub struct CapturedHomeRelationalSection {
 }
 
 impl RelationalSectionCompleteCheckpointPreparation {
+    /// Captures the Home's Complete section, staging each managed-index
+    /// chunk through `staging` as soon as it is encoded, so the capture
+    /// holds one chunk at a time. Finalizing `staging` publishes them.
     pub fn prepare_home(
         &self,
         home: HomeIdentity,
         world_through: [u64; 3],
         world_digest: [u8; 32],
+        staging: &mut super::RelationalCheckpointStaging,
+        records: &AnchoredRecords<'_>,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<CapturedHomeRelationalSection, Denial> {
-        let (complete, source, selection) = self.capture_native(request)?;
+        let mut sink = staging.capture_sink(records);
+        let captured = self.capture_native(
+            request,
+            RelationalIsolatedMemberPlacement::Streamed(&mut sink),
+        );
+        let (complete, source, selection) = captured.map_err(|denial| sink.attribute(denial))?;
         let mut custody =
             SectionSelectionCustody::prepare(&source, complete.checkpoint(), request)?;
         custody.selection = Some(selection);
@@ -59,7 +71,7 @@ impl RelationalStoreSection {
             Some(complete) => complete,
             None => {
                 self.complete_checkpoint_preparation()
-                    .capture_native(request)?
+                    .capture_native(request, RelationalIsolatedMemberPlacement::Retained)?
                     .0
             }
         };

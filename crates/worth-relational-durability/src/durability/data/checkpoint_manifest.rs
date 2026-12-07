@@ -87,7 +87,7 @@ impl RelationalCheckpointManifest {
             lineage_basis: self.lineage_basis.clone(),
             naming: self.naming.clone(),
             derived_indexes: self.derived_indexes,
-            managed_indexes: self.managed_indexes,
+            managed_indexes: self.managed_indexes.clone(),
             allocations: Default::default(),
         }
     }
@@ -121,7 +121,7 @@ pub struct RelationalCheckpointManifestDraft {
     /// `CHK24`: paged per-branch persistent-naming and group state.
     pub naming: worth_relational_lineage::internal_port::lineage::naming_pages::CheckpointNamingState,
     pub derived_indexes: RelationalDurableMemberLocator,
-    pub managed_indexes: Option<RelationalDurableMemberLocator>,
+    pub managed_indexes: Vec<super::RelationalManagedIndexCheckpointEntry>,
     pub(in crate::internal_port::durability) allocations: ManifestMetadataAllocations,
 }
 
@@ -191,6 +191,11 @@ impl RelationalCheckpointManifestDraft {
                 .sum::<usize>()
             + self.record_identity.pages.len()
             + self.commits.pages.len()
+            + self
+                .managed_indexes
+                .iter()
+                .map(|entry| entry.chunks.len())
+                .sum::<usize>()
             + naming_members.len();
         let scratch =
             std::alloc::Layout::array::<RelationalDurableMemberLocator>(cap).map_err(|_| {
@@ -237,7 +242,9 @@ impl RelationalCheckpointManifestDraft {
             members.extend_from_slice(row.physical_members());
         }
         members.push(self.derived_indexes);
-        members.extend(self.managed_indexes);
+        for entry in &self.managed_indexes {
+            members.extend_from_slice(&entry.chunks);
+        }
         members.extend_from_slice(&self.record_identity.pages);
         members.extend(self.commits.page_members());
         members.extend(naming_members);

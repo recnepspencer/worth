@@ -5,7 +5,7 @@
 -- proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:22-73 sha256:a3f7cb70fd78e9f2281674c989c42e6cc10989ef5c319cffb3f626abeb9b049b
 -- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:261-289 sha256:99f38a59fdb903d2f2b9f0638e9cb3a1eff5b7174e811c4d2bbfe9c67b675502
 -- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:31-84 sha256:71787af0f1eff45841a0a7196c177a530621036d583c0117ed342b209b2b2a51
--- proof-mirror: crates/worth-relational-durability/src/durability/derived_index_artifacts/cold_checkpoint.rs:207-218 sha256:1592df34989deb5fafc041e66b5c51183ebeb760d44808ba711177b2f33e3f52
+-- proof-mirror: crates/worth-relational-durability/src/durability/derived_index_artifacts/cold_checkpoint.rs:227-238 sha256:1592df34989deb5fafc041e66b5c51183ebeb760d44808ba711177b2f33e3f52
 -- proof-mirror: crates/worth-relational-indexes/src/runtime/state/subsystems/indexing/checkpoint_image/captured_inputs.rs:45-59 sha256:f3f51357ba7a3e0e41e5f77161b6ac6f15fd8ebb7b1075bb3a32549ae3f3a2d5
 -- proof-mirror: crates/worth-relational-durability/src/durability/derived_index_artifacts/original_capture.rs:40-49 sha256:b9f8076918f4298d968f8ca35ce3f66cdc624de4e04bb849aaa504b79b41664d
 import LazyColdReopen.TimeM

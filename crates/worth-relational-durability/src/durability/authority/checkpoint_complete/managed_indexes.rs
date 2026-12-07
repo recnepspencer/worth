@@ -1,31 +1,52 @@
-//! Seal managed Source material through the Complete derived-index member.
+//! Seal managed Source material as `CHK32` managed-index entries.
+//!
+//! Each artifact is chunked as soon as its provider encodes it and dropped
+//! before the next is encoded. A chunk the destination already selects is
+//! carried; a streamed placement hands every other chunk to the destination
+//! at once, so the capture holds one artifact and one chunk at a time. Prior
+//! entries the capture did not reopen are carried by locator, without a read.
+use super::super::checkpoint_components::CapturedCompleteComponents;
 use crate::durability::data::{
-    RelationalCheckpointArtifactPolicy, RelationalCheckpointDirectory,
-    RelationalCheckpointManifest, RelationalCheckpointMember,
+    RelationalCheckpointArtifactPolicy, RelationalCheckpointManifest, RelationalCheckpointMember,
+    RelationalIsolatedMemberPlacement, RelationalManagedIndexCheckpointEntry as Entry,
 };
-use crate::durability::derived_index_artifacts::{
-    cold_checkpoint::read_managed_member, managed_position::position,
+use crate::durability::derived_index_artifacts::managed_position::position;
+use crate::durability::log::native_checkpoint_codec::managed_index_chunks::{
+    emit_chunks, MANAGED_INDEX_CHUNK_PAYLOAD_BYTES,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use super::super::checkpoint_components::CapturedCompleteComponents;
-use worth_execution::ExecutionRequest;
-use worth_relational_branch::internal_port::validation::candidate_source::image::checkpoint::ManagedIndexCheckpointArtifact;
+use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
+use worth_relational_branch::internal_port::validation::candidate_source::image::checkpoint::{
+    ManagedIndexCheckpointArtifact, ManagedIndexCheckpointPosition,
+};
 use worth_relational_contracts::internal_port::durability::data::native_checkpoint_capture_denial::{
     capture_stop, RelationalNativeCheckpointCaptureDenial as Denial,
 };
-use worth_relational_contracts::internal_port::durability::data::recovery_stop::RelationalRecoveryStop;
-use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator;
 use worth_relational_contracts::internal_port::durability::data::recovery_errors::{
     DurabilityError, RecoveryFailureClass,
 };
+use worth_relational_contracts::internal_port::durability::data::recovery_stop::{
+    map_stop, RelationalRecoveryStop as Stop,
+};
+use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator as Locator;
 
+type Members = ExecutionOrderedMap<Locator, RelationalCheckpointMember>;
+
+/// Every managed-index entry of the next checkpoint, its chunk members
+/// added to `members`.
 pub(super) fn capture(
     components: &CapturedCompleteComponents,
-    prior: Option<&RelationalCheckpointDirectory>,
+    prior: Option<&RelationalCheckpointManifest>,
     placement: &RelationalCheckpointArtifactPolicy<'_>,
+    isolated: &mut RelationalIsolatedMemberPlacement<'_>,
+    members: &mut Members,
     execution: &ExecutionRequest<'_, '_>,
-) -> Result<Vec<ManagedIndexCheckpointArtifact>, Denial> {
-    let mut artifacts = Vec::new();
+) -> Result<Vec<Entry>, Denial> {
+    let current = placement.current_members().unwrap_or_default();
+    let mut entries = Vec::new();
+    // One entry per identity: a reader takes the first, so a repeat is
+    // neither encoded nor staged.
+    let mut identities = BTreeSet::new();
     for (basis, root) in components.observations() {
         let Some(image) = root.managed_source_image.for_branch(basis.branch_id()) else {
             continue;
@@ -38,30 +59,136 @@ pub(super) fn capture(
         else {
             continue;
         };
-        image
-            .append_checkpoint_artifacts(execution, &position, &mut artifacts)
-            .map_err(failure)?;
+        image.visit_checkpoint_artifacts(execution, &position, failure, |artifact| {
+            if !identities.insert((artifact.program, artifact.scope, artifact.position.branch_lineage)) {
+                return Ok(());
+            }
+            let chunks = place_artifact(&artifact, &current, isolated, members, execution)?;
+            entries.try_reserve(1).map_err(|_| allocation())?;
+            entries.push(Entry {
+                program: artifact.program,
+                scope: artifact.scope,
+                position: artifact.position,
+                chunks,
+            });
+            Ok(())
+        })?;
     }
-    // With no newly captured roots the selected member can be carried without I/O.
-    if !artifacts.is_empty()
-        && let Some(directory) = prior
-        && let Some(member) = selected_member(&directory.manifest, placement)
-    {
-        match read_managed_member(directory, member, execution) {
-            Ok(prior) => retain_unopened(components, &mut artifacts, prior)?,
-            Err(RelationalRecoveryStop::Durability(error))
-                if error.storage_unavailable.is_some() => {}
-            Err(stop) => return Err(capture_stop(stop)),
-        }
-    }
-    Ok(artifacts)
+    carry_unopened(
+        components,
+        prior,
+        &current,
+        &mut entries,
+        members,
+        execution,
+    )?;
+    Ok(entries)
 }
 
-fn retain_unopened(
+/// Chunks one artifact and records each chunk member: carried when the
+/// destination already selects it, otherwise placed as `isolated` directs.
+fn place_artifact(
+    artifact: &ManagedIndexCheckpointArtifact,
+    current: &BTreeSet<Locator>,
+    isolated: &mut RelationalIsolatedMemberPlacement<'_>,
+    members: &mut Members,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<Vec<Locator>, Denial> {
+    let mut chunks = Vec::new();
+    let mut refused = false;
+    let emitted = emit_chunks(
+        artifact,
+        MANAGED_INDEX_CHUNK_PAYLOAD_BYTES,
+        execution,
+        |locator, bytes| {
+            chunks.try_reserve(1).map_err(|_| capture_allocation())?;
+            chunks.push(locator);
+            if members.get(&locator).is_some() {
+                return Ok(());
+            }
+            let member = if current.contains(&locator) {
+                RelationalCheckpointMember::Carried { locator }
+            } else {
+                match isolated {
+                    RelationalIsolatedMemberPlacement::Retained => {
+                        RelationalCheckpointMember::New { locator, bytes }
+                    }
+                    RelationalIsolatedMemberPlacement::Streamed(sink) => {
+                        sink.place(locator, bytes).map_err(|_| {
+                            refused = true;
+                            placement_refused()
+                        })?;
+                        RelationalCheckpointMember::Placed { locator }
+                    }
+                }
+            };
+            members
+                .insert_cloned_native_for_request(&locator, &member, *execution)
+                .map_err(map_stop)
+        },
+    );
+    if refused {
+        return Err(Denial::IsolatedMemberPlacement);
+    }
+    emitted.map_err(capture_stop)?;
+    Ok(chunks)
+}
+
+/// Carries each prior entry the destination still selects whole and this
+/// capture did not encode again. When the capture encoded any artifact, an
+/// entry is carried only at its branch's exact current position.
+fn carry_unopened(
     components: &CapturedCompleteComponents,
-    artifacts: &mut Vec<ManagedIndexCheckpointArtifact>,
-    prior: Vec<ManagedIndexCheckpointArtifact>,
+    prior: Option<&RelationalCheckpointManifest>,
+    current: &BTreeSet<Locator>,
+    entries: &mut Vec<Entry>,
+    members: &mut Members,
+    execution: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
+    let Some(prior) = prior else {
+        return Ok(());
+    };
+    let exact = if entries.is_empty() {
+        None
+    } else {
+        Some(exact_positions(components)?)
+    };
+    let mut covered = entries.iter().map(Entry::key).collect::<BTreeSet<_>>();
+    for entry in &prior.managed_indexes {
+        execution
+            .consult()
+            .map_err(|cause| Denial::Request(cause.into()))?;
+        let at_exact_position = exact
+            .as_ref()
+            .is_none_or(|exact| exact.get(&entry.position.branch_lineage) == Some(&entry.position));
+        if !(!entry.chunks.is_empty()
+            && entry.chunks.iter().all(|chunk| current.contains(chunk))
+            && at_exact_position
+            && covered.insert(entry.key()))
+        {
+            continue;
+        }
+        for &locator in &entry.chunks {
+            if members.get(&locator).is_none() {
+                members
+                    .insert_cloned_native_for_request(
+                        &locator,
+                        &RelationalCheckpointMember::Carried { locator },
+                        *execution,
+                    )
+                    .map_err(|cause| capture_stop(map_stop(cause)))?;
+            }
+        }
+        entries.try_reserve(1).map_err(|_| allocation())?;
+        entries.push(entry.clone());
+    }
+    Ok(())
+}
+
+/// Each captured branch lineage's exact current managed position.
+fn exact_positions(
+    components: &CapturedCompleteComponents,
+) -> Result<BTreeMap<[u8; 32], ManagedIndexCheckpointPosition>, Denial> {
     let mut exact = BTreeMap::new();
     for (basis, root) in components.observations() {
         if let Some(position) = position(basis, root.schema_authority().schema_version())
@@ -70,58 +197,26 @@ fn retain_unopened(
             exact.insert(position.branch_lineage, position);
         }
     }
-    let key = |artifact: &ManagedIndexCheckpointArtifact| {
-        (
-            artifact.program,
-            artifact.scope,
-            artifact.position.branch_lineage,
-        )
-    };
-    let mut covered = artifacts.iter().map(key).collect::<BTreeSet<_>>();
-    artifacts.extend(prior.into_iter().filter(|artifact| {
-        exact.get(&artifact.position.branch_lineage) == Some(&artifact.position)
-            && covered.insert(key(artifact))
-    }));
-    Ok(())
-}
-
-fn selected_member(
-    prior: &RelationalCheckpointManifest,
-    placement: &RelationalCheckpointArtifactPolicy<'_>,
-) -> Option<RelationalDurableMemberLocator> {
-    let RelationalCheckpointArtifactPolicy::ExternalMembers {
-        current_members, ..
-    } = placement;
-    prior
-        .managed_indexes
-        .filter(|locator| current_members.contains(locator))
+    Ok(exact)
 }
 
 fn failure(detail: String) -> Denial {
     DurabilityError::new(RecoveryFailureClass::CorruptCheckpoint, detail).into()
 }
-
-/// A cold checkpoint can advance without demanding an unopened posting member.
-pub(super) fn carry_if_unopened(
-    metadata: &mut super::metadata::CheckpointMetadataMembers,
-    prior: Option<&RelationalCheckpointManifest>,
-    placement: &RelationalCheckpointArtifactPolicy<'_>,
-    execution: &ExecutionRequest<'_, '_>,
-) -> Result<(), Denial> {
-    if metadata.managed_indexes.is_some() {
-        return Ok(());
-    }
-    let Some(locator) = prior.and_then(|manifest| selected_member(manifest, placement)) else {
-        return Ok(());
-    };
-    metadata
-        .members
-        .insert_cloned_native_for_request(
-            &locator,
-            &RelationalCheckpointMember::Carried { locator },
-            *execution,
-        )
-        .map_err(super::metadata::map_stop)?;
-    metadata.managed_indexes = Some(locator);
-    Ok(())
+fn allocation() -> Denial {
+    capture_stop(capture_allocation())
+}
+fn capture_allocation() -> Stop {
+    Stop::Request(
+        worth_relational_contracts::internal_port::execution::denial_cause::RelationalExecutionDenialCause::AllocationFailed,
+    )
+}
+/// Stands in for the sink's refusal inside the encoder; the capture reports
+/// `IsolatedMemberPlacement` instead.
+fn placement_refused() -> Stop {
+    DurabilityError::new(
+        RecoveryFailureClass::ColdStorageUnavailable,
+        "isolated member placement refused",
+    )
+    .into()
 }

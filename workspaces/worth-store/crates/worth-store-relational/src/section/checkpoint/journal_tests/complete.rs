@@ -15,18 +15,33 @@ fn serial_request() -> SerialRequest {
 /// The one production preparation: the Home admission image is sealed from the
 /// actual capture, then bound with the caller's World companion. This layer
 /// owns no World, so the coordinates and companion are opaque fixture values.
+/// These sections declare no managed index, so their capture stages nothing
+/// and the session is released unused.
 fn prepare_home_section(
     preparation: &crate::RelationalSectionCompleteCheckpointPreparation,
+    serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<crate::PreparedCompleteRelationalSection, Denial> {
-    preparation
-        .prepare_home(
-            worth_foundational::facade::HomeIdentity::from_observed_bytes([7; 16]).unwrap(),
-            [1, 0, 0],
-            [9; 32],
-            execution,
-        )?
-        .bind_home_admission_section(b"world-companion", execution)
+    let records = serving.anchored_records().unwrap();
+    let mut staging = crate::RelationalCheckpointStaging::begin(
+        &records,
+        AnchoredRecordName::new("home.checkpoint.staging").unwrap(),
+        0,
+        worth_store_testkit_store::fixture::placement(),
+        PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
+    )
+    .unwrap();
+    let captured = preparation.prepare_home(
+        worth_foundational::facade::HomeIdentity::from_observed_bytes([7; 16]).unwrap(),
+        [1, 0, 0],
+        [9; 32],
+        &mut staging,
+        &records,
+        execution,
+    )?;
+    assert_eq!(staging.staged_chunks().len(), 0);
+    staging.abort(&records).unwrap();
+    captured.bind_home_admission_section(b"world-companion", execution)
 }
 
 fn section(
@@ -91,10 +106,14 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
     let serial = serial_request();
     let execution = &ExecutionRequest::serial(&serial);
     let (_directory, section, selected) = section(execution);
-    let prepared =
-        prepare_home_section(&section.complete_checkpoint_preparation(), execution).unwrap();
+    let prepared = prepare_home_section(
+        &section.complete_checkpoint_preparation(),
+        &section.serving,
+        execution,
+    )
+    .unwrap();
     assert_eq!(prepared.covered().0, 1);
-    let native_magic = b"WORTH-REL-CHK31\n";
+    let native_magic = b"WORTH-REL-CHK32\n";
     let admission = prepared.admission_section().concat();
     assert_eq!(admission.len(), prepared.admission_section_len());
     assert!(admission
@@ -159,6 +178,7 @@ fn weak_complete_preparation_preserves_close_stop_resume_and_owner_loss() {
     let serial = serial_request();
     let execution = &ExecutionRequest::serial(&serial);
     let (_directory, section, selected) = section(execution);
+    let serving = section.serving.clone();
     let preparation = section.complete_checkpoint_preparation();
     let idle = preparation.clone();
     let stopped = CancellationSource::new();
@@ -166,12 +186,16 @@ fn weak_complete_preparation_preserves_close_stop_resume_and_owner_loss() {
         SerialRequest::from_memory(SerialMemoryBudget::new(None), stopped.token(), None);
     stopped.cancel();
     assert!(matches!(
-        prepare_home_section(&preparation, &ExecutionRequest::serial(&stopped_serial)),
+        prepare_home_section(
+            &preparation,
+            &serving,
+            &ExecutionRequest::serial(&stopped_serial)
+        ),
         Err(Denial::Execution(
             worth_execution::WorkCeilingDenial::Stopped(_)
         ))
     ));
-    let prepared = prepare_home_section(&preparation, execution).unwrap();
+    let prepared = prepare_home_section(&preparation, &serving, execution).unwrap();
     let retirement = crate::PreparedRelationalSectionClose::prepare(execution).unwrap();
     let (section, retirement, cause) = match section.prepare_close(retirement, execution) {
         Err(refused) => refused,
@@ -189,7 +213,7 @@ fn weak_complete_preparation_preserves_close_stop_resume_and_owner_loss() {
         });
     assert!(
         matches!(
-            prepare_home_section(&preparation, execution),
+            prepare_home_section(&preparation, &serving, execution),
             Err(Denial::Capture(_))
         ),
         "stopped Native owner cannot prepare through a weak port"
@@ -197,13 +221,13 @@ fn weak_complete_preparation_preserves_close_stop_resume_and_owner_loss() {
     let (section, _retirement) = closing
         .resume()
         .unwrap_or_else(|_| panic!("reversible preparation retains the same serving owner"));
-    let prepared = prepare_home_section(&idle, execution).unwrap();
+    let prepared = prepare_home_section(&idle, &serving, execution).unwrap();
     assert_eq!(prepared.covered().0, 1);
     drop(prepared);
     drop(selected);
     drop(section);
     assert!(matches!(
-        prepare_home_section(&preparation, execution),
+        prepare_home_section(&preparation, &serving, execution),
         Err(Denial::OwnerUnavailable)
     ));
 }
@@ -214,6 +238,7 @@ fn owned_visibility_cache_retires_before_external_capture_recheck_and_source_sea
     let serial = serial_request();
     let execution = &ExecutionRequest::serial(&serial);
     let (_directory, section, _selected) = section(execution);
+    let serving = section.serving.clone();
     let native = section.runtime();
     let (_, basis) = native
         .observe_branch(&native.main_branch_identity())
@@ -233,8 +258,7 @@ fn owned_visibility_cache_retires_before_external_capture_recheck_and_source_sea
     native.snapshots().release_snapshot(&snapshot).unwrap();
     drop(snapshot);
     let preparation = section.complete_checkpoint_preparation();
-    let capture = prepare_home_section(&preparation, execution).unwrap();
-    let serving = section.serving.clone();
+    let capture = prepare_home_section(&preparation, &serving, execution).unwrap();
     let retirement = crate::PreparedRelationalSectionClose::prepare(execution).unwrap();
     let mut closing = section
         .prepare_close(retirement, execution)
@@ -261,7 +285,7 @@ fn owned_visibility_cache_retires_before_external_capture_recheck_and_source_sea
         Ok(_) => panic!("retiring the actual cache forbids service restoration"),
     };
     assert!(matches!(
-        prepare_home_section(&preparation, execution),
+        prepare_home_section(&preparation, &serving, execution),
         Err(Denial::Capture(_))
     ));
     assert_eq!(capture.covered().0, 1);

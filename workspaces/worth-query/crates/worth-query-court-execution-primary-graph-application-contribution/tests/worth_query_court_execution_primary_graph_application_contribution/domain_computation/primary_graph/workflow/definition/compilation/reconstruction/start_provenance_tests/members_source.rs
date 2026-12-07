@@ -27,7 +27,8 @@ pub(super) fn from_checkpoint(
         .iter()
         .map(|member| match member {
             RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-            RelationalCheckpointMember::Carried { .. } => {
+            RelationalCheckpointMember::Carried { .. }
+            | RelationalCheckpointMember::Placed { .. } => {
                 panic!("standalone external capture owns all of its members")
             }
         })

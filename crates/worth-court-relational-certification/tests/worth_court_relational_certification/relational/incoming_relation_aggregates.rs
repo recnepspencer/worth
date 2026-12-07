@@ -270,6 +270,9 @@ fn fork_and_durable_tail_preserve_exact_branch_aggregate_state() {
         .map(|member| match member {
             RelationalCheckpointMember::New { locator, .. }
             | RelationalCheckpointMember::Carried { locator } => *locator,
+            RelationalCheckpointMember::Placed { .. } => {
+                unreachable!("these captures retain their isolated members")
+            }
         })
         .collect();
     medium.file_checkpoint(first_checkpoint);

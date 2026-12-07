@@ -20,6 +20,8 @@ pub(crate) fn checkpoint(
         worth_foundational::facade::HomeIdentity,
         [u64; 3],
         [u8; 32],
+        &mut worth_store_relational::RelationalCheckpointStaging,
+        &worth_store::physical_runtime::AnchoredRecords<'_>,
     ) -> Result<
         worth_store_relational::CapturedHomeRelationalSection,
         worth_store_relational::RelationalSectionCheckpointDenial,
@@ -60,6 +62,8 @@ pub(crate) fn without_reclaim(
         worth_foundational::facade::HomeIdentity,
         [u64; 3],
         [u8; 32],
+        &mut worth_store_relational::RelationalCheckpointStaging,
+        &worth_store::physical_runtime::AnchoredRecords<'_>,
     ) -> Result<
         worth_store_relational::CapturedHomeRelationalSection,
         worth_store_relational::RelationalSectionCheckpointDenial,

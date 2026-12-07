@@ -31,6 +31,11 @@ pub enum RelationalSectionCheckpointDenial {
     MemberSelection(crate::RelationalStoreMemberSelectionDenial),
     StaleCapture,
     MissingCarriedMember,
+    /// A member the capture placed is not one this checkpoint's staging
+    /// session made durable.
+    MissingStagedMember,
+    /// The staging session refused one of the capture's isolated chunks.
+    Staging(RelationalCheckpointStagingDenial),
     SizeLimit,
     Allocation(std::collections::TryReserveError),
     Acknowledgement(

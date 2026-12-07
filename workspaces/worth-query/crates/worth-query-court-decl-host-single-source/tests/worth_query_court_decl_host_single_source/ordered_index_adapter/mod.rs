@@ -130,6 +130,7 @@ pub struct Configuration {
     require_title_footprint: bool,
     ranked_emissions: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
     ranked_checkpoint_damage: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ranked_trigrams: bool,
 }
 
 impl ApplicationSchemaContribution<DaymarkSchema> for Contribution {
@@ -175,6 +176,7 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
                 ranked_disclosure_court::persisted_ranking::provider::CheckpointTitles::new(
                     configuration.ranked_emissions,
                     configuration.ranked_checkpoint_damage,
+                    configuration.ranked_trigrams,
                 ),
             )
             .install()?;
@@ -273,6 +275,16 @@ pub(super) fn seed_workspace(
     >,
     initial_tasks: &[(u64, &str, i64, i64)],
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+    bind_operator(graph, installed)?;
+    seed_workspace_tasks(graph, "main", initial_tasks)
+}
+
+pub(super) fn bind_operator(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<DaymarkSchema>,
+    installed: &worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema<
+        DaymarkSchema,
+    >,
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     graph.bind_principal(
         &installed
             .principal_binding(PrincipalBinding::reference())
@@ -281,11 +293,19 @@ pub(super) fn seed_workspace(
         1_u64,
         operator_identity(),
         WorthQueryPrincipalMappingStatus::Enabled,
-    )?;
+    )
+}
+
+/// One operator-edited workspace holding `initial_tasks`; task keys are global.
+pub(super) fn seed_workspace_tasks(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<DaymarkSchema>,
+    workspace: &str,
+    initial_tasks: &[(u64, &str, i64, i64)],
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(
             Workspace::reference(),
-            WorthQueryApplicationEntityKey::new("main").unwrap(),
+            WorthQueryApplicationEntityKey::new(workspace).unwrap(),
         )
         .field(
             select_field::<_, _, _, String, _, _>(
@@ -294,14 +314,14 @@ pub(super) fn seed_workspace(
                 WorkspaceFacts,
                 "WorkspaceKey",
             ),
-            "main".to_owned(),
+            workspace.to_owned(),
         ),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         authorization::WorkspaceEditor::reference(),
-        "operator-edits-main",
+        format!("operator-edits-{workspace}"),
         WorthQueryApplicationEntityKey::new("operator").unwrap(),
-        WorthQueryApplicationEntityKey::new("main").unwrap(),
+        WorthQueryApplicationEntityKey::new(workspace).unwrap(),
     ))?;
     for &(key, title, start_min, end_min) in initial_tasks {
         let id = format!("task-{key}");
@@ -330,7 +350,7 @@ pub(super) fn seed_workspace(
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             ContainsTask::reference(),
             format!("contains-{key}"),
-            WorthQueryApplicationEntityKey::new("main").unwrap(),
+            WorthQueryApplicationEntityKey::new(workspace).unwrap(),
             WorthQueryApplicationEntityKey::new(id).unwrap(),
         ))?;
     }

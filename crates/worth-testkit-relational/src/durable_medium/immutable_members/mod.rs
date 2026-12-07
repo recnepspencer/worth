@@ -208,6 +208,9 @@ impl ImmutableCheckpointMemberSource {
                         "carried placement has its original bytes"
                     );
                 }
+                Member::Placed { .. } => {
+                    panic!("test-medium captures retain their isolated members")
+                }
             }
         }
         self.with_physical_members(members)
@@ -231,6 +234,9 @@ impl ImmutableCheckpointMemberSource {
                         .expect("selected carried member has actual prior bytes")
                         .clone(),
                 ),
+                Member::Placed { .. } => {
+                    panic!("test-medium captures retain their isolated members")
+                }
             })
             .collect();
         self.with_physical_members(members)

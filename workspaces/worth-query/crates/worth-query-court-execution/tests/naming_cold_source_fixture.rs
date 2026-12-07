@@ -36,7 +36,8 @@ impl ExternalColdSource {
                 RelationalCheckpointMember::New { locator, bytes } => {
                     members.insert(*locator, bytes.clone());
                 }
-                RelationalCheckpointMember::Carried { .. } => {
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => {
                     panic!("first external checkpoint must emit all members")
                 }
             }

@@ -1,4 +1,5 @@
 mod cadence;
+mod chunk_staging;
 pub(crate) mod close_settlement;
 pub(crate) mod discard_for_test;
 mod input_memory;

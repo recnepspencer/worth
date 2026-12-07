@@ -174,7 +174,8 @@ pub(super) fn reopen(
             .iter()
             .map(|member| match member {
                 RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-                RelationalCheckpointMember::Carried { .. } => {
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => {
                     panic!("first capture owns every member")
                 }
             })

@@ -30,7 +30,7 @@ pub struct RelationalNativeCheckpoint {
     captured_sections: Option<NativeCheckpointSectionBytes>,
     captured_coverage: Option<NativeCheckpointCoverage>,
     members: super::CapturedCheckpointMembers,
-    managed_index_member: Option<RelationalDurableMemberLocator>,
+    isolated_members: Arc<[RelationalDurableMemberLocator]>,
     publications: CapturedRegionPublications,
     manifest_publication: Option<crate::runtime::state::subsystems::durability::checkpoint_selection::RelationalCheckpointManifestPublication>,
     canonical_publication:
@@ -68,7 +68,7 @@ impl Clone for RelationalNativeCheckpoint {
             captured_sections: self.captured_sections,
             captured_coverage: self.captured_coverage,
             members: self.members.clone(),
-            managed_index_member: self.managed_index_member,
+            isolated_members: self.isolated_members.clone(),
             publications: self.publications.clone(),
             manifest_publication: self.manifest_publication.clone(),
             canonical_publication: self.canonical_publication.clone(),
@@ -105,7 +105,7 @@ impl RelationalNativeCheckpoint {
             captured_sections: None,
             captured_coverage: None,
             members: Default::default(),
-            managed_index_member: None,
+            isolated_members: Arc::new([]),
             publications: Default::default(),
             manifest_publication: None,
             canonical_publication: None,
@@ -130,7 +130,7 @@ impl RelationalNativeCheckpoint {
             captured_sections: None,
             captured_coverage: None,
             members: Default::default(),
-            managed_index_member: None,
+            isolated_members: Arc::new([]),
             publications: Default::default(),
             manifest_publication: None,
             canonical_publication: None,
@@ -148,17 +148,21 @@ impl RelationalNativeCheckpoint {
         self.members.entries()
     }
 
-    /// This derived member can be rebuilt from canonical rows. Place it in a
-    /// separate extent so damaged posting bytes cannot damage canonical records.
-    pub fn managed_index_member(&self) -> Option<RelationalDurableMemberLocator> {
-        self.managed_index_member
+    /// The managed-index chunk members, in locator order. They can be
+    /// rebuilt from canonical rows: place each in a separate extent so
+    /// damaged posting bytes cannot damage canonical records.
+    pub fn isolated_members(&self) -> &[RelationalDurableMemberLocator] {
+        &self.isolated_members
     }
 
-    pub(crate) fn with_managed_index_member(
+    pub(crate) fn with_isolated_members(
         mut self,
-        member: Option<RelationalDurableMemberLocator>,
+        members: impl Iterator<Item = RelationalDurableMemberLocator>,
     ) -> Self {
-        self.managed_index_member = member;
+        let mut members = members.collect::<Vec<_>>();
+        members.sort_unstable();
+        members.dedup();
+        self.isolated_members = members.into();
         self
     }
 
@@ -340,7 +344,7 @@ impl RelationalNativeCheckpoint {
             bytes,
             region,
             members: Default::default(),
-            managed_index_member: None,
+            isolated_members: Arc::new([]),
             publications: Default::default(),
             manifest_publication: None,
             canonical_publication: None,

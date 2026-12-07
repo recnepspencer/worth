@@ -80,6 +80,7 @@ fn capture_indexes(
             current_members: members,
             source: Some(source.medium.clone()),
         },
+        worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
     )
 }
 
@@ -130,7 +131,7 @@ fn recovered_indexes(
     let payload = image
         .checkpoint()
         .bytes()
-        .strip_prefix(b"WORTH-REL-CHK31\n")
+        .strip_prefix(b"WORTH-REL-CHK32\n")
         .unwrap();
     let member = rmp_serde::from_slice(crate::messagepack_value_spans::field(
         crate::messagepack_value_spans::field(payload, "manifest"),
@@ -326,6 +327,7 @@ fn complete_fold_matches_original_relation_delete_with_snapshot_and_replay_pins(
                 current_members: &[],
                 source: None,
             },
+            worth_relational::facade::durability::RelationalIsolatedMemberPlacement::Retained,
         )
         .unwrap();
     let image = partition_image(

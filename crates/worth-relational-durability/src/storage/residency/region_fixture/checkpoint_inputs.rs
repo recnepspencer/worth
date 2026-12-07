@@ -66,7 +66,8 @@ pub(super) fn readmit(
                     RelationalCheckpointMember::New { locator, bytes } => {
                         (*locator, bytes.to_vec())
                     }
-                    RelationalCheckpointMember::Carried { .. } => {
+                    RelationalCheckpointMember::Carried { .. }
+                    | RelationalCheckpointMember::Placed { .. } => {
                         panic!("fresh memory checkpoint must own every member's actual bytes")
                     }
                 })

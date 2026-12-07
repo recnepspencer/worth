@@ -98,7 +98,13 @@ pub(super) fn query(
         .order_by(task_key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
-pub(super) struct TitleTerms(pub(super) Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>);
+/// Each title word is a ranked term. With `trigrams`, every three-byte window
+/// of the title is also posted under `tri:`, a grep probe that leaves BM25
+/// document length (the word count) unchanged.
+pub(super) struct TitleTerms {
+    pub(super) emissions: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    pub(super) trigrams: bool,
+}
 
 impl WorthQueryMultikeyIndexDomain<DaymarkSchema, RankedTitles> for TitleTerms {
     type Key = String;
@@ -114,16 +120,28 @@ impl WorthQueryMultikeyIndexDomain<DaymarkSchema, RankedTitles> for TitleTerms {
         WorthQueryMultikeyRowEmission<String>,
         WorthQueryManagedIndexProviderStop<Self::Denial>,
     > {
-        if let Some(emissions) = &self.0 {
+        if let Some(emissions) = &self.emissions {
             emissions.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         row.with_text(task_title(), |title| {
-            let terms: Vec<_> = title
+            let mut terms: Vec<_> = title
                 .split_ascii_whitespace()
                 .map(|word| (word.to_owned(), 1))
                 .collect();
+            let doc_len = terms.len() as u64;
+            if self.trigrams {
+                let mut windows = title
+                    .as_bytes()
+                    .windows(3)
+                    .filter_map(|window| std::str::from_utf8(window).ok())
+                    .map(|window| format!("tri:{window}"))
+                    .collect::<Vec<_>>();
+                windows.sort_unstable();
+                windows.dedup();
+                terms.extend(windows.into_iter().map(|window| (window, 1)));
+            }
             WorthQueryMultikeyRowEmission {
-                doc_len: terms.len() as u64,
+                doc_len,
                 postings: terms,
             }
         })

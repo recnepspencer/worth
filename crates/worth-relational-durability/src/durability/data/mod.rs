@@ -2,10 +2,10 @@ use worth_relational_contracts::internal_port as contracts;
 pub mod commit_index_access;
 pub use worth_relational_branch::internal_port::history::commit::paged_index::CheckpointCommitIndex;
 pub mod checkpoint_roots;
+pub use crate::durability::authority::CompleteRelationalNativeCheckpoint;
 pub(crate) use checkpoint_roots::{
     CheckpointRoots, PreparedCheckpointRoot, PreparedCheckpointRoots, RelationalCheckpointRoot,
 };
-pub use crate::durability::authority::CompleteRelationalNativeCheckpoint;
 pub(in crate::internal_port::durability) use native_checkpoint::OriginalCheckpointRead;
 pub mod branch_root_schema_images;
 pub mod checkpoint_coverage;
@@ -30,6 +30,8 @@ pub(crate) use worth_relational_lineage::internal_port::durability::data::lineag
 pub(crate) use worth_relational_storage::internal_port::storage::data::history_member_directory::{
     RelationalCheckpointHistoryDependency, RelationalHistoryMemberDirectory,
 };
+pub mod isolated_member_placement;
+pub mod managed_index_checkpoint;
 pub mod native_checkpoint;
 pub use contracts::durability::data::{recovery_errors, recovery_verification};
 pub mod recovery_branch_transitions;
@@ -51,6 +53,11 @@ pub use contracts::durability::data::recovery_errors::{
 };
 pub use contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 pub use contracts::durability::data::recovery_verification::RecoveryVerificationMode;
+pub use isolated_member_placement::{
+    RelationalIsolatedMemberPlacement, RelationalIsolatedMemberRefusal,
+    RelationalIsolatedMemberSink,
+};
+pub use managed_index_checkpoint::RelationalManagedIndexCheckpointEntry;
 pub use native_checkpoint::{
     NativeCheckpointSectionBytes, RelationalCheckpointComponentRoster, RelationalNativeCheckpoint,
 };

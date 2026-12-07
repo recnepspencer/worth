@@ -12,7 +12,10 @@ impl ApplicationHomeCheckpointOperation {
             Some(&self.world),
             Some(&self.signal),
             request,
-            |home, through, digest| self.native.prepare_home(home, through, digest, request),
+            |home, through, digest, staging, records| {
+                self.native
+                    .prepare_home(home, through, digest, staging, records, request)
+            },
             Some(&observer),
             None,
             None,
@@ -29,7 +32,10 @@ impl ApplicationHomeCheckpointOperation {
             Some(&self.world),
             Some(&self.signal),
             request,
-            |home, through, digest| self.native.prepare_home(home, through, digest, request),
+            |home, through, digest, staging, records| {
+                self.native
+                    .prepare_home(home, through, digest, staging, records, request)
+            },
             None,
             None,
             Some(&observer),

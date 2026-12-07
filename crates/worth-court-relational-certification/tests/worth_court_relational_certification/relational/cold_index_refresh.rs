@@ -137,7 +137,7 @@ fn reopened(execution: &ExecutionRequest<'_, '_>) -> Reopened {
     let manifest = rmp_serde::from_slice::<Checkpoint>(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK31\n")
+            .strip_prefix(b"WORTH-REL-CHK32\n")
             .unwrap(),
     )
     .unwrap()
@@ -149,7 +149,8 @@ fn reopened(execution: &ExecutionRequest<'_, '_>) -> Reopened {
             .iter()
             .map(|member| match member {
                 RelationalCheckpointMember::New { locator, bytes } => (*locator, bytes.clone()),
-                RelationalCheckpointMember::Carried { .. } => {
+                RelationalCheckpointMember::Carried { .. }
+                | RelationalCheckpointMember::Placed { .. } => {
                     panic!("the first capture owns its members")
                 }
             })
