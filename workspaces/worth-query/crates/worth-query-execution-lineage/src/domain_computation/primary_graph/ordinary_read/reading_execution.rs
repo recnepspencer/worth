@@ -10,6 +10,7 @@ use super::super::invariant_projection::{
     operation_reader::reading_observation::Observed, WorthQueryInvariantProjectionDenial,
     WorthQueryOperationProjectionDenialKind,
 };
+use super::observed::{ObservedReadingDenial, ObservedReadingSite};
 use super::projection::WorthQueryApplicationProjectionAuthority;
 use super::reading::{WorthQueryReading, WorthQuerySessionReading};
 use super::reading_key::{ReadingMemoAddress, ReadingMemoKey};
@@ -56,6 +57,8 @@ pub enum WorthQueryReadingDenial<Stopped> {
     SignalBasis(Box<worth_signal::facade::branch::SignalBranchBasisReadmissionDenial>),
     /// The node output was outside the reading's funded page or codec bounds.
     SignalOutput,
+    /// The reading could not sample its declared live input.
+    Observed(ObservedReadingDenial),
 }
 
 worth_query_admission::query_denial_report!(
@@ -74,6 +77,8 @@ worth_query_admission::query_denial_report!(
         Self::SignalTopology => (Unavailable),
         Self::SignalBasis(_) => (Unavailable),
         Self::SignalOutput => (InvalidInput),
+        Self::Observed(ObservedReadingDenial::PermissionDenied) => (Authorization),
+        Self::Observed(_) => (Unavailable),
     }
 );
 
@@ -156,8 +161,25 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 .mutation_product()
                 .expect("admitted operation retains its selected mutation lease")
         });
+        let observed_channel = R::OBSERVED_CHANNEL;
+        let observed_sample = observed_channel
+            .as_ref()
+            .map(|channel| {
+                channel.sample(
+                    &ObservedReadingSite {
+                        readings,
+                        runtime,
+                        execution: &execution,
+                        product,
+                        admission: &admission,
+                    },
+                    retained.is_none() && applied.is_none(),
+                )
+            })
+            .transpose()
+            .map_err(Denial::Observed)?;
         let key = memo
-            .filter(|_| applied.is_none())
+            .filter(|_| applied.is_none() && observed_channel.is_none())
             .map(|memo| {
                 ReadingMemoKey {
                     installation: self.graph.installation_contract_digest(),
@@ -178,9 +200,14 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             }
         }
         let observed = self
-            .observe_admitted(&execution, &admission, product, applied, |reader, root| {
-                reading.observe(reader, root, parameters)
-            })
+            .observe_admitted(
+                &execution,
+                &admission,
+                product,
+                applied,
+                observed_sample,
+                |reader, root| reading.observe(reader, root, parameters),
+            )
             .map_err(Denial::Projection)?;
         let branch = key.as_ref().map(|_| {
             product

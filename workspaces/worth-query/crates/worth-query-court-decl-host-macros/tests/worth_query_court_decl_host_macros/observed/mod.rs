@@ -1,16 +1,19 @@
 //! Public observed channels use the same authority and clock on each Home.
-mod cost;
-mod fixture;
+pub(super) mod fixture;
 mod reactive;
+mod reading;
 
 use std::time::Duration;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionTimeController,
-    observed::{ObservedDenial, ObservedPublication, ObservedValue},
+    eligibility::{WorthQueryAbilityEligibility, WorthQueryEligibilityQuestion},
+    observed::{ObservedDenial, ObservedPublication, ObservedReadingDenial, ObservedValue},
+    primary_graph::{WorthQueryReadingDenial, WorthQuerySessionReadingDenial},
+    WorthQueryReadDenial,
 };
 
 use crate::test_directory::TestDirectory;
-use fixture::{open, session, Sample, Status};
+use fixture::{open, session, source_ability, Local, Sample, SourceRow, Status};
 
 #[test]
 fn freshness_and_key_authority_agree_on_memory_and_directory_homes() {
@@ -21,11 +24,31 @@ fn freshness_and_key_authority_agree_on_memory_and_directory_homes() {
         let clock = time.clock();
         let home = open(path, &clock, 2);
         let first = session(&home, &clock, "first");
+        let scope = |key| {
+            WorthQueryEligibilityQuestion::new(
+                Local,
+                source_ability::Publish::reference(),
+                SourceRow::COL.source_id,
+                key,
+            )
+        };
+        assert_eq!(
+            first.eligibility(&scope(0)).unwrap(),
+            WorthQueryAbilityEligibility::Eligible
+        );
+        assert_eq!(
+            first.eligibility(&scope(2)).unwrap(),
+            WorthQueryAbilityEligibility::Denied
+        );
         let observed = first.observed();
         let before = home.committed_basis_version();
         let sample = Sample { pending: 7 };
         assert_eq!(
             observed.read::<Status<1>>(0).unwrap(),
+            ObservedValue::Absent
+        );
+        assert_eq!(
+            *first.read::<reading::SourceStatus>(&0, &()).unwrap(),
             ObservedValue::Absent
         );
         assert!(matches!(
@@ -48,6 +71,24 @@ fn freshness_and_key_authority_agree_on_memory_and_directory_homes() {
             })
             .unwrap();
         assert_eq!(receipt.observed_at, Duration::ZERO);
+        assert_eq!(
+            *first.read::<reading::SourceStatus>(&0, &()).unwrap(),
+            ObservedValue::Fresh {
+                value: sample,
+                observed_at: Duration::ZERO
+            }
+        );
+        assert!(matches!(
+            first
+                .pin_snapshot()
+                .unwrap()
+                .read::<reading::SourceStatus>(&0, &()),
+            Err(WorthQueryReadDenial::Reading(
+                WorthQuerySessionReadingDenial::Reading(WorthQueryReadingDenial::Observed(
+                    ObservedReadingDenial::LiveHeadRequired
+                ))
+            ))
+        ));
         assert_eq!(receipt.next_wake, Duration::from_secs(15));
         assert_eq!(
             observed.next_wake::<Status<1>>(0).unwrap(),
@@ -68,6 +109,13 @@ fn freshness_and_key_authority_agree_on_memory_and_directory_homes() {
         time.advance(Duration::from_secs(16)).unwrap();
         assert_eq!(
             observed.reader().read::<Status<1>>(0).unwrap(),
+            ObservedValue::Stale {
+                last_value: sample,
+                expired_at: Duration::from_secs(15),
+            }
+        );
+        assert_eq!(
+            *first.read::<reading::SourceStatus>(&0, &()).unwrap(),
             ObservedValue::Stale {
                 last_value: sample,
                 expired_at: Duration::from_secs(15),

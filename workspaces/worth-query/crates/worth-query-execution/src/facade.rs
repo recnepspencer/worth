@@ -163,7 +163,10 @@ pub mod branch_merge;
 pub mod domain_refusal;
 pub mod eligibility;
 pub mod observed {
-    pub use worth_query_execution_query::facade::domain_computation::authorization::eligibility::{
+    pub use worth_query_execution_lineage::facade::primary_graph::ordinary_read::observed::{
+        ObservedReadingChannel, ObservedReadingDenial,
+    };
+    pub use worth_query_execution_query::facade::primary_graph::application_runtime::observed::{
         ObservedDenial, WorthQueryObservedCall, WorthQueryObservedOutcome,
     };
     pub use worth_query_execution_runtime::facade::execution_runtime::product_world::{

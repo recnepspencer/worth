@@ -2,6 +2,8 @@ use worth_query_declaration::facade::application_schema::{
     observed::WorthObservedChannel, ApplicationBindingContext, ApplicationSchema,
 };
 
+use worth_query_execution_lineage::facade::primary_graph::ordinary_read::ObservedRegistrationDenial;
+
 use super::{
     WorthQueryApplicationContributionSetup, WorthQueryPrimaryGraphInstallationDenial as Denial,
     WorthQueryPrimaryGraphInstallationDenialKind as Kind,
@@ -24,6 +26,6 @@ impl<S: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, S> {
             .map_err(|cause| refuse(&cause))?;
         self.readings
             .register_observed::<S, C>()
-            .map_err(|cause| refuse(&cause))
+            .map_err(|cause: ObservedRegistrationDenial| refuse(&cause))
     }
 }

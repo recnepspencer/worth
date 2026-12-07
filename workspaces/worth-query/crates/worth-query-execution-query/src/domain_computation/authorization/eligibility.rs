@@ -13,7 +13,6 @@ pub(in crate::domain_computation::authorization) use capability::FactFreeCapabil
 mod inventory;
 mod observation;
 mod prepared;
-pub use observation::{ObservedDenial, WorthQueryObservedCall, WorthQueryObservedOutcome};
 
 pub use batch::{
     WorthQueryAccessibleScopePage, WorthQueryScopeEligibilityBatch,

@@ -1,4 +1,4 @@
-//! Admit a channel's exact key with the ordinary installed ability decision.
+//! Route an admitted live observation to the Signal owner for the selected branch.
 use std::time::Duration;
 
 use worth_foundational::facade::{EntityId, PartitionId};
@@ -9,7 +9,6 @@ use worth_query_declaration::facade::application_schema::{
     observed::{ObservedValue, WorthObservedChannel},
     ApplicationSchema,
 };
-use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryAdvancementDenial;
 use worth_query_execution_runtime::facade::execution_runtime::product_world::{
     ObservedIngestReceipt, WorthQueryObservedRuntimeDenial, WorthQueryObservedSignalWatch,
@@ -20,11 +19,11 @@ use worth_query_execution_runtime::facade::request_execution::{
 };
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 
-use super::{
-    Denial as EligibilityDenial, WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
-    WorthQueryPrimaryGraphApplicationRuntime,
-};
+use super::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::basis::WorthQueryProductBranch;
+use crate::domain_computation::authorization::eligibility::{
+    WorthQueryAbilityEligibilityDenial as EligibilityDenial, WorthQueryEligibilityQuestion,
+};
 
 pub enum WorthQueryObservedCall<T> {
     Publish(T),
@@ -84,30 +83,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             key,
         );
         let selection = self
-            .with_eligibility_question(
-                phase,
-                WorthQueryEligibilityBasis::Current(branch),
-                request,
-                &question,
-                |prepared, native| {
-                    let principal = prepared
-                        .resolve_asker(native, asker)
-                        .map_err(EligibilityDenial::Asker)?;
-                    let head = prepared.basis_on(native, prepared.head)?;
-                    let allowed = prepared.decide(
-                        native,
-                        &head,
-                        principal.principal_entity_id(),
-                        prepared.requirement,
-                    )?;
-                    Ok(allowed.then(|| {
-                        (
-                            prepared.head.product().retained_clone(),
-                            head.scope_entity(),
-                        )
-                    }))
-                },
-            )
+            .admit_observed_subject(phase, branch, asker, request, &question)
             .map_err(|cause| match cause {
                 EligibilityDenial::Asker(_) | EligibilityDenial::Scope(_) => {
                     ObservedDenial::PermissionDenied
@@ -136,7 +112,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .map(WorthQueryObservedOutcome::Published),
             WorthQueryObservedCall::Read => self
                 .product_runtime
-                .read_observed(&execution, branch, channel, key)
+                .capture_observed(&execution, branch, channel, key)
+                .and_then(|sample| {
+                    sample
+                        .copy_value()
+                        .ok_or(WorthQueryObservedRuntimeDenial::PayloadTypeMismatch)
+                })
                 .map(WorthQueryObservedOutcome::Read),
             WorthQueryObservedCall::NextWake => self
                 .product_runtime

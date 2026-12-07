@@ -1,8 +1,10 @@
+use std::cell::Cell;
+
 use worth_execution::{CancellationToken, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_signal::facade::{
     Aspect, AspectVersion, ClockAdvanceRequest, ClockDomain, ClockTick, DependencyEdge,
     EvaluationContext, SignalError, SignalGraph, SignalRuntime, TemporalDuration,
-    VolatileInputValue,
+    VolatileInputObservation, VolatileInputValue,
 };
 
 const VALUE: Aspect = Aspect::new(0);
@@ -83,8 +85,95 @@ fn volatile_sample_invalidates_a_diamond_and_replaces_its_freshness_wake() {
         .unwrap()
         .unwrap();
     assert_eq!(wake.id(), second.id());
+    assert_eq!(runtime.temporal_wake_summary().retired_count(), 0);
     assert!(runtime
         .take_volatile_input_wake(input, clock(8))
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn equal_samples_skip_payload_reading_and_later_ticks_refresh_time_reading() {
+    let serial = SerialRequest::from_memory(
+        SerialMemoryBudget::new(Some(8 << 20)),
+        CancellationToken::new(),
+        None,
+    );
+    let request = ExecutionRequest::serial(&serial);
+    let mut graph = SignalGraph::new();
+    let source = graph
+        .node()
+        .volatile_input(TemporalDuration::temporal_duration(15).unwrap());
+    let payload_reader = graph.node().build();
+    let time_reader = graph.node().build();
+    let mut runtime = SignalRuntime::<(), (), (), (), ()>::build_for::<()>(graph);
+    runtime.update_volatile_input(&request, source, 7).unwrap();
+
+    let runs = Cell::new(0);
+    let last_observation = Cell::new(VolatileInputObservation::Absent);
+    let evaluator = |view: &mut EvaluationContext<'_, ()>| -> Result<_, SignalError> {
+        runs.set(runs.get() + 1);
+        let value = if view.node() == payload_reader {
+            match view.read_volatile_input(source)? {
+                VolatileInputValue::Present(value) => value,
+                VolatileInputValue::Absent => 0,
+            }
+        } else {
+            let observation = view.observe_volatile_input(source)?;
+            last_observation.set(observation);
+            match observation {
+                VolatileInputObservation::Fresh { observed_at, .. } => observed_at.get() + 1,
+                _ => 0,
+            }
+        };
+        Ok(AspectVersion::from_updates([(VALUE, value)]))
+    };
+    let evaluate = |runtime: &mut SignalRuntime<(), (), (), (), ()>, reader| {
+        runs.set(0);
+        let output = runtime.read(reader, &(), &evaluator).unwrap();
+        (runs.get(), output.get(VALUE))
+    };
+    let advance_to =
+        |tick| ClockAdvanceRequest::new(ClockDomain::MonotonicExecution, ClockTick::new(tick));
+
+    assert_eq!(evaluate(&mut runtime, payload_reader), (1, 7));
+    assert_eq!(evaluate(&mut runtime, time_reader), (1, 1));
+    runtime.update_volatile_input(&request, source, 7).unwrap();
+    assert_eq!(evaluate(&mut runtime, payload_reader), (0, 7));
+    assert_eq!(evaluate(&mut runtime, time_reader), (0, 1));
+
+    runtime
+        .take_volatile_input_wake(source, advance_to(1))
+        .unwrap();
+    runtime.update_volatile_input(&request, source, 7).unwrap();
+    assert_eq!(evaluate(&mut runtime, payload_reader), (0, 7));
+    assert_eq!(evaluate(&mut runtime, time_reader), (1, 2));
+
+    for tick in 2..80 {
+        assert!(runtime
+            .take_volatile_input_wake(source, advance_to(tick))
+            .unwrap()
+            .is_none());
+        runtime.update_volatile_input(&request, source, 7).unwrap();
+    }
+    let queued = runtime.temporal_wake_summary();
+    assert_eq!(queued.scheduled_count(), 1);
+    assert_eq!(queued.retired_count(), 0);
+
+    runtime.update_volatile_input(&request, source, 8).unwrap();
+    assert_eq!(evaluate(&mut runtime, payload_reader), (1, 8));
+    assert!(runtime
+        .take_volatile_input_wake(source, advance_to(95))
+        .unwrap()
+        .is_some());
+    assert_eq!(evaluate(&mut runtime, payload_reader), (0, 8));
+    assert_eq!(evaluate(&mut runtime, time_reader), (1, 0));
+    assert_eq!(
+        last_observation.get(),
+        VolatileInputObservation::Stale {
+            last_value: 8,
+            expired_at: ClockTick::new(94)
+        }
+    );
+    assert_eq!(runtime.temporal_wake_summary().retired_count(), 0);
 }

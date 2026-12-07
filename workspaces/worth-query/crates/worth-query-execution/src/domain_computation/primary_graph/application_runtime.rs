@@ -19,6 +19,7 @@ mod inbound_installation;
 mod inbound_mutation;
 mod installed_package_export;
 mod managed_cleanup;
+mod observed;
 mod operation_input_capture;
 mod provider_session_preparation;
 mod recovery_expiry;

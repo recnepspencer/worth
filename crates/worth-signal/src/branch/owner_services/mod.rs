@@ -53,7 +53,7 @@ pub use basis_port::SignalBranchBasisPort;
 pub(crate) use branch_cell_state::SignalBranchCellState;
 pub use branch_cell_state::{
     InstalledSignalObservedChannel, SignalObservedIngestRefusal, SignalObservedPublication,
-    SignalObservedValue,
+    SignalObservedSample, SignalObservedValue,
 };
 pub(crate) use branch_execution_cell::SignalBranchExecutionCell;
 #[cfg(test)]

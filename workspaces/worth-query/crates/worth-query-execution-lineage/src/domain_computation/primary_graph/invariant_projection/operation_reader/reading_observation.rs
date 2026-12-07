@@ -40,6 +40,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         admission: &A,
         product: &WorthQueryProductBranchLease,
         applied: Option<AppliedReadingImage<'_>>,
+        observed_sample: Option<crate::domain_computation::primary_graph::ordinary_read::observed::ObservedReadingSample>,
         observe: impl FnOnce(
             &mut InspectProjectionReader<'_, '_, Schema, A::Operation>,
             &WorthQueryInvariantEntityIdentity<Schema, A::Scope>,
@@ -75,7 +76,8 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 basis,
                 &snapshot,
                 access,
-                |reader| {
+                move |reader| {
+                    reader.observed_sample = observed_sample;
                     let (output, _reads) = admitted::project(
                         self,
                         reader,

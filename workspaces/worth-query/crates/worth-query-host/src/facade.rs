@@ -323,4 +323,7 @@ pub mod observed {
         ObservedCapacityPolicy, ObservedCoalesce, ObservedPublication, ObservedValue,
         WorthObservedChannel,
     };
+    pub use worth_query_execution::facade::observed::{
+        ObservedReadingChannel, ObservedReadingDenial,
+    };
 }

@@ -6,7 +6,7 @@ use super::{
     SignalBranchBasisReadmissionDenial as Denial,
 };
 use crate::branch::owner_services::{
-    InstalledSignalObservedChannel, SignalBranchCellState, SignalObservedValue,
+    InstalledSignalObservedChannel, SignalBranchCellState, SignalObservedSample,
 };
 use crate::data::error::SignalError;
 use crate::data::temporal::ClockTick;
@@ -18,16 +18,13 @@ where
     I: Copy + Ord + 'static,
     T: Copy + Ord + 'static,
 {
-    pub fn observed_value<Value>(
+    pub fn capture_observed(
         &self,
         basis: &AdmittedSignalBranchBasis,
         channel: &InstalledSignalObservedChannel,
         key: EntityId,
-    ) -> Result<SignalObservedValue<Value>, Denial>
-    where
-        Value: Copy + Eq + Send + Sync + 'static,
-    {
-        self.inspect_observed(basis, |cell| cell.observed_value(channel, key))
+    ) -> Result<SignalObservedSample, Denial> {
+        self.inspect_observed(basis, |cell| cell.capture_observed(channel, key))
     }
 
     pub fn observed_deadline(

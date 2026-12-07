@@ -35,6 +35,7 @@ pub mod home_retirement_denial;
 pub mod inbound_occurrence;
 pub mod inbound_publication;
 pub mod mutation_partition;
+pub mod observed;
 pub mod operation_control;
 pub mod operation_input_capture;
 pub mod oracle_observation;

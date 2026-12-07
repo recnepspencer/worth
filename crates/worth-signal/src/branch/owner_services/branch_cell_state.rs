@@ -24,7 +24,7 @@ use conditional_capture::SignalPublishedConditionalExecutionBasis;
 use observed_channels::ObservedChannels;
 pub use observed_channels::{
     InstalledSignalObservedChannel, SignalObservedIngestRefusal, SignalObservedPublication,
-    SignalObservedValue,
+    SignalObservedSample, SignalObservedValue,
 };
 
 /// The one canonical mutable state payload for a sealed live branch.

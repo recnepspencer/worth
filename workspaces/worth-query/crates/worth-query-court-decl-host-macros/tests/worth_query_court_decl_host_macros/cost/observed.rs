@@ -4,8 +4,8 @@ use worth_query_host::facade::{
     DEFAULT_HOST_EXECUTION_POLICY,
 };
 
-use super::fixture::{open, session, Home, ObservedProgram, Sample, Status};
-use super::TestDirectory;
+use crate::observed::fixture::{open, session, Home, ObservedProgram, Sample, Status};
+use crate::test_directory::TestDirectory;
 
 fn history_count(home: &Home, session: &worth_query_host::Session<'_, ObservedProgram>) -> usize {
     let branches = home.branches();

@@ -51,6 +51,7 @@ mod inspection_owner;
 mod live_open;
 mod local_setup;
 mod managed_index;
+mod observed;
 mod operation_close;
 mod output_demand;
 mod preview;

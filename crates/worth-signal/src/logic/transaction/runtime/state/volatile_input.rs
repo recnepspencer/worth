@@ -22,9 +22,6 @@ mod observation;
 pub use observation::VolatileInputObservation;
 pub(crate) use observation::{observe_freshness, VOLATILE_OBSERVATION_REVISION};
 
-#[cfg(test)]
-mod tests;
-
 // All reads subscribe to the monotone revision, including reads of Absent.
 pub(crate) const VOLATILE_INPUT_REVISION: Aspect = Aspect::new(0);
 const VALUE: Aspect = Aspect::new(1);

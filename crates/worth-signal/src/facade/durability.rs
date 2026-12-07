@@ -1,7 +1,7 @@
 //! Authored source transport. Descriptive bytes never grant a live owner basis.
 pub use crate::branch::owner_services::{
     InstalledSignalObservedChannel, SignalObservedIngestRefusal, SignalObservedPublication,
-    SignalObservedValue,
+    SignalObservedSample, SignalObservedValue,
 };
 pub use crate::branch::owner_services::{
     SignalDurableAdvanceCompletion, SignalDurableAdvanceDenial, SignalDurableAdvanceDriveRefusal,

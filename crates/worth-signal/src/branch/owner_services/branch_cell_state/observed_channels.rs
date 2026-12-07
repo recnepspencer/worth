@@ -1,6 +1,7 @@
 //! Key and value custody for the branch cell's declared volatile sources.
 use std::any::Any;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::SignalBranchCellState;
 use crate::data::error::SignalError;
@@ -83,12 +84,34 @@ pub enum SignalObservedValue<T> {
     Absent,
 }
 
+/// A loan of the exact sampled value, owned independently of the branch cell lock.
+pub struct SignalObservedSample(SignalObservedValue<Arc<dyn Any + Send + Sync>>);
+
+impl SignalObservedSample {
+    pub fn copy_value<Value: Copy + 'static>(&self) -> Option<SignalObservedValue<Value>> {
+        Some(match &self.0 {
+            SignalObservedValue::Fresh { value, observed_at } => SignalObservedValue::Fresh {
+                value: *value.downcast_ref()?,
+                observed_at: *observed_at,
+            },
+            SignalObservedValue::Stale {
+                last_value,
+                expired_at,
+            } => SignalObservedValue::Stale {
+                last_value: *last_value.downcast_ref()?,
+                expired_at: *expired_at,
+            },
+            SignalObservedValue::Absent => SignalObservedValue::Absent,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ObservedChannels(BTreeMap<NodeId, BTreeMap<EntityId, ObservedSlot>>);
 
 struct ObservedSlot {
     node: NodeId,
-    payload: Box<dyn Any + Send + Sync>,
+    payload: Arc<dyn Any + Send + Sync>,
     revision: u64,
 }
 
@@ -139,7 +162,7 @@ where
                 key,
                 ObservedSlot {
                     node,
-                    payload: Box::new(value),
+                    payload: Arc::new(value),
                     revision,
                 },
             );
@@ -160,29 +183,27 @@ where
         }))
     }
 
-    pub(in crate::branch::owner_services) fn observed_value<Value>(
+    pub(in crate::branch::owner_services) fn capture_observed(
         &self,
         channel: &InstalledSignalObservedChannel,
         key: EntityId,
-    ) -> Result<SignalObservedValue<Value>, SignalError>
-    where
-        Value: Copy + Eq + Send + Sync + 'static,
-    {
+    ) -> Result<SignalObservedSample, SignalError> {
+        use SignalObservedValue::{Absent, Fresh, Stale};
         let Some(slot) = self.observed_slot(channel, key)? else {
-            return Ok(SignalObservedValue::Absent);
+            return Ok(SignalObservedSample(Absent));
         };
-        let payload = slot.payload::<Value>()?;
-        match observe_freshness(self.state.graph(), slot.node)? {
-            VolatileInputObservation::Absent => Ok(SignalObservedValue::Absent),
-            VolatileInputObservation::Fresh { observed_at, .. } => Ok(SignalObservedValue::Fresh {
-                value: payload,
+        let sample = match observe_freshness(self.state.graph(), slot.node)? {
+            VolatileInputObservation::Absent => Absent,
+            VolatileInputObservation::Fresh { observed_at, .. } => Fresh {
+                value: Arc::clone(&slot.payload),
                 observed_at,
-            }),
-            VolatileInputObservation::Stale { expired_at, .. } => Ok(SignalObservedValue::Stale {
-                last_value: payload,
+            },
+            VolatileInputObservation::Stale { expired_at, .. } => Stale {
+                last_value: Arc::clone(&slot.payload),
                 expired_at,
-            }),
-        }
+            },
+        };
+        Ok(SignalObservedSample(sample))
     }
 
     pub(in crate::branch::owner_services) fn observed_deadline(

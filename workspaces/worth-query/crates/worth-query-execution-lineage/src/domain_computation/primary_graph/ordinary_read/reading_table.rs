@@ -25,6 +25,7 @@ use crate::equality_type_id::EqualityTypeId;
 
 mod observed;
 use observed::ObservedChannelDeclarations;
+pub use observed::ObservedRegistrationDenial;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct ReadingKey {

@@ -1,5 +1,6 @@
 pub mod feature_links;
 mod memo_footprint;
+pub mod observed;
 pub mod outcome;
 pub mod projection;
 pub mod reading;
@@ -28,7 +29,9 @@ pub use reading::{
 pub use reading_execution::WorthQueryReadingDenial;
 pub use reading_memo::{WorthQueryReadingDisclosure, WorthQueryReadingMemo};
 pub use reading_scope_path::resolve_reading_scope;
-pub use reading_table::{WorthQueryReadingRegistrationDenial, WorthQueryReadingTable};
+pub use reading_table::{
+    ObservedRegistrationDenial, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
+};
 pub use signal_reading::{
     SignalReadingInputs, SignalReadingTopology, WorthQueryInstalledReadingAnswer,
     WorthQuerySignalReadingAnswer, WorthQuerySignalReadingArtifacts, WorthQuerySignalReadingCache,

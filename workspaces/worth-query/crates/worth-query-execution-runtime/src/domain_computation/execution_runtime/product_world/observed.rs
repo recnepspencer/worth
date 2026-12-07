@@ -12,7 +12,8 @@ use worth_signal::facade::{
     },
     durability::{
         InstalledSignalObservedChannel, SignalDurableAdvanceDenial,
-        SignalDurableBranchMutationPort, SignalObservedIngestRefusal, SignalObservedValue,
+        SignalDurableBranchMutationPort, SignalObservedIngestRefusal, SignalObservedSample,
+        SignalObservedValue,
     },
     ClockAdvanceRequest, ClockDomain, ClockTick,
 };
@@ -71,6 +72,7 @@ pub enum WorthQueryObservedRuntimeDenial {
     Memory(SignalBranchAdvanceDenial),
     Directory(SignalDurableAdvanceDenial),
     Read(SignalBranchBasisReadmissionDenial),
+    PayloadTypeMismatch,
     WatchCapacityExceeded,
     Deadline(worth_execution::ControlledDeadlineRegistrationDenial),
 }
@@ -79,6 +81,28 @@ pub enum WorthQueryObservedRuntimeDenial {
 pub struct ObservedIngestReceipt {
     pub observed_at: Duration,
     pub next_wake: Duration,
+}
+
+/// A captured Signal sample with observations expressed in Home clock units.
+pub struct WorthQueryObservedSample(SignalObservedSample);
+
+impl WorthQueryObservedSample {
+    pub fn copy_value<Value: Copy + 'static>(&self) -> Option<ObservedValue<Value>> {
+        Some(match self.0.copy_value()? {
+            SignalObservedValue::Fresh { value, observed_at } => ObservedValue::Fresh {
+                value,
+                observed_at: Duration::from_millis(observed_at.get()),
+            },
+            SignalObservedValue::Stale {
+                last_value,
+                expired_at,
+            } => ObservedValue::Stale {
+                last_value,
+                expired_at: Duration::from_millis(expired_at.get()),
+            },
+            SignalObservedValue::Absent => ObservedValue::Absent,
+        })
+    }
 }
 
 impl WorthQueryProductRuntime {
@@ -138,16 +162,13 @@ impl WorthQueryProductRuntime {
         })?
     }
 
-    pub fn read_observed<Value>(
+    pub fn capture_observed(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         branch: &ProductBranchObservation,
         channel: &InstalledSignalObservedChannel,
         key: EntityId,
-    ) -> Result<ObservedValue<Value>, WorthQueryObservedRuntimeDenial>
-    where
-        Value: Copy + Eq + Send + Sync + 'static,
-    {
+    ) -> Result<WorthQueryObservedSample, WorthQueryObservedRuntimeDenial> {
         use WorthQueryObservedRuntimeDenial as Denial;
         let fields = self.fields();
         let basis = branch.basis().signal_basis();
@@ -171,7 +192,7 @@ impl WorthQueryProductRuntime {
             };
             let sample = fields
                 .signal_basis
-                .observed_value(basis, channel, key)
+                .capture_observed(basis, channel, key)
                 .map_err(Denial::Read)?;
             Ok::<_, Denial>((sample, expired))
         })??;
@@ -181,20 +202,7 @@ impl WorthQueryProductRuntime {
                 .watches
                 .notify(ObservedWatchScope::new(branch, channel, key));
         }
-        Ok(match sample {
-            SignalObservedValue::Fresh { value, observed_at } => ObservedValue::Fresh {
-                value,
-                observed_at: Duration::from_millis(observed_at.get()),
-            },
-            SignalObservedValue::Stale {
-                last_value,
-                expired_at,
-            } => ObservedValue::Stale {
-                last_value,
-                expired_at: Duration::from_millis(expired_at.get()),
-            },
-            SignalObservedValue::Absent => ObservedValue::Absent,
-        })
+        Ok(WorthQueryObservedSample(sample))
     }
 
     pub fn watch_observed(

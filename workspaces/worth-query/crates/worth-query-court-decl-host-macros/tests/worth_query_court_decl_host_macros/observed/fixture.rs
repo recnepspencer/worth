@@ -1,6 +1,7 @@
 //! A principal may publish observations for the sources it owns.
 use std::{num::NonZeroUsize, path::Path, time::Duration};
 
+use super::reading::{SourceStatus, SourceStatusRead};
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_program::*,
@@ -131,7 +132,7 @@ pub struct Status<const LIMIT: usize>;
 impl<const LIMIT: usize> WorthObservedChannel<Schema> for Status<LIMIT> {
     type Key = u64;
     type Value = Sample;
-    type KeyField = FieldSelection<Records, Source, SourceFacts, u64>;
+    type KeyField = <SourceRow as RecordColumnMember<{ column_member("source_id") }>>::Selector;
     type Context = Local;
     type PublishAbility = source_ability::Publish;
 
@@ -150,7 +151,7 @@ impl<const LIMIT: usize> WorthObservedChannel<Schema> for Status<LIMIT> {
     }
 
     fn key_field() -> Self::KeyField {
-        select_field(Records, Source, SourceFacts, "source_id")
+        SourceRow::COL.source_id
     }
 
     fn publish_ability() -> ApplicationAbilityRef<Schema, Self::PublishAbility, Source> {
@@ -204,7 +205,8 @@ impl WorthQueryFeatureDefinition<Schema> for Definition {
         setup: &mut WorthQueryApplicationContributionSetup<'_, Schema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.observed_channel::<Status<1>>()?;
-        setup.observed_channel::<Status<1000>>()
+        setup.observed_channel::<Status<1000>>()?;
+        setup.reading(SourceStatusRead::reference(), SourceStatus)
     }
 }
 
@@ -214,7 +216,7 @@ worth_query_application_program! {
         rules: ApplicationRuleLeaf,
         contribution: ObservedContribution {
             identity: "observed.court.contribution.v1",
-            members: [Records, ActorBinding],
+            members: [Records, ActorBinding, SourceStatusRead],
         },
         feature_definition: Definition,
     }
