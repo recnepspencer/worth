@@ -19,6 +19,7 @@ mod home_controls_for_test;
 mod home_forks;
 mod home_request;
 mod home_retention;
+pub mod lifecycle_registry;
 mod open;
 mod opening_control;
 mod query_corrections;

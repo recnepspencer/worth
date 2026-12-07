@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use worth_foundational::facade::{
-    EnvironmentIsolation, ForkPrincipalPolicy, HomeIncarnationDomain,
+    EnvironmentIsolation, ForkEffectScope, ForkPrincipalPolicy, HomeIncarnationDomain,
 };
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_runtime_world::facade::ProductBranchIncarnation;
@@ -19,6 +19,7 @@ pub(crate) const RELATIONAL_SUFFIX: &str = "-relational";
 pub struct GovernedEnvironment {
     domain: HomeIncarnationDomain,
     isolation: EnvironmentIsolation,
+    effects: Arc<ForkEffectScope>,
     principals: ForkPrincipalPolicy,
     origins: Arc<[ProductBranchIncarnation]>,
     forkers: Arc<[WorthQueryExternalPrincipalIdentity]>,
@@ -26,9 +27,11 @@ pub struct GovernedEnvironment {
 
 impl GovernedEnvironment {
     /// Empty `origins` fences a branch until its complete ancestry is bound.
+    /// `effects` is read only when `isolation` is scoped.
     pub fn new(
         domain: HomeIncarnationDomain,
         isolation: EnvironmentIsolation,
+        effects: Arc<ForkEffectScope>,
         principals: ForkPrincipalPolicy,
         origins: Arc<[ProductBranchIncarnation]>,
         forkers: Arc<[WorthQueryExternalPrincipalIdentity]>,
@@ -36,6 +39,7 @@ impl GovernedEnvironment {
         Self {
             domain,
             isolation,
+            effects,
             principals,
             origins,
             forkers,
@@ -50,6 +54,11 @@ impl GovernedEnvironment {
         self.isolation
     }
 
+    /// The classes a scoped fork sends.
+    pub fn effects(&self) -> &Arc<ForkEffectScope> {
+        &self.effects
+    }
+
     pub const fn principals(&self) -> ForkPrincipalPolicy {
         self.principals
     }
@@ -59,6 +68,7 @@ impl GovernedEnvironment {
         &self.origins
     }
 
+    /// Its own forker first, then each ancestor's.
     pub fn forkers(&self) -> &[WorthQueryExternalPrincipalIdentity] {
         &self.forkers
     }
@@ -75,6 +85,11 @@ pub trait EnvironmentGovernance: std::fmt::Debug + Send + Sync {
     /// Whether `target` may be created from `source`. A branch of a fork is
     /// derived only by a fork declared under it.
     fn admits_derivation(&self, source: &str, target: &str) -> bool;
+
+    /// Whether a scoped fork still admits first contact for an unreserved effect.
+    fn admits_scoped_dispatch_contact(&self, _branch: &str) -> bool {
+        false
+    }
 
     /// Whether the fork's owner has recorded a dry run to this target.
     fn admits_program_adoption(&self, branch: &str, target: &[u8; 32]) -> bool;
@@ -105,6 +120,15 @@ impl super::WorthQueryProductRuntime {
     /// The environment whose own Relational branch is `branch`.
     pub fn environment_of_relational(&self, branch: &str) -> Option<Arc<GovernedEnvironment>> {
         self.environment_of(branch.strip_suffix(RELATIONAL_SUFFIX)?)
+    }
+
+    /// Consult the Home's durable fork lifecycle under the branch commit lane.
+    pub fn admits_scoped_dispatch_contact(&self, branch: &str) -> bool {
+        self.fields()
+            .root_identity
+            .environments
+            .get()
+            .is_some_and(|governance| governance.admits_scoped_dispatch_contact(branch))
     }
 
     /// The clock reading of the environment whose own Relational branch is

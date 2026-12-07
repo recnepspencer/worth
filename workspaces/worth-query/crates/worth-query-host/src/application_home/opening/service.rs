@@ -52,6 +52,9 @@ pub(in crate::application_home) fn finish_service<
         home.forks(),
         home.branch_custody(),
     );
+    if let Some(authorization) = &fork_authorization {
+        query.install_scoped_effect_authority(authorization.scoped_effects().clone());
+    }
     if let Some(transport) = external_effect_transport {
         query
             .install_external_effect_transport(transport)

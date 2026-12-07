@@ -103,8 +103,8 @@ mod identity_seal {
 pub trait DurableIdentity: identity_seal::Sealed {}
 
 pub use environment_fork::{
-    EnvironmentIsolation, EnvironmentPosture, ForkPrincipalPolicy, OutboundDecision,
-    OutboundPosture,
+    EnvironmentIsolation, EnvironmentPosture, ForkEffectScope, ForkPrincipalPolicy,
+    OutboundDecision, OutboundPosture,
 };
 pub use home_binding::{
     ApplicationHomeBinding, ApplicationHomeBindingDescriptionDenial, HomeProgramBinding,

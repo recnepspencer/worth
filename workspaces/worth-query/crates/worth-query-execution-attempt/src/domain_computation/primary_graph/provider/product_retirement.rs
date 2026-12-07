@@ -17,6 +17,14 @@ impl WorthQueryPrimaryGraphProvider {
         self.outstanding_dispatch.has_branch_obligation(incarnation)
     }
 
+    /// The effects committed on `incarnation` whose dispatch is not settled.
+    pub fn outstanding_dispatches_for_branch(
+        &self,
+        incarnation: worth_runtime_world::facade::ProductBranchIncarnation,
+    ) -> Vec<worth_query_execution_contracts::facade::ExternalEffectCorrelationIdentity> {
+        self.outstanding_dispatch.branch_correlations(incarnation)
+    }
+
     pub fn settle_before_product_retirement(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

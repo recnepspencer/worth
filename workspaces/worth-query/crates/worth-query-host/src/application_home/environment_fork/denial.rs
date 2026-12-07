@@ -28,6 +28,14 @@ pub enum ForkDenial {
     Origin(crate::application_home::branch_catalog::BranchDenial),
     /// The program names no such ability, so nobody holds it.
     AbilityNotDeclared(ForkAbility),
+    /// The program names no ability for sending this effect class from a
+    /// scoped fork, so no scoped fork sends it.
+    EffectAbilityNotDeclared(String),
+    /// The forker does not hold the ability for sending this effect class.
+    EffectAbilityDenied(String),
+    /// The fork's own effects still await their external owners' answers.
+    /// Each is named by its correlation token; the fork is unchanged.
+    UnsettledBranchEffects(Vec<[u8; 32]>),
     AbilityDenied(ForkAbility),
     Ability(WorthQueryAbilityEligibilityDenial),
     AuthenticationExpired,
@@ -107,11 +115,13 @@ worth_query_admission::query_denial_report!(
     ForkDenial, "query.host.fork", "The fork operation was refused.",
     match {
         Self::AbilityNotDeclared(_) | Self::AbilityDenied(_) | Self::NotForker
+        | Self::EffectAbilityNotDeclared(_) | Self::EffectAbilityDenied(_)
         | Self::ForeignPrincipal | Self::ImpersonationNotAllowed | Self::ForeignSession
         | Self::PostureMismatch | Self::DryRunOnly => (Authorization),
         Self::AuthenticationExpired => (Authorization, Disposition::Retry(RetryHint::WithFreshAuthority)),
         Self::NotFound => (NotFound),
         Self::ForkExpired | Self::LeaseStillActive | Self::NotDryRun | Self::AlreadyRunsProgram | Self::MigrationUnpublished => (Conflict),
+        Self::UnsettledBranchEffects(_) => (code "query.host.fork.unsettled_branch_effects", Conflict),
         Self::LeaseUnrepresentable | Self::ProgramNotRostered => (InvalidInput),
         Self::ClockUnavailable => (Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::MigrationUnsettled => (Indeterminate, Disposition::Escalate),

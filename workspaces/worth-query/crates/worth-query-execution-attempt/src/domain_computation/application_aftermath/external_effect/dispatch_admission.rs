@@ -18,6 +18,8 @@ pub struct WorthQueryAdmittedExternalDispatchAttempt<'contact> {
     pub query_runtime: WorthQueryRuntimeAuthorityIdentity,
     pub coordinate: DispatchAttemptCoordinate<'contact>,
     pub clock: Arc<WorthQueryRuntimeClock>,
+    /// The fork whose branch committed the effect; `None` is production.
+    pub environment: Option<worth_foundational::facade::HomeIncarnationDomain>,
 }
 impl<'contact> WorthQueryAdmittedExternalDispatchAttempt<'contact> {
     pub fn seal_memory(
@@ -31,6 +33,7 @@ impl<'contact> WorthQueryAdmittedExternalDispatchAttempt<'contact> {
             query_runtime,
             coordinate: DispatchAttemptCoordinate::Memory(ordinal),
             clock,
+            environment: None,
         }
     }
     pub fn seal_recorded(
@@ -44,7 +47,17 @@ impl<'contact> WorthQueryAdmittedExternalDispatchAttempt<'contact> {
             query_runtime,
             coordinate: DispatchAttemptCoordinate::Recorded(contact),
             clock,
+            environment: None,
         }
+    }
+
+    /// The attempt as the environment whose branch committed it sends it.
+    pub fn in_environment(
+        mut self,
+        environment: Option<worth_foundational::facade::HomeIncarnationDomain>,
+    ) -> Self {
+        self.environment = environment;
+        self
     }
     pub fn ordinal_for_test(&self) -> u64 {
         match &self.coordinate {

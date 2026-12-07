@@ -9,6 +9,10 @@ use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial;
 
+use worth_query_admission::facade::authenticated_principal::{
+    WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
+};
+use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::WorthQueryScopedEffectAuthority;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
@@ -25,6 +29,28 @@ pub fn install_home_environments<S>(
         .inner
         .product_runtime
         .install_environment_governance(environments)
+}
+
+/// Install the Home's scoped fork authority, once, before any scoped fork
+/// sends. Every later contact of a scoped fork is judged by it.
+pub fn install_home_scoped_effect_authority<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    authority: WorthQueryScopedEffectAuthority<S>,
+) -> bool {
+    application.inner.install_scoped_effect_authority(authority)
+}
+
+/// The principal's production eligibility if the Home installed an ability for `class`.
+pub fn home_scoped_effect_eligibility<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    request: &WorthQueryRequestScope,
+    principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
+    class: &str,
+) -> Option<bool> {
+    application
+        .inner
+        .scoped_effect_eligibility(phase, request, principal, class)
 }
 
 /// The branch's current head, observed for as long as the caller keeps it.
@@ -48,6 +74,20 @@ pub fn home_branch_observation<S>(
 /// The selector of a product branch this Home's World holds.
 pub fn home_product_branch(occurrence: ProductBranchIncarnation) -> WorthQueryProductBranch {
     WorthQueryProductBranch::from_occurrence(occurrence)
+}
+
+/// Keep branch publications out while the Home checks and fences fork retirement.
+pub fn with_home_fork_commit_fence<S: ApplicationSchema, T>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    branch: WorthQueryProductBranch,
+    fenced: impl FnOnce() -> T,
+) -> T {
+    let lane = application
+        .inner
+        .primary_provider
+        .application_branch_commit_lane_for_occurrence(branch.occurrence());
+    let _guard = lane.enter();
+    fenced()
 }
 
 /// Why an environment's branch could not be created.
@@ -132,6 +172,22 @@ pub(super) fn drive_creation(
             Err(_) => return Err(Denial::Unsettled),
         }
     }
+}
+
+/// The effects committed on the observed branch occurrence whose dispatch
+/// still awaits its external owner's terminal answer, in correlation order.
+/// The custody that keeps the branch from closing names exactly these.
+pub fn home_branch_unsettled_effects<S>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    branch: &ProductBranchObservation,
+) -> Vec<[u8; 32]> {
+    application
+        .inner
+        .primary_provider
+        .outstanding_dispatches_for_branch(branch.lifecycle_incarnation())
+        .into_iter()
+        .map(|correlation| *correlation.bytes())
+        .collect()
 }
 
 /// One external effect a branch can see, and the branch that committed it.

@@ -1,8 +1,12 @@
 //! The account's owner forks this Home, may send a fork's own effects, and
 //! governs its branches.
+//!
+//! A scoped fork sends notices while its forker operates the account at its
+//! seeded balance. Moving that balance in production revokes both grants.
 use super::{
+    audit::AuditNoticeEffect,
     authorization::operate_account,
-    notify::BalanceDenialBinding,
+    notify::{BalanceDenialBinding, BalanceNoticeEffect},
     schema::{
         Account, AccountIdentity, DispatchHomeSchema, DispatchIdentityBinding, ExternalMapping,
         HomeRecords, Principal,
@@ -41,7 +45,15 @@ impl worth_query_host::InstallableProgram for DispatchHomeProgram {
     type Schema = DispatchHomeSchema;
 
     fn fork_authorization() -> Option<ForkAuthorization<DispatchHomeSchema>> {
-        Some(ForkAuthorization::forking(operates()).sending(operates()))
+        Some(
+            ForkAuthorization::forking(operates())
+                .sending(operates())
+                .scoped_sending(
+                    BalanceNoticeEffect::reference(),
+                    operates_at_seeded_balance(),
+                )
+                .scoped_sending(AuditNoticeEffect::reference(), operates_at_seeded_balance()),
+        )
     }
 
     fn branch_authorization() -> Option<BranchAuthorization<DispatchHomeSchema>> {
@@ -52,6 +64,24 @@ impl worth_query_host::InstallableProgram for DispatchHomeProgram {
                 .merging(operates()),
         )
     }
+}
+
+/// The seeded balance the scoped grants cover.
+const SEEDED_BALANCE: u64 = 7;
+
+/// "May this principal operate the account that holds the seeded balance?"
+fn operates_at_seeded_balance() -> WorthQueryEligibilityQuestion<
+    DispatchHomeSchema,
+    DispatchContext,
+    super::authorization::OperateAccount,
+    impl worth_query_decl::facade::application_schema::fragment::RecordSelection<Value = u64>,
+> {
+    WorthQueryEligibilityQuestion::new(
+        DispatchContext,
+        operate_account(),
+        select_field::<_, _, _, u64, _, _>(HomeRecords, Account, AccountIdentity, "Balance"),
+        SEEDED_BALANCE,
+    )
 }
 
 /// "May this principal operate the seeded account?"

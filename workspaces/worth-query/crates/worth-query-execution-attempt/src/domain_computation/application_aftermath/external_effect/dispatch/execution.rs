@@ -18,12 +18,13 @@ pub fn dispatch_external_effect(
     >,
     starting: impl FnOnce(),
 ) -> Result<WorthQueryExternalEffectDispatch, WorthQueryAftermathDerivationFailure> {
+    let environment = admitted.environment;
     with_admitted_dispatch(admitted, |attempt, clock, progression_work| {
         let correlation = *attempt.record().correlation();
         clock
             .sample(ApplicationCapabilityValidityTimeline::UnixEpochMilliseconds)
             .map_err(|_| WorthQueryAftermathDerivationFailure::RuntimeTimeUnavailable)?;
-        let request = WorthQueryExternalDispatchRequest::for_record(attempt.record());
+        let request = WorthQueryExternalDispatchRequest::for_record(attempt.record(), environment);
         starting();
         let observed = transport.dispatch(request);
         let classified = classify_dispatch_observation(observed, attempt, clock);

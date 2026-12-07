@@ -5,7 +5,9 @@
 //! observations except `Completed` leaves the external effect unresolved.
 
 use super::outbox::WorthQueryDispatchOutboxRecord;
-use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_foundational::facade::{
+    BoundaryProtocolIdentity, BoundaryProtocolVersion, HomeIncarnationDomain,
+};
 use worth_query_installation::facade::WorthQueryExternalEffectCorrelationFamily;
 
 /// What one dispatch attempt observed. `Completed` is the only variant that
@@ -55,6 +57,8 @@ pub struct WorthQueryExternalDispatchRequest<'a> {
     maximum_payload_bytes: u64,
     /// Exactly the bytes the outbox co-committed, unaltered.
     payload: &'a [u8],
+    /// The fork whose commit declared the effect; `None` is production.
+    environment: Option<HomeIncarnationDomain>,
 }
 
 /// A host-installed external-effect transport.
@@ -69,13 +73,17 @@ pub trait WorthQueryExternalEffectTransport: Send + Sync + 'static {
 }
 
 impl<'a> WorthQueryExternalDispatchRequest<'a> {
-    /// The sole constructor: one durably co-committed record, taken whole.
+    /// The sole constructor: one durably co-committed record, taken whole,
+    /// and the environment whose branch committed it.
     ///
     /// There is no parameter through which an effect name, a payload type, a
     /// byte bound, or payload bytes could be named separately, so a request
     /// that disagrees with what committed is unrepresentable rather than
     /// discouraged.
-    pub fn for_record(record: &'a WorthQueryDispatchOutboxRecord) -> Self {
+    pub fn for_record(
+        record: &'a WorthQueryDispatchOutboxRecord,
+        environment: Option<HomeIncarnationDomain>,
+    ) -> Self {
         Self {
             correlation_family: record.correlation_family(),
             correlation_token: record.correlation().bytes(),
@@ -84,6 +92,7 @@ impl<'a> WorthQueryExternalDispatchRequest<'a> {
             protocol_version: record.protocol_version(),
             maximum_payload_bytes: record.maximum_payload_bytes(),
             payload: record.payload(),
+            environment,
         }
     }
 
@@ -113,6 +122,13 @@ impl<'a> WorthQueryExternalDispatchRequest<'a> {
 
     pub const fn payload(&self) -> &'a [u8] {
         self.payload
+    }
+
+    /// The incarnation domain of the fork whose commit declared the effect,
+    /// or `None` for production. A transport serving several environments
+    /// routes by it, so no fork's effect is taken for production's.
+    pub const fn environment(&self) -> Option<HomeIncarnationDomain> {
+        self.environment
     }
 }
 
@@ -167,7 +183,7 @@ mod tests {
         )
         .expect("the contract declares an external effect");
 
-        let request = WorthQueryExternalDispatchRequest::for_record(&record);
+        let request = WorthQueryExternalDispatchRequest::for_record(&record, None);
 
         assert_eq!(request.correlation_family(), record.correlation_family());
         assert_eq!(request.correlation_token(), record.correlation().bytes());

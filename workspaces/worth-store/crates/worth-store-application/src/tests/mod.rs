@@ -2,6 +2,7 @@ mod abandoned_staging;
 mod copied_directory;
 mod descriptor_accounting;
 mod descriptor_admission;
+mod fork_effect_scope;
 mod fork_listing;
 mod home_retention;
 pub(crate) mod lifecycle;

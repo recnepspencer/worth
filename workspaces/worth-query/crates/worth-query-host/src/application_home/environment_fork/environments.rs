@@ -115,6 +115,7 @@ impl EnvironmentForks {
         let environment = Arc::new(GovernedEnvironment::new(
             entry.manifest.domain,
             entry.manifest.isolation,
+            Arc::new(entry.manifest.effects.clone()),
             entry.manifest.principals,
             Arc::from([]),
             forkers.into(),
@@ -166,6 +167,7 @@ impl EnvironmentForks {
         governed.environment = Arc::new(GovernedEnvironment::new(
             environment.domain(),
             environment.isolation(),
+            Arc::clone(environment.effects()),
             environment.principals(),
             origins.into(),
             environment.forkers().into(),
@@ -258,6 +260,20 @@ impl EnvironmentGovernance for EnvironmentForks {
     fn clock_unix_nanos(&self, branch: &str) -> Option<u64> {
         let fork = self.fork_of(branch)?;
         self.catalog.entry(fork).ok()?.clock_unix_nanos
+    }
+
+    fn admits_scoped_dispatch_contact(&self, branch: &str) -> bool {
+        let Some((entry, retention)) = self
+            .fork_of(branch)
+            .and_then(|fork| self.catalog.entry(fork).ok())
+            .zip(self.catalog.retention().ok())
+        else {
+            return false;
+        };
+        entry.phase == HomeForkPhase::Published
+            && entry.pin.is_some_and(|pin| {
+                retention.state(pin) == worth_runtime_world::facade::LeaseState::Active
+            })
     }
 
     fn admits_program_adoption(&self, branch: &str, target: &[u8; 32]) -> bool {

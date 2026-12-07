@@ -348,7 +348,11 @@ Branch isolation can independently forbid using a branch as a merge or cherry-pi
 You can fork an entire multi-product database instantaneously from a live head, tag, frontier, revision, history token, or point in time. Sandboxed forks boot with hard isolation: inherited external outboxes, inbound webhooks, and recurring jobs are quarantined so experimenting in a fork can never trigger real-world side effects. Non-promotable `DryRunOnly` forks let you test schema upgrades safely before touching production.
 - **Tie in when:** Adding any external integration, background worker, or persistent token — check the sandbox posture at startup and namespace tokens by Home incarnation.
 
-`SessionBranches::list_environment_forks(after, limit)` pages active forks in name order under the serving branch's read authority. Entries carry the fork's identity, parent fork when nested, exact base commit, lease expiry, and outbound posture.
+`SessionBranches::list_environment_forks(after, limit)` pages active forks in name order under the serving branch's read authority. Entries carry the fork's identity, parent fork when nested, exact base commit, lease expiry, outbound posture, and a scoped fork's admitted effect classes.
+
+### Scoped Live Forks for Preview and Staging Environments
+`ForkSpec::scoped_live("preview-42").admit(ReceiptMailEffect::reference())` creates a live fork that sends only the external effect classes it admits; every other class (billing, DNS, webhooks) is held in the fork with `EffectQuarantinedByForkPolicy`. The scope is recorded with the fork and survives a Directory Home reopening. Creating the fork requires the creator to hold the program's `ForkAuthorization::scoped_sending(..)` ability for each admitted class, and every contact asks again in the live Home, so revoking the grant holds every later effect. Each transport request carries `environment()`, the originating fork's incarnation domain, so a preview's effect is never taken for production's. A fork whose sent effects still await their owners' answers refuses `discard(..)` with `UnsettledBranchEffects` naming each effect, and no unsettled effect passes to production's outbox.
+- **Tie in when:** Running preview or staging environments against real providers — admit only the classes the environment may reach, route by `environment()` in the transport, and settle sent effects before discarding the preview.
 
 ### Caller-Keyed Mutations at an Expected Head
 

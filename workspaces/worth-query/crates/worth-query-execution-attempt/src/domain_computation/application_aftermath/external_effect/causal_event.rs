@@ -55,6 +55,7 @@ pub fn with_admitted_dispatch<Output>(
         query_runtime,
         coordinate,
         clock,
+        environment: _,
     } = admitted;
     let (emission, emission_work) = admit_co_committed_emission(query_runtime, committed)?;
     let (attempt, attempt_work) = begin_dispatch_attempt(&emission, &coordinate)?;

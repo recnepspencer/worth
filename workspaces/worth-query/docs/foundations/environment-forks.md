@@ -27,8 +27,11 @@ writes it.
 A program names the abilities in `InstallableProgram::fork_authorization`.
 `ForkAuthorization::forking(question)` is required; a program that names none
 cannot be forked. `.impersonating(question)` and `.sending(question)` name the
-abilities for impersonation and for sending a fork's effects. Only the
-principal that created a fork opens, reads or discards it.
+abilities for impersonation and for sending a fork's effects.
+`.scoped_sending(Effect::reference(), question)` names the ability for sending
+one effect class from a scoped fork; a class no ability governs is sent by no
+scoped fork. Only the principal that created a fork opens, reads or discards
+it.
 
 ## What a fork may reach
 
@@ -42,17 +45,49 @@ same way.
 | `sandbox`, `Blocked` | refused | quarantined |
 | `sandbox`, `LiveOutboundOverride` | sent | quarantined |
 | `live` | sent | quarantined |
+| `scoped_live`, `.admit(Effect::reference())` | admitted classes sent; every other class held with `EffectQuarantinedByForkPolicy` | quarantined |
 
 A quarantined effect belongs to the environment that committed it. Nothing in a
 fork sends it or completes it. A fork of a fork may not reach further than its
-parent: a sandbox forks only sandboxes, and a fork that sends nothing forks only
-forks that send nothing. Captured payloads are the fork's own committed outbox,
+parent: a sandbox forks only sandboxes, a fork that sends nothing forks only
+forks that send nothing, and a scoped fork forks only forks that send nothing. Captured payloads are the fork's own committed outbox,
 so they survive reopening exactly.
 
 An inherited outbound effect is quarantined and stays with its original
 environment. Ordinary idempotency receipts for pre-fork non-outbound mutations
 are bound to their original product branch. A key first used inside a fork
 never answers for the live Home.
+
+## Scoped live forks
+
+A preview or staging environment that must reach some external owners but
+never others is a scoped live fork:
+
+```rust
+let preview = session.branches().fork_environment(
+    ForkSpec::scoped_live("preview-42").admit(ReceiptMailEffect::reference()),
+)?;
+```
+
+The Home reads the recorded scope back when it reopens.
+`list_environment_forks(..)` shows it as `admitted_effects()`. Creating the
+fork requires the creator to hold each admitted class's `.scoped_sending(..)`
+ability in the live Home. Every contact rechecks that ability in the live
+Home. Revocation holds later contacts for the class in the fork's outbox.
+Effects that reached a provider stay in the fork's custody until they settle.
+An acknowledgement alone leaves custody open. Effects without a signed
+completion route settle through the transport's confirmed completion.
+The typed `Home` installs its program's fork authorization when it opens.
+When opening with `WorthQueryApplicationHome::open_memory` or
+`open_directory`, call `with_program_fork_authorization()` on the config
+or supply an explicit policy with `with_fork_authorization(..)`. A
+`WorthQueryApplicationHomeRequest` takes the policy through its
+`with_fork_authorization(..)` method.
+
+Every request a transport receives carries `environment()`: the incarnation
+domain of the fork whose commit declared it (`fork.incarnation_domain()`), or
+`None` for the live Home. A transport that serves several environments routes
+by it, so a preview's effect is never taken for production's.
 
 ## What a principal may do in a fork
 
@@ -84,6 +119,15 @@ keeps the ones already open, and it never takes the root from a nested fork.
 readers and children are gone. `fork.discard(..)` does the same for one fork.
 Dropping a `Fork` keeps it; reopen it by name. An open `Fork` keeps its Home
 open.
+
+A fork whose own sent effects still await their external owners' answers is
+kept: `discard(..)` returns it with `ForkDenial::UnsettledBranchEffects`, naming
+each effect by its correlation token, and changes nothing. Once each owner's
+answer settles its effect the discard succeeds. A lease that ends while an
+effect awaits settlement leaves the fork available for that settlement.
+World keeps any physical cleanup that still depends on retained history.
+The live Home quarantines effects committed by a fork, so they stay in the
+fork's outbox.
 
 ## Rehearse a migration
 

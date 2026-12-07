@@ -90,6 +90,7 @@ def outbound : String → Except String SemanticGit.ForkIsolation.Outbound
   | "captured" => pure .captured
   | "blocked" => pure .blocked
   | "live_outbound_override" => pure .liveOutboundOverride
+  | "scoped" => pure .scoped
   | other => throw s!"unknown outbound posture {other}"
 
 def posture : String → Except String SemanticGit.ForkIsolation.Posture
@@ -102,6 +103,7 @@ def decisionName : SemanticGit.ForkIsolation.Decision → String
   | .capture => "capture"
   | .block => "block"
   | .quarantine => "quarantine"
+  | .quarantinedByForkPolicy => "quarantined_by_fork_policy"
 
 /-- `null` is production. -/
 def isolation (j : Json) : Except String (Option SemanticGit.ForkIsolation.Isolation) := do
@@ -118,8 +120,9 @@ def checkIsolation (line : String) : Except String String := do
     let acting ← (← j.getObjVal? "acting").getNat?
     let owner ← (← j.getObjVal? "owner").getNat?
     let owning ← isolation (← j.getObjVal? "isolation")
+    let admitted ← (← j.getObjVal? "admitted").getBool?
     let answered ← (← j.getObjVal? "answer").getStr?
-    let model := decisionName (SemanticGit.ForkIsolation.decide acting owner owning)
+    let model := decisionName (SemanticGit.ForkIsolation.decide acting owner owning admitted)
     if answered ≠ model then throw s!"{line}: model {model}"
     return answered
   | "admits_under" =>
@@ -138,7 +141,8 @@ def checkForks (path : String) : IO (Except String Nat) := do
     match checkIsolation line with
     | .ok answer => answers := answer :: answers
     | .error why => return .error why
-  let names := ["dispatch", "capture", "block", "quarantine", "admits true", "admits false"]
+  let names := ["dispatch", "capture", "block", "quarantine", "quarantined_by_fork_policy",
+    "admits true", "admits false"]
   if names.all answers.contains then return .ok answers.length
   return .error "fork isolation trace omits an answer"
 

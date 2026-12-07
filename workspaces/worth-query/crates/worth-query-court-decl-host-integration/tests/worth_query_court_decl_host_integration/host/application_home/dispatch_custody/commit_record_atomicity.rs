@@ -16,6 +16,69 @@ fn abandoning_after_publication_recovers_both_commit_and_record() {
     run_at_cutover(Cutover::Published);
 }
 
+#[test]
+fn a_cancelled_committing_request_releases_the_uncontacted_fork_effect() {
+    use dispatch::{inbound_action::InboundNoticeIntent, notify::BalanceNoticeEffect};
+    use worth_query_host::facade::{
+        forks::{AuthContext, ForkSpec},
+        primary_graph::WorthQueryExternalDispatchPreparationDenial,
+        runtime::ExecutionAllocationPolicy,
+    };
+
+    let location = dispatch::location();
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = ExecutionRequest::leased(&lease);
+    let rail = ScriptedRail::answering(&[]);
+    let home = open(&location, execution, &Arc::default(), true, &rail);
+    let (cancel, scope) = pending_support::scope();
+    let graph = home.primary_graph();
+    let principal =
+        identity::inspection_authentication::authenticate(graph.installed_schema(), &scope);
+    let fork = home
+        .session(&principal)
+        .branches()
+        .fork_environment(
+            ForkSpec::scoped_live("cancelled").admit(BalanceNoticeEffect::reference()),
+        )
+        .expect("the seeded principal may send the scoped effect");
+    let session = fork.session(&principal, &scope).unwrap();
+    let pause = graph.pause_after_commit_before_answer_for_test();
+    let outcome = std::thread::scope(|threads| {
+        let controller = threads.spawn(move || {
+            let reached = pause.wait_until_reached(Duration::from_secs(20));
+            cancel.cancel();
+            pause.release();
+            assert!(
+                reached,
+                "World published the effect before the request was cancelled"
+            );
+        });
+        let outcome = session
+            .request(&scope)
+            .advanced()
+            .mutate(InboundNoticeIntent(31))
+            .without_source()
+            .idempotency(&0x8b02)
+            .execute_in_program(home.runtime(), ExecutionAllocationPolicy::SystemAllocation);
+        controller.join().unwrap();
+        outcome.expect("the committed effect still reports its dispatch refusal")
+    });
+    assert!(
+        matches!(
+            outcome
+                .receipt()
+                .unwrap()
+                .external_dispatch_preparation_denial(),
+            Some(WorthQueryExternalDispatchPreparationDenial::OwnerReadDenied(_))
+        ),
+        "{outcome:?}"
+    );
+    assert!(rail.contacts().is_empty());
+    drop(session);
+    fork.discard(&AuthContext::new(principal, &pending_support::scope().1))
+        .expect("no provider could have observed a request");
+}
+
 #[derive(Clone, Copy)]
 enum Cutover {
     BeforeCompare,

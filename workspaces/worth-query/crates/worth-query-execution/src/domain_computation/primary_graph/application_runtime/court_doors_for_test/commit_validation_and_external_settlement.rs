@@ -57,9 +57,11 @@ mod domain_computation_primary_graph_application_attempt_provider_execution_exte
             &self,
             acting: &worth_relational::facade::history::BranchId,
             committed: &crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation,
+            phase: &WorthQueryAdvancementPhase<'_>,
+            request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         ) -> Result<(), WorthQueryExternalDispatchPreparationDenial> {
             self.inner
-                .require_environment_dispatch_for_test(acting, committed)
+                .require_environment_dispatch_for_test(acting, committed, phase, request)
         }
 
         #[doc(hidden)]

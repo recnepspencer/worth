@@ -1,14 +1,13 @@
 //! Creating a fork: authorize, declare, pin, then branch.
 
 use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
-use worth_foundational::facade::{
-    EnvironmentIsolation, EnvironmentPosture, ForkPrincipalPolicy, OutboundPosture,
-};
+use worth_foundational::facade::{EnvironmentIsolation, ForkPrincipalPolicy, OutboundPosture};
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
     application_home_integration::{
         create_environment_branch, home_branch_observation, home_product_branch,
+        home_scoped_effect_eligibility,
     },
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::WorthQueryProductBranch,
@@ -102,16 +101,24 @@ fn require_abilities<P: InstallableProgram, Posture>(
     if spec.principals == ForkPrincipalPolicy::ImpersonateInSandbox {
         authorization.require(ForkAbility::ImpersonateInSandbox, &request, phase)?;
     }
-    if sends_effects(spec.isolation) {
+    if sends_unscoped(spec.isolation) {
         authorization.require(ForkAbility::LiveOutboundOverride, &request, phase)?;
+    }
+    let graph = session.home.graph_runtime();
+    for class in spec.effects.classes() {
+        match home_scoped_effect_eligibility(graph, phase, scope, &principal, class) {
+            Some(true) => {}
+            Some(false) => return Err(ForkDenial::EffectAbilityDenied(class.to_owned())),
+            None => return Err(ForkDenial::EffectAbilityNotDeclared(class.to_owned())),
+        }
     }
     Ok(())
 }
 
-/// Whether the fork's own effects reach an external owner.
-const fn sends_effects(isolation: EnvironmentIsolation) -> bool {
+/// Whether the fork's own effects reach an external owner whatever their
+/// class. A scoped fork's classes need their own abilities instead.
+const fn sends_unscoped(isolation: EnvironmentIsolation) -> bool {
     matches!(isolation.outbound(), OutboundPosture::LiveOutboundOverride)
-        || matches!(isolation.posture(), EnvironmentPosture::Live)
 }
 
 /// Record the fork and govern its branches before either exists.
@@ -153,6 +160,7 @@ fn declare<P: InstallableProgram, Posture>(
             name: spec.name.clone(),
             domain,
             isolation: spec.isolation,
+            effects: spec.effects.clone(),
             principals: spec.principals,
             branch: branch_name(domain),
             parent,

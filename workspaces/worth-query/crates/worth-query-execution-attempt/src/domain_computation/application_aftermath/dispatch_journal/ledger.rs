@@ -7,6 +7,7 @@ use worth_query_execution_contracts::facade::QueryDispatchRecordedObservation;
 pub struct QueryDispatchCustody {
     attempt: DispatchAttemptIdentity,
     observation: Option<QueryDispatchRecordedObservation>,
+    earlier_contact_unsettled: bool,
 }
 impl QueryDispatchCustody {
     pub const fn attempt(&self) -> DispatchAttemptIdentity {
@@ -15,6 +16,32 @@ impl QueryDispatchCustody {
     /// `None` only while the original attempt's contact is still executing.
     pub const fn observation(&self) -> Option<QueryDispatchRecordedObservation> {
         self.observation
+    }
+
+    /// A recorded attempt may have crossed the transport before observation.
+    pub fn contact_may_have_started(&self) -> bool {
+        self.earlier_contact_unsettled
+            || !matches!(
+                self.observation,
+                Some(QueryDispatchRecordedObservation::ProvenNoEffect(
+                    worth_foundational::facade::ExternalEffectNoEffectCause::ContactNotStarted
+                ))
+            )
+    }
+
+    /// A later no-effect attempt cannot settle an earlier uncertain contact.
+    pub fn transport_unsettled(&self) -> bool {
+        match self.observation {
+            Some(QueryDispatchRecordedObservation::Completed) => false,
+            Some(QueryDispatchRecordedObservation::ProvenNoEffect(_)) => {
+                self.earlier_contact_unsettled
+            }
+            Some(
+                QueryDispatchRecordedObservation::Acknowledged
+                | QueryDispatchRecordedObservation::Unresolved(_),
+            )
+            | None => true,
+        }
     }
 }
 
@@ -154,11 +181,16 @@ impl QueryDispatchLedger {
                 self.source_controls.insert(source, posture);
             }
             QueryDispatchRecord::Attempt(attempt) => {
+                let earlier_contact_unsettled = self
+                    .effects
+                    .get(&attempt.correlation)
+                    .is_some_and(QueryDispatchCustody::transport_unsettled);
                 self.effects.insert(
                     attempt.correlation,
                     QueryDispatchCustody {
                         attempt: attempt.identity,
                         observation: None,
+                        earlier_contact_unsettled,
                     },
                 );
                 self.awaiting_observation
