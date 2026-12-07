@@ -89,7 +89,10 @@ impl ApplicationOutputLineageInternalPort for WorthQueryApplicationOutputLineage
         &mut self,
         row: &crate::domain_computation::primary_graph::application_output_demand::WorthQueryReadmittedAcceptedOutput,
     ) -> Result<(), worth_relational::facade::mvcc::CompanionPreflightStop> {
-        Self::index_owned_checkpoint(self, row)
+        use worth_relational::facade::mvcc::CompanionPreflightStop;
+        Self::index_owned_checkpoint(self, row)?
+            .then_some(())
+            .ok_or(CompanionPreflightStop::SelectedSourceMismatch)
     }
 
     fn recovered_owned_routes(

@@ -1,6 +1,9 @@
 //! Retryable owner-side pending coupled-output durable retention queue.
 use super::*;
-use crate::domain_computation::primary_graph::application_output_demand::WorthQueryAcceptedOutputCheckpointIdentity;
+use crate::domain_computation::primary_graph::{
+    application_output_demand::WorthQueryAcceptedOutputCheckpointIdentity,
+    WorthQueryOutputDemandDenial,
+};
 
 #[derive(Clone)]
 pub struct PendingCoupledOutputRecord {
@@ -31,39 +34,36 @@ impl WorthQueryApplicationOutputLineage {
         commit: worth_foundational::facade::DurableCompositeCommitIdentity,
         branch: &str,
         committed: &WorthQueryPrimaryGraphCommittedApplication,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial> {
-        self.enqueue_coupled_outputs_from_settlements(
-            commit,
-            branch,
-            committed
-                .publication_members()
-                .filter(|member| member.is_coupled_member())
-                .filter_map(|member| member.exact_output_settlement())
-                .map(std::sync::Arc::as_ref),
-        )
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
+        let checkpoints = committed
+            .publication_members()
+            .filter(|member| member.is_coupled_member())
+            .filter_map(|member| member.exact_output_settlement())
+            .filter_map(|settlement| {
+                self.checkpoint_identity_for_settlement(settlement)
+                    .transpose()
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.enqueue_coupled_checkpoints(commit, branch, checkpoints);
+        Ok(())
     }
 
-    /// Enqueue coupled member checkpoint identities directly from their
-    /// recorded settlement identities (used by both authored and settlement
-    /// roots without requiring a root application receipt).
-    pub fn enqueue_coupled_outputs_from_settlements<'a>(
+    /// Enqueue the captured member checkpoints for a durable publication.
+    pub fn enqueue_coupled_checkpoints(
         &mut self,
         commit: worth_foundational::facade::DurableCompositeCommitIdentity,
         branch: &str,
-        settlements: impl IntoIterator<Item = &'a RecordedSettlementIdentity>,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial> {
-        let mut pending = Vec::new();
-        for settlement in settlements {
-            if let Some(identity) = self.checkpoint_identity_for_settlement(settlement)? {
-                pending.push(PendingCoupledOutputRecord {
-                    commit,
-                    branch: branch.to_owned(),
-                    identity,
-                });
-            }
-        }
+        checkpoints: Vec<WorthQueryAcceptedOutputCheckpointIdentity>,
+    ) {
+        let pending = checkpoints
+            .into_iter()
+            .map(|identity| PendingCoupledOutputRecord {
+                commit,
+                branch: branch.to_owned(),
+                identity,
+            })
+            .collect();
         self.enqueue_pending_coupled_outputs(pending);
-        Ok(())
     }
 
     /// Keep every member of each original commit together until its frame is

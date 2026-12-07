@@ -1,10 +1,13 @@
-//! Directory descriptors become visible only when Native selects their origin.
+//! Owned output descriptors become visible only when Native selects their origin.
 use super::owned_selection::OutputPublicationSelection;
 use super::*;
 use crate::domain_computation::primary_graph::{
     application_checkpoint::decode_checkpoint_computation,
-    application_output_demand::WorthQueryReadmittedAcceptedOutput,
+    application_output_demand::{
+        WorthQueryAcceptedOutputCheckpointIdentity, WorthQueryReadmittedAcceptedOutput,
+    },
     application_query::WorthQueryCheckpointSourceIdentity,
+    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
 };
 use worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding as Scope;
 use worth_relational::facade::{history::CommitId, mvcc::CompanionPreflightStop as Stop};
@@ -14,39 +17,61 @@ type OwnedRoute = (String, Scope, [u8; 32]);
 type OriginKey = (CommitId, Scope, [u8; 32]);
 
 #[derive(Default)]
-pub(super) struct RecoveredOwnedOutputs {
+pub(super) struct OwnedOutputCheckpoints {
     by_origin: BTreeMap<OriginKey, Vec<Arc<WorthQueryReadmittedAcceptedOutput>>>,
     routes: BTreeSet<OwnedRoute>,
 }
 
 impl WorthQueryApplicationOutputLineage {
+    /// Retain coupled settlements by their owned origin for Native navigation
+    /// and return the accepted checkpoints for optional durable retention.
+    pub fn retain_owned_settlement_checkpoints<'a>(
+        &mut self,
+        settlements: impl Iterator<Item = &'a RecordedSettlementIdentity>,
+    ) -> Result<Vec<WorthQueryAcceptedOutputCheckpointIdentity>, WorthQueryOutputDemandDenial> {
+        let mut checkpoints = Vec::new();
+        for settlement in settlements {
+            let Some(output) = self.capture_checkpoint_output(settlement, false)? else {
+                continue;
+            };
+            self.index_owned_checkpoint(&output).map_err(|_| {
+                WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
+                    "coupled owned output checkpoint",
+                )
+            })?;
+            checkpoints.push(output.checkpoint);
+        }
+        Ok(checkpoints)
+    }
+
+    /// Keep the descriptor of an installed owned family by its Native origin.
+    /// A non-owned checkpoint stays in its own branch's lineage.
     pub(super) fn index_owned_checkpoint(
         &mut self,
         row: &WorthQueryReadmittedAcceptedOutput,
-    ) -> Result<(), Stop> {
-        let (Some(commit), Some(binding)) = (
-            row.checkpoint.origin_commit,
-            row.correspondence.binding_type(),
-        ) else {
-            return Err(Stop::SelectedSourceMismatch);
-        };
+    ) -> Result<bool, Stop> {
         let Some((family, _)) = self
-            .checkpoint_family_role(Some(binding))
+            .checkpoint_family_role(row.correspondence.binding_type())
             .map_err(|_| Stop::SelectedSourceMismatch)?
         else {
-            return Err(Stop::SelectedSourceMismatch);
+            return Ok(false);
         };
         if !self.owned_families.contains(family) {
-            return Err(Stop::SelectedSourceMismatch);
+            return Ok(false);
         }
+        let commit = row
+            .checkpoint
+            .origin_commit
+            .ok_or(Stop::SelectedSourceMismatch)?;
         let key = (
             commit,
             row.checkpoint.scope,
             row.checkpoint.source_partition,
         );
         let route = (family.to_owned(), key.1, key.2);
-        self.recovered_owned.routes.insert(route);
-        let rows = self.recovered_owned.by_origin.entry(key).or_default();
+        self.owned_checkpoints.routes.insert(route);
+        let rows = self.owned_checkpoints.by_origin.entry(key).or_default();
         if let Some(prior) = rows.iter_mut().find(|prior| {
             prior.checkpoint.producer == row.checkpoint.producer
                 && prior.checkpoint.source == row.checkpoint.source
@@ -59,11 +84,11 @@ impl WorthQueryApplicationOutputLineage {
         } else {
             rows.push(Arc::new(row.clone()));
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(super) fn recovered_owned_routes(&self) -> impl Iterator<Item = &OwnedRoute> {
-        self.recovered_owned.routes.iter()
+        self.owned_checkpoints.routes.iter()
     }
 
     pub fn readmit_selected_owned_output(
@@ -85,7 +110,7 @@ impl WorthQueryApplicationOutputLineage {
         let scope = Scope::from_entity(meaning.source_scope);
         let partition = *meaning.source_partition.bytes();
         let key = (publication.origin_commit(), scope, partition);
-        let Some(rows) = self.recovered_owned.by_origin.get(&key) else {
+        let Some(rows) = self.owned_checkpoints.by_origin.get(&key) else {
             return Ok(false);
         };
         let mut selected = None;

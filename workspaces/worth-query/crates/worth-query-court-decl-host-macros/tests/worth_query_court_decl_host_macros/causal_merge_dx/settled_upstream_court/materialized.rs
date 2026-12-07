@@ -20,6 +20,18 @@ fn propose(session: &Session<'_>, side: Branch) -> MergeProposal<PartSchema> {
     proposal
 }
 
+fn checkpoint(workshop: &Workshop) {
+    let request = SerialRequest::from_memory(
+        SerialMemoryBudget::new(Some(64 << 20)),
+        CancellationSource::new().token(),
+        None,
+    );
+    workshop
+        .home
+        .checkpoint(&ExecutionRequest::serial(&request))
+        .unwrap();
+}
+
 #[test]
 fn reopened_review_publishes_the_inspected_commit_and_retires_its_branch() {
     let _gauges = GaugeSettlement::enable();
@@ -59,15 +71,7 @@ fn reopened_review_publishes_the_inspected_commit_and_retires_its_branch() {
     assert_eq!(branches.materialize_review(id).unwrap(), candidate);
     let archive = branches.export_review_archive(id).unwrap();
     assert_eq!(archive, portable);
-    let request = SerialRequest::from_memory(
-        SerialMemoryBudget::new(Some(64 << 20)),
-        CancellationSource::new().token(),
-        None,
-    );
-    workshop
-        .home
-        .checkpoint(&ExecutionRequest::serial(&request))
-        .unwrap();
+    checkpoint(&workshop);
     drop(session);
     workshop.close();
 
@@ -170,6 +174,9 @@ fn drift_in_either_head_or_the_candidate_refuses_approval_and_cancel_retires_it(
             .map_err(|(_, denial)| denial)
             .unwrap();
         assert!(branches.observe(candidate.branch()).is_err());
+        assert!(branches
+            .resolve_ref(&RefSpec::Commit(candidate.review_branch_head))
+            .is_err());
         assert!(matches!(
             branches.resume_review(review),
             Ok(ResumedReview::Cancelled)
@@ -233,3 +240,6 @@ fn a_stale_open_handle_cannot_change_a_materialized_review() {
     workshop.close();
     std::fs::remove_dir_all(path).unwrap();
 }
+
+mod preserving;
+pub(in crate::causal_merge_dx) mod readers;

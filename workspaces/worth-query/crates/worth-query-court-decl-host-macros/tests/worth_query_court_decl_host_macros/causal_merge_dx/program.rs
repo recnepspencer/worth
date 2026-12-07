@@ -30,6 +30,9 @@ use super::published_outcome_court::{AreaLimit, CommitRules};
 use super::resize::{ResizeBinding, ResizeOp, Resized};
 use super::schema::*;
 use super::settled_gauge::*;
+use super::settled_upstream_court::materialized::readers::{
+    ObserveOutputBinding, ObserveOutputHandler, ObserveOutputOp, OutputObserved,
+};
 use super::sizing::*;
 
 worth_query_decl::facade::worth_query_authentication_method!(PartMethod);
@@ -53,7 +56,7 @@ impl ApplicationChangeShape for Measuring {
 #[worth_query(
     schema = PartSchema, identity = "causal-merge.dx.entry.v1",
     provides(PartOutput),
-    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (ResizeBinding, Resized), (AddPartBinding, PartAdded), (PlaceBinding, PartPlaced), (LinkFrameBinding, FrameLinked)),
+    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (ResizeBinding, Resized), (AddPartBinding, PartAdded), (PlaceBinding, PartPlaced), (LinkFrameBinding, FrameLinked), (ObserveOutputBinding, OutputObserved)),
     locality_and_change = (OnePart, Measuring),
 )]
 pub struct PartEntry;
@@ -159,6 +162,8 @@ impl Registration<PartSchema> for Contracts {
                 .declared_operation::<RemeasureOp>(definition(again))
                 .application_mutation_binding::<RemeasureBinding>()
                 .operation_requires_principal(again)
+                .declared_operation::<ObserveOutputOp>(definition(ObserveOutputOp::reference()))
+                .application_mutation_binding::<ObserveOutputBinding>()
                 .declared_operation::<ReadOldPart>(definition(ReadOldPart::reference()))
                 .declared_operation::<FreshRemeasureOp>(definition(FreshRemeasureOp::reference()))
                 .application_mutation_binding::<FreshRemeasureBinding>()
@@ -216,6 +221,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         )?;
         setup.handler::<WidenAndMeasureBinding, _>(PartHandler)?;
         setup.handler::<WidenBinding, _>(PartHandler)?;
+        setup.handler::<ObserveOutputBinding, _>(ObserveOutputHandler)?;
         setup.handler::<DeepenBinding, _>(PartHandler)?;
         setup.handler::<ResizeBinding, _>(PartHandler)?;
         setup.handler::<AddPartBinding, _>(PartHandler)?;
