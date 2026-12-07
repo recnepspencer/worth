@@ -190,7 +190,7 @@ fn page_or_extent_key(placement: &CurrentPhysicalRecordPlacement) -> (u8, u64, u
 #[cfg(test)]
 mod tests {
     use worth_store_physical_format::{
-        durable_artifact_checksum,
+        durable_frame_seal,
         store_namespace::{
             ProposedStoreIdentity, StableStoreIdentity, StoreNamespaceIdentityRecord,
             StoreNamespaceVersion,
@@ -283,7 +283,7 @@ mod tests {
         let placement = placement(1);
         let block = PhysicalRootRoutingBlock::leaf(7, 1, 1, vec![placement], 4).unwrap();
         let bytes = block.encode(format);
-        let reference = block.reference(durable_artifact_checksum(&bytes));
+        let reference = block.reference(durable_frame_seal(&bytes).unwrap());
         let free_key = FreeSpaceKey::arena(
             worth_store_physical_format::ExtentArenaId::new(1).unwrap(),
             0,
@@ -326,13 +326,13 @@ mod tests {
             PhysicalRootRoutingBlock::leaf(7, 1, 2, vec![placement(2), placement(3)], 2).unwrap();
         let left_bytes = left.encode(format);
         let right_bytes = right.encode(format);
-        let left_reference = left.reference(durable_artifact_checksum(&left_bytes));
-        let right_reference = right.reference(durable_artifact_checksum(&right_bytes));
+        let left_reference = left.reference(durable_frame_seal(&left_bytes).unwrap());
+        let right_reference = right.reference(durable_frame_seal(&right_bytes).unwrap());
         let branch =
             PhysicalRootRoutingBlock::branch(7, 1, 3, 1, vec![left_reference, right_reference], 2)
                 .unwrap();
         let branch_bytes = branch.encode(format);
-        let branch_reference = branch.reference(durable_artifact_checksum(&branch_bytes));
+        let branch_reference = branch.reference(durable_frame_seal(&branch_bytes).unwrap());
         let free_key = FreeSpaceKey::arena(
             worth_store_physical_format::ExtentArenaId::new(1).unwrap(),
             0,

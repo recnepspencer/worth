@@ -47,7 +47,7 @@ fn hostile_slot_directory_width_is_denied_before_indexing() {
 fn hostile_inline_page(format: PhysicalRecordFormatDeclaration) -> Vec<u8> {
     let page_bytes = format.page_size().bytes() as usize;
     let mut bytes = vec![0_u8; page_bytes];
-    bytes[..8].copy_from_slice(b"WRC5FRM\0");
+    bytes[..8].copy_from_slice(b"WRST0001");
     bytes[8] = 3;
     bytes[9] = 2;
     bytes[10..20].copy_from_slice(&format.canonical_identity_bytes());

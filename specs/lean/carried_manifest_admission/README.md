@@ -13,9 +13,8 @@ routing tree, the segment-membership tree and the free-space tree, and the
 next commit reads those blocks again: `last_inline_placement` and `load_reusable_segment`
 while planning, and `append_to_last_page` and `record_manifest` while
 projecting the successor root. Staged frames carry no resident validation
-memo, so master validated each block fresh on its first read (two frame
-CRC32C passes, the whole-frame checksum its parent reference names, and a
-decode) and decoded it again on each memo-reusing read.
+memo, so each block would be validated fresh on its first read (two frame
+CRC32C passes and a decode) and decoded again on each memo-reusing read.
 
 Now `stage_root_candidate` keeps the exact bytes of the routing and
 membership blocks it staged (`stage_frame_returning_bytes`; the resident copy
@@ -26,21 +25,18 @@ with them. A reader admits a carried block only when:
 - the reference names the carried artifact (generation and block);
 - every resident byte equals the carried bytes;
 - the serving incarnation is live;
-- the scope predicate fresh validation checks holds: the whole-frame
-  checksum equals the reference checksum, and the decoded block's tree
+- the scope predicate fresh validation checks holds: the frame seal equals
+  the reference checksum, and the decoded block's tree
   identity and reference (generation, block, level, first and last key) are
   the reader's.
 
-The whole-frame checksum is not a pass over the bytes. A sealed frame's
-checksum of every byte follows from the frame checksum stored in its 48 header
-bytes (`sealed_frame_artifact_checksum`, proved in
-`specs/lean/crc32c_field_restamp`), and the two are equal exactly when the
-frame verifies (`sealed_artifact_eq_iff_verified`). The carried admission
-compares that derived checksum with the reference. On an encoded carry this
-is the full-checksum binding it replaces (`admit_eq_full`). A carry whose
-stored frame checksum does not verify is refused (`refuses_unverified_carry`),
-as fresh validation refuses it, where the full-checksum carry admitted it
-whenever the projection bound (`full_admitted_unverified_carry`).
+A manifest-block reference names its frame's seal: the CRC32C of the header
+and payload stored in the frame's 48 header bytes (`durable_frame_seal`). The
+carried admission compares that stored seal with the reference, which reads
+no payload byte. On an encoded carry the stored seal is the checksum fresh
+validation recomputes (`admit_eq_full`), and a carry whose stored seal no
+longer names the reference is refused (`refuses_unverified_carry`), as fresh
+validation refuses it.
 
 The first admission pays one projection and holds the decoded block, behind an
 `Arc`, with its scope. Later reads of the same scope in the commit share it:
@@ -61,8 +57,8 @@ codec's own encode-then-validate contract). The Rust court
 production fresh admission (`admit_resident_root_routing_block`,
 `admit_resident_segment_membership_block`,
 `admit_resident_free_space_membership_block`).
-`tests/carried_manifest_derived_checksum.rs` checks the unverified-carry
-refusal against the same fresh admission and the shared decode.
+`tests/carried_manifest_seal_binding.rs` checks the changed-seal refusal
+against the same fresh admission and the shared decode.
 
 ## Run
 

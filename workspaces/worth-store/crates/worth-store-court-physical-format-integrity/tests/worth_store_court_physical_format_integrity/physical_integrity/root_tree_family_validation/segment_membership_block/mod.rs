@@ -42,7 +42,7 @@ fn clean_leaf_and_branch_seal_membership_projections_and_recursive_child_scope()
         shifted_record.exact_scope_digest()
     );
 
-    let child_reference = leaf.reference(independent_crc32c(&[&leaf_bytes]));
+    let child_reference = leaf.reference(independent_seal(&leaf_bytes));
     let branch = segment_branch(child_reference);
     let branch_bytes = branch.encode(format());
     let branch_scope = segment_scope(store, &branch, &branch_bytes, SEGMENT_BLOCK_OFFSET + 4_096);
@@ -226,7 +226,7 @@ fn membership_tree_generation_block_reference_range_and_pointer_substitution_loc
         );
     }
 
-    let reference = baseline.reference(independent_crc32c(&[&clean]));
+    let reference = baseline.reference(independent_seal(&clean));
     let wrong_first = worth_store_physical_format::SegmentPageKey::new(
         worth_store_physical_format::PhysicalSegmentId::from_raw(12).unwrap(),
         worth_store_physical_format::PhysicalPageId::from_raw(17).unwrap(),
@@ -251,7 +251,7 @@ fn membership_tree_generation_block_reference_range_and_pointer_substitution_loc
         worth_store_physical_format::integrity::PhysicalBlastRadius::ReachableSubtree,
     );
 
-    let child = baseline.reference(independent_crc32c(&[&clean]));
+    let child = baseline.reference(independent_seal(&clean));
     let branch = segment_branch(child);
     let mut pointer = branch.encode(format());
     pointer[88..96].copy_from_slice(&13_u64.to_le_bytes());

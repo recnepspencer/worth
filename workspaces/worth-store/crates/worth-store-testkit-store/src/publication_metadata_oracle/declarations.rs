@@ -2,7 +2,7 @@ pub use std::collections::BTreeSet;
 pub use std::path::Path;
 
 pub use {
-    worth_store_physical_format::durable_artifact_checksum,
+    worth_store_physical_format::durable_frame_seal,
     worth_store_physical_format::DurableFreeSpaceManifestHeader,
     worth_store_physical_format::DurablePhysicalRootManifest,
     worth_store_physical_format::FreeSpaceBlockReference,
@@ -135,7 +135,12 @@ pub fn actual_publication_metadata_checked(
                     worth_store_physical_format::PhysicalRootRoutingBlock::decode(&bytes, capacity)
                         .unwrap();
                 assert_eq!(found_format, format);
-                assert_eq!(block.reference(durable_artifact_checksum(&bytes)), value);
+                assert_eq!(
+                    block.reference(
+                        durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")
+                    ),
+                    value
+                );
                 pending.extend(
                     block
                         .children()
@@ -161,7 +166,12 @@ pub fn actual_publication_metadata_checked(
                     )
                     .unwrap();
                 assert_eq!(found_format, format);
-                assert_eq!(block.reference(durable_artifact_checksum(&bytes)), value);
+                assert_eq!(
+                    block.reference(
+                        durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")
+                    ),
+                    value
+                );
                 pending.extend(
                     block
                         .children()
@@ -187,7 +197,12 @@ pub fn actual_publication_metadata_checked(
                     )
                     .unwrap();
                 assert_eq!(found_format, format);
-                assert_eq!(block.reference(durable_artifact_checksum(&bytes)), value);
+                assert_eq!(
+                    block.reference(
+                        durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")
+                    ),
+                    value
+                );
                 pending.extend(
                     block
                         .children()

@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, num::NonZeroU64};
 
 use worth_store_physical_format::{
-    append_inline_records_owned, prepare_extent_chunk, ExtentChunkFrame, InlineRecordAppend,
+    append_unsealed_inline_records, prepare_extent_chunk, ExtentChunkFrame, InlineRecordAppend,
     PersistedRecordIdentity,
 };
 
@@ -103,22 +103,22 @@ fn materialize_segment(
             .iter()
             .map(|(record, slot, bytes)| InlineRecordAppend::new(*record, *slot, bytes))
             .collect::<Vec<_>>();
-        let (bytes, _) = append_inline_records_owned(
+        let (frame, _) = append_unsealed_inline_records(
             format.declaration(),
             page.page,
             page.existing_frame.map(|image| image.into_bytes()),
             &appends,
         )
         .map_err(|_| invalid_plan())?;
-        observation.observe_scratch(bytes.len());
+        observation.observe_scratch(frame.len());
         for (_, _, record_bytes) in &page.records {
             observation.observe_copy(record_bytes.len());
         }
-        observation.observe_transfer(bytes.len());
+        observation.observe_transfer(frame.len());
         let offset = (page_index as u64)
             .checked_mul(page_bytes)
             .ok_or_else(invalid_plan)?;
-        let length = u32::try_from(bytes.len()).map_err(|_| invalid_plan())?;
+        let length = u32::try_from(frame.len()).map_err(|_| invalid_plan())?;
         let target =
             PhysicalDataFrameIdentity::inline_page(page.page, segment.artifact, offset, length)
                 .ok_or_else(invalid_plan)?;
@@ -135,7 +135,7 @@ fn materialize_segment(
                 target,
                 prior,
                 redo_ordinals,
-                bytes,
+                frame,
                 format.declaration(),
             )
             .map_err(|_| invalid_plan())?,
@@ -174,10 +174,10 @@ fn materialize_extent(
             completed,
             observation,
         )?;
-        let bytes = frame.seal();
-        observation.observe_scratch(bytes.len());
-        observation.observe_transfer(bytes.len());
-        if bytes.len() != chunk.length() as usize {
+        let frame = frame.into_data_frame();
+        observation.observe_scratch(frame.len());
+        observation.observe_transfer(frame.len());
+        if frame.len() != chunk.length() as usize {
             return Err(invalid_plan());
         }
         let artifact_offset = extent
@@ -198,7 +198,7 @@ fn materialize_extent(
                 target,
                 CertifiedPriorPageBasis::for_unmaterialized_target(target),
                 vec![redo_ordinal],
-                bytes,
+                frame,
                 format.declaration(),
             )
             .map_err(|_| invalid_plan())?,

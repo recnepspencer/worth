@@ -4,7 +4,7 @@
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
-    durable_artifact_checksum, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
+    durable_frame_seal, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, ExtentArenaId, ExtentArenaRange,
     PersistedRecordIdentity, PhysicalExtentId, PhysicalFreeSpaceMembershipBlock,
     PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId,
@@ -69,14 +69,16 @@ fn root(generation: u64, next_block: u64) -> Root {
         20480,
         4096,
         2,
-        Some(block.reference(durable_artifact_checksum(&block.encode(format)))),
+        Some(block.reference(
+            durable_frame_seal(&block.encode(format)).expect("an encoded block is a sealed frame"),
+        )),
     )
     .unwrap();
     let root = DurablePhysicalRootManifest::builder(
         generation,
         7,
         4,
-        durable_artifact_checksum(&free.encode(format)),
+        durable_frame_seal(&free.encode(format)).expect("an encoded block is a sealed frame"),
     )
     .free_space_root(free.root())
     .next_block(next_block)

@@ -101,7 +101,7 @@ pub(crate) fn corrupt_selected_catalog_leaf(root: &Path, report: &serde_json::Va
     let mut media = std::fs::read(&path).unwrap();
     let frame_start = offset / PAGE_BYTES * PAGE_BYTES;
     assert!(frame_start + PAGE_BYTES <= media.len());
-    assert_eq!(&media[frame_start..frame_start + 8], b"WRC5FRM\0");
+    assert_eq!(&media[frame_start..frame_start + 8], b"WRST0001");
     assert_eq!(media[frame_start + 8], 3, "selected inline page");
     assert_eq!(&media[offset..offset + 8], b"WRC11BTN");
     assert_eq!(media[offset + 9], 1, "catalog root is a leaf");

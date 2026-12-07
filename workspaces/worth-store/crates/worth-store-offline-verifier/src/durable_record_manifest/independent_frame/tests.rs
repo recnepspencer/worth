@@ -2,14 +2,16 @@ use super::{checksum_parts, decode_frame, OfflineDurableManifestDenial, FRAME_HE
 use worth_store_physical_format::PhysicalRecordFormatDeclaration;
 
 #[test]
-fn schema_three_is_admitted_only_for_root_and_routing_frames() {
+fn schema_three_is_admitted_only_for_routing_frames() {
     let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
     assert!(decode_frame(&frame(8, 3, format), 8, format).is_ok());
-    assert!(decode_frame(&frame(2, 3, format), 2, format).is_ok());
-    assert_eq!(
-        decode_frame(&frame(9, 3, format), 9, format).err(),
-        Some(OfflineDurableManifestDenial::FrameDeclarationMismatch)
-    );
+    for kind in [2, 9] {
+        assert_eq!(
+            decode_frame(&frame(kind, 3, format), kind, format).err(),
+            Some(OfflineDurableManifestDenial::FrameDeclarationMismatch),
+            "a root manifest has one schema"
+        );
+    }
     assert_eq!(
         decode_frame(&frame(8, 4, format), 8, format).err(),
         Some(OfflineDurableManifestDenial::FrameDeclarationMismatch)
@@ -19,7 +21,7 @@ fn schema_three_is_admitted_only_for_root_and_routing_frames() {
 
 fn frame(kind: u8, schema: u8, format: PhysicalRecordFormatDeclaration) -> Vec<u8> {
     let mut bytes = vec![0_u8; FRAME_HEADER_BYTES];
-    bytes[..8].copy_from_slice(b"WRC5FRM\0");
+    bytes[..8].copy_from_slice(b"WRST0001");
     bytes[8] = kind;
     bytes[9] = schema;
     bytes[10..20].copy_from_slice(&format.canonical_identity_bytes());

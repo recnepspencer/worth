@@ -5,7 +5,7 @@ use super::observer_evidence_accumulation::{
 };
 use super::{checkpoint_observation, durable_observation, wal_observation};
 
-pub(super) const DURABLE_FRAME_MAGIC: &[u8; 8] = b"WRC5FRM\0";
+pub(super) const DURABLE_FRAME_MAGIC: &[u8; 8] = b"WRST0001";
 pub(super) const DURABLE_FRAME_HEADER_BYTES: usize = 48;
 pub(super) const WAL_MAGIC: &[u8; 8] = b"WORTHWAL";
 pub(super) const CHECKPOINT_MAGIC: &[u8; 8] = b"WORTHCKP";
@@ -133,7 +133,7 @@ mod tests {
     #[test]
     fn c8_observer_accepts_current_v2_frame_but_not_legacy_v1() {
         let mut frame = [0_u8; 48];
-        frame[..8].copy_from_slice(b"WRC5FRM\0");
+        frame[..8].copy_from_slice(b"WRST0001");
         frame[8] = 2;
         frame[9] = 2;
         frame[10..20].copy_from_slice(&[2, 0, 0, 64, 0, 0, 1, 1, 1, 24]);

@@ -5,7 +5,7 @@ use worth_store_physical_format::{
     maximum_segment_manifest_pages, PhysicalRecordFormatDeclaration,
 };
 
-use super::independent_frame::{artifact_checksum, decode_frame};
+use super::independent_frame::{decode_frame, frame_seal};
 use super::observation::{OfflineAllocationClass, OfflineFreeSpaceMembership};
 use super::root_tree::{read_u16, read_u32, read_u64, OfflineRootHeader};
 use super::{read_artifact, OfflineDurableManifestDenial};
@@ -61,7 +61,7 @@ pub(super) fn walk_free_space_tree(
         header.generation
     ));
     let header_bytes = read_artifact(&path)?;
-    if artifact_checksum(&header_bytes) != header.free_space_checksum {
+    if frame_seal(&header_bytes) != Some(header.free_space_checksum) {
         return Err(OfflineDurableManifestDenial::ReferenceMismatch);
     }
     let free = decode_header(&header_bytes, header, format)?;
@@ -185,7 +185,7 @@ fn decode_block(
     header: &OfflineFreeSpaceHeader,
     format: PhysicalRecordFormatDeclaration,
 ) -> Result<DecodedFreeSpaceBlock, OfflineDurableManifestDenial> {
-    if artifact_checksum(bytes) != expected.checksum {
+    if frame_seal(bytes) != Some(expected.checksum) {
         return Err(OfflineDurableManifestDenial::ReferenceMismatch);
     }
     let frame = decode_frame(bytes, 10, format)?;

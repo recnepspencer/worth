@@ -21,19 +21,12 @@ pub(super) fn encode(
     }
 }
 
-pub(super) fn decode(schema: u8, payload: &[u8]) -> Result<DecodedHeadBinding, RootManifestDenial> {
-    let tier_anchor = if schema >= 9 {
-        let anchor: [u8; 32] = payload[528..560].try_into().unwrap();
-        if anchor == [0; 32] && schema == 9 {
-            return Err(RootManifestDenial::MalformedPrefix);
-        }
-        (anchor != [0; 32]).then_some(anchor)
-    } else {
-        None
-    };
-    if schema < 10 {
-        return Ok((tier_anchor, None, 1, false));
-    }
+/// The tier anchor, release custody head binding and maintenance flag of
+/// the one root manifest payload. A tier-anchored root requires the
+/// maintenance protocol.
+pub(super) fn decode(payload: &[u8]) -> Result<DecodedHeadBinding, RootManifestDenial> {
+    let anchor: [u8; 32] = payload[528..560].try_into().unwrap();
+    let tier_anchor = (anchor != [0; 32]).then_some(anchor);
     if payload[562..568] != [0; 6] {
         return Err(RootManifestDenial::ReservedFieldNonZero);
     }
@@ -51,8 +44,7 @@ pub(super) fn decode(schema: u8, payload: &[u8]) -> Result<DecodedHeadBinding, R
         _ => return Err(RootManifestDenial::MalformedPrefix),
     };
     let frontier = u64::from_le_bytes(payload[568..576].try_into().unwrap());
-    if (schema == 10 && root.is_none() && frontier == 1) || (tier_anchor.is_some() && !maintenance)
-    {
+    if tier_anchor.is_some() && !maintenance {
         return Err(RootManifestDenial::MalformedPrefix);
     }
     Ok((tier_anchor, root, frontier, maintenance))

@@ -101,7 +101,7 @@ pub(crate) fn mutate_selected_inner(root: &Path, kind: BlobRecordKind, mutate: i
             };
             if !media[inner_offset..].starts_with(b"WRC11BLB")
                 || media[inner_offset + 8] != kind as u8
-                || !media[outer_offset..].starts_with(b"WRC5FRM\0")
+                || !media[outer_offset..].starts_with(b"WRST0001")
                 || media[outer_offset + 8] != 4
             {
                 continue;

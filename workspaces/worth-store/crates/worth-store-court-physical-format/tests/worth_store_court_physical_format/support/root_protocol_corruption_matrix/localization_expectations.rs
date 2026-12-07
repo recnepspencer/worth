@@ -14,7 +14,7 @@ pub(crate) fn assert_localization(
     }
     let artifact_bytes = if target == crate::store_offline_integrity_observer_support::Target::Root
     {
-        384
+        736
     } else {
         107
     };

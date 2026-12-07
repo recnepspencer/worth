@@ -1,13 +1,13 @@
 use sha2::{Digest, Sha256};
 use worth_store::physical_runtime::{BoundedRecoveryFilesystemDiscovery, ReadGrant, UnchargedRead};
 use worth_store_physical_format::{
-    decode_extent_chunk, encode_data_frame_page_lsn, prepare_extent_chunk,
-    CurrentPhysicalRecordPlacement, DurableExtentManifest, DurableExtentRecordPlacement,
-    DurableFrameKind, ExtentArenaFrameLayout, ExtentChunkFrame, PersistedPhysicalDataFrameSubject,
-    PersistedPhysicalRecoveryFrame, PersistedPhysicalRecoveryManifest,
-    PersistedPhysicalRecoveryProjection, PersistedPhysicalRecoveryRootState, PhysicalGeneration,
-    PhysicalGenerationAuthority, PhysicalPageLsn, PhysicalRecordFormatDeclaration,
-    PhysicalRewriteRedo, RecordArtifactFile, RecordFrameCoordinate,
+    decode_extent_chunk, prepare_extent_chunk, CurrentPhysicalRecordPlacement,
+    DurableExtentManifest, DurableExtentRecordPlacement, ExtentArenaFrameLayout, ExtentChunkFrame,
+    PersistedPhysicalDataFrameSubject, PersistedPhysicalRecoveryFrame,
+    PersistedPhysicalRecoveryManifest, PersistedPhysicalRecoveryProjection,
+    PersistedPhysicalRecoveryRootState, PhysicalGeneration, PhysicalGenerationAuthority,
+    PhysicalPageLsn, PhysicalRecordFormatDeclaration, PhysicalRewriteRedo, RecordArtifactFile,
+    RecordFrameCoordinate,
 };
 use worth_store_recovery_physics::{
     PhysicalRedoProjection, PhysicalRewriteAdmission, PhysicalSourceSelection,
@@ -296,13 +296,10 @@ fn encode_successor(
         chunk
             .payload_mut()
             .copy_from_slice(&payload[completed..completed + length]);
-        let mut bytes = chunk.seal();
-        encode_data_frame_page_lsn(
-            &mut bytes,
-            DurableFrameKind::Extent,
-            PhysicalPageLsn::new(rewrite.page_lsn()),
-        )
-        .map_err(|_| HistoricalFailure::Invalid)?;
+        let bytes = chunk
+            .into_data_frame()
+            .seal(PhysicalPageLsn::new(rewrite.page_lsn()))
+            .into_bytes();
         frames.push(bytes);
         completed += length;
     }

@@ -131,13 +131,10 @@ impl SourceCopyCursor {
         .ok_or(())?;
         let mut frame = prepare_extent_chunk(self.format, chunk, payload.len()).map_err(|_| ())?;
         frame.payload_mut().copy_from_slice(payload);
-        let mut bytes = frame.seal();
-        encode_data_frame_page_lsn(
-            &mut bytes,
-            DurableFrameKind::Extent,
-            PhysicalPageLsn::new(self.recipe.intent_lsn()),
-        )
-        .map_err(|_| ())?;
+        let bytes = frame
+            .into_data_frame()
+            .seal(PhysicalPageLsn::new(self.recipe.intent_lsn()))
+            .into_bytes();
         let relative = source_coordinate.offset() - source.arena_range().offset();
         let coordinate = RecordFrameCoordinate::new(
             RecordArtifactFile::ExtentArena {

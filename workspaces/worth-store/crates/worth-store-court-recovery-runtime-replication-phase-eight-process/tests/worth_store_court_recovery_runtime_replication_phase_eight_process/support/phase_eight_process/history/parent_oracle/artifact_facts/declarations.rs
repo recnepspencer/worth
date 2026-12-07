@@ -6,7 +6,7 @@ pub(crate) use {
     crate::phase_eight_process::history::parent_oracle::wire,
 };
 
-pub(crate) const DURABLE_MAGIC: &[u8; 8] = b"WRC5FRM\0";
+pub(crate) const DURABLE_MAGIC: &[u8; 8] = b"WRST0001";
 pub(crate) const WAL_MAGIC: &[u8; 8] = b"WORTHWAL";
 pub(crate) const CHECKPOINT_STREAM_MAGIC: &[u8; 8] = b"WCP7REC\0";
 

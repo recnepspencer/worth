@@ -11,8 +11,9 @@ pub(crate) use worth_store_physical_format::{
 
 pub(crate) use crate::support::free_space_validation::{
     assert_intact_counters, assert_membership_damage, assert_rejected_counters, first_key, format,
-    independent_crc32c, last_key, membership_reference, membership_scope, membership_scope_at,
-    range, reseal, store, MEMBERSHIP_COMPLETE_CRC32C, MEMBERSHIP_LITERAL, MEMBERSHIP_OFFSET,
+    independent_crc32c, independent_seal, last_key, membership_reference, membership_scope,
+    membership_scope_at, range, reseal, store, MEMBERSHIP_LITERAL, MEMBERSHIP_OFFSET,
+    MEMBERSHIP_SEAL,
 };
 
 pub(crate) fn assert_membership_unsupported(

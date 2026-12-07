@@ -13,8 +13,11 @@ use super::durable_root_routing::{decode_identity, encode_identity};
 pub const MAXIMUM_RECORD_ANCHORS: usize = 32;
 pub const RECORD_ANCHOR_NAME_BYTES: usize = 32;
 pub(super) const RECORD_ANCHOR_ENTRY_BYTES: usize = RECORD_ANCHOR_NAME_BYTES + 24 + 32 + 8;
+/// The table's count prefix; each anchor adds `RECORD_ANCHOR_ENTRY_BYTES`.
+pub(super) const RECORD_ANCHOR_PREFIX_BYTES: usize = 8;
+/// The bytes of a full table.
 pub(super) const RECORD_ANCHOR_TABLE_BYTES: usize =
-    8 + MAXIMUM_RECORD_ANCHORS * RECORD_ANCHOR_ENTRY_BYTES;
+    RECORD_ANCHOR_PREFIX_BYTES + MAXIMUM_RECORD_ANCHORS * RECORD_ANCHOR_ENTRY_BYTES;
 
 /// A declared anchor name: 1 to 32 bytes of `[a-z0-9.-]`, zero padded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -259,8 +262,9 @@ impl RecordAnchorTable {
         let count = self.iter().count();
         target[0] = count as u8;
         for (index, anchor) in self.iter().enumerate() {
-            let entry =
-                &mut target[8 + index * RECORD_ANCHOR_ENTRY_BYTES..][..RECORD_ANCHOR_ENTRY_BYTES];
+            let entry = &mut target
+                [RECORD_ANCHOR_PREFIX_BYTES + index * RECORD_ANCHOR_ENTRY_BYTES..]
+                [..RECORD_ANCHOR_ENTRY_BYTES];
             entry[..32].copy_from_slice(&anchor.name.0);
             encode_identity(&mut entry[32..56], anchor.record);
             entry[56..88].copy_from_slice(anchor.record_payload_sha256.bytes());
@@ -268,22 +272,24 @@ impl RecordAnchorTable {
         }
     }
 
-    /// Decodes a non-empty, canonically sorted table with zeroed unused space.
+    /// The bytes this table encodes to: its count prefix and one entry per anchor.
+    pub(super) fn encoded_bytes(&self) -> usize {
+        RECORD_ANCHOR_PREFIX_BYTES + self.iter().count() * RECORD_ANCHOR_ENTRY_BYTES
+    }
+
+    /// Decodes an exactly sized, canonically sorted table.
     pub(super) fn decode(bytes: &[u8]) -> Option<Self> {
-        let count = usize::from(bytes[0]);
-        if count == 0 || count > MAXIMUM_RECORD_ANCHORS || bytes[1..8] != [0; 7] {
+        let count = usize::from(*bytes.first()?);
+        if count > MAXIMUM_RECORD_ANCHORS
+            || bytes.len() != RECORD_ANCHOR_PREFIX_BYTES + count * RECORD_ANCHOR_ENTRY_BYTES
+            || bytes[1..RECORD_ANCHOR_PREFIX_BYTES] != [0; 7]
+        {
             return None;
         }
         let mut table = Self::EMPTY;
-        for index in 0..MAXIMUM_RECORD_ANCHORS {
-            let entry =
-                &bytes[8 + index * RECORD_ANCHOR_ENTRY_BYTES..][..RECORD_ANCHOR_ENTRY_BYTES];
-            if index >= count {
-                if entry.iter().any(|byte| *byte != 0) {
-                    return None;
-                }
-                continue;
-            }
+        let (entries, _) =
+            bytes[RECORD_ANCHOR_PREFIX_BYTES..].as_chunks::<RECORD_ANCHOR_ENTRY_BYTES>();
+        for (index, entry) in entries.iter().enumerate() {
             let anchor = RecordAnchor {
                 name: RecordAnchorName::decode(&entry[..32])?,
                 record: decode_identity(&entry[32..56])?,

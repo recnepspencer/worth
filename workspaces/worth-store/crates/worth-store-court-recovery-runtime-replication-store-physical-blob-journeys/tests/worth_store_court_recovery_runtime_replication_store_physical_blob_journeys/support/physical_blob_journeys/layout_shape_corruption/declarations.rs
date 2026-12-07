@@ -53,7 +53,7 @@ pub(crate) fn reshape_selected_catalog_leaf(root: &Path, report: &serde_json::Va
     let length = row["range"]["length"].as_u64().unwrap() as usize;
     let mut media = std::fs::read(&path).unwrap();
     let frame_start = offset / PAGE_BYTES * PAGE_BYTES;
-    assert_eq!(&media[frame_start..frame_start + 8], b"WRC5FRM\0");
+    assert_eq!(&media[frame_start..frame_start + 8], b"WRST0001");
     assert_eq!(media[frame_start + 8], 3);
     assert!(offset + length <= frame_start + PAGE_BYTES);
     let original =

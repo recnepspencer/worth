@@ -64,7 +64,7 @@ pub(crate) fn observe(bytes: &[u8]) -> ArtifactFacts {
 
 pub(crate) fn decode(bytes: &[u8]) -> Option<RawFrame<'_>> {
     if bytes.len() < DURABLE_HEADER_BYTES
-        || bytes.get(..8) != Some(b"WRC5FRM\0")
+        || bytes.get(..8) != Some(b"WRST0001")
         || !matches!(bytes[8], 1..=11)
         || bytes[9] != 2
         || read_u16(bytes, 20)? as usize != DURABLE_HEADER_BYTES

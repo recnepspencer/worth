@@ -4,7 +4,7 @@ use crate::root_tree_family_validation::reference_scope_evidence::*;
 #[test]
 fn root_reference_level_and_last_bound_are_independently_bound() {
     let bytes = root_leaf().encode(crate::support::root_tree_family_validation::format());
-    let checksum = independent_crc32c(&[&bytes]);
+    let checksum = independent_seal(&bytes);
     let observed = root_leaf().reference(checksum);
     let wrong_level = worth_store_physical_format::ManifestBlockReference::new(
         observed.generation(),
@@ -53,7 +53,7 @@ fn root_reference_level_and_last_bound_are_independently_bound() {
 #[test]
 fn segment_reference_level_and_last_bound_are_independently_bound() {
     let bytes = segment_leaf().encode(crate::support::root_tree_family_validation::format());
-    let checksum = independent_crc32c(&[&bytes]);
+    let checksum = independent_seal(&bytes);
     let observed = segment_leaf().reference(checksum);
     let wrong_level = worth_store_physical_format::SegmentManifestBlockReference::new(
         observed.generation(),

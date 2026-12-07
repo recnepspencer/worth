@@ -1,5 +1,5 @@
 use worth_store_physical_format::{
-    durable_artifact_checksum, FreeSpaceBlockReference, PhysicalFreeSpaceMembershipBlock,
+    durable_frame_seal, FreeSpaceBlockReference, PhysicalFreeSpaceMembershipBlock,
     RecordArtifactFile, RecordFreeSpaceManifestEntry,
 };
 
@@ -184,7 +184,8 @@ impl PackedWriter {
             .encode_in_reserved(self.format.declaration(), reserved)
             .ok_or_else(damaged)?;
         budget.reconcile_transfer(reserved_capacity, bytes.capacity())?;
-        let reference = block.reference(durable_artifact_checksum(&bytes));
+        let reference = block
+            .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"));
         let owned_capacity = match &block {
             PhysicalFreeSpaceMembershipBlock::Leaf { entries, .. } => (entries.capacity(), true),
             PhysicalFreeSpaceMembershipBlock::Branch { children, .. } => {

@@ -33,9 +33,13 @@ pub(crate) fn inspect_expected(
         Family::ExtentChunkFrame => read_extent_chunk(bytes, expected, counters),
         _ => unreachable!("record children have closed family dispatch"),
     }?;
+    // A block reference names the child's seal, which its family reader has
+    // just verified; comparing the stored seal costs no checksum pass.
     if let Some(checksum) = expected.checksum {
-        counters.checksum_calculations += 1;
-        if super::super::crc32c::crc32c(&[bytes]) != checksum {
+        let stored = bytes
+            .get(44..48)
+            .map(|seal| u32::from_le_bytes(seal.try_into().expect("four seal bytes")));
+        if stored != Some(checksum) {
             return Err(damage(
                 Cause::ChecksumMismatch,
                 Some((0, bytes.len() as u64)),

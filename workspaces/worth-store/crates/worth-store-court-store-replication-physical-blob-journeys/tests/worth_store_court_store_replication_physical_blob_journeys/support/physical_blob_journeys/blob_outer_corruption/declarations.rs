@@ -75,7 +75,7 @@ pub(crate) fn locate_middle_chunk(
             };
             if !media[inner_offset..].starts_with(b"WRC11BLB")
                 || media[inner_offset + 8] != 2
-                || !media[outer_offset..].starts_with(b"WRC5FRM\0")
+                || !media[outer_offset..].starts_with(b"WRST0001")
                 || media[outer_offset + 8] != 4
             {
                 continue;

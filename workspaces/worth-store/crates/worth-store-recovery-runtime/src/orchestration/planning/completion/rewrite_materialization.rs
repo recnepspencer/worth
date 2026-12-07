@@ -1,9 +1,9 @@
 use sha2::{Digest, Sha256};
 use worth_store::physical_runtime::{BoundedRecoveryFilesystemDiscovery, ReadGrant, UnchargedRead};
 use worth_store_physical_format::{
-    decode_data_frame_page_lsn, encode_data_frame_page_lsn, inspect_inline_page,
-    inspect_inline_page_records, restamp_inline_page_generation, CurrentPhysicalRecordPlacement,
-    DurableFrameKind, DurableInlineRecordPlacement, PersistedInlineSegmentAllocation,
+    decode_data_frame_page_lsn, inspect_inline_page, inspect_inline_page_records,
+    rebase_inline_page_generation, CurrentPhysicalRecordPlacement, DurableFrameKind,
+    DurableInlineRecordPlacement, PersistedInlineSegmentAllocation,
     PersistedPhysicalDataFrameSubject, PersistedPhysicalRecoveryFrame,
     PersistedPhysicalRecoveryProjection, PersistedPhysicalRecoveryRootState,
     PersistedRecordIdentity, PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId,
@@ -177,15 +177,11 @@ fn prove_published_rewrite(
     if source_digest != rewrite.source_digest() {
         return Err(HistoricalFailure::Invalid);
     }
-    let mut expected =
-        restamp_inline_page_generation(format, &source_page, rewrite.destination_placement())
-            .map_err(|_| HistoricalFailure::Invalid)?;
-    encode_data_frame_page_lsn(
-        &mut expected,
-        DurableFrameKind::InlinePage,
-        PhysicalPageLsn::new(rewrite.page_lsn()),
-    )
-    .map_err(|_| HistoricalFailure::Invalid)?;
+    let expected =
+        rebase_inline_page_generation(format, &source_page, rewrite.destination_placement())
+            .map_err(|_| HistoricalFailure::Invalid)?
+            .seal(PhysicalPageLsn::new(rewrite.page_lsn()))
+            .into_bytes();
     let page = discovery
         .read_segment_range(
             inline.segment().get(),
@@ -292,15 +288,10 @@ fn project_rewrite(
     if digest != rewrite.source_digest() {
         return Err(HistoricalFailure::Invalid);
     }
-    let mut restamped =
-        restamp_inline_page_generation(format, &page, rewrite.destination_placement())
-            .map_err(|_| HistoricalFailure::Invalid)?;
-    encode_data_frame_page_lsn(
-        &mut restamped,
-        DurableFrameKind::InlinePage,
-        PhysicalPageLsn::new(rewrite.page_lsn()),
-    )
-    .map_err(|_| HistoricalFailure::Invalid)?;
+    let restamped = rebase_inline_page_generation(format, &page, rewrite.destination_placement())
+        .map_err(|_| HistoricalFailure::Invalid)?
+        .seal(PhysicalPageLsn::new(rewrite.page_lsn()))
+        .into_bytes();
     let authority = PhysicalGenerationAuthority::for_canonical_physical_format();
     let segment_id = PhysicalSegmentId::from_raw(inline.segment().get())
         .map_err(|_| HistoricalFailure::Invalid)?;

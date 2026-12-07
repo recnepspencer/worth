@@ -185,7 +185,7 @@ impl UpdatePlanner<'_> {
         // The block was just sealed, so the checksum of every byte follows
         // from its stored frame checksum without a second pass.
         let reference = block.reference(
-            worth_store_physical_format::sealed_frame_artifact_checksum(&bytes)
+            worth_store_physical_format::durable_frame_seal(&bytes)
                 .expect("an encoded routing block is a sealed frame"),
         );
         self.blocks.push((

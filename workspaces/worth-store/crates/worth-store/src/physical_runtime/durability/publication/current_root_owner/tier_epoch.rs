@@ -8,7 +8,7 @@ use crate::physical_runtime::durability::{
 use crate::physical_runtime::{PhysicalMutationIdentity, PhysicalRootNamespaceDurabilityEvidence};
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
+    durable_frame_seal, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
     PhysicalRecordFormatDeclaration, TierEpochActivationV1, TierEpochWalFrameWitnessV1,
 };
 
@@ -137,7 +137,7 @@ impl PhysicalCurrentRootOwner {
             || root.derived_family_directory() != source.derived_family_directory()
             || root.last_inline_record() != source.last_inline_record()
             || root.last_inline_segment() != source.last_inline_segment()
-            || root.free_space_checksum() != durable_artifact_checksum(&free.encode(format))
+            || Some(root.free_space_checksum()) != durable_frame_seal(&free.encode(format))
             || root.tier_epoch_anchor() != Some(intent.epoch_anchor())
         {
             return Err(PhysicalRetirementDenial::WalPlan);

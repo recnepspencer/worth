@@ -1,6 +1,6 @@
 use crate::integrity_declarations::PhysicalIntegrityArtifactFamily;
 use crate::{
-    durable_artifact_checksum, maximum_segment_manifest_pages, PhysicalSegmentMembershipBlock,
+    durable_frame_seal, maximum_segment_manifest_pages, PhysicalSegmentMembershipBlock,
     SegmentMembershipBlockDecodeLimits,
 };
 
@@ -56,7 +56,8 @@ pub fn validate_segment_membership_block<'media>(
     if let Some(rejection) = scope_mismatch(scope, &block) {
         return rejected(rejection, byte_count);
     }
-    let byte_range_checksum = durable_artifact_checksum(artifact.bytes());
+    let byte_range_checksum =
+        durable_frame_seal(artifact.bytes()).expect("a decoded block is a sealed frame");
     let expected = scope
         .segment_membership_block_identity()
         .expect("segment-membership scope carries identity");

@@ -26,7 +26,7 @@ impl RecordPublicationDirector {
             .load_bounded(
                 allocation,
                 RecordArtifactFile::RootManifest { generation },
-                384,
+                worth_store_physical_format::MAXIMUM_ROOT_MANIFEST_FRAME_BYTES as u32,
             )
             .map_err(fail)?;
         if <[u8; 32]>::from(Sha256::digest(&*root_bytes)) != state.release.candidate_digest() {

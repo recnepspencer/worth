@@ -11,8 +11,8 @@ use crate::physical_runtime::{
 };
 use sha2::Digest;
 use worth_store_physical_format::{
-    encode_data_frame_page_lsn, prepare_extent_chunk, DurableFrameKind, ExtentArenaFrameLayout,
-    ExtentChunkFrame, PhysicalPageLsn, RecordArtifactFile, RecordFrameCoordinate,
+    prepare_extent_chunk, ExtentArenaFrameLayout, ExtentChunkFrame, PhysicalPageLsn,
+    RecordArtifactFile, RecordFrameCoordinate,
 };
 
 impl RecordPublicationDirector {
@@ -52,13 +52,12 @@ impl RecordPublicationDirector {
             frame.payload_mut().copy_from_slice(payload);
             copy.digest.update(payload);
             copy.completed += payload.len() as u64;
-            let mut bytes = frame.seal();
-            encode_data_frame_page_lsn(
-                &mut bytes,
-                DurableFrameKind::Extent,
-                PhysicalPageLsn::new(copy.durable.as_ref().ok_or_else(damaged)?.interval().2),
-            )
-            .map_err(|_| damaged())?;
+            let bytes = frame
+                .into_data_frame()
+                .seal(PhysicalPageLsn::new(
+                    copy.durable.as_ref().ok_or_else(damaged)?.interval().2,
+                ))
+                .into_bytes();
             if bytes.len() != chunk.length() as usize {
                 return Err(damaged());
             }

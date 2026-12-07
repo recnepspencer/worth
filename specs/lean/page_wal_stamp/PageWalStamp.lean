@@ -1,21 +1,21 @@
 /-!
-A WAL-bound data frame carries the basis its stamp produced, admission
-verifies both geometry and incoming page LSN in a single decode pass, and the
-stamp of an admitted frame reads no payload byte.
+A WAL-bound data frame carries the basis its stamp produced, admission ties
+an encoder's unsealed frame to its target and incoming page LSN without
+reading a byte, and the bind seals the frame in its one checksum pass.
 
 Mirrors
   workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/
-    page_wal_basis.rs    (`PageWalBasis::stamp_frame`, `strictly_advancing_result`) -> `restampBind`
-    frame_identity.rs    (`PhysicalDataFrameIdentity::admits_bytes`)                -> `admitsWithLsn`
-    admitted_frame.rs    (`AdmittedDataFrame::admit`, `restamp`)                     -> `admitsWithLsn`, `restamp`
-    prepared_frames.rs   (`PreparedPhysicalDataFrame::new`)                         -> `newAdmit`
-                         (`bind_frames`)                                            -> `restampBind`
-                         (`unbind_frame`)                                           -> `restamp` to the prior LSN
+    page_wal_basis.rs    (`PageWalBasis::stamp_frame`, `strictly_advancing_result`) -> `sealBind`
+    frame_identity.rs    (`PhysicalDataFrameIdentity::admits_unsealed`)             -> `sealAdmit`
+    admitted_frame.rs    (`AdmittedDataFrame::admit`, `seal`, `BoundDataFrame::unseal`)
+                                                                                    -> `sealAdmit`, `sealAt`, `unsealAt`
+    prepared_frames.rs   (`PreparedPhysicalDataFrame::new`)                         -> `sealAdmit`
+                         (`bind_frames`)                                            -> `sealBind`
+                         (`unbind_frame`)                                           -> `unsealAt` at the prior LSN
   workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/
     durable_frame.rs     (`encode_data_frame_page_lsn`)                             -> `stamp`
-                         (`decode_data_frame_page_lsn`, `decode_frame`,
-                          `refresh_checksum`, `write_page_lsn`)                     -> `decode`
-                         (`restamp_data_frame_page_lsn`)                            -> `restamp`
+                         (`decode_data_frame_page_lsn`, `decode_frame`)             -> `decode`
+                         (`seal_data_frame_at`, `unseal_data_frame_at`)             -> `sealAt`, `unsealAt`
 
 Before #975 a commit's data frame went through five whole-frame CRC32C
 passes in the Store commit path: admission decoded it twice, binding stamped
@@ -24,14 +24,11 @@ and `PageWalBasis::from_encoded_frame` decoded the frame it had just stamped
 (`oldBind`). #975 left three: admission's single decode (`newAdmit`) and the
 codec stamp (`newBind`).
 
-Now `PreparedPhysicalDataFrame` holds an `AdmittedDataFrame`: bytes one
-verifying decode admitted, private, and changed only by
-`restamp_data_frame_page_lsn`, which writes the page LSN and carries the
-stored checksum by the field's own change without reading the payload
-(`specs/lean/crc32c_field_restamp`, whose `restamp_preserves_verification`
-is `hRestamp` here). `PageWalBasis::stamp_frame` takes the admitted frame,
-checks that the prior certifies its target and the page LSN it was admitted
-at, and restamps it (`restampBind`). One pass per frame remains: admission.
+Now the encoder hands over an `UnsealedDataFrame` recording the subject,
+format and page LSN it wrote. Admission compares those facts with the target
+and the prior (`sealAdmit`), the bind decides the basis and seals once at the
+page LSN the delta reaches (`sealBind`), and unbinding abandons the seal at
+the admitted page LSN (`unsealAt`). One pass per frame remains: the seal.
 
   * `stamp_decodes_to_the_stamped_lsn`: a successful stamp is the proof that
     the stamped frame decodes to exactly the stamped page LSN.
@@ -40,31 +37,31 @@ at, and restamps it (`restampBind`). One pass per frame remains: admission.
     bind admits what the base bind admitted and still verifies.
   * `new_admit_eq_old_admit`, `mismatched_lsn_is_refused`: single-pass
     admission accepts and refuses the exact frames two-pass admission did.
-  * `restamp_eq_stamp`, `restamp_bind_eq_new_bind`: on an admitted frame the
-    restamp writes the codec stamp's bytes and binds the same basis.
-  * `restamp_decodes_to_the_stamped_lsn`: the restamped frame decodes to the
-    restamped page LSN without being decoded.
-  * `restamp_never_launders`: a frame that did not verify still does not.
-  * `restamp_unbind_restores_admitted_frame`, `unbind_restores_admitted_frame`:
-    unbinding restores the admitted bytes exactly.
+  * `seal_admit_eq_new_admit`: pre-seal admission accepts exactly what
+    single-pass admission accepted of the frame sealed at its carried LSN.
+  * `seal_eq_stamp`, `seal_bind_eq_new_bind`: the one seal writes the codec
+    stamp's bytes and binds the same basis.
+  * `seal_decodes_to_the_sealed_lsn`: the sealed frame decodes to the sealed
+    page LSN without being decoded.
+  * `unseal_restores_admitted_frame`, `unbind_restores_admitted_frame`:
+    unbinding restores the admitted frame exactly.
   * `checksum_passes_per_frame`, `commit_checksum_bytes`: five passes per
     frame before #975, three after it, one now.
 
-The checksum is an arbitrary function of everything it covers here; the
-restamp's checksum law is proved for CRC32C itself in
-`specs/lean/crc32c_field_restamp`. The Rust courts `stamp_proof_tests.rs`,
-`causal_extension_tests.rs`, `hot_path_proof_tests.rs` and
-`record_framing/durable_frame_restamp.rs` assert the same properties against
-the production codec.
+The checksum is an arbitrary function of everything it covers here. The Rust
+courts `stamp_proof_tests.rs`, `causal_extension_tests.rs`,
+`hot_path_proof_tests.rs` and `record_framing/durable_frame_tests.rs` assert
+the same properties against the production codec.
 -/
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/page_wal_basis.rs:70-106 sha256:cf2cea1dd9dde5716541eb38e67bc8543f9a79fec684602327209dc57b74e004
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/page_wal_basis.rs:129-142 sha256:6a64892734308106b526697c245a7a0e35a557efa0af21717d108ab9c251eb98
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/frame_identity.rs:76-96 sha256:163a44e0df043f3d2842267aab9b31f65690dca24462751eaf9e777fd8df6e08
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/admitted_frame.rs:7-71 sha256:cc1088586f6d024d49e3f7b79f1c6e6f659882dea213d6e5fe3e4371ae91d656
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:49-78 sha256:911f794946211e810132becd09c4cebc2fec83d09f0b897f05ff3dc717fffa3c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:206-262 sha256:40807be3a4ba865202050015ec8933178370f8579007ce69f4954e8e9fe33fac
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:300-318 sha256:2783faa30e864f22ee707ac62e0cfd645d9c2e0c84e662a0a05aa563ab1284fc
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/durable_frame.rs:162-321 sha256:0e01a791dfecd9fc1b7a71a2d1418ba7dd48350318b5438cb0037eb78bbc2bb4
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/page_wal_basis.rs:81-112 sha256:04926bc60a71e45329d78af9a43e8d9bb6300a423a91c3e3c38e066c08a37b93
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/page_wal_basis.rs:135-148 sha256:6a64892734308106b526697c245a7a0e35a557efa0af21717d108ab9c251eb98
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/frame_identity.rs:75-85 sha256:26456d8000fac2aaf308b5a1ba5e22b97bb4878ec2c56fd736fc6b59bc5f94df
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/admitted_frame.rs:9-77 sha256:1f0bb8f3b6aa940b01c7950c8b39230893e2b473563d327cc5f80dcf7c4c3e7d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:52-79 sha256:77eb9e8b9e59a7cfbbefefeb54e29cd7efcbe5b576eb8c376592ab81600d1692
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:208-273 sha256:56afcdfc8fc4ae2a69b351ebc3e7e2979ad114c1a6598f27ebf4d883b3252b56
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/prepared_frames.rs:312-328 sha256:c31017bfaa552f7ab5cff523deff2406df2f6c37998ad4d7e9088e703f653f0c
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/durable_frame.rs:157-254 sha256:f140115e3f4099f00284849763d4520fff53e0774a3615210748df5b3998e47d
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/record_framing/durable_frame.rs:328-332 sha256:340bd6a2a3e7b2965dccf32741367382678bcd0e9ea444966c88498357412f85
 
 namespace PageWalStamp
 
@@ -241,90 +238,75 @@ theorem mismatched_lsn_is_refused (geom : List Nat → Bool) (k priorLsn : Nat) 
     subst hl
     cases hg : geom f.body <;> simp [hNe]
 
-/-! ## Sealed restamp
+/-! ## Pre-seal binding
 
-`AdmittedDataFrame` holds bytes one verifying decode admitted, and changes
-them only through `restamp_data_frame_page_lsn`. That restamp writes the page
-LSN and updates the stored checksum by the field's own contribution
-(`specs/lean/crc32c_field_restamp`): `restampStored s k b old new` is the new
-stored checksum, and `restamp_preserves_verification` there is `hRestamp`
-here. -/
+An encoder builds a data frame unsealed (`UnsealedDataFrame`): every
+checksummed byte but the page LSN is final, and it records the kind, body
+identity and page LSN it wrote. `PreparedPhysicalDataFrame::new` admits it by
+comparing those recorded facts with the target and the prior, reading no
+byte (`sealAdmit`). `PageWalBasis::stamp_frame` decides the basis, then seals
+the frame once at the page LSN the delta reaches (`sealBind`); unbinding
+abandons the sealAt at the admitted page LSN (`unsealAt`). -/
 
-theorem admitted_stored {k : Nat} {f : Frame} (hd : decode crc k f = some f.lsn) :
-    f.kind = k ∧ f.stored = crc f.kind f.body f.lsn := by
-  unfold decode at hd
-  split at hd
-  · rename_i hv; exact hv
-  · exact absurd hd (by simp)
+/-- An encoder's unsealed data frame and the facts it recorded. -/
+structure Unsealed where
+  kind : Nat
+  body : List Nat
+  lsn : Nat
 
-variable (restampStored : Nat → Nat → List Nat → Nat → Nat → Nat)
+/-- `UnsealedDataFrame::seal`: write the page LSN and sealAt in one pass. -/
+def sealAt (u : Unsealed) (l : Nat) : Frame :=
+  { kind := u.kind, body := u.body, lsn := l, stored := crc u.kind u.body l }
 
-/-- `restamp_data_frame_page_lsn`: write the page LSN and carry the stored
-checksum by the field delta; no checksum pass. -/
-def restamp (l : Nat) (f : Frame) : Frame :=
-  { f with lsn := l, stored := restampStored f.stored f.kind f.body f.lsn l }
+/-- `SealedDataFrame::unseal`: the unsealed frame at page LSN `l`. -/
+def unsealAt (f : Frame) (l : Nat) : Unsealed :=
+  { kind := f.kind, body := f.body, lsn := l }
 
-/-- `PageWalBasis::stamp_frame` on an `AdmittedDataFrame`: decide the basis,
-then restamp and carry it. -/
-def restampBind (basisOk : Bool) (res : Nat) (f : Frame) : Except Denial Bound :=
-  if basisOk then .ok ⟨res, restamp restampStored res f⟩ else .error .basis
+/-- `AdmittedDataFrame::admit` + the prior check of
+`PreparedPhysicalDataFrame::new`: recorded facts only. -/
+def sealAdmit (geom : List Nat → Bool) (k priorLsn : Nat) (u : Unsealed) : Bool :=
+  decide (u.kind = k) && geom u.body && (u.lsn == priorLsn)
 
-section Restamp
+/-- `PageWalBasis::stamp_frame` on an admitted unsealed frame. -/
+def sealBind (basisOk : Bool) (res : Nat) (u : Unsealed) : Except Denial Bound :=
+  if basisOk then .ok ⟨res, sealAt crc u res⟩ else .error .basis
 
-variable (hRestamp : ∀ s k b old new,
-  restampStored s k b old new = crc k b new ↔ s = crc k b old)
+/-- The sealed frame decodes to the page LSN it was sealed at. -/
+theorem seal_decodes_to_the_sealed_lsn (k l : Nat) (u : Unsealed) (hk : u.kind = k) :
+    decode crc k (sealAt crc u l) = some l := by
+  simp [decode, sealAt, hk]
 
-include hRestamp
+/-- Pre-seal admission accepts exactly the frames single-pass admission
+accepted when the encoder sealed them at the page LSN they carried. -/
+theorem seal_admit_eq_new_admit (geom : List Nat → Bool) (k priorLsn : Nat) (u : Unsealed) :
+    sealAdmit geom k priorLsn u = newAdmit crc geom k priorLsn (sealAt crc u u.lsn) := by
+  unfold sealAdmit newAdmit admitsWithLsn
+  by_cases hk : u.kind = k
+  · rw [seal_decodes_to_the_sealed_lsn crc k u.lsn u hk]
+    cases hg : geom u.body <;> simp [sealAt, hk, hg]
+  · have hd : decode crc k (sealAt crc u u.lsn) = none := by simp [decode, sealAt, hk]
+    rw [hd]
+    simp [hk]
 
-/-- On an admitted frame the restamp is the codec stamp, byte for byte. -/
-theorem restamp_eq_stamp (k l : Nat) (f : Frame) (hd : decode crc k f = some f.lsn) :
-    stamp crc k l f = some (restamp restampStored l f) := by
-  have ⟨hk, hs⟩ := admitted_stored crc hd
-  have hr : restampStored f.stored f.kind f.body f.lsn l = crc f.kind f.body l :=
-    (hRestamp _ _ _ _ _).mpr hs
-  unfold stamp restamp
-  rw [hd, hr]
+/-- The one sealAt writes the codec stamp's bytes for the frame the encoder
+used to sealAt at the carried page LSN. -/
+theorem seal_eq_stamp (k l : Nat) (u : Unsealed) (hk : u.kind = k) :
+    stamp crc k l (sealAt crc u u.lsn) = some (sealAt crc u l) := by
+  unfold stamp
+  rw [seal_decodes_to_the_sealed_lsn crc k u.lsn u hk]
+  simp [sealAt]
 
-/-- On an admitted frame, binding by restamp binds exactly what the codec
-stamp bound: the same page LSN and bit-identical bytes. -/
-theorem restamp_bind_eq_new_bind (k res : Nat) (basisOk : Bool) (f : Frame)
-    (hd : decode crc k f = some f.lsn) :
-    restampBind restampStored basisOk res f = newBind crc k basisOk res f := by
-  unfold restampBind newBind
-  rw [restamp_eq_stamp crc restampStored hRestamp k res f hd]
+/-- Binding by the one sealAt binds exactly what the codec stamp bound. -/
+theorem seal_bind_eq_new_bind (k res : Nat) (basisOk : Bool) (u : Unsealed) (hk : u.kind = k) :
+    sealBind crc basisOk res u = newBind crc k basisOk res (sealAt crc u u.lsn) := by
+  unfold sealBind newBind
+  rw [seal_eq_stamp crc k res u hk]
 
-/-- The restamped frame decodes to the restamped page LSN. -/
-theorem restamp_decodes_to_the_stamped_lsn (k l : Nat) (f : Frame)
-    (hd : decode crc k f = some f.lsn) :
-    decode crc k (restamp restampStored l f) = some l :=
-  stamp_decodes_to_the_stamped_lsn crc k l f _ (restamp_eq_stamp crc restampStored hRestamp k l f hd)
-
-/-- A restamp never launders: a frame that did not verify still does not. -/
-theorem restamp_never_launders (k l : Nat) (f : Frame) (hbad : decode crc k f = none) :
-    decode crc k (restamp restampStored l f) = none := by
-  unfold decode at hbad ⊢
-  simp only [restamp]
-  split at hbad
-  · exact absurd hbad (by simp)
-  · rename_i hnot
-    have : ¬ (f.kind = k ∧ restampStored f.stored f.kind f.body f.lsn l = crc f.kind f.body l) := by
-      intro ⟨hk, hr⟩
-      exact hnot ⟨hk, (hRestamp _ _ _ _ _).mp hr⟩
-    simp [this]
-
-/-- Unbinding restamps the prior page LSN and restores the admitted frame. -/
-theorem restamp_unbind_restores_admitted_frame (k l : Nat) (f : Frame)
-    (hd : decode crc k f = some f.lsn) :
-    restamp restampStored f.lsn (restamp restampStored l f) = f := by
-  have h1 := restamp_eq_stamp crc restampStored hRestamp k l f hd
-  have hd' : decode crc k (restamp restampStored l f) = some (restamp restampStored l f).lsn :=
-    restamp_decodes_to_the_stamped_lsn crc restampStored hRestamp k l f hd
-  have h2 := restamp_eq_stamp crc restampStored hRestamp k f.lsn _ hd'
-  have h3 := unbind_restores_admitted_frame crc k l f _ hd h1
-  rw [h2] at h3
-  injection h3
-
-end Restamp
+/-- Unbinding abandons the sealAt and restores the admitted frame. -/
+theorem unseal_restores_admitted_frame (u : Unsealed) (l : Nat) :
+    unsealAt (sealAt crc u l) u.lsn = u := by
+  cases u
+  rfl
 
 end Codec
 
@@ -332,20 +314,20 @@ end Codec
 def oldPassesPerFrame : Nat := 2 + 2 + 1
 /-- Admission decodes once; the stamp verifies and reseals; nothing re-decodes. -/
 def newPassesPerFrame : Nat := 1 + 2
-/-- Admission decodes once; the sealed restamp reads no payload. -/
-def restampPassesPerFrame : Nat := 1 + 0
+/-- Admission reads recorded facts; the bind seals once. -/
+def sealPassesPerFrame : Nat := 0 + 1
 
 theorem checksum_passes_per_frame :
-    oldPassesPerFrame = 5 ∧ newPassesPerFrame = 3 ∧ restampPassesPerFrame = 1 ∧
+    oldPassesPerFrame = 5 ∧ newPassesPerFrame = 3 ∧ sealPassesPerFrame = 1 ∧
       oldPassesPerFrame - newPassesPerFrame = 2 ∧
-      newPassesPerFrame - restampPassesPerFrame = 2 := by
+      newPassesPerFrame - sealPassesPerFrame = 2 := by
   decide
 
 /-- Checksum bytes for a commit's frames of the given sizes. -/
 theorem commit_checksum_bytes (frames : List Nat) :
     (frames.map (oldPassesPerFrame * ·)).sum = 5 * frames.sum ∧
       (frames.map (newPassesPerFrame * ·)).sum = 3 * frames.sum ∧
-      (frames.map (restampPassesPerFrame * ·)).sum = frames.sum := by
+      (frames.map (sealPassesPerFrame * ·)).sum = frames.sum := by
   induction frames with
   | nil => simp
   | cons n rest ih =>
@@ -353,6 +335,6 @@ theorem commit_checksum_bytes (frames : List Nat) :
     refine ⟨?_, ?_, ?_⟩
     · rw [ih.1]; simp [oldPassesPerFrame]; omega
     · rw [ih.2.1]; simp [newPassesPerFrame]; omega
-    · rw [ih.2.2]; simp [restampPassesPerFrame]
+    · rw [ih.2.2]; simp [sealPassesPerFrame]
 
 end PageWalStamp

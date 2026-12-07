@@ -86,7 +86,7 @@ fn branch_child_level_generation_order_and_shape_localize_the_offending_child() 
 
 #[test]
 fn malformed_second_leaf_entry_is_not_widened_to_the_whole_body() {
-    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_COMPLETE_CRC32C));
+    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_SEAL));
     let mut bytes = MEMBERSHIP_LITERAL.to_vec();
     bytes[129] = 1;
     reseal(&mut bytes);
@@ -103,7 +103,7 @@ fn malformed_second_leaf_entry_is_not_widened_to_the_whole_body() {
 
 #[test]
 fn membership_envelope_payload_and_zero_identities_blame_the_substituted_field() {
-    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_COMPLETE_CRC32C));
+    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_SEAL));
     for (offset, value, cause, field) in [
         (
             28,
@@ -161,7 +161,7 @@ fn membership_envelope_payload_and_zero_identities_blame_the_substituted_field()
 
 #[test]
 fn membership_level_substitution_is_distinct_from_a_true_kind_mutation() {
-    let leaf_scope = membership_scope(store(7), membership_reference(MEMBERSHIP_COMPLETE_CRC32C));
+    let leaf_scope = membership_scope(store(7), membership_reference(MEMBERSHIP_SEAL));
     let mut leaf_level = MEMBERSHIP_LITERAL.to_vec();
     leaf_level[64..66].copy_from_slice(&1_u16.to_le_bytes());
     reseal(&mut leaf_level);
@@ -202,7 +202,7 @@ fn membership_level_substitution_is_distinct_from_a_true_kind_mutation() {
         worth_store_physical_format::integrity::PhysicalBlastRadius::ReachableSubtree,
     );
 
-    let leaf_reference = membership_reference(MEMBERSHIP_COMPLETE_CRC32C);
+    let leaf_reference = membership_reference(MEMBERSHIP_SEAL);
     let leaf_as_branch = worth_store_physical_format::FreeSpaceBlockReference::new(
         leaf_reference.generation(),
         leaf_reference.block(),

@@ -214,22 +214,16 @@ fn published_image(
     else {
         return false;
     };
-    let Ok(mut restamped) =
-        worth_store_physical_format::restamp_inline_page_generation(format, bytes, generation)
+    let Ok(rebased) =
+        worth_store_physical_format::rebase_inline_page_generation(format, bytes, generation)
     else {
         return false;
     };
-    if worth_store_physical_format::encode_data_frame_page_lsn(
-        &mut restamped,
-        worth_store_physical_format::DurableFrameKind::InlinePage,
-        worth_store_physical_format::PhysicalPageLsn::new(observed.page_lsn()),
-    )
-    .is_err()
-    {
-        return false;
-    }
+    let restamped = rebased.seal(worth_store_physical_format::PhysicalPageLsn::new(
+        observed.page_lsn(),
+    ));
     use sha2::Digest;
-    let digest: [u8; 32] = sha2::Sha256::digest(&restamped).into();
+    let digest: [u8; 32] = sha2::Sha256::digest(restamped.bytes()).into();
     digest == observed.frame_digest()
 }
 

@@ -5,7 +5,7 @@ use worth_store::physical_runtime::{
     QualifiedRecoveryFilesystemMedia,
 };
 use worth_store_physical_format::{
-    durable_artifact_checksum, PhysicalFreeSpaceMembershipBlock, PhysicalGeneration,
+    durable_frame_seal, PhysicalFreeSpaceMembershipBlock, PhysicalGeneration,
     PhysicalGenerationAuthority, PhysicalPageId, PhysicalRecordFormatDeclaration,
     PhysicalSegmentId, PhysicalSegmentMembershipBlock, PhysicalTreeIdentity, RecordArtifactFile,
     RecordFreeSpaceManifestEntry, RecordSegmentPageManifestEntry,
@@ -29,7 +29,8 @@ fn segment_membership_projection_bounds_leaf_entries_and_branch_children() {
     let tree = PhysicalTreeIdentity::new(71).unwrap();
     for block in segment_nodes(format) {
         let bytes = block.encode(format);
-        let reference = block.reference(durable_artifact_checksum(&bytes));
+        let reference = block
+            .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"));
         let artifact = RecordArtifactFile::SegmentMembershipBlock {
             generation: reference.generation(),
             block: reference.block(),
@@ -130,7 +131,8 @@ fn free_space_projection_bounds_leaf_entries_and_branch_children() {
     let tree = PhysicalTreeIdentity::new(71).unwrap();
     for block in free_space_nodes(format) {
         let bytes = block.encode(format);
-        let reference = block.reference(durable_artifact_checksum(&bytes));
+        let reference = block
+            .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"));
         let artifact = RecordArtifactFile::FreeSpaceMembershipBlock {
             generation: reference.generation(),
             block: reference.block(),
@@ -244,7 +246,10 @@ fn segment_nodes(format: PhysicalRecordFormatDeclaration) -> [PhysicalSegmentMem
             let child =
                 PhysicalSegmentMembershipBlock::leaf(71, 1, index as u64 + 3, vec![*entry], 8)
                     .unwrap();
-            child.reference(durable_artifact_checksum(&child.encode(format)))
+            child.reference(
+                durable_frame_seal(&child.encode(format))
+                    .expect("an encoded block is a sealed frame"),
+            )
         })
         .collect();
     [
@@ -266,7 +271,10 @@ fn free_space_nodes(
             let child =
                 PhysicalFreeSpaceMembershipBlock::leaf(71, 1, index as u64 + 3, vec![*entry], 8)
                     .unwrap();
-            child.reference(durable_artifact_checksum(&child.encode(format)))
+            child.reference(
+                durable_frame_seal(&child.encode(format))
+                    .expect("an encoded block is a sealed frame"),
+            )
         })
         .collect();
     [

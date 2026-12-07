@@ -5,7 +5,6 @@ fn non_data_families_reject_resealed_page_lsn_without_rejecting_data_lsn() {
     for kind in [
         DurableFrameKind::BootstrapCatalog,
         DurableFrameKind::RootManifest,
-        DurableFrameKind::SegmentManifest,
         DurableFrameKind::ExtentManifest,
         DurableFrameKind::FreeSpaceManifest,
         DurableFrameKind::RootRoutingBlock,
@@ -51,7 +50,7 @@ fn stale_checksum_still_blames_checksum_before_non_data_lsn_semantics() {
 // to each family's decoder. No production encoder or checksum routine supplies it.
 fn literal_envelope(kind: DurableFrameKind) -> Vec<u8> {
     let mut bytes = vec![0; 56];
-    bytes[..8].copy_from_slice(b"WRC5FRM\0");
+    bytes[..8].copy_from_slice(b"WRST0001");
     bytes[8] = kind as u8;
     bytes[9] = 2;
     bytes[10..20].copy_from_slice(&[2, 0, 0, 64, 0, 0, 1, 1, 1, 24]);

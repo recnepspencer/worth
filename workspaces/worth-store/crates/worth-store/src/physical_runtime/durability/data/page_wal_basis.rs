@@ -3,7 +3,9 @@ use worth_proof::CanonicalVec;
 use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::PhysicalPageLsn;
 
-use super::{AdmittedDataFrame, CertifiedPriorPageBasis, PhysicalDataFrameIdentity};
+use super::{
+    AdmittedDataFrame, BoundDataFrame, CertifiedPriorPageBasis, PhysicalDataFrameIdentity,
+};
 
 #[cfg(test)]
 #[path = "page_wal_basis/causal_extension_tests.rs"]
@@ -76,33 +78,37 @@ pub(in crate::physical_runtime) enum PageWalStampDenial {
 }
 
 impl PageWalBasis {
-    /// Stamps the admitted `frame` with the page LSN its delta reaches and
-    /// returns that basis. The basis is decided before the bytes change: the
-    /// prior must certify the frame's target and the page LSN the frame was
-    /// admitted at, and the delta must strictly advance it. The frame was
-    /// verified when it was admitted, so the stamp is a restamp that reads no
-    /// payload byte, and the stamped frame decodes to exactly
-    /// `resulting_page_lsn` without being decoded again.
+    /// Seals the admitted `frame` at the page LSN its delta reaches and
+    /// returns that basis with the sealed frame. The basis is decided before
+    /// any byte changes: the prior must certify the frame's target and the
+    /// page LSN the frame was admitted at, and the delta must strictly advance
+    /// it. The frame is then sealed in its one checksum pass. A refused stamp
+    /// returns the admitted frame unchanged.
     pub(in crate::physical_runtime) fn stamp_frame(
         prior: CertifiedPriorPageBasis,
         delta: CanonicalVec<PhysicalRedoLsn>,
-        frame: &mut AdmittedDataFrame,
-    ) -> Result<Self, PageWalStampDenial> {
+        frame: AdmittedDataFrame,
+    ) -> Result<(Self, BoundDataFrame), (PageWalStampDenial, AdmittedDataFrame)> {
         let target = frame.target();
         if !prior.admits_target(target) || frame.page_lsn() != prior.page_lsn() {
-            return Err(PageWalStampDenial::NotCausalExtension);
+            return Err((PageWalStampDenial::NotCausalExtension, frame));
         }
-        let resulting = strictly_advancing_result(prior.page_lsn(), delta.as_slice())
-            .ok_or(PageWalStampDenial::NotCausalExtension)?;
+        let Some(resulting) = strictly_advancing_result(prior.page_lsn(), delta.as_slice()) else {
+            return Err((PageWalStampDenial::NotCausalExtension, frame));
+        };
         let resulting_page_lsn = PhysicalPageLsn::new(resulting.get());
-        frame.restamp(resulting_page_lsn);
-        Ok(Self {
-            target,
-            prior,
-            delta,
-            resulting_page_lsn,
-            resulting_payload_digest: Sha256::digest(frame.bytes()).into(),
-        })
+        let bound = frame.seal(resulting_page_lsn);
+        let resulting_payload_digest = Sha256::digest(bound.bytes()).into();
+        Ok((
+            Self {
+                target,
+                prior,
+                delta,
+                resulting_page_lsn,
+                resulting_payload_digest,
+            },
+            bound,
+        ))
     }
 
     pub const fn target(&self) -> PhysicalDataFrameIdentity {

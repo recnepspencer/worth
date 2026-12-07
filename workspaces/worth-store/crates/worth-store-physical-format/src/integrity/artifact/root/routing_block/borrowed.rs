@@ -1,7 +1,7 @@
 //! Borrowed route validation shares Format grammar and root-scope predicates.
 use crate::integrity_declarations::PhysicalIntegrityArtifactFamily;
 use crate::{
-    durable_artifact_checksum, maximum_current_root_entries, BoundedRootRoutingBlockDecodeDenial,
+    durable_frame_seal, maximum_current_root_entries, BoundedRootRoutingBlockDecodeDenial,
     RootRoutingBlockDecodeLimits, RootRoutingBlockPreflight, RootRoutingCoordinateKey,
 };
 
@@ -79,7 +79,8 @@ pub fn validate_root_routing_block_borrowed<'media>(
     if let Some(rejection) = scope_mismatch(scope, &block) {
         return Ok(rejected(rejection, byte_count));
     }
-    let byte_range_checksum = durable_artifact_checksum(artifact.bytes());
+    let byte_range_checksum =
+        durable_frame_seal(artifact.bytes()).expect("a decoded block is a sealed frame");
     let expected = scope
         .root_routing_block_identity()
         .expect("root-routing scope carries identity");

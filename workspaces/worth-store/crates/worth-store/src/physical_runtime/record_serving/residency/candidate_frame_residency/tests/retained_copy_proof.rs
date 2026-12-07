@@ -16,7 +16,7 @@ use worth_store_physical_format::store_namespace::{
 };
 use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
-    certification_crc32c_invocations, durable_artifact_checksum, encode_inline_page,
+    append_unsealed_inline_records, certification_crc32c_invocations, durable_artifact_checksum,
     InlineRecordAppend, PersistedRecordIdentity, PhysicalGeneration, PhysicalGenerationAuthority,
     PhysicalPageId, PhysicalRecordFormatDeclaration, PhysicalRecordSlot, PhysicalSegmentId,
 };
@@ -212,17 +212,18 @@ fn bound_page_plan() -> WalBoundPhysicalDataPlan {
         .with_slot_generation(PhysicalGeneration::from_raw(1).unwrap());
     let record = PersistedRecordIdentity::new([9; 16], 1).unwrap();
     let payload = vec![0x5a; 900];
-    let bytes = encode_inline_page(
+    let (unsealed, _) = append_unsealed_inline_records(
         format,
         page,
+        None,
         &[InlineRecordAppend::new(record, slot, &payload)],
     )
     .unwrap();
     let artifact = segment_coordinate(0).artifact();
     let target =
-        PhysicalDataFrameIdentity::inline_page(page, artifact, 0, bytes.len() as u32).unwrap();
+        PhysicalDataFrameIdentity::inline_page(page, artifact, 0, unsealed.len() as u32).unwrap();
     let prior = CertifiedPriorPageBasis::for_unmaterialized_target(target);
-    let frame = PreparedPhysicalDataFrame::new(target, prior, vec![0], bytes, format).unwrap();
+    let frame = PreparedPhysicalDataFrame::new(target, prior, vec![0], unsealed, format).unwrap();
     let range = WalLsnRange::new(LogSequenceNumber::new(7), LogSequenceNumber::new(8)).unwrap();
     match PreparedPhysicalDataPlan::new(vec![frame], 1)
         .unwrap()

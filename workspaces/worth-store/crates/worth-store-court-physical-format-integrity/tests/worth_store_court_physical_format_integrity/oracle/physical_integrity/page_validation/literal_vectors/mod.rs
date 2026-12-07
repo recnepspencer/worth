@@ -7,17 +7,17 @@ fn independent_literal_page_vectors_cover_each_declared_size() {
         (
             worth_store_physical_format::PhysicalPageSizeClass::KiB16,
             [2, 0, 0, 64, 0, 0, 1, 1, 1, 24],
-            0x6363_1ebf_u32,
+            0x812b_8b06_u32,
         ),
         (
             worth_store_physical_format::PhysicalPageSizeClass::KiB32,
             [2, 0, 0, 128, 0, 0, 1, 1, 1, 24],
-            0x8018_e3f4_u32,
+            0x9900_789f_u32,
         ),
         (
             worth_store_physical_format::PhysicalPageSizeClass::KiB64,
             [2, 0, 0, 0, 1, 0, 1, 1, 1, 24],
-            0x290f_03a0_u32,
+            0xa2af_89f5_u32,
         ),
     ];
     for (page_size, format_bytes, expected_checksum) in vectors {

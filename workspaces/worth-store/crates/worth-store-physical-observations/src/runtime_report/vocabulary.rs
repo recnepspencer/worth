@@ -118,6 +118,7 @@ pub(super) fn blast(value: PhysicalBlastRadius) -> &'static str {
 pub(super) fn axis(value: PhysicalIntegrityVersionAxis) -> &'static str {
     use PhysicalIntegrityVersionAxis::*;
     match value {
+        StoreFormat => "store_format",
         EnvelopeSchema => "envelope_schema",
         PhysicalFormat => "physical_format",
         PhysicalWorkObligation => "physical_work_obligation",

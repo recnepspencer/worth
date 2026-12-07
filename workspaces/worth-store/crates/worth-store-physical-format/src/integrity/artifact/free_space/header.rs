@@ -1,6 +1,6 @@
 use crate::integrity_declarations::PhysicalIntegrityArtifactFamily;
 use crate::{
-    durable_artifact_checksum, maximum_current_root_entries, DurableFreeSpaceManifestHeader,
+    durable_frame_seal, maximum_current_root_entries, DurableFreeSpaceManifestHeader,
     FreeSpaceHeaderScopeIdentity, PhysicalRecordFormatDeclaration,
 };
 
@@ -145,7 +145,7 @@ fn validate_complete_header_checksum(
     expected: FreeSpaceHeaderScopeIdentity,
     bytes: &[u8],
 ) -> Result<u32, PhysicalIntegrityRejection> {
-    let complete_checksum = durable_artifact_checksum(bytes);
+    let complete_checksum = durable_frame_seal(bytes).expect("a decoded block is a sealed frame");
     if complete_checksum != expected.complete_child_checksum().get() {
         return Err(
             crate::integrity::artifact::durable_frame_rejection::damaged(

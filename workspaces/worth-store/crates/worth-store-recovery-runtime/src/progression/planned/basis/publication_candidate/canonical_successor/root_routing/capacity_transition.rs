@@ -1,5 +1,5 @@
 use worth_store_physical_format::{
-    durable_artifact_checksum, CurrentPhysicalRecordPlacement, ManifestBlockReference,
+    durable_frame_seal, CurrentPhysicalRecordPlacement, ManifestBlockReference,
     PhysicalRootRoutingBlock, RecordArtifactFile,
 };
 
@@ -222,7 +222,8 @@ impl<'matcher, 'observed> StreamingTreeWriter<'matcher, 'observed> {
         block: PhysicalRootRoutingBlock,
     ) -> Result<ManifestBlockReference, CandidateBuildDenial> {
         let bytes = encoding::root_block(&block, self.matcher.format, self.allowance)?;
-        let reference = block.reference(durable_artifact_checksum(&bytes));
+        let reference = block
+            .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"));
         let artifact = RecordArtifactFile::RootRoutingBlock {
             generation: self.generation,
             block: block.block(),

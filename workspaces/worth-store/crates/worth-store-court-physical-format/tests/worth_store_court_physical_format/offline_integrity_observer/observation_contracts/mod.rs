@@ -28,10 +28,10 @@ fn literal_root_protocol_goldens_are_fixed() {
     );
     assert_eq!(current.len(), 107);
     assert_eq!(previous.len(), 107);
-    assert_eq!(root.len(), 384);
-    assert_eq!(&current[44..48], &[0x84, 0x20, 0x6a, 0x5d]);
-    assert_eq!(&previous[44..48], &[0xf3, 0xde, 0xfa, 0xa8]);
-    assert_eq!(&root[44..48], &[0x6e, 0xd4, 0x20, 0xc3]);
+    assert_eq!(root.len(), 736);
+    assert_eq!(&current[44..48], &[0x41, 0x70, 0x88, 0x09]);
+    assert_eq!(&previous[44..48], &[0x36, 0x8e, 0x18, 0xfc]);
+    assert_eq!(&root[44..48], &[0xe5, 0x95, 0x99, 0x56]);
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn clean_root_protocol_observation_and_counters_are_exact() {
     let counters = report.counters();
     assert_eq!(counters.entries_visited(), 8);
     assert_eq!(counters.missing_artifacts(), 3);
-    assert_eq!(counters.bytes_read(), 706);
+    assert_eq!(counters.bytes_read(), 1058);
     assert_eq!(counters.files_opened(), if cfg!(windows) { 28 } else { 16 });
     assert_eq!(
         counters.open_file_high_water(),

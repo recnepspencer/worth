@@ -4,19 +4,18 @@
 //!
 //! Every commit rewrites the root and tail leaf of these trees, and staged
 //! frames carry no resident validation memo, so the next commit validated each
-//! one fresh: two frame CRC32C passes, the whole-frame checksum its parent
-//! reference names, and a decode. Yet the resident frame is byte-exact to the
-//! bytes the format encoder produced in this incarnation (staging proved the
-//! retained copy against them). A carried block admits a resident frame only
-//! for a live serving incarnation, only when every resident byte equals the
-//! carried bytes, and only when the scope predicate fresh validation applies
-//! holds: the whole-frame checksum equals the reader's reference checksum, and
+//! one fresh: one frame CRC32C pass and a decode. Yet the resident frame is
+//! byte-exact to the bytes the format encoder produced in this incarnation
+//! (staging proved the retained copy against them). A carried block admits a
+//! resident frame only for a live serving incarnation, only when every
+//! resident byte equals the carried bytes, and only when the scope predicate
+//! fresh validation applies holds: the frame seal the reader's reference names
+//! equals the seal stored in the 48 header bytes (`durable_frame_seal`), and
 //! the decoded block's tree identity and reference (generation, block, level,
 //! first and last key) are the reader's. The carried bytes are the encoder's
-//! sealed output, so their whole-frame checksum follows from the stored frame
-//! checksum in the 48 header bytes (`sealed_frame_artifact_checksum`) without
-//! a pass over the payload; a frame failing its own check gets a different
-//! checksum and is refused as fresh validation refuses it. The decode runs
+//! sealed output, so the stored seal is their frame checksum and no pass over
+//! the payload runs; a frame whose stored seal differs from the reference is
+//! refused as fresh validation refuses it. The decode runs
 //! once per carried block; later reads of the same reference in the commit
 //! reuse the decoded block. Anything else, including a cold reload that
 //! differs in any byte, takes ordinary fresh admission unchanged
@@ -25,7 +24,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use worth_store_physical_format::{
-    sealed_frame_artifact_checksum, FreeSpaceBlockReference, FreeSpaceMembershipBlockDecodeLimits,
+    durable_frame_seal, FreeSpaceBlockReference, FreeSpaceMembershipBlockDecodeLimits,
     ManifestBlockReference, PhysicalFreeSpaceMembershipBlock, PhysicalRootRoutingBlock,
     PhysicalSegmentMembershipBlock, RecordArtifactFile, RootRoutingBlockDecodeLimits,
     SegmentManifestBlockReference, SegmentMembershipBlockDecodeLimits, DURABLE_FRAME_HEADER_BYTES,
@@ -163,7 +162,7 @@ impl CarriedManifestFrames {
             return Some(Arc::clone(&held.block));
         }
         let block = Family::project(&frame.bytes, reference, capacity)?;
-        let checksum = sealed_frame_artifact_checksum(&frame.bytes)?;
+        let checksum = durable_frame_seal(&frame.bytes)?;
         if !Family::binds(&block, tree, reference, checksum) {
             return None;
         }

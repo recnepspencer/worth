@@ -132,9 +132,10 @@ pub fn walk_free_space_block(
             .unwrap();
     assert_eq!(found_format, format);
     assert_eq!(
-        block.reference(worth_store_physical_format::durable_artifact_checksum(
-            &bytes
-        )),
+        block.reference(
+            worth_store_physical_format::durable_frame_seal(&bytes)
+                .expect("an encoded block is a sealed frame")
+        ),
         reference
     );
     if let Some(found) = block.entries() {

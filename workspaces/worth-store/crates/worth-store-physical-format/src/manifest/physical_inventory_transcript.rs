@@ -11,7 +11,7 @@ use super::{
     FreeSpaceKey, RecordFreeSpaceManifestEntry, RecordFreeSpaceRegion,
     RecordSegmentPageManifestEntry, SegmentPageKey,
 };
-use crate::{durable_artifact_checksum, PersistedRecordIdentity, PhysicalRecordFormatDeclaration};
+use crate::{durable_frame_seal, PersistedRecordIdentity, PhysicalRecordFormatDeclaration};
 
 const ROOT_DOMAIN: &[u8] = b"worth.store.physical.inventory.v1.root";
 const FREE_HEADER_DOMAIN: &[u8] = b"worth.store.physical.inventory.v1.free-header";
@@ -146,7 +146,7 @@ impl PhysicalInventoryTranscriptBuilderV1 {
             || root.tree_identity() != free.tree_identity()
             || root.node_capacity() != free.node_capacity()
             || root.free_space_root() != free.root()
-            || root.free_space_checksum() != durable_artifact_checksum(&free_bytes)
+            || Some(root.free_space_checksum()) != durable_frame_seal(&free_bytes)
             || root.record_count() > maximum_entries
             || free.entry_count() > maximum_entries
         {
@@ -290,7 +290,7 @@ fn framed_digest(domain: &[u8], bytes: &[u8]) -> [u8; 32] {
 mod tests {
     use super::*;
     use crate::{
-        durable_artifact_checksum, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
+        durable_frame_seal, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
         ExtentArenaId, ExtentArenaRange, PersistedRecordIdentity, PhysicalExtentId,
         PhysicalGeneration, PhysicalGenerationAuthority, PhysicalRecordFormatDeclaration,
         PhysicalRootRoutingBlock,
@@ -320,12 +320,15 @@ mod tests {
             .unwrap(),
         );
         let routing = PhysicalRootRoutingBlock::leaf(1, 1, 1, vec![placement], 2).unwrap();
-        let reference = routing.reference(durable_artifact_checksum(&routing.encode(format)));
+        let reference = routing.reference(
+            durable_frame_seal(&routing.encode(format))
+                .expect("an encoded block is a sealed frame"),
+        );
         let root = DurablePhysicalRootManifest::builder(
             1,
             1,
             2,
-            durable_artifact_checksum(&free.encode(format)),
+            durable_frame_seal(&free.encode(format)).expect("an encoded block is a sealed frame"),
         )
         .record_count(1)
         .next_block(2)

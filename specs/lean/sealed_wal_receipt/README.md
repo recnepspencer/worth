@@ -49,10 +49,10 @@ the copying `new`.
   them are unchanged.
 - **Copy-on-write restamp (`restamp_value`, `restamp_keeps_projection`,
   `restamp_wf`, `unshared_restamp_copies_nothing`).**
-  `AdmittedDataFrame::restamp` goes through `Arc::make_mut`. The frame always
+  `BoundDataFrame::unseal` goes through `Arc::unwrap_or_clone`. The frame always
   holds exactly the restamped bytes. A projection that still shares them
   keeps the bytes it was planned from. An unshared frame is restamped in
-  place. Planning drops the projection before the unbinding restamp of a
+  place. Planning drops the projection before the unbinding unseal of a
   refused frame plan, so that path also writes in place.
 - **Cost (`projection_saves_copy`).** Sharing saves one frame allocation and
   one frame copy per data frame.

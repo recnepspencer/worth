@@ -3,7 +3,7 @@ use crate::free_space_validation::header_localization::*;
 
 #[test]
 fn header_envelope_payload_and_zero_identities_blame_the_substituted_field() {
-    let scope = header_scope(store(7), HEADER_COMPLETE_CRC32C);
+    let scope = header_scope(store(7), HEADER_SEAL);
     for (offset, value, cause, field) in [
         (
             28,
@@ -52,7 +52,7 @@ fn header_envelope_payload_and_zero_identities_blame_the_substituted_field() {
 
 #[test]
 fn header_root_presence_and_entry_count_shape_failures_are_distinct() {
-    let scope = header_scope(store(7), HEADER_COMPLETE_CRC32C);
+    let scope = header_scope(store(7), HEADER_SEAL);
     let mut missing_root_presence = HEADER_LITERAL.to_vec();
     missing_root_presence[112] = 0;
     reseal(&mut missing_root_presence);

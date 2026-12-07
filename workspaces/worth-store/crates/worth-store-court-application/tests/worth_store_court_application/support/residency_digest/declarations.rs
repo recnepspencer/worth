@@ -46,7 +46,7 @@ pub(crate) fn substitute_in_data(path: &Path, original: &[u8], replacement: &[u8
     for at in &occurrences {
         let frame_at = bytes[..*at]
             .windows(8)
-            .rposition(|magic| magic == b"WRC5FRM\0")
+            .rposition(|magic| magic == b"WRST0001")
             .expect("member belongs to a physical frame");
         let frame_len = DURABLE_FRAME_HEADER_BYTES
             + u32::from_le_bytes(bytes[frame_at + 24..frame_at + 28].try_into().unwrap()) as usize;

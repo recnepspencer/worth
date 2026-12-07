@@ -21,12 +21,13 @@ Mirrors
     instance/executor/wal_append.rs, wal_segment_create.rs
                   the effect and its settlement digest -> `settles`
     durability/data/admitted_frame.rs
-                  `AdmittedDataFrame::{shared_bytes, restamp}`
+                  `BoundDataFrame::{shared_bytes, unseal}` (through
+                  `SealedDataFrame::unseal`, `Arc::unwrap_or_clone`)
                                                        -> `Admitted`, `restamp`
     durability/wal/group_reservation/member_planning/recovery_projection.rs,
     durability/wal/group_reservation/member_planning.rs
                   projection frames share the admitted bytes; the projection
-                  is dropped before an unbinding restamp
+                  is dropped before an unbinding unseal
                                                        -> `projectShared`
   workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/
     frame.rs      `PersistedPhysicalRecoveryFrame::{new, shared}`, `frame_matches`
@@ -53,8 +54,8 @@ rehash of the sealed frame before the command (`maintenance_passes`).
 Projection. A projection frame built by sharing the admitted bytes is the
 frame the copying constructor built, with the same checks
 (`shared_eq_copied`), so its wire encoding and every digest over it are
-unchanged (`shared_encoding_eq`). A restamp of an admitted frame whose bytes
-a projection still shares writes a private copy: the frame takes exactly the
+unchanged (`shared_encoding_eq`). Unsealing a bound frame (rewriting its page
+LSN and seal) while a projection still shares its bytes writes a private copy: the frame takes exactly the
 restamped bytes either way (`restamp_value`) and the projection keeps the
 bytes it was planned from (`restamp_keeps_projection`, `restamp_wf`); an
 unshared frame is restamped in place (`unshared_restamp_copies_nothing`). Sharing saves one
@@ -73,7 +74,7 @@ constructor without `frame_matches` admits a frame the copying one refuses
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/execution/command/wal.rs:75-89 sha256:a3e03100c39cfd6e06a8bf360acde0cacfd1fb1ff7b1dfcde5b836f019b79cd0
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/wal_append.rs:17-47 sha256:8bf2635a22600453c3fdbad3bdcc214ed33de95465f459208f4fa08181b95325
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/wal_segment_create.rs:17-47 sha256:3ef5bc87c24bec58feb1946992e67a814de92f9a56ce2fb888077fecdfdb4b5f
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/admitted_frame.rs:50-63 sha256:4d9d7531150bf5b7dd31dc70a088c61f1e34ffa5c19a800aca27ccc8755697e2
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/data/admitted_frame.rs:60-77 sha256:d78177054a344f7de720c2eb357cc81e6c70424056d870e686bebd806968d857
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/group_reservation/member_planning/recovery_projection.rs:84-97 sha256:6f6691d87d1f7349db37017adb81d8862aeca70a4e969049935b12c891764c6f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/wal/group_reservation/member_planning.rs:255-267 sha256:30fccd8b31ff42a5ef12945035e9edc9ce330328ee345f37d05edc816976957c
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/frame.rs:24-36 sha256:9f733ff2ea68e5a36144a1b074dd49275a1dd820e6ac491843dcf59fa9a95069
@@ -261,7 +262,7 @@ def Mem.wf (m : Mem B) : Prop :=
 def store (heap : Nat → List B) (cell : Nat) (bytes : List B) : Nat → List B :=
   fun c => if c = cell then bytes else heap c
 
-/-- `restamp` through `Arc::make_mut`: a frame whose cell the projection
+/-- `unseal` through `Arc::unwrap_or_clone`: a frame whose cell the projection
 shares is stamped into a fresh private cell; an unshared one in place. -/
 def restamp (stamp : List B → List B) (m : Mem B) : Mem B :=
   if m.projection = some m.frame then

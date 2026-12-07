@@ -67,19 +67,19 @@ pub(crate) fn cases() -> [PageCase; 3] {
             name: "16 KiB inline page",
             byte_count: 16 * 1024,
             format_bytes: [2, 0, 0, 64, 0, 0, 1, 1, 1, 24],
-            checksum: 0x63631ebf,
+            checksum: 0x812b8b06,
         },
         PageCase {
             name: "32 KiB inline page",
             byte_count: 32 * 1024,
             format_bytes: [2, 0, 0, 128, 0, 0, 1, 1, 1, 24],
-            checksum: 0x8018e3f4,
+            checksum: 0x9900789f,
         },
         PageCase {
             name: "64 KiB inline page",
             byte_count: 64 * 1024,
             format_bytes: [2, 0, 0, 0, 1, 0, 1, 1, 1, 24],
-            checksum: 0x290f03a0,
+            checksum: 0xa2af89f5,
         },
     ]
 }
@@ -87,7 +87,7 @@ pub(crate) fn cases() -> [PageCase; 3] {
 pub(crate) fn literal_page(case: &PageCase) -> Vec<u8> {
     let payload_bytes = case.byte_count - 48;
     let mut bytes = vec![0_u8; case.byte_count];
-    bytes[..8].copy_from_slice(b"WRC5FRM\0");
+    bytes[..8].copy_from_slice(b"WRST0001");
     bytes[8] = 3;
     bytes[9] = 2;
     bytes[10..20].copy_from_slice(&case.format_bytes);

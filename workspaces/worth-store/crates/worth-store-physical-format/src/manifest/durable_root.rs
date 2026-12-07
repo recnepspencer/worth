@@ -17,20 +17,24 @@ use super::free_space_routing::{
     decode_reference as decode_free_space_reference,
     encode_reference as encode_free_space_reference, FreeSpaceBlockReference,
 };
-use super::record_anchor::{RecordAnchorTable, RECORD_ANCHOR_TABLE_BYTES};
+use super::record_anchor::{
+    RecordAnchorTable, RECORD_ANCHOR_PREFIX_BYTES, RECORD_ANCHOR_TABLE_BYTES,
+};
 use super::release_custody_head::ReleaseCustodyHeadBlockReferenceV1;
 use super::routing_tree_height::required_tree_level;
 use super::{DerivedFamilyRootDirectoryBinding, IndexedThroughBlobPublication};
 
 pub const CURRENT_ROOT_MANIFEST_PREFIX_BYTES: usize = 24;
 pub const CURRENT_ROOT_MANIFEST_ENTRY_BYTES: usize = 88;
-const LEGACY_ROOT_PAYLOAD_BYTES: usize = 336;
-const DIRECTORY_BOUND_ROOT_PAYLOAD_BYTES: usize = 496;
-const QUARANTINE_BOUND_ROOT_PAYLOAD_BYTES: usize = 528;
-const TIER_ANCHORED_ROOT_PAYLOAD_BYTES: usize = 560;
-const HEAD_BOUND_ROOT_PAYLOAD_BYTES: usize = 680;
-const ANCHORED_ROOT_PAYLOAD_BYTES: usize =
-    HEAD_BOUND_ROOT_PAYLOAD_BYTES + RECORD_ANCHOR_TABLE_BYTES;
+/// Where the record anchor table begins in the one root manifest payload.
+const RECORD_ANCHOR_OFFSET: usize = 680;
+/// The shortest root manifest payload: no record anchors.
+const MINIMUM_ROOT_PAYLOAD_BYTES: usize = RECORD_ANCHOR_OFFSET + RECORD_ANCHOR_PREFIX_BYTES;
+/// The longest root manifest payload: a full record anchor table.
+const MAXIMUM_ROOT_PAYLOAD_BYTES: usize = RECORD_ANCHOR_OFFSET + RECORD_ANCHOR_TABLE_BYTES;
+/// The longest root manifest frame; a bounded root load needs no more.
+pub const MAXIMUM_ROOT_MANIFEST_FRAME_BYTES: usize =
+    crate::record_framing::DURABLE_FRAME_HEADER_BYTES + MAXIMUM_ROOT_PAYLOAD_BYTES;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DurablePhysicalRootManifest {
@@ -83,7 +87,7 @@ impl DurablePhysicalRootManifest {
     /// Maximum co-live payload and framed-output storage used by `encode`.
     /// Canonical admission may encode the current layout even for an older input.
     pub const fn maximum_encoding_scratch_bytes() -> usize {
-        2 * ANCHORED_ROOT_PAYLOAD_BYTES + crate::record_framing::DURABLE_FRAME_HEADER_BYTES
+        2 * MAXIMUM_ROOT_PAYLOAD_BYTES + crate::record_framing::DURABLE_FRAME_HEADER_BYTES
     }
 
     pub const fn builder(
@@ -123,28 +127,8 @@ impl DurablePhysicalRootManifest {
 
     pub fn encoded_frame_bytes(&self) -> usize {
         crate::record_framing::DURABLE_FRAME_HEADER_BYTES
-            + if !self.record_anchors.is_empty() {
-                ANCHORED_ROOT_PAYLOAD_BYTES
-            } else if self.release_custody_head_root.is_some()
-                || self.next_release_custody_head_block > 1
-            {
-                HEAD_BOUND_ROOT_PAYLOAD_BYTES
-            } else if (match self.tier_epoch_anchor {
-                Some(digest) => Some(*digest.bytes()),
-                None => None,
-            })
-            .is_some()
-            {
-                TIER_ANCHORED_ROOT_PAYLOAD_BYTES
-            } else if self.latest_blob_quarantine.is_some() {
-                QUARANTINE_BOUND_ROOT_PAYLOAD_BYTES
-            } else if self.latest_blob_publication.is_some()
-                || self.derived_family_directory.is_some()
-            {
-                DIRECTORY_BOUND_ROOT_PAYLOAD_BYTES
-            } else {
-                LEGACY_ROOT_PAYLOAD_BYTES
-            }
+            + RECORD_ANCHOR_OFFSET
+            + self.record_anchors.encoded_bytes()
     }
 
     pub fn encode_in_reserved(
@@ -154,36 +138,12 @@ impl DurablePhysicalRootManifest {
     ) -> Option<Vec<u8>> {
         let payload_bytes =
             self.encoded_frame_bytes() - crate::record_framing::DURABLE_FRAME_HEADER_BYTES;
-        let schema = if payload_bytes == ANCHORED_ROOT_PAYLOAD_BYTES {
-            12
-        } else if payload_bytes == HEAD_BOUND_ROOT_PAYLOAD_BYTES {
-            10
-        } else if (match self.tier_epoch_anchor {
-            Some(digest) => Some(*digest.bytes()),
-            None => None,
-        })
-        .is_some()
-        {
-            9
-        } else {
-            FRAME_SCHEMA
-                + u8::from(self.requires_maintenance_protocol)
-                + if self.latest_blob_quarantine.is_some() {
-                    4
-                } else if self.latest_blob_publication.is_some()
-                    || self.derived_family_directory.is_some()
-                {
-                    2
-                } else {
-                    0
-                }
-        };
         crate::record_framing::encode_durable_frame_in_reserved(
             DurableFrameKind::RootManifest,
             format,
             self.generation(),
             payload_bytes,
-            schema,
+            FRAME_SCHEMA,
             frame,
             |payload| {
                 payload[..8].copy_from_slice(&self.generation().to_le_bytes());
@@ -235,18 +195,14 @@ impl DurablePhysicalRootManifest {
                 if let Some(anchor) = self.tier_epoch_anchor.map(|digest| *digest.bytes()) {
                     payload[528..560].copy_from_slice(&anchor);
                 }
-                if payload.len() >= HEAD_BOUND_ROOT_PAYLOAD_BYTES {
-                    release_head_reference::encode(
-                        payload,
-                        self.release_custody_head_root,
-                        self.next_release_custody_head_block,
-                        self.requires_maintenance_protocol,
-                    );
-                }
-                if payload.len() == ANCHORED_ROOT_PAYLOAD_BYTES {
-                    self.record_anchors
-                        .encode(&mut payload[HEAD_BOUND_ROOT_PAYLOAD_BYTES..]);
-                }
+                release_head_reference::encode(
+                    payload,
+                    self.release_custody_head_root,
+                    self.next_release_custody_head_block,
+                    self.requires_maintenance_protocol,
+                );
+                self.record_anchors
+                    .encode(&mut payload[RECORD_ANCHOR_OFFSET..]);
             },
         )
     }

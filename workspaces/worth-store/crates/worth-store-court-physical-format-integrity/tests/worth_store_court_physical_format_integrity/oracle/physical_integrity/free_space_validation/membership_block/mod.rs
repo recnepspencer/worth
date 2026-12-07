@@ -3,15 +3,12 @@ use crate::free_space_validation::membership_block::*;
 
 #[test]
 fn independent_literal_membership_seals_parent_crc_range_and_leaf_projection() {
-    assert_eq!(
-        independent_crc32c(&[MEMBERSHIP_LITERAL]),
-        MEMBERSHIP_COMPLETE_CRC32C
-    );
+    assert_eq!(independent_seal(MEMBERSHIP_LITERAL), MEMBERSHIP_SEAL);
     assert_eq!(
         independent_crc32c(&[&MEMBERSHIP_LITERAL[..44], &MEMBERSHIP_LITERAL[48..]]),
         u32::from_le_bytes(MEMBERSHIP_LITERAL[44..48].try_into().unwrap())
     );
-    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_COMPLETE_CRC32C));
+    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_SEAL));
     let artifact =
         worth_store_physical_format::integrity::UntrustedPhysicalArtifact::from_bounded_bytes(
             MEMBERSHIP_LITERAL,
@@ -26,10 +23,7 @@ fn independent_literal_membership_seals_parent_crc_range_and_leaf_projection() {
 
     assert_eq!(validated.scope(), scope);
     assert_eq!(validated.identity().tree().get(), 8);
-    assert_eq!(
-        validated.reference(),
-        membership_reference(MEMBERSHIP_COMPLETE_CRC32C)
-    );
+    assert_eq!(validated.reference(), membership_reference(MEMBERSHIP_SEAL));
     assert_eq!(validated.record_format(), format());
     assert_eq!(validated.generation(), 6);
     assert_eq!(validated.block_identity(), 1);

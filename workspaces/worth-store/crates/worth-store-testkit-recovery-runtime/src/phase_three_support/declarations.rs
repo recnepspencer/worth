@@ -9,7 +9,7 @@ pub use {
     worth_store::physical_runtime::PhysicalStore,
 };
 pub use {
-    worth_store_physical_format::durable_artifact_checksum,
+    worth_store_physical_format::durable_frame_seal,
     worth_store_physical_format::CheckpointBindingCompactionHeader,
     worth_store_physical_format::CheckpointRootBasis,
     worth_store_physical_format::CheckpointStreamEncoder,
@@ -183,7 +183,9 @@ pub fn publish_synthetic_genesis_for_format(
         64 << 20,
         4096,
         2,
-        Some(free_block.reference(durable_artifact_checksum(&free_block_bytes))),
+        Some(free_block.reference(
+            durable_frame_seal(&free_block_bytes).expect("an encoded block is a sealed frame"),
+        )),
     )
     .unwrap();
     let free_space_bytes = free_space.encode(format);
@@ -191,7 +193,7 @@ pub fn publish_synthetic_genesis_for_format(
         1,
         7,
         4,
-        durable_artifact_checksum(&free_space_bytes),
+        durable_frame_seal(&free_space_bytes).expect("an encoded block is a sealed frame"),
     )
     .free_space_root(free_space.root())
     .admit()

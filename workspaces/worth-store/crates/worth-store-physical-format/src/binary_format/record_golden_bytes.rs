@@ -85,7 +85,7 @@ fn crc32c_matches_the_castagnoli_reference_vector() {
 fn current_catalog_golden_bytes_are_bit_exact() {
     let store = store(0x11);
     let bytes = BootstrapCatalog::new(store, format(), root_entry(7)).encode();
-    assert_eq!(&bytes[..10], b"WRC5FRM\0\x01\x02");
+    assert_eq!(&bytes[..10], b"WRST0001\x01\x02");
     assert_eq!(&bytes[10..20], &[2, 0, 0, 64, 0, 0, 1, 1, 1, 24]);
     assert_eq!(&bytes[20..28], &[48, 0, 0, 0, 34, 0, 0, 0]);
     assert_eq!(&bytes[28..36], &7_u64.to_le_bytes());
@@ -102,7 +102,7 @@ fn current_catalog_golden_bytes_are_bit_exact() {
     );
     assert_eq!(
         digest(&bytes),
-        "1881f9c5e23452027d8626e9584f582f371639e5f5f38c1e651a1c3b51ff3174"
+        "bd7da206641db99642e3699da76cf60c82b34c7fdb2661c34e721d2de8fdefff"
     );
 }
 
@@ -112,7 +112,8 @@ fn manifest_and_empty_payload_page_round_trip_independently() {
     let placement = inline_placement(record, 2, 1, 0, 0);
     let block = PhysicalRootRoutingBlock::leaf(7, 2, 1, vec![placement], 4).unwrap();
     let encoded_block = block.encode(format());
-    let routing_reference = block.reference(durable_artifact_checksum(&encoded_block));
+    let routing_reference = block
+        .reference(durable_frame_seal(&encoded_block).expect("an encoded block is a sealed frame"));
     let free_key = FreeSpaceKey::arena(ExtentArenaId::new(1).unwrap(), 0);
     let free_reference =
         FreeSpaceBlockReference::new(2, 1, 0, 0x0102_0304, free_key, free_key).unwrap();
@@ -136,11 +137,11 @@ fn manifest_and_empty_payload_page_round_trip_independently() {
     assert_eq!(decoded_block.entries().unwrap()[0].record(), record);
     assert_eq!(
         digest(&encoded_manifest),
-        "1f8703e63ad822d255222d2ffc5f3e9a01d7707c4df994a6a9e09d8883c7e0e4"
+        "b51de6637d298f844865e9f6de1e679c6e13b676e93d00d8e7866e6b499055bf"
     );
     assert_eq!(
         digest(&encoded_block),
-        "927d68d03dff0546e06c63583cd1ddab9239a38fbd1a2022d65461586ec43478"
+        "8f41efc299eae6a87f48f02f126d375aba88316f688c669345799cd95ed27ea6"
     );
 
     let page_cell = page_cell(1, 2);
@@ -153,7 +154,7 @@ fn manifest_and_empty_payload_page_round_trip_independently() {
     .unwrap();
     assert_eq!(
         digest(&page),
-        "2d5106a0cde679cc4e8135022f24d9eee00ae57b7071be12215afda797026b1b"
+        "84abdfca781790f5c17d9396fd4c29460e8ad918fc8a64c3a97ea232d8aa1ffe"
     );
     assert_eq!(page.len(), format().page_bytes() as usize);
     let range = decode_inline_record(&page, record, page_cell, slot_cell)
@@ -164,7 +165,7 @@ fn manifest_and_empty_payload_page_round_trip_independently() {
     let empty_page = encode_inline_page(format(), self::page_cell(2, 3), &[]).unwrap();
     assert_eq!(
         digest(&empty_page),
-        "ae8aef05eac1dd3e93dd418ca8be3abcfbd20a103e68e073a1f2d4f0e07fae2c"
+        "3d55a049688ace829007665349edeedffaa4af5aba0eb42aa7fb8d08105ff634"
     );
     assert_eq!(&empty_page[64..66], &[0, 0]);
 
@@ -192,7 +193,7 @@ fn full_slot_directory_golden_bytes_are_bit_exact() {
     let page = encode_inline_page(format(), page_cell, &appends).unwrap();
     assert_eq!(
         digest(&page),
-        "938cf88b1bc14f059135ed8d27dee39ee5cf56109199260ffa2a9f31ffba6ffd"
+        "b292a145d16cf38f0fa00cc584c817fc9e4e1582c66d345ad0bf2faaad86234c"
     );
     assert!(
         page[decode_inline_record(&page, records[0], page_cell, slot_cell(1, 1, 9))

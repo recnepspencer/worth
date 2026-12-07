@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 use sha2::{Digest, Sha256};
 use worth_proof::TransitionOutcome;
 use worth_store_physical_format::{
-    restamp_inline_page_generation, CurrentPhysicalRecordPlacement, DurableInlineRecordPlacement,
+    rebase_inline_page_generation, CurrentPhysicalRecordPlacement, DurableInlineRecordPlacement,
     PersistedRecordIdentity, PhysicalGenerationAuthority, PhysicalRewriteRedo, RecordArtifactFile,
     RecordSegmentPageManifestEntry, SegmentPageKey,
 };
@@ -214,7 +214,7 @@ impl RecordPublicationDirector {
         };
         let source_bytes = loaded.image.bytes();
         let source_digest = Sha256::digest(source_bytes).into();
-        let restamped = restamp_inline_page_generation(
+        let rebased = rebase_inline_page_generation(
             self.format.declaration(),
             source_bytes,
             candidate_page.generation().get(),
@@ -235,7 +235,7 @@ impl RecordPublicationDirector {
             target,
             prior,
             vec![0],
-            restamped,
+            rebased,
             self.format.declaration(),
         )
         .map_err(|_| damaged())?;

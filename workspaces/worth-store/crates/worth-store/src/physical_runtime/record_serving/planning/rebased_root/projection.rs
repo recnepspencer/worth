@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use worth_store_physical_format::{
-    sealed_frame_artifact_checksum, CurrentPhysicalRecordPlacement,
-    DerivedFamilyRootDirectoryBinding, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
-    IndexedThroughBlobPublication, PersistedRecordIdentity, RecordArtifactFile,
-    RecordSegmentPageManifestEntry, SegmentGenerationCell, SegmentPageKey,
+    durable_frame_seal, CurrentPhysicalRecordPlacement, DerivedFamilyRootDirectoryBinding,
+    DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, IndexedThroughBlobPublication,
+    PersistedRecordIdentity, RecordArtifactFile, RecordSegmentPageManifestEntry,
+    SegmentGenerationCell, SegmentPageKey,
 };
 
 use super::{damaged, RootRebaseContext};
@@ -277,7 +277,7 @@ fn project_record_manifest(
             successor_capacity: context.placement.manifest_capacity().get(),
             // The header was just sealed (`project_successor_root`), so the
             // checksum of every byte follows from its stored frame checksum.
-            free_space_checksum: sealed_frame_artifact_checksum(projection.free_space_bytes)
+            free_space_checksum: durable_frame_seal(projection.free_space_bytes)
                 .expect("an encoded free-space header is a sealed frame"),
             free_space_root: projection.free_space.root(),
             segment_root: projection.segment.root,

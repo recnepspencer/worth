@@ -9,7 +9,7 @@ mod source_copy_observation;
 mod writeback_join;
 pub use source_copy_observation::PhysicalExtentCopySettlementObservation;
 
-use admitted_frame::AdmittedDataFrame;
+use admitted_frame::{AdmittedDataFrame, BoundDataFrame};
 pub use dispatch_outcome::{
     IndeterminatePhysicalDataDispatch, PhysicalDataDispatchFailureCause,
     PhysicalDataDispatchOutcome, SuspendedPhysicalDataDispatch,

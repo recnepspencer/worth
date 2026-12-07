@@ -9,7 +9,7 @@ use super::super::{
 
 const HEADER_BYTES: usize = 48;
 const CHECKSUM_OFFSET: usize = 44;
-const MAGIC: &[u8; 8] = b"WRC5FRM\0";
+const MAGIC: &[u8; 8] = b"WRST0001";
 
 pub(crate) struct DurableFrameFacts<'a> {
     pub(crate) identity: u64,
@@ -43,24 +43,15 @@ pub(crate) fn read_durable_frame<'a>(
             OfflinePhysicalFormatField::FamilyKind,
         ));
     }
-    // Root schema 9 adds a selected tier-epoch anchor to maintenance custody.
-    let supported_root_schema =
-        expected_kind == 2 && matches!(bytes[9], 3 | 4 | 5 | 6 | 7 | 9 | 12);
+    // A routing block carrying selected-route metadata is schema 3.
     let supported_routing_schema = expected_kind == 8 && bytes[9] == 3;
-    if !supported_root_schema
-        && !supported_routing_schema
+    if !supported_routing_schema
         && bytes[9] != declaration.version().envelope_schema().unwrap_or_default() as u8
     {
         return Err(unsupported(
             OfflineUnsupportedVersionAxis::EnvelopeSchema,
             u64::from(bytes[9]),
-            if expected_kind == 2 {
-                "2|3|4|5|6|7|9|12"
-            } else if expected_kind == 8 {
-                "2|3"
-            } else {
-                "2"
-            },
+            if expected_kind == 8 { "2|3" } else { "2" },
             9,
             1,
         ));

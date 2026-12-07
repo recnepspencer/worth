@@ -11,33 +11,6 @@ fn generation(raw: u64) -> PhysicalGeneration {
 #[test]
 fn membership_authority_artifacts_match_independent_golden_bytes() {
     let authority = PhysicalGenerationAuthority::for_canonical_physical_format();
-    let segment_id = PhysicalSegmentId::from_raw(1).unwrap();
-    let page_id = PhysicalPageId::from_raw(9).unwrap();
-    let segment = authority
-        .segment_cell(segment_id)
-        .with_segment_generation(generation(3));
-    let page = authority
-        .page_cell(segment_id, page_id)
-        .with_page_generation(generation(3));
-    let data_segment = authority
-        .segment_cell(segment_id)
-        .with_segment_generation(generation(2));
-    let page_entry = RecordSegmentPageManifestEntry::new(page, data_segment, 1, 0).unwrap();
-    let segment_manifest =
-        DurableSegmentManifest::new(format(), segment, 4, vec![page_entry]).unwrap();
-    let mut segment_payload = vec![0_u8; 64];
-    segment_payload[..8].copy_from_slice(&1_u64.to_le_bytes());
-    segment_payload[8..12].copy_from_slice(&4_u32.to_le_bytes());
-    segment_payload[12..16].copy_from_slice(&1_u32.to_le_bytes());
-    segment_payload[24..32].copy_from_slice(&9_u64.to_le_bytes());
-    segment_payload[32..40].copy_from_slice(&3_u64.to_le_bytes());
-    segment_payload[40..48].copy_from_slice(&2_u64.to_le_bytes());
-    segment_payload[48..52].copy_from_slice(&1_u32.to_le_bytes());
-    assert_eq!(
-        segment_manifest.encode(format()),
-        independent_frame(5, 3, &segment_payload)
-    );
-
     let record = PersistedRecordIdentity::new([0x22; 16], 7).unwrap();
     let extent = authority
         .record_extent_cell(PhysicalExtentId::from_raw(4).unwrap())
@@ -117,12 +90,6 @@ fn membership_authority_artifacts_match_independent_golden_bytes() {
     assert_eq!(free_header.encode(format()), free_header_bytes);
 
     assert_eq!(
-        DurableSegmentManifest::decode(&independent_frame(5, 3, &segment_payload), 4)
-            .unwrap()
-            .0,
-        segment_manifest
-    );
-    assert_eq!(
         DurableExtentManifest::decode(&independent_frame(6, 5, &extent_payload))
             .unwrap()
             .0,
@@ -177,7 +144,7 @@ const INDEPENDENT_CHECKSUM_OFFSET: usize = 44;
 
 fn independent_frame(kind: u8, identity: u64, payload: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0_u8; INDEPENDENT_FRAME_HEADER_BYTES + payload.len()];
-    bytes[..8].copy_from_slice(b"WRC5FRM\0");
+    bytes[..8].copy_from_slice(b"WRST0001");
     bytes[8] = kind;
     bytes[9] = 2;
     bytes[10..20].copy_from_slice(&[2, 0, 0, 64, 0, 0, 1, 1, 1, 24]);

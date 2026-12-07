@@ -5,7 +5,7 @@ use super::OfflineDurableManifestDenial;
 const FRAME_HEADER_BYTES: usize = 48;
 const PAGE_LSN_OFFSET: usize = 36;
 const CHECKSUM_OFFSET: usize = 44;
-const FRAME_MAGIC: &[u8; 8] = b"WRC5FRM\0";
+const FRAME_MAGIC: &[u8; 8] = b"WRST0001";
 
 pub(super) struct IndependentFrame<'bytes> {
     pub(super) identity: u64,
@@ -23,7 +23,7 @@ pub(super) fn decode_frame(
     }
     if &bytes[..8] != FRAME_MAGIC
         || bytes[8] != expected_kind
-        || !(bytes[9] == 2 || ((expected_kind == 2 || expected_kind == 8) && bytes[9] == 3))
+        || !(bytes[9] == 2 || (expected_kind == 8 && bytes[9] == 3))
         || bytes[10..20] != expected_format.canonical_identity_bytes()
         || bytes[22..24] != [0; 2]
         || (expected_kind != 3
@@ -57,8 +57,12 @@ pub(super) fn decode_frame(
 #[path = "independent_frame/tests.rs"]
 mod tests;
 
-pub(super) fn artifact_checksum(bytes: &[u8]) -> u32 {
-    checksum_parts(&[bytes])
+/// The seal a durable frame stores at bytes 44..48. Block references and the
+/// root's free-space checksum name it.
+pub(super) fn frame_seal(bytes: &[u8]) -> Option<u32> {
+    bytes
+        .get(CHECKSUM_OFFSET..FRAME_HEADER_BYTES)
+        .map(|seal| u32::from_le_bytes(seal.try_into().unwrap()))
 }
 
 fn checksum_parts(parts: &[&[u8]]) -> u32 {

@@ -42,7 +42,7 @@ fn clean_leaf_and_branch_seal_projections_records_and_recursive_child_scope() {
         shifted_record.exact_scope_digest()
     );
 
-    let child_reference = leaf.reference(independent_crc32c(&[&leaf_bytes]));
+    let child_reference = leaf.reference(independent_seal(&leaf_bytes));
     let branch = root_branch(child_reference);
     let branch_bytes = branch.encode(format());
     let branch_scope = root_scope(store, &branch, &branch_bytes, ROOT_BLOCK_OFFSET + 4_096);
@@ -226,7 +226,7 @@ fn root_tree_generation_block_reference_range_and_pointer_substitution_localize(
         );
     }
 
-    let reference = baseline.reference(independent_crc32c(&[&clean]));
+    let reference = baseline.reference(independent_seal(&clean));
     let wrong_first =
         worth_store_physical_format::PersistedRecordIdentity::new([0xa0; 16], 5).unwrap();
     let wrong_range = worth_store_physical_format::ManifestBlockReference::new(
@@ -249,7 +249,7 @@ fn root_tree_generation_block_reference_range_and_pointer_substitution_localize(
         worth_store_physical_format::integrity::PhysicalBlastRadius::ReachableSubtree,
     );
 
-    let child = baseline.reference(independent_crc32c(&[&clean]));
+    let child = baseline.reference(independent_seal(&clean));
     let branch = root_branch(child);
     let mut pointer = branch.encode(format());
     pointer[88..96].copy_from_slice(&13_u64.to_le_bytes());
