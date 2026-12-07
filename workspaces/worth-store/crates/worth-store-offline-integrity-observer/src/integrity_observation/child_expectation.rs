@@ -19,6 +19,7 @@ pub(crate) enum ChildScope {
         block: u64,
         level: u16,
         capacity: u16,
+        blob_manifests_absent: bool,
         first: Vec<u8>,
         last: Vec<u8>,
     },

@@ -1,7 +1,9 @@
 mod borrowed;
+mod manifest_presence;
 mod payload_projection;
 #[path = "durable_root_routing/preallocated_encode.rs"]
 mod preallocated_encode;
+mod reference;
 
 use crate::record_framing::decode_durable_frame;
 use crate::{
@@ -11,6 +13,9 @@ use crate::{
 use super::durable_root::RootManifestDenial;
 use super::durable_root_entry::{decode_entry, encode_entry};
 use super::durable_root_placement::CurrentPhysicalRecordPlacement;
+use manifest_presence::BlobManifestPresence;
+pub use reference::ManifestBlockReference;
+pub(super) use reference::{decode_reference, encode_reference};
 
 #[cfg(test)]
 mod bounded_decode_tests;
@@ -22,16 +27,6 @@ pub use decode_limits::{BoundedRootRoutingBlockDecodeDenial, RootRoutingBlockDec
 const ROUTING_BLOCK_PREFIX_BYTES: usize = 40;
 const ROUTING_REFERENCE_BYTES: usize = 72;
 const ROUTING_LEAF_ENTRY_BYTES: usize = 88;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ManifestBlockReference {
-    generation: u64,
-    block: u64,
-    level: u16,
-    checksum: u32,
-    first: PersistedRecordIdentity,
-    last: PersistedRecordIdentity,
-}
 
 /// Sealed physical-coordinate scratch used by leaf uniqueness admission.
 /// Its layout matches the compact coordinate retained by rooted observation.
@@ -50,49 +45,6 @@ impl RootRoutingCoordinateKey {
             ),
             CurrentPhysicalRecordPlacement::Extent(value) => (2, 0, value.extent().get(), 0),
         })
-    }
-}
-
-impl ManifestBlockReference {
-    pub fn new(
-        generation: u64,
-        block: u64,
-        level: u16,
-        checksum: u32,
-        first: PersistedRecordIdentity,
-        last: PersistedRecordIdentity,
-    ) -> Option<Self> {
-        (generation != 0 && block != 0 && first <= last).then_some(Self {
-            generation,
-            block,
-            level,
-            checksum,
-            first,
-            last,
-        })
-    }
-
-    pub const fn generation(self) -> u64 {
-        self.generation
-    }
-    pub const fn block(self) -> u64 {
-        self.block
-    }
-    pub const fn level(self) -> u16 {
-        self.level
-    }
-    pub const fn checksum(self) -> u32 {
-        self.checksum
-    }
-    pub const fn first(self) -> PersistedRecordIdentity {
-        self.first
-    }
-    pub const fn last(self) -> PersistedRecordIdentity {
-        self.last
-    }
-
-    pub fn contains(self, record: PersistedRecordIdentity) -> bool {
-        self.first <= record && record <= self.last
     }
 }
 
@@ -238,7 +190,7 @@ impl PhysicalRootRoutingBlock {
                 children.last().unwrap().last(),
             ),
         };
-        ManifestBlockReference::new(
+        let reference = ManifestBlockReference::new(
             self.generation(),
             self.block(),
             self.level(),
@@ -246,7 +198,11 @@ impl PhysicalRootRoutingBlock {
             first,
             last,
         )
-        .expect("a validated routing block has a valid reference")
+        .expect("a validated routing block has a valid reference");
+        reference.with_blob_manifest_presence(match self {
+            Self::Leaf { entries, .. } => BlobManifestPresence::leaf(entries.iter().copied()),
+            Self::Branch { children, .. } => BlobManifestPresence::branch(children.iter().copied()),
+        })
     }
 
     pub fn encode(&self, format: PhysicalRecordFormatDeclaration) -> Vec<u8> {
@@ -334,29 +290,6 @@ fn placements_are_unique(
     let unique = scratch.windows(2).all(|pair| pair[0] != pair[1]);
     scratch.clear();
     unique
-}
-
-pub(super) fn encode_reference(target: &mut [u8], reference: ManifestBlockReference) {
-    target[..8].copy_from_slice(&reference.generation().to_le_bytes());
-    target[8..16].copy_from_slice(&reference.block().to_le_bytes());
-    target[16..18].copy_from_slice(&reference.level().to_le_bytes());
-    target[20..24].copy_from_slice(&reference.checksum().to_le_bytes());
-    encode_identity(&mut target[24..48], reference.first());
-    encode_identity(&mut target[48..72], reference.last());
-}
-
-pub(super) fn decode_reference(bytes: &[u8]) -> Option<ManifestBlockReference> {
-    if bytes[18..20] != [0; 2] {
-        return None;
-    }
-    ManifestBlockReference::new(
-        u64::from_le_bytes(bytes[..8].try_into().ok()?),
-        u64::from_le_bytes(bytes[8..16].try_into().ok()?),
-        u16::from_le_bytes(bytes[16..18].try_into().ok()?),
-        u32::from_le_bytes(bytes[20..24].try_into().ok()?),
-        decode_identity(&bytes[24..48])?,
-        decode_identity(&bytes[48..72])?,
-    )
 }
 
 pub(super) fn encode_identity(target: &mut [u8], identity: PersistedRecordIdentity) {

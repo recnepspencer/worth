@@ -4,6 +4,10 @@ use crate::integrity_observation::child_expectation::{tree_path, ChildExpectatio
 use crate::integrity_observation::{OfflineIntegrityOutcome, OfflinePhysicalFormatField as Field};
 use worth_foundational::PhysicalArtifactFamily;
 
+pub(super) fn valid_routing_flags(bytes: &[u8]) -> bool {
+    bytes[18] <= 1 && bytes[19] == 0
+}
+
 pub(crate) fn reference(
     bytes: &[u8],
     family: PhysicalArtifactFamily,
@@ -27,6 +31,8 @@ pub(crate) fn reference(
             block,
             level: read_u16(bytes, 16),
             capacity,
+            blob_manifests_absent: family == PhysicalArtifactFamily::RootRoutingBlock
+                && bytes[18] == 1,
             first: bytes[24..24 + width].to_vec(),
             last: bytes[24 + width..].to_vec(),
         },
@@ -42,6 +48,7 @@ pub(crate) fn branches(
         tree,
         capacity,
         level,
+        blob_manifests_absent,
         first,
         last,
         ..
@@ -73,8 +80,14 @@ pub(crate) fn branches(
             20,
             Field::ManifestPointer,
         )?;
+        let flags_valid = match expected.family {
+            PhysicalArtifactFamily::RootRoutingBlock => valid_routing_flags(bytes),
+            _ => bytes[18..20] == [0; 2],
+        };
         scope(
-            bytes[18..20] == [0; 2] && ordered(expected.family, child_first, child_last, false),
+            flags_valid
+                && (!blob_manifests_absent || bytes[18] == 1)
+                && ordered(expected.family, child_first, child_last, false),
             start + 18,
             width - 18,
             Field::ManifestPointer,
@@ -172,3 +185,6 @@ pub(crate) fn ordered(
         !ordering.is_gt()
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -108,7 +108,8 @@ pub fn admit_physical_page_facts(
             .remove(&reference_key(reference))
             .ok_or(PhysicalPageFactDenial::MissingManifestBlock)?;
         let block = candidate.block;
-        if block.reference(reference.checksum()) != reference {
+        let observed = block.reference(reference.checksum());
+        if !observed.matches_selection(reference) {
             return Err(PhysicalPageFactDenial::ManifestReferenceIdentityMismatch);
         }
         if block.tree_identity() != manifest.tree_identity() {
@@ -213,7 +214,6 @@ mod tests {
         assert_eq!(facts.placements().len(), 1);
         assert_eq!(facts.distinct_pages_and_extents(), 1);
     }
-
     #[test]
     fn missing_extra_and_over_budget_blocks_cannot_form_page_facts() {
         let (root, block) = root_and_block(1);

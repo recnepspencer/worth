@@ -265,6 +265,7 @@ fn validate_manifest_shape(
 
 fn valid_routing_reference(bytes: &[u8], generation: u64, next: u64, level: u16) -> bool {
     valid_simple_reference(bytes, generation, next)
+        && super::tree_reference::valid_routing_flags(bytes)
         && read_u16(bytes, 16) == level
         && valid_record_identity(&bytes[24..48])
         && valid_record_identity(&bytes[48..72])
@@ -280,11 +281,11 @@ fn valid_simple_reference(bytes: &[u8], generation: u64, next: u64) -> bool {
         && read_u64(bytes, 0) <= generation
         && read_u64(bytes, 8) != 0
         && read_u64(bytes, 8) < next
-        && bytes[18..20] == [0, 0]
 }
 
 fn valid_segment_reference(bytes: &[u8], generation: u64, next: u64, maximum_level: u16) -> bool {
     valid_simple_reference(bytes, generation, next)
+        && bytes[18..20] == [0, 0]
         && read_u16(bytes, 16) <= maximum_level
         && valid_segment_key(&bytes[24..40])
         && valid_segment_key(&bytes[40..56])

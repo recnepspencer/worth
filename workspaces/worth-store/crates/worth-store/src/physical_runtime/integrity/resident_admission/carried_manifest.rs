@@ -233,7 +233,7 @@ impl CarriedBlockFamily for RoutingBlocks {
     ) -> bool {
         checksum == reference.checksum()
             && block.tree_identity() == tree
-            && block.reference(checksum) == reference
+            && block.reference(checksum).matches_selection(reference)
     }
 
     fn held(admitted: &AdmittedCarriedBlock) -> Option<&Admitted<Self>> {

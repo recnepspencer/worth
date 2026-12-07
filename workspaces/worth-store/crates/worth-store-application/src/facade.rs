@@ -1,7 +1,12 @@
 //! Store composition audience; applications enter through Query Host.
 pub use crate::global_reachability::GlobalReachabilityReadDenial;
+pub use crate::memory_blobs::{MemoryBlobReader, MemoryBlobStore, MemoryBlobWriteSession};
 pub use crate::signal_medium::{StoreSignalMedium, StoreSignalMediumAttachmentRefused};
 pub use crate::world_section::ApplicationHomeProgrammeHandoffDenial;
+pub use worth_store::physical_runtime::{
+    BlobError, BlobEtag, BlobHead, BlobKey, BlobListPage, BlobNamespace, BlobPutOptions,
+    BlobReclaimReport, BlobWritePrecondition,
+};
 
 pub use crate::checkpoint::{
     ApplicationHomeCheckpoint, ApplicationHomeCheckpointDenial,

@@ -98,7 +98,7 @@ fn validated_record(
     let expected = scope.root_routing_block_identity()?;
     if record_format != scope.record_format()
         || tree_identity != expected.tree().get()
-        || reference != expected.reference()
+        || !reference.matches_selection(expected.reference())
         || inspected.byte_count() != scope.byte_range().length()
     {
         return None;

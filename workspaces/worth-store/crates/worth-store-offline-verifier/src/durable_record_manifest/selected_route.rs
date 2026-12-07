@@ -1,6 +1,12 @@
 //! Independent admission of the seven selected-route bytes inside a durable
 //! routing leaf. The offline oracle does not invoke the producer's decoder.
 
+/// Tests admitted route metadata for legacy unknowns and the three drop-set
+/// manifest kinds (wire codes 7, 9, and 13).
+pub(super) fn may_contain_blob_manifest(class: u8, blob_kind: u8) -> bool {
+    class == 0 || (class == 2 && matches!(blob_kind, 7 | 9 | 13))
+}
+
 pub(super) fn selected_route_metadata_is_valid(encoded: [u8; 7], schema: u8) -> bool {
     if schema == 2 {
         return encoded == [0; 7];

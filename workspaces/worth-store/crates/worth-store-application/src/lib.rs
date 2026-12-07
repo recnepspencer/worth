@@ -20,6 +20,7 @@ mod home_forks;
 mod home_request;
 mod home_retention;
 pub mod lifecycle_registry;
+mod memory_blobs;
 mod open;
 mod opening_control;
 mod query_corrections;

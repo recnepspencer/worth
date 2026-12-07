@@ -55,25 +55,7 @@ pub use admission::{
 };
 pub use anchored_records::*;
 pub use availability::{CapabilityAvailability, InstalledCapabilityStatus, PhysicalCapability};
-pub use blob::{
-    AdmittedBlobScope, BlobAppendFailure, BlobCheckpointLimit, BlobChunkSize, BlobChunkSizeDenial,
-    BlobDeclarationDenial, BlobDedupeFailure, BlobFacadeDenial, BlobGeneration,
-    BlobIngestClaimDenial, BlobIngestDeclaration, BlobIngestFailure, BlobIngestFrontier,
-    BlobIngestSession, BlobMemoryDenial, BlobMemoryObservation, BlobMovementFailure,
-    BlobMovementReadHold, BlobMovementReceipt, BlobMovementSession, BlobObjectId,
-    BlobReachabilityFailure, BlobReachabilityLimits, BlobReachabilityObservation,
-    BlobReachabilityRecord, BlobReadFailure, BlobReadLimits, BlobReadObservation,
-    BlobReadOpenFailure, BlobReadSession, BlobReclaimContinuationFailure, BlobReclaimDeferral,
-    BlobReclaimDisplacedExtent, BlobReclaimDisposition, BlobReclaimFailure, BlobReclaimHandle,
-    BlobReclaimLimitDenial, BlobReclaimLimits, BlobReclaimObservation, BlobReclaimPublicationStage,
-    BlobReclaimReceipt, BlobReclaimRequest, BlobReclaimRetirement, BlobReclaimRetirementBudget,
-    BlobRecordReachability, BlobResidentComponent, BlobResumeFailure, BlobResumeLimits,
-    BlobResumeObservation, BlobResumeToken, BlobResumeTokenDenial, BlobScrubTargetFailure,
-    BlobSessionId, BlobTerminalDisposition, BlobTerminalFailure, BlobTerminalHeadRetirementDenial,
-    BlobTerminalHeadRetirementFailure, BlobTerminalHeadRetirementReceipt,
-    BlobTerminalHeadRetirementRequest, BlobTerminalLimits, BlobTerminalReceipt, PhysicalBlobFacade,
-    PublishedBlobGeneration,
-};
+pub use blob::*;
 pub use cache::FrameCacheStats;
 pub use diagnostics::{ProcessRuntimeCounterSnapshot, RuntimeCounterSnapshot};
 pub use durability::{

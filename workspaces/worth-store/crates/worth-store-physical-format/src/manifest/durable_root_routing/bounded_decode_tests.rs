@@ -17,6 +17,31 @@ use super::{
 mod borrowed;
 
 #[test]
+fn reclaim_manifest_or_unknown_child_prevents_absence_claim() {
+    let ordinary = placement(1).with_route_metadata(
+        SelectedRecordRouteMetadata::primary(SelectedRecordContentClass::Opaque).unwrap(),
+    );
+    let known = PhysicalRootRoutingBlock::leaf(7, 1, 1, vec![ordinary], 2)
+        .unwrap()
+        .reference(7);
+    assert!(!known.may_contain_blob_manifests());
+
+    let reclaim = placement(2).with_route_metadata(
+        SelectedRecordRouteMetadata::primary(SelectedRecordContentClass::Blob(
+            BlobRecordKind::DropSetManifestV2,
+        ))
+        .unwrap(),
+    );
+    for possible in [reclaim, placement(2)] {
+        let leaf = PhysicalRootRoutingBlock::leaf(7, 1, 2, vec![possible], 2).unwrap();
+        let leaf = leaf.reference(7);
+        assert!(leaf.may_contain_blob_manifests());
+        let branch = PhysicalRootRoutingBlock::branch(7, 1, 3, 1, vec![known, leaf], 2).unwrap();
+        assert!(branch.reference(7).may_contain_blob_manifests());
+    }
+}
+
+#[test]
 fn leaf_cardinality_is_denied_before_crossing_entry_decoding() {
     let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
     let block =

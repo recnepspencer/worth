@@ -17,6 +17,7 @@ use crate::integrity_observation::{
 use worth_foundational::PhysicalArtifactFamily as Family;
 
 const FORMAT: [u8; 10] = [2, 0, 0, 64, 0, 0, 1, 1, 1, 24];
+mod routing_absence;
 fn hex(value: &str) -> Vec<u8> {
     value
         .as_bytes()
@@ -70,6 +71,7 @@ fn every_durable_family_reader_consumes_frozen_bytes_and_rejects_poison() {
                     block: 3,
                     level: 0,
                     capacity: 2,
+                    blob_manifests_absent: false,
                     first: root_record.to_vec(),
                     last: root_record.to_vec(),
                 },
@@ -85,6 +87,7 @@ fn every_durable_family_reader_consumes_frozen_bytes_and_rejects_poison() {
                     block: 5,
                     level: 0,
                     capacity: 2,
+                    blob_manifests_absent: false,
                     first: segment_key(13, 17),
                     last: segment_key(13, 17),
                 },
@@ -111,6 +114,7 @@ fn every_durable_family_reader_consumes_frozen_bytes_and_rejects_poison() {
                     block: 1,
                     level: 0,
                     capacity: 2,
+                    blob_manifests_absent: false,
                     first: free_key(1, 7),
                     last: free_key(2, 5),
                 },

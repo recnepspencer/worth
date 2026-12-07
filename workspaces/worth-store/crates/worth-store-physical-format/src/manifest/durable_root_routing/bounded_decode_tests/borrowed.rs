@@ -69,7 +69,7 @@ fn borrowed_branch_validates_late_reference_before_exposing_children() {
 
     let (_, frame) = decode_durable_frame(&encoded, DurableFrameKind::RootRoutingBlock).unwrap();
     let mut payload = frame.payload.to_vec();
-    payload[ROUTING_BLOCK_PREFIX_BYTES + ROUTING_REFERENCE_BYTES + 18] = 1;
+    payload[ROUTING_BLOCK_PREFIX_BYTES + ROUTING_REFERENCE_BYTES + 18] = 2;
     let malformed = encode_durable_frame(DurableFrameKind::RootRoutingBlock, format, 3, &payload);
     assert!(matches!(
         preflight(&malformed).validate(&mut Vec::new()),

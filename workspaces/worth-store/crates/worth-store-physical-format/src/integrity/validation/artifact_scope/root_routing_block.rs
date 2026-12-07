@@ -40,11 +40,17 @@ impl PhysicalArtifactScope {
             .expect("root-routing scope carries its canonical identity");
         let mut prefix = [0_u8; 43];
         encode_durable_artifact_scope_prefix(self, 5, &mut prefix);
-        let mut bytes = [0_u8; 121];
+        let mut bytes = [0_u8; 122];
         bytes[..43].copy_from_slice(&prefix);
         bytes[43..51].copy_from_slice(&identity.tree().get().to_le_bytes());
-        encode_reference(identity.reference(), &mut bytes[51..]);
-        durable_artifact_checksum(&bytes)
+        let reference = identity.reference();
+        encode_reference(reference, &mut bytes[51..121]);
+        if reference.may_contain_blob_manifests() {
+            durable_artifact_checksum(&bytes[..121])
+        } else {
+            bytes[121] = 1;
+            durable_artifact_checksum(&bytes)
+        }
     }
 }
 
