@@ -163,39 +163,71 @@ fn store_file_digests(
     digests
 }
 
-/// Law 21 on real disk: a segment whose first frame carries the retired
-/// `WORTHWAL` envelope is refused at reopen as an unsupported store format,
-/// before any interrupted-tail repair, and reopen writes no byte of any Store
-/// file. Restoring the current `WRSTWAL1` magic reopens the Store.
+/// Law 21 on real disk: a segment carrying the retired `WORTHWAL` envelope is
+/// refused at reopen as an unsupported store format, before any interrupted-
+/// start removal or interrupted-tail truncation, and reopen writes no byte of
+/// any Store file. Covers a closed segment (segment 1) and the active segment
+/// (segment 3) at both offset 0 and on its second frame after a valid `WRSTWAL1`
+/// prefix. Restoring the current `WRSTWAL1` magic reopens the Store.
 #[test]
 fn retired_wal_envelope_refuses_reopen_typed_and_mutates_no_store_byte() {
     let parent = tempfile::tempdir().unwrap();
     let store_root = parent.path().join("store");
     build_three_segment_inventory(&store_root);
-    let segment = segment_path(&store_root, 1, 1);
-    let current = std::fs::read(&segment).unwrap();
-    assert_eq!(&current[..8], b"WRSTWAL1");
-    let mut retired = current.clone();
-    retired[..8].copy_from_slice(b"WORTHWAL");
-    std::fs::write(&segment, &retired).unwrap();
-    let before = store_file_digests(&store_root);
 
-    assert_eq!(
-        reopen_failure(&store_root, wal_policy(SEGMENT_BYTES, 3)),
-        worth_store::physical_runtime::PhysicalWalOpenFailure::SegmentInspection(
-            worth_store_physical_format::wal::WalArtifactStoreDenial::UnsupportedStoreFormatVersion {
-                found: 1,
-                supported: worth_store_physical_format::STORE_FORMAT_VERSION,
-            }
+    let expected = worth_store::physical_runtime::PhysicalWalOpenFailure::SegmentInspection(
+        worth_store_physical_format::wal::WalArtifactStoreDenial::UnsupportedStoreFormatVersion {
+            found: 1,
+            supported: worth_store_physical_format::STORE_FORMAT_VERSION,
+        },
+    );
+
+    let closed_segment = segment_path(&store_root, 1, 1);
+    let active_segment = segment_path(&store_root, 3, 1);
+    let active_bytes = std::fs::read(&active_segment).unwrap();
+    let first_payload_len =
+        usize::try_from(u64::from_le_bytes(active_bytes[44..52].try_into().unwrap())).unwrap();
+    let second_frame_offset =
+        worth_store_physical_format::wal_frame::WAL_FRAME_V1_HEADER_BYTES + first_payload_len;
+    assert!(
+        second_frame_offset + 8 <= active_bytes.len(),
+        "active segment must hold at least two frames to test mixed active tail"
+    );
+
+    for (label, segment, offset) in [
+        ("closed segment frame 0", &closed_segment, 0usize),
+        ("active segment frame 0", &active_segment, 0usize),
+        (
+            "active segment frame 1 after valid WRSTWAL1 prefix",
+            &active_segment,
+            second_frame_offset,
         ),
-    );
-    assert_eq!(
-        store_file_digests(&store_root),
-        before,
-        "refusal mutates no Store byte"
-    );
+    ] {
+        let current = std::fs::read(segment).unwrap();
+        assert_eq!(
+            &current[offset..offset + 8],
+            b"WRSTWAL1",
+            "{label}: expected current WRSTWAL1 magic before rewrite"
+        );
+        let mut retired = current.clone();
+        retired[offset..offset + 8].copy_from_slice(b"WORTHWAL");
+        std::fs::write(segment, &retired).unwrap();
+        let before = store_file_digests(&store_root);
 
-    std::fs::write(&segment, &current).unwrap();
+        assert_eq!(
+            reopen_failure(&store_root, wal_policy(SEGMENT_BYTES, 3)),
+            expected,
+            "{label}: retired WORTHWAL envelope must fail typed"
+        );
+        assert_eq!(
+            store_file_digests(&store_root),
+            before,
+            "{label}: refusal must mutate, truncate, or delete no Store byte"
+        );
+
+        std::fs::write(segment, &current).unwrap();
+    }
+
     let media_owner = media(&store_root);
     let durability = durability_with_wal_policy(&media_owner, wal_policy(SEGMENT_BYTES, 3));
     let (format, _, access) = configuration();

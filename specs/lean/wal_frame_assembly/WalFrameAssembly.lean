@@ -146,6 +146,24 @@ theorem frame_identity_is_sealed_header (g : Grammar B) (identity payload : List
   unfold frameIdentity reference
   rw [← sealed_header_length g identity payload, List.take_left]
 
+/-! ## The member payload prefix at a relative start -/
+
+/-- Overwrite `fields.length` bytes at `start`. -/
+def backpatch (start : Nat) (fields buffer : List B) : List B :=
+  buffer.take start ++ fields ++ buffer.drop (start + fields.length)
+
+/-- The prefix reserved after the header slot and backpatched there is the
+prefix the offset-zero writer produced, behind the same slot. -/
+theorem backpatch_at_start [Inhabited B] (before fields body : List B) :
+    backpatch before.length fields
+        (before ++ List.replicate fields.length default ++ body)
+      = before ++ (fields ++ body) := by
+  simp [backpatch, List.drop_append, List.append_assoc]
+
+theorem backpatch_from_zero [Inhabited B] (fields body : List B) :
+    backpatch 0 fields (List.replicate fields.length default ++ body) = fields ++ body := by
+  simpa using backpatch_at_start ([] : List B) fields body
+
 /-! ## Hashing per member -/
 
 /-- The bytes the seal covers: the header fields, then the payload. -/
