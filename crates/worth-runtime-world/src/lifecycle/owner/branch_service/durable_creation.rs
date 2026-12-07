@@ -9,8 +9,8 @@ use super::*;
 use crate::lifecycle::{RuntimeWorldHomeBranchCreationRequest, RuntimeWorldPreparationService};
 use crate::publication::{ActiveAttemptCustody, RuntimeWorldCancellationToken};
 use crate::recovery::ProductUnpublishedCause;
-use state::{CreationPhase, DurableCreationNativeSource};
 pub(crate) use state::WorldDurableCreationCustody;
+use state::{CreationPhase, DurableCreationNativeSource};
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
     D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
@@ -23,6 +23,7 @@ where
         request: RuntimeWorldHomeBranchCreationRequest,
         cancellation: &RuntimeWorldCancellationToken,
     ) -> Result<RuntimeWorldBranchCreationOutcome, RuntimeWorldBranchAdmissionDenial> {
+        self.precheck_fork(&request.source, &request.intent)?;
         let custody = self.prepare_durable_creation(execution, request, cancellation)?;
         self.drive_durable_creation(execution, custody, cancellation)
     }
@@ -52,6 +53,14 @@ where
                     released.expect("actual release receipt"),
                 ))
             }
+            // The fork, judged again at selection, no longer fits: the
+            // performed owners stay retained for an explicit decision.
+            (
+                CreationPhase::Prepared,
+                Err(RuntimeWorldBranchAdmissionDenial::CrossBranchRefused),
+            ) => Ok(RuntimeWorldBranchCreationOutcome::ProductUnpublished(
+                custody.retain_creation(ProductUnpublishedCause::DestinationAdmissionDenied, None),
+            )),
             (CreationPhase::ReopenRequired, _) => Ok(
                 RuntimeWorldBranchCreationOutcome::ProductUnpublished(custody.retain_creation(
                     ProductUnpublishedCause::WorldOccurrenceReadmissionRequired,

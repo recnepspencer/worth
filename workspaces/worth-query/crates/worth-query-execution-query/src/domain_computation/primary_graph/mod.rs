@@ -57,6 +57,7 @@ pub mod application_query;
 pub mod application_resource;
 pub mod application_runtime;
 pub mod attempt_ports;
+pub mod cross_branch;
 pub mod authenticated_principal {
     pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::authenticated_principal::*;
 

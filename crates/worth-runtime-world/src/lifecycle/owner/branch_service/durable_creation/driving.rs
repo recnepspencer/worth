@@ -68,6 +68,21 @@ where
             body.phase = CreationPhase::Prepared;
         }
         if body.phase == CreationPhase::Prepared {
+            // The fork was judged before owners forked; it is admitted here,
+            // right before its selection record carries the plan, so no
+            // head move is held while owners fork or a creation is retained.
+            let mut admitted =
+                self.admit_planned_fork(&crate::head_move::planned_fork_head_move(
+                    &body.source,
+                    body.plan.relational().fork_target(),
+                ))?;
+            let _offer = admitted
+                .offer_durable(
+                    &body.binding,
+                    worth_foundational::facade::WorldDurableJournal::Branches,
+                )
+                .map_err(|_| Denial::OwnerUnavailable)?;
+            custody.return_commit_admission(admitted);
             match body.binding.publish(
                 body.selected.as_ref().expect("prepared selection"),
                 execution,
@@ -79,7 +94,11 @@ where
                         .acknowledge_disposition(actual);
                     body.phase = CreationPhase::Selected;
                 }
-                Err(Stop::Pending | Stop::Busy) => return Err(Denial::OwnerUnavailable),
+                Err(Stop::Pending | Stop::Busy) => {
+                    // The offer settled without effect; the retry re-admits.
+                    custody.forget_commit_admission();
+                    return Err(Denial::OwnerUnavailable);
+                }
                 Err(
                     Stop::Refused(_)
                     | Stop::Unresolved

@@ -5,21 +5,35 @@
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __worth_query_feature_runtime {
-    ($head:tt $handlers:tt $roles:tt [$($providers:tt)*]
+    (@missing $field:ident) => {
+        $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial::new(
+            $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind::MissingInvariantFactory,
+            ::core::stringify!($field),
+        )
+    };
+    ($head:tt $handlers:tt $roles:tt [$($providers:tt)*] $values:tt
         [configured $field:ident, $Index:ty, $Provider:ty, $registration:ident, $install:expr]
         $($rest:tt)*
     ) => {
         $crate::__worth_query_feature_runtime!($head $handlers $roles
-            [$($providers)* ($field, $Index, $Provider)] $($rest)*);
+            [$($providers)* ($field, $Index, $Provider)] $values $($rest)*);
     };
-    ($head:tt $handlers:tt $roles:tt $providers:tt $installed_by_type:tt $($rest:tt)*) => {
-        $crate::__worth_query_feature_runtime!($head $handlers $roles $providers $($rest)*);
+    ($head:tt $handlers:tt $roles:tt $providers:tt [$($values:tt)*]
+        [configured_rule $field:ident, $Value:ty, $rule:expr]
+        $($rest:tt)*
+    ) => {
+        $crate::__worth_query_feature_runtime!($head $handlers $roles $providers
+            [$($values)* ($field, $Value)] $($rest)*);
+    };
+    ($head:tt $handlers:tt $roles:tt $providers:tt $values:tt $installed_by_type:tt $($rest:tt)*) => {
+        $crate::__worth_query_feature_runtime!($head $handlers $roles $providers $values $($rest)*);
     };
     (
         [$vis:vis $Runtime:ident [$($names:tt)*] [$($declared:tt)*] [$($where:tt)*] $Schema:ty]
         [$(($field:ident, $Binding:ty, $Handler:ty))*]
         [$(($role:ident, $Roles:ty, $IH:ty, $PH:ty))*]
         [$(($index:ident, $Index:ty, $Provider:ty))*]
+        [$(($value:ident, $Value:ty))*]
     ) => {
         /// The handlers, required-pair configurations and index providers this
         /// feature installs.
@@ -31,6 +45,7 @@ macro_rules! __worth_query_feature_runtime {
             $(pub $field: ::core::option::Option<$Handler>,)*
             $(pub $role: $crate::facade::application_contribution::WorthQueryFeaturePairConfiguration<$Schema, $Roles, $IH, $PH>,)*
             $(pub $index: ::core::option::Option<$Provider>,)*
+            $(pub $value: ::core::option::Option<$Value>,)*
             schema: ::std::marker::PhantomData<fn() -> ($($names)*)>,
         }
         impl<$($declared)*> $Runtime<$($names)*> where $($where)* {
@@ -42,11 +57,13 @@ macro_rules! __worth_query_feature_runtime {
                 $($field: $Handler,)*
                 $($role: $crate::facade::application_contribution::WorthQueryFeaturePairConfiguration<$Schema, $Roles, $IH, $PH>,)*
                 $($index: $Provider,)*
+                $($value: $Value,)*
             ) -> Self {
                 Self {
                     $($field: ::core::option::Option::Some($field),)*
                     $($role,)*
                     $($index: ::core::option::Option::Some($index),)*
+                    $($value: ::core::option::Option::Some($value),)*
                     schema: ::std::marker::PhantomData,
                 }
             }
@@ -61,6 +78,7 @@ macro_rules! __worth_query_feature_runtime {
                     $($field: ::core::option::Option::None,)*
                     $($role,)*
                     $($index: ::core::option::Option::None,)*
+                    $($value: ::core::option::Option::None,)*
                     schema: ::std::marker::PhantomData,
                 }
             }
@@ -81,6 +99,14 @@ macro_rules! __worth_query_feature_runtime {
                 }
             )*
 
+            $(
+                /// Supplies the value this invariant's rule is resolved with.
+                pub fn $value(mut self, value: $Value) -> Self {
+                    self.$value = ::core::option::Option::Some(value);
+                    self
+                }
+            )*
+
             /// Refuses the first action still lacking a handler or index still
             /// lacking a provider, with the same denial installation would
             /// return, so it is reported where the runtime is built.
@@ -97,6 +123,9 @@ macro_rules! __worth_query_feature_runtime {
                         $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial::missing_managed_index_provider::<$Schema, $Index>(),
                     );
                 })*
+                $(if self.$value.is_none() {
+                    return ::core::result::Result::Err($crate::__worth_query_feature_runtime!(@missing $value));
+                })*
                 ::core::result::Result::Ok(self)
             }
         }
@@ -107,6 +136,7 @@ macro_rules! __worth_query_feature_runtime {
             $(for<'__worth_handler> $Handler: ::core::default::Default,)*
             $(for<'__worth_handler> $crate::facade::application_contribution::WorthQueryFeaturePairConfiguration<$Schema, $Roles, $IH, $PH>: ::core::default::Default,)*
             $(for<'__worth_handler> $Provider: ::core::default::Default,)*
+            $(for<'__worth_handler> $Value: ::core::default::Default,)*
             $($where)*
         {
             fn default() -> Self {
@@ -116,6 +146,7 @@ macro_rules! __worth_query_feature_runtime {
                         $Schema, $Roles, $IH, $PH,
                     > as ::core::default::Default>::default(),)*
                     $(<$Provider as ::core::default::Default>::default(),)*
+                    $(<$Value as ::core::default::Default>::default(),)*
                 )
             }
         }

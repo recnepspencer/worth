@@ -53,6 +53,13 @@ where
         RuntimeWorldOwnerRoot::install_reference_move_authority(self, authority)
     }
 
+    fn install_head_move_provider(
+        &self,
+        provider: std::sync::Arc<dyn crate::head_move::RuntimeWorldHeadMoveProvider>,
+    ) -> bool {
+        self.state.head_moves.set(provider).is_ok()
+    }
+
     fn reference_move_scope(
         &self,
         target: &ProductBranchObservation,

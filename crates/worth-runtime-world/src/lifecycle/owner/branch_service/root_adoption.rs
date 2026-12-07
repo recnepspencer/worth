@@ -132,6 +132,26 @@ where
                 expected.reference_generation().get(),
             )
         });
+        // The adopted reference keeps selecting its head; the provider still
+        // judges the move, and a durable record carries its plan.
+        let mut admitted = crate::head_move::admit_head_move(
+            self.state.head_moves.get(),
+            &crate::head_move::WorldHeadMove::selecting(
+                candidate.snapshot(),
+                candidate.snapshot(),
+                crate::head_move::WorldHeadMoveKind::AdoptRoot,
+            ),
+        )
+        .map_err(|_| Denial::RootReplaced)?;
+        let _offer = match &durable {
+            Some((binding, _)) => admitted
+                .offer_durable(
+                    binding,
+                    worth_foundational::facade::WorldDurableJournal::Branches,
+                )
+                .map_err(Denial::Durable)?,
+            None => None,
+        };
         let install = || {
             install_group();
             root.hand_protection_to(&successor);
@@ -197,7 +217,9 @@ where
                 install();
                 Ok(())
             })
-            .map_err(|_| Denial::HeadMoved)?
+            .map_err(|_| Denial::HeadMoved)??;
+        admitted.published();
+        Ok(())
     }
 }
 

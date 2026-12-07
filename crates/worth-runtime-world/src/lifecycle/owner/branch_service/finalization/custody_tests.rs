@@ -68,6 +68,7 @@ fn settled_creation(
             attempt,
             progress,
             successor_basis,
+            head_move: crate::head_move::planned_fork_head_move(source, None),
         },
         _ => panic!("the real two-owner creation settles"),
     }
@@ -249,7 +250,11 @@ fn retirement_before_caller_drop_does_not_erase_actual_installation() {
     } = observed.state;
     let cancellation = RuntimeWorldCancellationSource::new();
     let child = custody
-        .install_creation_cell(reservation, &cancellation.token())
+        .install_creation_cell(
+            reservation,
+            &cancellation.token(),
+            &crate::head_move::without_provider(),
+        )
         .unwrap();
     let old_incarnation = child.lifecycle_incarnation();
     let retired = owner

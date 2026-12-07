@@ -29,6 +29,17 @@ impl RuntimeWorldBranchPort {
             .is_ok_and(|owner| owner.install_reference_move_authority(authority))
     }
 
+    /// Install, once, the cross-branch admission every later head move
+    /// passes. The provider must already reflect every current head; install
+    /// it before the Home serves head moves. Returns whether it was installed.
+    pub fn install_head_move_provider(
+        &self,
+        provider: std::sync::Arc<dyn crate::head_move::RuntimeWorldHeadMoveProvider>,
+    ) -> bool {
+        self.service()
+            .is_ok_and(|owner| owner.install_head_move_provider(provider))
+    }
+
     /// The exact state a decision about moving `target` must be made for, with
     /// `authority` the reference its abilities are decided on.
     pub fn reference_move_scope(

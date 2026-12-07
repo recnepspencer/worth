@@ -22,4 +22,11 @@ where
         self.home
             .install_global_relational(definition, request, bind_indexes)
     }
+
+    /// The retained cross-branch reachability entries, oldest first.
+    pub fn global_reachability_entries(
+        &self,
+    ) -> Result<Vec<Vec<u8>>, crate::GlobalReachabilityReadDenial> {
+        self.home.global_reachability_entries()
+    }
 }

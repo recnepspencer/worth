@@ -17,6 +17,7 @@ pub(crate) use creation_reactivation::ReactivatedCreationFacts;
 #[cfg(test)]
 mod creation_rehearsal;
 mod head;
+mod head_move;
 mod lease;
 mod materialization;
 mod movement;

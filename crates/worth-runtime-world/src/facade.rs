@@ -16,6 +16,16 @@ pub use crate::durability::{
     WorldReadmissionDenial, WorldRelationalCommitEvidence,
 };
 
+pub use worth_global_substrate::{
+    BranchSelection, CrossBranchHeads, HeadMove, HeadMoveDenial, HeadMovePlan, ReachabilityChange,
+};
+
+pub use crate::head_move::{
+    observed_branch, HeadMoveFollowerScope, RuntimeWorldHeadMoveProvider, WorldHeadMove,
+    WorldHeadMoveFate, WorldHeadMoveFollower, WorldHeadMoveKind, WorldHeadMovePlan,
+    WorldHeadMoveRefusal,
+};
+
 // Public signatures below name the already-issued component owner bundles and
 // tokens. Re-exporting those exact types here keeps the World facade complete
 // without exposing a constructor or a second authority path.
@@ -214,10 +224,10 @@ pub use crate::lifecycle::{
     RecoveredNavigationAudit,
 };
 
-pub use crate::retention::{RetentionObligationDenial, RetentionTransferDenial};
 pub use crate::global_relational::{
-    ExpectedSubstrateRev, GlobalRelationalCommit, GlobalRelationalDenial, GlobalRelationalWorld,
-    GlobalRelationalRecoveryDenial, GlobalRelationalWrite, SubstrateDenial, SubstrateReadLoan,
-    SubstrateSeq, SubstrateWritePosture, GlobalRelationalRead, GlobalAuthorizationObservationDenial,
-    GlobalAuthorizationSubject,
+    ExpectedSubstrateRev, GlobalAuthorizationObservationDenial, GlobalAuthorizationSubject,
+    GlobalRelationalCommit, GlobalRelationalDenial, GlobalRelationalRead,
+    GlobalRelationalRecoveryDenial, GlobalRelationalWorld, GlobalRelationalWrite, SubstrateDenial,
+    SubstrateReadLoan, SubstrateSeq, SubstrateWritePosture,
 };
+pub use crate::retention::{RetentionObligationDenial, RetentionTransferDenial};

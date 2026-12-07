@@ -24,6 +24,8 @@ pub(super) struct ForkedBranchInstallation {
     pub(super) attempt: ReservedBranchCreationAttempt,
     pub(super) progress: CompositeAttemptProgress,
     pub(super) successor_basis: AdmittedCompositeRuntimeWorldBasis,
+    /// The fork judged before any owner forked, admitted again at install.
+    pub(super) head_move: crate::head_move::WorldHeadMove,
 }
 
 pub(super) fn install_forked_branch<D, I, E, Ctx, T>(
@@ -36,6 +38,7 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    let head_move = installation.head_move.clone();
     let finalization = state::ForkedBranchFinalization::from_installation(installation);
     let bound = match finalization.bind_publication() {
         Ok(bound) => bound,
@@ -53,5 +56,14 @@ where
             ))
         }
     };
-    Ok(observed.install(cancellation))
+    // Admitted only now, so a creation retained before install holds no move.
+    let admitted = match owner.admit_planned_fork(&head_move) {
+        Ok(admitted) => admitted,
+        Err(_) => {
+            return Ok(RuntimeWorldBranchCreationOutcome::ProductUnpublished(
+                observed.retain_refused(),
+            ))
+        }
+    };
+    Ok(observed.install(cancellation, admitted))
 }

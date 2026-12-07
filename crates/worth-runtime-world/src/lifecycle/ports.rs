@@ -94,6 +94,7 @@ pub(crate) trait RuntimeWorldBranchService:
         &self,
         authority: worth_proof::InstalledReferenceMoveAuthority,
     ) -> bool;
+    fn install_head_move_provider(&self, provider: crate::head_move::HeadMoveProvider) -> bool;
     fn reference_move_scope(
         &self,
         target: &ProductBranchObservation,

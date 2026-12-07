@@ -116,6 +116,8 @@ pub(crate) fn require_no_pending_home_journals(
             | HomeJournalAdmission::Signal
             | HomeJournalAdmission::World
             | HomeJournalAdmission::RootPins => {}
+            // Derived: its owner verifies it against heads rebuilt on open.
+            HomeJournalAdmission::GlobalReachability => {}
             HomeJournalAdmission::Transition => {
                 if !context
                     .transition

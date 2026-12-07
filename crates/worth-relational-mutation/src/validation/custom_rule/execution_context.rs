@@ -296,6 +296,22 @@ impl<'runtime> CustomInvariantExecutionContext<'runtime> {
     }
 
     /// Identifies the exact candidate whose proposed and committed views are being evaluated.
+    /// The branch and commit the proposal under validation would publish.
+    pub fn proposal_head(
+        &self,
+    ) -> Option<(
+        crate::contracts::history::data::coordinates::BranchId,
+        crate::contracts::history::data::coordinates::CommitId,
+    )> {
+        self.proposal_identity.as_ref().map(|identity| {
+            let branch = identity.branch_observation().branch_id().as_str();
+            (
+                crate::contracts::history::data::coordinates::BranchId(branch.to_owned()),
+                identity.commit_id(),
+            )
+        })
+    }
+
     pub fn proposal_affinity(&self) -> Option<(u64, u64)> {
         self.proposal_identity
             .as_ref()

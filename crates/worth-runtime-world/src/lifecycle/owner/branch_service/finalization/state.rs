@@ -40,6 +40,7 @@ impl ForkedBranchFinalization {
             attempt,
             progress,
             successor_basis,
+            ..
         } = installation;
         let (_, results) = progress
             .into_ready_results()

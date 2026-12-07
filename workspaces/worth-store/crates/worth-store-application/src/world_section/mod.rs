@@ -5,6 +5,7 @@ pub(crate) mod checkpoint;
 mod close;
 mod definition;
 mod forks;
+mod head_move_follower;
 mod history_reference_key;
 #[cfg(test)]
 pub(crate) use history_reference_key::blind_occurrence;
@@ -150,6 +151,13 @@ impl worth_runtime_world::facade::RuntimeWorldDurableMedium for ApplicationWorld
         follower: Arc<dyn worth_runtime_world::facade::WorldOccurrenceFollower>,
     ) -> Option<worth_runtime_world::facade::WorldOccurrenceFollowerScope> {
         staging::scope_follower(self, follower)
+    }
+    fn scope_head_move_follower(
+        &self,
+        journal: worth_foundational::facade::WorldDurableJournal,
+        follower: Arc<dyn worth_runtime_world::facade::WorldHeadMoveFollower>,
+    ) -> Option<worth_runtime_world::facade::HeadMoveFollowerScope> {
+        head_move_follower::scope(self, journal, follower)
     }
     fn requires_occurrence_follower(&self) -> bool {
         self.serving()

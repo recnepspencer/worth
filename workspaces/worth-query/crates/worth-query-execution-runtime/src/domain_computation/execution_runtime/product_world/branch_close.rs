@@ -19,6 +19,8 @@ pub enum WorthQueryProductBranchCloseDenial {
     /// The branch's protection forbids ending it.
     Protection(worth_runtime_world::facade::BranchProtectionDenial),
     OwnerCleanupPending(WorthQueryProductBranchOwnerCleanupFailure),
+    /// The Home's installed cross-branch admission refused the close.
+    CrossBranchRefused,
 }
 
 #[derive(Debug)]
@@ -163,6 +165,9 @@ fn map_retirement_denial(
         RuntimeWorldServiceDenial::Denied(
             RuntimeWorldBranchRetirementDenial::CapacityExhausted,
         ) => WorthQueryProductBranchCloseDenial::CapacityExhausted,
+        RuntimeWorldServiceDenial::Denied(
+            RuntimeWorldBranchRetirementDenial::CrossBranchRefused,
+        ) => WorthQueryProductBranchCloseDenial::CrossBranchRefused,
         RuntimeWorldServiceDenial::Denied(RuntimeWorldBranchRetirementDenial::Request(denial)) => {
             WorthQueryProductBranchCloseDenial::Request(
                 crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::advancement_denial(denial),
@@ -216,6 +221,11 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchCloseDenial, 
             from cause,
             "Product branch close: owner cleanup pending.",
         ),
+        Self::CrossBranchRefused => description!(
+            "query.runtime.product_branch_close.cross_branch_refused",
+            Invariant,
+            "Product branch close: the cross-branch admission refused it.",
+        ),
     }
 });
 
@@ -227,6 +237,7 @@ impl std::error::Error for WorthQueryProductBranchCloseDenial {
             Self::OwnerCleanupPending(cause) => Some(cause),
             Self::Protection(cause) => Some(cause),
             Self::OwnerUnavailable
+            | Self::CrossBranchRefused
             | Self::AlreadyClosed
             | Self::CapacityExhausted
             | Self::CleanupCapacityExhausted => None,

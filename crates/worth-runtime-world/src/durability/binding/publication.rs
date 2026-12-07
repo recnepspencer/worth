@@ -92,6 +92,14 @@ impl WorldDurableMediumBinding {
         self.medium.scope_occurrence_follower(follower)
     }
 
+    pub(crate) fn scope_head_move_follower(
+        &self,
+        journal: worth_foundational::facade::WorldDurableJournal,
+        follower: Arc<dyn crate::head_move::WorldHeadMoveFollower>,
+    ) -> Option<crate::head_move::HeadMoveFollowerScope> {
+        self.medium.scope_head_move_follower(journal, follower)
+    }
+
     pub(crate) fn requires_occurrence_follower(&self) -> bool {
         self.medium.requires_occurrence_follower()
     }

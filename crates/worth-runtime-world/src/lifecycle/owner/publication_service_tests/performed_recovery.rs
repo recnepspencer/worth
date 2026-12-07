@@ -189,7 +189,13 @@ fn delivery_protects_retired_history_and_releases_its_envelope_charge_once() {
     };
     let identity = performed.commit().identity().clone();
     let root = expected.selected_commit().clone();
-    drop(owner.state.branches.retire(&expected).unwrap());
+    drop(
+        owner
+            .state
+            .branches
+            .retire(&expected, &crate::head_move::without_provider())
+            .unwrap(),
+    );
     drop(cell);
     drop(expected);
     let request = || {
@@ -234,7 +240,13 @@ fn recovery_cleanup_walks_an_unpublished_successor_through_its_closed_branch() {
     let unpublished = record.successor_commit().unwrap().clone();
     drop(record);
     let head = expected.selected_commit().clone();
-    drop(owner.state.branches.retire(&expected).unwrap());
+    drop(
+        owner
+            .state
+            .branches
+            .retire(&expected, &crate::head_move::without_provider())
+            .unwrap(),
+    );
     drop((cell, expected));
     let (released, held) = owner
         .state
@@ -293,7 +305,13 @@ fn an_installed_head_owns_its_ancestry_until_the_branch_retires() {
         (0, None),
         "the successor took the seat"
     );
-    drop(owner.state.branches.retire(&expected).unwrap());
+    drop(
+        owner
+            .state
+            .branches
+            .retire(&expected, &crate::head_move::without_provider())
+            .unwrap(),
+    );
     drop((cell, expected));
     let (released, held) = walk(&head);
     assert_eq!((released.len(), held), (2, None), "the head and its root");

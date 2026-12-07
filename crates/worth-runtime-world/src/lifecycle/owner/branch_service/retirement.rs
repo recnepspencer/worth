@@ -55,6 +55,16 @@ where
         execution
             .consult()
             .map_err(RuntimeWorldBranchRetirementDenial::Request)?;
+        let mut admitted = crate::head_move::admit_head_move(
+            self.state.head_moves.get(),
+            &crate::head_move::WorldHeadMove {
+                branch: crate::head_move::relational_branch(observed.snapshot()),
+                head: None,
+                kind: crate::head_move::WorldHeadMoveKind::Retire,
+                selected: None,
+            },
+        )
+        .map_err(|_| RuntimeWorldBranchRetirementDenial::CrossBranchRefused)?;
         let released_product_reference = branch.clone();
         let mut owner_retirement_work = self
             .state
@@ -63,13 +73,14 @@ where
             .map_err(|()| RuntimeWorldBranchRetirementDenial::CapacityExhausted)?;
         let (cell, incarnation, retirement, retirement_boundary) =
             if let Some(binding) = self.state.durable.as_ref() {
-                self.retire_durable_observed_branch(binding, observed, execution)?
+                self.retire_durable_observed_branch(binding, observed, execution, &mut admitted)?
             } else {
                 self.state
                     .branches
-                    .retire(observed)
+                    .retire(observed, &admitted)
                     .map_err(map_retirement_denial)?
             };
+        admitted.published();
         let (retired_head, released_product_head) = retirement.into_parts();
         // Drop the product-head and history custody after the registry lock
         // has been released. No component lifecycle/delete port is called.
@@ -97,6 +108,7 @@ where
         binding: &std::sync::Arc<crate::durability::WorldDurableMediumBinding>,
         observed: &ProductBranchObservation,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
+        admitted: &mut crate::head_move::HeadMoveAdmission,
     ) -> Result<
         (
             crate::branch::ProductBranchReferenceCell,
@@ -117,7 +129,7 @@ where
             .branch_cell_by_lifecycle(observed.lifecycle_incarnation())
             .ok_or(RuntimeWorldBranchRetirementDenial::AlreadyRetired)?;
         let (permit, snapshot) = cell
-            .begin_durable_retirement(observed.move_decision())
+            .begin_durable_retirement(observed.move_decision(), admitted)
             .map_err(|denial| match denial {
                 CellDenial::Protection(denial) => {
                     RuntimeWorldBranchRetirementDenial::Protection(denial)
@@ -158,6 +170,17 @@ where
             }
         };
         use crate::durability::WorldDurableSettlementStop as Settlement;
+        // The closure record carries the admitted plan in its member.
+        let _offer = match admitted.offer_durable(
+            binding,
+            worth_foundational::facade::WorldDurableJournal::Branches,
+        ) {
+            Ok(offer) => offer,
+            Err(_) => {
+                permit.proven_no_effect();
+                return Err(RuntimeWorldBranchRetirementDenial::OwnerUnavailable);
+            }
+        };
         match binding.publish_until_settled(&subject, execution, None) {
             Ok(_) => {}
             Err(Settlement::PendingRequest(denial)) => {

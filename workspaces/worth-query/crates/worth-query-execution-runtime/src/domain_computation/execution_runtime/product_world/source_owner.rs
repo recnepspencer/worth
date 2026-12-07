@@ -208,6 +208,13 @@ impl WorthQueryRelationalSourceOwner {
         self.runtime.with_runtime(read);
     }
 
+    /// A handle to this source's runtime that does not delay its close.
+    pub fn downgrade_runtime(
+        &self,
+    ) -> worth_relational::facade::change_source::WeakRelationalRuntimeHandle {
+        self.runtime.downgrade()
+    }
+
     pub fn bridge_source(&self) -> RuntimeBridgeRelationalSource {
         self.source.clone()
     }

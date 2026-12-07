@@ -47,6 +47,11 @@ pub enum OrderedJournalFollowerFate {
 /// Entries that commit with a lead entry. Called under the Home journal
 /// writer: implementations must not publish ordered journals themselves.
 pub trait OrderedJournalFollower: Send + Sync {
+    /// Whether the lead must refuse if the complete bundle cannot publish.
+    fn is_mandatory(&self) -> bool {
+        false
+    }
+
     fn follow(
         &self,
         lead: &OrderedJournalLead,
@@ -57,6 +62,7 @@ pub trait OrderedJournalFollower: Send + Sync {
 struct FollowerSlot {
     runtime: RuntimeIdentity,
     lead: OrderedJournalName,
+    mandatory: bool,
     follower: RefCell<Option<Arc<dyn OrderedJournalFollower>>>,
 }
 
@@ -82,7 +88,8 @@ impl Drop for OrderedJournalFollowerScope {
 impl ServingPhysicalRuntime {
     /// Offers a follower to one led publication in this scope. Other Homes
     /// and threads have independent scopes. An inner scope shadows an outer
-    /// offer for the same Home and lead journal.
+    /// optional offer for the same Home and lead journal. Shadowing a mandatory
+    /// offer refuses publication.
     pub fn scope_journal_follower(
         &self,
         lead: OrderedJournalName,
@@ -91,23 +98,51 @@ impl ServingPhysicalRuntime {
         let slot = Rc::new(FollowerSlot {
             runtime: self.runtime_identity(),
             lead,
+            mandatory: follower.is_mandatory(),
             follower: RefCell::new(Some(follower)),
         });
         FOLLOWER_SCOPES.with(|scopes| scopes.borrow_mut().push(slot.clone()));
         OrderedJournalFollowerScope(slot)
     }
 
+    /// Whether the current thread's publication must use the led writer.
+    /// A used or shadowed mandatory offer still requires that writer to refuse.
+    pub fn requires_journal_follower(&self, lead: OrderedJournalName) -> bool {
+        FOLLOWER_SCOPES.with(|scopes| {
+            scopes.borrow().iter().any(|slot| {
+                slot.runtime == self.runtime_identity() && slot.lead == lead && slot.mandatory
+            })
+        })
+    }
+
     pub(super) fn take_follower(
         &self,
         lead: OrderedJournalName,
-    ) -> Option<Arc<dyn OrderedJournalFollower>> {
+    ) -> Result<Option<(Arc<dyn OrderedJournalFollower>, bool)>, OrderedJournalFollowerRefusal>
+    {
         FOLLOWER_SCOPES.with(|scopes| {
-            scopes
-                .borrow()
+            let scopes = scopes.borrow();
+            let mut matching = scopes
                 .iter()
                 .rev()
-                .find(|slot| slot.runtime == self.runtime_identity() && slot.lead == lead)
-                .and_then(|slot| slot.follower.borrow_mut().take())
+                .filter(|slot| slot.runtime == self.runtime_identity() && slot.lead == lead);
+            let Some(slot) = matching.next() else {
+                return Ok(None);
+            };
+            if matching.any(|outer| outer.mandatory) {
+                return Err(OrderedJournalFollowerRefusal {
+                    detail: "A nested offer shadows a mandatory ordered journal follower"
+                        .to_owned(),
+                });
+            }
+            let follower = slot.follower.borrow_mut().take();
+            match follower {
+                Some(follower) => Ok(Some((follower, slot.mandatory))),
+                None if slot.mandatory => Err(OrderedJournalFollowerRefusal {
+                    detail: "The mandatory follower offer has already been used".to_owned(),
+                }),
+                None => Ok(None),
+            }
         })
     }
 

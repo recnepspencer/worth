@@ -303,6 +303,7 @@ impl<Phase: phase::RootInstallationPhase> PreparedRoot<Phase> {
                     cell_branch(&self.observation),
                     cell_lifecycle(&self.observation),
                     &mut self.cell,
+                    &crate::head_move::bootstrap_root(),
                 )
                 .map_err(|_| RuntimeWorldBootstrapNoEffectCause::CapacityExhausted)?;
         }

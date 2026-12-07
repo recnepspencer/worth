@@ -180,6 +180,8 @@ pub enum RuntimeWorldBranchAdmissionDenial {
     /// A bounded history carrier did not contain the requested entry or had no
     /// owner-issued continuation for this product occurrence.
     HistoryEntryUnavailable,
+    /// The installed cross-branch admission refused the new branch.
+    CrossBranchRefused,
 }
 
 impl ProductBranchObservation {

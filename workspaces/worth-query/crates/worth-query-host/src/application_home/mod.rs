@@ -6,6 +6,8 @@ mod capability_calendar;
 mod checkpoint;
 mod close;
 mod close_policy;
+mod cross_branch;
+pub use cross_branch::WorthQueryCrossBranchHomeDenial;
 mod desktop_open;
 pub(crate) mod diagnostics;
 mod home_config;

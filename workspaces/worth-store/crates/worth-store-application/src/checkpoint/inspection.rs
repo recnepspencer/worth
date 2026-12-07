@@ -28,7 +28,10 @@ pub(crate) fn inspect(
     request.consult().map_err(Denial::Execution)?;
     let native = owner.acknowledged_native();
     let world = world.acknowledged_positions().map_err(Denial::World)?;
-    let covered = super::cadence::coverage(native, world, owner.global_coverage().ok_or(Denial::ReadSourceBusy)?);
+    let global = owner.global_coverage().ok_or(Denial::ReadSourceBusy)?;
+    let reachability =
+        super::cadence::reachability_coverage(serving).ok_or(Denial::ReadSourceBusy)?;
+    let covered = super::cadence::coverage(native, world, global, reachability);
     let cadence = super::cadence::inspect(
         serving,
         covered,

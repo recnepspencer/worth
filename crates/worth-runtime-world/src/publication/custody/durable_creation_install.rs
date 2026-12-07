@@ -9,6 +9,14 @@ impl ActiveAttemptCustody {
         branch: crate::identity::ProductBranchIdentity,
         incarnation: crate::identity::ProductBranchIncarnation,
     ) {
+        // The selection's record carried the admitted plan; a creation
+        // resumed after readmission was planned by the rebuilt provider.
+        let admitted = self
+            .lease_resources()
+            .resources_mut()
+            .head_move
+            .take()
+            .unwrap_or_else(crate::head_move::readmitted_head);
         let mut lease = self.lease_resources();
         let creation = lease.resources_mut().creation.as_mut().expect("creation");
         let retired = reservation.install_durably_created(
@@ -17,9 +25,11 @@ impl ActiveAttemptCustody {
             incarnation,
             &mut creation.cell,
             permit,
+            &admitted,
         );
         drop(lease);
         drop(retired);
+        admitted.published();
     }
     pub(crate) fn adopt_reused_creation_destination(
         &mut self,

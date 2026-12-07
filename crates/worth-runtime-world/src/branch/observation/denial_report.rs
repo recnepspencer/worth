@@ -104,6 +104,11 @@ crate::denial_report::world_denial_report!(RuntimeWorldBranchAdmissionDenial, "b
         "The selected history entry is unavailable.",
         (Unavailable, Final)
     ),
+    Self::CrossBranchRefused => (
+        "cross_branch_refused",
+        "The installed cross-branch admission refused the new branch.",
+        (Invariant, Final)
+    ),
 });
 
 use super::ProductBranchObservationMismatch;

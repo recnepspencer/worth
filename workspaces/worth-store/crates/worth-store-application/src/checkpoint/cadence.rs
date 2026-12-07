@@ -1,4 +1,5 @@
 //! Count-first scheduling reads only bounded descriptive suffix headers.
+use crate::registry::GLOBAL_REACHABILITY_JOURNAL;
 use worth_store_ordered_journal::facade::{
     OrderedJournalName, GLOBAL_RELATIONAL_CANONICAL_COMMITS, RELATIONAL_BRANCH_TRANSITIONS,
     RELATIONAL_CANONICAL_COMMITS,
@@ -114,20 +115,37 @@ const JOURNAL_NAMES: &[&str] = &[
     WorldDurableJournal::Custody.name(),
     WorldDurableJournal::Occurrences.name(),
     GLOBAL_RELATIONAL_CANONICAL_COMMITS,
+    GLOBAL_REACHABILITY_JOURNAL,
 ];
 pub(super) const JOURNAL_COUNT: usize = JOURNAL_NAMES.len();
 
 fn names() -> [&'static str; JOURNAL_COUNT] {
     std::array::from_fn(|slot| JOURNAL_NAMES[slot])
 }
-pub(super) fn coverage(native: [u64; 2], world: [u64; 3], global: u64) -> [u64; JOURNAL_COUNT] {
-    let mut positions = native.into_iter().chain(world).chain([global]);
+pub(super) fn coverage(
+    native: [u64; 2],
+    world: [u64; 3],
+    global: u64,
+    reachability: u64,
+) -> [u64; JOURNAL_COUNT] {
+    let mut positions = native
+        .into_iter()
+        .chain(world)
+        .chain([global, reachability]);
     std::array::from_fn(|_| {
         positions
             .next()
             .expect("every checkpoint journal has coverage")
     })
 }
+/// The derived reachability journal is rebuilt from heads on reopen, so its
+/// whole published prefix is always acknowledged.
+pub(super) fn reachability_coverage(serving: &ServingPhysicalRuntime) -> Option<u64> {
+    let name = OrderedJournalName::new(GLOBAL_REACHABILITY_JOURNAL).ok()?;
+    let head = serving.ordered_journal(name).ok()?.head().ok()?;
+    Some(head.map_or(0, |head| head.position()))
+}
+
 /// The request-free triggers that need no journal position at all.
 fn home_trigger_due(
     serving: &ServingPhysicalRuntime,

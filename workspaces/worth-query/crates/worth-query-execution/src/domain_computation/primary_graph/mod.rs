@@ -48,6 +48,7 @@ pub(crate) mod invariant_projection {
     mod retention_runtime;
 }
 pub(crate) mod home_branch_catalog;
+pub(crate) mod home_cross_branch;
 pub(crate) mod home_environments;
 pub(crate) mod home_world_management;
 mod original_operation;

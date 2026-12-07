@@ -1,6 +1,6 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-kernel/src/commit_effects/records.rs:32-43 sha256:f0745bdccd94fe51d586f31c89a81b69845db6b0a224de7bd67d628b13affb2e
 // proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/application_aftermath/commit_records.rs:63-89 sha256:1a4e425239c3ecf84ea15b9b752da1b3baf3bf3e24774a09122f2c8a5405beca
-// proof-mirror: crates/worth-runtime-world/src/publication/product_cas/durable.rs:153-177 sha256:d2b49457ab1a255e0b474d4d846206b3b73373aecceee0275c413067c8e845b7
+// proof-mirror: crates/worth-runtime-world/src/publication/product_cas/durable.rs:155-179 sha256:d2b49457ab1a255e0b474d4d846206b3b73373aecceee0275c413067c8e845b7
 // Native makes the writer and its records durable before World can select
 // the commit. The non-bundled path can stop between those two effects.
 module CommitEffects {

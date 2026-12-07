@@ -20,6 +20,9 @@ pub enum RuntimeWorldRecoveryDenial {
     OriginalSourceUnavailable,
     OriginalSourceMismatch,
     OutputCapacityExhausted,
+    /// The installed cross-branch admission refused the recovered fork; the
+    /// original stays retained.
+    CrossBranchRefused,
 }
 impl From<crate::lifecycle::RuntimeWorldOwnerUnavailable> for RuntimeWorldRecoveryDenial {
     fn from(value: crate::lifecycle::RuntimeWorldOwnerUnavailable) -> Self {
@@ -117,6 +120,11 @@ crate::denial_report::world_denial_report!(RuntimeWorldRecoveryDenial, "recovery
         "output_capacity_exhausted",
         "The World recovery output capacity is exhausted.",
         (Exhausted, Final)
+    ),
+    Self::CrossBranchRefused => (
+        "cross_branch_refused",
+        "The installed cross-branch admission refused the recovered fork.",
+        (Invariant, Final)
     ),
 });
 

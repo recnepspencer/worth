@@ -37,7 +37,7 @@ impl TaskState {
         if driving
             || !matches!(
                 self.endpoint,
-                Some(Endpoint::Committed(_) | Endpoint::NoEffect)
+                Some(Endpoint::Committed(_) | Endpoint::BundledCommitted(_) | Endpoint::NoEffect)
             )
         {
             return Some(Denial::PublicationBusy);
@@ -52,6 +52,7 @@ pub(super) enum Endpoint {
     Ready(OrderedJournalPublicationOperation),
     Stopped(OrderedJournalStoppedPublication),
     Committed(OrderedJournalCommitted),
+    BundledCommitted(OrderedJournalEntry),
     Terminal(Arc<OrderedJournalPublicationTerminal>),
     NoEffect,
     Unresolved,
@@ -282,6 +283,9 @@ impl WorldPublicationTask {
             match &endpoint {
                 Endpoint::Committed(committed) => {
                     Some(super::publication_fate::committed(committed))
+                }
+                Endpoint::BundledCommitted(entry) => {
+                    Some(super::staging::committed(self.subject.journal(), *entry))
                 }
                 Endpoint::Terminal(terminal) => Some(super::publication_fate::terminal(terminal)),
                 Endpoint::NoEffect => Some(WorldPublicationObservation::Finished(

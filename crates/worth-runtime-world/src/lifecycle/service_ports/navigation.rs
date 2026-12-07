@@ -20,13 +20,15 @@ pub enum ProductBranchNavigationDenial {
     Correspondence,
     /// Head retention or history protection could not be issued.
     Retention,
+    /// The installed cross-branch admission refused the step; nothing moved.
+    CrossBranch(crate::head_move::WorldHeadMoveRefusal),
     /// The step's record or a moved component may disagree with the
     /// reference. The reference refuses every move until the Home reopens,
     /// which completes the step.
     RecoveryRequired,
 }
 
-use worth_execution::report::Disposition::{CorrectInput, Escalate, Retry};
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Retry};
 use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance, WithFreshAuthority};
 
 crate::denial_report::world_denial_report!(ProductBranchNavigationDenial, "branch_navigation", {
@@ -84,6 +86,11 @@ crate::denial_report::world_denial_report!(ProductBranchNavigationDenial, "branc
         "retention",
         "The moved head's retention could not be issued.",
         (Unavailable, Retry(AfterBackoff))
+    ),
+    Self::CrossBranch(_) => (
+        "cross_branch",
+        "The installed cross-branch admission refused the step.",
+        (Invariant, Final)
     ),
     Self::RecoveryRequired => (
         "recovery_required",

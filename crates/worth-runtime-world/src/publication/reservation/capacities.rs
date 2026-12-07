@@ -25,7 +25,12 @@ pub(crate) struct ReservedAttemptCapacities {
     reserved_publication_capacity: ReservedPublicationAttemptCapacity,
     history: CompositeHistoryCatalog,
     operation: RuntimeWorldOperationReservation,
+    head_moves: HeadMoves,
 }
+
+/// The installed cross-branch admission an attempt's head move passes.
+pub(crate) type HeadMoves =
+    Option<std::sync::Arc<dyn crate::head_move::RuntimeWorldHeadMoveProvider>>;
 
 /// The eight reservations named apart. The bundle is assembled from this
 /// record and disassembled back into it, so a terminal that takes the bundle
@@ -42,6 +47,7 @@ pub(crate) struct ReservedAttemptCapacityInputs {
     pub(crate) reserved_publication_capacity: ReservedPublicationAttemptCapacity,
     pub(crate) history: CompositeHistoryCatalog,
     pub(crate) operation: RuntimeWorldOperationReservation,
+    pub(crate) head_moves: HeadMoves,
 }
 
 impl ReservedAttemptCapacities {
@@ -58,6 +64,7 @@ impl ReservedAttemptCapacities {
             reserved_publication_capacity,
             history,
             operation,
+            head_moves,
         } = inputs;
         Self {
             admitted_at,
@@ -71,6 +78,7 @@ impl ReservedAttemptCapacities {
             reserved_publication_capacity,
             history,
             operation,
+            head_moves,
         }
     }
 
@@ -87,6 +95,7 @@ impl ReservedAttemptCapacities {
             reserved_publication_capacity: self.reserved_publication_capacity,
             history: self.history,
             operation: self.operation,
+            head_moves: self.head_moves,
         }
     }
 }

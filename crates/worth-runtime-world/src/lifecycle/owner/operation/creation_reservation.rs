@@ -141,6 +141,7 @@ where
                     reserved_publication_capacity,
                     history,
                     operation,
+                    head_moves: self.state.head_moves.get().cloned(),
                 }),
                 observation_capacity,
                 relational_custody,
