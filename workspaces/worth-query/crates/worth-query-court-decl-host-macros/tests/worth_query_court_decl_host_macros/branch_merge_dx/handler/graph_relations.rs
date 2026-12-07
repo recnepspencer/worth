@@ -8,6 +8,7 @@ pub(super) enum GraphDecision {
     },
     CreateComponent,
     RetitleComponent(Target<StockSchema, Component>),
+    DiscardComponent(Target<StockSchema, Component>),
 }
 
 impl GraphDecision {
@@ -24,13 +25,16 @@ impl GraphDecision {
             | Edit::ChangeDependency(sku, _)
             | Edit::RemoveDependency(sku) => sku,
             Edit::AddComponent(_) => return Ok(Some(Self::CreateComponent)),
-            Edit::RetitleComponent(key, _) => {
+            Edit::RetitleComponent(key, _) | Edit::DiscardComponent(key) => {
                 let component =
                     reader.resolve_entity(ComponentRow::COL.component_key, key.clone())?;
+                reader.entity(&component, Component::reference())?;
                 reader.field(&component, ComponentRow::COL.title)?;
-                return Ok(Some(Self::RetitleComponent(
-                    reader.mutation_target(&component)?,
-                )));
+                let component = reader.mutation_target(&component)?;
+                return Ok(Some(match edit {
+                    Edit::DiscardComponent(_) => Self::DiscardComponent(component),
+                    _ => Self::RetitleComponent(component),
+                }));
             }
             _ => return Ok(None),
         };
@@ -86,6 +90,10 @@ impl GraphDecision {
             (Self::RetitleComponent(component), Edit::RetitleComponent(_, title)) => {
                 let component = writer.projected_entity(component)?;
                 return writer.write_field(&component, ComponentRow::COL.title, title.clone());
+            }
+            (Self::DiscardComponent(component), Edit::DiscardComponent(_)) => {
+                let component = writer.projected_entity(component)?;
+                return writer.delete_entity(Component::reference(), &component);
             }
             (
                 Self::Link {

@@ -342,6 +342,7 @@ pub enum Edit {
     RemoveDependency(String),
     AddComponent(String),
     RetitleComponent(String, String),
+    DiscardComponent(String),
     /// Record a movement of the item, keyed by the edit's `by`.
     Move(i64),
     SeedMovements(usize),
