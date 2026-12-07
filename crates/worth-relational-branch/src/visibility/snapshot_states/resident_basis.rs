@@ -74,6 +74,7 @@ impl ResidentVisibilitySnapshotBasis {
     > {
         use crate::storage::residency::RelationalResidencyDemandFailure as Failure;
         crate::execution::request_custody::check_request(request).map_err(Failure::Request)?;
+        request.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
         let Some(lease) = self
             .projection_root()
             .borrow_region_record_lazy(request, id, locus)?

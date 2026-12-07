@@ -52,6 +52,7 @@ pub fn execute_explicit_query_fragments_from_exact_basis(
         lease,
         |packet, ordinal, ceiling, context| {
             execute_leased_explicit_fragment(
+                execution,
                 projection,
                 current_version,
                 state_access,

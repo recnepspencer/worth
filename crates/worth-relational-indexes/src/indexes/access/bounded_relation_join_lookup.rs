@@ -38,6 +38,7 @@ pub fn lookup(
             )
         })?;
     let prepared = prepare_relation_join_lookup(read.selected_index(request.index_id()), &request)?;
+    execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
     let indexed_entries = prepared.indexed_entries();
     let overflowed = indexed_entries.len() > request.candidate_limit();
     let examined_entry_count = indexed_entries.len().min(request.candidate_limit());
@@ -47,6 +48,7 @@ pub fn lookup(
         &indexed_entries
             .iter()
             .take(examined_entry_count)
+            .inspect(|_| execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry))
             .copied()
             .collect::<Vec<_>>(),
     )?;

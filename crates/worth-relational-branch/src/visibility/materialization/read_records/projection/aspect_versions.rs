@@ -20,6 +20,7 @@ impl VisibilityProjectionView {
         }
         self.demand_regions_head(execution, [entity.partition_id])
             .map_err(RelationalBorrowedRecordReadDenial::Execution)?;
+        execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
         Ok(self.selected_entity_aspect_version(entity, aspect))
     }
     /// Native version for one aspect on a live exact-generation relation.
@@ -35,6 +36,7 @@ impl VisibilityProjectionView {
         }
         self.demand_regions_head(execution, [relation.partition_id])
             .map_err(RelationalBorrowedRecordReadDenial::Execution)?;
+        execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
         Ok(self.selected_relation_aspect_version(relation, aspect))
     }
 

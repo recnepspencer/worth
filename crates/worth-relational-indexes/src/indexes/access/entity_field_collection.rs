@@ -35,6 +35,7 @@ pub(super) fn collect<E>(
     let mut candidates = Vec::with_capacity(examined);
     if let Some(rows) = rows {
         for (ordinal, entity) in rows.iter().take(limit).enumerate() {
+            execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
             let Some((actual_kind, matches)) = read.compare(execution, *entity, seen.len())? else {
                 return Err(corrupt(index, ordinal + 1));
             };

@@ -104,6 +104,7 @@ pub struct GraphRow {
     #[worth_query(equality, unique, read_only)]
     pub id: u64,
     pub left: u64,
+    #[worth_query(equality)]
     pub right: u64,
 }
 

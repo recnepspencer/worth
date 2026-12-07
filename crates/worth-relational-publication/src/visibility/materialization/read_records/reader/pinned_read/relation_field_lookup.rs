@@ -153,6 +153,8 @@ impl RelationFieldProbe<'_, '_, '_, '_> {
             context,
             1 + u64::from(usize::BITS - entries.len().leading_zeros()),
         )?;
+        self.execution
+            .record_read_work(worth_execution::ReadWorkKind::IndexEntry);
         let rows = entries.get(self.scope.key);
         let mut result = RelationalRelationFieldMatches::empty(
             self.execution,
@@ -161,6 +163,8 @@ impl RelationFieldProbe<'_, '_, '_, '_> {
         )?;
         result.reserve(rows.map_or(0, |rows| rows.len()))?;
         for id in rows.into_iter().flat_map(|rows| rows.iter().copied()) {
+            self.execution
+                .record_read_work(worth_execution::ReadWorkKind::IndexEntry);
             admit(1)?;
             if let Some(found) = self.read(id, context)? {
                 result.matches.push(found);

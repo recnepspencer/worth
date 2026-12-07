@@ -12,8 +12,8 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/application_disclosure/decision/governance.rs:236-261 sha256:45a8d39538cbdb49f6c455d38ec17be7879bada645267130f14db27788853e9e
 -- proof-mirror: crates/worth-relational-contracts/src/aspect_wire/aspect_value_canonical_codec/writing.rs:31-55 sha256:fc4f21f03453ae50a6ecaed914b02115b3b8178a82145fc053857392caf030b7
 -- proof-mirror: crates/worth-relational-contracts/src/indexes/data/entry_map.rs:31-42 sha256:0365cf56f9b4c91339869f65ba323abe0356e82b9110b921f43dfb1b6544b63a
--- proof-mirror: crates/worth-relational-indexes/src/indexes/access/prepared_entity_field_lookup.rs:41-52 sha256:5c7f8db067e962f59b255399aa8c91ae7ed26eb4072d5995b56c7fdef457549e
--- proof-mirror: crates/worth-relational-indexes/src/indexes/access/prepared_entity_field_lookup.rs:141-185 sha256:a3827804a12f494ab55ff592a50b3cb39110ddab3945bd21ab47876a1ee709de
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/access/prepared_entity_field_lookup.rs:41-54 sha256:84e7427f8ff3fa15412212cde06cc8ff38fb771f3477c9b8e087cbb693a753d5
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/access/prepared_entity_field_lookup.rs:143-187 sha256:3369fa6bccf62d0d1834d4adde36c5c91d3152cf89b225ade61f47eff4511714
 -- proof-mirror: crates/worth-relational-contracts/src/storage/data/authoritative_field_comparison_key.rs:63-66 sha256:1c34cbe6b7c0ebcf3c67f5c40e15c1ce9a4d398ef77b54ca0d46401e413a0244
 /-!
 Exact point-read selection through ordinary admission. A pinned read carries

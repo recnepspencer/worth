@@ -40,6 +40,7 @@ impl PreparedEntityFieldLookup {
     /// The selected postings of `value`; a certified-empty index has none.
     pub(super) fn field_rows(
         &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
         value: &AspectValue,
     ) -> Option<&crate::contracts::indexes::data::entry_map::DerivedIndexRows<EntityId>> {
         let DerivedIndexEntries::EntityField(entries) = &self.generation.as_ref()?.entries else {
@@ -48,6 +49,7 @@ impl PreparedEntityFieldLookup {
                 "prepared generation is an entity field index"
             )
         };
+        execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
         entries.seek_field_value(value)
     }
     fn generation_id(&self) -> Option<DerivedIndexGenerationId> {
@@ -155,7 +157,7 @@ impl PreparedEntityFieldLookup {
         };
         let (candidates, examined, overflowed) = collect(
             execution,
-            self.field_rows(value),
+            self.field_rows(execution, value),
             self.index_id(),
             self.kind,
             limit,

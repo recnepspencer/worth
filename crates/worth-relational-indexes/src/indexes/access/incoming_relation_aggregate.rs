@@ -36,6 +36,7 @@ pub fn lookup(
         .run_native_with_checkpoint(|context| {
             let comparisons = u64::from(entries.len().checked_ilog2().unwrap_or(0)) + 1;
             result = Some(context.checkpoint(comparisons).map(|()| {
+                execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
                 entries
                     .get(&target)
                     .and_then(|rows| rows.get(0))

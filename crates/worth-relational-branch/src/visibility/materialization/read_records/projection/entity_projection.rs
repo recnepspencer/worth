@@ -40,6 +40,7 @@ impl VisibilityProjectionView {
             .as_ref()
             .and_then(|resident| resident.head_region(entity.partition_id))
         {
+            execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
             region
         } else {
             demand = self.demand_exact_record_lazy(

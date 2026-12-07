@@ -43,6 +43,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         for records in changes.fields.changed_records() {
             checkpoint(context, 1).map_err(Cause::from)?;
             for record in records {
+                execution.record_read_work(worth_execution::ReadWorkKind::ScanEntry);
                 probe(context, examined)?;
                 add_holder(
                     &mut holder,
@@ -51,10 +52,11 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
             }
         }
         if let Some(generation) = generation
-            && let Some((child, relation)) = seek(&generation, lookup, context, examined)?
+            && let Some((child, relation)) =
+                seek(&generation, lookup, execution, context, examined)?
             && holder != Some(child)
         {
-            let surviving = if shadows(changes, child, relation, context, examined)? {
+            let surviving = if shadows(changes, child, relation, execution, context, examined)? {
                 // A low-level Relational definition can allow more than one
                 // edge from a child. A removed index row then only shadows
                 // that edge; resolve the child's final ownership.
@@ -192,12 +194,14 @@ fn shadows(
     changes: &AppliedReadChanges,
     child: EntityId,
     relation: RelationId,
+    execution: &ExecutionRequest<'_, '_>,
     context: &mut MapKernelContext<'_, '_>,
     examined: &mut usize,
 ) -> Result<bool, Cause> {
     for records in changes.fields.changed_records() {
         checkpoint(context, 1).map_err(Cause::from)?;
         for record in records {
+            execution.record_read_work(worth_execution::ReadWorkKind::ScanEntry);
             probe(context, examined)?;
             if record == RecordRef::Entity(child) || record == RecordRef::Relation(relation) {
                 return Ok(true);

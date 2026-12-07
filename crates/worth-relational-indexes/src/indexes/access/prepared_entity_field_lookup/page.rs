@@ -105,6 +105,7 @@ impl PreparedEntityFieldLookup {
                     "prepared entity-field generation"
                 )
             };
+            execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
             entries.get(&key)
         });
         let length = rows.map_or(0, |rows| rows.len());
@@ -118,9 +119,13 @@ impl PreparedEntityFieldLookup {
             .checked_sub(1)
             .and_then(|offset| rows.and_then(|rows| rows.get(offset)))
             .copied();
+        if previous.is_some() {
+            execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
+        }
         for offset in start..start + count {
             charge(meter, 1)?;
             self.page_admission(execution, check_live)?;
+            execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
             let entity = *rows
                 .and_then(|rows| rows.get(offset))
                 .expect(/* Proof: Page bounds and posting offsets were checked against these same immutable retained rows; no row mutation occurs during page extraction. */ "bounded posting offset");
@@ -148,6 +153,7 @@ impl PreparedEntityFieldLookup {
         for offset in start..start + count {
             charge(meter, 1)?;
             self.page_admission(execution, check_live)?;
+            execution.record_read_work(worth_execution::ReadWorkKind::IndexEntry);
             let entity = *rows
                 .and_then(|rows| rows.get(offset))
                 .expect(/* Proof: Page bounds and posting offsets were checked against these same immutable retained rows; no row mutation occurs during page extraction. */ "validated posting offset");

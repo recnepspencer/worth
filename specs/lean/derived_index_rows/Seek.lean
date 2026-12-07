@@ -1,7 +1,7 @@
 -- proof-mirror: crates/worth-relational-contracts/src/indexes/data/entry_map.rs:137-142 sha256:27f38f8fa625bc67f904d3be79acacff1a88a902fa866d037093d12a6f882107
 -- proof-mirror: crates/worth-relational-contracts/src/indexes/data/entry_map/row_tree.rs:212-220 sha256:f9b19beaaf8f0c402beff4f7755b2e726f1080dd6717658f13cb2996ed397483
 -- proof-mirror: crates/worth-relational-contracts/src/indexes/data/entry_map/row_tree.rs:51-179 sha256:7c9a4e53ece551b6d3247af069e8e3adda93ed2d8b5326356ef41b9d8f2e3a03
--- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/pinned_read/owned_child_lookup.rs:131-139 sha256:c286b056755c13d8f6f58071fc13f802ee28d6a999bdfb04daea065ed250847e
+-- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/pinned_read/owned_child_lookup.rs:134-146 sha256:1b3787436d6cf01845bc258dbbf3420763fb7556af052a6b5cfacb3d5377d6c6
 import Lean
 
 namespace DerivedIndexRows

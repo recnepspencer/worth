@@ -5,6 +5,9 @@ use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use super::{
     frontier_admission::BoundedFrontierReadStop, projection_record_reader::ProjectionRecordReader,
 };
+use crate::execution::{
+    denial_cause::RelationalExecutionDenialCause, request_custody::check_request,
+};
 use crate::storage::data::AuthoritativeFieldComparisonKey;
 use crate::storage::overlay::PartitionAccess;
 use crate::visibility::materialization::read_records::projection::query_locus_projection::entity_query_locus_comparison_key;
@@ -91,11 +94,11 @@ pub fn charge_frontier_field_work(
 }
 
 impl ProjectionRecordReader<'_> {
-    pub fn bounded_entity_field_equals_for_frontier_in_state<E>(
+    pub fn bounded_entity_field_equals_for_frontier_in_state(
         &self,
         state: &(impl PartitionAccess + ?Sized),
         registry: &crate::schema::data::RelationalSchemaRegistry,
-        mut check_live: impl FnMut() -> Result<(), E>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
         entity_ids: &BTreeSet<crate::identity::data::EntityId>,
         kind_id: crate::identity::data::KindId,
         field_locator: &AspectFieldLocator,
@@ -104,7 +107,10 @@ impl ProjectionRecordReader<'_> {
         maximum_work_units: Option<usize>,
     ) -> Result<
         BoundedFrontierFieldEqualityTruthRead,
-        BoundedFrontierReadStop<FrontierFieldEqualityTruthReadLimitExceeded, E>,
+        BoundedFrontierReadStop<
+            FrontierFieldEqualityTruthReadLimitExceeded,
+            RelationalExecutionDenialCause,
+        >,
     > {
         let expected = AuthoritativeFieldComparisonKey::from_aspect_value(expected);
         let mut matching_entity_ids = BTreeSet::new();
@@ -117,7 +123,8 @@ impl ProjectionRecordReader<'_> {
                 matching_entity_ids.len(),
             )
             .map_err(BoundedFrontierReadStop::Limit)?;
-            check_live().map_err(BoundedFrontierReadStop::Admission)?;
+            check_request(execution).map_err(BoundedFrontierReadStop::Admission)?;
+            execution.record_read_work(worth_execution::ReadWorkKind::RecordProbe);
             entity_records_examined += 1;
             let Some(record) = self.authoritative_entity_record_for_id_at_version_with_registry(
                 state, registry, *entity_id, version_id,
@@ -140,7 +147,7 @@ impl ProjectionRecordReader<'_> {
                 matching_entity_ids.len(),
             )
             .map_err(BoundedFrontierReadStop::Limit)?;
-            check_live().map_err(BoundedFrontierReadStop::Admission)?;
+            check_request(execution).map_err(BoundedFrontierReadStop::Admission)?;
             matching_entity_ids.insert(record.entity_id);
         }
         Ok(BoundedFrontierFieldEqualityTruthRead {

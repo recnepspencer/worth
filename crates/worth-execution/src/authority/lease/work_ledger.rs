@@ -8,6 +8,10 @@ use std::{
     sync::{Arc, Mutex, PoisonError},
 };
 
+mod read_work;
+use read_work::ReadWorkCounters;
+pub use read_work::{ReadWork, ReadWorkKind};
+
 /// The kinds of work a ledger tells apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WorkLedgerEvent {
@@ -50,9 +54,21 @@ type Counts = BTreeMap<WorkLedgerEvent, BTreeMap<Box<str>, u64>>;
 #[derive(Debug, Default)]
 pub struct WorkLedgerSink {
     counts: Mutex<Counts>,
+    read_work: ReadWorkCounters,
 }
 
 impl WorkLedgerSink {
+    /// Record one source visit in constant time without allocating.
+    #[inline]
+    pub fn record_read_work(&self, kind: ReadWorkKind) {
+        self.read_work.record(kind);
+    }
+
+    /// Logical graph read counts so far.
+    pub fn read_work(&self) -> ReadWork {
+        self.read_work.snapshot()
+    }
+
     /// Complexity: O(log identities).
     pub fn record(&self, event: WorkLedgerEvent, identity: &str) {
         self.record_many(event, identity, 1);
@@ -89,6 +105,18 @@ impl WorkLedgerSink {
         let counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
         WorkLedgerSnapshot {
             counts: counts.clone(),
+            read_work: self.read_work(),
+        }
+    }
+
+    /// Take the final snapshot of an owned sink without copying identities.
+    pub fn into_snapshot(self) -> WorkLedgerSnapshot {
+        WorkLedgerSnapshot {
+            read_work: self.read_work(),
+            counts: self
+                .counts
+                .into_inner()
+                .unwrap_or_else(PoisonError::into_inner),
         }
     }
 }
@@ -97,6 +125,7 @@ impl WorkLedgerSink {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkLedgerSnapshot {
     counts: Counts,
+    read_work: ReadWork,
 }
 
 impl WorkLedgerSnapshot {
@@ -111,7 +140,15 @@ impl WorkLedgerSnapshot {
                 identities.insert(identity.into(), grown);
             }
         }
-        Self { counts }
+        Self {
+            counts,
+            read_work: self.read_work.delta_since(earlier.read_work),
+        }
+    }
+
+    /// Logical graph read counts captured by this snapshot.
+    pub const fn read_work(&self) -> ReadWork {
+        self.read_work
     }
 
     /// How many times `identity` recorded `event` in this snapshot.
@@ -151,16 +188,19 @@ impl ExecutionResourceLease<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{WorkLedgerEvent as Event, WorkLedgerSink};
+    use super::{ReadWorkKind, WorkLedgerEvent as Event, WorkLedgerSink};
 
     #[test]
     fn delta_since_keeps_only_work_recorded_after_the_earlier_snapshot() {
         let sink = WorkLedgerSink::default();
         sink.record(Event::InvariantEvaluated, "stock");
         sink.record(Event::ManagedIndexUpdated, "by_sku");
+        sink.record_read_work(ReadWorkKind::RecordProbe);
         let before = sink.snapshot();
         sink.record(Event::InvariantEvaluated, "stock");
         sink.record(Event::ProducerCutOff, "summary");
+        sink.record_read_work(ReadWorkKind::IndexEntry);
+        sink.record_read_work(ReadWorkKind::ScanEntry);
         let delta = sink.snapshot().delta_since(&before);
         let entries: Vec<_> = delta.entries().collect();
         assert_eq!(
@@ -170,6 +210,10 @@ mod tests {
                 (Event::ProducerCutOff, "summary", 1),
             ]
         );
+        assert_eq!(delta.read_work().total(), 2);
+        assert_eq!(delta.read_work().record_probes, 0);
+        assert_eq!(delta.read_work().index_entries, 1);
+        assert_eq!(delta.read_work().scan_entries, 1);
     }
 
     #[test]
@@ -180,7 +224,7 @@ mod tests {
         let middle = sink.snapshot();
         sink.record(Event::ReadingComputed, "a");
         sink.record(Event::ReadingCacheHit, "a");
-        let end = sink.snapshot();
+        let end = sink.into_snapshot();
         let first = middle.delta_since(&start);
         let second = end.delta_since(&middle);
         for (event, identity, total) in end.entries() {
