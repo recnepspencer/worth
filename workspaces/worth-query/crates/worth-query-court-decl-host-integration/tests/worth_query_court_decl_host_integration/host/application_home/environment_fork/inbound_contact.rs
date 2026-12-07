@@ -3,6 +3,7 @@ use super::*;
 use dispatch::notify::BalanceNoticeEffect;
 use worth_foundational::facade::OutboundDecision;
 use worth_query_host::facade::{
+    admission::authenticated_principal::WorthQueryAdmissionClock,
     forks::Live,
     primary_graph::{
         WorthQueryExternalDispatchPreparationDenial as Denial, WorthQueryRuntimeClock,
@@ -72,7 +73,10 @@ fn a_failed_first_attempt_gives_back_its_scoped_custody() {
             handlers.clone(),
             true,
         )
-        .with_authorization_time_source(WorthQueryRuntimeClock::from(clock.clone()));
+        .with_authorization_time_source(
+            WorthQueryRuntimeClock::from(clock.clone())
+                .with_admission_clock(WorthQueryAdmissionClock::system()),
+        );
         let lease = checkpoint_capture::lease(128 << 20);
         let home = with_bootstrap_advancement_from_request(
             worth_execution::ExecutionRequest::leased(&lease),
