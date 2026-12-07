@@ -16,7 +16,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         mut observe: impl FnMut(OriginalDispatchObservation<'_>),
     ) -> Result<WorthQueryExternalEffectDispatch, WorthQueryExternalDispatchPreparationDenial> {
-        self.require_environment_dispatch(&committed.commit_reference().branch_id, &committed)?;
+        self.require_environment_dispatch(
+            &committed.commit_reference().branch_id,
+            &committed,
+            phase,
+            request,
+        )?;
         if committed.record().inbound().is_some()
             && self.has_retained_installed_transport_completion(committed.record().correlation())
         {
@@ -64,7 +69,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             prepared
                 .admit_memory()
                 .map_err(denial::from_attempt_admission)?
-        };
+        }
+        .in_environment(
+            self.product_runtime
+                .environment_of_relational(&completion_owner.commit_reference().branch_id.0)
+                .map(|environment| environment.domain()),
+        );
         let dispatch = match dispatch_external_effect(transport, admitted, || {
             observe(OriginalDispatchObservation::Starting);
             contact.mark_contact_started()

@@ -3,7 +3,10 @@
 use std::marker::PhantomData;
 use std::time::Duration;
 
-use worth_foundational::facade::{EnvironmentIsolation, ForkPrincipalPolicy, OutboundPosture};
+use worth_foundational::facade::{
+    EnvironmentIsolation, ForkEffectScope, ForkPrincipalPolicy, OutboundPosture,
+};
+use worth_query_declaration::facade::application_schema::ApplicationEffectRef;
 
 use super::typestate::{Live, Sandboxed};
 use worth_runtime_world::facade::TagName;
@@ -49,6 +52,18 @@ impl BranchLease {
 ///
 /// A sandbox may impersonate a principal. A live fork may not.
 ///
+/// A scoped live fork sends only the effect classes it admits, each while its
+/// forker holds the program's ability for that class; every other class stays
+/// in the fork.
+///
+/// ```
+/// use worth_query_decl::facade::application_schema::ApplicationEffectRef;
+/// use worth_query_host::facade::forks::{ForkSpec, Live};
+/// fn preview<S, E, P>(notice: ApplicationEffectRef<S, E, P>) -> ForkSpec<Live> {
+///     ForkSpec::scoped_live("preview-42").admit(notice)
+/// }
+/// ```
+///
 /// ```
 /// use worth_query_host::facade::forks::{ForkPrincipalPolicy, ForkSpec};
 /// let _ = ForkSpec::sandbox("drill").principals(ForkPrincipalPolicy::ImpersonateInSandbox);
@@ -62,6 +77,7 @@ pub struct ForkSpec<Posture> {
     pub(super) name: String,
     pub(super) origin: ForkOrigin,
     pub(super) isolation: EnvironmentIsolation,
+    pub(super) effects: ForkEffectScope,
     pub(super) principals: ForkPrincipalPolicy,
     pub(super) clock_frozen_at_origin: bool,
     pub(super) lease: Option<BranchLease>,
@@ -74,6 +90,7 @@ impl<Posture> ForkSpec<Posture> {
             name: name.to_owned(),
             origin: ForkOrigin::LiveHead,
             isolation,
+            effects: ForkEffectScope::empty(),
             principals: ForkPrincipalPolicy::InheritProdPrincipals,
             clock_frozen_at_origin: false,
             lease: None,
@@ -125,6 +142,23 @@ impl ForkSpec<Sandboxed> {
 impl ForkSpec<Live> {
     pub fn live(name: &str) -> Self {
         Self::named(name, EnvironmentIsolation::live())
+    }
+
+    /// A live fork that sends no class until one is admitted.
+    pub fn scoped_live(name: &str) -> Self {
+        Self::named(name, EnvironmentIsolation::live().scoped())
+    }
+
+    /// Send `effect`'s class from this fork, and only the classes admitted.
+    /// Creating the fork needs the program's ability for each one, and every
+    /// contact asks for it again.
+    pub fn admit<Schema, Effect, Payload>(
+        mut self,
+        effect: ApplicationEffectRef<Schema, Effect, Payload>,
+    ) -> Self {
+        self.isolation = self.isolation.scoped();
+        self.effects.admit(effect.name());
+        self
     }
 
     pub fn principals(self, policy: LiveForkPrincipalPolicy) -> Self {

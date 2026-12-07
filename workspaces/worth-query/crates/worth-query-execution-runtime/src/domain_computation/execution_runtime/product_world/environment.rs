@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use worth_foundational::facade::{
-    EnvironmentIsolation, ForkPrincipalPolicy, HomeIncarnationDomain,
+    EnvironmentIsolation, ForkEffectScope, ForkPrincipalPolicy, HomeIncarnationDomain,
 };
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_runtime_world::facade::ProductBranchIncarnation;
@@ -19,6 +19,7 @@ pub(crate) const RELATIONAL_SUFFIX: &str = "-relational";
 pub struct GovernedEnvironment {
     domain: HomeIncarnationDomain,
     isolation: EnvironmentIsolation,
+    effects: Arc<ForkEffectScope>,
     principals: ForkPrincipalPolicy,
     origins: Arc<[ProductBranchIncarnation]>,
     forkers: Arc<[WorthQueryExternalPrincipalIdentity]>,
@@ -26,9 +27,11 @@ pub struct GovernedEnvironment {
 
 impl GovernedEnvironment {
     /// Empty `origins` fences a branch until its complete ancestry is bound.
+    /// `effects` is read only when `isolation` is scoped.
     pub fn new(
         domain: HomeIncarnationDomain,
         isolation: EnvironmentIsolation,
+        effects: Arc<ForkEffectScope>,
         principals: ForkPrincipalPolicy,
         origins: Arc<[ProductBranchIncarnation]>,
         forkers: Arc<[WorthQueryExternalPrincipalIdentity]>,
@@ -36,6 +39,7 @@ impl GovernedEnvironment {
         Self {
             domain,
             isolation,
+            effects,
             principals,
             origins,
             forkers,
@@ -50,6 +54,11 @@ impl GovernedEnvironment {
         self.isolation
     }
 
+    /// The classes a scoped fork sends.
+    pub fn effects(&self) -> &Arc<ForkEffectScope> {
+        &self.effects
+    }
+
     pub const fn principals(&self) -> ForkPrincipalPolicy {
         self.principals
     }
@@ -59,6 +68,7 @@ impl GovernedEnvironment {
         &self.origins
     }
 
+    /// Its own forker first, then each ancestor's.
     pub fn forkers(&self) -> &[WorthQueryExternalPrincipalIdentity] {
         &self.forkers
     }

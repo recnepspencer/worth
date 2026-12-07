@@ -40,6 +40,7 @@ pub struct EnvironmentForkEntry {
     environment_posture: EnvironmentPosture,
     #[serde(with = "OutboundPostureValue")]
     outbound_posture: OutboundPosture,
+    admitted_effects: Vec<String>,
 }
 
 impl EnvironmentForkEntry {
@@ -81,6 +82,12 @@ impl EnvironmentForkEntry {
     pub const fn outbound_posture(&self) -> OutboundPosture {
         self.outbound_posture
     }
+
+    /// The effect classes a scoped fork sends, in canonical order. Empty for
+    /// every other posture.
+    pub fn admitted_effects(&self) -> &[String] {
+        &self.admitted_effects
+    }
 }
 
 fn domain_bytes<S: serde::Serializer>(
@@ -111,6 +118,7 @@ enum OutboundPostureValue {
     Captured,
     Blocked,
     LiveOutboundOverride,
+    Scoped,
 }
 
 /// Active environment forks in name order.
@@ -185,6 +193,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                     lease_ends_unix_nanos: manifest.lease_ends_unix_nanos,
                     environment_posture: manifest.isolation.posture(),
                     outbound_posture: manifest.isolation.outbound(),
+                    admitted_effects: manifest.effects.classes().map(str::to_owned).collect(),
                 })
             })
             .collect::<Result<Vec<_>, ForkDenial>>()?;

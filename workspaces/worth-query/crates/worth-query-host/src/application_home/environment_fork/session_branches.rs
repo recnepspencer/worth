@@ -73,6 +73,10 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             }
         })?;
         let custody = ForkCustody::of(&self.session.home, entry)?;
+        if let Some(authorization) = self.session.home.fork_authorization() {
+            let graph = self.session.home.graph_runtime();
+            super::authorization::install_scoped_effects(graph, &authorization);
+        }
         Ok(Fork::from_parts(
             self.session.home.runtime().clone(),
             self.session.home.global().cloned(),

@@ -54,6 +54,7 @@ mod captured;
 mod clock;
 mod creation;
 mod denial;
+mod discard;
 mod dry_run;
 mod environments;
 mod fork;

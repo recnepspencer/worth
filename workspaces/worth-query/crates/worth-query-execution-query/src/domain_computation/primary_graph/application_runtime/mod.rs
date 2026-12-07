@@ -39,6 +39,7 @@ pub mod operation_control;
 pub mod operation_input_capture;
 pub mod oracle_observation;
 pub mod recovery_custody;
+mod scoped_effect_authority;
 pub mod teardown;
 
 pub use certification_cost::{
@@ -69,6 +70,7 @@ pub use oracle_observation::{
     WorthQueryOracleHistoryPageForTest, WorthQueryOracleOccurrenceForTest,
     WorthQueryOracleSignalMovementForTest,
 };
+pub use scoped_effect_authority::WorthQueryScopedEffectAuthority;
 
 /// Concrete state fields owned by `WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>`.
 pub struct WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
@@ -129,6 +131,9 @@ pub struct WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
     fields: Box<WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>>,
     pub(crate) principal_read_reuse: super::resolution::principal_read_reuse::PrincipalReadReuse,
     pub(crate) global_principals: std::sync::OnceLock<super::resolution::GlobalPrincipalSource>,
+    /// The Home's judge of a scoped fork's authority at each contact.
+    pub(crate) scoped_effect_authority:
+        std::sync::OnceLock<WorthQueryScopedEffectAuthority<Schema>>,
 }
 
 impl<Schema: 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
@@ -137,6 +142,7 @@ impl<Schema: 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
             fields: Box::new(fields),
             principal_read_reuse: Default::default(),
             global_principals: std::sync::OnceLock::new(),
+            scoped_effect_authority: std::sync::OnceLock::new(),
         }
     }
 }

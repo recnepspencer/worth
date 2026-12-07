@@ -104,7 +104,7 @@ fn a_quarantined_retry_keeps_the_homes_pending_dispatch_provenance() {
                 use worth_foundational::facade::OutboundDecision;
                 use worth_query_host::facade::primary_graph::WorthQueryExternalDispatchPreparationDenial;
                 assert!(matches!(
-                    graph.require_environment_dispatch_for_test(fork_branch, &original),
+                    graph.require_environment_dispatch_for_test(fork_branch, &original, &phase, &scope),
                     Err(WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(OutboundDecision::Quarantine))
                 ));
                 let execution = phase.checked_execution_request_for(graph.product_runtime()).unwrap();
@@ -121,6 +121,82 @@ fn a_quarantined_retry_keeps_the_homes_pending_dispatch_provenance() {
             })
             .unwrap();
         assert_eq!(world.spy.contacts(), [pending]);
+    });
+}
+
+#[test]
+fn a_retry_refused_after_revocation_keeps_the_forks_pending_dispatch() {
+    use dispatch::{inbound_action::InboundNoticeIntent, notify::BalanceNoticeEffect};
+    use worth_foundational::facade::OutboundDecision;
+    use worth_query_host::facade::primary_graph::WorthQueryExternalDispatchPreparationDenial;
+
+    struct AwaitingReply(Arc<ProviderSpy>);
+    impl WorthQueryExternalEffectTransport for AwaitingReply {
+        fn dispatch(&self, request: WorthQueryExternalDispatchRequest<'_>) -> Outcome {
+            self.0.dispatch(request);
+            Outcome::Acknowledged
+        }
+    }
+
+    before_any_provider(|world| {
+        let graph = world.home.primary_graph();
+        graph
+            .install_external_effect_transport(Arc::new(AwaitingReply(world.spy.clone())))
+            .expect("the rail attaches once");
+        let fork = world
+            .session()
+            .branches()
+            .fork_environment(
+                ForkSpec::scoped_live("pending").admit(BalanceNoticeEffect::reference()),
+            )
+            .expect("the seeded balance grants the ability");
+        let (_, scope) = pending_support::scope();
+        let principal = world.principal();
+        let session = fork.session(&principal, &scope).unwrap();
+        let outcome = session
+            .request(&scope)
+            .advanced()
+            .mutate(InboundNoticeIntent(8))
+            .without_source()
+            .idempotency(&1)
+            .execute_in_program(
+                world.home.runtime(),
+                worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+            )
+            .expect("the fork commits the inbound-capable effect");
+        let receipt = outcome.receipt().expect("the committed receipt");
+        let record = receipt.dispatch_outbox().expect("the co-committed outbox");
+        let correlation = *record.correlation();
+        assert_eq!(world.spy.contacts(), [*correlation.bytes()]);
+
+        let (production, refused) = world.audit(&world.session(), 2, 8);
+        assert_eq!(refused, None, "production commits the revocation");
+        graph
+            .with_application_advancement(&scope, |phase| {
+                let original = graph
+                    .observe_committed_dispatch_outbox_by_correlation(&phase, &correlation)
+                    .expect("the first contact still awaits a response");
+                let acting = &original.commit_reference().branch_id;
+                assert!(matches!(
+                    graph.require_environment_dispatch_for_test(acting, &original, &phase, &scope),
+                    Err(
+                        WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(
+                            OutboundDecision::EffectQuarantinedByForkPolicy
+                        )
+                    )
+                ));
+            })
+            .unwrap();
+        assert_eq!(world.spy.contacts(), [*correlation.bytes(), production]);
+        drop(session);
+
+        let (_, refusal) = fork
+            .discard(&world.auth())
+            .expect_err("the send still awaits settlement");
+        assert!(matches!(
+            refusal,
+            ForkDenial::UnsettledBranchEffects(tokens) if tokens == [*correlation.bytes()]
+        ));
     });
 }
 

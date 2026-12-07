@@ -1,10 +1,11 @@
 //! The canonical frame of one catalog record.
 use super::manifest::{
-    isolation_of, isolation_tag, principals_of, principals_tag, MAXIMUM_TEXT_BYTES,
+    is_scoped, isolation_of, isolation_tag, principals_of, principals_tag, MAXIMUM_EFFECT_CLASSES,
+    MAXIMUM_EFFECT_CLASS_BYTES, MAXIMUM_TEXT_BYTES,
 };
 use super::{HomeForkDenial as Denial, HomeForkForker, HomeForkId, HomeForkManifest};
 use sha2::{Digest, Sha256};
-use worth_foundational::facade::{HomeIdentity, HomeIncarnationDomain};
+use worth_foundational::facade::{ForkEffectScope, HomeIdentity, HomeIncarnationDomain};
 use worth_runtime_world::facade::PinId;
 
 const MAGIC: &[u8; 8] = b"WRTHFORK";
@@ -12,9 +13,14 @@ const VERSION: u16 = 1;
 const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8;
 const CHECKSUM_BYTES: usize = 32;
 
-/// No frame holds more than a declaration's four bounded texts.
-pub(super) const MAXIMUM_FRAME_BYTES: u64 =
-    (HEADER_BYTES + CHECKSUM_BYTES + 4 * (4 + MAXIMUM_TEXT_BYTES) + 128) as u64;
+/// No frame holds more than a declaration's four bounded texts and its
+/// bounded effect scope.
+pub(super) const MAXIMUM_FRAME_BYTES: u64 = (HEADER_BYTES
+    + CHECKSUM_BYTES
+    + 4 * (4 + MAXIMUM_TEXT_BYTES)
+    + 4
+    + MAXIMUM_EFFECT_CLASSES * (4 + MAXIMUM_EFFECT_CLASS_BYTES)
+    + 128) as u64;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum HomeForkRecord {
@@ -72,8 +78,20 @@ fn tagged(tag: u8, fork: HomeForkId, out: &mut Vec<u8>) {
 }
 
 pub(super) fn manifest_len(manifest: &HomeForkManifest) -> usize {
-    // Four sized texts, domain, isolation/principal tags and three optional u64s.
-    4 * 4
+    // Four sized texts, domain, isolation/principal tags, the scope a scoped
+    // isolation carries and three optional u64s.
+    let scope = match is_scoped(manifest.isolation) {
+        true => {
+            4 + manifest
+                .effects
+                .classes()
+                .map(|class| 4 + class.len())
+                .sum::<usize>()
+        }
+        false => 0,
+    };
+    scope
+        + 4 * 4
         + manifest.name.len()
         + manifest.branch.len()
         + manifest.forker.issuer().len()
@@ -95,6 +113,13 @@ pub(super) fn encode_manifest(manifest: &HomeForkManifest, out: &mut Vec<u8>) {
     }
     out.extend_from_slice(&manifest.domain.bytes());
     out.push(isolation_tag(manifest.isolation));
+    if is_scoped(manifest.isolation) {
+        out.extend_from_slice(&(manifest.effects.classes().len() as u32).to_le_bytes());
+        for class in manifest.effects.classes() {
+            out.extend_from_slice(&(class.len() as u32).to_le_bytes());
+            out.extend_from_slice(class.as_bytes());
+        }
+    }
     out.push(principals_tag(manifest.principals));
     for value in [
         manifest.parent.map(|parent| parent.0),
@@ -167,6 +192,10 @@ pub(super) fn decode_manifest(input: &mut Input<'_>) -> Result<HomeForkManifest,
         [input.text()?, input.text()?, input.text()?, input.text()?];
     let domain = HomeIncarnationDomain::from_entropy(input.array()?).ok_or(Denial::Malformed)?;
     let isolation = isolation_of(input.byte()?).ok_or(Denial::Malformed)?;
+    let effects = match is_scoped(isolation) {
+        true => decode_scope(input)?,
+        false => ForkEffectScope::empty(),
+    };
     let principals = principals_of(input.byte()?).ok_or(Denial::Malformed)?;
     let parent = input.optional()?.map(HomeForkId);
     let clock_unix_nanos = input.optional()?;
@@ -175,6 +204,7 @@ pub(super) fn decode_manifest(input: &mut Input<'_>) -> Result<HomeForkManifest,
         name,
         domain,
         isolation,
+        effects,
         principals,
         branch,
         parent,
@@ -184,7 +214,28 @@ pub(super) fn decode_manifest(input: &mut Input<'_>) -> Result<HomeForkManifest,
     })
 }
 
+/// A scope recorded in canonical order: each class once, ascending.
+fn decode_scope(input: &mut Input<'_>) -> Result<ForkEffectScope, Denial> {
+    let count = u32::from_le_bytes(input.array()?) as usize;
+    if count > MAXIMUM_EFFECT_CLASSES {
+        return Err(Denial::Malformed);
+    }
+    let mut classes: Vec<String> = Vec::with_capacity(count);
+    for _ in 0..count {
+        let class = input.bounded_text(MAXIMUM_EFFECT_CLASS_BYTES)?;
+        if class.is_empty() || classes.last().is_some_and(|prior| *prior >= class) {
+            return Err(Denial::Malformed);
+        }
+        classes.push(class);
+    }
+    Ok(classes.into_iter().collect())
+}
+
 pub(super) struct Input<'a>(pub(super) &'a [u8]);
+
+#[cfg(test)]
+#[path = "record_scope_tests.rs"]
+mod scope_tests;
 
 impl<'a> Input<'a> {
     pub(super) fn take(&mut self, count: usize) -> Result<&'a [u8], Denial> {
@@ -217,8 +268,12 @@ impl<'a> Input<'a> {
     }
 
     fn text(&mut self) -> Result<String, Denial> {
+        self.bounded_text(MAXIMUM_TEXT_BYTES)
+    }
+
+    fn bounded_text(&mut self, maximum: usize) -> Result<String, Denial> {
         let length = u32::from_le_bytes(self.array()?) as usize;
-        if length > MAXIMUM_TEXT_BYTES {
+        if length > maximum {
             return Err(Denial::Malformed);
         }
         std::str::from_utf8(self.take(length)?)

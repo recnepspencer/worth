@@ -9,6 +9,10 @@ use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial;
 
+use worth_query_admission::facade::authenticated_principal::{
+    WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
+};
+use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::WorthQueryScopedEffectAuthority;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
@@ -25,6 +29,28 @@ pub fn install_home_environments<S>(
         .inner
         .product_runtime
         .install_environment_governance(environments)
+}
+
+/// Install the Home's scoped fork authority, once, before any scoped fork
+/// sends. Every later contact of a scoped fork is judged by it.
+pub fn install_home_scoped_effect_authority<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    authority: WorthQueryScopedEffectAuthority<S>,
+) -> bool {
+    application.inner.install_scoped_effect_authority(authority)
+}
+
+/// Whether `principal` holds `authority`'s ability over `class`, judged in
+/// live production now. A class `authority` does not govern is refused.
+pub fn home_scoped_effect_permitted<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    authority: &WorthQueryScopedEffectAuthority<S>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    request: &WorthQueryRequestScope,
+    principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
+    class: &str,
+) -> bool {
+    authority.permits_principal(&application.inner, phase, request, principal, class)
 }
 
 /// The branch's current head, observed for as long as the caller keeps it.
@@ -132,6 +158,22 @@ pub(super) fn drive_creation(
             Err(_) => return Err(Denial::Unsettled),
         }
     }
+}
+
+/// The effects committed on the observed branch occurrence whose dispatch
+/// still awaits its external owner's terminal answer, in correlation order.
+/// The custody that keeps the branch from closing names exactly these.
+pub fn home_branch_unsettled_effects<S>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    branch: &ProductBranchObservation,
+) -> Vec<[u8; 32]> {
+    application
+        .inner
+        .primary_provider
+        .outstanding_dispatches_for_branch(branch.lifecycle_incarnation())
+        .into_iter()
+        .map(|correlation| *correlation.bytes())
+        .collect()
 }
 
 /// One external effect a branch can see, and the branch that committed it.

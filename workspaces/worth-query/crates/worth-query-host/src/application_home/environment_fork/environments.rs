@@ -115,6 +115,7 @@ impl EnvironmentForks {
         let environment = Arc::new(GovernedEnvironment::new(
             entry.manifest.domain,
             entry.manifest.isolation,
+            Arc::new(entry.manifest.effects.clone()),
             entry.manifest.principals,
             Arc::from([]),
             forkers.into(),
@@ -166,6 +167,7 @@ impl EnvironmentForks {
         governed.environment = Arc::new(GovernedEnvironment::new(
             environment.domain(),
             environment.isolation(),
+            Arc::clone(environment.effects()),
             environment.principals(),
             origins.into(),
             environment.forkers().into(),

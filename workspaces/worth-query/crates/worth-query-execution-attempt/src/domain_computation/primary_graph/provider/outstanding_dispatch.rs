@@ -164,6 +164,27 @@ impl OutstandingDispatchOwner {
             .contains_key(&incarnation)
     }
 
+    /// The dispatches still outstanding on one branch occurrence, in
+    /// correlation order.
+    pub(super) fn branch_correlations(
+        &self,
+        incarnation: ProductBranchIncarnation,
+    ) -> Vec<ExternalEffectCorrelationIdentity> {
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !entries.by_branch.contains_key(&incarnation) {
+            return Vec::new();
+        }
+        entries
+            .by_correlation
+            .iter()
+            .filter(|(_, entry)| entry.incarnation == incarnation)
+            .map(|(correlation, _)| *correlation)
+            .collect()
+    }
+
     pub(super) fn release_terminal(
         &self,
         terminal: &WorthQueryInboundTerminalOwnerResult,

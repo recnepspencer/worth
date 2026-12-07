@@ -94,6 +94,7 @@ fn branch(
                 .set(Arc::new(GovernedEnvironment::new(
                     HomeIncarnationDomain::from_entropy([91; 32]).unwrap(),
                     EnvironmentIsolation::sandboxed(OutboundPosture::Captured),
+                    Arc::default(),
                     ForkPrincipalPolicy::InheritProdPrincipals,
                     Arc::from([origin]),
                     Arc::<[WorthQueryExternalPrincipalIdentity]>::from([external

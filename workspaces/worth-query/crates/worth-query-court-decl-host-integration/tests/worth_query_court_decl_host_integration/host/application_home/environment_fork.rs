@@ -4,6 +4,8 @@
 mod isolation;
 mod listing;
 mod reopening_isolation;
+mod scoped_authority;
+mod scoped_effects;
 use super::*;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -26,15 +28,22 @@ type DispatchHome = WorthQueryApplicationHome<DispatchHomeSchema, DispatchHomePr
 type DispatchSession<'a> = WorthQueryHostSession<'a, DispatchHomeSchema, DispatchHomeProgram>;
 type Sandbox = Fork<DispatchHomeProgram, Sandboxed>;
 
-/// The external owner: it completes and remembers every effect that reaches it.
+/// The external owner: it completes and remembers every effect that reaches
+/// it, and the environment each one came from.
 #[derive(Default)]
 struct ProviderSpy {
     contacts: Mutex<Vec<[u8; 32]>>,
+    origins: Mutex<Vec<Option<worth_foundational::facade::HomeIncarnationDomain>>>,
 }
 
 impl ProviderSpy {
     fn contacts(&self) -> Vec<[u8; 32]> {
         self.contacts.lock().unwrap().clone()
+    }
+
+    /// The environment of each contact, in contact order; `None` is production.
+    fn origins(&self) -> Vec<Option<worth_foundational::facade::HomeIncarnationDomain>> {
+        self.origins.lock().unwrap().clone()
     }
 }
 
@@ -44,6 +53,7 @@ impl WorthQueryExternalEffectTransport for ProviderSpy {
             .lock()
             .unwrap()
             .push(*request.correlation_token());
+        self.origins.lock().unwrap().push(request.environment());
         Outcome::Completed
     }
 }
@@ -129,21 +139,34 @@ impl World {
         key: u64,
         balance: u64,
     ) -> ([u8; 32], Option<String>) {
-        let outcome = self
-            .attempt(session, key, balance)
-            .expect("the notifying mutation is admitted");
-        let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = outcome else {
-            panic!("one genuine notifying commit: {outcome:?}");
-        };
-        let effect = *receipt
-            .dispatch_outbox()
-            .expect("the emission is co-committed")
-            .correlation()
-            .bytes();
-        let refused = receipt
-            .external_dispatch_preparation_denial()
-            .map(|denial| format!("{denial:?}"));
-        (effect, refused)
+        emitted(
+            self.attempt(session, key, balance)
+                .expect("the notifying mutation is admitted"),
+        )
+    }
+
+    /// Commit one auditing mutation on the session's branch: its effect is a
+    /// class of its own. Returns the effect and why the Home did not send it.
+    fn audit(
+        &self,
+        session: &DispatchSession<'_>,
+        key: u64,
+        balance: u64,
+    ) -> ([u8; 32], Option<String>) {
+        let scope = pending_support::scope().1;
+        emitted(
+            session
+                .request(&scope)
+                .advanced()
+                .mutate(dispatch::audit::NotifyAccountAudit { balance })
+                .without_source()
+                .idempotency(&key)
+                .execute_in_program(
+                    self.home.runtime(),
+                    worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+                )
+                .expect("the auditing mutation is admitted"),
+        )
     }
 
     fn attempt(
@@ -216,6 +239,23 @@ impl World {
         }
         Self::open(Some(path), false, self.handlers)
     }
+}
+
+/// The effect one genuine committing mutation emitted, and why its Home did
+/// not send it.
+fn emitted(outcome: WorthQueryApplicationMutationOutcome<(), u64>) -> ([u8; 32], Option<String>) {
+    let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = outcome else {
+        panic!("one genuine emitting commit: {outcome:?}");
+    };
+    let effect = *receipt
+        .dispatch_outbox()
+        .expect("the emission is co-committed")
+        .correlation()
+        .bytes();
+    let refused = receipt
+        .external_dispatch_preparation_denial()
+        .map(|denial| format!("{denial:?}"));
+    (effect, refused)
 }
 
 fn open_home(path: Option<&Path>, seed: bool, handlers: &Arc<AtomicUsize>) -> DispatchHome {

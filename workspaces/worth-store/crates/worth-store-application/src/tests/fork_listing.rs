@@ -34,6 +34,7 @@ fn publish(
                 name: name.into(),
                 domain: HomeForkCatalog::mint_domain().unwrap(),
                 isolation: EnvironmentIsolation::sandboxed(OutboundPosture::Captured),
+                effects: Default::default(),
                 principals: ForkPrincipalPolicy::InheritProdPrincipals,
                 branch: format!("fork/{name}"),
                 parent: None,

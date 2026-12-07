@@ -13,7 +13,7 @@ pub enum EnvironmentPosture {
     Live,
 }
 
-/// What a sandbox does with an external effect one of its commits declares.
+/// What a fork does with an external effect one of its commits declares.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum OutboundPosture {
     /// Keep the payload in the fork and contact no provider.
@@ -23,6 +23,9 @@ pub enum OutboundPosture {
     /// Contact the provider for effects this fork originates. Inherited
     /// effects stay quarantined.
     LiveOutboundOverride,
+    /// Contact the provider for effects this fork originates whose class its
+    /// recorded effect scope admits. Every other class stays in the fork.
+    Scoped,
 }
 
 /// Who may act inside a sandbox. The forker's ceiling applies either way.
@@ -40,6 +43,8 @@ pub enum OutboundDecision {
     Block,
     /// Another environment owns the effect.
     Quarantine,
+    /// The owning fork's effect scope does not admit the effect's class.
+    EffectQuarantinedByForkPolicy,
 }
 
 /// A fork's immutable isolation.
@@ -73,12 +78,22 @@ impl EnvironmentIsolation {
         self.outbound
     }
 
+    /// The same posture, sending only the classes an effect scope admits.
+    pub const fn scoped(self) -> Self {
+        Self {
+            posture: self.posture,
+            outbound: OutboundPosture::Scoped,
+        }
+    }
+
     /// Decide an effect owned by the environment `owner` isolates, asked for
-    /// by `acting`. `None` is production.
+    /// by `acting`. `None` is production. `admitted` says whether the owner's
+    /// effect scope admits the effect's class; only a scoped owner reads it.
     pub fn decide<Environment: PartialEq>(
         acting: &Environment,
         owner: &Environment,
         isolation: Option<Self>,
+        admitted: bool,
     ) -> OutboundDecision {
         if acting != owner {
             return OutboundDecision::Quarantine;
@@ -89,12 +104,16 @@ impl EnvironmentIsolation {
                 OutboundPosture::Captured => OutboundDecision::Capture,
                 OutboundPosture::Blocked => OutboundDecision::Block,
                 OutboundPosture::LiveOutboundOverride => OutboundDecision::Dispatch,
+                OutboundPosture::Scoped if admitted => OutboundDecision::Dispatch,
+                OutboundPosture::Scoped => OutboundDecision::EffectQuarantinedByForkPolicy,
             },
         }
     }
 
     /// Whether a fork of an environment isolated by `parent` may be isolated
-    /// by `self`. A child never reaches further than its parent.
+    /// by `self`. A child never reaches further than its parent. Only an
+    /// unrestricted parent may have a scoped child: one scope cannot be
+    /// compared with another here, so a scoped parent's children send nothing.
     pub const fn admits_under(self, parent: Option<Self>) -> bool {
         match parent {
             None => true,
@@ -108,7 +127,9 @@ impl EnvironmentIsolation {
                     (parent.outbound, self.outbound),
                     (OutboundPosture::LiveOutboundOverride, _)
                         | (
-                            OutboundPosture::Captured | OutboundPosture::Blocked,
+                            OutboundPosture::Captured
+                                | OutboundPosture::Blocked
+                                | OutboundPosture::Scoped,
                             OutboundPosture::Captured | OutboundPosture::Blocked
                         )
                 );

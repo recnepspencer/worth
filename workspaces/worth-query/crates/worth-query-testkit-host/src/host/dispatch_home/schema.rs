@@ -1,8 +1,8 @@
 //! The dispatching Home declaration over the shared Home account records.
 use super::notify::{BalanceNoticeEffect, NotifyBalance, NotifyBalanceBinding, NotifyHandler};
 pub use crate::facade::host::application_home::schema::{
-    Account, AccountIdentity, AccountOwner, ExternalIdentity, ExternalMapping, HomeRecords, MappingTarget,
-    Principal, PrincipalIdentity,
+    Account, AccountIdentity, AccountOwner, ExternalIdentity, ExternalMapping, HomeRecords,
+    MappingTarget, Principal, PrincipalIdentity,
 };
 use worth_query_decl::facade::{
     application_schema::{
@@ -18,8 +18,8 @@ use worth_query_host::facade::{
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::{
         WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
-        WorthQueryApplicationPrincipalKey, WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
-        WorthQueryPrimaryGraphInstallationDenial,
+        WorthQueryApplicationPrincipalKey, WorthQueryApplicationRelationSeed,
+        WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
     },
 };
 
@@ -54,6 +54,9 @@ impl ApplicationSchemaContribution<DispatchHomeSchema> for DispatchSurface {
         BalanceNoticeEffect,
         NotifyBalance,
         NotifyBalanceBinding,
+        super::audit::AuditNoticeEffect,
+        super::audit::NotifyAudit,
+        super::audit::NotifyAuditBinding,
         super::recoverable::RecoverableNotice,
         super::recoverable::RecoverableNoticeBinding,
         super::inbound_source::InboundSourceSlots,
@@ -67,6 +70,9 @@ impl WorthQueryApplicationContribution<DispatchHomeSchema> for DispatchSurface {
         setup: &mut WorthQueryApplicationContributionSetup<'_, DispatchHomeSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<NotifyBalanceBinding, _>(NotifyHandler(configuration.clone()))?;
+        setup.handler::<super::audit::NotifyAuditBinding, _>(super::audit::AuditHandler(
+            configuration.clone(),
+        ))?;
         setup.handler::<super::recoverable::RecoverableNoticeBinding, _>(
             super::recoverable::RecoverableNoticeHandler(configuration.clone()),
         )?;

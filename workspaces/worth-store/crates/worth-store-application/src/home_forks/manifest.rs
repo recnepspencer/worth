@@ -1,13 +1,17 @@
 //! What a fork was declared to be. Nothing here changes after declaration.
 use super::{HomeForkDenial as Denial, HomeForkId};
 use worth_foundational::facade::{
-    EnvironmentIsolation, EnvironmentPosture, ForkPrincipalPolicy, HomeIncarnationDomain,
-    HomeSeparatedIdentity, OutboundPosture,
+    EnvironmentIsolation, EnvironmentPosture, ForkEffectScope, ForkPrincipalPolicy,
+    HomeIncarnationDomain, HomeSeparatedIdentity, OutboundPosture,
 };
 use worth_runtime_world::facade::PinScope;
 
 /// The bound on each recorded text.
 pub(super) const MAXIMUM_TEXT_BYTES: usize = 1024;
+/// The bound on the classes one scoped fork admits.
+pub(super) const MAXIMUM_EFFECT_CLASSES: usize = 32;
+/// The bound on one admitted class's identifier.
+pub(super) const MAXIMUM_EFFECT_CLASS_BYTES: usize = 256;
 
 /// The external identity that created a fork, recorded so its own authority
 /// keeps bounding the fork after reopening.
@@ -37,6 +41,8 @@ pub struct HomeForkManifest {
     /// Minted for this fork alone; separates its identities from its origin's.
     pub domain: HomeIncarnationDomain,
     pub isolation: EnvironmentIsolation,
+    /// The classes a scoped fork sends. Empty unless the isolation is scoped.
+    pub effects: ForkEffectScope,
     pub principals: ForkPrincipalPolicy,
     /// The product branch the fork owns, reserved before it exists.
     pub branch: String,
@@ -72,16 +78,39 @@ impl HomeForkManifest {
         if texts.iter().any(|text| text.len() > MAXIMUM_TEXT_BYTES) {
             return Err(Denial::NameTooLong);
         }
-        Ok(())
+        if self.effects.classes().any(str::is_empty) {
+            return Err(Denial::NameEmpty);
+        }
+        if self.effects.classes().len() > MAXIMUM_EFFECT_CLASSES
+            || self
+                .effects
+                .classes()
+                .any(|class| class.len() > MAXIMUM_EFFECT_CLASS_BYTES)
+        {
+            return Err(Denial::NameTooLong);
+        }
+        match is_scoped(self.isolation) || self.effects.is_empty() {
+            true => Ok(()),
+            false => Err(Denial::Malformed),
+        }
     }
 }
 
+/// Whether the isolation sends only the classes its manifest's scope admits.
+pub(super) const fn is_scoped(isolation: EnvironmentIsolation) -> bool {
+    matches!(isolation.outbound(), OutboundPosture::Scoped)
+}
+
+/// One tag per isolation a fork can be declared with. A scoped isolation's
+/// tag is followed by its admitted classes; no other tag is.
 pub(super) const fn isolation_tag(isolation: EnvironmentIsolation) -> u8 {
     match (isolation.posture(), isolation.outbound()) {
+        (EnvironmentPosture::Live, OutboundPosture::Scoped) => 4,
         (EnvironmentPosture::Live, _) => 0,
         (EnvironmentPosture::Sandboxed, OutboundPosture::Captured) => 1,
         (EnvironmentPosture::Sandboxed, OutboundPosture::Blocked) => 2,
         (EnvironmentPosture::Sandboxed, OutboundPosture::LiveOutboundOverride) => 3,
+        (EnvironmentPosture::Sandboxed, OutboundPosture::Scoped) => 5,
     }
 }
 
@@ -91,6 +120,8 @@ pub(super) const fn isolation_of(tag: u8) -> Option<EnvironmentIsolation> {
         1 => EnvironmentIsolation::sandboxed(OutboundPosture::Captured),
         2 => EnvironmentIsolation::sandboxed(OutboundPosture::Blocked),
         3 => EnvironmentIsolation::sandboxed(OutboundPosture::LiveOutboundOverride),
+        4 => EnvironmentIsolation::live().scoped(),
+        5 => EnvironmentIsolation::sandboxed(OutboundPosture::Scoped),
         _ => return None,
     })
 }

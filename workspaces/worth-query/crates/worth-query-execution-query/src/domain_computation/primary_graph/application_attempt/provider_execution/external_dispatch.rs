@@ -125,8 +125,13 @@ where
                 &self.product_runtime.owner_ref().inspection_port(),
             )
             .map_err(WorthQueryExternalRedispatchDenial::OwnerReadDenied)?;
-        self.require_environment_dispatch(admission.graph_work_branch(), &committed)
-            .map_err(WorthQueryExternalDispatchPreparationDenial::redispatch_denial)?;
+        self.require_environment_dispatch(
+            admission.graph_work_branch(),
+            &committed,
+            phase,
+            admission.publication_request(),
+        )
+        .map_err(WorthQueryExternalDispatchPreparationDenial::redispatch_denial)?;
         let Some(transport) = self.aftermath.external_effect_transport.get() else {
             return Err(WorthQueryExternalRedispatchDenial::TransportNotInstalled);
         };
@@ -184,8 +189,12 @@ where
                 }
             };
         let Some(transport) = transport else {
-            let contained = self
-                .require_environment_dispatch(&committed.commit_reference().branch_id, &committed);
+            let contained = self.require_environment_dispatch(
+                &committed.commit_reference().branch_id,
+                &committed,
+                phase,
+                request,
+            );
             return WorthQueryApplicationCommitOutcome::Committed(match contained {
                 Ok(()) => receipt,
                 Err(denial) => receipt.with_external_dispatch_preparation_denial(denial),
@@ -222,8 +231,10 @@ mod court_doors_for_test {
             &self,
             acting: &worth_relational::facade::history::BranchId,
             committed: &crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation,
+            phase: &WorthQueryAdvancementPhase<'_>,
+            request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
         ) -> Result<(), WorthQueryExternalDispatchPreparationDenial> {
-            self.require_environment_dispatch(acting, committed)
+            self.require_environment_dispatch(acting, committed, phase, request)
         }
 
         #[doc(hidden)]

@@ -64,9 +64,11 @@ pub use crate::domain_computation::primary_graph::home_branch_catalog::{
 };
 pub use crate::domain_computation::primary_graph::home_environments::{
     create_environment_branch, home_branch_observation, home_branch_outbound_effects,
-    home_product_branch, install_home_environments, WorthQueryBranchOutboundEffect,
-    WorthQueryEnvironmentBranchDenial,
+    home_branch_unsettled_effects, home_product_branch, home_scoped_effect_permitted,
+    install_home_environments, install_home_scoped_effect_authority,
+    WorthQueryBranchOutboundEffect, WorthQueryEnvironmentBranchDenial,
 };
+pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::WorthQueryScopedEffectAuthority;
 pub use crate::domain_computation::primary_graph::home_world_management::{
     fork_home_retained_branch, home_world_ports, WorthQueryRetainedBranchForkDenial,
 };

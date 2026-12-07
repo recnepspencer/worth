@@ -1,5 +1,6 @@
 //! The active fixture principal may dispatch and settle effects for its own account.
 use super::{
+    audit::NotifyAudit,
     inbound_source::{AtomicNotice, InboundNotice, InboundSibling, OtherSourceNotice},
     notify::NotifyBalance,
     recoverable::RecoverableNotice,
@@ -15,6 +16,7 @@ pub(super) struct OperateAccount;
 struct AccountOwnerPolicy;
 
 impl OperationRequiresAbility<NotifyBalance> for OperateAccount {}
+impl OperationRequiresAbility<NotifyAudit> for OperateAccount {}
 impl OperationRequiresAbility<RecoverableNotice> for OperateAccount {}
 impl OperationRequiresAbility<InboundNotice> for OperateAccount {}
 impl OperationRequiresAbility<InboundSibling> for OperateAccount {}
@@ -51,6 +53,7 @@ impl Registration<DispatchHomeSchema> for DispatchAuthorization {
             .ability(ability)
             .ability_policy(ability, policy, [owner])
             .operation_requires_ability(NotifyBalance::reference(), ability)
+            .operation_requires_ability(NotifyAudit::reference(), ability)
             .operation_requires_ability(RecoverableNotice::reference(), ability)
             .operation_requires_ability(InboundNotice::reference(), ability)
             .operation_requires_ability(InboundSibling::reference(), ability)
