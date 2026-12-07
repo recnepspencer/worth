@@ -14,7 +14,8 @@ use worth_query_declaration::facade::cross_branch_projection::{
 };
 use worth_query_execution_query::facade::primary_graph::cross_branch::{
     map_head, rebuild_heads, verify_journal, CrossBranchCustody, CrossBranchGlobalPort,
-    CrossBranchJournalCheck, ProjectedFields, ProjectedHeadLoader, WorthQueryCrossBranchProjection,
+    CrossBranchJournalCheck, PendingCrossBranchInstall, ProjectedFields, ProjectedHeadLoader,
+    WorthQueryCrossBranchProjection,
 };
 
 /// Why a projection was not installed. Nothing was installed.
@@ -115,17 +116,17 @@ where
             worth_query_execution_query::facade::primary_graph::cross_branch::NoGlobalRecords,
         ),
     };
-    projection
+    // Dropped unconfirmed on any refusal below, the install is withdrawn.
+    let pending: PendingCrossBranchInstall<'_, P> = projection
         .install(heads, port, loader)
         .map_err(Denial::Rebuild)?;
     if !ports
         .branch_port()
         .install_head_move_provider(projection.clone())
     {
-        projection.withdraw_install();
         return Err(Denial::WorldAlreadyAdmitting);
     }
-    projection.confirm_admitting();
+    pending.confirm();
     if let Some(global) = global.filter(|_| projection.key_scope_names().is_some()) {
         global.register_cross_branch_custody(projection.clone());
     }

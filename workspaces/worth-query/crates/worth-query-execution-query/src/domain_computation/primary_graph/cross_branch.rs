@@ -10,6 +10,7 @@ mod engine;
 mod entry;
 mod global_reads;
 mod head_rows;
+mod pending_install;
 mod reads;
 mod rebuild;
 mod reduction;
@@ -18,6 +19,7 @@ mod validated;
 pub use commit_rule::CrossBranchCommitRule;
 pub use declared::CrossBranchInvariants;
 pub use engine::{CrossBranchGlobalPort, WorthQueryCrossBranchProjection};
+pub use pending_install::PendingCrossBranchInstall;
 pub use global_reads::{GlobalCrossBranchReads, GlobalField, NoGlobalRecords};
 pub use head_rows::{map_head, ProjectedFields, ProjectedHeadLoader};
 pub use reads::{

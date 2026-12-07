@@ -5,6 +5,7 @@ use super::declared::{
 };
 use super::entry;
 use super::head_rows::ProjectedHeadLoader;
+use super::pending_install::PendingCrossBranchInstall;
 pub(super) use super::reduction::reduce;
 use super::validated::ValidatedCommits;
 use std::panic::RefUnwindSafe;
@@ -47,7 +48,7 @@ pub(super) struct State<P: WorthCrossBranchProjectionSpec> {
     /// The Home the heads were rebuilt on, withdrawn if it refuses them.
     pub(super) installed: Option<Installed>,
     /// Commits mapped once at validation, kept until each publishes.
-    validated: ValidatedCommits<Vec<MappedEntity<P>>>,
+    pub(super) validated: ValidatedCommits<Vec<MappedEntity<P>>>,
 }
 
 /// The installing Home's global revision and head loader.
@@ -96,14 +97,14 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
 
     /// Installs heads rebuilt from every live branch, the Home's global
     /// revision and the loader of heads selected later. Refused if already
-    /// installed. It judges commits at once, but no principal reads it until
-    /// `confirm_admitting`.
+    /// installed. It judges commits at once; no principal reads it until the
+    /// returned install is confirmed, and dropping it unconfirmed withdraws it.
     pub fn install(
         &self,
         heads: CrossBranchProjectionHeads<P>,
         global: Arc<dyn CrossBranchGlobalPort>,
         loader: ProjectedHeadLoader,
-    ) -> Result<(), CrossBranchInvariantRefusal> {
+    ) -> Result<PendingCrossBranchInstall<'_, P>, CrossBranchInvariantRefusal> {
         let mut state = self.state();
         if state.heads.is_some() || state.installed.is_some() {
             return Err(CrossBranchInvariantRefusal {
@@ -117,22 +118,7 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
             loader: Arc::new(loader),
             admitting: false,
         });
-        Ok(())
-    }
-
-    /// The Home's World now admits every head move through the projection.
-    pub fn confirm_admitting(&self) {
-        if let Some(installed) = self.state().installed.as_mut() {
-            installed.admitting = true;
-        }
-    }
-
-    /// The Home refused to admit through the projection: nothing of the
-    /// install remains, and it may be installed again.
-    pub fn withdraw_install(&self) {
-        let mut state = self.state();
-        state.heads = None;
-        state.installed = None;
+        Ok(PendingCrossBranchInstall::new(self))
     }
 
     /// Judges a proposed commit before Relational writes it, and keeps its
