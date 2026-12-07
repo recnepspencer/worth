@@ -81,17 +81,24 @@ where
                 )
             })
             .collect();
-        let mut selections = Vec::with_capacity(heads.len());
+        let mut observed = Vec::with_capacity(heads.len());
         for head in &heads {
             let basis = head.basis().relational_basis();
             let selection =
                 map_head::<P>(runtime, execution, basis, kind, &fields).map_err(Denial::Rebuild)?;
             let branch = worth_runtime_world::facade::observed_branch(basis);
-            selections.push((branch, head.selected_commit().clone(), selection));
+            let generation = basis.descriptor().reference().generation();
+            observed.push((
+                generation,
+                (branch, head.selected_commit().clone(), selection),
+            ));
         }
         // Product references sharing one Relational branch (exact reuse) may
-        // pin older heads; the branch's live selection is its newest head.
-        selections.sort_by_key(|(_, head, _)| std::cmp::Reverse(head.ordinal()));
+        // pin older heads. The branch's live selection is the head observed at
+        // its latest reference generation, which every commit, undo and redo
+        // advances, so an undone head never outranks the branch's live one.
+        observed.sort_by_key(|(generation, _)| std::cmp::Reverse(*generation));
+        let selections: Vec<_> = observed.into_iter().map(|(_, head)| head).collect();
         let loader = ProjectedHeadLoader::new(handle.weak_relational_runtime(), kind, fields);
         Ok((selections, loader))
     })?;

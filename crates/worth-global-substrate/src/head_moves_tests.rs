@@ -214,3 +214,23 @@ fn holding_a_shared_branch_keeps_its_planned_contributions() {
     );
     heads.abandon(share);
 }
+
+#[test]
+fn a_child_forked_from_a_retired_parent_installs_from_the_retained_head() {
+    let mut heads = rooted();
+    commit(&mut heads, "b1", 10, 1, Some(40));
+    let retire = heads.plan(HeadMove::Retire { branch: "b1" }).unwrap();
+    heads.install(retire).unwrap();
+    assert_eq!(total(&heads, None), 0);
+
+    let fork = heads
+        .plan(HeadMove::Fork {
+            parent: "b1",
+            branch: "c",
+            head: 10,
+        })
+        .expect("a recovered child does not need its parent to be live");
+    assert_eq!(total(&heads, Some(&fork)), 40);
+    heads.install(fork).unwrap();
+    assert_eq!(total(&heads, None), 40);
+}

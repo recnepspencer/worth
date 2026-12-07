@@ -195,19 +195,17 @@ where
                     HashSet::new(),
                 ))
             }
-            HeadMove::Fork { parent, branch, .. } if parent == branch => {
-                self.active(&branch)?;
+            HeadMove::Fork { parent, branch, .. }
+                if parent == branch && self.branches.contains_key(&branch) =>
+            {
                 Ok(self.issue(branch, Effect::Hold, Vec::new(), HashSet::new()))
             }
-            HeadMove::Fork {
-                parent,
-                branch,
-                head,
-            } => {
-                // The child selects exactly the forked commit, which need
-                // not be the parent's current head.
+            HeadMove::Fork { branch, head, .. } => {
+                // The child selects exactly the forked commit, which need not
+                // be the parent's current head. The parent need not be live: a
+                // recovered child survives its retired parent, and World admits
+                // a live fork only while it holds the source.
                 self.inactive(&branch)?;
-                self.active(&parent)?;
                 let next = self
                     .retained
                     .get(&head)
