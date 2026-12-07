@@ -40,6 +40,10 @@ pub struct WorldHeadMove {
     /// The selected commit after the move; `None` when the branch retires.
     pub head: Option<CompositeCommitIdentity>,
     pub kind: WorldHeadMoveKind,
+    /// The Relational basis of a retained head the move selects, so a
+    /// provider can map a head it has not seen, such as one selected before
+    /// it was installed. `None` for commits and retirements.
+    pub selected: Option<worth_relational::facade::branch::AdmittedRelationalBranchBasis>,
 }
 
 impl WorldHeadMove {
@@ -53,6 +57,7 @@ impl WorldHeadMove {
             branch: relational_branch(moving),
             head: Some(selected.selected_commit().clone()),
             kind,
+            selected: Some(selected.basis().relational_basis().clone()),
         }
     }
 }
@@ -83,6 +88,7 @@ pub(crate) fn planned_fork_head_move(
         branch,
         head: Some(source.snapshot().selected_commit().clone()),
         kind: WorldHeadMoveKind::Fork { parent },
+        selected: Some(source.basis().relational_basis().clone()),
     }
 }
 

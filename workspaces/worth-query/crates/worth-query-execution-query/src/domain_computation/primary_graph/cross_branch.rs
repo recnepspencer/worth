@@ -8,11 +8,12 @@ mod commit_rule;
 mod engine;
 mod entry;
 mod global_reads;
+mod head_rows;
 mod rebuild;
+mod validated;
 
 pub use commit_rule::CrossBranchCommitRule;
-pub use engine::{
-    CrossBranchGlobalPort, CrossBranchInvariants, GlobalJudge, WorthQueryCrossBranchProjection,
-};
+pub use engine::{CrossBranchGlobalPort, CrossBranchInvariants, WorthQueryCrossBranchProjection};
 pub use global_reads::{GlobalCrossBranchReads, GlobalField, NoGlobalRecords};
-pub use rebuild::{rebuild_heads, rebuild_selection, verify_journal};
+pub use head_rows::{map_head, ProjectedFields, ProjectedHeadLoader};
+pub use rebuild::{rebuild_heads, verify_journal};

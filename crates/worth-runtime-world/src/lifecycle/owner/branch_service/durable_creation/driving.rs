@@ -69,11 +69,15 @@ where
         }
         if body.phase == CreationPhase::Prepared {
             // The selection record carries the fork admitted before owners
-            // forked; a creation resumed after readmission was planned by the
-            // rebuild that followed it.
-            let mut admitted = custody
-                .take_head_move()
-                .unwrap_or_else(crate::head_move::readmitted_head);
+            // forked. A retry after an unpublished offer admits it again.
+            let mut admitted = match custody.take_head_move() {
+                Some(admitted) => admitted,
+                None => crate::head_move::admit_head_move(
+                    self.state.head_moves.get(),
+                    &crate::head_move::planned_fork_head_move(&body.source, body.plan.relational()),
+                )
+                .map_err(|_| Denial::CrossBranchRefused)?,
+            };
             let _offer = admitted
                 .offer_durable(
                     &body.binding,
@@ -92,7 +96,11 @@ where
                         .acknowledge_disposition(actual);
                     body.phase = CreationPhase::Selected;
                 }
-                Err(Stop::Pending | Stop::Busy) => return Err(Denial::OwnerUnavailable),
+                Err(Stop::Pending | Stop::Busy) => {
+                    // The offer settled without effect; the retry re-admits.
+                    custody.forget_commit_admission();
+                    return Err(Denial::OwnerUnavailable);
+                }
                 Err(
                     Stop::Refused(_)
                     | Stop::Unresolved

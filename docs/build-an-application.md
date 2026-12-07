@@ -399,10 +399,12 @@ home.install_cross_branch_projection(&projection)?;
 
 A refused commit fails with the invariant's domain refusal and writes nothing.
 Undo, fork, delete and adoption refusals return the operation's typed
-cross-branch refusal and leave the head unchanged. Directory Homes journal each
-move's reachability change with the move in one WAL member; installing on a
-reopened Home rebuilds the projection from every branch head and checks it
-against that journal. See the [cross-branch court](../workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/application_home/global_substrate/cross_branch.rs).
+cross-branch refusal and leave the head unchanged; an undo or redo refusal is
+`UndoDenial::CrossBranchRefused { code }`. Directory Homes journal each move's
+reachability change with the move in one WAL member; installing on a reopened
+Home rebuilds the projection from every live and archived branch head and
+checks it against that journal. A later undo, redo or fork that selects an
+older retained head maps that head's rows when it is first selected. See the [cross-branch court](../workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/application_home/global_substrate/cross_branch.rs).
 
 Seed global records and relations with
 `WorthQueryHomeConfig::with_global_initial_state`. Include the global principal

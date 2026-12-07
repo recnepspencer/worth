@@ -4,6 +4,7 @@ pub(super) mod projection;
 use super::world::*;
 use std::sync::Arc;
 use worth_query_host::facade::branches::{BranchEntry, BranchName};
+use worth_query_host::facade::undo::UndoDenial;
 
 fn opened(
     path: Option<&std::path::Path>,
@@ -93,7 +94,7 @@ fn undoing_a_release_that_would_exceed_capacity_is_refused() {
         let head = steps.cursor().unwrap().head;
         let undone = steps.undo(head);
         assert!(
-            undone.is_err(),
+            matches!(&undone, Err(UndoDenial::CrossBranchRefused { code }) if code == "capacity_exceeded"),
             "undo would enable a third grant: {undone:?}"
         );
         assert_eq!(projection.referenced_by(&right()), 2);
@@ -155,4 +156,86 @@ fn reopening_rebuilds_the_projection_from_heads_and_keeps_judging() {
     );
     let refused = enable(&reopened.session(BRANCH_ONLY), true).unwrap_err();
     assert!(refused.contains("capacity_exceeded"), "{refused}");
+}
+
+fn close(world: World) {
+    let lease = worth_query_testkit_host::facade::host::checkpoint_capture::lease(128 << 20);
+    let request = worth_execution::ExecutionRequest::leased(&lease);
+    world.home.close(&request).unwrap().reclaim();
+}
+
+#[test]
+fn undo_after_reopen_selects_a_head_committed_before_it() {
+    let path = super::directory();
+    let right = || KEYS[1].to_owned();
+    {
+        let (world, _) = opened(Some(&path), true);
+        let branch = cut(&world, BRANCH).unwrap().branch();
+        let on_branch = world.session(OWNER).on_branch(branch);
+        for enabled in [false, true, false] {
+            on_branch
+                .run(super::schema::branched::EnableGrant {
+                    key: right(),
+                    enabled,
+                })
+                .expect("the owner sets the branch's grant");
+        }
+        drop(on_branch);
+        close(world);
+    }
+    // Reopening maps only the live heads, not the enabled head before them.
+    let (reopened, projection) = opened(Some(&path), false);
+    assert_eq!(projection.referenced_by(&right()), 1);
+    let branch = reopened
+        .session(OWNER)
+        .branches()
+        .branch(&BranchName::new(BRANCH).unwrap())
+        .unwrap()
+        .expect("the branch survived reopen")
+        .branch();
+    let on_branch = reopened.session(OWNER).on_branch(branch);
+    let steps = on_branch.undo();
+    steps
+        .undo(steps.cursor().unwrap().head)
+        .expect("undo selects a head committed before reopen");
+    assert_eq!(
+        projection.referenced_by(&right()),
+        2,
+        "the undone head references the grant again"
+    );
+}
+
+#[test]
+fn reopening_with_an_archived_branch_keeps_its_contributions() {
+    let path = super::directory();
+    let right = || KEYS[1].to_owned();
+    {
+        let (world, _) = opened(Some(&path), true);
+        cut(&world, BRANCH).unwrap();
+        let owner = world.session(OWNER);
+        let occurrence = world
+            .home
+            .branches()
+            .installed_product_branches(&owner)
+            .unwrap()
+            .branches()
+            .iter()
+            .find(|branch| branch.branch_identity().name().as_str() == BRANCH)
+            .expect("the cut branch is installed")
+            .lifecycle_incarnation();
+        world
+            .home
+            .branches()
+            .archive(&owner, occurrence)
+            .expect("the inactive branch archives");
+        drop(owner);
+        close(world);
+    }
+    let (reopened, projection) = opened(Some(&path), false);
+    assert_eq!(
+        projection.referenced_by(&right()),
+        2,
+        "the archived head still references its grant"
+    );
+    cut(&reopened, "b2").expect_err("a third grant on the right exceeds two");
 }

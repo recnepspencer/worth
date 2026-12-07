@@ -63,6 +63,7 @@ impl ActiveAttemptCustody {
             branch: relational_branch(expected.snapshot()),
             head: Some(resources.commit_identity.clone()),
             kind: WorldHeadMoveKind::Commit { relational: None },
+            selected: None,
         };
         (resources.head_moves.clone(), head_move)
     }
@@ -96,5 +97,6 @@ fn commit_head_move(
                 .relational_publication_identity()
                 .map(|identity| identity.commit_id()),
         },
+        selected: None,
     }
 }

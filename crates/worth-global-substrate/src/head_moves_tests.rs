@@ -35,12 +35,12 @@ fn rooted() -> Heads {
         })
         .unwrap();
     heads.install(root).unwrap();
-    for (branch, head) in [("b1", 1), ("b2", 2)] {
+    for branch in ["b1", "b2"] {
         let fork = heads
             .plan(HeadMove::Fork {
                 parent: "main",
                 branch,
-                head,
+                head: 0,
             })
             .unwrap();
         heads.install(fork).unwrap();
@@ -166,4 +166,51 @@ fn a_shared_branch_stays_active_until_its_last_holder_retires() {
     let last = heads.plan(HeadMove::Retire { branch: "b1" }).unwrap();
     assert!(last.reachability()[0].is_reclaimable());
     heads.install(last).unwrap();
+}
+
+#[test]
+fn a_fork_at_an_earlier_head_inherits_that_head_not_the_parents_current_one() {
+    let mut heads = rooted();
+    commit(&mut heads, "b1", 10, 1, Some(5));
+    commit(&mut heads, "b1", 11, 1, None);
+    let fork = heads
+        .plan(HeadMove::Fork {
+            parent: "b1",
+            branch: "b3",
+            head: 10,
+        })
+        .unwrap();
+    assert_eq!(
+        total(&heads, Some(&fork)),
+        5,
+        "the forked commit enabled the grant"
+    );
+    heads.install(fork).unwrap();
+    assert_eq!(heads.contributions(&"pool"), vec![("b3", 5)]);
+    assert!(matches!(
+        heads.plan(HeadMove::Fork {
+            parent: "b1",
+            branch: "b4",
+            head: 99,
+        }),
+        Err(HeadMoveDenial::HeadNotRetained)
+    ));
+}
+
+#[test]
+fn holding_a_shared_branch_keeps_its_planned_contributions() {
+    let mut heads = rooted();
+    commit(&mut heads, "b1", 10, 1, Some(5));
+    let share = heads
+        .plan(HeadMove::Fork {
+            parent: "b1",
+            branch: "b1",
+            head: 10,
+        })
+        .unwrap();
+    assert_eq!(
+        heads.planned_contributions(&share, &"pool"),
+        vec![("b1", 5)]
+    );
+    heads.abandon(share);
 }

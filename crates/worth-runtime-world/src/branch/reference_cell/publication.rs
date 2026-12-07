@@ -190,7 +190,7 @@ impl ProductBranchReferenceCell {
     ) -> Result<ProductBranchReferenceMovement, ProductBranchReferencePublishFailure> {
         let candidate = successor.snapshot().clone();
         let mut held = Some(successor);
-        let admitted = crate::head_move::readmitted_head();
+        let admitted = crate::head_move::without_provider();
         self.replace_expected_permitted(
             expected,
             &candidate,

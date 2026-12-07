@@ -61,6 +61,7 @@ where
                 branch: crate::head_move::relational_branch(observed.snapshot()),
                 head: None,
                 kind: crate::head_move::WorldHeadMoveKind::Retire,
+                selected: None,
             },
         )
         .map_err(|_| RuntimeWorldBranchRetirementDenial::CrossBranchRefused)?;

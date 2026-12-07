@@ -54,4 +54,5 @@ pub use runtime_handle::{
 pub use runtime_handle::{
     RelationalRuntimeHandle, RelationalRuntimeHandleAliasRetirementDenial,
     RelationalRuntimeLockObservationForTest, RetiredRelationalRuntimeHandleAlias,
+    WeakRelationalRuntimeHandle,
 };

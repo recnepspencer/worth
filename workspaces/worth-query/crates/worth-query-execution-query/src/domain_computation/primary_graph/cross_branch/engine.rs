@@ -1,6 +1,8 @@
 //! The installed projection: one admitted head move at a time, judged by every
 //! cross-branch invariant before the move can publish.
 use super::entry;
+use super::head_rows::ProjectedHeadLoader;
+use super::validated::ValidatedCommits;
 use std::collections::HashMap;
 use std::panic::RefUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -26,7 +28,7 @@ pub(crate) type MappedEntity<P> = (EntityId, Option<(Key<P>, Contribution<P>)>);
 type Plan<P> = HeadMovePlan<BranchId, CompositeCommitIdentity, Key<P>, Contribution<P>>;
 
 /// A judgment over one global revision.
-pub type GlobalJudge<'a> =
+pub(crate) type GlobalJudge<'a> =
     dyn FnMut(&CrossBranchGlobal<'_>) -> Result<(), CrossBranchInvariantRefusal> + Send + 'a;
 
 /// Opens the global revision a head move is judged against.
@@ -61,8 +63,8 @@ where
 struct State<P: WorthCrossBranchProjectionSpec> {
     /// `None` until the Home installs the projection from its live heads.
     heads: Option<CrossBranchProjectionHeads<P>>,
-    /// The latest validated commit per branch, mapped once at validation.
-    validated: HashMap<BranchId, (CommitId, Vec<MappedEntity<P>>)>,
+    /// Commits mapped once at validation, kept until each publishes.
+    validated: ValidatedCommits<Vec<MappedEntity<P>>>,
 }
 
 /// A projection and its invariants, installed on one Home.
@@ -70,6 +72,7 @@ pub struct WorthQueryCrossBranchProjection<P: WorthCrossBranchProjectionSpec> {
     state: Mutex<State<P>>,
     invariants: Vec<Box<dyn ErasedInvariant<P>>>,
     global: std::sync::OnceLock<Arc<dyn CrossBranchGlobalPort>>,
+    loader: std::sync::OnceLock<ProjectedHeadLoader>,
     this: Weak<Self>,
 }
 
@@ -111,23 +114,29 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         Arc::new_cyclic(|this| Self {
             state: Mutex::new(State {
                 heads: None,
-                validated: HashMap::new(),
+                validated: ValidatedCommits::default(),
             }),
             invariants: invariants.0,
             global: std::sync::OnceLock::new(),
+            loader: std::sync::OnceLock::new(),
             this: this.clone(),
         })
     }
 
-    /// Installs heads rebuilt from every live branch and the Home's global
-    /// revision. Refused if already installed.
+    /// Installs heads rebuilt from every live branch, the Home's global
+    /// revision and the loader of heads selected later. Refused if already
+    /// installed.
     pub fn install(
         &self,
         heads: CrossBranchProjectionHeads<P>,
         global: Arc<dyn CrossBranchGlobalPort>,
+        loader: ProjectedHeadLoader,
     ) -> Result<(), CrossBranchInvariantRefusal> {
         let mut state = self.state();
-        if state.heads.is_some() || self.global.set(global).is_err() {
+        if state.heads.is_some()
+            || self.global.set(global).is_err()
+            || self.loader.set(loader).is_err()
+        {
             return Err(CrossBranchInvariantRefusal {
                 code: "cross_branch_already_installed",
                 detail: "the projection is already installed on a Home".to_owned(),
@@ -158,7 +167,7 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         let judged = self.judge(heads, &plan);
         heads.abandon(plan);
         judged?;
-        state.validated.insert(branch.clone(), (commit, mapped));
+        state.validated.keep(branch, commit, mapped);
         Ok(())
     }
 
@@ -183,10 +192,9 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         let head = head_move.head.clone();
         match (&head_move.kind, head) {
             (WorldHeadMoveKind::Commit { relational }, Some(head)) => {
-                let mapped = match state.validated.remove(&branch) {
-                    Some((commit, mapped)) if Some(commit) == *relational => mapped,
-                    _ => Vec::new(),
-                };
+                let mapped = relational
+                    .and_then(|commit| state.validated.find(&branch, commit))
+                    .unwrap_or_default();
                 heads.plan_commit(&branch, Some(head), mapped, |_, mapped| mapped.clone())
             }
             (WorldHeadMoveKind::Navigate | WorldHeadMoveKind::AdoptRoot, Some(head)) => {
@@ -228,8 +236,36 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         })
     }
 
-    fn settle(&self, plan: Plan<P>, fate: WorldHeadMoveFate) {
+    /// Maps the head a move selects if it was retained before installation,
+    /// such as an undo target committed before the Home reopened. Reads run
+    /// without holding the projection, which commits judge under.
+    fn retain_selected(
+        &self,
+        head_move: &WorldHeadMove,
+    ) -> Result<(), CrossBranchInvariantRefusal> {
+        let (Some(head), Some(basis)) = (&head_move.head, &head_move.selected) else {
+            return Ok(());
+        };
+        let known = self
+            .state()
+            .heads
+            .as_ref()
+            .is_none_or(|heads| heads.is_retained(head));
+        let Some(loader) = self.loader.get().filter(|_| !known) else {
+            return Ok(());
+        };
+        let selection = loader.load::<P>(basis)?;
+        if let Some(heads) = self.state().heads.as_mut() {
+            heads.retain(head.clone(), selection);
+        }
+        Ok(())
+    }
+
+    fn settle(&self, plan: Plan<P>, fate: WorldHeadMoveFate, commit: Option<CommitId>) {
         let mut state = self.state();
+        if let (WorldHeadMoveFate::Published, Some(commit)) = (fate, commit) {
+            state.validated.published(plan.branch(), commit);
+        }
         let Some(heads) = state.heads.as_mut() else {
             return;
         };
@@ -254,6 +290,7 @@ where
         &self,
         head_move: &WorldHeadMove,
     ) -> Result<Box<dyn WorldHeadMovePlan>, WorldHeadMoveRefusal> {
+        self.retain_selected(head_move).map_err(refusal)?;
         let mut state = self.state();
         let plan = self
             .plan(&mut state, head_move)
@@ -268,10 +305,15 @@ where
         }
         let entry = entry::encode::<Key<P>>(plan.reachability());
         let owner = self.this.upgrade().expect("an admitting provider is alive");
+        let commit = match head_move.kind {
+            WorldHeadMoveKind::Commit { relational } => relational,
+            _ => None,
+        };
         Ok(Box::new(AdmittedPlan {
             owner,
             plan: Some(plan),
             entry,
+            commit,
         }))
     }
 }
@@ -280,6 +322,7 @@ struct AdmittedPlan<P: WorthCrossBranchProjectionSpec> {
     owner: Arc<WorthQueryCrossBranchProjection<P>>,
     plan: Option<Plan<P>>,
     entry: Vec<u8>,
+    commit: Option<CommitId>,
 }
 
 impl<P: WorthCrossBranchProjectionSpec> std::fmt::Debug for AdmittedPlan<P> {
@@ -299,7 +342,7 @@ impl<P: WorthCrossBranchProjectionSpec + Send + Sync + 'static> WorldHeadMovePla
 
     fn settle(mut self: Box<Self>, fate: WorldHeadMoveFate) {
         if let Some(plan) = self.plan.take() {
-            self.owner.settle(plan, fate);
+            self.owner.settle(plan, fate, self.commit);
         }
     }
 }

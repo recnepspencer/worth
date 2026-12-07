@@ -58,6 +58,11 @@ pub enum UndoDenial {
     InvalidLabel,
     /// The step may be durable. Reopen the Home to resolve its outcome.
     RecoveryRequired,
+    /// An installed cross-branch invariant refused the head the step selects;
+    /// `code` is the invariant's refusal code.
+    CrossBranchRefused {
+        code: String,
+    },
     /// Storage, World or execution stopped the step; the code says which.
     Unavailable(String),
 }
@@ -72,6 +77,7 @@ worth_query_admission::query_denial_report!(
         Self::AtRoot | Self::AtTip | Self::InvalidLabel => (InvalidInput),
         Self::RewindBlocked(_) => (Conflict),
         Self::RecoveryRequired => (Indeterminate),
+        Self::CrossBranchRefused { .. } => (Conflict),
         Self::Unavailable(_) => (Unavailable),
     }
 );
@@ -108,6 +114,11 @@ pub(crate) fn from_step(denial: &StepDenial) -> UndoDenial {
     ) && barrier_of(denial).is_none()
     {
         return UndoDenial::Unauthorized;
+    }
+    if let StepDenial::Navigation(NavigationDenial::CrossBranch(refusal)) = denial {
+        return UndoDenial::CrossBranchRefused {
+            code: refusal.code.to_string(),
+        };
     }
     if matches!(
         denial,

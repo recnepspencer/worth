@@ -92,7 +92,6 @@ where
                     binding,
                     worth_foundational::facade::WorldDurableJournal::Branches,
                 )
-                .inspect_err(|_| {})
                 .map_err(Denial::Journal),
             None => Ok(None),
         };

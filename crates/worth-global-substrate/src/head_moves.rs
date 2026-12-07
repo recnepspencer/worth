@@ -204,8 +204,15 @@ where
                 branch,
                 head,
             } => {
+                // The child selects exactly the forked commit, which need
+                // not be the parent's current head.
                 self.inactive(&branch)?;
-                let next = self.active(&parent)?.fork();
+                self.active(&parent)?;
+                let next = self
+                    .retained
+                    .get(&head)
+                    .ok_or(HeadMoveDenial::HeadNotRetained)?
+                    .fork();
                 let keys: Vec<K> = next.keys().cloned().collect();
                 let changed = keys.iter().cloned().collect();
                 let reachability = self.counts(keys, Vec::new())?;
@@ -301,6 +308,17 @@ where
         self.in_flight = false;
     }
 
+    /// Whether `head`'s selection is retained for navigation and forks.
+    pub fn is_retained(&self, head: &H) -> bool {
+        self.retained.contains_key(head)
+    }
+
+    /// Retains a head mapped from its authoritative rows, such as a commit
+    /// selected before the projection was installed.
+    pub fn retain(&mut self, head: H, selection: BranchSelection<K, C>) {
+        self.retained.entry(head).or_insert(selection);
+    }
+
     /// Releases retained heads that history can no longer select.
     pub fn release_heads<'a>(&mut self, heads: impl IntoIterator<Item = &'a H>)
     where
@@ -365,34 +383,10 @@ where
             changed,
         }
     }
-
-    fn contributions_with(&self, plan: Option<&HeadMovePlan<B, H, K, C>>, key: &K) -> Vec<(B, C)> {
-        let replaced = plan.map(|plan| &plan.branch);
-        let mut selected: Vec<(B, C)> = self
-            .branches
-            .iter()
-            .filter(|(branch, _)| Some(*branch) != replaced)
-            .flat_map(|(branch, selection)| tagged(branch, selection, key))
-            .collect();
-        if let Some(plan) = plan {
-            if let Effect::Select { next, .. } | Effect::Insert { next, .. } = &plan.effect {
-                selected.extend(tagged(&plan.branch, next, key));
-            }
-        }
-        selected
-    }
 }
 
-fn tagged<'a, B: Clone, K: Clone + Eq + Hash, C: Clone + PartialEq>(
-    branch: &'a B,
-    selection: &'a BranchSelection<K, C>,
-    key: &K,
-) -> impl Iterator<Item = (B, C)> + 'a {
-    let values = selection.contributions(key).to_vec();
-    values
-        .into_iter()
-        .map(move |(_, value)| (branch.clone(), value))
-}
+#[path = "head_moves_contributions.rs"]
+mod contributions;
 
 #[cfg(test)]
 #[path = "head_moves_tests.rs"]

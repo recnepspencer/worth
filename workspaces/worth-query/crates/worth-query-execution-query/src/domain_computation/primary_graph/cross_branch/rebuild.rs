@@ -13,13 +13,13 @@ use worth_query_declaration::facade::cross_branch_projection::{
 use worth_relational::facade::history::BranchId;
 use worth_runtime_world::facade::{BranchSelection, CompositeCommitIdentity, CrossBranchHeads};
 
-type Selection<P> = BranchSelection<
+pub(crate) type Selection<P> = BranchSelection<
     <P as WorthCrossBranchProjectionSpec>::Key,
     <P as WorthCrossBranchProjectionSpec>::Contribution,
 >;
 
 /// Maps every current row of one head. Reconstructive cost: O(rows).
-pub fn rebuild_selection<P: WorthCrossBranchProjectionSpec>(
+pub(crate) fn rebuild_selection<P: WorthCrossBranchProjectionSpec>(
     rows: impl IntoIterator<Item = (EntityId, P::Row)>,
 ) -> Result<Selection<P>, CrossBranchInvariantRefusal> {
     let deltas = rows

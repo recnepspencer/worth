@@ -50,6 +50,10 @@ impl WorthQueryUserFacingRefusal for UndoDenial {
                 Unavailable,
                 "Reopen this workspace to find out whether the step completed.",
             ),
+            Self::CrossBranchRefused { .. } => say(
+                Conflict,
+                "This step would break a rule shared across branches, so it wasn't made.",
+            ),
             Self::Unavailable(_) => say(Unavailable, "Undo is unavailable right now. Try again."),
         };
         summary.with_report(self)

@@ -38,6 +38,13 @@ impl crate::ReadmittedApplicationHome {
         for position in (1..=head.position()).rev() {
             match journal.read(position, MAXIMUM_ENTRY_BYTES) {
                 Ok(payload) => entries.push(payload.into_bytes()),
+                // A damaged, oversized or unfunded entry is never a reclaimed one.
+                Err(
+                    failure @ (OrderedJournalReadFailure::Damaged
+                    | OrderedJournalReadFailure::LimitExceeded { .. }
+                    | OrderedJournalReadFailure::Execution(_)),
+                ) => return Err(Denial::Read(failure)),
+                // Below the retained suffix: acknowledged entries were reclaimed.
                 Err(_) if !entries.is_empty() || position < head.position() => break,
                 Err(failure) => return Err(Denial::Read(failure)),
             }

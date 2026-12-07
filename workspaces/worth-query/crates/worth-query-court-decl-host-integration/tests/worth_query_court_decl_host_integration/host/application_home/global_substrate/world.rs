@@ -82,7 +82,8 @@ impl InstallableProgram for SettingsProgram {
         Some(
             BranchAuthorization::reading(manages())
                 .creating(manages())
-                .deleting(manages()),
+                .deleting(manages())
+                .merging(manages()),
         )
     }
 }
