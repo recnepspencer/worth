@@ -230,7 +230,8 @@ fn build(
         | Edit::ChangeDependency(..)
         | Edit::RemoveDependency(..)
         | Edit::AddComponent(..)
-        | Edit::RetitleComponent(..) => {
+        | Edit::RetitleComponent(..)
+        | Edit::DiscardComponent(..) => {
             decision.graph.as_ref().unwrap().write(input, writer, &item)
         }
         Edit::Discard | Edit::DiscardWithoutObservation => {
