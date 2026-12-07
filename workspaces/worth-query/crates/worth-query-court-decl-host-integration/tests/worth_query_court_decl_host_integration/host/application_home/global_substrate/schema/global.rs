@@ -10,6 +10,8 @@ use worth_query_decl::facade::{
 
 const UPDATE_SETTING: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("worth.query.global.settings.update.v1");
+const DELETE_SETTING: ApplicationIdentityNamespace =
+    worth_query_identity_namespace!("worth.query.global.settings.delete.v1");
 
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(
@@ -145,6 +147,22 @@ pub struct SetGlobal {
     pub value: u64,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
+#[worth_query(
+    schema = SettingsSchema, context = GlobalContext, namespace = DELETE_SETTING, member,
+    input = DeleteGlobalInput, operation = DeleteGlobalOp, binding = DeleteGlobalBinding,
+    result = UnitApplicationValueBinding, decision = (),
+    authorize(ChangeSetting),
+    access(
+        read_fields: [SettingRow::COL.key];
+        deletes: [Setting];
+    )
+)]
+pub struct DeleteGlobal {
+    #[worth_query(scope = SettingRow::COL.key)]
+    pub key: String,
+}
+
 worth_query_ability!(pub ChangeSetting scoped_to Setting, in SettingsSchema);
 worth_query_policy!(pub SettingPolicy in SettingsSchema);
 
@@ -171,11 +189,18 @@ impl Registration<SettingsSchema> for GlobalAccess {
             .no_external_effect()
             .no_aftermath()
             .finish();
+        let deletion = DeleteGlobalOp::reference()
+            .definition()
+            .no_external_effect()
+            .no_aftermath()
+            .finish();
         Ok(builder
             .ability(ability)
             .policy(policy)
             .ability_policy(ability, policy, [grant])
             .declared_operation(operation)
-            .application_mutation_binding::<SetGlobalBinding>())
+            .declared_operation(deletion)
+            .application_mutation_binding::<SetGlobalBinding>()
+            .application_mutation_binding::<DeleteGlobalBinding>())
     }
 }

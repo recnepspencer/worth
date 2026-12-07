@@ -105,7 +105,12 @@ python -X utf8 tools/quint/run_quint.py refute "$model" DeclinesMandatoryFollowe
 The reachability model compares an incrementally maintained count with the
 cardinality of the active membership set. It checks the intermediate count
 during a transfer and the reclamation decision after the complete update. It
-assumes the caller supplied exact membership changes for the affected key.
+abstracts one key: Rust counts the active branches selecting each live head
+and derives a key's count from the heads that reference it, so a promotion's
+target gains its reference in one published move before its candidate
+releases its own in a later one. The Lean model proves that derivation: a fork
+publishes one head count in steps bounded by the live heads, and a promoted
+key stays positive across both moves.
 
 ```sh
 model=specs/quint/cross_branch_substrate/ReachabilityDelta.qnt

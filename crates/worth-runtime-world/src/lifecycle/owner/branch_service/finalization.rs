@@ -56,7 +56,9 @@ where
             ))
         }
     };
-    // Admitted only now, so a creation retained before install holds no move.
+    // Admitted only now, so a creation retained before install holds no
+    // move, and under the branch's own head.
+    let head_move = head_move.heading(*observed.child_head());
     let admitted = match owner.admit_planned_fork(&head_move) {
         Ok(admitted) => admitted,
         Err(_) => {

@@ -30,6 +30,13 @@ pub(super) struct ObservedForkedBranch {
     pub(super) state: ForkedBranchFinalization,
 }
 
+impl ObservedForkedBranch {
+    /// The head the new branch selects once installed.
+    pub(super) fn child_head(&self) -> &crate::identity::CompositeCommitIdentity {
+        self.state.commit.identity()
+    }
+}
+
 impl ForkedBranchFinalization {
     pub(super) fn from_installation(installation: ForkedBranchInstallation) -> Self {
         let ForkedBranchInstallation {

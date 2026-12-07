@@ -12,7 +12,7 @@ use worth_query_declaration::facade::{
         fragment::{Fragment, Global, RecordSelection},
         ApplicationEncodedScalarValue, ApplicationEntityRef, ApplicationOperationRef,
         ApplicationSchema, ApplicationSchemaAuthoringDenial, CreatableBy, OperationCreates,
-        TypedMutationIntent, TypedMutationIntentBuilder,
+        OperationDeletes, TypedMutationIntent, TypedMutationIntentBuilder,
     },
 };
 use worth_runtime_world::facade::{ExpectedSubstrateRev, SubstrateSeq, SubstrateWritePosture};
@@ -89,6 +89,17 @@ where
     S: ApplicationSchema,
     B: ApplicationMutationBinding<S>,
 {
+    /// Deletes the admitted scope record. Refused with
+    /// `StillReferencedByBranches(n)` while `n` live branches reference the
+    /// key it holds for an installed cross-branch projection.
+    pub fn delete(mut self) -> Self
+    where
+        E: OperationDeletes<B::Operation>,
+    {
+        self.edits = self.edits.delete(self.entity);
+        self
+    }
+
     /// Creates the selected record under the operation's scope.
     pub fn create(mut self, client_key: impl Into<String>) -> Self
     where
@@ -155,6 +166,9 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         <FieldOf<S, B> as RecordSelection>::Fragment: Fragment<Truth = Global>,
     {
         use GlobalQueryDenial as Denial;
+        // Declared before the write so a pinned key is released only after
+        // the global publication lock: pins never wait while it is held.
+        let mut pins = Vec::new();
         let write = self.world.admit_write(posture).map_err(Denial::from)?;
         if action.edits.binding() != Some(&self.installation.schema.binding_identity()) {
             return Err(Denial::ForeignOperation);
@@ -172,7 +186,12 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
             GlobalMutation::Record {
                 entity,
                 creation_key,
-            } => self.stage(action.edits, entity, creation_key, authorization.scope)?,
+            } => {
+                if !action.edits.deletes().is_empty() {
+                    self.pin_custody(request, selected, entity, &authorization.scope, &mut pins)?;
+                }
+                self.stage(action.edits, entity, creation_key, authorization.scope)?
+            }
             GlobalMutation::Registry(change) => self.stage_registry::<B>(
                 request,
                 selected,
@@ -188,6 +207,7 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
         commit
             .release()
             .map_err(|cause| Denial::CommittedSnapshotRelease { sequence, cause })?;
+        drop(pins);
         Ok(GlobalCommitReceipt {
             sequence,
             principal_sequence: authorization.principal_sequence,

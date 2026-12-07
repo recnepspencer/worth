@@ -3,13 +3,14 @@
 //!
 //! The cache is derived: reopening maps every projected entity of every live
 //! head again, and that rebuild is authoritative. Each journal entry records
-//! the complete count after its head move, so the last journaled count of a
-//! key equals the rebuilt count unless a head moved while no projection was
-//! installed: a creation recovery completed while the Home opened, or a
-//! commit served before installation. Such keys are reported, not refused.
+//! how many active branches select each head its move changed, so the last
+//! journaled count of a head equals the rebuilt count unless a head moved
+//! while no projection was installed: a creation recovery completed while the
+//! Home opened, or a commit served before installation. Such heads are
+//! reported, not refused.
 use super::engine::CrossBranchProjectionHeads;
 use super::entry;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use worth_query_declaration::facade::cross_branch_projection::{
     CrossBranchInvariantRefusal, EntityId, EntityProjectionDelta, WorthCrossBranchProjectionSpec,
 };
@@ -44,8 +45,8 @@ pub fn rebuild_heads<P: WorthCrossBranchProjectionSpec>(
 /// What checking the journal against the rebuild found.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CrossBranchJournalCheck {
-    /// Keys whose last journaled count differs from the rebuilt count.
-    pub diverged_keys: usize,
+    /// Heads whose last journaled branch count differs from the rebuild.
+    pub diverged_heads: usize,
 }
 
 /// Checks journaled entries, oldest first, against the rebuilt counts. A
@@ -54,20 +55,24 @@ pub fn verify_journal<P: WorthCrossBranchProjectionSpec>(
     heads: &CrossBranchProjectionHeads<P>,
     entries: impl IntoIterator<Item = Vec<u8>>,
 ) -> Result<CrossBranchJournalCheck, CrossBranchInvariantRefusal> {
-    let mut journaled = HashMap::new();
+    let mut journaled = BTreeMap::new();
     for bytes in entries {
-        let changes = entry::decode::<P::Key>(&bytes)
+        let heads = entry::decode(&bytes)
             .ok_or_else(|| rebuild_refusal("a journaled reachability entry is malformed"))?;
-        for change in changes {
-            journaled.insert(change.key, change.after);
+        for head in heads {
+            journaled.insert(head.ordinal, head.after);
         }
     }
-    let reachability = heads.reachability();
-    let diverged_keys = journaled
+    let rebuilt: BTreeMap<u64, usize> = heads
+        .reachability()
+        .heads()
+        .map(|(head, count)| (head.ordinal(), count))
+        .collect();
+    let diverged_heads = journaled
         .iter()
-        .filter(|(key, count)| reachability.referenced_by(key) != **count)
+        .filter(|(ordinal, count)| rebuilt.get(ordinal).copied().unwrap_or(0) != **count)
         .count();
-    Ok(CrossBranchJournalCheck { diverged_keys })
+    Ok(CrossBranchJournalCheck { diverged_heads })
 }
 
 fn rebuild_refusal(detail: &str) -> CrossBranchInvariantRefusal {

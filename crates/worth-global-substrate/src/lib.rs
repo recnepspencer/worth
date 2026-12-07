@@ -14,7 +14,5 @@ pub use branch_key_membership::{BranchKeyMembership, EntityContributionChange, M
 pub use contribution_branches::{BranchSelection, SelectionPlan};
 pub use contribution_index::BranchContributionIndex;
 pub use head_moves::{CrossBranchHeads, HeadMove, HeadMoveDenial, HeadMovePlan};
-pub use reachability::{
-    CrossBranchReachability, PreparedReachability, ReachabilityChange, ReachabilityDenial,
-};
+pub use reachability::{CrossBranchReachability, ReachabilityChange, ReachabilityDenial};
 pub use revision::{ExpectedSubstrateRev, SubstrateReadLoan, SubstrateSeq};

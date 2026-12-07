@@ -25,6 +25,7 @@ report_summaries!(
     crate::facade::QueryHomeSignalProgramPreparationDenial,
     crate::facade::world_management::RetentionPortDenial,
     crate::facade::RuntimeWorldCloseDenial,
+    crate::facade::WorthQueryCrossBranchHomeDenial,
     crate::facade::world_management::RuntimeWorldRecoveryRequestDenial,
     crate::facade::world_management::RuntimeWorldRetainedBranchAdmissionDenial,
     crate::facade::SessionLiveClockDenial,
