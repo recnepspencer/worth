@@ -57,7 +57,14 @@ impl AnchoredRecordPublicationOperation {
             result => {
                 let cause = match result {
                     Ok(Err(cause)) => cause,
-                    Err(_) => AnchoredRecordOperationFailure::Panicked,
+                    Err(_) => {
+                        let staging_open = {
+                            let mut state = self.shared.state();
+                            state.accepted.is_none().then(|| retire_failed(&mut state))
+                        };
+                        drop(staging_open);
+                        OpFailure::Panicked
+                    }
                     Ok(Ok(_)) => unreachable!(),
                 };
                 AnchoredRecordPublicationStep::Failed(AnchoredRecordPublicationFailureCustody {
@@ -79,13 +86,13 @@ fn submit_next(
     if let Some(stop) = interruption.as_ref().and_then(|v| v.check_live().err()) {
         return Err(fail(OpFailure::OriginalRequestStopped(stop)));
     }
-    let (mut plan, index, staging) = {
+    let (plan, index, staging) = {
         let mut state = shared.state();
-        let plan = state.plan.take().ok_or(OpFailure::Stopped).map_err(fail)?;
         let staging = state.staging_open.is_some()
             || shared.identity.name == super::super::super::staging::ledger_name();
-        (plan, state.written_batches, staging)
+        (state.plan.take(), state.written_batches, staging)
     };
+    let mut plan = plan.ok_or(OpFailure::Stopped).map_err(fail)?;
     if staging {
         super::retention::reclaim_before_write(records.runtime, &plan, interruption.as_ref())
             .map_err(fail)?;
