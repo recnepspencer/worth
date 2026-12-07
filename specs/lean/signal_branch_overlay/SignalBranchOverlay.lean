@@ -18,7 +18,7 @@
 -- proof-mirror: crates/worth-runtime-bridge/src/conditional_execution/runtime_builder/fresh_bindings.rs:97-137 sha256:2fbec8e748dfb3d98d05ad2d98212d2a4acb1c3c709880d1435f287cd03d11f3
 -- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_publication/authored_provenance.rs:86-114 sha256:2c1b028e50d79c2759ec80ad270e68531f20d8a6d7d4e6b0770b31a661a602fd
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/readmission/transition/intent.rs:61-76 sha256:9e387db155ad78a371e4e825bcfad2ef14305aee5ff224c4aedd14881e785b23
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs:86-109 sha256:ca3583afdfd5cb331be9048384cade4276cf8c2f4264d094b59a80bbd4ea81a2
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs:87-110 sha256:37fb2d76ef848fe5862cba6d84d54ed23f8a8544e7ffb7ea77b7afa7865af9c3
 -- proof-mirror: crates/worth-runtime-world/src/durability/planned_signal_leg.rs:27-60 sha256:289e7780535c33df2fd7931c8de857ed5924b50d2af4589505e4deb2ab99aaf3
 -- proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:102-138 sha256:e94980d98ba99a1d8a6ee8cbaab5b5fc11036c371cf022718af22532d98154f9
 -- proof-mirror: crates/worth-runtime-world/src/lifecycle/builder/home_readmission/reconcile/unpublished.rs:153-168 sha256:fa7e1bad517609345589e6e5df740bbbc2d1cd895f1f1402560d446799dc040c
@@ -38,8 +38,8 @@
 -- proof-mirror: crates/worth-execution/src/framing.rs:137-154 sha256:3dd527dbbff7e4e05c9554cda7f6d3d536171cbb159d9dd6e2b7ec50b35d210a
 -- proof-mirror: crates/worth-signal/src/data/graph/runtime/effect/output_commit.rs:148-160 sha256:e05dce45e1109317e752ad4126fd5ca1d4de8df7e5e68a78e25cfe12b59b76ad
 -- proof-mirror: crates/worth-signal/src/logic/invalidation/causality/dependency_admission.rs:122-174 sha256:5ff86af1b1460db417deacc39440563d847d7738785d5042b6b8b6e2a80ccfa4
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:53-88 sha256:24a8859ba68737ce9af8b4f0272b0b85faf73c02d108bf1cf8e7c8982a32dc4e
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:136-149 sha256:f0efedcebc2d4d1f87b73a5af7ac4d1534072acc23e22ae0a04900fbb22aedae
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:73-108 sha256:24a8859ba68737ce9af8b4f0272b0b85faf73c02d108bf1cf8e7c8982a32dc4e
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:164-178 sha256:cde9fc99fe3762d6ad45e338f981a07b498ae25ca82ed120b4a61da7965ccc88
 -- proof-mirror: crates/worth-signal/src/branch/owner_services/durable_source_port/volatile_input.rs:34-63 sha256:0bd5b733b046f5f2699b65e477b6eddab2d58bcca06d66200a9849685c9a413e
 -- The indexed in-memory page representation of Signal's branch storage.
 import Std

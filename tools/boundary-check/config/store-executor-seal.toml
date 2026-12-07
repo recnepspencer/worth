@@ -10,14 +10,11 @@
 manifest = "workspaces/worth-store/crates/worth-store/Cargo.toml"
 dependency = "worth-signal"
 source_root = "workspaces/worth-store/crates/worth-store/src"
-# The volatile-overlay page store keeps Signal page types in its public
-# signature because readmission callers outside this phase pass them in.
-# Phase S1-B moves those types behind a Store-owned page boundary and empties
-# this list, after which the manifest may no longer depend on worth-signal.
-residual_sources = [
-    "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay.rs",
-    "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay_reclaim.rs",
-]
+# Sealed: worth-store has no worth-signal dependency. The volatile-overlay
+# page store addresses pages by Store-owned head and page keys and moves only
+# bounded raw bytes; the Signal page codec and its readmission live in
+# worth-store-application. This list stays empty permanently.
+residual_sources = []
 
 [try_lock]
 root = "workspaces/worth-store/crates"

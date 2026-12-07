@@ -34,6 +34,7 @@ mod root_pins;
 mod scrub;
 mod shutdown;
 mod signal_overlay;
+pub use signal_overlay::{VolatileOverlayHead, VolatileOverlayPageKey};
 mod signal_overlay_reclaim;
 mod terminal_head_retirement;
 
