@@ -52,8 +52,8 @@ pub enum PhysicalRetirementDenial {
     WalSync,
     /// Settling the retirement WAL frame failed.
     WalFinish,
-    /// Another retirement is running, or the scheduler has not started the
-    /// frame. The claim stays charged.
+    /// Another retirement is running, or work admission stopped before the
+    /// frame started. The claim stays charged.
     Waiting,
     /// The admitted arena free-range index cannot represent another isolated
     /// release. The displaced extent remains charged and may be retried after
@@ -62,7 +62,7 @@ pub enum PhysicalRetirementDenial {
     /// The arena has no capacity for this release independently of index size.
     ArenaCapacity,
     /// The range being released conflicts with the allocator's geometry or
-    /// already admitted ranges; it is not a scheduler wait.
+    /// already admitted ranges; it is not an admission wait.
     ArenaReleaseInvalid,
     /// Deleting the generation or synchronizing its namespace failed.
     Delete,

@@ -50,7 +50,7 @@ pub(super) fn occurrence(
     candidate: &PhysicalRecoveryPublicationCandidate,
     ordinal: u64,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+    completion: crate::physical_runtime::PhysicalWorkCompletionPosture,
 ) -> crate::physical_runtime::recovery_coordination::RecoveryPublicationCandidateOccurrence {
     crate::physical_runtime::recovery_coordination::RecoveryPublicationCandidateOccurrence::new(
         coordination.session_identity(),
@@ -60,19 +60,19 @@ pub(super) fn occurrence(
         candidate.artifact(),
         ordinal,
         work,
-        scheduler,
+        completion,
     )
 }
 
-pub(super) fn scheduler_posture(
-    outcome: &worth_store_io_scheduler::QueueExecutionOutcome,
-) -> crate::physical_runtime::PhysicalWorkSchedulerPosture {
+pub(super) fn completion_posture(
+    outcome: &crate::physical_runtime::PhysicalDispatchCompletion,
+) -> crate::physical_runtime::PhysicalWorkCompletionPosture {
     if matches!(
         outcome,
-        worth_store_io_scheduler::QueueExecutionOutcome::Executed(_)
+        crate::physical_runtime::PhysicalDispatchCompletion::Bound
     ) {
-        crate::physical_runtime::PhysicalWorkSchedulerPosture::Executed
+        crate::physical_runtime::PhysicalWorkCompletionPosture::Bound
     } else {
-        crate::physical_runtime::PhysicalWorkSchedulerPosture::RejectedAfterEffect
+        crate::physical_runtime::PhysicalWorkCompletionPosture::Contradicted
     }
 }

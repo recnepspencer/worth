@@ -2,7 +2,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use worth_store_physical_backend::ArtifactTreeFailure;
 
 use super::PhysicalWalRuntimeOwner;
@@ -10,10 +10,10 @@ use crate::physical_runtime::durability::PhysicalDurabilityGroupingRuntimeAuthor
 use crate::physical_runtime::durability::PhysicalMutationIdempotencyRuntimeAuthority;
 use crate::physical_runtime::work::PhysicalWorkAdmissionAuthority;
 use crate::physical_runtime::{
-    instance::{PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime},
+    instance::{PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime},
     record_serving::RecordWorkAdmission,
-    PhysicalDurabilityObservation, PhysicalExecutorCommand, PhysicalExecutorCommandDenial,
-    PhysicalSchedulerDenial, PhysicalWalAppendScope, PhysicalWalAppendSettlement,
+    PhysicalDispatchDenial, PhysicalDurabilityObservation, PhysicalExecutorCommand,
+    PhysicalExecutorCommandDenial, PhysicalWalAppendScope, PhysicalWalAppendSettlement,
     PhysicalWorkExecution, PhysicalWorkPreEffectDenial, PhysicalWorkSettlementEvidence,
     WalAppendedPhysicalMutation, WalBarrierMember, WalRangeReservedPhysicalMutation,
 };
@@ -38,10 +38,7 @@ pub enum PhysicalWalAppendFailureCause {
     SubmissionStale(crate::physical_runtime::PhysicalWorkSubmissionStale),
     SubmissionFailed(crate::physical_runtime::PhysicalWorkSubmissionFailure),
     PreEffect(PhysicalWorkPreEffectDenial),
-    SchedulerReservationDenied(
-        worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
-    ),
-    Scheduler(PhysicalSchedulerDenial),
+    Dispatch(PhysicalDispatchDenial),
     Command(PhysicalExecutorCommandDenial),
     MediaDeniedBeforeEffect(ArtifactTreeFailure),
 }
@@ -60,7 +57,7 @@ pub(in crate::physical_runtime) struct PhysicalWalAppendPort {
     runtime: Weak<PhysicalStoreWorkRuntime>,
     execution: PhysicalWorkExecution,
     physical: PhysicalWorkAdmissionAuthority,
-    scheduler: PhysicalSchedulerAdmissionOwner,
+    dispatch: PhysicalDispatchAdmissionOwner,
     record: Arc<RecordWorkAdmission>,
     owner: PhysicalWalRuntimeOwner,
     grouping: PhysicalDurabilityGroupingRuntimeAuthority,
@@ -78,7 +75,7 @@ impl PhysicalWalAppendPort {
         runtime: &Arc<PhysicalStoreWorkRuntime>,
         generation: crate::physical_runtime::LifecycleGeneration,
         physical: PhysicalWorkAdmissionAuthority,
-        scheduler: PhysicalSchedulerAdmissionOwner,
+        dispatch: PhysicalDispatchAdmissionOwner,
         record: Arc<RecordWorkAdmission>,
         owner: PhysicalWalRuntimeOwner,
         grouping: PhysicalDurabilityGroupingRuntimeAuthority,
@@ -89,7 +86,7 @@ impl PhysicalWalAppendPort {
             runtime: Arc::downgrade(runtime),
             execution: PhysicalStoreWorkRuntime::execution(runtime, generation),
             physical,
-            scheduler,
+            dispatch,
             record,
             owner,
             grouping,
@@ -209,7 +206,6 @@ impl PhysicalWalAppendPort {
             reserved.artifact().clone(),
             reserved.sealed_frame().clone(),
             scope,
-            true,
         )
     }
 
@@ -240,7 +236,7 @@ impl PhysicalWalAppendPort {
         match settled.into_evidence() {
             PhysicalWorkSettlementEvidence::WalAppend {
                 physical,
-                scheduler: QueueExecutionOutcome::Executed(_),
+                completion: PhysicalDispatchCompletion::Bound,
             } => self.complete_group_member(
                 binding,
                 reserved,
@@ -251,7 +247,7 @@ impl PhysicalWalAppendPort {
             ),
             PhysicalWorkSettlementEvidence::WalSegmentCreate {
                 physical,
-                scheduler: QueueExecutionOutcome::Executed(_),
+                completion: PhysicalDispatchCompletion::Bound,
             } => self.complete_group_member(
                 binding,
                 reserved,

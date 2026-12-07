@@ -8,17 +8,11 @@ pub(crate) mod authority_mutants;
 #[path = "authority_sealing/mod.rs"]
 pub(crate) mod authority_sealing;
 #[allow(dead_code, unused_imports)]
-#[path = "background_retention/mod.rs"]
-pub(crate) mod background_retention;
-#[allow(dead_code, unused_imports)]
 #[path = "capacity/mod.rs"]
 pub(crate) mod capacity;
 #[allow(dead_code, unused_imports)]
 #[path = "concurrency/mod.rs"]
 pub(crate) mod concurrency;
-#[allow(dead_code, unused_imports)]
-#[path = "dispatch_saturation/mod.rs"]
-pub(crate) mod dispatch_saturation;
 #[allow(dead_code, unused_imports)]
 #[path = "e2e_trace/mod.rs"]
 pub(crate) mod e2e_trace;
@@ -64,9 +58,6 @@ pub(crate) mod residency_writeback_retry;
 #[allow(dead_code, unused_imports)]
 #[path = "scan_continuation_damage/mod.rs"]
 pub(crate) mod scan_continuation_damage;
-#[allow(dead_code, unused_imports)]
-#[path = "scheduler/mod.rs"]
-pub(crate) mod scheduler;
 #[allow(dead_code, unused_imports)]
 #[path = "serving_frame_residency/mod.rs"]
 pub(crate) mod serving_frame_residency;

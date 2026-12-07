@@ -22,7 +22,6 @@ worth-store-physical-observations.workspace = true
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority", "recovery-runtime-owner"] }
 "worth-store-authority" = { "path" = "../worth-store-authority" }
 "worth-store-contracts" = { "path" = "../worth-store-contracts" }
-"worth-store-io-scheduler" = { "path" = "../worth-store-io-scheduler" }
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
 "worth-store-physical-integrity" = { "path" = "../worth-store-physical-integrity" }

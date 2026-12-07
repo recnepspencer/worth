@@ -24,7 +24,7 @@ impl ServingPhysicalRuntime {
         // No request funds this pass and no caller can cancel it: only the
         // executor's shutdown, observed at every step, ends it early.
         let work = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
-        let stepped = self.parts.scheduler_admission.executor().run_maintenance(
+        let stepped = self.parts.dispatch_admission.executor().run_maintenance(
             work,
             MaintenanceBudget::unbounded(),
             |scope| self.reclaim_checked(budget, &mut pass, scope),
@@ -153,8 +153,10 @@ fn empty_reclaim_pass() -> crate::physical_runtime::PhysicalReclaimPass {
     }
 }
 
-/// A pass the executor refused before any step: retirement waits for the
-/// next maintenance pass.
+/// The end of a reclaim pass the executor refused, whether before its first
+/// step (shutdown began or the scope could not open) or at a later step's
+/// admission. Every step it completed stays complete; the remaining
+/// retirement waits for the next maintenance pass.
 const fn refused_reclaim() -> crate::physical_runtime::PhysicalReclaimPassEnd {
     crate::physical_runtime::PhysicalReclaimPassEnd::Denied(
         crate::physical_runtime::PhysicalRetirementDenial::Waiting,

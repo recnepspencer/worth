@@ -77,7 +77,7 @@ impl PhysicalResidencyCertification {
             &parts.work_runtime,
             generation,
             parts.work_admission,
-            parts.scheduler_admission.clone(),
+            parts.dispatch_admission.clone(),
             std::sync::Arc::clone(&parts.record_work),
         );
         let writeback = mutation.frame_writeback_port(frame_ports.clone());
@@ -98,7 +98,7 @@ impl PhysicalResidencyCertification {
                     &parts.work_runtime,
                     generation,
                     parts.work_admission,
-                    parts.scheduler_admission.clone(),
+                    parts.dispatch_admission.clone(),
                     std::sync::Arc::clone(&parts.record_work),
                 )),
                 writeback,

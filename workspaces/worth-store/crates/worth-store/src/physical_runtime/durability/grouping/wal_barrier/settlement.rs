@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use worth_store_physical_backend::{
     ArtifactTreePublicationEffect, BackendTargetProfile, MediaOperationIdentity,
     PhysicalDurabilityAdmissionIdentity, WalDurabilityBarrier,
@@ -33,14 +33,14 @@ impl PhysicalWalGroupBarrierSettlement {
     pub(in crate::physical_runtime) fn bind_completed(
         work: PhysicalWorkIdentity,
         physical: &CompletedPhysicalWalBarrier,
-        scheduler: &QueueExecutionOutcome,
+        completion: &PhysicalDispatchCompletion,
         declaration: &PhysicalWalGroupBarrierDeclaration,
         expected_work: PhysicalWorkIdentity,
         expected_binding_digest: [u8; 32],
     ) -> Option<CompletionBoundPhysicalWalGroupBarrierSettlement> {
         if work != expected_work
             || declaration.binding_digest() != expected_binding_digest
-            || !matches!(scheduler, QueueExecutionOutcome::Executed(_))
+            || !completion.is_bound()
             || physical.artifact() != declaration.artifact()
             || !matches!(
                 physical.physical().effect(),

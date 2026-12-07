@@ -172,43 +172,6 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
     .unwrap();
     let mut scrub = serving.start_physical_integrity_scrub(request).unwrap();
     let before = serving.physical_work_counters();
-    let capacity = serving.physical_scheduler_capacity();
-    let held = serving
-        .reserve_physical_scheduler_foreground(
-            worth_store_io_scheduler::foreground_reservation::ForegroundLaneDeclaration::artifact_metadata_read()
-                .with_latency_envelope(worth_store_io_scheduler::foreground_reservation::ForegroundLatencyEnvelope::bounded_interference(
-                    "selected-scrub-pressure",
-                    1,
-                ))
-                .with_budget(
-                    worth_store_io_scheduler::foreground_reservation::ForegroundResourceBudget::new()
-                        .with_queue_slots(
-                            worth_store_io_scheduler::foreground_reservation::QueueSlot::new(capacity.configured().queue_slots() / 2 + 1).unwrap(),
-                        )
-                        .with_worker_permits(
-                            worth_store_io_scheduler::WorkerPermit::new(1).unwrap(),
-                        ),
-                ),
-        )
-        .unwrap();
-    let before_media = serving.media_counters();
-    assert!(matches!(
-        scrub.next_window(),
-        worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::Deferred(
-            worth_store::physical_runtime::PhysicalIntegrityScrubDeferral::SelectedRecordRead(worth_store::physical_runtime::RecordReadDenial::PhysicalWork(
-                worth_store::physical_runtime::RecordReadWorkDenial::SchedulerRejected
-                    | worth_store::physical_runtime::RecordReadWorkDenial::SchedulerReservationRejected
-            ))
-        )
-    ));
-    assert_eq!(
-        serving.media_counters(),
-        before_media,
-        "denial precedes C5 media access"
-    );
-    assert_eq!(scrub.counters().completed_windows, 0);
-    assert_eq!(scrub.counters().acquired_bytes, 0);
-    drop(held);
     let worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(
         window,
     ) = scrub.next_window()

@@ -5,7 +5,7 @@ use crate::physical_runtime::{
         },
         CanonicalRecordReadFailure,
     },
-    PhysicalSchedulerDenial, PhysicalWorkPreEffectDenial,
+    PhysicalDispatchDenial, PhysicalWorkPreEffectDenial,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,13 +37,11 @@ pub enum PhysicalFrameWorkFailure {
     InvalidCoordinate,
     SubmissionRejected,
     PreEffect(PhysicalWorkPreEffectDenial),
-    SchedulerReservationRejected,
-    SecureIo(worth_store_io_scheduler::SecureIoPreservationDenial),
-    Scheduler(PhysicalSchedulerDenial),
+    Dispatch(PhysicalDispatchDenial),
     CommandRejected,
     Backend(worth_store_physical_backend::ArtifactTreeFailure),
     Terminal(crate::physical_runtime::PhysicalWorkTerminalCause),
-    SchedulerSettlementRejected,
+    CompletionContradicted,
     SettlementMismatch,
 }
 
@@ -85,18 +83,11 @@ impl From<CanonicalRecordReadFailure> for PhysicalFrameWorkFailure {
             CanonicalRecordReadFailure::InvalidCoordinate => Self::InvalidCoordinate,
             CanonicalRecordReadFailure::SubmissionRejected => Self::SubmissionRejected,
             CanonicalRecordReadFailure::PreEffect(failure) => Self::PreEffect(failure),
-            CanonicalRecordReadFailure::SchedulerReservation(_) => {
-                Self::SchedulerReservationRejected
-            }
-            #[cfg(feature = "certification-test-authority")]
-            CanonicalRecordReadFailure::SecureIo(failure) => Self::SecureIo(failure),
-            CanonicalRecordReadFailure::Scheduler(failure) => Self::Scheduler(failure),
+            CanonicalRecordReadFailure::Dispatch(failure) => Self::Dispatch(failure),
             CanonicalRecordReadFailure::Command(_) => Self::CommandRejected,
             CanonicalRecordReadFailure::Backend(failure) => Self::Backend(failure),
             CanonicalRecordReadFailure::Terminal(cause) => Self::Terminal(cause),
-            CanonicalRecordReadFailure::SchedulerSettlementRejected => {
-                Self::SchedulerSettlementRejected
-            }
+            CanonicalRecordReadFailure::CompletionContradicted => Self::CompletionContradicted,
             CanonicalRecordReadFailure::SettlementMismatch => Self::SettlementMismatch,
         }
     }

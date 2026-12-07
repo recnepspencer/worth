@@ -23,11 +23,6 @@ physical-residency-fixtures = [
     "dep:worth-store",
     "dep:worth-store-physical-backend",
 ]
-scheduling-fixtures = [
-    "boundary-fixtures",
-    "dep:worth-store-io-scheduler",
-    "dep:worth-store-security",
-]
 physical-isolation-fixtures = [
     "physical-residency-fixtures",
     "dep:worth-store-authority",
@@ -61,7 +56,6 @@ worth-store-aspect-native = { workspace = true, optional = true }
 worth-store-authority = { workspace = true, optional = true }
 worth-store-budgets = { workspace = true, optional = true }
 worth-store-contracts = { workspace = true, optional = true }
-worth-store-io-scheduler = { workspace = true, optional = true }
 worth-store-physical-backend = { workspace = true, optional = true }
 worth-store-physical-format = { workspace = true, optional = true }
 worth-store-physical-integrity = { workspace = true, optional = true }

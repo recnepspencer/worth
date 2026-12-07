@@ -2163,7 +2163,6 @@ dependencies = [
  "worth-store-authority",
  "worth-store-buffer-pool",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2471,7 +2470,6 @@ dependencies = [
  "worth-store-authority",
  "worth-store-buffer-pool",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-offline-integrity-observer",
  "worth-store-offline-verifier",
  "worth-store-physical-backend",
@@ -2500,7 +2498,6 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-offline-verifier",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2522,7 +2519,6 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-offline-verifier",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2562,7 +2558,6 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-io-scheduler",
  "worth-store-offline-verifier",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
@@ -2588,7 +2583,6 @@ dependencies = [
  "worth-store",
  "worth-store-authority",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2611,7 +2605,6 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2635,7 +2628,6 @@ dependencies = [
  "worth-store",
  "worth-store-buffer-pool",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2643,20 +2635,6 @@ dependencies = [
  "worth-store-security",
  "worth-store-testkit-store",
  "worth-testkit-compiler",
-]
-
-[[package]]
-name = "worth-store-io-scheduler"
-version = "0.1.0"
-dependencies = [
- "worth-foundational",
- "worth-store-budgets",
- "worth-store-buffer-pool",
- "worth-store-contracts",
- "worth-store-physical-backend",
- "worth-store-physical-format",
- "worth-store-security",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2852,7 +2830,6 @@ dependencies = [
  "worth-store-authority",
  "worth-store-budgets",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2929,7 +2906,6 @@ dependencies = [
  "worth-store",
  "worth-store-authority",
  "worth-store-contracts",
- "worth-store-io-scheduler",
  "worth-store-offline-verifier",
  "worth-store-physical-backend",
  "worth-store-physical-format",

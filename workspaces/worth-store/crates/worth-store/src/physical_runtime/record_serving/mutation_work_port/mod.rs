@@ -1,22 +1,17 @@
 use std::sync::{Arc, Weak};
 
 use crate::physical_runtime::{
-    instance::{
-        PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
-    },
+    instance::{PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime},
     work::PhysicalWorkAdmissionAuthority,
-    PhysicalExecutorCommand, PhysicalExecutorCommandDenial, PhysicalMutationSubmission,
-    PhysicalSchedulerDenial, PhysicalWorkExecution, PhysicalWorkIdentity,
+    PhysicalDispatchDenial, PhysicalExecutorCommand, PhysicalExecutorCommandDenial,
+    PhysicalMutationSubmission, PhysicalWorkExecution, PhysicalWorkIdentity,
     PhysicalWorkPreEffectDenial, PhysicalWorkTerminalFailure,
 };
 
 use super::{residency::FrameWritebackPort, RecordFramePorts, RecordWorkAdmission};
 
 mod admission;
-mod blob_ingest;
-mod blob_movement;
-mod blob_reclaim;
-mod compaction;
+mod background;
 mod settlement;
 mod settlement_fact;
 
@@ -28,7 +23,7 @@ pub(in crate::physical_runtime) struct CanonicalRecordMutationPort {
     execution: PhysicalWorkExecution,
     submission: PhysicalMutationSubmission,
     physical: PhysicalWorkAdmissionAuthority,
-    scheduler: PhysicalSchedulerAdmissionOwner,
+    dispatch: PhysicalDispatchAdmissionOwner,
     record: Arc<RecordWorkAdmission>,
 }
 
@@ -49,10 +44,7 @@ pub enum PhysicalRecordMutationFailureCause {
     InvalidCoordinate,
     SubmissionRejected,
     PreEffect(PhysicalWorkPreEffectDenial),
-    SchedulerReservationDenied(
-        worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
-    ),
-    Scheduler(PhysicalSchedulerDenial),
+    Dispatch(PhysicalDispatchDenial),
     Command(PhysicalExecutorCommandDenial),
     Backend(worth_store_physical_backend::ArtifactTreeFailure),
     Terminal(crate::physical_runtime::PhysicalWorkTerminalCause),
@@ -74,7 +66,7 @@ impl CanonicalRecordMutationPort {
         runtime: &Arc<PhysicalStoreWorkRuntime>,
         generation: crate::physical_runtime::LifecycleGeneration,
         physical: PhysicalWorkAdmissionAuthority,
-        scheduler: PhysicalSchedulerAdmissionOwner,
+        dispatch: PhysicalDispatchAdmissionOwner,
         record: Arc<RecordWorkAdmission>,
     ) -> Self {
         Self {
@@ -82,7 +74,7 @@ impl CanonicalRecordMutationPort {
             execution: PhysicalStoreWorkRuntime::execution(runtime, generation),
             submission: runtime.submission.mutation_submission(),
             physical,
-            scheduler,
+            dispatch,
             record,
         }
     }
@@ -96,7 +88,7 @@ impl CanonicalRecordMutationPort {
             self.execution.clone(),
             self.submission.clone(),
             self.physical,
-            self.scheduler.clone(),
+            self.dispatch.clone(),
             Arc::clone(&self.record),
             frame_ports,
         )
@@ -151,34 +143,13 @@ impl CanonicalRecordMutationFailure {
         )
     }
 
-    pub(in crate::physical_runtime) fn scheduler_reservation(
+    pub(in crate::physical_runtime) fn dispatch(
         identity: PhysicalWorkIdentity,
-        failure: RecordSchedulerReservationDenial,
-    ) -> Self {
-        let denial = match failure {
-            RecordSchedulerReservationDenial::Admission(denial) => denial,
-            RecordSchedulerReservationDenial::Executor(refusal) => {
-                return Self::identified(
-                    identity,
-                    PhysicalRecordMutationFailureCause::Scheduler(
-                        crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
-                    ),
-                );
-            }
-        };
-        Self::identified(
-            identity,
-            PhysicalRecordMutationFailureCause::SchedulerReservationDenied(denial),
-        )
-    }
-
-    pub(in crate::physical_runtime) fn scheduler(
-        identity: PhysicalWorkIdentity,
-        failure: PhysicalSchedulerDenial,
+        failure: PhysicalDispatchDenial,
     ) -> Self {
         Self::identified(
             identity,
-            PhysicalRecordMutationFailureCause::Scheduler(failure),
+            PhysicalRecordMutationFailureCause::Dispatch(failure),
         )
     }
 

@@ -21,8 +21,15 @@ impl FrameWritebackPort {
         &self,
         admitted: AdmittedPhysicalWriteback,
     ) -> Result<PhysicalWritebackExecution, PhysicalWritebackTransitionFailure> {
-        let AdmittedPhysicalWriteback { work, claim, dirty } = admitted;
-        if let Err(denial) = PhysicalScheduledWriteback::validate(&claim, work.queue_plan()) {
+        let AdmittedPhysicalWriteback {
+            work,
+            claim,
+            declaration,
+            dirty,
+        } = admitted;
+        if let Err(denial) =
+            PhysicalScheduledWriteback::validate(&claim, &declaration, work.intent())
+        {
             return Err(PhysicalWritebackTransitionFailure::new(
                 PhysicalWritebackFailureCause::WritebackAdmission(denial),
                 dirty,
@@ -42,7 +49,7 @@ impl FrameWritebackPort {
                 dirty,
             ));
         }
-        let command = PhysicalExecutorCommand::residency_writeback(work, claim);
+        let command = PhysicalExecutorCommand::residency_writeback(work, claim, declaration);
         let outcome = match self.execution.execute_physical_work(command) {
             Ok(outcome) => outcome,
             Err(denial) => {

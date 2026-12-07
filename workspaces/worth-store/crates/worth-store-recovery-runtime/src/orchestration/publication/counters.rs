@@ -61,7 +61,7 @@ pub(super) fn indeterminate_counters(
             root_protocol,
             ..
         }
-        | Indeterminate::Scheduler {
+        | Indeterminate::Dispatch {
             candidates,
             root_protocol,
             ..

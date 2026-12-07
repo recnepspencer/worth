@@ -26,7 +26,7 @@ pub struct PhysicalWorkCausalRecord {
     ticket: PhysicalWorkTicket,
     signal_family: super::super::PhysicalWorkSignalFamily,
     signal_binding: PhysicalSignalAspectBindingDigest,
-    scheduler_binding: BackendQueueExecutionPlanBinding,
+    dispatch_binding: BackendQueueExecutionPlanBinding,
     backend_operation: Option<MediaOperationIdentity>,
     backend_role: Option<MediaOperationRole>,
     effect_fate: PhysicalWorkEffectFate,
@@ -53,7 +53,7 @@ struct RetainedPhysicalWorkCausalRecord {
     ticket: PhysicalWorkTicket,
     signal_family: super::super::PhysicalWorkSignalFamily,
     signal_binding: PhysicalSignalAspectBindingDigest,
-    scheduler_binding: BackendQueueExecutionPlanBinding,
+    dispatch_binding: BackendQueueExecutionPlanBinding,
     backend_operation: Option<MediaOperationIdentity>,
     backend_role: Option<MediaOperationRole>,
     effect_fate: PhysicalWorkEffectFate,
@@ -166,7 +166,7 @@ impl RetainedPhysicalWorkCausalRecord {
             ticket: settled.ticket(),
             signal_family: settled.authority().signal_family(),
             signal_binding: settled.authority().binding(),
-            scheduler_binding: settled.scheduler_binding(),
+            dispatch_binding: settled.dispatch_binding(),
             backend_operation: settled
                 .effect_identity()
                 .map(|identity| identity.backend_operation()),
@@ -184,7 +184,7 @@ impl RetainedPhysicalWorkCausalRecord {
             ticket: self.ticket,
             signal_family: self.signal_family,
             signal_binding: self.signal_binding,
-            scheduler_binding: self.scheduler_binding,
+            dispatch_binding: self.dispatch_binding,
             backend_operation: self.backend_operation,
             backend_role: self.backend_role,
             effect_fate: self.effect_fate,
@@ -215,8 +215,8 @@ impl PhysicalWorkCausalRecord {
         self.signal_binding
     }
 
-    pub const fn scheduler_binding(self) -> BackendQueueExecutionPlanBinding {
-        self.scheduler_binding
+    pub const fn dispatch_binding(self) -> BackendQueueExecutionPlanBinding {
+        self.dispatch_binding
     }
 
     pub const fn backend_operation(self) -> Option<MediaOperationIdentity> {

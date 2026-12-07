@@ -9,7 +9,7 @@ use crate::physical_runtime::{
     work::PhysicalWorkAdmissionAuthority,
 };
 
-use super::{PhysicalResidencyOwner, PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime};
+use super::{PhysicalDispatchAdmissionOwner, PhysicalResidencyOwner, PhysicalStoreWorkRuntime};
 
 /// Exhaustive construction packet for the owners installed in record-serving.
 ///
@@ -22,7 +22,7 @@ pub(in crate::physical_runtime) struct PhysicalStoreInstanceParts {
         crate::physical_runtime::stability::PhysicalReadProtectionOwner,
     pub(in crate::physical_runtime) work_admission: PhysicalWorkAdmissionAuthority,
     pub(in crate::physical_runtime) work_runtime: std::sync::Arc<PhysicalStoreWorkRuntime>,
-    pub(in crate::physical_runtime) scheduler_admission: PhysicalSchedulerAdmissionOwner,
+    pub(in crate::physical_runtime) dispatch_admission: PhysicalDispatchAdmissionOwner,
     pub(in crate::physical_runtime) record_owner: RecordServingOwner,
     pub(in crate::physical_runtime) artifact_families: PhysicalArtifactFamilyRegistry,
     pub(in crate::physical_runtime) record_work: std::sync::Arc<RecordWorkAdmission>,

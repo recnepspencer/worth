@@ -11,7 +11,7 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
         owner.field::<Weak<PhysicalStoreWorkRuntime>>("runtime");
         owner.field::<PhysicalWorkExecution>("execution");
         owner.field::<PhysicalWorkAdmissionAuthority>("physical");
-        owner.field::<PhysicalSchedulerAdmissionOwner>("scheduler");
+        owner.field::<PhysicalDispatchAdmissionOwner>("dispatch");
         owner.field::<Arc<RecordWorkAdmission>>("record");
         owner.field::<PhysicalWalRuntimeOwner>("owner");
         owner.field::<PhysicalDurabilityGroupingRuntimeAuthority>("grouping");

@@ -1,10 +1,9 @@
 use worth_proof::TransitionOutcome;
-use worth_store_io_scheduler::BackgroundPacingOutcome;
 
 use crate::physical_runtime::work::PhysicalWalReclamationScope;
 use crate::physical_runtime::{
-    PhysicalMutationWorkRequest, PhysicalReadWorkRequest, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkConsumerHandle, PhysicalWorkScheduler, PhysicalWorkScope,
+    PhysicalBackgroundFamily, PhysicalDispatchRoute, PhysicalMutationWorkRequest,
+    PhysicalReadWorkRequest, PhysicalWorkAdmission, PhysicalWorkConsumerHandle, PhysicalWorkScope,
     ResourceAdmittedPhysicalWork,
 };
 
@@ -17,10 +16,9 @@ pub use denial::{
 
 pub(super) fn read(
     coordination: &PhysicalRecoveryCoordination,
-    bytes: u64,
 ) -> Result<ResourceAdmittedPhysicalWork, PhysicalRecoveryCleanupAdmissionDenial> {
     let ready = ready(coordination, submit_read(coordination)?)?;
-    admit_foreground_read(coordination, ready, bytes)
+    admit_foreground_read(coordination, ready)
 }
 
 pub(super) fn removal(
@@ -28,7 +26,7 @@ pub(super) fn removal(
     scope: PhysicalWalReclamationScope,
 ) -> Result<ResourceAdmittedPhysicalWork, PhysicalRecoveryCleanupAdmissionDenial> {
     let ready = ready(coordination, submit_removal(coordination, scope)?)?;
-    admit_background_removal(coordination, ready, scope)
+    admit_background_removal(coordination, ready)
 }
 
 fn submit_read(
@@ -71,53 +69,8 @@ fn submit_read(
 fn admit_foreground_read(
     coordination: &PhysicalRecoveryCoordination,
     ready: crate::physical_runtime::ReadyPhysicalWork,
-    bytes: u64,
 ) -> Result<ResourceAdmittedPhysicalWork, PhysicalRecoveryCleanupAdmissionDenial> {
-    let consumer = ready.consumer_handle();
-    let (reservation, backend) = coordination
-        .scheduler
-        .record_read(&coordination.scheduler_security, bytes.max(1))
-        .map_err(|denial| {
-            let kind = match denial {
-                crate::physical_runtime::instance::RecordSchedulerReservationDenial::Admission(
-                    denial,
-                ) => {
-                    PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerForegroundCapacity(denial)
-                }
-                crate::physical_runtime::instance::RecordSchedulerReservationDenial::Executor(
-                    refusal,
-                ) => PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(
-                    crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
-                ),
-            };
-            after_cancel(coordination, consumer, kind)
-        })?;
-    let demand =
-        PhysicalSchedulerDemand::foreground(ready, reservation, None).map_err(|denial| {
-            after_cancel(
-                coordination,
-                consumer,
-                PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(denial),
-            )
-        })?;
-    PhysicalWorkAdmission::require_current_recovery(&coordination.submission, demand.intent())
-        .map_err(|denial| {
-            after_cancel(
-                coordination,
-                consumer,
-                PhysicalRecoveryCleanupAdmissionDenialKind::PreEffect(denial),
-            )
-        })?;
-    let policy =
-        crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-    PhysicalWorkScheduler::admit(coordination.scheduler.effects(), demand, &backend, policy)
-        .map_err(|denial| {
-            after_cancel(
-                coordination,
-                consumer,
-                PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(denial),
-            )
-        })
+    dispatch(coordination, ready, PhysicalDispatchRoute::RecordRead)
 }
 
 fn submit_removal(
@@ -159,49 +112,29 @@ fn submit_removal(
 fn admit_background_removal(
     coordination: &PhysicalRecoveryCoordination,
     ready: crate::physical_runtime::ReadyPhysicalWork,
-    scope: PhysicalWalReclamationScope,
+) -> Result<ResourceAdmittedPhysicalWork, PhysicalRecoveryCleanupAdmissionDenial> {
+    #[cfg(feature = "certification-test-authority")]
+    if coordination.take_certification_cleanup_background_deferral() {
+        let consumer = ready.consumer_handle();
+        return Err(after_cancel(
+            coordination,
+            consumer,
+            PhysicalRecoveryCleanupAdmissionDenialKind::Deferred,
+        ));
+    }
+    let route = PhysicalDispatchRoute::Background(PhysicalBackgroundFamily::WalReclamation);
+    dispatch(coordination, ready, route)
+}
+
+/// Rechecks recovery currency and dispatches `ready` on `route`, cancelling
+/// its consumer before any effect when either refuses.
+fn dispatch(
+    coordination: &PhysicalRecoveryCoordination,
+    ready: crate::physical_runtime::ReadyPhysicalWork,
+    route: PhysicalDispatchRoute,
 ) -> Result<ResourceAdmittedPhysicalWork, PhysicalRecoveryCleanupAdmissionDenial> {
     let consumer = ready.consumer_handle();
-    #[cfg(feature = "certification-test-authority")]
-    let foreground_pressure_events =
-        u64::from(coordination.take_certification_cleanup_background_deferral());
-    #[cfg(not(feature = "certification-test-authority"))]
-    let foreground_pressure_events = 0;
-    let (pacing, backend, policy, capacity) = coordination
-        .scheduler
-        .wal_reclamation_background(
-            &coordination.scheduler_security,
-            scope.byte_count(),
-            foreground_pressure_events,
-        )
-        .map_err(|denial| {
-            let kind = match denial {
-                crate::physical_runtime::instance::PhysicalWalReclamationSchedulerAdmissionDenial::Foreground(denial) => PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerForegroundCapacity(denial),
-                crate::physical_runtime::instance::PhysicalWalReclamationSchedulerAdmissionDenial::Executor(refusal) => PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal)),
-                crate::physical_runtime::instance::PhysicalWalReclamationSchedulerAdmissionDenial::Background(denial) => PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerBackgroundCapacity(denial),
-            };
-            after_cancel(coordination, consumer, kind)
-        })?;
-    let lease = match pacing {
-        BackgroundPacingOutcome::AdmittedWithDebt(admitted) => admitted.into_lease(),
-        other => {
-            drop(capacity);
-            return Err(after_cancel(
-                coordination,
-                consumer,
-                PhysicalRecoveryCleanupAdmissionDenialKind::BackgroundPacing(other),
-            ));
-        }
-    };
-    let demand = PhysicalSchedulerDemand::wal_reclamation_background(ready, lease, capacity)
-        .map_err(|denial| {
-            after_cancel(
-                coordination,
-                consumer,
-                PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(denial),
-            )
-        })?;
-    PhysicalWorkAdmission::require_current_recovery(&coordination.submission, demand.intent())
+    PhysicalWorkAdmission::require_current_recovery(&coordination.submission, ready.intent())
         .map_err(|denial| {
             after_cancel(
                 coordination,
@@ -209,14 +142,13 @@ fn admit_background_removal(
                 PhysicalRecoveryCleanupAdmissionDenialKind::PreEffect(denial),
             )
         })?;
-    PhysicalWorkScheduler::admit(coordination.scheduler.effects(), demand, &backend, policy)
-        .map_err(|denial| {
-            after_cancel(
-                coordination,
-                consumer,
-                PhysicalRecoveryCleanupAdmissionDenialKind::Scheduler(denial),
-            )
-        })
+    coordination.dispatch.admit(ready, route).map_err(|denial| {
+        after_cancel(
+            coordination,
+            consumer,
+            PhysicalRecoveryCleanupAdmissionDenialKind::Dispatch(denial),
+        )
+    })
 }
 
 fn ready(
@@ -251,10 +183,9 @@ fn cancel(
     coordination: &PhysicalRecoveryCoordination,
     consumer: PhysicalWorkConsumerHandle,
 ) -> bool {
-    let cancelled = coordination
+    coordination
         .submission
-        .cancel_before_dispatch(consumer.identity());
-    cancelled
+        .cancel_before_dispatch(consumer.identity())
 }
 
 fn after_cancel(

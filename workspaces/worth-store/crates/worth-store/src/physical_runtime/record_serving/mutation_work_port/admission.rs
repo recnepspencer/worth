@@ -3,7 +3,7 @@ use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
 use worth_store_physical_format::RecordFrameCoordinate;
 
 use crate::physical_runtime::{
-    PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalSchedulerDemand,
+    PhysicalDispatchRoute, PhysicalExecutorCommand, PhysicalMutationWorkRequest,
     PhysicalWorkAdmission, PhysicalWorkScope, RecordPublicationStage,
 };
 
@@ -63,17 +63,7 @@ impl CanonicalRecordMutationPort {
             PhysicalWorkScope::one(coordinate),
             ArtifactRangeWriteDurabilityRequirement::BufferedWrite,
         )?;
-        let identity = ready.intent().identity();
-        let (reservation, backend) = self
-            .scheduler
-            .root_publication_record_write(
-                self.record.scheduler_security(),
-                u64::from(coordinate.length()),
-            )
-            .map_err(|failure| {
-                CanonicalRecordMutationFailure::scheduler_reservation(identity, failure)
-            })?;
-        self.admit_scheduler(&runtime, ready, reservation, backend)
+        self.dispatch_ready(&runtime, ready, PhysicalDispatchRoute::RecordWrite)
     }
 
     pub(super) fn runtime(
@@ -119,33 +109,25 @@ impl CanonicalRecordMutationPort {
             .map_err(|failure| CanonicalRecordMutationFailure::pre_effect(identity, failure))
     }
 
-    fn admit_scheduler(
+    /// Dispatches `ready` on `route` once its submission and the serving
+    /// health are still current.
+    pub(super) fn dispatch_ready(
         &self,
         runtime: &crate::physical_runtime::instance::PhysicalStoreWorkRuntime,
         ready: crate::physical_runtime::ReadyPhysicalWork,
-        reservation: worth_store_io_scheduler::foreground_reservation::
-            PhysicalInstanceForegroundReservation,
-        backend: worth_store_io_scheduler::IoSchedulerBackendCapabilityAdmission,
+        route: PhysicalDispatchRoute,
     ) -> Result<crate::physical_runtime::ResourceAdmittedPhysicalWork, CanonicalRecordMutationFailure>
     {
         let identity = ready.intent().identity();
-        let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None)
-            .map_err(|failure| CanonicalRecordMutationFailure::scheduler(identity, failure))?;
         PhysicalWorkAdmission::require_current(
             &runtime.submission,
-            demand.intent(),
+            ready.intent(),
             &runtime.health,
         )
         .map_err(|failure| CanonicalRecordMutationFailure::pre_effect(identity, failure))?;
-        let policy =
-            super::super::record_queue_policy::admit_record_queue_policy(demand.queue_work());
-        crate::physical_runtime::PhysicalWorkScheduler::admit(
-            self.scheduler.effects(),
-            demand,
-            &backend,
-            policy,
-        )
-        .map_err(|failure| CanonicalRecordMutationFailure::scheduler(identity, failure))
+        self.dispatch
+            .admit(ready, route)
+            .map_err(|failure| CanonicalRecordMutationFailure::dispatch(identity, failure))
     }
 
     pub(super) fn prepared(

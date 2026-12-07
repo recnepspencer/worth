@@ -1,12 +1,12 @@
-use worth_store_io_scheduler::QueueExecutionOutcome;
+use crate::physical_runtime::PhysicalDispatchCompletion;
 use worth_store_physical_backend::{
     ArtifactTreeFailureKind, CompletedArtifactRangeRead, CompletedArtifactRangeWrite,
     IndeterminateArtifactRangeWrite, MediaOperationRole,
 };
 
 use super::{
-    PhysicalWorkEffectFate, PhysicalWorkHealthRevocation, PhysicalWorkNoEffectEvidence,
-    PhysicalWorkPublicationResiduePosture, PhysicalWorkSchedulerPosture,
+    PhysicalWorkCompletionPosture, PhysicalWorkEffectFate, PhysicalWorkHealthRevocation,
+    PhysicalWorkNoEffectEvidence, PhysicalWorkPublicationResiduePosture,
     PhysicalWorkSettlementEvidence, PhysicalWorkTerminalCause, PhysicalWorkTerminalFailure,
 };
 use crate::physical_runtime::work::{
@@ -29,14 +29,14 @@ pub(super) fn classify(
         PhysicalExecutorOutcome::InspectionObserved {
             physical,
             bytes,
-            scheduler,
+            completion,
         } if dispatched.matches_inspection(&physical)
             && bytes.len() == physical.range().length() as usize =>
         {
             PhysicalWorkSettlementEvidence::Inspection {
                 physical,
                 bytes,
-                scheduler,
+                completion,
             }
         }
         PhysicalExecutorOutcome::InspectionDenied(failure)
@@ -49,91 +49,91 @@ pub(super) fn classify(
         }
         PhysicalExecutorOutcome::MetadataCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_metadata(physical) => PhysicalWorkSettlementEvidence::Metadata {
             physical,
-            scheduler,
+            completion,
         },
         PhysicalExecutorOutcome::ReadCompleted {
             physical,
             bytes,
-            scheduler,
+            completion,
         } if dispatched.matches_read(physical) => {
-            classify_completed_read(dispatched, physical, bytes, scheduler)
+            classify_completed_read(dispatched, physical, bytes, completion)
         }
         PhysicalExecutorOutcome::WriteCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_write(&physical) => {
-            classify_completed_write(dispatched, physical, scheduler, false)
+            classify_completed_write(dispatched, physical, completion, false)
         }
         PhysicalExecutorOutcome::ResidencyWritebackCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_write(&physical) => PhysicalWorkSettlementEvidence::Write {
             physical,
-            scheduler,
+            completion,
         },
         PhysicalExecutorOutcome::PublicationCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_write(&physical) => {
-            classify_completed_write(dispatched, physical, scheduler, true)
+            classify_completed_write(dispatched, physical, completion, true)
         }
         PhysicalExecutorOutcome::NewArtifactCompleted {
             physical,
             coordinate,
-            scheduler,
+            completion,
         } if dispatched.matches_new_artifact(&physical, coordinate) => {
             publication::classify_completed_new_artifact(
-                dispatched, physical, coordinate, scheduler,
+                dispatched, physical, coordinate, completion,
             )
         }
         #[cfg(feature = "recovery-runtime-owner")]
         PhysicalExecutorOutcome::RecoveryStagingCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_recovery_staging(&physical) => {
             PhysicalWorkSettlementEvidence::RecoveryStaging {
                 physical,
-                scheduler,
+                completion,
             }
         }
         PhysicalExecutorOutcome::PublicationEffectCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_publication_effect(&physical) => {
-            publication::classify_completed_publication_effect(dispatched, physical, scheduler)
+            publication::classify_completed_publication_effect(dispatched, physical, completion)
         }
         PhysicalExecutorOutcome::WalAppendCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_wal_append(&physical) => {
-            wal::classify_completed_wal_append(dispatched, physical, scheduler)
+            wal::classify_completed_wal_append(dispatched, physical, completion)
         }
         PhysicalExecutorOutcome::WalSegmentCreateCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_wal_segment_create(&physical) => {
-            wal::classify_completed_wal_segment_create(dispatched, physical, scheduler)
+            wal::classify_completed_wal_segment_create(dispatched, physical, completion)
         }
         PhysicalExecutorOutcome::WalBarrierCompleted {
             physical,
-            scheduler,
+            completion,
         } if dispatched.matches_wal_barrier(&physical) => {
-            wal::classify_completed_wal_barrier(dispatched, physical, scheduler)
+            wal::classify_completed_wal_barrier(dispatched, physical, completion)
         }
         PhysicalExecutorOutcome::CheckpointCompleted {
             physical,
-            scheduler,
+            completion,
         } if checkpoint::matches_completed(dispatched, &physical) => {
-            checkpoint::classify_completed(dispatched, physical, scheduler)
+            checkpoint::classify_completed(dispatched, physical, completion)
         }
         PhysicalExecutorOutcome::WalReclamationCompleted {
             physical,
-            scheduler,
+            completion,
         } if wal_reclamation::matches_completed(dispatched, &physical) => {
-            wal_reclamation::classify_completed(dispatched, physical, scheduler)
+            wal_reclamation::classify_completed(dispatched, physical, completion)
         }
         PhysicalExecutorOutcome::Indeterminate(physical)
             if dispatched.matches_indeterminate(physical) =>
@@ -193,14 +193,14 @@ fn classify_completed_read(
     dispatched: &DispatchedPhysicalWork,
     physical: CompletedArtifactRangeRead,
     bytes: Box<[u8]>,
-    scheduler: QueueExecutionOutcome,
+    completion: PhysicalDispatchCompletion,
 ) -> PhysicalWorkSettlementEvidence {
     let expected = u64::from(physical.coordinate().length());
     if physical.completed_bytes() == expected && bytes.len() as u64 == expected {
         return PhysicalWorkSettlementEvidence::Read {
             physical,
             bytes,
-            scheduler,
+            completion,
         };
     }
     PhysicalWorkSettlementEvidence::TerminalFailure(PhysicalWorkTerminalFailure {
@@ -210,7 +210,7 @@ fn classify_completed_read(
         completed_bytes: physical.completed_bytes(),
         backend_operation: physical.operation(),
         backend_role: MediaOperationRole::PositionedRead,
-        scheduler: scheduler_posture(scheduler),
+        completion: completion_posture(completion),
         publication_residue: PhysicalWorkPublicationResiduePosture::NotApplicable,
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
         cause: PhysicalWorkTerminalCause::IncompleteRead {
@@ -231,7 +231,7 @@ fn indeterminate_terminal(
         completed_bytes: physical.completed_bytes(),
         backend_operation: physical.operation(),
         backend_role: MediaOperationRole::PositionedWrite,
-        scheduler: PhysicalWorkSchedulerPosture::NotObserved,
+        completion: PhysicalWorkCompletionPosture::NotObserved,
         publication_residue: indeterminate_publication_residue(dispatched),
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
         cause: PhysicalWorkTerminalCause::Backend(physical.failure()),
@@ -257,7 +257,7 @@ fn requires_health_revocation(
     matches!(
         fate,
         PhysicalWorkEffectFate::Indeterminate
-            | PhysicalWorkEffectFate::WrittenButSchedulerRejected
+            | PhysicalWorkEffectFate::WrittenButCompletionContradicted
             | PhysicalWorkEffectFate::StaleOrForeignOutcome
     ) || matches!(evidence, PhysicalWorkSettlementEvidence::TerminalFailure(_))
         || matches!(
@@ -270,54 +270,54 @@ fn requires_health_revocation(
 fn classify_completed_write(
     dispatched: &DispatchedPhysicalWork,
     physical: CompletedArtifactRangeWrite,
-    scheduler: QueueExecutionOutcome,
+    completion: PhysicalDispatchCompletion,
     publication: bool,
 ) -> PhysicalWorkSettlementEvidence {
-    if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
+    if matches!(completion, PhysicalDispatchCompletion::Bound) {
         if publication {
             PhysicalWorkSettlementEvidence::Publication {
                 physical,
-                scheduler,
+                completion,
             }
         } else {
             PhysicalWorkSettlementEvidence::Write {
                 physical,
-                scheduler,
+                completion,
             }
         }
     } else {
-        terminal_scheduler_failure(dispatched, physical, publication)
+        terminal_completion_failure(dispatched, physical, publication)
     }
 }
 
-fn terminal_scheduler_failure(
+fn terminal_completion_failure(
     dispatched: &DispatchedPhysicalWork,
     physical: CompletedArtifactRangeWrite,
     publication: bool,
 ) -> PhysicalWorkSettlementEvidence {
     PhysicalWorkSettlementEvidence::TerminalFailure(PhysicalWorkTerminalFailure {
         identity: dispatched.intent().identity(),
-        effect_fate: PhysicalWorkEffectFate::WrittenButSchedulerRejected,
+        effect_fate: PhysicalWorkEffectFate::WrittenButCompletionContradicted,
         target: PhysicalWorkRecoveryTarget::Range(physical.coordinate()),
         completed_bytes: physical.completed_bytes(),
         backend_operation: physical.operation(),
         backend_role: MediaOperationRole::PositionedWrite,
-        scheduler: PhysicalWorkSchedulerPosture::RejectedAfterEffect,
+        completion: PhysicalWorkCompletionPosture::Contradicted,
         publication_residue: if publication {
             PhysicalWorkPublicationResiduePosture::MayExist
         } else {
             PhysicalWorkPublicationResiduePosture::NotApplicable
         },
         recovery: PhysicalWorkRecoveryDisposition::InspectionRequired,
-        cause: PhysicalWorkTerminalCause::SchedulerRejectedAfterEffect,
+        cause: PhysicalWorkTerminalCause::CompletionContradictedAfterEffect,
     })
 }
 
-fn scheduler_posture(scheduler: QueueExecutionOutcome) -> PhysicalWorkSchedulerPosture {
-    if matches!(scheduler, QueueExecutionOutcome::Executed(_)) {
-        PhysicalWorkSchedulerPosture::Executed
+fn completion_posture(completion: PhysicalDispatchCompletion) -> PhysicalWorkCompletionPosture {
+    if matches!(completion, PhysicalDispatchCompletion::Bound) {
+        PhysicalWorkCompletionPosture::Bound
     } else {
-        PhysicalWorkSchedulerPosture::RejectedAfterEffect
+        PhysicalWorkCompletionPosture::Contradicted
     }
 }
 

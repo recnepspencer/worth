@@ -71,9 +71,6 @@ pub(crate) mod blob_resume_multilevel;
 #[path = "blob_resume_tree/mod.rs"]
 pub(crate) mod blob_resume_tree;
 #[allow(dead_code, unused_imports)]
-#[path = "blob_scheduler_interference/mod.rs"]
-pub(crate) mod blob_scheduler_interference;
-#[allow(dead_code, unused_imports)]
 #[path = "blob_scrub_issuers/mod.rs"]
 pub(crate) mod blob_scrub_issuers;
 #[allow(dead_code, unused_imports)]

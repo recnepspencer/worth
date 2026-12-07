@@ -39,30 +39,15 @@ pub(super) fn prepare_wal_barrier_command(
         .readiness
         .request(admitted)
         .map_err(|_| MaintenanceBarrierDenial::Failed)?;
-    let (reservation, backend) = port
-        .scheduler
-        .wal_durability_barrier(port.record.scheduler_security())
+    PhysicalWorkAdmission::require_current(&runtime.submission, ready.intent(), &runtime.health)
+        .map_err(MaintenanceBarrierDenial::before_effect)?;
+    let work = port
+        .dispatch
+        .admit(ready, PhysicalDispatchRoute::WalBarrier)
         .map_err(|denial| match denial {
-            RecordSchedulerReservationDenial::Executor(_) => MaintenanceBarrierDenial::Waiting,
-            RecordSchedulerReservationDenial::Admission(_) => MaintenanceBarrierDenial::Failed,
-        })?;
-    let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None).map_err(
-        |denial| match denial {
-            PhysicalSchedulerDenial::Executor(_)
-            | PhysicalSchedulerDenial::EffectConflict
-            | PhysicalSchedulerDenial::EffectSlotsExhausted => MaintenanceBarrierDenial::Waiting,
-            _ => MaintenanceBarrierDenial::Failed,
-        },
-    )?;
-    PhysicalWorkAdmission::require_current(&runtime.submission, demand.intent(), &runtime.health)
-        .map_err(|_| MaintenanceBarrierDenial::Failed)?;
-    let policy =
-        crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-    let work = PhysicalWorkScheduler::admit(port.scheduler.effects(), demand, &backend, policy)
-        .map_err(|denial| match denial {
-            PhysicalSchedulerDenial::Executor(_)
-            | PhysicalSchedulerDenial::EffectConflict
-            | PhysicalSchedulerDenial::EffectSlotsExhausted => MaintenanceBarrierDenial::Waiting,
+            crate::physical_runtime::PhysicalDispatchDenial::PreEffect(denial) => {
+                MaintenanceBarrierDenial::before_effect(denial)
+            }
             _ => MaintenanceBarrierDenial::Failed,
         })?;
     let binding = maintenance_barrier_identity(

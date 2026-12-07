@@ -31,7 +31,6 @@ pub(in crate::physical_runtime) enum RecordReadPartition {
 pub(super) struct InstalledRecordReadSemantics {
     pub(super) bases: RecordReadSemanticBases,
     pub(super) security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
-    pub(super) scheduler_security: worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission,
     pub(super) declarations: [PhysicalSignalAspectDeclaration; 4],
 }
 
@@ -51,8 +50,7 @@ pub(super) fn install(witness: StorePhysicalBoundaryWitness) -> InstalledRecordR
         "record-root-read-admitted",
         witness,
     );
-    let (security, scheduler_security) =
-        super::security_admission::read_security_admission(witness);
+    let security = super::security_admission::read_security_admission(witness);
     let artifact = read_semantics(
         ARTIFACT_ASPECT_KEY,
         1_302,
@@ -82,7 +80,6 @@ pub(super) fn install(witness: StorePhysicalBoundaryWitness) -> InstalledRecordR
             scan: scan.basis,
         },
         security,
-        scheduler_security,
         declarations: [
             root.declaration,
             artifact.declaration,

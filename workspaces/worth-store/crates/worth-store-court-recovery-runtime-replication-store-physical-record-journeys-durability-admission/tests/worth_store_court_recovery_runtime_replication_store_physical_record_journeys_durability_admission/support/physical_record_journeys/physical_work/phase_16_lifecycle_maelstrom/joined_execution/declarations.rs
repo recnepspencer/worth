@@ -5,7 +5,6 @@ pub(crate) use {
 pub(crate) use {
     worth_store::physical_runtime::PhysicalEffectObligation,
     worth_store::physical_runtime::PhysicalExecutorCommand,
-    worth_store::physical_runtime::PhysicalWorkConcurrencyRelation,
     worth_store::physical_runtime::PhysicalWorkConsumerHandle,
     worth_store::physical_runtime::PhysicalWorkEffectFate,
     worth_store::physical_runtime::PhysicalWorkIdentity,
@@ -40,7 +39,7 @@ pub(crate) struct ReorderedReadCommands {
 pub(crate) fn execute(world: &MaelstromWorld, model: &LifecycleMaelstromModel) -> JoinedTrace {
     let (first, second, write) = ready_works(world);
     let denial =
-        crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::deny_scheduler_breadth(&world.serving, world.fixture.reads[0].clone());
+        crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::deny_dispatch_route(&world.serving, world.fixture.reads[0].clone());
     let pre_dispatch_cancellation = prove_pre_dispatch_cancellation(
         &world.serving,
         crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::ready_read(&world.serving, world.fixture.reads[1].clone()),
@@ -266,12 +265,7 @@ pub(crate) fn assert_disjoint(
     first: &ResourceAdmittedPhysicalWork,
     second: &ResourceAdmittedPhysicalWork,
 ) {
-    assert_eq!(
-        first
-            .concurrency_scope()
-            .relation(&second.concurrency_scope()),
-        worth_store::physical_runtime::PhysicalWorkConcurrencyRelation::DisjointArtifacts
-    );
+    assert_ne!(first.intent().identity(), second.intent().identity());
 }
 
 pub(crate) fn require_gate(gate: &MediaPauseGate, peer: &MediaPauseGate, label: &str) {

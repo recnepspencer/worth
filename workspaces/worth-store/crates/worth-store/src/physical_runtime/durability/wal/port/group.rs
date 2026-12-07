@@ -78,11 +78,7 @@ impl PhysicalWalAppendPort {
             };
         };
         drop(runtime);
-        let byte_limit = self
-            .scheduler
-            .capacity_snapshot()
-            .configured()
-            .bandwidth_tokens();
+        let byte_limit = self.dispatch.semantic_byte_limit();
         let admitted = match self.grouping.admit(
             members,
             self.durability,

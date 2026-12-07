@@ -1,9 +1,9 @@
 mod admission;
 mod authority;
 mod command_storage;
-mod concurrency_scope;
 mod consumer_lifecycle;
 mod declaration;
+mod dispatch;
 mod drain_observation;
 mod effect_footprint;
 mod execution;
@@ -14,7 +14,6 @@ mod profile;
 mod progression;
 mod recovery;
 mod request;
-mod scheduler_demand;
 mod semantic_basis;
 mod submission;
 pub(in crate::physical_runtime) use submission::{
@@ -23,7 +22,6 @@ pub(in crate::physical_runtime) use submission::{
 
 pub use authority::AdmittedPhysicalWorkAuthority;
 pub(in crate::physical_runtime) use authority::PhysicalWorkAdmissionAuthority;
-pub use concurrency_scope::{PhysicalWorkConcurrencyRelation, PhysicalWorkConcurrencyScope};
 pub use consumer_lifecycle::{
     PhysicalEffectObligation, PhysicalWorkCancellationFailure, PhysicalWorkConsumerHandle,
 };
@@ -37,20 +35,24 @@ pub use declaration::{
     PhysicalWorkIntent, PhysicalWorkOperationFamily, PhysicalWorkRecoveryDisposition,
     PhysicalWorkScope,
 };
+pub(in crate::physical_runtime) use dispatch::{
+    admit as admit_dispatch, PhysicalBackendRequirement,
+};
+pub use dispatch::{
+    PhysicalBackgroundFamily, PhysicalDispatchCompletion, PhysicalDispatchDenial,
+    PhysicalDispatchPlan, PhysicalDispatchRoute,
+};
 pub use drain_observation::PhysicalWorkDrainObservation;
 use drain_observation::{PhysicalWorkTerminalEvent, PhysicalWorkTerminalLedger};
-pub(in crate::physical_runtime) use effect_footprint::{
-    lower_artifact_locks, PhysicalEffectAdmission, PhysicalEffectAdmissionDenial,
-    PhysicalEffectAdmissionLease,
-};
+pub(in crate::physical_runtime) use effect_footprint::lower_artifact_locks;
 pub use execution::{
     CompletedPhysicalCheckpointAction, CompletedPhysicalPublicationEffect,
     CompletedPhysicalWalBarrier, CompletedPhysicalWalReclamationAction, PhysicalExecutorCommand,
     PhysicalExecutorCommandDenial, PhysicalPublicationEffect, PhysicalWorkBatchDenial,
-    PhysicalWorkEffectFate, PhysicalWorkExecutionBatchOutcome, PhysicalWorkExecutionOutcome,
-    PhysicalWorkHealthRevocation, PhysicalWorkNoEffectEvidence,
-    PhysicalWorkPublicationResiduePosture, PhysicalWorkSchedulerPosture,
-    PhysicalWorkSettlementEvidence, PhysicalWorkTerminalCause, PhysicalWorkTerminalFailure,
+    PhysicalWorkCompletionPosture, PhysicalWorkEffectFate, PhysicalWorkExecutionBatchOutcome,
+    PhysicalWorkExecutionOutcome, PhysicalWorkHealthRevocation, PhysicalWorkNoEffectEvidence,
+    PhysicalWorkPublicationResiduePosture, PhysicalWorkSettlementEvidence,
+    PhysicalWorkTerminalCause, PhysicalWorkTerminalFailure,
 };
 pub use identity::{
     PhysicalEffectIdentity, PhysicalOperationIdentity, PhysicalWorkGeneration, PhysicalWorkIdentity,
@@ -89,9 +91,6 @@ pub use recovery::{
 pub use recovery::{PhysicalWorkRecoveryLocator, PhysicalWorkRecoveryTarget};
 pub use request::{
     PhysicalMetadataReadWorkRequest, PhysicalMutationWorkRequest, PhysicalReadWorkRequest,
-};
-pub use scheduler_demand::{
-    PhysicalSchedulerDemand, PhysicalSchedulerDenial, PhysicalWorkScheduler,
 };
 pub use semantic_basis::{
     PhysicalWorkSemanticBasis, PhysicalWorkSemanticBasisDenial, PhysicalWorkSemanticPosture,

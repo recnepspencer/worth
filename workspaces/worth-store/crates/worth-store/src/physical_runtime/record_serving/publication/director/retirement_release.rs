@@ -358,7 +358,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn allocator_index_pressure_is_not_a_scheduler_wait_or_invalid_range() {
+    fn allocator_index_pressure_is_not_an_admission_wait_or_invalid_range() {
         assert_eq!(
             arena_release_denial(ArenaAllocationDenial::RangeBudget {
                 required: 4,

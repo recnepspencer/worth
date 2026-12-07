@@ -5,31 +5,7 @@ fn mixed_route_batch_completes_each_settlement_on_its_admitted_route() {
     let root = tempdir().unwrap();
     let (profile, read_request, write_request) = family_locality_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
-    let read = ready_read_work(&serving, read_request);
-    let read_demand = worth_store::physical_runtime::PhysicalSchedulerDemand::foreground(
-        read,
-        worth_store_testkit_store::physical_work::scheduler_reservation::reserved_buffered_file_read(&serving),
-        None,
-    )
-    .unwrap();
-    let read_work = read_demand.queue_work();
-    let backend_requirement = read_work.backend_requirement();
-    let requested_budget = read_work.requested_budget();
-    let read_backend = serving
-        .admit_physical_scheduler_capability(backend_requirement)
-        .unwrap();
-    let read_demand = secure_demand(read_demand, &read_backend);
-    let read = serving
-        .admit_physical_scheduler_demand(
-            read_demand,
-            &read_backend,
-            policy_receipt_for(
-                requested_budget,
-                0,
-                worth_foundational::FoundationalPerformanceWorkClass::AuthoritativeRead,
-            ),
-        )
-        .unwrap();
+    let read = admitted_read(&serving, read_request);
     let write = admitted_write(&serving, write_request);
     let identities = [read.intent().identity(), write.intent().identity()];
 

@@ -1,5 +1,3 @@
-use worth_store_io_scheduler::BackgroundPacingOutcome;
-
 /// Exact Store-owned reason cleanup work did not reach executable admission.
 pub enum PhysicalRecoveryCleanupAdmissionDenialKind {
     Request,
@@ -8,12 +6,10 @@ pub enum PhysicalRecoveryCleanupAdmissionDenialKind {
     SubmissionStale(crate::physical_runtime::PhysicalWorkSubmissionStale),
     SubmissionFailed(crate::physical_runtime::PhysicalWorkSubmissionFailure),
     PreEffect(crate::physical_runtime::PhysicalWorkPreEffectDenial),
-    SchedulerForegroundCapacity(
-        worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
-    ),
-    SchedulerBackgroundCapacity(worth_store_io_scheduler::BackgroundPacingDenial),
-    BackgroundPacing(BackgroundPacingOutcome),
-    Scheduler(crate::physical_runtime::PhysicalSchedulerDenial),
+    /// Cleanup admission was deferred before dispatch; the removal stays
+    /// owed to a later cleanup pass.
+    Deferred,
+    Dispatch(crate::physical_runtime::PhysicalDispatchDenial),
 }
 
 /// Stage-honest progress retained when cleanup admission is denied or deferred.
@@ -57,13 +53,11 @@ impl PhysicalRecoveryCleanupAdmissionDenial {
         self.cancelled
     }
 
-    pub const fn scheduler_deferred(&self) -> bool {
+    pub const fn admission_deferred(&self) -> bool {
         matches!(
             self.kind,
             PhysicalRecoveryCleanupAdmissionDenialKind::SubmissionDeferred(_)
-                | PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerForegroundCapacity(_)
-                | PhysicalRecoveryCleanupAdmissionDenialKind::SchedulerBackgroundCapacity(_)
-                | PhysicalRecoveryCleanupAdmissionDenialKind::BackgroundPacing(_)
+                | PhysicalRecoveryCleanupAdmissionDenialKind::Deferred
         )
     }
 }

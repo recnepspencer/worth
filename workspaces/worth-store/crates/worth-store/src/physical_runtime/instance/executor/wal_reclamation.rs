@@ -1,10 +1,9 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::{
     ArtifactTreeDirectory, ArtifactTreeFile, BackendQueueExecutionAdaptation,
     ScheduledArtifactTreePublicationEffectOutcome,
 };
 
-use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
+use super::{recovery_obligation::completion_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::work::{
     CompletedPhysicalWalReclamationAction, IndeterminatePhysicalWalReclamationAction,
     PhysicalWalReclamationExecutorCommand,
@@ -28,16 +27,15 @@ impl PhysicalWorkExecutor {
         let artifact = wal_artifact(scope);
         let physical = self.media.artifact_tree().remove_scheduled_file_durably(
             &artifact,
-            plan.backend_completion_binding()
-                .backend_execution_binding(),
+            plan.binding(),
             BackendQueueExecutionAdaptation::None,
         );
         drop(effect);
         let (outcome, recovery) = match physical {
             ScheduledArtifactTreePublicationEffectOutcome::Completed(completed) => {
                 let operation = completed.physical().operation();
-                let scheduler = execute_ready_queue_plan(plan, completed.queue());
-                let recovery = scheduler_recovery(&scheduler);
+                let completion = plan.complete(completed.queue());
+                let recovery = completion_recovery(&completion);
                 (
                     PhysicalExecutorOutcome::WalReclamationCompleted {
                         physical: CompletedPhysicalWalReclamationAction::new(
@@ -47,7 +45,7 @@ impl PhysicalWorkExecutor {
                             scope.byte_count(),
                             operation,
                         ),
-                        scheduler,
+                        completion,
                     },
                     recovery,
                 )

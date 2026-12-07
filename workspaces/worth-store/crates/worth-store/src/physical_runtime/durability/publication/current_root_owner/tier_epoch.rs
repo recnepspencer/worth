@@ -1,5 +1,5 @@
-use super::PhysicalCurrentRootOwner;
 use super::certificate_capacity::{CheckpointCustodyState, SealedTierEpochCustodyBasis};
+use super::PhysicalCurrentRootOwner;
 use crate::physical_runtime::durability::{
     NamespaceDurableTierEpochRoot, PhysicalPublicationAdmissionDenial, PhysicalRetirementDenial,
     PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
@@ -8,13 +8,13 @@ use crate::physical_runtime::durability::{
 use crate::physical_runtime::{PhysicalMutationIdentity, PhysicalRootNamespaceDurabilityEvidence};
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration,
-    TierEpochActivationV1, TierEpochWalFrameWitnessV1, durable_artifact_checksum,
+    durable_artifact_checksum, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
+    PhysicalRecordFormatDeclaration, TierEpochActivationV1, TierEpochWalFrameWitnessV1,
 };
 
 impl PhysicalCurrentRootOwner {
     /// Seals checkpoint custody only after the root is selected and both
-    /// typed maintenance frames have durable scheduler/barrier receipts.
+    /// typed maintenance frames have durable dispatch/barrier receipts.
     pub(in crate::physical_runtime) fn seal_tier_epoch_checkpoint_basis(
         &self,
         intent: TierEpochActivationV1,

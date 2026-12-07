@@ -2,7 +2,7 @@ pub(crate) use worth_store_recovery_runtime::PhysicalRecoveryOutcome;
 pub(crate) use {
     worth_store::physical_runtime::PhysicalRecoveryFreshReopenDenialKind,
     worth_store::physical_runtime::PhysicalRecoveryFreshReopenStage,
-    worth_store::physical_runtime::PhysicalWorkSchedulerPosture,
+    worth_store::physical_runtime::PhysicalWorkCompletionPosture,
 };
 
 pub(crate) fn assert_reopen_scheduler_failure(
@@ -37,7 +37,7 @@ pub(crate) fn assert_reopen_scheduler_failure(
     assert_eq!(
         failure.denial().kind(),
         worth_store::physical_runtime::PhysicalRecoveryFreshReopenDenialKind::SchedulerSettlement(
-            worth_store::physical_runtime::PhysicalWorkSchedulerPosture::RejectedAfterEffect,
+            worth_store::physical_runtime::PhysicalWorkCompletionPosture::Contradicted,
         )
     );
     assert!(outcome.recovery_effects() > 0);

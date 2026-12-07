@@ -235,7 +235,7 @@ impl PhysicalStoreInstanceParts {
             read_protection,
             work_admission: installed_work.admission,
             work_runtime: installed_work.runtime,
-            scheduler_admission: installed_work.scheduler,
+            dispatch_admission: installed_work.dispatch,
             record_owner,
             artifact_families: PhysicalArtifactFamilyRegistry::install(),
             record_work: installed_work.record_work,

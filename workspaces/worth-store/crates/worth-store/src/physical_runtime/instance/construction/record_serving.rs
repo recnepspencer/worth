@@ -68,21 +68,21 @@ impl PhysicalRecordServingAssembly {
             &work.runtime,
             self.generation,
             work.admission,
-            work.scheduler.clone(),
+            work.dispatch.clone(),
             Arc::clone(&work.record_work),
         );
         let mutation = CanonicalRecordMutationPort::new(
             &work.runtime,
             self.generation,
             work.admission,
-            work.scheduler.clone(),
+            work.dispatch.clone(),
             Arc::clone(&work.record_work),
         );
         let wal = PhysicalWalAppendPort::new(
             &work.runtime,
             self.generation,
             work.admission,
-            work.scheduler.clone(),
+            work.dispatch.clone(),
             Arc::clone(&work.record_work),
             durability.wal.clone(),
             durability.durability.grouping_authority(),
@@ -93,7 +93,7 @@ impl PhysicalRecordServingAssembly {
             &work.runtime,
             self.generation,
             work.admission,
-            work.scheduler.clone(),
+            work.dispatch.clone(),
             Arc::clone(&work.record_work),
             durability.durability.observation(),
             durability.wal.clone(),
@@ -102,21 +102,21 @@ impl PhysicalRecordServingAssembly {
             &work.runtime,
             self.generation,
             work.admission,
-            work.scheduler.clone(),
+            work.dispatch.clone(),
             Arc::clone(&work.record_work),
         );
         let root_work = PhysicalRootPublicationWorkPort::new(
             &work.runtime,
             self.generation,
             work.admission,
-            work.scheduler.clone(),
+            work.dispatch.clone(),
             Arc::clone(&work.record_work),
         );
         let reclamation = PhysicalWalReclamationOwner::new(PhysicalWalReclamationFoundation::new(
             &work.runtime,
             self.generation,
             work.admission,
-            work.scheduler.clone(),
+            work.dispatch.clone(),
             Arc::clone(&work.record_work),
             durability.wal.clone(),
         ));

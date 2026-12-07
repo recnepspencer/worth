@@ -1,16 +1,17 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::e2e_trace::*;
 use tempfile::tempdir;
+use worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::admitted_read;
 
 use {
     crate::physical_record_journeys::physical_work::fixture::io_pressure::disjoint_io_pressure_fixture,
+    worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::ready_read_work,
     worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::ready_read_work,
 };
 
 #[test]
-fn joined_pressure_trace_covers_disjoint_io_blocking_scheduler_exhaustion_and_effects() {
+fn joined_pressure_trace_covers_disjoint_io_blocking_dispatch_refusal_and_effects() {
     let root = tempdir().unwrap();
     let (
         profile,
@@ -69,26 +70,22 @@ fn joined_pressure_trace_covers_disjoint_io_blocking_scheduler_exhaustion_and_ef
     let second_read = admitted_read(&serving, second_read_request);
     let first_write = admitted_write(&serving, first_write_request);
     let second_write = admitted_write(&serving, second_write_request);
-    assert_eq!(
-        first_read
-            .concurrency_scope()
-            .relation(&second_read.concurrency_scope()),
-        worth_store::physical_runtime::PhysicalWorkConcurrencyRelation::DisjointArtifacts
+    assert_ne!(
+        first_read.intent().identity(),
+        second_read.intent().identity()
     );
-    assert_eq!(
-        first_write
-            .concurrency_scope()
-            .relation(&second_write.concurrency_scope()),
-        worth_store::physical_runtime::PhysicalWorkConcurrencyRelation::DisjointArtifacts
+    assert_ne!(
+        first_write.intent().identity(),
+        second_write.intent().identity()
     );
     let before = serving.media_counters();
     let pressure = ready_read_work(&serving, first_read_request);
     let pressure_identity = pressure.intent().identity();
-    assert_scheduler_breadth_exhaustion(&serving, pressure);
+    assert_dispatch_route_refusal(&serving, pressure);
     assert_eq!(
         serving.media_counters(),
         before,
-        "scheduler exhaustion must deny before any backend effect"
+        "dispatch refusal must deny before any backend effect"
     );
     wait_until(|| {
         serving

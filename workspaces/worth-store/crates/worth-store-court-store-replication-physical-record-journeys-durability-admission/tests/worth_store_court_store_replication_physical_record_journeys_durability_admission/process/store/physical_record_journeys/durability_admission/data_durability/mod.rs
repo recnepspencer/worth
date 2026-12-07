@@ -10,5 +10,3 @@ pub(crate) mod journeys;
 pub(crate) mod root_projection_carriage;
 #[path = "root_signal_progression/mod.rs"]
 pub(crate) mod root_signal_progression;
-#[path = "scheduler_capacity/mod.rs"]
-pub(crate) mod scheduler_capacity;

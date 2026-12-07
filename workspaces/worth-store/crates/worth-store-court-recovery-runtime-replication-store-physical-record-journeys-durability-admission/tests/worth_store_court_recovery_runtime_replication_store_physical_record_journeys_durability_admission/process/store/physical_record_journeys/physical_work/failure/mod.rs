@@ -91,8 +91,8 @@ fn partial_write_retains_exact_prefix_and_revokes_serving_health() {
         worth_store::physical_runtime::PhysicalWorkRecoveryDisposition::InspectionRequired
     );
     assert_eq!(
-        failure.scheduler(),
-        worth_store::physical_runtime::PhysicalWorkSchedulerPosture::NotObserved
+        failure.completion(),
+        worth_store::physical_runtime::PhysicalWorkCompletionPosture::NotObserved
     );
     let observed = std::fs::read(&catalog).unwrap();
     assert_eq!(&observed[8..11], b"par");

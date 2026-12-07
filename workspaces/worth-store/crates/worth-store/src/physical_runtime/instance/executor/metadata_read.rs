@@ -1,4 +1,3 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::{
     BackendQueueExecutionAdaptation, ScheduledArtifactMetadataReadOutcome,
 };
@@ -21,8 +20,7 @@ impl PhysicalWorkExecutor {
         let (dispatched, plan) = work.into_execution_parts(None)?;
         let physical = PhysicalRecordArtifactTree::new(&self.media).read_scheduled_file_length(
             artifact,
-            plan.backend_completion_binding()
-                .backend_execution_binding(),
+            plan.binding(),
             BackendQueueExecutionAdaptation::None,
         );
         drop(effect);
@@ -30,7 +28,7 @@ impl PhysicalWorkExecutor {
             ScheduledArtifactMetadataReadOutcome::Completed(completed) => {
                 PhysicalExecutorOutcome::MetadataCompleted {
                     physical: completed.physical(),
-                    scheduler: execute_ready_queue_plan(plan, completed.queue()),
+                    completion: plan.complete(completed.queue()),
                 }
             }
             ScheduledArtifactMetadataReadOutcome::DeniedBeforeEffect(failure) => {

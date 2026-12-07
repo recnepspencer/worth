@@ -61,8 +61,4 @@ pub fn assert_released(serving: &ServingPhysicalRuntime) {
             ),
         0
     );
-    assert_eq!(
-        serving.physical_scheduler_capacity().active_reservations(),
-        0
-    );
 }

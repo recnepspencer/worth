@@ -19,11 +19,7 @@ pub enum PhysicalWritebackFailureCause {
     SubmissionRejected,
     StaleOrForeignDirtyFrame,
     PreEffect(PhysicalWorkPreEffectDenial),
-    SchedulerReservation(
-        worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
-    ),
-    Scheduler(crate::physical_runtime::PhysicalSchedulerDenial),
-    SecureIo(worth_store_io_scheduler::SecureIoPreservationDenial),
+    Dispatch(crate::physical_runtime::PhysicalDispatchDenial),
     Residency(worth_store_buffer_pool::PhysicalResidencyDenial),
     WritebackAdmission(
         super::super::scheduled_writeback::PhysicalScheduledWritebackAdmissionDenial,

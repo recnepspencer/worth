@@ -1,5 +1,6 @@
 mod construction;
 mod construction_failure;
+mod dispatch_admission;
 mod durability_bootstrap;
 mod executor;
 mod lifecycle;
@@ -7,13 +8,13 @@ mod parts;
 mod projection_failure;
 mod readiness_owner;
 mod residency_owner;
-mod scheduler_admission;
 mod termination;
 mod work_lifecycle;
 mod work_runtime;
 
 pub(in crate::physical_runtime) use construction::PhysicalStoreInstanceFoundation;
 pub use construction_failure::PhysicalWorkRuntimeConstructionFailure;
+pub(in crate::physical_runtime) use dispatch_admission::PhysicalDispatchAdmissionOwner;
 pub use durability_bootstrap::PhysicalDurabilityStateReopenFailure;
 pub(in crate::physical_runtime) use durability_bootstrap::{
     reopen_durability_basis, OpenedCheckpointCustody,
@@ -27,14 +28,6 @@ pub(in crate::physical_runtime) use parts::PhysicalStoreInstanceParts;
 pub(in crate::physical_runtime) use projection_failure::PhysicalProjectionFailureCapability;
 pub(in crate::physical_runtime) use readiness_owner::PhysicalWorkReadinessOwner;
 pub(in crate::physical_runtime) use residency_owner::PhysicalResidencyOwner;
-pub(in crate::physical_runtime) use scheduler_admission::BlobMovementFrameAdmission;
-pub(in crate::physical_runtime) use scheduler_admission::CompactionFrameAdmission;
-pub(in crate::physical_runtime) use scheduler_admission::PhysicalSchedulerAdmissionOwner;
-pub(in crate::physical_runtime) use scheduler_admission::PhysicalScrubSchedulerAdmissionDenial;
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) use scheduler_admission::PhysicalWalReclamationSchedulerAdmissionDenial;
-pub(in crate::physical_runtime) use scheduler_admission::RebuildReadAdmission;
-pub use scheduler_admission::RecordSchedulerReservationDenial;
 #[cfg(feature = "certification-test-authority")]
 pub use termination::CertificationPhysicalClosePauseGate;
 pub(in crate::physical_runtime) use termination::PhysicalStoreCloseProgressOwner;

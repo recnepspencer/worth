@@ -30,7 +30,7 @@ pub(in crate::physical_runtime) use outcome::{
 };
 pub(in crate::physical_runtime) use settlement::PhysicalWorkSettlement;
 pub use settlement::{
-    PhysicalWorkEffectFate, PhysicalWorkHealthRevocation, PhysicalWorkNoEffectEvidence,
-    PhysicalWorkPublicationResiduePosture, PhysicalWorkSchedulerPosture,
+    PhysicalWorkCompletionPosture, PhysicalWorkEffectFate, PhysicalWorkHealthRevocation,
+    PhysicalWorkNoEffectEvidence, PhysicalWorkPublicationResiduePosture,
     PhysicalWorkSettlementEvidence, PhysicalWorkTerminalCause, PhysicalWorkTerminalFailure,
 };

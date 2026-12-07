@@ -92,8 +92,6 @@ pub(crate) mod blob_reclaim_released_crash;
 pub(crate) mod blob_resume_crash;
 #[path = "blob_resume_tree/mod.rs"]
 pub(crate) mod blob_resume_tree;
-#[path = "blob_scheduler_interference/mod.rs"]
-pub(crate) mod blob_scheduler_interference;
 #[path = "blob_scrub_issuers/mod.rs"]
 pub(crate) mod blob_scrub_issuers;
 #[path = "blob_tier_movement/mod.rs"]

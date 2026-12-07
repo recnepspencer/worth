@@ -86,11 +86,14 @@ fn callers_cannot_broaden_aspect_or_partition_scope() {
     let first = admitted_write(&serving, first);
     let second = admitted_write(&serving, second);
 
-    assert_eq!(
-        first
-            .concurrency_scope()
-            .relation(&second.concurrency_scope()),
-        worth_store::physical_runtime::PhysicalWorkConcurrencyRelation::DisjointArtifacts,
+    assert!(
+        first.intent().scope().coordinates().iter().all(|left| {
+            second.intent()
+                .scope()
+                .coordinates()
+                .iter()
+                .all(|right| left.artifact() != right.artifact())
+        }),
         "C5_PREDICATE:aspect-partition-broadening: caller aspect or partition state broadened exact coordinate scope"
     );
     serving.close();

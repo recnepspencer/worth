@@ -104,7 +104,7 @@ impl PhysicalRecoveryPublicationCommandIndeterminate {
                         .as_ref()
                         .map_or(Some(0), |value| value.owned_heap_bytes())?,
                 ),
-            Self::Scheduler {
+            Self::Dispatch {
                 physical,
                 candidates,
                 root_protocol,

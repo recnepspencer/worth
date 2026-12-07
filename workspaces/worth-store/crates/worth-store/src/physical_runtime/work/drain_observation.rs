@@ -98,7 +98,7 @@ impl PhysicalWorkTerminalLedger {
                     || matches!(
                         fate,
                         PhysicalWorkEffectFate::Indeterminate
-                            | PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                            | PhysicalWorkEffectFate::WrittenButCompletionContradicted
                             | PhysicalWorkEffectFate::StaleOrForeignOutcome
                     ) =>
                 {
@@ -235,7 +235,7 @@ impl PhysicalWorkTerminalEvent {
                     || matches!(
                         fate,
                         PhysicalWorkEffectFate::Indeterminate
-                            | PhysicalWorkEffectFate::WrittenButSchedulerRejected
+                            | PhysicalWorkEffectFate::WrittenButCompletionContradicted
                             | PhysicalWorkEffectFate::StaleOrForeignOutcome
                     )
             }

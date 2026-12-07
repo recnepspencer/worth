@@ -22,10 +22,7 @@ pub(in crate::physical_runtime) fn physical_witness() -> StorePhysicalBoundaryWi
 
 pub(super) fn read_security_admission(
     witness: StorePhysicalBoundaryWitness,
-) -> (
-    StoreAuthorityBoundSecurityScopeReceipt,
-    worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission,
-) {
+) -> StoreAuthorityBoundSecurityScopeReceipt {
     let (contract, identity, _) = contract("store.physical.record.root-read-basis", 1_301, witness);
     let value = validated_value(&contract, "record-root-read-admitted");
     let state = match worth_foundational::aspects()
@@ -40,15 +37,13 @@ pub(super) fn read_security_admission(
         StoreAspectAuthorityInput::new(state, witness),
     )
     .expect("built-in record state contains exactly its declared identity");
-    admit_scheduler_scope(&authority_fact)
+    admit_record_security_scope(&authority_fact)
 }
 
-pub(in crate::physical_runtime) fn admit_scheduler_scope(
+/// The Store-internal security scope every built-in record effect runs in.
+pub(in crate::physical_runtime) fn admit_record_security_scope(
     authority_fact: &StoreAspectBoundaryFact,
-) -> (
-    StoreAuthorityBoundSecurityScopeReceipt,
-    worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission,
-) {
+) -> StoreAuthorityBoundSecurityScopeReceipt {
     let current = worth_store_authority::require_current_store_authority(authority_fact.clone());
     let authenticity = StoreAuthenticityRequirement::not_required();
     let expectation = StoreSecurityScopeAdmissionExpectation::new(
@@ -67,11 +62,7 @@ pub(in crate::physical_runtime) fn admit_scheduler_scope(
         expectation,
     );
     match worth_store_security::admit_store_security_scope(request) {
-        TransitionOutcome::Success(scope) => {
-            let scheduler = worth_store_io_scheduler::admit_security_scope_for_scheduler(&scope)
-                .expect("built-in record scope is the scheduler's Store-internal scope");
-            (scope.authority_bound_receipt(), scheduler)
-        }
+        TransitionOutcome::Success(scope) => scope.authority_bound_receipt(),
         outcome => panic!("built-in record security scope must admit: {outcome:?}"),
     }
 }

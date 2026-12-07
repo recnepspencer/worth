@@ -52,10 +52,7 @@ pub(super) fn inspect(
         Ok(session) => session,
         Err(error) => {
             return match error.denial() {
-                RecordReadDenial::PhysicalWork(
-                    RecordReadWorkDenial::SchedulerReservationRejected
-                    | RecordReadWorkDenial::SchedulerRejected,
-                )
+                RecordReadDenial::PhysicalWork(RecordReadWorkDenial::DispatchRefused)
                 | RecordReadDenial::PhysicalPressure
                 | RecordReadDenial::ResidencyUnavailable(_) => Err(
                     PhysicalIntegrityScrubDeferral::SelectedRecordRead(error.denial()),
@@ -102,7 +99,7 @@ pub(super) fn inspect(
             Err(failure) => {
                 return match failure.kind() {
                     RecordStreamFailureKind::PhysicalPressure
-                    | RecordStreamFailureKind::SchedulerUnavailable
+                    | RecordStreamFailureKind::DispatchRefused
                     | RecordStreamFailureKind::ResidencyUnavailable(_)
                         if used == 0 =>
                     {

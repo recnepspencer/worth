@@ -1,7 +1,7 @@
 use crate::physical_runtime::recovery_coordination::{
     PerformedRecoveryPhysicalEffect, RecoveryRootProtocolReplacementAction,
 };
-use crate::physical_runtime::PhysicalWorkSchedulerPosture;
+use crate::physical_runtime::PhysicalWorkCompletionPosture;
 
 use super::super::{
     CompletedPhysicalRecoveryPublicationCandidate, PhysicalRecoveryPublicationCommandDenial,
@@ -35,7 +35,7 @@ pub(super) fn attach_effects(
             denial.denial(),
             candidates,
             Some(root_protocol),
-            denial.scheduler_posture(),
+            denial.completion_posture(),
         ),
         other => other,
     }
@@ -47,13 +47,13 @@ pub(super) fn attach_candidates(
 ) -> PhysicalRecoveryPublicationCommandOutcome {
     match outcome {
         PhysicalRecoveryPublicationCommandOutcome::DeniedBeforeEffect(denial) => {
-            let scheduler = denial.scheduler_posture();
+            let completion = denial.completion_posture();
             denied(
                 denial.stage(),
                 denial.denial(),
                 candidates,
                 denial.root_protocol,
-                scheduler,
+                completion,
             )
         }
         other => other,
@@ -65,7 +65,7 @@ pub(super) fn denied(
     denial: PhysicalRecoveryPublicationCommandDenialKind,
     candidates: Box<[CompletedPhysicalRecoveryPublicationCandidate]>,
     root_protocol: Option<PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>>,
-    scheduler: Option<PhysicalWorkSchedulerPosture>,
+    completion: Option<PhysicalWorkCompletionPosture>,
 ) -> PhysicalRecoveryPublicationCommandOutcome {
     PhysicalRecoveryPublicationCommandOutcome::DeniedBeforeEffect(
         PhysicalRecoveryPublicationCommandDenial::new(
@@ -74,7 +74,7 @@ pub(super) fn denied(
             candidates,
             None,
             root_protocol,
-            scheduler,
+            completion,
         ),
     )
 }

@@ -146,7 +146,6 @@
             {"default_features": true, "features": [], "name": "worth-store-authority", "path": "workspaces/worth-store/crates/worth-store-authority"},
             {"default_features": true, "features": [], "name": "worth-store-buffer-pool", "path": "workspaces/worth-store/crates/worth-store-buffer-pool"},
             {"default_features": true, "features": [], "name": "worth-store-contracts", "path": "workspaces/worth-store/crates/worth-store-contracts"},
-            {"default_features": true, "features": [], "name": "worth-store-io-scheduler", "path": "workspaces/worth-store/crates/worth-store-io-scheduler"},
             {"default_features": true, "features": ["store-runtime-owner"], "name": "worth-store-physical-backend", "path": "workspaces/worth-store/crates/worth-store-physical-backend"},
             {"default_features": true, "features": ["certification-test-authority"], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"},
             {"default_features": true, "features": [], "name": "worth-store-physical-integrity", "path": "workspaces/worth-store/crates/worth-store-physical-integrity"},

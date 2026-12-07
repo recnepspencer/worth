@@ -110,7 +110,7 @@ fn namespace_scheduler_failure_retains_candidates_and_root_protocol() {
     assert!(matches!(
         outcome.settlement().settlement(),
         worth_store_recovery_runtime::PhysicalRecoveryPublicationSettlement::Indeterminate(
-            worth_store::physical_runtime::PhysicalRecoveryPublicationCommandIndeterminate::Scheduler { .. }
+            worth_store::physical_runtime::PhysicalRecoveryPublicationCommandIndeterminate::Dispatch { .. }
         )
     ));
     assert_prefix(

@@ -5,7 +5,7 @@ use worth_store_physical_format::{
 };
 use worth_store_wal::{LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity};
 
-use crate::physical_runtime::PhysicalWorkSchedulerPosture;
+use crate::physical_runtime::PhysicalWorkCompletionPosture;
 
 use super::super::{PerformedRecoveryPhysicalEffect, RecoveryCleanupRemovalAction};
 
@@ -43,7 +43,7 @@ pub struct PhysicalRecoveryCleanupRemovalDenial {
     kind: PhysicalRecoveryCleanupRemovalDenialKind,
     physical: Option<crate::physical_runtime::DeniedRecoveryCleanupPhysicalRemoval>,
     work: Option<crate::physical_runtime::PhysicalWorkIdentity>,
-    scheduler: Option<PhysicalWorkSchedulerPosture>,
+    completion: Option<PhysicalWorkCompletionPosture>,
     integrity: Option<crate::physical_runtime::RootProtocolAdmissionDenial>,
 }
 
@@ -57,12 +57,12 @@ pub enum PhysicalRecoveryCleanupRemovalDenialKind {
 pub enum PhysicalRecoveryCleanupRemovalIndeterminate {
     Media {
         physical: crate::physical_runtime::IndeterminateRecoveryCleanupPhysicalRemoval,
-        scheduler: PhysicalWorkSchedulerPosture,
+        completion: PhysicalWorkCompletionPosture,
     },
-    Scheduler {
+    Dispatch {
         physical: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
         revalidation: crate::physical_runtime::RecoveryCleanupArtifactRevalidationProgress,
-        posture: PhysicalWorkSchedulerPosture,
+        posture: PhysicalWorkCompletionPosture,
     },
     Yieldpoint {
         physical: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
@@ -135,8 +135,8 @@ impl PhysicalRecoveryCleanupRemovalDenial {
     pub const fn work(&self) -> Option<crate::physical_runtime::PhysicalWorkIdentity> {
         self.work
     }
-    pub const fn scheduler(&self) -> Option<PhysicalWorkSchedulerPosture> {
-        self.scheduler
+    pub const fn completion(&self) -> Option<PhysicalWorkCompletionPosture> {
+        self.completion
     }
     pub const fn integrity(&self) -> Option<crate::physical_runtime::RootProtocolAdmissionDenial> {
         self.integrity
@@ -149,7 +149,7 @@ impl PhysicalRecoveryCleanupRemovalIndeterminate {
     ) -> crate::physical_runtime::RecoveryCleanupArtifactRevalidationProgress {
         match self {
             Self::Media { physical, .. } => physical.revalidation(),
-            Self::Scheduler { revalidation, .. } | Self::Yieldpoint { revalidation, .. } => {
+            Self::Dispatch { revalidation, .. } | Self::Yieldpoint { revalidation, .. } => {
                 *revalidation
             }
         }

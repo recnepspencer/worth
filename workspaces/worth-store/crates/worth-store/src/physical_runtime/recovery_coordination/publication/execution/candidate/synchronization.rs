@@ -1,4 +1,3 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::RecoveryStagingSynchronizationOutcome;
 
 use crate::physical_runtime::recovery_coordination::settlement::settle;
@@ -13,7 +12,7 @@ use crate::physical_runtime::work::{
     PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
 use crate::physical_runtime::{
-    PhysicalPublicationEffect, PhysicalWorkSchedulerPosture, PhysicalWorkScope,
+    PhysicalPublicationEffect, PhysicalWorkCompletionPosture, PhysicalWorkScope,
 };
 
 use super::super::super::{
@@ -59,11 +58,7 @@ pub(super) fn execute(
         Ok(parts) => parts,
         Err(_) => return Err(denied(stage, completed, materialization, None)),
     };
-    match media.synchronize_recovery_artifact_scheduled(
-        candidate.artifact(),
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
-    ) {
+    match media.synchronize_recovery_artifact_scheduled(candidate.artifact(), plan.binding()) {
         RecoveryStagingSynchronizationOutcome::Completed(outcome) => {
             let physical = outcome.physical().clone();
             let queue = outcome.queue();
@@ -73,8 +68,8 @@ pub(super) fn execute(
             } else {
                 queue
             };
-            let scheduler = execute_ready_queue_plan(plan, queue);
-            let posture = super::scheduler_posture(&scheduler);
+            let completion = plan.complete(queue);
+            let posture = super::completion_posture(&completion);
             let dispatch = PhysicalExecutorDispatch::new(
                 dispatched,
                 PhysicalExecutorOutcome::PublicationEffectCompleted {
@@ -83,19 +78,19 @@ pub(super) fn execute(
                         candidate.artifact(),
                         PhysicalPublicationEffect::SynchronizeArtifact,
                     ),
-                    scheduler,
+                    completion,
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
             settle(coordination, dispatch);
-            if posture != PhysicalWorkSchedulerPosture::Executed {
+            if posture != PhysicalWorkCompletionPosture::Bound {
                 return Err(PhysicalRecoveryPublicationCommandOutcome::Indeterminate(
                     PhysicalRecoveryPublicationCommandIndeterminate::CandidateSynchronizationSettlement {
                         artifact: candidate.artifact(),
                         physical,
                         materialization,
                         completed: completed.into_boxed_slice(),
-                        failure: PhysicalRecoveryPublicationSettlementFailure::Scheduler(posture),
+                        failure: PhysicalRecoveryPublicationSettlementFailure::Dispatch(posture),
                     },
                 ));
             }
@@ -138,9 +133,7 @@ pub(super) fn execute(
         }
         RecoveryStagingSynchronizationOutcome::DeniedBeforeEffect(failure) => {
             let physical_failure = failure.failure();
-            let scheduler = failure
-                .queue()
-                .map(|queue| execute_ready_queue_plan(plan, queue));
+            let completion = failure.queue().map(|queue| plan.complete(queue));
             settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
@@ -155,12 +148,12 @@ pub(super) fn execute(
                 stage,
                 completed,
                 materialization,
-                scheduler.as_ref().map(super::scheduler_posture),
+                completion.as_ref().map(super::completion_posture),
             ))
         }
         RecoveryStagingSynchronizationOutcome::Indeterminate(outcome) => {
-            let scheduler = execute_ready_queue_plan(plan, outcome.queue());
-            let posture = super::scheduler_posture(&scheduler);
+            let completion = plan.complete(outcome.queue());
+            let posture = super::completion_posture(&completion);
             let physical = outcome.physical().clone();
             settle(
                 coordination,
@@ -182,7 +175,7 @@ pub(super) fn execute(
                     physical,
                     materialization,
                     completed: completed.into_boxed_slice(),
-                    scheduler: Some(posture),
+                    completion: Some(posture),
                 },
             ))
         }

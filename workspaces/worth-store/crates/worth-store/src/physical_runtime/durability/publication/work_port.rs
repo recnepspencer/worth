@@ -2,21 +2,18 @@ use std::sync::{Arc, Weak};
 
 use worth_proof::TransitionOutcome;
 
-use crate::physical_runtime::instance::{
-    PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, RecordSchedulerReservationDenial,
-};
+use crate::physical_runtime::instance::{PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime};
 use crate::physical_runtime::record_serving::RecordWorkAdmission;
 use crate::physical_runtime::work::PhysicalWorkAdmissionAuthority;
 use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
 use worth_store_physical_format::RecordArtifactFile;
 
 use crate::physical_runtime::{
-    PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalPublicationEffect,
-    PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkPreEffectDenial,
-    PhysicalWorkScheduler, PhysicalWorkScope, PhysicalWorkSubmissionDeferred,
-    PhysicalWorkSubmissionDenial, PhysicalWorkSubmissionFailure, PhysicalWorkSubmissionStale,
-    SettledPhysicalWork,
+    PhysicalDispatchRoute, PhysicalExecutorCommand, PhysicalMutationWorkRequest,
+    PhysicalPublicationEffect, PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope,
+    PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkPreEffectDenial, PhysicalWorkScope,
+    PhysicalWorkSubmissionDeferred, PhysicalWorkSubmissionDenial, PhysicalWorkSubmissionFailure,
+    PhysicalWorkSubmissionStale, SettledPhysicalWork,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,8 +24,7 @@ pub(in crate::physical_runtime) enum PhysicalRootPublicationWorkFailure {
     SubmissionStale(PhysicalWorkSubmissionStale),
     SubmissionFailed(PhysicalWorkSubmissionFailure),
     PreEffect(PhysicalWorkPreEffectDenial),
-    SchedulerReservation(RecordSchedulerReservationDenial),
-    Scheduler(crate::physical_runtime::PhysicalSchedulerDenial),
+    Dispatch(crate::physical_runtime::PhysicalDispatchDenial),
     Command(crate::physical_runtime::PhysicalExecutorCommandDenial),
 }
 
@@ -40,9 +36,7 @@ pub enum PhysicalRootPublicationWorkFailureCause {
     SubmissionStale,
     SubmissionFailed,
     PreEffect,
-    SchedulerReservation,
-    Scheduler,
-    EffectConflict,
+    Dispatch,
     Command,
 }
 
@@ -59,13 +53,7 @@ impl PhysicalRootPublicationWorkFailure {
             Self::SubmissionStale(_) => PhysicalRootPublicationWorkFailureCause::SubmissionStale,
             Self::SubmissionFailed(_) => PhysicalRootPublicationWorkFailureCause::SubmissionFailed,
             Self::PreEffect(_) => PhysicalRootPublicationWorkFailureCause::PreEffect,
-            Self::SchedulerReservation(_) => {
-                PhysicalRootPublicationWorkFailureCause::SchedulerReservation
-            }
-            Self::Scheduler(crate::physical_runtime::PhysicalSchedulerDenial::EffectConflict) => {
-                PhysicalRootPublicationWorkFailureCause::EffectConflict
-            }
-            Self::Scheduler(_) => PhysicalRootPublicationWorkFailureCause::Scheduler,
+            Self::Dispatch(_) => PhysicalRootPublicationWorkFailureCause::Dispatch,
             Self::Command(_) => PhysicalRootPublicationWorkFailureCause::Command,
         }
     }
@@ -76,7 +64,7 @@ pub(in crate::physical_runtime) struct PhysicalRootPublicationWorkPort {
     runtime: Weak<PhysicalStoreWorkRuntime>,
     execution: PhysicalWorkExecution,
     physical: PhysicalWorkAdmissionAuthority,
-    scheduler: PhysicalSchedulerAdmissionOwner,
+    dispatch: PhysicalDispatchAdmissionOwner,
     record: Arc<RecordWorkAdmission>,
 }
 
@@ -85,14 +73,14 @@ impl PhysicalRootPublicationWorkPort {
         runtime: &Arc<PhysicalStoreWorkRuntime>,
         generation: crate::physical_runtime::LifecycleGeneration,
         physical: PhysicalWorkAdmissionAuthority,
-        scheduler: PhysicalSchedulerAdmissionOwner,
+        dispatch: PhysicalDispatchAdmissionOwner,
         record: Arc<RecordWorkAdmission>,
     ) -> Self {
         Self {
             runtime: Arc::downgrade(runtime),
             execution: PhysicalStoreWorkRuntime::execution(runtime, generation),
             physical,
-            scheduler,
+            dispatch,
             record,
         }
     }
@@ -151,19 +139,16 @@ impl PhysicalRootPublicationWorkPort {
             .readiness
             .request(admitted)
             .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?;
-        let (reservation, backend) = self.scheduler_admission(scope.action())?;
-        let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None)
-            .map_err(PhysicalRootPublicationWorkFailure::Scheduler)?;
         PhysicalWorkAdmission::require_current(
             &runtime.submission,
-            demand.intent(),
+            ready.intent(),
             &runtime.health,
         )
         .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?;
-        let policy =
-            crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-        let work = PhysicalWorkScheduler::admit(self.scheduler.effects(), demand, &backend, policy)
-            .map_err(PhysicalRootPublicationWorkFailure::Scheduler)?;
+        let work = self
+            .dispatch
+            .admit(ready, Self::route(scope.action()))
+            .map_err(PhysicalRootPublicationWorkFailure::Dispatch)?;
         let command = PhysicalExecutorCommand::root_publication_effect(work)
             .map_err(PhysicalRootPublicationWorkFailure::Command)?;
         let settled = self
@@ -174,32 +159,18 @@ impl PhysicalRootPublicationWorkPort {
         Ok(settled)
     }
 
-    fn scheduler_admission(
-        &self,
-        action: PhysicalRootPublicationWorkAction,
-    ) -> Result<
-        (
-            worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundReservation,
-            worth_store_io_scheduler::IoSchedulerBackendCapabilityAdmission,
-        ),
-        PhysicalRootPublicationWorkFailure,
-    > {
-        let security = self.record.scheduler_security();
+    const fn route(action: PhysicalRootPublicationWorkAction) -> PhysicalDispatchRoute {
         match action {
-            PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { .. } => self
-                .scheduler
-                .root_candidate_sync(security)
-                .map(|admission| admission.into_parts()),
-            PhysicalRootPublicationWorkAction::ReplaceBootstrapCatalog => self
-                .scheduler
-                .root_catalog_replacement(security)
-                .map(|admission| admission.into_parts()),
-            PhysicalRootPublicationWorkAction::SynchronizeParentNamespace => self
-                .scheduler
-                .root_namespace_sync(security)
-                .map(|admission| admission.into_parts()),
+            PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { .. } => {
+                PhysicalDispatchRoute::RootCandidateSync
+            }
+            PhysicalRootPublicationWorkAction::ReplaceBootstrapCatalog => {
+                PhysicalDispatchRoute::RootCatalogReplacement
+            }
+            PhysicalRootPublicationWorkAction::SynchronizeParentNamespace => {
+                PhysicalDispatchRoute::RootNamespaceSync
+            }
         }
-        .map_err(PhysicalRootPublicationWorkFailure::SchedulerReservation)
     }
 
     /// Admits one record-artifact publication effect on the ordinary write lane.
@@ -210,10 +181,9 @@ impl PhysicalRootPublicationWorkPort {
         &self,
         artifact: RecordArtifactFile,
         effect: PhysicalPublicationEffect,
-        bytes: u64,
         permit: Option<crate::physical_runtime::durability::RetirementRemovalPermit>,
     ) -> Result<SettledPhysicalWork, PhysicalRootPublicationWorkFailure> {
-        let work = self.admit_record_work(artifact, effect, bytes)?;
+        let work = self.admit_record_work(artifact, effect)?;
         let command = match effect {
             PhysicalPublicationEffect::RemoveArtifact => {
                 let permit = permit.ok_or(PhysicalRootPublicationWorkFailure::Command(
@@ -234,7 +204,6 @@ impl PhysicalRootPublicationWorkPort {
         &self,
         artifact: RecordArtifactFile,
         effect: PhysicalPublicationEffect,
-        bytes: u64,
     ) -> Result<
         crate::physical_runtime::ResourceAdmittedPhysicalWork,
         PhysicalRootPublicationWorkFailure,
@@ -298,22 +267,15 @@ impl PhysicalRootPublicationWorkPort {
             .readiness
             .request(admitted)
             .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?;
-        let (reservation, backend) = self
-            .scheduler
-            .record_generation_removal(self.record.scheduler_security(), bytes)
-            .map_err(PhysicalRootPublicationWorkFailure::SchedulerReservation)?;
-        let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None)
-            .map_err(PhysicalRootPublicationWorkFailure::Scheduler)?;
         PhysicalWorkAdmission::require_current(
             &runtime.submission,
-            demand.intent(),
+            ready.intent(),
             &runtime.health,
         )
         .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?;
-        let policy =
-            crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
-        PhysicalWorkScheduler::admit(self.scheduler.effects(), demand, &backend, policy)
-            .map_err(PhysicalRootPublicationWorkFailure::Scheduler)
+        self.dispatch
+            .admit(ready, PhysicalDispatchRoute::RecordWrite)
+            .map_err(PhysicalRootPublicationWorkFailure::Dispatch)
     }
 
     #[cfg(feature = "certification-test-authority")]
@@ -321,8 +283,7 @@ impl PhysicalRootPublicationWorkPort {
         &self,
         artifact: RecordArtifactFile,
     ) -> Result<bool, PhysicalRootPublicationWorkFailure> {
-        let work =
-            self.admit_record_work(artifact, PhysicalPublicationEffect::RemoveArtifact, 1)?;
+        let work = self.admit_record_work(artifact, PhysicalPublicationEffect::RemoveArtifact)?;
         Ok(PhysicalExecutorCommand::publication_effect(
             work,
             PhysicalPublicationEffect::RemoveArtifact,

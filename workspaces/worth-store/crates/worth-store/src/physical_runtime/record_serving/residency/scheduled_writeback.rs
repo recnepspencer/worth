@@ -1,8 +1,11 @@
 use worth_store_buffer_pool::{
+    BufferPoolQueueWriteDurability, BufferPoolWritebackQueueExecutionDeclaration,
     PhysicalResidencyDenial, PhysicalWritebackClaim, PhysicalWritebackRangePosture,
 };
-use worth_store_io_scheduler::{
-    execute_ready_queue_plan, QueueDurabilityClass, QueueExecutionOutcome, QueueExecutionReadyPlan,
+
+use crate::physical_runtime::{
+    PhysicalDispatchCompletion, PhysicalDispatchPlan, PhysicalWorkIntent,
+    PhysicalWorkOperationFamily,
 };
 use worth_store_physical_backend::{
     ArtifactRangeWriteDurabilityRequirement, ArtifactTreeFailure, BackendQueueExecutionAdaptation,
@@ -20,23 +23,21 @@ mod tests;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalScheduledWritebackAdmissionDenial {
     ServingRequiresInspection,
-    MissingPhysicalDeclaration,
-    GroupedPlan,
     ClaimCardinalityMismatch,
     StoreMismatch,
     PoolIncarnationMismatch,
     FrameMismatch,
     RangePostureMismatch,
     SecurityScopeMismatch,
-    ReadOnlyPlan,
     CanonicalWorkMismatch,
     Residency(PhysicalResidencyDenial),
 }
 
 #[derive(Debug)]
 pub(in crate::physical_runtime) struct PhysicalScheduledWriteback {
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     claim: PhysicalWritebackClaim,
+    declaration: BufferPoolWritebackQueueExecutionDeclaration,
     durability: ArtifactRangeWriteDurabilityRequirement,
     range_posture: PhysicalWritebackRangePosture,
 }
@@ -47,17 +48,17 @@ pub(in crate::physical_runtime) enum PhysicalScheduledWritebackOutcome {
     InspectionRequired(IndeterminateArtifactRangeWrite),
     WrittenButNotApplied {
         physical: CompletedArtifactRangeWrite,
-        execution: QueueExecutionOutcome,
+        execution: PhysicalDispatchCompletion,
     },
     Completed {
         physical: CompletedArtifactRangeWrite,
-        execution: QueueExecutionOutcome,
+        execution: PhysicalDispatchCompletion,
         claim: PhysicalWritebackClaim,
     },
 }
 
 pub(in crate::physical_runtime) struct PhysicalScheduledWritebackEffect {
-    plan: QueueExecutionReadyPlan,
+    plan: PhysicalDispatchPlan,
     claim: PhysicalWritebackClaim,
     completed: Box<CompletedScheduledArtifactRangeWrite>,
 }
@@ -73,16 +74,17 @@ const _: () = assert!(
 impl PhysicalScheduledWriteback {
     pub(in crate::physical_runtime) fn admit(
         claim: PhysicalWritebackClaim,
-        plan: QueueExecutionReadyPlan,
+        declaration: BufferPoolWritebackQueueExecutionDeclaration,
+        intent: &PhysicalWorkIntent,
+        plan: PhysicalDispatchPlan,
     ) -> Result<Self, PhysicalScheduledWritebackAdmissionDenial> {
-        Self::validate(&claim, &plan)?;
-        let durability = durability(&plan)?;
-        let range_posture = validated_range_posture(&claim, &plan)?;
+        Self::validate(&claim, &declaration, intent)?;
         Ok(Self {
             plan,
             claim,
-            durability,
-            range_posture,
+            declaration,
+            durability: durability(declaration.durability()),
+            range_posture: declaration.range_posture(),
         })
     }
 
@@ -90,40 +92,37 @@ impl PhysicalScheduledWriteback {
         self.range_posture
     }
 
+    /// Requires the pool's declaration to name exactly the claimed frame of
+    /// `intent`: one frame of the same store, pool incarnation, coordinate,
+    /// range posture and security scope.
     pub(in crate::physical_runtime) fn validate(
         claim: &PhysicalWritebackClaim,
-        plan: &QueueExecutionReadyPlan,
+        declaration: &BufferPoolWritebackQueueExecutionDeclaration,
+        intent: &PhysicalWorkIntent,
     ) -> Result<(), PhysicalScheduledWritebackAdmissionDenial> {
-        if plan
-            .backend_completion_binding()
-            .grouped_replay_identity()
-            .is_some()
-        {
-            return Err(PhysicalScheduledWritebackAdmissionDenial::GroupedPlan);
-        }
-        let declaration = plan
-            .work()
-            .buffer_pool_writeback_declaration()
-            .ok_or(PhysicalScheduledWritebackAdmissionDenial::MissingPhysicalDeclaration)?;
         let [claimed] = claim.frames() else {
             return Err(PhysicalScheduledWritebackAdmissionDenial::ClaimCardinalityMismatch);
         };
-        if declaration.store() != claim.store_identity() {
+        if declaration.store() != claim.store_identity()
+            || declaration.store() != intent.identity().store()
+        {
             return Err(PhysicalScheduledWritebackAdmissionDenial::StoreMismatch);
         }
         if declaration.pool() != claim.pool_incarnation() {
             return Err(PhysicalScheduledWritebackAdmissionDenial::PoolIncarnationMismatch);
         }
-        if declaration.frame() != claimed.coordinate() {
+        if declaration.frame() != claimed.coordinate()
+            || intent.scope().coordinates() != [declaration.frame()]
+        {
             return Err(PhysicalScheduledWritebackAdmissionDenial::FrameMismatch);
         }
-        let _ = validated_range_posture(claim, plan)?;
-        let security = plan.work().security_scope_identity();
-        let grouping = declaration.grouping_scope();
-        if grouping.security_scope_identity() != security {
+        require_matching_range_posture(claim.range_posture(0), declaration.range_posture())?;
+        if declaration.grouping_scope().security_scope_identity() != intent.security() {
             return Err(PhysicalScheduledWritebackAdmissionDenial::SecurityScopeMismatch);
         }
-        let _ = durability(plan)?;
+        if intent.operation() != PhysicalWorkOperationFamily::ArtifactRangeWrite {
+            return Err(PhysicalScheduledWritebackAdmissionDenial::CanonicalWorkMismatch);
+        }
         Ok(())
     }
 
@@ -132,7 +131,7 @@ impl PhysicalScheduledWriteback {
         artifacts: &PhysicalRecordArtifactTree<'_>,
         adaptation: BackendQueueExecutionAdaptation,
     ) -> PhysicalScheduledWritebackEffectResult {
-        let grouping = self.plan.grouping_basis();
+        let grouping = self.declaration.grouping_scope();
         let scope = BackendQueueSpeculativeScope::admitted(
             grouping.security_scope_identity(),
             grouping.tenant_scope(),
@@ -140,10 +139,7 @@ impl PhysicalScheduledWriteback {
         );
         let coordinate = self.claim.frames()[0].coordinate();
         let bytes = self.claim.frame_bytes(0).expect("one admitted frame");
-        let binding = self
-            .plan
-            .backend_completion_binding()
-            .backend_execution_binding();
+        let binding = self.plan.binding();
         let physical = match self.range_posture {
             PhysicalWritebackRangePosture::ExistingRange => artifacts.write_scheduled_exact_at(
                 coordinate,
@@ -192,8 +188,8 @@ impl PhysicalScheduledWritebackEffect {
             completed,
         } = self;
         let physical = completed.physical().clone();
-        let execution = execute_ready_queue_plan(plan, completed.queue());
-        if !matches!(execution, QueueExecutionOutcome::Executed(_)) {
+        let execution = plan.complete(completed.queue());
+        if !matches!(execution, PhysicalDispatchCompletion::Bound) {
             return PhysicalScheduledWritebackOutcome::WrittenButNotApplied {
                 physical,
                 execution,
@@ -207,18 +203,6 @@ impl PhysicalScheduledWritebackEffect {
     }
 }
 
-fn validated_range_posture(
-    claim: &PhysicalWritebackClaim,
-    plan: &QueueExecutionReadyPlan,
-) -> Result<PhysicalWritebackRangePosture, PhysicalScheduledWritebackAdmissionDenial> {
-    let declaration = plan
-        .work()
-        .buffer_pool_writeback_declaration()
-        .ok_or(PhysicalScheduledWritebackAdmissionDenial::MissingPhysicalDeclaration)?;
-    let declared = declaration.range_posture();
-    require_matching_range_posture(claim.range_posture(0), declared)
-}
-
 fn require_matching_range_posture(
     claimed: Option<PhysicalWritebackRangePosture>,
     declared: PhysicalWritebackRangePosture,
@@ -229,18 +213,15 @@ fn require_matching_range_posture(
     }
 }
 
-fn durability(
-    plan: &QueueExecutionReadyPlan,
-) -> Result<ArtifactRangeWriteDurabilityRequirement, PhysicalScheduledWritebackAdmissionDenial> {
-    match plan.work().durability_class() {
-        QueueDurabilityClass::ReadOnly => {
-            Err(PhysicalScheduledWritebackAdmissionDenial::ReadOnlyPlan)
+const fn durability(
+    declared: BufferPoolQueueWriteDurability,
+) -> ArtifactRangeWriteDurabilityRequirement {
+    match declared {
+        BufferPoolQueueWriteDurability::BufferedWrite => {
+            ArtifactRangeWriteDurabilityRequirement::BufferedWrite
         }
-        QueueDurabilityClass::BufferedWrite => {
-            Ok(ArtifactRangeWriteDurabilityRequirement::BufferedWrite)
-        }
-        QueueDurabilityClass::WalCommit | QueueDurabilityClass::PlatformDurable => {
-            Ok(ArtifactRangeWriteDurabilityRequirement::FileDataSynchronization)
+        BufferPoolQueueWriteDurability::FileDataSynchronization => {
+            ArtifactRangeWriteDurabilityRequirement::FileDataSynchronization
         }
     }
 }

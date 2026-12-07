@@ -2,20 +2,17 @@
 //!
 //! A dispatched command reaches media only while it holds an
 //! [`AdmittedEffect`]: a permit from the instance executor's gate, in the
-//! lane its queue plan declared, then a lock on every artifact its effect
+//! lane its dispatch plan declared, then a lock on every artifact its effect
 //! footprint names. Each dispatch takes the door before any effect, the
 //! recovery journal included, and releases it as soon as its media call
-//! returns, before scheduler settlement and the certification pauses that
+//! returns, before completion settlement and the certification pauses that
 //! follow it. A WAL durability barrier is the commit point: once it took
 //! effect its door mints a [`CommittedSettlement`], and the barrier's
 //! post-commit recovery settlement runs under that settlement's priority
 //! permit, which neither fairness nor shutdown can delay or refuse.
-use worth_store_io_scheduler::foreground_reservation::ForegroundIoLaneKind;
-use worth_store_io_scheduler::QueueWorkClass;
-
 use super::PhysicalWorkExecutor;
 use crate::physical_runtime::executor::{
-    AdmissibleWork, AdmittedEffect, CommittedSettlement, ExecutorRefusal, IoLane,
+    AdmissibleWork, AdmittedEffect, CommittedSettlement, ExecutorRefusal,
 };
 use crate::physical_runtime::work::lower_artifact_locks;
 use crate::physical_runtime::{PhysicalWorkPreEffectDenial, ResourceAdmittedPhysicalWork};
@@ -27,7 +24,7 @@ impl PhysicalWorkExecutor {
         &self,
         work: &ResourceAdmittedPhysicalWork,
     ) -> Result<AdmittedEffect, PhysicalWorkPreEffectDenial> {
-        let admissible = AdmissibleWork::shutdown_bound(effect_lane(work));
+        let admissible = AdmissibleWork::shutdown_bound(work.dispatch_plan().lane());
         self.io
             .admit_effect(&admissible, &lower_artifact_locks(work.intent()))
             .map_err(pre_effect_denial)
@@ -45,27 +42,6 @@ impl PhysicalWorkExecutor {
         drop(permit);
         settlement.complete();
         settled
-    }
-}
-
-/// The gate lane of a dispatched command: background work keeps to the
-/// background share, foreground reads and writes compete for the rest.
-fn effect_lane(work: &ResourceAdmittedPhysicalWork) -> IoLane {
-    match work.queue_plan().work().class() {
-        QueueWorkClass::Background(_) => IoLane::BackgroundMaintenance,
-        QueueWorkClass::Foreground(
-            ForegroundIoLaneKind::PointRead
-            | ForegroundIoLaneKind::RangeRead
-            | ForegroundIoLaneKind::InteractiveRead
-            | ForegroundIoLaneKind::InternalForegroundRead
-            | ForegroundIoLaneKind::ArtifactMetadataRead,
-        ) => IoLane::ForegroundRead,
-        QueueWorkClass::Foreground(
-            ForegroundIoLaneKind::CommitCriticalWalAppend
-            | ForegroundIoLaneKind::CommitCriticalWalWrite
-            | ForegroundIoLaneKind::RootPublication
-            | ForegroundIoLaneKind::OrdinaryPageWrite,
-        ) => IoLane::ForegroundCommit,
     }
 }
 

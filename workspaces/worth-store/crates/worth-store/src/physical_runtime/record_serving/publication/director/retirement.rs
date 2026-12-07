@@ -24,8 +24,8 @@ use crate::physical_runtime::durability::{
     ScheduledMaintenanceDenial,
 };
 use crate::physical_runtime::{
-    PhysicalPublicationEffect, PhysicalRetirementDenial, PhysicalSchedulerDenial,
-    PhysicalWalAppendFailureCause, PhysicalWorkEffectFate, PhysicalWorkSettlementEvidence,
+    PhysicalPublicationEffect, PhysicalRetirementDenial, PhysicalWalAppendFailureCause,
+    PhysicalWorkEffectFate, PhysicalWorkPreEffectDenial, PhysicalWorkSettlementEvidence,
 };
 
 impl RecordPublicationDirector {
@@ -232,7 +232,7 @@ impl RecordPublicationDirector {
     fn append_retirement(&self, payload: &[u8]) -> Result<(), PhysicalRetirementDenial> {
         match self.wal.append_scheduled_maintenance(payload) {
             Ok(()) => Ok(()),
-            Err(ScheduledMaintenanceDenial::NotStarted(cause)) if scheduler_waiting(&cause) => {
+            Err(ScheduledMaintenanceDenial::NotStarted(cause)) if admission_waiting(&cause) => {
                 Err(PhysicalRetirementDenial::Waiting)
             }
             Err(ScheduledMaintenanceDenial::NotStarted(_)) => {
@@ -282,7 +282,7 @@ impl RecordPublicationDirector {
     ) -> Result<(), PhysicalRetirementDenial> {
         let settled = self
             .root_work
-            .execute_record_effect(artifact, effect, 1, permit)
+            .execute_record_effect(artifact, effect, permit)
             .map_err(retirement_work_denial)?;
         match settled.evidence() {
             PhysicalWorkSettlementEvidence::PublicationEffect { .. }
@@ -297,25 +297,18 @@ impl RecordPublicationDirector {
 
 fn retirement_work_denial(failure: PhysicalRootPublicationWorkFailure) -> PhysicalRetirementDenial {
     match failure {
-        PhysicalRootPublicationWorkFailure::Scheduler(
-            PhysicalSchedulerDenial::Executor(_)
-            | PhysicalSchedulerDenial::EffectConflict
-            | PhysicalSchedulerDenial::EffectSlotsExhausted,
-        )
-        | PhysicalRootPublicationWorkFailure::SchedulerReservation(
-            crate::physical_runtime::RecordSchedulerReservationDenial::Executor(_),
+        PhysicalRootPublicationWorkFailure::PreEffect(
+            PhysicalWorkPreEffectDenial::AdmissionStopped,
         ) => PhysicalRetirementDenial::Waiting,
         _ => PhysicalRetirementDenial::Delete,
     }
 }
 
-fn scheduler_waiting(cause: &PhysicalWalAppendFailureCause) -> bool {
+/// Whether the retirement append stopped only because work admission
+/// stopped before any effect; a later pass retries it.
+fn admission_waiting(cause: &PhysicalWalAppendFailureCause) -> bool {
     matches!(
         cause,
-        PhysicalWalAppendFailureCause::Scheduler(
-            PhysicalSchedulerDenial::Executor(_)
-                | PhysicalSchedulerDenial::EffectConflict
-                | PhysicalSchedulerDenial::EffectSlotsExhausted
-        )
+        PhysicalWalAppendFailureCause::PreEffect(PhysicalWorkPreEffectDenial::AdmissionStopped)
     )
 }

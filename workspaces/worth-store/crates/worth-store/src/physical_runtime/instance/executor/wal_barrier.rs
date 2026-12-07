@@ -1,9 +1,8 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::{
     BackendQueueExecutionAdaptation, ScheduledArtifactTreePublicationEffectOutcome,
 };
 
-use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
+use super::{recovery_obligation::completion_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
     PhysicalWalBarrierExecutorCommand,
@@ -38,8 +37,7 @@ impl PhysicalWorkExecutor {
         let physical = self.media.artifact_tree().synchronize_scheduled_file(
             &artifact,
             strength,
-            plan.backend_completion_binding()
-                .backend_execution_binding(),
+            plan.binding(),
             BackendQueueExecutionAdaptation::None,
         );
         // A barrier that took effect made its WAL frames durable: the commit
@@ -56,14 +54,14 @@ impl PhysicalWorkExecutor {
         let (outcome, recovery) = match physical {
             ScheduledArtifactTreePublicationEffectOutcome::Completed(completed) => {
                 let physical = completed.physical().clone();
-                let scheduler = execute_ready_queue_plan(plan, completed.queue());
-                let recovery = scheduler_recovery(&scheduler);
+                let completion = plan.complete(completed.queue());
+                let recovery = completion_recovery(&completion);
                 (
                     PhysicalExecutorOutcome::WalBarrierCompleted {
                         physical: crate::physical_runtime::work::CompletedPhysicalWalBarrier::new(
                             physical, artifact,
                         ),
-                        scheduler,
+                        completion,
                     },
                     recovery,
                 )

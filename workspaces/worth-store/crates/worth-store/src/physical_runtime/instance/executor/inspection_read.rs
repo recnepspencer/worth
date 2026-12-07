@@ -1,4 +1,3 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::ScheduledArtifactInspectionReadOutcome;
 
 use super::PhysicalWorkExecutor;
@@ -26,8 +25,7 @@ impl PhysicalWorkExecutor {
             &artifact,
             range,
             &mut destination,
-            plan.backend_completion_binding()
-                .backend_execution_binding(),
+            plan.binding(),
         );
         drop(effect);
         let outcome = match observed {
@@ -39,7 +37,7 @@ impl PhysicalWorkExecutor {
                 PhysicalExecutorOutcome::InspectionObserved {
                     physical,
                     bytes: destination,
-                    scheduler: execute_ready_queue_plan(plan, queue),
+                    completion: plan.complete(queue),
                 }
             }
             ScheduledArtifactInspectionReadOutcome::DeniedBeforeEffect(failure) => {

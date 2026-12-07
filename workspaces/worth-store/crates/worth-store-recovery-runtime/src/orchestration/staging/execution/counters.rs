@@ -72,7 +72,7 @@ pub(super) fn record_denial(
         counters.commands_submitted = counters.commands_submitted.saturating_add(1);
         counters.commands_settled = counters.commands_settled.saturating_add(1);
     }
-    if denial.scheduler_posture().is_some() {
+    if denial.completion_posture().is_some() {
         counters.scheduler_settlements = counters.scheduler_settlements.saturating_add(1);
     }
 }
@@ -82,20 +82,20 @@ pub(super) fn record_indeterminate(
     denial: &PhysicalRecoveryStagingCommandIndeterminate,
 ) -> PhysicalRecoveryStagingCommandStage {
     match denial {
-        PhysicalRecoveryStagingCommandIndeterminate::Materialization { scheduler, .. } => {
-            record_settled_stage(counters, scheduler.is_some());
+        PhysicalRecoveryStagingCommandIndeterminate::Materialization { completion, .. } => {
+            record_settled_stage(counters, completion.is_some());
             PhysicalRecoveryStagingCommandStage::Materialization
         }
         PhysicalRecoveryStagingCommandIndeterminate::Synchronization {
             materialization,
-            scheduler,
+            completion,
             ..
         } => {
             record_materialization(counters, materialization);
-            record_settled_stage(counters, scheduler.is_some());
+            record_settled_stage(counters, completion.is_some());
             PhysicalRecoveryStagingCommandStage::Synchronization
         }
-        PhysicalRecoveryStagingCommandIndeterminate::Scheduler {
+        PhysicalRecoveryStagingCommandIndeterminate::Dispatch {
             stage,
             materialization,
             synchronization,

@@ -178,7 +178,7 @@ fn close_staging(
         || progress.counters.commands_settled != progress.counters.planned_scheduler_commands
         || progress.counters.scheduler_settlements != progress.counters.planned_scheduler_commands
         || progress.counters.live_commands_after_close != 0
-        || progress.counters.live_scheduler_reservations_after_close != 0
+        || progress.counters.live_executor_holds_after_close != 0
         || progress.counters.live_media_handles_after_close != 0
         || !input.state().coordination.is_ready()
     {
@@ -216,7 +216,7 @@ fn record_quiescence(
 ) {
     let quiescence = input.state().coordination.quiescence_observation();
     counters.live_commands_after_close = quiescence.live_commands();
-    counters.live_scheduler_reservations_after_close = quiescence.live_scheduler_reservations();
+    counters.live_executor_holds_after_close = quiescence.live_executor_holds();
     let media = input.state().authority.media.handle_observation();
     counters.live_media_handles_after_close = media
         .live_file_handles()

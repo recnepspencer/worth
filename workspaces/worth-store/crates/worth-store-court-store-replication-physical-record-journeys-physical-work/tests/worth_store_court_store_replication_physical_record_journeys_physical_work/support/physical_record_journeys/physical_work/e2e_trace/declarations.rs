@@ -1,14 +1,13 @@
 pub(crate) use tempfile::tempdir;
 pub(crate) use worth_foundational::FoundationalPerformanceWorkClass;
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_store_io_scheduler::QueueExecutionAdmissionDenial;
 pub(crate) use {
     worth_store::physical_runtime::FilesystemMediaAdmission,
+    worth_store::physical_runtime::PhysicalDispatchDenial,
+    worth_store::physical_runtime::PhysicalDispatchRoute,
     worth_store::physical_runtime::PhysicalExecutorCommand,
     worth_store::physical_runtime::PhysicalRecordOpen,
     worth_store::physical_runtime::PhysicalRuntimeAdmission,
-    worth_store::physical_runtime::PhysicalSchedulerDemand,
-    worth_store::physical_runtime::PhysicalSchedulerDenial,
     worth_store::physical_runtime::PhysicalStore,
     worth_store::physical_runtime::PhysicalWorkCapacity,
     worth_store::physical_runtime::PhysicalWorkCounterStage,
@@ -25,12 +24,9 @@ pub(crate) use {
 
 pub(crate) use {
     crate::physical_record_journeys::physical_work::fixture::io_pressure::disjoint_io_pressure_fixture,
+    worth_store_testkit_store::physical_record_journeys::physical_work::dispatch::ready_read_work,
     worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::ready_read_work,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::secure_demand,
-    worth_store_testkit_store::physical_work::scheduler::policy_evidence::exhausted_policy_receipt,
-    worth_store_testkit_store::physical_work::scheduler::policy_evidence::policy_receipt_for,
 };
 
 pub(crate) fn assert_causal_trace(
@@ -67,69 +63,19 @@ pub(crate) fn assert_causal_trace(
     }
 }
 
-pub(crate) fn assert_scheduler_breadth_exhaustion(
+/// Offers ready read work on the record-write route: dispatch refuses it
+/// before any backend effect and releases the ready work.
+pub(crate) fn assert_dispatch_route_refusal(
     serving: &worth_store::physical_runtime::ServingPhysicalRuntime,
     ready: worth_store::physical_runtime::ReadyPhysicalWork,
 ) {
-    let demand = worth_store::physical_runtime::PhysicalSchedulerDemand::foreground(
-        ready,
-        worth_store_testkit_store::physical_work::scheduler_reservation::reserved_buffered_file_read(serving),
-        None,
-    )
-    .unwrap();
-    let work = demand.queue_work();
-    let backend_requirement = work.backend_requirement();
-    let requested_budget = work.requested_budget();
-    let backend = serving
-        .admit_physical_scheduler_capability(backend_requirement)
-        .unwrap();
-    let demand = secure_demand(demand, &backend);
     assert!(matches!(
-        serving.admit_physical_scheduler_demand(
-            demand,
-            &backend,
-            exhausted_policy_receipt(
-                requested_budget,
-                worth_foundational::FoundationalPerformanceWorkClass::AuthoritativeRead,
-            ),
-        ),
-        Err(worth_store::physical_runtime::PhysicalSchedulerDenial::Queue(
-            worth_store_io_scheduler::QueueExecutionAdmissionDenial::PolicyReceiptBudgetMismatch {
-                kind: worth_foundational::FoundationalPerformanceBudgetKind::Breadth,
-                ..
-            }
-        ))
+        serving.admit_physical_dispatch(ready, PhysicalDispatchRoute::RecordWrite),
+        Err(PhysicalDispatchDenial::RouteMismatch {
+            operation: PhysicalWorkOperationFamily::ArtifactRangeRead,
+            route: PhysicalDispatchRoute::RecordWrite,
+        })
     ));
-}
-
-pub(crate) fn admitted_read(
-    serving: &worth_store::physical_runtime::ServingPhysicalRuntime,
-    request: worth_store::physical_runtime::PhysicalReadWorkRequest,
-) -> worth_store::physical_runtime::ResourceAdmittedPhysicalWork {
-    let demand = worth_store::physical_runtime::PhysicalSchedulerDemand::foreground(
-        ready_read_work(serving, request),
-        worth_store_testkit_store::physical_work::scheduler_reservation::reserved_buffered_file_read(serving),
-        None,
-    )
-    .unwrap();
-    let work = demand.queue_work();
-    let backend_requirement = work.backend_requirement();
-    let requested_budget = work.requested_budget();
-    let backend = serving
-        .admit_physical_scheduler_capability(backend_requirement)
-        .unwrap();
-    let demand = secure_demand(demand, &backend);
-    serving
-        .admit_physical_scheduler_demand(
-            demand,
-            &backend,
-            policy_receipt_for(
-                requested_budget,
-                0,
-                worth_foundational::FoundationalPerformanceWorkClass::AuthoritativeRead,
-            ),
-        )
-        .unwrap()
 }
 
 pub(crate) fn assert_queued_mix(

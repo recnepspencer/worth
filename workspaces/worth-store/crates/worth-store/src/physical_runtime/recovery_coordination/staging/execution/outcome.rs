@@ -1,4 +1,4 @@
-use crate::physical_runtime::{PhysicalWorkPreEffectDenial, PhysicalWorkSchedulerPosture};
+use crate::physical_runtime::{PhysicalWorkCompletionPosture, PhysicalWorkPreEffectDenial};
 
 use super::super::{
     PhysicalRecoveryStagingCommandDenial, PhysicalRecoveryStagingCommandDenialKind,
@@ -10,10 +10,10 @@ pub(super) fn denied(
     stage: PhysicalRecoveryStagingCommandStage,
     denial: PhysicalRecoveryStagingCommandDenialKind,
     materialization: Option<PhysicalRecoveryStagingMaterialization>,
-    scheduler: Option<PhysicalWorkSchedulerPosture>,
+    completion: Option<PhysicalWorkCompletionPosture>,
 ) -> PhysicalRecoveryStagingCommandOutcome {
     PhysicalRecoveryStagingCommandOutcome::DeniedBeforeEffect(
-        PhysicalRecoveryStagingCommandDenial::new(stage, denial, materialization, scheduler),
+        PhysicalRecoveryStagingCommandDenial::new(stage, denial, materialization, completion),
     )
 }
 
@@ -26,7 +26,7 @@ pub(super) fn attach_materialization(
             denial.stage(),
             denial.denial(),
             Some(materialization),
-            denial.scheduler_posture(),
+            denial.completion_posture(),
         ),
         other => other,
     }

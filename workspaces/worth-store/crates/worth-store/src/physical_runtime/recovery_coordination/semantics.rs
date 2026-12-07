@@ -57,7 +57,6 @@ const CONTRACTS: [(
 pub(super) struct InstalledRecoverySemantics {
     pub(super) profile: PhysicalWorkProfileDeclaration,
     pub(super) work_security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
-    pub(super) scheduler_security: worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission,
     pub(super) bases: [PhysicalWorkSemanticBasis; 5],
 }
 
@@ -77,9 +76,8 @@ pub(super) fn install(
         .basis
         .projection_fact()
         .expect("discovery semantics are projection authority");
-    let (security, scheduler_security) =
-        crate::physical_runtime::record_serving::work_semantics::security_admission::
-            admit_scheduler_scope(authority_fact);
+    let security = crate::physical_runtime::record_serving::work_semantics::security_admission::
+        admit_record_security_scope(authority_fact);
     let profile = PhysicalWorkProfileDeclaration::from_signal_aspects(
         security,
         [
@@ -95,7 +93,6 @@ pub(super) fn install(
     InstalledRecoverySemantics {
         profile,
         work_security: security,
-        scheduler_security,
         bases: [
             discovery.basis,
             redo.basis,

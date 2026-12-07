@@ -65,7 +65,7 @@ fn a_terminal_checkpoint_leaves_foreground_admission_available() {
         worth_store::physical_runtime::PhysicalCheckpointOutcome::ProvenNoEffect(fate) => assert_eq!(
             fate.cause(),
             worth_store::physical_runtime::PhysicalCheckpointProvenNoEffectCause::DeniedBeforeCandidate(
-                worth_store::physical_runtime::PhysicalCheckpointCaptureFailureKind::SchedulerCapacityUnavailable
+                worth_store::physical_runtime::PhysicalCheckpointCaptureFailureKind::AdmissionUnavailable
             )
         ),
         other => panic!("the armed admission failure must end the checkpoint: {other:?}"),

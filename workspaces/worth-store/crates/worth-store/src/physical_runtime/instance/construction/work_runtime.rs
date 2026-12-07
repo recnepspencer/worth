@@ -12,14 +12,14 @@ use crate::physical_runtime::{
 };
 
 use super::super::{
-    PhysicalSchedulerAdmissionOwner, PhysicalStoreWorkRuntime, PhysicalWorkExecutor,
+    PhysicalDispatchAdmissionOwner, PhysicalStoreWorkRuntime, PhysicalWorkExecutor,
     PhysicalWorkReadinessOwner, PhysicalWorkRuntimeConstructionFailure,
 };
 
 pub(super) struct PreparedPhysicalWorkRuntime {
     clock: worth_execution::MonotonicClock,
     record_work: Arc<RecordWorkAdmission>,
-    scheduler: PhysicalSchedulerAdmissionOwner,
+    dispatch: PhysicalDispatchAdmissionOwner,
     admission: PhysicalWorkAdmissionAuthority,
     submission: PhysicalWorkSubmissionOwner,
     readiness: PhysicalWorkReadinessOwner,
@@ -30,7 +30,7 @@ pub(super) struct PreparedPhysicalWorkRuntime {
 pub(super) struct InstalledPhysicalWorkRuntime {
     pub(super) runtime: Arc<PhysicalStoreWorkRuntime>,
     pub(super) record_work: Arc<RecordWorkAdmission>,
-    pub(super) scheduler: PhysicalSchedulerAdmissionOwner,
+    pub(super) dispatch: PhysicalDispatchAdmissionOwner,
     pub(super) admission: PhysicalWorkAdmissionAuthority,
 }
 
@@ -56,8 +56,8 @@ pub(super) fn prepare_work_runtime(
         signal_profile: readiness.profile(),
         bindings: readiness.bindings(),
     });
-    let scheduler = PhysicalSchedulerAdmissionOwner::new(media, work_capacity)
-        .map_err(PhysicalWorkRuntimeConstructionFailure::SchedulerCapabilityRejected)?;
+    let dispatch = PhysicalDispatchAdmissionOwner::new(media, work_capacity)
+        .map_err(PhysicalWorkRuntimeConstructionFailure::BackendCapabilityRejected)?;
     let admission = PhysicalWorkAdmissionAuthority::from_qualified_instance(
         media,
         core.runtime_identity(),
@@ -66,7 +66,7 @@ pub(super) fn prepare_work_runtime(
     Ok(PreparedPhysicalWorkRuntime {
         clock: core.clock().clone(),
         record_work: Arc::new(record_work),
-        scheduler,
+        dispatch,
         admission,
         submission,
         readiness,
@@ -97,12 +97,12 @@ impl PreparedPhysicalWorkRuntime {
                 self.clock,
                 self.submission,
                 self.readiness,
-                PhysicalWorkExecutor::new(media, std::sync::Arc::clone(self.scheduler.executor())),
+                PhysicalWorkExecutor::new(media, std::sync::Arc::clone(self.dispatch.executor())),
                 self.health,
                 self.recovery,
             ),
             record_work: self.record_work,
-            scheduler: self.scheduler,
+            dispatch: self.dispatch,
             admission: self.admission,
         }
     }

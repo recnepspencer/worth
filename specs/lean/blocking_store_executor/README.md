@@ -29,7 +29,7 @@ waiting in `executor::IoPermitGate`:
 
 - Every dispatched Store command (`instance/executor/*`) takes an
   `AdmittedEffect` before any effect, its recovery journal included: a fair
-  permit in its queue plan's lane, then the artifact locks its effect
+  permit in its dispatch route's lane, then the artifact locks its effect
   footprint names (shared for reads and barriers, exclusive otherwise). It
   releases them as soon as its media call returns.
 - A WAL durability barrier that took effect crosses the commit point; the
@@ -79,4 +79,6 @@ deadlock.
 
 Waiting is modeled as a caller that is not yet admitted; the condition
 variables, wait slices and wake-ups that move a waiter to its next safe point
-are not. The artifact lock's reader/writer exclusion is tested, not modeled.
+are not. Work with neither a cancellation token nor a deadline can be refused
+only by shutdown, so it waits on the condition variable without a slice until
+a release or shutdown wakes it. The artifact lock's reader/writer exclusion is tested, not modeled.

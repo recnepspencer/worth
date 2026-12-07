@@ -155,7 +155,7 @@ impl fmt::Display for RecordStreamFailure {
             }
             Stream::InvalidTransferCount => "the record source reported an invalid transfer",
             Stream::Backend => "the storage backend failed the record stream",
-            Stream::SchedulerUnavailable => "the storage scheduler is unavailable",
+            Stream::DispatchRefused => "the storage executor refused the read",
             Stream::SelectedDataFrameChecksumDamaged => "a data frame's checksum is damaged",
             Stream::RuntimeReleased => "the physical runtime was released",
             Stream::ResidencyUnavailable(_) => "page residency is unavailable for the stream",

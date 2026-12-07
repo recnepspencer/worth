@@ -50,32 +50,32 @@ pub struct PhysicalRecoveryStagingCommandDenial {
     stage: PhysicalRecoveryStagingCommandStage,
     denial: PhysicalRecoveryStagingCommandDenialKind,
     materialization: Option<PhysicalRecoveryStagingMaterialization>,
-    scheduler: Option<crate::physical_runtime::PhysicalWorkSchedulerPosture>,
+    completion: Option<crate::physical_runtime::PhysicalWorkCompletionPosture>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalRecoveryStagingCommandDenialKind {
     Submission,
     PreEffect(crate::physical_runtime::PhysicalWorkPreEffectDenial),
-    Scheduler(crate::physical_runtime::PhysicalSchedulerDenial),
+    Dispatch(crate::physical_runtime::PhysicalDispatchDenial),
     Media(ArtifactTreeFailure),
 }
 
 pub enum PhysicalRecoveryStagingCommandIndeterminate {
     Materialization {
         physical: IndeterminateRecoveryStagingWrite,
-        scheduler: Option<crate::physical_runtime::PhysicalWorkSchedulerPosture>,
+        completion: Option<crate::physical_runtime::PhysicalWorkCompletionPosture>,
     },
     Synchronization {
         physical: IndeterminateArtifactTreePublicationEffect,
         materialization: PhysicalRecoveryStagingMaterialization,
-        scheduler: Option<crate::physical_runtime::PhysicalWorkSchedulerPosture>,
+        completion: Option<crate::physical_runtime::PhysicalWorkCompletionPosture>,
     },
-    Scheduler {
+    Dispatch {
         stage: PhysicalRecoveryStagingCommandStage,
         materialization: Option<PhysicalRecoveryStagingMaterializationEvidence>,
         synchronization: Option<CompletedArtifactTreePublicationEffect>,
-        posture: crate::physical_runtime::PhysicalWorkSchedulerPosture,
+        posture: crate::physical_runtime::PhysicalWorkCompletionPosture,
     },
     Yieldpoint {
         stage: PhysicalRecoveryStagingCommandStage,
@@ -153,13 +153,13 @@ impl PhysicalRecoveryStagingCommandDenial {
         stage: PhysicalRecoveryStagingCommandStage,
         denial: PhysicalRecoveryStagingCommandDenialKind,
         materialization: Option<PhysicalRecoveryStagingMaterialization>,
-        scheduler: Option<crate::physical_runtime::PhysicalWorkSchedulerPosture>,
+        completion: Option<crate::physical_runtime::PhysicalWorkCompletionPosture>,
     ) -> Self {
         Self {
             stage,
             denial,
             materialization,
-            scheduler,
+            completion,
         }
     }
     pub const fn stage(&self) -> PhysicalRecoveryStagingCommandStage {
@@ -171,24 +171,24 @@ impl PhysicalRecoveryStagingCommandDenial {
     pub const fn materialization(&self) -> Option<&PhysicalRecoveryStagingMaterialization> {
         self.materialization.as_ref()
     }
-    pub const fn scheduler_posture(
+    pub const fn completion_posture(
         &self,
-    ) -> Option<crate::physical_runtime::PhysicalWorkSchedulerPosture> {
-        self.scheduler
+    ) -> Option<crate::physical_runtime::PhysicalWorkCompletionPosture> {
+        self.completion
     }
 }
 
 impl PhysicalRecoveryStagingCommandIndeterminate {
-    pub const fn scheduler_posture(
+    pub const fn completion_posture(
         &self,
-    ) -> Option<crate::physical_runtime::PhysicalWorkSchedulerPosture> {
+    ) -> Option<crate::physical_runtime::PhysicalWorkCompletionPosture> {
         match self {
-            Self::Materialization { scheduler, .. } | Self::Synchronization { scheduler, .. } => {
-                *scheduler
+            Self::Materialization { completion, .. } | Self::Synchronization { completion, .. } => {
+                *completion
             }
-            Self::Scheduler { posture, .. } => Some(*posture),
+            Self::Dispatch { posture, .. } => Some(*posture),
             Self::Yieldpoint { .. } => {
-                Some(crate::physical_runtime::PhysicalWorkSchedulerPosture::Executed)
+                Some(crate::physical_runtime::PhysicalWorkCompletionPosture::Bound)
             }
         }
     }

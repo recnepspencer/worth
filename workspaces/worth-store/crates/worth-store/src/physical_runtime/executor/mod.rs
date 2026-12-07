@@ -46,9 +46,8 @@ pub use admissible_work::{AdmissibleWork, IoLane};
 pub use artifact_sync_lock::{ArtifactAccess, ArtifactId, ArtifactLockGuard, ArtifactSyncLock};
 pub use committed_settlement::CommittedSettlement;
 pub use maintenance_scope::{MaintenanceBudget, MaintenanceScope};
-pub use permit_gate::{
-    HeldIoPermit, IoPermit, IoPermitGate, IoPermitGateLimits, IoPermitGateObservation,
-    SettlementPermit,
-};
+#[cfg(test)]
+pub use permit_gate::IoPermitGateObservation;
+pub use permit_gate::{HeldIoPermit, IoPermit, IoPermitGate, IoPermitGateLimits, SettlementPermit};
 pub use physical_executor::{AdmittedEffect, PhysicalExecutor};
 pub use refusal::{ExecutorRefusal, RefusalDisposition};

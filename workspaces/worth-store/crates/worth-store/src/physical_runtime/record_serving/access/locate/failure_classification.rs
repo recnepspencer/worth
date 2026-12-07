@@ -57,8 +57,8 @@ fn terminal_denial(cause: crate::physical_runtime::PhysicalWorkTerminalCause) ->
         crate::physical_runtime::PhysicalWorkTerminalCause::IncompleteRead { .. } => {
             RecordReadDenial::ArtifactDamaged
         }
-        crate::physical_runtime::PhysicalWorkTerminalCause::SchedulerRejectedAfterEffect => {
-            RecordReadDenial::PhysicalWork(RecordReadWorkDenial::SchedulerSettlementRejected)
+        crate::physical_runtime::PhysicalWorkTerminalCause::CompletionContradictedAfterEffect => {
+            RecordReadDenial::PhysicalWork(RecordReadWorkDenial::CompletionContradicted)
         }
     }
 }

@@ -343,9 +343,8 @@ fn frame_load_stream_failure(
             super::super::RecordReadWorkDenial::RuntimeReleased,
         ) => RecordStreamFailureKind::RuntimeReleased,
         super::super::RecordReadDenial::PhysicalWork(
-            super::super::RecordReadWorkDenial::SchedulerReservationRejected
-            | super::super::RecordReadWorkDenial::SchedulerRejected,
-        ) => RecordStreamFailureKind::SchedulerUnavailable,
+            super::super::RecordReadWorkDenial::DispatchRefused,
+        ) => RecordStreamFailureKind::DispatchRefused,
         super::super::RecordReadDenial::ResidencyUnavailable(residency) => {
             RecordStreamFailureKind::ResidencyUnavailable(residency)
         }

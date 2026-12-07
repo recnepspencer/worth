@@ -1,18 +1,9 @@
-use std::num::NonZeroU64;
-
-use worth_proof::TransitionOutcome;
-use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
-
-use super::{
-    scheduler_preparation::{admit_ready, prepare_admitted_command},
-    CanonicalRecordReadFailure as Failure, CanonicalRecordReadFailureEvidence as Evidence,
-    CanonicalRecordReadPort, PreparedCanonicalMetadataRead, PreparedCanonicalRecordRead,
-    RecordReadPartition,
-};
 use crate::physical_runtime::{
-    record_serving::RebuildReadShape, PhysicalExecutorCommand, PhysicalMetadataReadWorkRequest,
-    PhysicalReadWorkRequest, PhysicalSchedulerDemand, PhysicalWorkScope,
+    record_serving::{AccessLaneClassification, RebuildReadShape},
+    PhysicalBackgroundFamily,
 };
+
+use super::CanonicalRecordReadPort;
 
 impl CanonicalRecordReadPort {
     pub(in crate::physical_runtime::record_serving) fn for_rebuild(
@@ -42,94 +33,13 @@ impl CanonicalRecordReadPort {
         }
     }
 
-    pub(super) fn prepare_rebuild_range(
-        &self,
-        coordinate: RecordFrameCoordinate,
-        partition: RecordReadPartition,
-        shape: RebuildReadShape,
-    ) -> Result<PreparedCanonicalRecordRead, Evidence> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .ok_or_else(|| Evidence::before_work(Failure::RuntimeReleased))?;
-        let request = PhysicalReadWorkRequest::new(
-            PhysicalWorkScope::one(coordinate),
-            self.record.read_basis(partition),
-            self.record.security(),
-        )
-        .expect("canonical rebuild coordinates carry admitted read and security bases");
-        // Capacity denial precedes submission: there is no orphaned Ready work
-        // and the synchronous attempt has no retained retry/fairness owner.
-        let admission = self
-            .scheduler
-            .rebuild_read(
-                shape,
-                self.record.scheduler_security(),
-                NonZeroU64::new(u64::from(coordinate.length())),
-                0,
-            )
-            .map_err(|denial| Evidence::before_work(Failure::Scheduler(denial)))?;
-        let receipt = match self.submission.submit(request).into_raw() {
-            TransitionOutcome::Success(receipt) => receipt,
-            _ => return Err(Evidence::before_work(Failure::SubmissionRejected)),
-        };
-        let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
-        let admitted = PhysicalSchedulerDemand::rebuild_read(ready, admission)
-            .map_err(|denial| Evidence::during_work(Failure::Scheduler(denial), identity))?;
-        let command = prepare_admitted_command(
-            &runtime,
-            self.scheduler.effects(),
-            identity,
-            admitted,
-            PhysicalExecutorCommand::read,
-        )?;
-        Ok(PreparedCanonicalRecordRead::new(
-            self.execution.clone(),
-            command,
-            identity,
-            self.execution.bind_projection_failure(),
-        ))
-    }
-
-    pub(super) fn prepare_rebuild_metadata(
-        &self,
-        artifact: RecordArtifactFile,
-        partition: RecordReadPartition,
-        shape: RebuildReadShape,
-    ) -> Result<PreparedCanonicalMetadataRead, Evidence> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .ok_or_else(|| Evidence::before_work(Failure::RuntimeReleased))?;
-        let request = PhysicalMetadataReadWorkRequest::new(
-            artifact,
-            self.record.read_basis(partition),
-            self.record.security(),
-        )
-        .expect("rebuild metadata carries admitted read and security bases");
-        let admission = self
-            .scheduler
-            .rebuild_read(shape, self.record.scheduler_security(), None, 0)
-            .map_err(|denial| Evidence::before_work(Failure::Scheduler(denial)))?;
-        let receipt = match self.submission.submit_metadata(request).into_raw() {
-            TransitionOutcome::Success(receipt) => receipt,
-            _ => return Err(Evidence::before_work(Failure::SubmissionRejected)),
-        };
-        let (ready, identity) = admit_ready(&runtime, receipt, &self.physical)?;
-        let admitted = PhysicalSchedulerDemand::rebuild_read(ready, admission)
-            .map_err(|denial| Evidence::during_work(Failure::Scheduler(denial), identity))?;
-        let command = prepare_admitted_command(
-            &runtime,
-            self.scheduler.effects(),
-            identity,
-            admitted,
-            PhysicalExecutorCommand::metadata,
-        )?;
-        Ok(PreparedCanonicalMetadataRead::new(
-            self.execution.clone(),
-            command,
-            identity,
-            self.execution.bind_projection_failure(),
-        ))
+    /// The background family of this port's reads, if they are background
+    /// work: a rebuild walk under its maintenance lane, or diagnostic scrub.
+    pub(super) fn background_family(&self) -> Option<PhysicalBackgroundFamily> {
+        match self.rebuild.map(|shape| shape.contract().lane()) {
+            Some(AccessLaneClassification::Maintenance) => Some(PhysicalBackgroundFamily::Rebuild),
+            None if self.diagnostic_scrub => Some(PhysicalBackgroundFamily::Scrub),
+            None => None,
+        }
     }
 }

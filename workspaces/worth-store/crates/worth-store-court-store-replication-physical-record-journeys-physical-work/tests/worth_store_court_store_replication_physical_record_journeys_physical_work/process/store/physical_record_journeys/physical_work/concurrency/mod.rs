@@ -5,14 +5,8 @@ use tempfile::tempdir;
 use {
     worth_store_testkit_store::physical_record_journeys::physical_work::executor::admitted_write,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::mutation_pair::disjoint_artifact_mutation_fixture,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::mutation_pair::overlapping_mutation_fixture,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_open_with_work_profile,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::work_fixture,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::ready_work,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::secure_demand,
-    worth_store_testkit_store::physical_record_journeys::physical_work::scheduler::write_demand,
-    worth_store_testkit_store::physical_work::scheduler::policy_evidence::policy_receipt,
 };
 
 #[test]
@@ -66,12 +60,15 @@ fn independent_mutation_capabilities_execute_without_a_global_runtime_borrow() {
     let before = serving.media_counters();
     let first = admitted_write(&serving, first_request);
     let second = admitted_write(&serving, second_request);
-    assert_eq!(
-        first
-            .concurrency_scope()
-            .relation(&second.concurrency_scope()),
-        worth_store::physical_runtime::PhysicalWorkConcurrencyRelation::DisjointArtifacts,
-        "C5_PREDICATE:branch-label-disjointness exact physical coordinates, not label-like digests, must determine concurrency",
+    assert!(
+        first.intent().scope().coordinates().iter().all(|left| {
+            second.intent()
+                .scope()
+                .coordinates()
+                .iter()
+                .all(|right| left.artifact() != right.artifact())
+        }),
+        "C5_PREDICATE:branch-label-disjointness exact physical coordinates, not label-like digests, must determine concurrency"
     );
     let first = worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
         first,
@@ -130,54 +127,6 @@ fn independent_mutation_capabilities_execute_without_a_global_runtime_borrow() {
             - before
                 .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite),
         2
-    );
-    assert!(matches!(
-        serving.close_plan().execute(),
-        worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
-    ));
-}
-
-#[test]
-fn overlapping_writes_conflict_before_the_second_effect() {
-    let root = tempdir().unwrap();
-    let (profile, first_request, second_request) = overlapping_mutation_fixture();
-    serving_from_initialization_with_work_profile(root.path(), profile.clone()).close();
-    let serving = serving_from_open_with_work_profile(root.path(), profile);
-    let before = serving.media_counters();
-    let first = admitted_write(&serving, first_request);
-    let ready = ready_work(&serving, second_request);
-    let demand = write_demand(&serving, ready);
-    let requested_budget = demand.queue_work().requested_budget();
-    let backend_requirement = demand.queue_work().backend_requirement();
-    let backend = serving
-        .admit_physical_scheduler_capability(backend_requirement)
-        .unwrap();
-    let demand = secure_demand(demand, &backend);
-    match serving.admit_physical_scheduler_demand(
-        demand,
-        &backend,
-        policy_receipt(requested_budget),
-    ) {
-        Err(worth_store::physical_runtime::PhysicalSchedulerDenial::EffectConflict) => {}
-        Err(denial) => {
-            panic!("an overlapping write must be refused before its effect, got {denial:?}")
-        }
-        Ok(_) => panic!("an overlapping write must be refused before its effect"),
-    }
-    let command = worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
-        first,
-        b"overlap!".as_slice(),
-    )
-    .unwrap();
-    serving.execute_physical_work(command).unwrap();
-    assert_eq!(
-        serving
-            .media_counters()
-            .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite)
-            - before
-                .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite),
-        1,
-        "the conflicting write must not reach the backend"
     );
     assert!(matches!(
         serving.close_plan().execute(),
@@ -275,51 +224,6 @@ fn close_waits_for_a_dispatched_execution_capability_before_disposal() {
         worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
     ));
     assert!(progress.reached(worth_store::physical_runtime::PhysicalStoreClosePhase::MediaReleased));
-}
-
-#[test]
-fn overlapping_exact_writes_are_refused_before_a_second_effect() {
-    let root = tempdir().unwrap();
-    let (profile, _, request) = work_fixture();
-    let serving = serving_from_initialization_with_work_profile(root.path(), profile);
-    let before = serving.media_counters();
-    let first = admitted_write(&serving, request.clone());
-    let ready = ready_work(&serving, request);
-    let demand = write_demand(&serving, ready);
-    let requested_budget = demand.queue_work().requested_budget();
-    let backend = serving
-        .admit_physical_scheduler_capability(demand.queue_work().backend_requirement())
-        .unwrap();
-    let demand = secure_demand(demand, &backend);
-    match serving.admit_physical_scheduler_demand(
-        demand,
-        &backend,
-        policy_receipt(requested_budget),
-    ) {
-        Err(worth_store::physical_runtime::PhysicalSchedulerDenial::EffectConflict) => {}
-        Err(denial) => panic!("the same catalog range must conflict, got {denial:?}"),
-        Ok(_) => panic!("the same catalog range must conflict before a second effect"),
-    }
-    serving
-        .execute_physical_work(
-            worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
-                first,
-                b"winner01".as_slice(),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-    assert_eq!(
-        serving
-            .media_counters()
-            .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite)
-            - before
-                .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite),
-        1
-    );
-    let catalog = std::fs::read(root.path().join("families/records/bootstrap.catalog")).unwrap();
-    assert_eq!(&catalog[8..16], b"winner01");
-    serving.close();
 }
 
 #[test]

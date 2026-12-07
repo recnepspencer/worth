@@ -1,7 +1,6 @@
 use super::ServingPhysicalRuntime;
 
 mod durable_publication;
-mod rebuild;
 mod release_head;
 mod retirement;
 pub use retirement::CertificationRetirementPause;
@@ -166,68 +165,8 @@ impl ServingPhysicalRuntime {
         self.parts.work_runtime.health.revoke();
     }
 
-    /// Drive one checkpoint attempt through the production work port.
-    /// Foreground pressure yields before a media effect and keeps the owed turn.
-    pub fn certification_checkpoint_work_yields_for_foreground_pressure(&self) -> bool {
-        self.parts
-            .checkpoint
-            .certification_checkpoint_under_pressure(1)
-    }
-
-    /// Drive one reclamation attempt through the production work port.
-    pub fn certification_reclamation_work_yields_for_foreground_pressure(&self) -> bool {
-        self.parts
-            .checkpoint
-            .certification_reclamation_under_pressure(1)
-    }
-
-    /// A quiet foreground admits the reclamation quantum through the work port.
-    pub fn certification_reclamation_work_admits_when_foreground_is_idle(&self) -> bool {
-        !self
-            .parts
-            .checkpoint
-            .certification_reclamation_under_pressure(0)
-    }
-
     pub fn certification_fail_next_checkpoint_admission(&self) {
         self.parts.checkpoint.certification_fail_next_admission();
-    }
-
-    /// Exercise the production blob scheduler path with a quantum that cannot
-    /// fit the admitted Store work capacity, before any physical effect.
-    pub fn certification_reject_oversized_blob_ingest_quantum(&self) -> bool {
-        self.parts
-            .scheduler_admission
-            .blob_ingest_background(self.parts.record_work.scheduler_security(), u64::MAX, 0)
-            .is_err()
-    }
-
-    /// A failed synchronous reclaim frame must not retain a fairness head.
-    pub fn certification_reject_oversized_blob_reclaim_quantum(&self) -> bool {
-        self.parts
-            .scheduler_admission
-            .blob_reclaim_background(self.parts.record_work.scheduler_security(), u64::MAX, 0)
-            .is_err()
-    }
-
-    /// Exercise the real bounded reclaim producer under a caller-held
-    /// foreground capacity reservation, without fabricating an executor fact.
-    pub fn certification_blob_reclaim_quantum_denied_by_capacity(&self, bytes: u64) -> bool {
-        matches!(
-            self.parts.scheduler_admission.blob_reclaim_background(
-                self.parts.record_work.scheduler_security(),
-                bytes,
-                0,
-            ),
-            Err(crate::physical_runtime::PhysicalSchedulerDenial::BackgroundCapacity(_))
-                | Err(
-                    crate::physical_runtime::PhysicalSchedulerDenial::BackgroundPacing(
-                        worth_store_io_scheduler::BackgroundPacingDenial::InsufficientIdleCapacity(
-                            _
-                        )
-                    )
-                )
-        )
     }
 
     pub fn certification_publication_summary(

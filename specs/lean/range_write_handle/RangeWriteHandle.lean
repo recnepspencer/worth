@@ -79,9 +79,9 @@ it and after a range write into it is denied before its effect.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/read_handle.rs:105-194 sha256:80592e97025aacd1da5d5d10bbdf1f245b39252343d0b4c50c0d24ea8f02c8f3
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:348-361 sha256:f77958b154a5798758eee6424efacd9c9cbafbff81b188b9e7d948b067a31476
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/arena_presence.rs:24-64 sha256:9137a09a7d1f5cc8b6ff2d798d0dd3d532a7294f81c008648d5df4f149bd302d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/publication.rs:100-102 sha256:d28ab83e209abbbae41309530b08cde78661eb5410f9f6adf2e3876b20fc32a8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/publication.rs:159-169 sha256:89bf2e7868555076848234ebab262fa2672a8c11d1757f88247b34764248b85d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/range_write.rs:123-129 sha256:6cb84a141ce9c516c04bf270dde3a54933b80eeac272dbbe81ad4cbe88d6b90a
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/publication.rs:98-100 sha256:d28ab83e209abbbae41309530b08cde78661eb5410f9f6adf2e3876b20fc32a8
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/publication.rs:155-165 sha256:89bf2e7868555076848234ebab262fa2672a8c11d1757f88247b34764248b85d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/instance/executor/range_write.rs:120-126 sha256:6cb84a141ce9c516c04bf270dde3a54933b80eeac272dbbe81ad4cbe88d6b90a
 
 namespace RangeWriteHandle
 

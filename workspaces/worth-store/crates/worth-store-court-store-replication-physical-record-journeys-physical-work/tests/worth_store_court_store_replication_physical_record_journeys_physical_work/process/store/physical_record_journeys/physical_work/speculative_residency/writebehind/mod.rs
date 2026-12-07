@@ -25,7 +25,6 @@ fn denied_writebehind_retains_dirty_authority_without_work_or_media_and_retries_
         .unwrap();
     let work_before_denial = serving.physical_work_counters();
     let causal_before_denial = serving.physical_work_observer().causal().records().len();
-    let scheduler_before_denial = serving.physical_scheduler_capacity();
     let media_before_denial = serving.media_counters();
 
     let failure = match residency.prepare_writeback(
@@ -61,10 +60,6 @@ fn denied_writebehind_retains_dirty_authority_without_work_or_media_and_retries_
     assert_eq!(
         serving.physical_work_observer().causal().records().len(),
         causal_before_denial
-    );
-    assert_eq!(
-        serving.physical_scheduler_capacity(),
-        scheduler_before_denial
     );
     assert_eq!(serving.media_counters(), media_before_denial);
 

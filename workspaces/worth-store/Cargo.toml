@@ -1,6 +1,6 @@
 [workspace]
 "resolver" = "3"
-"members" = ["crates/worth-store-application", "crates/worth-store", "crates/worth-store-aspect-native", "crates/worth-store-authority", "crates/worth-store-budgets", "crates/worth-store-buffer-pool", "crates/worth-store-contracts", "crates/worth-store-court-aspect-native", "crates/worth-store-court-buffer-pool", "crates/worth-store-court-physical-backend-physical-integrity", "crates/worth-store-court-physical-format", "crates/worth-store-court-physical-integrity", "crates/worth-store-court-recovery-runtime-replication", "crates/worth-store-court-recovery-runtime-replication-phase-eight-process", "crates/worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal", "crates/worth-store-court-recovery-runtime-replication-production-entry-certified-release-serving", "crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving", "crates/worth-store-court-recovery-runtime-replication-store-physical-blob-journeys", "crates/worth-store-court-recovery-runtime-replication-store-physical-record-journeys-durability-admission", "crates/worth-store-court-recovery-runtime-replication-store-physical-record-journeys-record-chunk-views", "crates/worth-store-testkit-application-oracle", "crates/worth-store-court-application", "crates/worth-store-court-application-replication", "crates/worth-store-court-source", "crates/worth-store-court-store", "crates/worth-store-court-store-replication-physical-blob-journeys", "crates/worth-store-court-store-replication-physical-record-journeys-durability-admission", "crates/worth-store-court-store-replication-physical-record-journeys-physical-work", "crates/worth-store-court-store-replication", "crates/worth-store-io-scheduler", "crates/worth-store-offline-integrity-observer", "crates/worth-store-offline-verifier", "crates/worth-store-physical-backend", "crates/worth-store-physical-format", "crates/worth-store-physical-integrity", "crates/worth-store-recovery-physics", "crates/worth-store-recovery-runtime", "crates/worth-store-relational", "crates/worth-store-security", "crates/worth-store-subscription-support", "crates/worth-store-test-support", "crates/worth-store-testkit-executables", "crates/worth-store-testkit-recovery-runtime", "crates/worth-store-testkit-store", "crates/worth-store-testkit-sweep", "crates/worth-store-wal", "crates/worth-store-ordered-journal", "crates/worth-store-physical-observations", "tools/store-test-runner"]
+"members" = ["crates/worth-store-application", "crates/worth-store", "crates/worth-store-aspect-native", "crates/worth-store-authority", "crates/worth-store-budgets", "crates/worth-store-buffer-pool", "crates/worth-store-contracts", "crates/worth-store-court-aspect-native", "crates/worth-store-court-buffer-pool", "crates/worth-store-court-physical-backend-physical-integrity", "crates/worth-store-court-physical-format", "crates/worth-store-court-physical-integrity", "crates/worth-store-court-recovery-runtime-replication", "crates/worth-store-court-recovery-runtime-replication-phase-eight-process", "crates/worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal", "crates/worth-store-court-recovery-runtime-replication-production-entry-certified-release-serving", "crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving", "crates/worth-store-court-recovery-runtime-replication-store-physical-blob-journeys", "crates/worth-store-court-recovery-runtime-replication-store-physical-record-journeys-durability-admission", "crates/worth-store-court-recovery-runtime-replication-store-physical-record-journeys-record-chunk-views", "crates/worth-store-testkit-application-oracle", "crates/worth-store-court-application", "crates/worth-store-court-application-replication", "crates/worth-store-court-source", "crates/worth-store-court-store", "crates/worth-store-court-store-replication-physical-blob-journeys", "crates/worth-store-court-store-replication-physical-record-journeys-durability-admission", "crates/worth-store-court-store-replication-physical-record-journeys-physical-work", "crates/worth-store-court-store-replication", "crates/worth-store-offline-integrity-observer", "crates/worth-store-offline-verifier", "crates/worth-store-physical-backend", "crates/worth-store-physical-format", "crates/worth-store-physical-integrity", "crates/worth-store-recovery-physics", "crates/worth-store-recovery-runtime", "crates/worth-store-relational", "crates/worth-store-security", "crates/worth-store-subscription-support", "crates/worth-store-test-support", "crates/worth-store-testkit-executables", "crates/worth-store-testkit-recovery-runtime", "crates/worth-store-testkit-store", "crates/worth-store-testkit-sweep", "crates/worth-store-wal", "crates/worth-store-ordered-journal", "crates/worth-store-physical-observations", "tools/store-test-runner"]
 
 
 [workspace.package]
@@ -17,7 +17,6 @@ worth-store-authority = { path = "crates/worth-store-authority" }
 worth-store-budgets = { path = "crates/worth-store-budgets" }
 worth-store-buffer-pool = { path = "crates/worth-store-buffer-pool" }
 worth-store-contracts = { path = "crates/worth-store-contracts" }
-worth-store-io-scheduler = { path = "crates/worth-store-io-scheduler" }
 worth-store-offline-integrity-observer = { path = "crates/worth-store-offline-integrity-observer" }
 worth-store-offline-verifier = { path = "crates/worth-store-offline-verifier" }
 worth-store-physical-backend = { path = "crates/worth-store-physical-backend" }
@@ -77,7 +76,7 @@ worth-signal.opt-level = 0
 worth-store-physical-observations.opt-level = 2
 worth-store-ordered-journal.opt-level = 2
 # Optimize the root path dependencies (overriding [profile.dev.package]'s
-# inherited opt-level = 0 entries), all 26 inner Store production crates, and
+# inherited opt-level = 0 entries), all 25 inner Store production crates, and
 # all 6 Store testkits/support crates in test builds. All 21 court crates and
 # store-test-runner stay on [profile.test] opt-level = 0 so editing a court test
 # stays fast and never triggers an optimizing rebuild. Overflow checks remain
@@ -103,7 +102,6 @@ worth-store-authority.opt-level = 2
 worth-store-budgets.opt-level = 2
 worth-store-buffer-pool.opt-level = 2
 worth-store-contracts.opt-level = 2
-worth-store-io-scheduler.opt-level = 2
 worth-store-offline-integrity-observer.opt-level = 2
 worth-store-offline-verifier.opt-level = 2
 worth-store-physical-backend.opt-level = 2

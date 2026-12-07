@@ -1,4 +1,3 @@
-use worth_store_io_scheduler::execute_ready_queue_plan;
 use worth_store_physical_backend::RecoveryStagingSynchronizationOutcome;
 
 use crate::physical_runtime::recovery_coordination::{
@@ -9,7 +8,7 @@ use crate::physical_runtime::work::{
     PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
 use crate::physical_runtime::{
-    PhysicalPublicationEffect, PhysicalWorkSchedulerPosture, PhysicalWorkScope,
+    PhysicalPublicationEffect, PhysicalWorkCompletionPosture, PhysicalWorkScope,
 };
 
 use super::super::{
@@ -31,7 +30,6 @@ pub(super) fn execute(
         PhysicalRecoveryStagingCommandStage::Synchronization,
         PhysicalWorkScope::artifact(command.artifact),
         worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement::FileDataSynchronization,
-        0,
         true,
     ) {
         Ok(work) => work,
@@ -47,15 +45,11 @@ pub(super) fn execute(
             )
         }
     };
-    match media.synchronize_recovery_artifact_scheduled(
-        command.artifact,
-        plan.backend_completion_binding()
-            .backend_execution_binding(),
-    ) {
+    match media.synchronize_recovery_artifact_scheduled(command.artifact, plan.binding()) {
         RecoveryStagingSynchronizationOutcome::Completed(completed) => {
             let physical = completed.physical().clone();
-            let scheduler = execute_ready_queue_plan(plan, completed.queue());
-            let posture = scheduler_posture(&scheduler);
+            let completion = plan.complete(completed.queue());
+            let posture = completion_posture(&completion);
             let dispatch = PhysicalExecutorDispatch::new(
                 dispatched,
                 PhysicalExecutorOutcome::PublicationEffectCompleted {
@@ -64,7 +58,7 @@ pub(super) fn execute(
                         command.artifact,
                         PhysicalPublicationEffect::SynchronizeArtifact,
                     ),
-                    scheduler,
+                    completion,
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
@@ -72,9 +66,9 @@ pub(super) fn execute(
                 coordination,
                 dispatch,
             );
-            if posture != PhysicalWorkSchedulerPosture::Executed {
+            if posture != PhysicalWorkCompletionPosture::Bound {
                 return PhysicalRecoveryStagingCommandOutcome::Indeterminate(
-                    PhysicalRecoveryStagingCommandIndeterminate::Scheduler {
+                    PhysicalRecoveryStagingCommandIndeterminate::Dispatch {
                         stage: PhysicalRecoveryStagingCommandStage::Synchronization,
                         materialization: Some(
                             PhysicalRecoveryStagingMaterializationEvidence::Performed(
@@ -119,12 +113,10 @@ pub(super) fn execute(
             )
         }
         RecoveryStagingSynchronizationOutcome::DeniedBeforeEffect(failure) => {
-            let scheduler = failure
-                .queue()
-                .map(|queue| execute_ready_queue_plan(plan, queue));
-            let posture = scheduler.as_ref().map(scheduler_posture);
+            let completion = failure.queue().map(|queue| plan.complete(queue));
+            let posture = completion.as_ref().map(completion_posture);
             let physical_failure = failure.failure();
-            let _ = crate::physical_runtime::recovery_coordination::settlement::settle(
+            crate::physical_runtime::recovery_coordination::settlement::settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,
@@ -142,10 +134,10 @@ pub(super) fn execute(
             )
         }
         RecoveryStagingSynchronizationOutcome::Indeterminate(physical) => {
-            let scheduler = execute_ready_queue_plan(plan, physical.queue());
-            let posture = scheduler_posture(&scheduler);
+            let completion = plan.complete(physical.queue());
+            let posture = completion_posture(&completion);
             let retained = physical.physical().clone();
-            let _ = crate::physical_runtime::recovery_coordination::settlement::settle(
+            crate::physical_runtime::recovery_coordination::settlement::settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,
@@ -163,22 +155,22 @@ pub(super) fn execute(
                 PhysicalRecoveryStagingCommandIndeterminate::Synchronization {
                     physical: retained,
                     materialization,
-                    scheduler: Some(posture),
+                    completion: Some(posture),
                 },
             )
         }
     }
 }
 
-fn scheduler_posture(
-    outcome: &worth_store_io_scheduler::QueueExecutionOutcome,
-) -> PhysicalWorkSchedulerPosture {
+fn completion_posture(
+    outcome: &crate::physical_runtime::PhysicalDispatchCompletion,
+) -> PhysicalWorkCompletionPosture {
     if matches!(
         outcome,
-        worth_store_io_scheduler::QueueExecutionOutcome::Executed(_)
+        crate::physical_runtime::PhysicalDispatchCompletion::Bound
     ) {
-        PhysicalWorkSchedulerPosture::Executed
+        PhysicalWorkCompletionPosture::Bound
     } else {
-        PhysicalWorkSchedulerPosture::RejectedAfterEffect
+        PhysicalWorkCompletionPosture::Contradicted
     }
 }

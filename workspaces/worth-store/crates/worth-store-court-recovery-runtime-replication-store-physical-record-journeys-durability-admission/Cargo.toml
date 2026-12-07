@@ -19,7 +19,6 @@
 "worth-signal" = { "path" = "../../../../crates/worth-signal" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority"] }
 "worth-store-contracts" = { "path" = "../worth-store-contracts" }
-"worth-store-io-scheduler" = { "path" = "../worth-store-io-scheduler" }
 "worth-store-offline-verifier" = { "path" = "../worth-store-offline-verifier" }
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }

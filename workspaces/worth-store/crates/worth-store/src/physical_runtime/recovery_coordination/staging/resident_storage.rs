@@ -53,7 +53,7 @@ impl PhysicalRecoveryStagingCommandIndeterminate {
             } => physical
                 .owned_heap_bytes()?
                 .checked_add(materialization.owned_heap_bytes()?),
-            Self::Scheduler {
+            Self::Dispatch {
                 materialization,
                 synchronization,
                 ..

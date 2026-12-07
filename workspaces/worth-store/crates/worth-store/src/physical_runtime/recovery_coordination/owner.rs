@@ -15,7 +15,7 @@ use crate::physical_runtime::work::{
     PhysicalWorkAdmissionAuthority, PhysicalWorkSubmissionFoundation, PhysicalWorkSubmissionOwner,
 };
 use crate::physical_runtime::{
-    instance::{PhysicalSchedulerAdmissionOwner, PhysicalWorkReadinessOwner},
+    instance::{PhysicalDispatchAdmissionOwner, PhysicalWorkReadinessOwner},
     AdmittedRecoveryFilesystemMedia, LifecycleGeneration,
     PhysicalRecoveryRegisteredSessionAuthority, RuntimeIdentity,
 };
@@ -27,8 +27,7 @@ pub enum PhysicalRecoveryCoordinationAdmissionError {
     Residency(worth_store_buffer_pool::PhysicalResidencyDenial),
     ServingCustodyBacking(crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial),
     FreshnessMediaMismatch,
-    SchedulerUnavailable,
-    DiscoveryReservationDenied,
+    BackendCapabilityUnavailable,
     RuntimeIdentityUnavailable,
 }
 
@@ -40,8 +39,7 @@ pub struct PhysicalRecoveryCoordination {
     pub(super) readiness: PhysicalWorkReadinessOwner,
     pub(super) submission: PhysicalWorkSubmissionOwner,
     pub(super) admission: PhysicalWorkAdmissionAuthority,
-    pub(super) scheduler: PhysicalSchedulerAdmissionOwner,
-    pub(super) scheduler_security: worth_store_io_scheduler::IoSchedulerSecurityScopeAdmission,
+    pub(super) dispatch: PhysicalDispatchAdmissionOwner,
     pub(super) work_security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
     pub(super) bases: [crate::physical_runtime::PhysicalWorkSemanticBasis; 5],
     pub(super) construction: crate::physical_runtime::PhysicalRecoveryConstructionAuthority,
@@ -61,7 +59,7 @@ pub struct PhysicalRecoveryCoordination {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhysicalRecoveryQuiescenceObservation {
     live_commands: u64,
-    live_scheduler_reservations: u64,
+    live_executor_holds: u64,
 }
 
 impl PhysicalRecoveryCoordination {
@@ -123,12 +121,10 @@ impl PhysicalRecoveryCoordination {
         let runtime = RuntimeIdentity::generate()
             .ok_or(PhysicalRecoveryCoordinationAdmissionError::RuntimeIdentityUnavailable)?;
         let readiness = PhysicalWorkReadinessOwner::install(semantics.profile);
-        let scheduler = PhysicalSchedulerAdmissionOwner::new_recovery(media, capacity)
-            .map_err(|_| PhysicalRecoveryCoordinationAdmissionError::SchedulerUnavailable)?;
-        let (reservation, _) = scheduler
-            .record_metadata(&semantics.scheduler_security)
-            .map_err(|_| PhysicalRecoveryCoordinationAdmissionError::DiscoveryReservationDenied)?;
-        drop(reservation);
+        let dispatch =
+            PhysicalDispatchAdmissionOwner::new_recovery(media, capacity).map_err(|_| {
+                PhysicalRecoveryCoordinationAdmissionError::BackendCapabilityUnavailable
+            })?;
         let submission = PhysicalWorkSubmissionOwner::new(PhysicalWorkSubmissionFoundation {
             store: media.store_identity(),
             runtime,
@@ -150,8 +146,7 @@ impl PhysicalRecoveryCoordination {
             readiness,
             submission,
             admission,
-            scheduler,
-            scheduler_security: semantics.scheduler_security,
+            dispatch,
             work_security: semantics.work_security,
             bases: semantics.bases,
             construction,
@@ -172,14 +167,7 @@ impl PhysicalRecoveryCoordination {
 
     pub fn is_ready(&self) -> bool {
         let observation = self.quiescence_observation();
-        let capacity = self.scheduler.capacity_snapshot();
-        observation.live_commands == 0
-            && observation.live_scheduler_reservations == 0
-            && capacity.admitted_reservations() >= 1
-            && capacity.admitted_reservations() == capacity.released_reservations()
-            && capacity.denied_reservations() == 0
-            && capacity.active_reservations() == 0
-            && capacity.available() == capacity.configured()
+        observation.live_commands == 0 && observation.live_executor_holds == 0
     }
 
     pub(in crate::physical_runtime) const fn cleanup_capacity(
@@ -215,10 +203,7 @@ impl PhysicalRecoveryCoordination {
         .into_iter()
         .map(|stage| work.total(stage))
         .sum();
-        PhysicalRecoveryQuiescenceObservation::quiescence(
-            live_commands,
-            self.scheduler.capacity_snapshot().active_reservations(),
-        )
+        PhysicalRecoveryQuiescenceObservation::quiescence(live_commands, self.executor_holds())
     }
 
     pub fn shutdown_is_quiescent(self) -> bool {
@@ -256,12 +241,16 @@ impl PhysicalRecoveryCoordination {
             && work.queued() == 0
             && work.dispatched() == 0
             && work.settling() == 0
-            && self.scheduler.capacity_snapshot().active_reservations() == 0;
+            && self.executor_holds() == 0;
         quiescent.then_some((
             self.residency,
             self.checkpoint_selection,
             self.serving_custody_backing,
         ))
+    }
+
+    fn executor_holds(&self) -> u64 {
+        u64::try_from(self.dispatch.executor().gate().held()).unwrap_or(u64::MAX)
     }
 
     pub(in crate::physical_runtime) const fn freshness(
@@ -296,17 +285,18 @@ impl PhysicalRecoveryCoordination {
 }
 
 impl PhysicalRecoveryQuiescenceObservation {
-    const fn quiescence(live_commands: u64, live_scheduler_reservations: u64) -> Self {
+    const fn quiescence(live_commands: u64, live_executor_holds: u64) -> Self {
         Self {
             live_commands,
-            live_scheduler_reservations,
+            live_executor_holds,
         }
     }
     pub const fn live_commands(self) -> u64 {
         self.live_commands
     }
-    pub const fn live_scheduler_reservations(self) -> u64 {
-        self.live_scheduler_reservations
+    /// Executor permits, settlements and maintenance scopes still held.
+    pub const fn live_executor_holds(self) -> u64 {
+        self.live_executor_holds
     }
 }
 

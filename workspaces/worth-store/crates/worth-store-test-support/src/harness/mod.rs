@@ -15,8 +15,6 @@ pub mod physical_residency;
 pub mod production_facade;
 #[cfg(feature = "physical-isolation-fixtures")]
 pub mod recovery;
-#[cfg(feature = "scheduling-fixtures")]
-pub mod scheduling;
 #[cfg(feature = "physical-isolation-fixtures")]
 pub mod test_authority;
 

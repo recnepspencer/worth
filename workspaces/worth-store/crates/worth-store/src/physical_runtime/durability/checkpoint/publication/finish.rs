@@ -28,7 +28,6 @@ impl CreatedCheckpointCandidate {
             self.basis.identity(),
             PhysicalCheckpointWorkAction::AppendCandidate { offset, byte_count },
             Some(record.into_boxed_slice().into()),
-            0,
         ) {
             return Err((
                 CheckpointCandidateCleanup::from_capture(self.basis, self.work, self.custody),
@@ -50,7 +49,6 @@ impl CreatedCheckpointCandidate {
                 self.basis.identity(),
                 PhysicalCheckpointWorkAction::AppendCandidate { offset, byte_count },
                 Some(record.into_boxed_slice().into()),
-                0,
             )?;
             self.work.pause_after(
                 super::super::yieldpoint::PhysicalCheckpointStep::CandidateBindingRecord,
@@ -95,7 +93,6 @@ impl CreatedCheckpointCandidate {
                     self.basis.identity(),
                     PhysicalCheckpointWorkAction::AppendCandidate { offset, byte_count },
                     Some(PhysicalCheckpointCommandPayload::Certificate(record)),
-                    0,
                 ) {
                     return Err((
                         CheckpointCandidateCleanup::from_capture(
@@ -120,7 +117,6 @@ impl CreatedCheckpointCandidate {
             self.basis.identity(),
             PhysicalCheckpointWorkAction::AppendCandidate { offset, byte_count },
             Some(record.into_boxed_slice().into()),
-            0,
         ) {
             return Err((
                 CheckpointCandidateCleanup::from_capture(self.basis, self.work, self.custody),

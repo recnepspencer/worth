@@ -18,7 +18,6 @@ fn stale_generation_cannot_consume_an_already_hot_frame() {
     let residency_before = current.counters();
     let allocations_before = current.allocation_trace();
     let work_before = serving.physical_work_counters();
-    let scheduler_before = serving.physical_scheduler_capacity();
     let media_before = serving.media_counters();
 
     let failure = match stale.pin_exact(coordinate) {
@@ -48,7 +47,6 @@ fn stale_generation_cannot_consume_an_already_hot_frame() {
         "MUTANT_PREDICATE:stale-residency-generation-consumed"
     );
     assert_eq!(serving.physical_work_counters(), work_before);
-    assert_eq!(serving.physical_scheduler_capacity(), scheduler_before);
     assert_eq!(serving.media_counters(), media_before);
     assert!(!serving.close().residency().requires_inspection());
 }
@@ -65,7 +63,6 @@ fn stale_generation_cannot_consume_current_lease_for_dirty_admission() {
     let residency_before = current.counters();
     let allocations_before = current.allocation_trace();
     let work_before = serving.physical_work_counters();
-    let scheduler_before = serving.physical_scheduler_capacity();
     let media_before = serving.media_counters();
 
     let failure = stale
@@ -145,7 +142,6 @@ fn stale_generation_cannot_consume_current_lease_for_dirty_admission() {
         ]
     );
     assert_eq!(serving.physical_work_counters(), work_before);
-    assert_eq!(serving.physical_scheduler_capacity(), scheduler_before);
     assert_eq!(serving.media_counters(), media_before);
     assert!(!serving.close().residency().requires_inspection());
 }
@@ -162,7 +158,6 @@ fn stale_generation_cannot_consume_current_dirty_writeback_authority() {
     let allocations_before = current.allocation_trace();
     let writeback_before = serving.residency_observation().writebacks();
     let work_before = serving.physical_work_counters();
-    let scheduler_before = serving.physical_scheduler_capacity();
     let media_before = serving.media_counters();
 
     let failure = match stale.prepare_writeback(
@@ -189,7 +184,6 @@ fn stale_generation_cannot_consume_current_dirty_writeback_authority() {
         writeback_before
     );
     assert_eq!(serving.physical_work_counters(), work_before);
-    assert_eq!(serving.physical_scheduler_capacity(), scheduler_before);
     assert_eq!(serving.media_counters(), media_before);
     failure.into_dirty().discard().unwrap();
     assert!(!serving.close().residency().requires_inspection());
@@ -210,7 +204,6 @@ fn foreign_dirty_authority_cannot_claim_same_coordinate_in_another_live_store() 
     let allocations_before = second_residency.allocation_trace();
     let writeback_before = second.residency_observation().writebacks();
     let work_before = second.physical_work_counters();
-    let scheduler_before = second.physical_scheduler_capacity();
     let media_before = second.media_counters();
 
     let failure = match second_residency.prepare_writeback(
@@ -244,7 +237,6 @@ fn foreign_dirty_authority_cannot_claim_same_coordinate_in_another_live_store() 
         "MUTANT_PREDICATE:foreign-dirty-frame-claimed"
     );
     assert_eq!(second.physical_work_counters(), work_before);
-    assert_eq!(second.physical_scheduler_capacity(), scheduler_before);
     assert_eq!(second.media_counters(), media_before);
     failure.into_dirty().discard().unwrap();
     second_dirty.discard().unwrap();
