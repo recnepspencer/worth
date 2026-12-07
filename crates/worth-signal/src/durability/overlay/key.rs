@@ -90,3 +90,28 @@ impl OverlayEntryKey {
         bytes
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_identity_changes_with_either_disclosure_scope_or_schema_version() {
+        let key = OverlayEntryKey {
+            node_id: NodeId::new(1, 2),
+            input_dependency_digest: InputDependencyDigest(CanonicalDigestId::new([3; 32])),
+            disclosure_scope_key: DisclosureScopeKey(CanonicalDigestId::new([4; 32])),
+            schema_version_digest: SchemaVersionDigest(CanonicalDigestId::new([5; 32])),
+        };
+        let other_scope = OverlayEntryKey {
+            disclosure_scope_key: DisclosureScopeKey(CanonicalDigestId::new([6; 32])),
+            ..key
+        };
+        let other_schema = OverlayEntryKey {
+            schema_version_digest: SchemaVersionDigest(CanonicalDigestId::new([7; 32])),
+            ..key
+        };
+        assert_ne!(key.encode(), other_scope.encode());
+        assert_ne!(key.encode(), other_schema.encode());
+    }
+}

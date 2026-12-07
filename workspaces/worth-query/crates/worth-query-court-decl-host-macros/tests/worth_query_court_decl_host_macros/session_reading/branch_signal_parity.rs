@@ -53,7 +53,7 @@ const DAG: [&[usize]; NODE_COUNT] = {
     schema = BodySchema, identity = "session-reading.branch-dag.v1", scope = Body,
     operation = BranchDagRead, root = BodyRow::COL.id, context = Desk, stopped = String
 )]
-pub(super) struct BranchDag(pub Probe);
+pub(crate) struct BranchDag(pub Probe);
 
 impl Reading<BodySchema> for BranchDag {
     const SIGNAL_TOPOLOGY: Option<SignalReadingTopology> = Some(SignalReadingTopology::new(&DAG));
@@ -189,6 +189,7 @@ fn two_recomputations_and_198_shared_nodes_match_cold_directory() {
             assert_eq!(probe.computes() - before_other, NODE_COUNT);
         }
         let parent_pages = path.map(overlay_branches);
+        let parent_bytes = path.map(overlay_bytes);
         assert!(parent_pages.as_ref().is_none_or(|pages| pages.len() == 1));
         let copied = home.diagnostics().signal_nodes_copied_on_forks().unwrap();
         let basis = branches.observe(main).unwrap().revision();
@@ -336,7 +337,8 @@ fn two_recomputations_and_198_shared_nodes_match_cold_directory() {
                 .unwrap()
                 .unwrap();
             let reclaimed = path.join("families/signal-overlays").is_dir()
-                && Some(overlay_branches(path)) == parent_pages;
+                && Some(overlay_branches(path)) == parent_pages
+                && Some(overlay_bytes(path)) == parent_bytes;
             assert!(reclaimed);
             if let Some(trace) = std::env::var_os("WORTH_SIGNAL_HOST_PARITY_ITF") {
                 let memory = memory.unwrap();
@@ -364,4 +366,22 @@ fn overlay_branches(directory: &std::path::Path) -> std::collections::BTreeSet<s
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect()
+}
+
+pub(crate) fn overlay_bytes(directory: &std::path::Path) -> u64 {
+    fn bytes(directory: &std::path::Path) -> u64 {
+        std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let metadata = entry.metadata().unwrap();
+                if metadata.is_dir() {
+                    bytes(&entry.path())
+                } else {
+                    metadata.len()
+                }
+            })
+            .sum()
+    }
+    bytes(&directory.join("families/signal-overlays"))
 }

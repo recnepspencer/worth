@@ -1,3 +1,4 @@
+mod branch_signal;
 mod change_stream;
 mod cold_home_readmission;
 mod environment_fork;

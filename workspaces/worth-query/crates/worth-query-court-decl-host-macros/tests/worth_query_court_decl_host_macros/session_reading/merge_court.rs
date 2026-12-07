@@ -8,6 +8,69 @@ use worth_query_host::facade::branches::{BranchName, MergeOutcome, PreviewOutcom
 use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 #[test]
+fn merged_signal_reading_follows_both_parent_edits_and_survives_reopen() {
+    use super::{branch_signal_parity::BranchDag, program::BODY_IDS, schema::BodySchema};
+    use worth_query_host::facade::{
+        branches::{BranchReadingDelivery, BranchSignalRoot},
+        primary_graph::ObservationPolicy,
+    };
+
+    let directory = crate::test_directory::TestDirectory::new("signal-merge");
+    let clock = WorthQueryAdmissionClock::system();
+    let root = BranchSignalRoot::<BodySchema, BranchDag>::new(BODY_IDS[0]);
+    for path in [None, Some(directory.path())] {
+        let home = open_on(path, &clock, &Probe::default(), false).unwrap();
+        let session = home.local_session(local(OWNERS[0]), &clock).unwrap();
+        let branches = session.branches();
+        let main = session.branch();
+        let name = BranchName::new("exp").unwrap();
+        let at = branches.observe(main).unwrap().revision();
+        let draft = branches.create_branch(main, &name, at).unwrap().branch();
+        session
+            .clone()
+            .on_branch(draft)
+            .run(Edit {
+                body: BODY_IDS[0],
+                verb: Verb::Resize(14),
+            })
+            .unwrap();
+        session
+            .run(Edit {
+                body: BODY_IDS[1],
+                verb: Verb::Resize(16),
+            })
+            .unwrap();
+        let graph = branches.live_graph(&main).unwrap();
+        let (mut watch, before) = graph
+            .observe(ObservationPolicy::meaningful_change())
+            .subscribe_reading_with_initial::<BranchDag>(&root)
+            .unwrap();
+        assert_eq!(*before, 13);
+        let PreviewOutcome::Preview(plan) = branches.preview_merge(main, draft).unwrap() else {
+            panic!("the two parents have disjoint edits");
+        };
+        assert!(matches!(
+            branches.merge(main, draft, plan.review().unwrap()).unwrap(),
+            MergeOutcome::Merged { .. }
+        ));
+        assert!(matches!(
+            watch.next(super::PROMPTLY).unwrap(),
+            Some(BranchReadingDelivery::Value(value)) if *value == 15
+        ));
+        drop((watch, graph, session));
+        let home = if path.is_some() {
+            home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+                .unwrap();
+            open_on(path, &clock, &Probe::default(), false).unwrap()
+        } else {
+            home
+        };
+        let session = home.local_session(local(OWNERS[0]), &clock).unwrap();
+        assert_eq!(*session.read::<BranchDag>(&root, &()).unwrap(), 15);
+    }
+}
+
+#[test]
 fn merged_graph_reads_equal_a_fresh_graph_and_keep_unaffected_answers() {
     let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("component-merge-{}", std::process::id()));

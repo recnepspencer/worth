@@ -14,6 +14,7 @@ use worth_query_host::facade::{
     WorthQueryDirectoryOpenDenial, WorthQueryHomeConfig,
 };
 
+use super::branch_signal_disclosure::{seed_reading_grants, SignalReadingAccess};
 use super::branch_signal_parity::{BranchDag, BranchDagRead};
 use super::derived_graph::{
     self, Artifact, CountBinding, CountCollection, CountComputation, CountOp, Counted,
@@ -47,7 +48,6 @@ impl GovernedAuthorization {
     }
 }
 impl OperationRequiresAbility<UndisclosedRead> for GovernedAuthorization {}
-impl OperationRequiresAbility<BranchDagRead> for GovernedAuthorization {}
 impl Registration<BodySchema> for GovernedAuthorization {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<BodySchema>,
@@ -70,8 +70,7 @@ impl Registration<BodySchema> for GovernedAuthorization {
             .policy(policy)
             .ability(ability)
             .ability_policy(ability, policy, grants)
-            .operation_requires_ability(UndisclosedRead::reference(), ability)
-            .operation_requires_ability(BranchDagRead::reference(), ability))
+            .operation_requires_ability(UndisclosedRead::reference(), ability))
     }
 }
 
@@ -162,6 +161,7 @@ impl ApplicationSchemaContribution<BodySchema> for BodyContribution {
         LiveIntroductions,
         Contracts,
         GovernedAuthorization,
+        SignalReadingAccess,
         GovernedRead,
         DisplayRead,
         FaceAreaRead,
@@ -307,7 +307,7 @@ pub(crate) fn seed(
         body_key(1),
         body_key(2),
     ))?;
-    Ok(())
+    seed_reading_grants(graph)
 }
 
 pub fn open(
