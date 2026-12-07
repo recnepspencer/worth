@@ -1,6 +1,7 @@
 //! Exact physical effect keys. Empty coordinate lists are not footprints.
 
 mod admission;
+mod artifact_locks;
 #[cfg(test)]
 mod candidate_synchronization_tests;
 mod intersection;
@@ -11,6 +12,7 @@ mod tests;
 pub(in crate::physical_runtime) use admission::{
     PhysicalEffectAdmission, PhysicalEffectAdmissionDenial, PhysicalEffectAdmissionLease,
 };
+pub(in crate::physical_runtime) use artifact_locks::lower_artifact_locks;
 pub(in crate::physical_runtime) use intersection::{effect_relation, shares_coordination_identity};
 pub(in crate::physical_runtime) use lowering::lower_effect_footprint;
 

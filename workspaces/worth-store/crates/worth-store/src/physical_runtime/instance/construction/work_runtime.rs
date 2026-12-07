@@ -97,7 +97,7 @@ impl PreparedPhysicalWorkRuntime {
                 self.clock,
                 self.submission,
                 self.readiness,
-                PhysicalWorkExecutor::new(media),
+                PhysicalWorkExecutor::new(media, std::sync::Arc::clone(self.scheduler.executor())),
                 self.health,
                 self.recovery,
             ),

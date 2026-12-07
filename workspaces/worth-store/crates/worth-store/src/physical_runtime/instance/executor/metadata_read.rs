@@ -17,6 +17,7 @@ impl PhysicalWorkExecutor {
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
         let PhysicalMetadataExecutorCommand { work, artifact } = command;
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(None)?;
         let physical = PhysicalRecordArtifactTree::new(&self.media).read_scheduled_file_length(
             artifact,
@@ -24,6 +25,7 @@ impl PhysicalWorkExecutor {
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
+        drop(effect);
         let outcome = match physical {
             ScheduledArtifactMetadataReadOutcome::Completed(completed) => {
                 PhysicalExecutorOutcome::MetadataCompleted {

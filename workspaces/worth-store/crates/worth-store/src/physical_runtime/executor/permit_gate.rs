@@ -35,7 +35,7 @@ impl IoPermitGateLimits {
     }
 }
 
-/// Counters a caller or test reads to observe gate progress.
+/// Counters the gate keeps of its grants and queues.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct IoPermitGateObservation {
     pub foreground_grants: u64,
@@ -56,6 +56,8 @@ struct GateShared {
     inner: Mutex<GateState>,
     fg_cv: Condvar,
     bg_cv: Condvar,
+    /// Signalled whenever the last permit, settlement or scope is released.
+    idle_cv: Condvar,
 }
 
 #[derive(Default)]
@@ -142,6 +144,12 @@ impl GateState {
     }
 }
 
+impl GateState {
+    const fn is_idle(&self) -> bool {
+        self.active_fg + self.active_bg + self.active_settlements + self.active_maintenance == 0
+    }
+}
+
 impl IoPermitGate {
     pub fn new(limits: IoPermitGateLimits) -> Self {
         Self {
@@ -150,6 +158,7 @@ impl IoPermitGate {
                 inner: Mutex::new(GateState::default()),
                 fg_cv: Condvar::new(),
                 bg_cv: Condvar::new(),
+                idle_cv: Condvar::new(),
             }),
         }
     }
@@ -232,21 +241,16 @@ impl IoPermitGate {
         self.shared.lock().shutting_down
     }
 
-    /// Waits until no permit, settlement or maintenance scope is held.
+    /// Waits until no permit, settlement or maintenance scope is held. The
+    /// release that empties the gate wakes it; it never polls.
     pub fn await_quiescent(&self) {
         let mut state = self.shared.lock();
-        while state.active_fg
-            + state.active_bg
-            + state.active_settlements
-            + state.active_maintenance
-            != 0
-        {
+        while !state.is_idle() {
             state = self
                 .shared
-                .fg_cv
-                .wait_timeout(state, CANCELLATION_SLICE)
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
+                .idle_cv
+                .wait(state)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 
@@ -263,14 +267,16 @@ impl IoPermitGate {
     pub(super) fn leave_maintenance(&self) {
         let mut state = self.shared.lock();
         state.active_maintenance -= 1;
-        self.shared.fg_cv.notify_all();
+        self.shared.wake_idle(&state);
     }
 
+    #[cfg(test)]
     pub(super) fn active_maintenance(&self) -> usize {
         self.shared.lock().active_maintenance
     }
 
-    pub fn observe(&self) -> IoPermitGateObservation {
+    #[cfg(test)]
+    pub(crate) fn observe(&self) -> IoPermitGateObservation {
         let state = self.shared.lock();
         IoPermitGateObservation {
             active: state.active_fg + state.active_bg + state.active_settlements,
@@ -286,9 +292,15 @@ impl GateShared {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Wakes a quiescence wait once the last holder left.
+    fn wake_idle(&self, state: &GateState) {
+        if state.is_idle() {
+            self.idle_cv.notify_all();
+        }
+    }
+
     /// Wakes every waiter whose predicate the last state change may have
-    /// satisfied. Waiters recheck their predicate under the mutex; a
-    /// quiescence wait observes its predicate at the cancellation cadence.
+    /// satisfied. Waiters recheck their predicate under the mutex.
     fn wake(&self, state: &GateState) {
         if state.waiting_fg > 0 {
             self.fg_cv.notify_all();
@@ -308,6 +320,7 @@ impl Drop for IoPermit {
             state.active_bg -= 1;
         }
         self.shared.wake(&state);
+        self.shared.wake_idle(&state);
     }
 }
 
@@ -316,6 +329,7 @@ impl Drop for SettlementPermit {
         let mut state = self.shared.lock();
         state.active_settlements -= 1;
         self.shared.wake(&state);
+        self.shared.wake_idle(&state);
     }
 }
 

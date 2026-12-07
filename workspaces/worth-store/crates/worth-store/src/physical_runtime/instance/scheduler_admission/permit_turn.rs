@@ -3,12 +3,12 @@
 //! Every scheduler admission takes one permit from the instance executor's
 //! gate for exactly as long as it decides its reservation. Foreground waits
 //! for its turn rather than being refused; a background caller owed a turn
-//! is granted it. A permit is never held across another turn, so admissions
-//! cannot wait on one another in a cycle.
+//! is granted it; once Store close begins the executor's shutdown, every turn
+//! is refused before any effect. A permit is never held across another turn,
+//! nor from a reservation into its dispatch (which takes its own permit for
+//! its media call), so admissions cannot wait on one another in a cycle.
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-
-use worth_execution::CancellationToken;
 
 use crate::physical_runtime::executor::{
     AdmissibleWork, ExecutorRefusal, IoLane, IoPermit, IoPermitGateLimits, PhysicalExecutor,
@@ -25,10 +25,9 @@ impl PhysicalSchedulerAdmissionOwner {
 
     /// Waits for this admission's turn in `lane`.
     pub(super) fn turn(&self, lane: IoLane) -> Result<IoPermit, ExecutorRefusal> {
-        let cancel = CancellationToken::new();
         self.executor
             .gate()
-            .acquire(&AdmissibleWork::new(lane, &cancel))
+            .acquire(&AdmissibleWork::shutdown_bound(lane))
     }
 
     /// A background producer's foreground preservation quantum, reserved

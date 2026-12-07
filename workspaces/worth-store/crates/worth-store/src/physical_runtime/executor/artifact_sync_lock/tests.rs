@@ -1,13 +1,17 @@
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Barrier};
 use std::time::Duration;
 
-use worth_execution::CancellationToken;
-
-use super::super::{AdmissibleWork, ArtifactId, IoLane, IoPermitGateLimits, PhysicalExecutor};
+use super::super::{
+    AdmissibleWork, ArtifactAccess, ArtifactId, IoLane, IoPermitGateLimits, MaintenanceBudget,
+    PhysicalExecutor,
+};
+use super::ArtifactSyncLock;
 
 const ARENA: ArtifactId = ArtifactId::new(0xA7E4_A000_0000_0001);
+const SHARED: [(ArtifactId, ArtifactAccess); 1] = [(ARENA, ArtifactAccess::Shared)];
+const EXCLUSIVE: [(ArtifactId, ArtifactAccess); 1] = [(ARENA, ArtifactAccess::Exclusive)];
 const WORDS: usize = 64;
 
 fn executor() -> Arc<PhysicalExecutor> {
@@ -73,8 +77,6 @@ fn concurrent_reads_and_fsyncs_of_one_artifact_share_its_lock() {
     });
     let overlap = Arc::new(Overlap::default());
     let (finished, done) = mpsc::channel();
-    let token = CancellationToken::new();
-    let commit = AdmissibleWork::new(IoLane::ForegroundCommit, &token);
     for reader in 0..6 {
         let (executor, arena, overlap, finished) = (
             Arc::clone(&executor),
@@ -82,29 +84,22 @@ fn concurrent_reads_and_fsyncs_of_one_artifact_share_its_lock() {
             Arc::clone(&overlap),
             finished.clone(),
         );
-        let ((), settlement) = executor
-            .cross_commit_point(&commit, ARENA, || Ok(()))
-            .unwrap();
         std::thread::spawn(move || {
-            let token = CancellationToken::new();
-            let read = AdmissibleWork::new(IoLane::ForegroundRead, &token);
+            // Readers read; syncers run a WAL-style durability barrier.
+            let lane = if reader < 4 {
+                IoLane::ForegroundRead
+            } else {
+                IoLane::ForegroundCommit
+            };
+            let work = AdmissibleWork::shutdown_bound(lane);
             let mut torn = 0_usize;
             for _ in 0..OPS_PER_THREAD {
-                let effect = || {
-                    overlap.enter();
-                    torn += usize::from(!arena.checksum_holds());
-                    overlap.leave();
-                    Ok(())
-                };
-                if reader < 4 {
-                    executor.read_at(&read, ARENA, effect).unwrap();
-                } else {
-                    executor
-                        .sync_settled_artifact(&settlement, ARENA, effect)
-                        .unwrap();
-                }
+                let effect = executor.admit_effect(&work, &SHARED).unwrap();
+                overlap.enter();
+                torn += usize::from(!arena.checksum_holds());
+                overlap.leave();
+                drop(effect);
             }
-            let _ = settlement.complete();
             finished.send(torn).unwrap();
         });
     }
@@ -131,8 +126,6 @@ fn an_overwrite_excludes_reads_and_fsyncs_of_its_artifact() {
     let arena = Arc::new(Arena {
         words: std::array::from_fn(|_| AtomicU64::new(0)),
     });
-    let token = CancellationToken::new();
-    let commit = AdmissibleWork::new(IoLane::ForegroundCommit, &token);
     let generations = Arc::new(AtomicU64::new(0));
     let writer = {
         let (executor, arena, generations) = (
@@ -141,51 +134,39 @@ fn an_overwrite_excludes_reads_and_fsyncs_of_its_artifact() {
             Arc::clone(&generations),
         );
         std::thread::spawn(move || {
-            let token = CancellationToken::new();
-            let work = AdmissibleWork::new(IoLane::BackgroundMaintenance, &token);
-            let mut scope = executor
-                .enter_maintenance(work, super::super::MaintenanceBudget::steps(300))
-                .unwrap();
-            while scope.check_continue().is_ok() {
-                let generation = generations.fetch_add(1, Ordering::Relaxed) + 1;
-                scope
-                    .overwrite(ARENA, || {
-                        arena.rewrite(generation);
-                        Ok(())
-                    })
-                    .unwrap();
-            }
+            let pass = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
+            executor.run_maintenance(pass, MaintenanceBudget::steps(300), |scope| {
+                while scope.admit().is_ok() {
+                    let generation = generations.fetch_add(1, Ordering::Relaxed) + 1;
+                    let overwrite = executor.admit_effect(&pass, &EXCLUSIVE).unwrap();
+                    arena.rewrite(generation);
+                    drop(overwrite);
+                }
+            })
         })
     };
     let readers: Vec<_> = (0..4)
         .map(|reader| {
             let (executor, arena) = (Arc::clone(&executor), Arc::clone(&arena));
-            let ((), settlement) = executor
-                .cross_commit_point(&commit, ARENA, || Ok(()))
-                .unwrap();
             std::thread::spawn(move || {
-                let token = CancellationToken::new();
-                let read = AdmissibleWork::new(IoLane::ForegroundRead, &token);
+                let lane = if reader % 2 == 0 {
+                    IoLane::ForegroundRead
+                } else {
+                    IoLane::ForegroundCommit
+                };
+                let work = AdmissibleWork::shutdown_bound(lane);
                 let mut torn = 0_usize;
                 for _ in 0..300 {
-                    let effect = || {
-                        torn += usize::from(!arena.checksum_holds());
-                        Ok(())
-                    };
-                    if reader % 2 == 0 {
-                        executor.read_at(&read, ARENA, effect).unwrap();
-                    } else {
-                        executor
-                            .sync_settled_artifact(&settlement, ARENA, effect)
-                            .unwrap();
-                    }
+                    let effect = executor.admit_effect(&work, &SHARED).unwrap();
+                    torn += usize::from(!arena.checksum_holds());
+                    drop(effect);
                 }
-                let _ = settlement.complete();
                 torn
             })
         })
         .collect();
-    writer.join().unwrap();
+    // The 301st step spent the budget, which refuses the finished pass.
+    assert!(writer.join().unwrap().is_err());
     let torn: usize = readers
         .into_iter()
         .map(|reader| reader.join().unwrap())
@@ -194,4 +175,78 @@ fn an_overwrite_excludes_reads_and_fsyncs_of_its_artifact() {
     assert_eq!(generations.load(Ordering::Relaxed), 300);
     assert_eq!(executor.active_maintenance(), 0);
     assert_eq!(executor.locks().tracked_artifacts(), 0);
+}
+
+/// Shared holders of one artifact release together on many threads at once,
+/// across 512 distinct artifacts. However the releases interleave, and
+/// whichever thread drops a gate's last reference, every table entry is
+/// retired: none is stranded behind a holder that observed the artifact still
+/// busy and returned before its own reference dropped.
+#[test]
+fn overlapping_shared_releases_never_strand_a_table_entry() {
+    const ARTIFACTS: u64 = 512;
+    const HOLDERS: usize = 4;
+    const ROUNDS: usize = 8;
+    let executor = Arc::new(PhysicalExecutor::new(IoPermitGateLimits::new(
+        NonZeroUsize::new(HOLDERS).unwrap(),
+        NonZeroUsize::MIN,
+    )));
+    for _ in 0..ROUNDS {
+        let held = Arc::new(Barrier::new(HOLDERS));
+        let release = Arc::new(Barrier::new(HOLDERS));
+        let holders: Vec<_> = (0..HOLDERS)
+            .map(|_| {
+                let (executor, held, release) = (
+                    Arc::clone(&executor),
+                    Arc::clone(&held),
+                    Arc::clone(&release),
+                );
+                std::thread::spawn(move || {
+                    let work = AdmissibleWork::shutdown_bound(IoLane::ForegroundRead);
+                    let artifacts: Vec<_> = (0..ARTIFACTS)
+                        .map(|raw| (ArtifactId::new(raw), ArtifactAccess::Shared))
+                        .collect();
+                    let effect = executor.admit_effect(&work, &artifacts).unwrap();
+                    held.wait();
+                    release.wait();
+                    drop(effect);
+                })
+            })
+            .collect();
+        for holder in holders {
+            holder.join().unwrap();
+        }
+        assert_eq!(executor.locks().tracked_artifacts(), 0);
+    }
+}
+
+/// An effect naming one artifact twice locks it once, exclusively if either
+/// naming is exclusive, so it never waits on itself.
+#[test]
+fn an_artifact_named_twice_is_locked_once_at_its_strongest_access() {
+    let executor = executor();
+    let work = AdmissibleWork::shutdown_bound(IoLane::ForegroundCommit);
+    let both = [
+        (ARENA, ArtifactAccess::Shared),
+        (ARENA, ArtifactAccess::Exclusive),
+    ];
+    let effect = executor.admit_effect(&work, &both).unwrap();
+    let locks = ArtifactSyncLock::clone(executor.locks());
+    let (sent, received) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let reading = AdmissibleWork::shutdown_bound(IoLane::ForegroundRead);
+        let permit = executor.gate().acquire(&reading).unwrap();
+        let guards = locks.lock_all(&permit, &SHARED);
+        sent.send(()).unwrap();
+        drop(guards);
+    });
+    assert!(
+        received.recv_timeout(Duration::from_millis(50)).is_err(),
+        "the exclusive naming won, so a reader waits"
+    );
+    drop(effect);
+    received
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the reader is granted once the effect releases");
+    reader.join().unwrap();
 }

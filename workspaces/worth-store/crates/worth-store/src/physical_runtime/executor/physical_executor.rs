@@ -1,51 +1,57 @@
 //! The executor that runs every physical effect on its caller's thread.
 //!
-//! The only lawful way to obtain a [`CommittedSettlement`] is to cross a
-//! commit point here:
+//! An effect reaches media only inside an [`AdmittedEffect`]: a fair permit
+//! from the gate, then a lock on every artifact the effect names. The only
+//! lawful way to obtain a [`CommittedSettlement`] is to cross a commit point
+//! with one:
 //!
 //! ```
 //! use std::num::NonZeroUsize;
-//! use worth_execution::CancellationToken;
 //! use worth_store::physical_runtime::executor::*;
 //!
 //! let limits = IoPermitGateLimits::new(NonZeroUsize::new(2).unwrap(), NonZeroUsize::MIN);
 //! let executor = PhysicalExecutor::new(limits);
-//! let cancel = CancellationToken::new();
-//! let work = AdmissibleWork::new(IoLane::ForegroundCommit, &cancel);
-//! let wal = ArtifactId::new(7);
-//! let (lsn, settlement) = executor
-//!     .cross_commit_point(&work, wal, || Ok(42_u64))
-//!     .expect("the commit effect succeeded");
+//! let barrier = AdmissibleWork::shutdown_bound(IoLane::ForegroundCommit);
+//! let wal = [(ArtifactId::new(7), ArtifactAccess::Shared)];
+//! let admitted = executor.admit_effect(&barrier, &wal).expect("an open executor admits");
+//! // ... the WAL durability barrier runs here, under the permit and lock ...
+//! let settlement = admitted.cross_commit_point();
 //! executor.begin_shutdown();
 //! // Shutdown refuses new work but never committed settlement.
-//! assert!(executor.read_at(&work, wal, || Ok(())).is_err());
-//! executor
-//!     .sync_settled_artifact(&settlement, wal, || Ok(()))
-//!     .expect("settlement fails only on media faults");
-//! let _ = (lsn, settlement.complete());
+//! assert!(executor.admit_effect(&barrier, &wal).is_err());
+//! let settling = executor.gate().acquire_settlement_priority(&settlement);
+//! drop(settling);
+//! settlement.complete();
+//! executor.await_quiescent();
 //! ```
 //!
 //! Forging one, or minting it outside the executor, does not compile:
 //!
 //! ```compile_fail
 //! use worth_store::physical_runtime::executor::CommittedSettlement;
-//! let forged = CommittedSettlement::mint(1);
+//! let forged = CommittedSettlement::mint();
 //! ```
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 
 use super::{
-    AdmissibleWork, ArtifactId, ArtifactSyncLock, CommittedSettlement, ExecutorRefusal, IoLane,
-    IoPermitGate, IoPermitGateLimits, MaintenanceBudget, MaintenanceScope, MediaFaultError,
-    PhysicalIoError,
+    AdmissibleWork, ArtifactAccess, ArtifactId, ArtifactLockGuard, ArtifactSyncLock,
+    CommittedSettlement, ExecutorRefusal, IoLane, IoPermit, IoPermitGate, IoPermitGateLimits,
+    MaintenanceBudget, MaintenanceScope,
 };
 
 pub struct PhysicalExecutor {
     gate: IoPermitGate,
     locks: ArtifactSyncLock,
-    next_settlement: AtomicU64,
+}
+
+/// One admitted refusable effect. Its artifact locks release before its
+/// permit when it drops.
+#[must_use = "dropping an AdmittedEffect releases its permit and locks at once"]
+pub struct AdmittedEffect {
+    _locks: Vec<ArtifactLockGuard>,
+    _permit: IoPermit,
 }
 
 impl PhysicalExecutor {
@@ -53,7 +59,6 @@ impl PhysicalExecutor {
         Self {
             gate: IoPermitGate::new(limits),
             locks: ArtifactSyncLock::new(),
-            next_settlement: AtomicU64::new(1),
         }
     }
 
@@ -61,99 +66,46 @@ impl PhysicalExecutor {
         &self.gate
     }
 
-    pub const fn locks(&self) -> &ArtifactSyncLock {
-        &self.locks
-    }
-
-    /// A refusable read: a fair permit, then a shared artifact lock.
-    pub fn read_at<T>(
+    /// Admits one refusable effect: a fair permit in `work`'s lane, then a
+    /// lock on each of `artifacts` in ascending identity order. Refusal is
+    /// possible only here, before the effect; the effect runs while the
+    /// returned value is held.
+    pub fn admit_effect(
         &self,
         work: &AdmissibleWork<'_>,
-        artifact: ArtifactId,
-        read: impl FnOnce() -> Result<T, MediaFaultError>,
-    ) -> Result<T, PhysicalIoError> {
+        artifacts: &[(ArtifactId, ArtifactAccess)],
+    ) -> Result<AdmittedEffect, ExecutorRefusal> {
         let permit = self.gate.acquire(work)?;
-        let _guard = self.locks.lock_shared(&permit, artifact);
-        Ok(read()?)
+        let locks = self.locks.lock_all(&permit, artifacts);
+        Ok(AdmittedEffect {
+            _locks: locks,
+            _permit: permit,
+        })
     }
 
-    /// A refusable in-place overwrite, truncation or reclaim.
-    pub fn overwrite_at<T>(
+    /// Runs `pass` inside a maintenance scope over the executor, refusing
+    /// before any step when the executor is shutting down or `work` is
+    /// cancelled, and refusing the pass once any of its steps was refused.
+    pub fn run_maintenance<R>(
         &self,
-        work: &AdmissibleWork<'_>,
-        artifact: ArtifactId,
-        write: impl FnOnce() -> Result<T, MediaFaultError>,
-    ) -> Result<T, PhysicalIoError> {
-        let permit = self.gate.acquire(work)?;
-        let _guard = self.locks.lock_exclusive(&permit, artifact);
-        Ok(write()?)
-    }
-
-    /// Runs the effect that linearizes a commit (a WAL append and its
-    /// barrier) under a fair permit and a shared lock, and mints its
-    /// settlement only once that effect succeeded. Refusal is possible only
-    /// before the effect.
-    pub fn cross_commit_point<T>(
-        &self,
-        work: &AdmissibleWork<'_>,
-        artifact: ArtifactId,
-        commit: impl FnOnce() -> Result<T, MediaFaultError>,
-    ) -> Result<(T, CommittedSettlement), PhysicalIoError> {
-        let permit = self.gate.acquire(work)?;
-        let guard = self.locks.lock_shared(&permit, artifact);
-        let committed = commit()?;
-        drop(guard);
-        drop(permit);
-        let id = self.next_settlement.fetch_add(1, Ordering::Relaxed);
-        Ok((committed, CommittedSettlement::mint(id)))
-    }
-
-    /// Synchronizes `artifact` for a committed settlement. It bypasses
-    /// fairness and shutdown and fails only on a media fault.
-    pub fn sync_settled_artifact(
-        &self,
-        settlement: &CommittedSettlement,
-        artifact: ArtifactId,
-        sync: impl FnOnce() -> Result<(), MediaFaultError>,
-    ) -> Result<(), MediaFaultError> {
-        let permit = self.gate.acquire_settlement_priority(settlement);
-        let _guard = self.locks.lock_shared(&permit, artifact);
-        sync()
-    }
-
-    /// Retires or overwrites `artifact` for a committed settlement.
-    pub fn retire_settled_artifact<T>(
-        &self,
-        settlement: &CommittedSettlement,
-        artifact: ArtifactId,
-        retire: impl FnOnce() -> Result<T, MediaFaultError>,
-    ) -> Result<T, MediaFaultError> {
-        let permit = self.gate.acquire_settlement_priority(settlement);
-        let _guard = self.locks.lock_exclusive(&permit, artifact);
-        retire()
-    }
-
-    /// Grants a maintenance scope to background work, refusing before any
-    /// effect when the executor is shutting down or the work is cancelled.
-    pub fn enter_maintenance<'a>(
-        &'a self,
-        work: AdmissibleWork<'a>,
+        work: AdmissibleWork<'_>,
         budget: MaintenanceBudget,
-    ) -> Result<MaintenanceScope<'a>, ExecutorRefusal> {
+        pass: impl FnOnce(&mut MaintenanceScope<'_>) -> R,
+    ) -> Result<R, ExecutorRefusal> {
         self.admit_maintenance(&work)?;
-        MaintenanceScope::enter(self, work, budget, None, None)
+        MaintenanceScope::enter(self, work, budget, None, None)?.run(pass)
     }
 
     /// Runs `pass` inside `request`'s native run, its scope bound to the
     /// request's own lease. A leased caller lends its effective lease; a
-    /// serial caller has none.
+    /// serial caller has none. The request's stop is observed at every funded
+    /// step, so the scope's work needs no token of its own.
     pub fn run_maintenance_within_request<R>(
         &self,
         request: &ExecutionRequest<'_, '_>,
         pass: impl FnOnce(&mut MaintenanceScope<'_>) -> R,
     ) -> Result<Result<R, ExecutorRefusal>, WorkCeilingDenial> {
-        let cancel = worth_execution::CancellationToken::new();
-        let work = AdmissibleWork::new(IoLane::BackgroundMaintenance, &cancel);
+        let work = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
         if let Err(refusal) = self.admit_maintenance(&work) {
             return Ok(Err(refusal));
         }
@@ -176,7 +128,7 @@ impl PhysicalExecutor {
                     Some(&mut funding),
                     interruption,
                 )
-                .map(|mut scope| pass(&mut scope))
+                .and_then(|scope| scope.run(pass))
             })
         };
         let stepped = if request.is_leased() {
@@ -198,8 +150,14 @@ impl PhysicalExecutor {
         self.gate.await_quiescent();
     }
 
-    pub fn active_maintenance(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn active_maintenance(&self) -> usize {
         self.gate.active_maintenance()
+    }
+
+    #[cfg(test)]
+    pub(super) const fn locks(&self) -> &ArtifactSyncLock {
+        &self.locks
     }
 
     fn admit_maintenance(&self, work: &AdmissibleWork<'_>) -> Result<(), ExecutorRefusal> {
@@ -210,5 +168,16 @@ impl PhysicalExecutor {
             return Err(ExecutorRefusal::ShuttingDown);
         }
         work.check_before_effects()
+    }
+}
+
+impl AdmittedEffect {
+    /// Releases this effect once the effect it guarded linearized a commit
+    /// (a WAL durability barrier), and mints the settlement that commit owes.
+    /// Call it only after that effect succeeded: a refused or failed effect
+    /// crossed nothing.
+    pub fn cross_commit_point(self) -> CommittedSettlement {
+        drop(self);
+        CommittedSettlement::mint()
     }
 }

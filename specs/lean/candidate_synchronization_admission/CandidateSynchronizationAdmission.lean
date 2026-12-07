@@ -1,4 +1,4 @@
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/mod.rs:20-35 sha256:dba48a30b5618cc163c70b8a3a8d1fc8f441192ed5e2d171d1d9d3412d732e45
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/mod.rs:22-37 sha256:dba48a30b5618cc163c70b8a3a8d1fc8f441192ed5e2d171d1d9d3412d732e45
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:5-27 sha256:68e2fbcbbc9808948b08f4807810b77a7d7fcb56560b5d8744aaf561efd59bc1
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:42-137 sha256:ace19475eeb1e0fed07dfc2e40c99c393dc1b7aad2062d7bb52bfc8ec1af6c1b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/work/effect_footprint/intersection.rs:165-190 sha256:3ba540e9ef31e30b9aeadd817bfc55cd6f61bec4a3d318af48269b1c40dac518

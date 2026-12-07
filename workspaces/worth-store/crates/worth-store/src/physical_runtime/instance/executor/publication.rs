@@ -41,6 +41,7 @@ impl PhysicalWorkExecutor {
             retirement_retry: _,
             extent_allocation: _,
         } = command;
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         // The write creates its artifact: no durable root reads a file that
         // did not exist.
@@ -53,6 +54,7 @@ impl PhysicalWorkExecutor {
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
+        drop(effect);
         let (outcome, physical_recovery) = match physical {
             ScheduledArtifactNewWriteOutcome::Completed(completed) => {
                 let physical = completed.physical().clone();
@@ -93,6 +95,7 @@ impl PhysicalWorkExecutor {
             artifact,
             effect,
         } = command;
+        let admitted = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(None)?;
         if matches!(effect, PhysicalPublicationEffect::RemoveArtifact) {
             self.arenas.forget(artifact);
@@ -131,6 +134,7 @@ impl PhysicalWorkExecutor {
                 BackendQueueExecutionAdaptation::None,
             ),
         };
+        drop(admitted);
         #[cfg(feature = "certification-test-authority")]
         if matches!(effect, PhysicalPublicationEffect::ReplaceCatalog)
             && matches!(

@@ -18,6 +18,7 @@ impl PhysicalWorkExecutor {
             range,
             mut destination,
         } = command;
+        let effect = self.admit_effect(&work)?;
         let (mut dispatched, plan) = work.into_execution_parts(None)?;
         let artifact = self.inspection_artifact(range.target());
         dispatched.bind_inspection_source(artifact.clone());
@@ -28,6 +29,7 @@ impl PhysicalWorkExecutor {
             plan.backend_completion_binding()
                 .backend_execution_binding(),
         );
+        drop(effect);
         let outcome = match observed {
             ScheduledArtifactInspectionReadOutcome::Observed { physical, queue } => {
                 #[cfg(feature = "certification-test-authority")]
@@ -70,7 +72,7 @@ impl PhysicalWorkExecutor {
             }
             Target::Checkpoint(_) => ArtifactTreeDirectory::families().file("checkpoint.current").expect("canonical checkpoint filename"),
             Target::PhysicalWork(identity) => ArtifactTreeDirectory::families().child("physical-work").expect("owner journal directory").file(
-                &format!("effect-{:016x}-{:016x}-{:016x}.pending", identity.runtime().get(), identity.generation().get(), identity.operation().get())
+                format!("effect-{:016x}-{:016x}-{:016x}.pending", identity.runtime().get(), identity.generation().get(), identity.operation().get())
             ).expect("canonical obligation filename"),
         }
     }

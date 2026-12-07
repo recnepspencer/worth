@@ -103,3 +103,41 @@ fn signal_may_be_named_only_by_residual_sources_and_the_edge_dies_with_them() {
     );
     assert_eq!(subjects(&depends), [manifest]);
 }
+
+#[test]
+fn a_residual_source_that_was_deleted_moved_or_lies_outside_the_root_fails_the_seal() {
+    let residual = format!("{STORE}/src/overlay.rs");
+    let moved = format!("{STORE}/src/moved/overlay.rs");
+    let outside = "workspaces/s/crates/other/src/overlay.rs".to_owned();
+    let listed = format!("'{residual}', '{outside}'");
+    let names = "use worth_signal::facade::Page;";
+    let found = check(&input(
+        &seal(&listed, ""),
+        &[(&moved, names), (&outside, names)],
+    ));
+    let mut subjects: Vec<_> = found.iter().map(|found| found.subject.clone()).collect();
+    subjects.sort();
+    let mut expected = vec![moved, residual, outside];
+    expected.sort();
+    assert_eq!(subjects, expected);
+    assert!(found.iter().all(|found| found.code == Code::StoreExecutor));
+    assert_eq!(
+        found
+            .iter()
+            .filter(|found| found.message.contains("not a Rust source under"))
+            .count(),
+        2,
+        "the deleted entry and the one outside the root are both refused"
+    );
+}
+
+#[test]
+fn a_duplicate_try_lock_allowance_fails_the_seal() {
+    let legacy = format!("{STORE}/src/legacy.rs");
+    let entry = format!("[[try_lock.allowed]]\npath = '{legacy}'\ncount = 1\n");
+    let seal = seal("", &format!("{entry}\n{entry}"));
+    let found = check(&input(&seal, &[(&legacy, "fn f(m: &M) { m.try_lock(); }")]));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].subject, legacy);
+    assert!(found[0].message.contains("more than once"));
+}

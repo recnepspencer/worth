@@ -6,8 +6,8 @@ use std::time::Duration;
 use worth_execution::{CancellationSource, CancellationToken, MonotonicClock};
 
 use super::super::{
-    AdmissibleWork, ArtifactId, ExecutorRefusal, IoLane, IoPermitGate, IoPermitGateLimits,
-    PhysicalExecutor,
+    AdmissibleWork, ArtifactAccess, ArtifactId, ExecutorRefusal, IoLane, IoPermitGate,
+    IoPermitGateLimits, PhysicalExecutor,
 };
 
 fn limits(total: usize, background: usize) -> IoPermitGateLimits {
@@ -122,10 +122,11 @@ fn committed_settlement_bypasses_a_saturated_and_shutting_down_gate() {
     let executor = Arc::new(PhysicalExecutor::new(limits(2, 1)));
     let token = CancellationToken::new();
     let commit = AdmissibleWork::new(IoLane::ForegroundCommit, &token);
-    let wal = ArtifactId::new(1);
-    let ((), settlement) = executor
-        .cross_commit_point(&commit, wal, || Ok(()))
-        .unwrap();
+    let wal = [(ArtifactId::new(1), ArtifactAccess::Shared)];
+    let settlement = executor
+        .admit_effect(&commit, &wal)
+        .unwrap()
+        .cross_commit_point();
     let held = [
         executor.gate().acquire(&commit).unwrap(),
         executor.gate().acquire(&commit).unwrap(),
@@ -149,14 +150,17 @@ fn committed_settlement_bypasses_a_saturated_and_shutting_down_gate() {
     let (sent, received) = mpsc::channel();
     let settling = Arc::clone(&executor);
     std::thread::spawn(move || {
-        let synced = settling.sync_settled_artifact(&settlement, wal, || Ok(()));
-        let retired = settling.retire_settled_artifact(&settlement, ArtifactId::new(2), || Ok(()));
-        sent.send((synced, retired, settlement.complete())).unwrap();
+        let synced = settling.gate().acquire_settlement_priority(&settlement);
+        let retired = settling.gate().acquire_settlement_priority(&settlement);
+        let active = settling.gate().observe().active;
+        drop((synced, retired));
+        settlement.complete();
+        sent.send(active).unwrap();
     });
-    let (synced, retired, _) = received
+    let active = received
         .recv_timeout(Duration::from_secs(10))
         .expect("settlement never waits on the saturated gate");
-    assert_eq!((synced, retired), (Ok(()), Ok(())));
+    assert_eq!(active, 4, "two settlements beside the two held permits");
     for refused in queued {
         assert_eq!(refused.join().unwrap(), Some(ExecutorRefusal::ShuttingDown));
     }
@@ -185,15 +189,14 @@ fn committed_settlement_completes_under_saturation_while_background_progresses()
                 Arc::clone(&foreground_done),
             );
             std::thread::spawn(move || {
-                let token = CancellationToken::new();
-                let work = AdmissibleWork::new(IoLane::BackgroundMaintenance, &token);
+                let work = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
+                let arena = [(ArtifactId::new(100 + index), ArtifactAccess::Shared)];
                 while !done.load(Ordering::Acquire) {
-                    executor
-                        .read_at(&work, ArtifactId::new(100 + index), || {
-                            spin();
-                            Ok(())
-                        })
+                    let read = executor
+                        .admit_effect(&work, &arena)
                         .expect("background waits; it is never refused");
+                    spin();
+                    drop(read);
                     ops.fetch_add(1, Ordering::Relaxed);
                 }
             })
@@ -203,20 +206,17 @@ fn committed_settlement_completes_under_saturation_while_background_progresses()
         .map(|index| {
             let (executor, settled) = (Arc::clone(&executor), Arc::clone(&settled));
             std::thread::spawn(move || {
-                let token = CancellationToken::new();
-                let work = AdmissibleWork::new(IoLane::ForegroundCommit, &token);
-                let wal = ArtifactId::new(index);
+                let work = AdmissibleWork::shutdown_bound(IoLane::ForegroundCommit);
+                let wal = [(ArtifactId::new(index), ArtifactAccess::Shared)];
                 for _ in 0..COMMITS_PER_THREAD {
-                    let ((), settlement) = executor
-                        .cross_commit_point(&work, wal, || {
-                            spin();
-                            Ok(())
-                        })
+                    let barrier = executor
+                        .admit_effect(&work, &wal)
                         .expect("foreground waits; it is never refused");
-                    executor
-                        .sync_settled_artifact(&settlement, wal, || Ok(()))
-                        .expect("settlement fails only on media faults");
-                    let _ = settlement.complete();
+                    spin();
+                    let settlement = barrier.cross_commit_point();
+                    let settling = executor.gate().acquire_settlement_priority(&settlement);
+                    drop(settling);
+                    settlement.complete();
                     settled.fetch_add(1, Ordering::Relaxed);
                 }
             })
@@ -240,4 +240,50 @@ fn committed_settlement_completes_under_saturation_while_background_progresses()
         background_during_foreground >= COMMITS_PER_THREAD,
         "background progressed {background_during_foreground} times"
     );
+}
+
+/// The release that empties a shutting-down gate wakes a quiescence wait at
+/// once, whichever holder it is: a permit, a settlement or a scope.
+#[test]
+fn the_last_release_wakes_a_quiescence_wait() {
+    let executor = Arc::new(PhysicalExecutor::new(limits(2, 1)));
+    let work = AdmissibleWork::shutdown_bound(IoLane::ForegroundCommit);
+    let settlement = executor
+        .admit_effect(&work, &[])
+        .unwrap()
+        .cross_commit_point();
+    let permit = executor.gate().acquire(&work).unwrap();
+    let settling = executor.gate().acquire_settlement_priority(&settlement);
+    let (entered, scope_held) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    let maintenance = {
+        let executor = Arc::clone(&executor);
+        std::thread::spawn(move || {
+            let work = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
+            executor.run_maintenance(work, super::super::MaintenanceBudget::unbounded(), |_| {
+                entered.send(()).unwrap();
+                released.recv().unwrap();
+            })
+        })
+    };
+    scope_held.recv().unwrap();
+    executor.begin_shutdown();
+    let (quiet, quiescent) = mpsc::channel();
+    let waiter = {
+        let executor = Arc::clone(&executor);
+        std::thread::spawn(move || {
+            executor.await_quiescent();
+            quiet.send(()).unwrap();
+        })
+    };
+    drop(permit);
+    drop(settling);
+    settlement.complete();
+    assert!(quiescent.recv_timeout(Duration::from_millis(50)).is_err());
+    release.send(()).unwrap();
+    assert_eq!(maintenance.join().unwrap(), Ok(()));
+    quiescent
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the scope's release wakes the wait");
+    waiter.join().unwrap();
 }

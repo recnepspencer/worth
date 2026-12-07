@@ -39,6 +39,7 @@ impl PhysicalWorkExecutor {
             sequence: scope.checkpoint().sequence().get(),
             action: recovery_action,
         };
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(payload_digest)?;
         let prepared = self.prepare_effect_recovery(&dispatched, target, payload_digest)?;
         let (candidate, published, namespace) = checkpoint_artifacts(scope.checkpoint());
@@ -76,6 +77,7 @@ impl PhysicalWorkExecutor {
                 synchronize_namespace(tree, plan, namespace, recovery_action)
             }
         };
+        drop(effect);
         // A refused candidate creation never opens its stream's obligation.
         let recovery = if matches!(outcome, PhysicalExecutorOutcome::DeniedBeforeEffect { .. }) {
             self.abandon_effect_recovery(prepared)

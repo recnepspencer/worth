@@ -26,6 +26,7 @@ impl PhysicalWorkExecutor {
             .scope()
             .wal_barrier_target()
             .expect("WAL barrier commands carry exact WAL barrier scope");
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(binding_digest))?;
         let target = crate::physical_runtime::PhysicalWorkRecoveryTarget::WalArtifactInterval {
             segment: scope.segment(),
@@ -41,6 +42,17 @@ impl PhysicalWorkExecutor {
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
+        // A barrier that took effect made its WAL frames durable: the commit
+        // point. What remains of this dispatch settles a committed effect.
+        let settlement = match &physical {
+            ScheduledArtifactTreePublicationEffectOutcome::Completed(_) => {
+                Some(effect.cross_commit_point())
+            }
+            _ => {
+                drop(effect);
+                None
+            }
+        };
         let (outcome, recovery) = match physical {
             ScheduledArtifactTreePublicationEffectOutcome::Completed(completed) => {
                 let physical = completed.physical().clone();
@@ -69,7 +81,14 @@ impl PhysicalWorkExecutor {
                 PhysicalEffectRecoveryObligation::Retained,
             ),
         };
-        let recovery = self.finish_effect_recovery(prepared, recovery);
+        // Retiring a durable barrier's recovery record is that settlement:
+        // refusing it would leave the committed frames looking unresolved.
+        let recovery = match settlement {
+            Some(settlement) => self.settle_committed(settlement, || {
+                self.finish_effect_recovery(prepared, recovery)
+            }),
+            None => self.finish_effect_recovery(prepared, recovery),
+        };
         Ok(PhysicalExecutorDispatch::new(dispatched, outcome, recovery))
     }
 }

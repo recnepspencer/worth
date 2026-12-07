@@ -40,7 +40,8 @@ pub use declaration::{
 pub use drain_observation::PhysicalWorkDrainObservation;
 use drain_observation::{PhysicalWorkTerminalEvent, PhysicalWorkTerminalLedger};
 pub(in crate::physical_runtime) use effect_footprint::{
-    PhysicalEffectAdmission, PhysicalEffectAdmissionDenial, PhysicalEffectAdmissionLease,
+    lower_artifact_locks, PhysicalEffectAdmission, PhysicalEffectAdmissionDenial,
+    PhysicalEffectAdmissionLease,
 };
 pub use execution::{
     CompletedPhysicalCheckpointAction, CompletedPhysicalPublicationEffect,

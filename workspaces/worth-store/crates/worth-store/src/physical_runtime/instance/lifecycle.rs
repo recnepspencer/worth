@@ -31,6 +31,9 @@ struct ShutdownProtocol<State, Terminate> {
     read_protection: crate::physical_runtime::PhysicalReadProtectionShutdown,
     termination: LifecycleTerminationGuard,
     executor: Option<PhysicalWorkExecutor>,
+    /// The instance executor every permit, settlement and maintenance scope
+    /// of this Store comes from.
+    io: Arc<crate::physical_runtime::executor::PhysicalExecutor>,
     core: PhysicalRuntimeCore,
     record_owner: RecordServingOwner,
     publication_residue: RecordPublicationResidueObservation,
@@ -103,7 +106,7 @@ impl<Terminate> ShutdownProtocol<CheckpointDrained, Terminate> {
             read_protection,
             work_admission: _work_admission,
             work_runtime,
-            scheduler_admission: _scheduler_admission,
+            scheduler_admission,
             record_work: _record_work,
             core,
             record_owner,
@@ -126,6 +129,7 @@ impl<Terminate> ShutdownProtocol<CheckpointDrained, Terminate> {
             termination,
             read_protection,
             executor: None,
+            io: Arc::clone(scheduler_admission.executor()),
             core,
             record_owner,
             publication_residue,
@@ -157,11 +161,15 @@ impl<Terminate> ShutdownProtocol<CheckpointDrained, Terminate> {
         protocol
     }
 
+    /// Refuses new execution calls, and every later or waiting permit and
+    /// maintenance scope at the instance executor. Held permits, settlements
+    /// and scopes continue.
     fn stop_admission(self) -> ShutdownProtocol<AdmissionStopped, Terminate> {
         self.work_runtime
             .as_ref()
             .expect("checkpoint-drained phase owns work runtime")
             .stop_execution_admission();
+        self.io.begin_shutdown();
         self.progress
             .record(super::PhysicalStoreClosePhase::AdmissionStopped);
         self.transition()
@@ -172,6 +180,9 @@ impl<Terminate> ShutdownProtocol<AdmissionStopped, Terminate> {
     fn cancel_safe_work(mut self) -> ShutdownProtocol<SafeCancellationComplete, Terminate> {
         let work_runtime = self.work_runtime.as_ref().expect("phase owns work runtime");
         work_runtime.await_execution_calls();
+        // No permit, settlement or maintenance scope outlives this phase, so
+        // residency and media teardown never race a physical effect.
+        self.io.await_quiescent();
         let cancellation = work_runtime.submission.cancel_safe_work(self.stop);
         self.work_cancellation = Some(cancellation);
         self.progress
@@ -326,6 +337,7 @@ impl<State, Terminate> ShutdownProtocol<State, Terminate> {
             termination: self.termination,
             read_protection: self.read_protection,
             executor: self.executor,
+            io: self.io,
             core: self.core,
             record_owner: self.record_owner,
             publication_residue: self.publication_residue,

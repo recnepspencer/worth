@@ -33,6 +33,7 @@ impl PhysicalWorkExecutor {
             offset: 0,
             byte_count: scope.byte_count(),
         };
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let prepared = self.prepare_effect_recovery(&dispatched, target, Some(payload_digest))?;
         let physical = self.media.artifact_tree().write_scheduled_new_wal_frame(
@@ -43,6 +44,7 @@ impl PhysicalWorkExecutor {
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
+        drop(effect);
         let (outcome, physical_recovery) = match physical {
             ScheduledArtifactNewWriteOutcome::Completed(completed) => {
                 let (physical, queue) = completed.into_parts();

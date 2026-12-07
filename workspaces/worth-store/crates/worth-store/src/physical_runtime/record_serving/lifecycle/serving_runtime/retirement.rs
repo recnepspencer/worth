@@ -21,19 +21,18 @@ impl ServingPhysicalRuntime {
     ) -> crate::physical_runtime::PhysicalReclaimPass {
         use crate::physical_runtime::executor::{AdmissibleWork, IoLane, MaintenanceBudget};
         let mut pass = empty_reclaim_pass();
-        let cancel = worth_execution::CancellationToken::new();
-        let work = AdmissibleWork::new(IoLane::BackgroundMaintenance, &cancel);
-        match self
-            .parts
-            .scheduler_admission
-            .executor()
-            .enter_maintenance(work, MaintenanceBudget::unbounded())
-        {
-            // An unfunded scope admits every step, so the pass never stops.
-            Ok(mut scope) => {
-                let _ = self.reclaim_checked(budget, &mut pass, &mut scope);
-            }
-            Err(_refusal) => pass.end = refused_reclaim(),
+        // No request funds this pass and no caller can cancel it: only the
+        // executor's shutdown, observed at every step, ends it early.
+        let work = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
+        let stepped = self.parts.scheduler_admission.executor().run_maintenance(
+            work,
+            MaintenanceBudget::unbounded(),
+            |scope| self.reclaim_checked(budget, &mut pass, scope),
+        );
+        // Unfunded steps stop only when the executor refuses them, which
+        // refuses the pass; retirement then waits for the next pass.
+        if stepped.is_err() {
+            pass.end = refused_reclaim();
         }
         pass
     }

@@ -5,25 +5,27 @@
 //! durability barrier. In-place overwrite, truncation and reclaim take it
 //! exclusively. Every acquisition blocks until granted; none polls. Waiting
 //! writers hold off new readers so a writer is never starved. Locks are not
-//! re-entrant.
+//! re-entrant; an effect that names several artifacts locks them together,
+//! in ascending identity order, so two such effects never wait on each other
+//! in a cycle.
+//!
+//! The table holds each artifact's gate weakly. Whichever guard drops the
+//! last strong reference, on whatever thread, removes the dead entry, so
+//! overlapping releases can never strand one.
 use std::collections::HashMap;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::HeldIoPermit;
 
 const SHARDS: usize = 16;
 
 /// The identity of one lockable physical artifact.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ArtifactId(u64);
 
 impl ArtifactId {
     pub const fn new(raw: u64) -> Self {
         Self(raw)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
     }
 
     fn shard(self) -> usize {
@@ -32,11 +34,18 @@ impl ArtifactId {
     }
 }
 
-/// Sharded table of the artifacts currently locked. Idle entries leave the
-/// table when their last guard drops.
+/// How an effect holds an artifact: shared for a read or an `fsync`,
+/// exclusive for an overwrite, truncation or reclaim.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ArtifactAccess {
+    Shared,
+    Exclusive,
+}
+
+/// Sharded table of the artifacts currently locked or awaited.
 #[derive(Clone)]
 pub struct ArtifactSyncLock {
-    shards: Arc<[Mutex<HashMap<ArtifactId, Arc<ArtifactGate>>>; SHARDS]>,
+    shards: Arc<[Mutex<HashMap<ArtifactId, Weak<ArtifactGate>>>; SHARDS]>,
 }
 
 #[derive(Default)]
@@ -57,7 +66,7 @@ struct ArtifactState {
 pub struct ArtifactLockGuard {
     table: ArtifactSyncLock,
     artifact: ArtifactId,
-    gate: Arc<ArtifactGate>,
+    gate: Option<Arc<ArtifactGate>>,
     exclusive: bool,
 }
 
@@ -68,12 +77,30 @@ impl ArtifactSyncLock {
         }
     }
 
-    /// Locks `artifact` for a read or an `fsync`.
-    pub fn lock_shared(
+    /// Locks every artifact an effect names, in ascending identity order. An
+    /// artifact named twice is locked once, exclusively if either naming is.
+    pub fn lock_all(
         &self,
-        _held: &impl HeldIoPermit,
-        artifact: ArtifactId,
-    ) -> ArtifactLockGuard {
+        held: &impl HeldIoPermit,
+        artifacts: &[(ArtifactId, ArtifactAccess)],
+    ) -> Vec<ArtifactLockGuard> {
+        let mut ordered = artifacts.to_vec();
+        ordered.sort_unstable();
+        // Sorted by identity then access, so the last of each run is the
+        // strongest access that artifact was named with.
+        ordered.reverse();
+        ordered.dedup_by_key(|(artifact, _)| *artifact);
+        ordered.reverse();
+        ordered
+            .into_iter()
+            .map(|(artifact, access)| match access {
+                ArtifactAccess::Shared => self.lock_shared(held, artifact),
+                ArtifactAccess::Exclusive => self.lock_exclusive(held, artifact),
+            })
+            .collect()
+    }
+
+    fn lock_shared(&self, _held: &impl HeldIoPermit, artifact: ArtifactId) -> ArtifactLockGuard {
         let gate = self.gate(artifact);
         let mut state = lock(&gate.state);
         while state.writer || state.writers_waiting > 0 {
@@ -87,12 +114,7 @@ impl ArtifactSyncLock {
         self.guard(artifact, gate, false)
     }
 
-    /// Locks `artifact` for an in-place overwrite, truncation or reclaim.
-    pub fn lock_exclusive(
-        &self,
-        _held: &impl HeldIoPermit,
-        artifact: ArtifactId,
-    ) -> ArtifactLockGuard {
+    fn lock_exclusive(&self, _held: &impl HeldIoPermit, artifact: ArtifactId) -> ArtifactLockGuard {
         let gate = self.gate(artifact);
         let mut state = lock(&gate.state);
         state.writers_waiting += 1;
@@ -108,14 +130,20 @@ impl ArtifactSyncLock {
         self.guard(artifact, gate, true)
     }
 
-    /// Artifacts with a held or awaited lock.
-    pub fn tracked_artifacts(&self) -> usize {
+    /// Artifacts the table still has an entry for.
+    #[cfg(test)]
+    pub(super) fn tracked_artifacts(&self) -> usize {
         self.shards.iter().map(|shard| lock(shard).len()).sum()
     }
 
     fn gate(&self, artifact: ArtifactId) -> Arc<ArtifactGate> {
         let mut shard = lock(&self.shards[artifact.shard()]);
-        Arc::clone(shard.entry(artifact).or_default())
+        if let Some(gate) = shard.get(&artifact).and_then(Weak::upgrade) {
+            return gate;
+        }
+        let gate = Arc::new(ArtifactGate::default());
+        shard.insert(artifact, Arc::downgrade(&gate));
+        gate
     }
 
     fn guard(
@@ -127,7 +155,7 @@ impl ArtifactSyncLock {
         ArtifactLockGuard {
             table: self.clone(),
             artifact,
-            gate,
+            gate: Some(gate),
             exclusive,
         }
     }
@@ -139,36 +167,30 @@ impl Default for ArtifactSyncLock {
     }
 }
 
-impl ArtifactLockGuard {
-    pub const fn artifact(&self) -> ArtifactId {
-        self.artifact
-    }
-
-    pub const fn is_exclusive(&self) -> bool {
-        self.exclusive
-    }
-}
-
 impl Drop for ArtifactLockGuard {
     fn drop(&mut self) {
-        let mut state = lock(&self.gate.state);
+        let Some(gate) = self.gate.take() else {
+            return;
+        };
+        let mut state = lock(&gate.state);
         if self.exclusive {
             state.writer = false;
         } else {
             state.readers -= 1;
         }
-        let idle = !state.writer && state.readers == 0 && state.writers_waiting == 0;
         drop(state);
-        self.gate.changed.notify_all();
-        if !idle {
+        gate.changed.notify_all();
+        let weak = Arc::downgrade(&gate);
+        drop(gate);
+        if weak.strong_count() != 0 {
             return;
         }
-        // Clones are taken only under the shard mutex, so two strong owners
-        // here are the table and this guard: nobody else can reach the gate.
+        // The last strong reference is gone, so no guard or waiter can reach
+        // this gate again: retire its entry unless a fresh gate replaced it.
         let mut shard = lock(&self.table.shards[self.artifact.shard()]);
         if shard
             .get(&self.artifact)
-            .is_some_and(|gate| Arc::ptr_eq(gate, &self.gate) && Arc::strong_count(gate) == 2)
+            .is_some_and(|entry| entry.ptr_eq(&weak) && entry.strong_count() == 0)
         {
             shard.remove(&self.artifact);
         }

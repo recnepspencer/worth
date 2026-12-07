@@ -21,6 +21,7 @@ impl PhysicalWorkExecutor {
             coordinate,
             mut destination,
         } = command;
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(None)?;
         let physical = PhysicalRecordArtifactTree::new(&self.media).read_scheduled_exact_at(
             coordinate,
@@ -29,6 +30,7 @@ impl PhysicalWorkExecutor {
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
+        drop(effect);
         let outcome = match physical {
             ScheduledArtifactRangeReadOutcome::Completed(completed) => {
                 #[cfg(feature = "certification-test-authority")]

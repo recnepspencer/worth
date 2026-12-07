@@ -21,6 +21,7 @@ impl PhysicalWorkExecutor {
         let coordinate = claim.frames()[0].coordinate();
         let payload_digest: [u8; 32] =
             Sha256::digest(claim.frame_bytes(0).expect("validated writeback claim")).into();
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let writeback = PhysicalScheduledWriteback::admit(claim, plan)
             .expect("canonical writeback command was validated before dispatch");
@@ -42,6 +43,7 @@ impl PhysicalWorkExecutor {
             &PhysicalRecordArtifactTree::new(&self.media),
             BackendQueueExecutionAdaptation::None,
         );
+        drop(effect);
         let physical = match physical {
             Err(outcome) => *outcome,
             Ok(effect) => {

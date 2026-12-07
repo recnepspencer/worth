@@ -25,6 +25,23 @@ waiting in `executor::IoPermitGate`:
 - Maintenance scopes are counted by the gate: shutdown fences new scopes and
   quiescence means none is open.
 
+## Where production enters it
+
+- Every dispatched Store command (`instance/executor/*`) takes an
+  `AdmittedEffect` before any effect, its recovery journal included: a fair
+  permit in its queue plan's lane, then the artifact locks its effect
+  footprint names (shared for reads and barriers, exclusive otherwise). It
+  releases them as soon as its media call returns.
+- A WAL durability barrier that took effect crosses the commit point; the
+  `CommittedSettlement` it mints carries the barrier's recovery-record
+  retirement under a settlement priority permit.
+- Every maintenance pass (repack, evacuation, reclaim and their checkpoints)
+  runs in a `MaintenanceScope`, whose every funded step passes the executor's
+  safe point.
+- Store close and abort begin the executor's shutdown when they stop
+  admission, and wait for its quiescence before tearing residency and media
+  down. The release that empties the gate wakes that wait; it never polls.
+
 ## Run
 
 ```

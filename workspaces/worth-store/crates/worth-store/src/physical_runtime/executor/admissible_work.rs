@@ -24,15 +24,28 @@ impl IoLane {
 pub struct AdmissibleWork<'a> {
     lane: IoLane,
     deadline: Option<&'a MonotonicDeadline>,
-    cancel: &'a CancellationToken,
+    cancel: Option<&'a CancellationToken>,
 }
 
 impl<'a> AdmissibleWork<'a> {
+    /// Work its caller can cancel through `cancel`.
     pub const fn new(lane: IoLane, cancel: &'a CancellationToken) -> Self {
         Self {
             lane,
             deadline: None,
-            cancel,
+            cancel: Some(cancel),
+        }
+    }
+
+    /// Work no caller token governs: only executor shutdown, or a deadline
+    /// added with [`Self::with_deadline`], refuses it. A dispatched command
+    /// already checked its consumer's cancellation, and a request-funded pass
+    /// observes its request's stop at every funded step.
+    pub const fn shutdown_bound(lane: IoLane) -> Self {
+        Self {
+            lane,
+            deadline: None,
+            cancel: None,
         }
     }
 
@@ -52,13 +65,9 @@ impl<'a> AdmissibleWork<'a> {
         self.deadline
     }
 
-    pub const fn cancellation(&self) -> &'a CancellationToken {
-        self.cancel
-    }
-
     /// The pre-effect refusal this work observes now, if any.
     pub fn check_before_effects(&self) -> Result<(), ExecutorRefusal> {
-        if self.cancel.is_cancelled() {
+        if self.cancel.is_some_and(CancellationToken::is_cancelled) {
             return Err(ExecutorRefusal::Cancelled);
         }
         match self.deadline {

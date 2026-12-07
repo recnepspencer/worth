@@ -22,6 +22,7 @@ impl PhysicalWorkExecutor {
     {
         let scope = reclamation_scope(&command);
         let target = recovery_target(scope);
+        let effect = self.admit_effect(&command.work)?;
         let (dispatched, plan) = command.work.into_execution_parts(None)?;
         let prepared = self.prepare_effect_recovery(&dispatched, target, None)?;
         let artifact = wal_artifact(scope);
@@ -31,6 +32,7 @@ impl PhysicalWorkExecutor {
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
+        drop(effect);
         let (outcome, recovery) = match physical {
             ScheduledArtifactTreePublicationEffectOutcome::Completed(completed) => {
                 let operation = completed.physical().operation();

@@ -86,6 +86,7 @@ impl PhysicalWorkExecutor {
             extent_allocation: _,
         } = command;
         let durability = write_durability(work.intent().durability());
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let prepared = match &destination {
             RangeDestination::MayBeRead => self.prepare_effect_recovery(
@@ -118,6 +119,7 @@ impl PhysicalWorkExecutor {
                 durability,
             )
         };
+        drop(effect);
         if matches!(
             physical,
             ScheduledArtifactRangeWriteOutcome::DeniedBeforeEffect(_)

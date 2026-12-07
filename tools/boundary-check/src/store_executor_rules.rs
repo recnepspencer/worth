@@ -11,7 +11,7 @@ use crate::{
     inputs::Inputs,
     lexical::tokens,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SEAL: &str = "store-executor-seal.toml";
 
@@ -35,12 +35,13 @@ fn signal_residue(input: &Inputs, seal: &toml::Value) -> Vec<Diagnostic> {
     };
     let root = string(signal, "source_root");
     let allowed = strings(signal, "residual_sources");
+    let mut unseen: BTreeSet<&str> = allowed.iter().map(String::as_str).collect();
     let mut violations = Vec::new();
     for (path, source) in rust_sources(input, root) {
         let names = tokens(source)
             .iter()
             .any(|token| token.text == "worth_signal");
-        let listed = allowed.iter().any(|entry| entry == path);
+        let listed = unseen.remove(path);
         if names && !listed {
             violations.push(diagnostic(
                 Code::StoreExecutor,
@@ -55,6 +56,13 @@ fn signal_residue(input: &Inputs, seal: &toml::Value) -> Vec<Diagnostic> {
             ));
         }
     }
+    violations.extend(unseen.into_iter().map(|path| {
+        diagnostic(
+            Code::StoreExecutor,
+            path,
+            "residual source is not a Rust source under the seal's source root; remove it from the seal",
+        )
+    }));
     let manifest = string(signal, "manifest");
     let dependency = string(signal, "dependency");
     if allowed.is_empty() && depends_on(input, manifest, dependency) {
@@ -79,7 +87,13 @@ fn try_lock_residue(input: &Inputs, seal: &toml::Value) -> Vec<Diagnostic> {
         let count = entry.get("count").and_then(toml::Value::as_integer);
         match count.and_then(|count| usize::try_from(count).ok()) {
             Some(count) if count > 0 && !sealed.iter().any(|root| under(path, root)) => {
-                allowed.insert(path, count);
+                if allowed.insert(path, count).is_some() {
+                    violations.push(diagnostic(
+                        Code::StoreExecutor,
+                        path,
+                        "a try_lock allowance names its path more than once; keep one entry",
+                    ));
+                }
             }
             _ => violations.push(diagnostic(
                 Code::StoreExecutor,
