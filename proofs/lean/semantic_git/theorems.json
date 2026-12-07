@@ -796,11 +796,11 @@
     },
     {
       "name": "SemanticGit.SessionDurableCompletesOnce.sealed_draft_is_immutable",
-      "type": "∀ (review next : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), review.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_ → review.accept step = Except.ok next → next.digest = review.digest ∧ next.resolutions = review.resolutions ∧ next.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_"
+      "type": "∀ (review next : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), review.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_ → review.accept step = Except.ok next → review.extendsBinding next ∧ next.resolutions = review.resolutions ∧ next.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_"
     },
     {
       "name": "SemanticGit.SessionDurableCompletesOnce.sealed_draft_survives_every_history",
-      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (steps : List SemanticGit.SessionDurableCompletesOnce.Step), review.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_ → (List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step review steps).digest = review.digest ∧ (List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step review steps).resolutions = review.resolutions"
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (steps : List SemanticGit.SessionDurableCompletesOnce.Step), review.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_ → review.extendsBinding (List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step review steps) ∧ (List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step review steps).resolutions = review.resolutions"
     },
     {
       "name": "SemanticGit.SessionDurableCompletesOnce.check_needs_live_session",
@@ -809,6 +809,10 @@
     {
       "name": "SemanticGit.SessionDurableCompletesOnce.ended_session_is_final",
       "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.settled ∨ review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.cancelled → ∃ (denial : SemanticGit.SessionDurableCompletesOnce.Denial), review.accept step = Except.error denial"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.bound_landing_matches",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (revision commit candidate : Nat), review.candidate = Option.some candidate → review.check (SemanticGit.SessionDurableCompletesOnce.Step.land revision commit) = Except.ok () → commit = candidate"
     },
     {
       "name": "SemanticGit.SessionDurableCompletesOnce.landing_settles",
@@ -840,7 +844,7 @@
     },
     {
       "name": "SemanticGit.SessionDurableCompletesOnce.settled_session_is_reachable",
-      "type": "List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step SemanticGit.SessionDurableCompletesOnce.twoConflicts [SemanticGit.SessionDurableCompletesOnce.Step.resolve 0 0 1, SemanticGit.SessionDurableCompletesOnce.Step.resolve 1 1 0, SemanticGit.SessionDurableCompletesOnce.Step.sealDraft 2 3, SemanticGit.SessionDurableCompletesOnce.Step.submit 3, SemanticGit.SessionDurableCompletesOnce.Step.begin 4, SemanticGit.SessionDurableCompletesOnce.Step.land 5 50] = { phase := SemanticGit.SessionDurableCompletesOnce.Phase.settled, revision := 6, conflicts := 2, resolutions := [(0, 1), (1, 0)], digest := Option.some 3, settling := Bool.true, landed := Option.some (5, 50) }"
+      "type": "List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step SemanticGit.SessionDurableCompletesOnce.twoConflicts [SemanticGit.SessionDurableCompletesOnce.Step.resolve 0 0 1, SemanticGit.SessionDurableCompletesOnce.Step.resolve 1 1 0, SemanticGit.SessionDurableCompletesOnce.Step.sealDraft 2 3, SemanticGit.SessionDurableCompletesOnce.Step.submit 3, SemanticGit.SessionDurableCompletesOnce.Step.materialize 4 70 7, SemanticGit.SessionDurableCompletesOnce.Step.begin 5, SemanticGit.SessionDurableCompletesOnce.Step.land 6 70] = { phase := SemanticGit.SessionDurableCompletesOnce.Phase.settled, revision := 7, conflicts := 2, resolutions := [(0, 1), (1, 0)], digest := Option.some 7, candidate := Option.some 70, settling := Bool.true, landed := Option.some (6, 70) }"
     },
     {
       "name": "SemanticGit.SessionDurableCompletesOnce.settled_promotion_is_reachable",

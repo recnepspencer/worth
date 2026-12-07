@@ -14,6 +14,7 @@ struct ResolvedLiveHead<'a> {
 struct PrimaryCommitEdge {
     authoring_branch: BranchId,
     primary_parent: Option<CommitId>,
+    selected_on_branch: bool,
 }
 
 impl WorldSelectionReplay {
@@ -61,6 +62,9 @@ impl WorldSelectionReplay {
                     .map(|artifact| PrimaryCommitEdge {
                         authoring_branch: artifact.identity().authoring_branch().clone(),
                         primary_parent: artifact.parentage().as_slice().first().copied(),
+                        selected_on_branch: inputs
+                            .history
+                            .was_readmitted_navigation_target(branch, commit),
                     })
             };
             let consult = || {
@@ -160,13 +164,10 @@ fn same_head(a: &ResolvedLiveHead<'_>, b: &ResolvedLiveHead<'_>) -> bool {
 /// Proves that `older` strictly precedes `newer` along `branch`'s own linear
 /// primary-predecessor chain:
 /// - Walks ONLY `parents[0]` (never merge side-parents `parents[1..]`).
-/// - Requires every intermediate commit along the chain to exist in `history`
-///   and be authored on `branch` (a commit authored on a foreign branch can be
-///   the exact fork-base `older` reached via a primary edge from `branch`, but
-///   is never walked past into foreign branch history).
+/// - Walks commits authored on `branch` or selected there by a readmitted
+///   navigation. A primary edge can also reach an exact foreign fork base.
 /// - Accepts `older = None` (Empty) ONLY when the complete primary chain from
-///   `newer` terminates without missing links at a root commit authored on
-///   `branch` whose primary parent is `None`.
+///   `newer` follows those rules and terminates at a root with no primary parent.
 fn is_owning_branch_linear_ancestor(
     branch: &BranchId,
     older: Option<CommitId>,
@@ -190,7 +191,7 @@ fn is_owning_branch_linear_ancestor(
                 let Some(edge) = lookup(current) else {
                     return Ok(Break(false));
                 };
-                if &edge.authoring_branch != branch {
+                if &edge.authoring_branch != branch && !edge.selected_on_branch {
                     return Ok(Break(false));
                 }
                 Ok(match (older, edge.primary_parent) {
@@ -230,6 +231,7 @@ mod tests {
         PrimaryCommitEdge {
             authoring_branch: BranchId(branch.to_owned()),
             primary_parent: primary_parent.map(CommitId),
+            selected_on_branch: false,
         }
     }
 
@@ -271,6 +273,33 @@ mod tests {
             run_selector(&feat, &[Some(CommitId(1)), Some(CommitId(4))], &edges),
             "pre-fork ancestor on foreign branch must fail closed",
         );
+    }
+
+    #[test]
+    fn a_foreign_candidate_advances_a_shared_native_branch_only_with_navigation_evidence() {
+        let main = BranchId("main".to_owned());
+        let candidate = CommitId(3);
+        let preview = Some(CommitId(1));
+        let advanced = CommitId(4);
+        let mut edges = BTreeMap::from([
+            (CommitId(1), edge("main", None)),
+            (CommitId(2), edge("main", Some(1))),
+            (candidate, edge("review", Some(2))),
+            (advanced, edge("main", Some(3))),
+        ]);
+        for tip in [candidate, advanced] {
+            assert_corrupt_checkpoint(
+                run_selector(&main, &[preview, Some(tip)], &edges),
+                "an unnavigated foreign commit interrupts the primary chain",
+            );
+        }
+        edges.get_mut(&candidate).unwrap().selected_on_branch = true;
+        for tip in [candidate, advanced] {
+            assert_eq!(
+                run_selector(&main, &[preview, Some(tip)], &edges).unwrap(),
+                1
+            );
+        }
     }
 
     #[test]

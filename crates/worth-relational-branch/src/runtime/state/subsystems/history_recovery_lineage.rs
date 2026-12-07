@@ -200,6 +200,11 @@ impl HistorySubsystem {
             .insert(commit);
     }
 
+    /// Whether recovery admitted this branch's selection of this exact commit.
+    pub fn was_readmitted_navigation_target(&self, branch: &BranchId, commit: CommitId) -> bool {
+        self.recovered_branch_lineage.selected(branch, commit)
+    }
+
     fn recovered_lineage_parent(&self, branch: &BranchId) -> Option<Option<BranchId>> {
         self.recovered_branch_lineage
             .parents

@@ -74,6 +74,8 @@ def stepNamed (j : Json) : Except String Step := do
     return .resolve (← revision.getNat?) (← conflict.getNat?) (← choice.getNat?)
   | [.str "seal", revision, digest] => return .sealDraft (← revision.getNat?) (← digest.getNat?)
   | [.str "submit", revision] => return .submit (← revision.getNat?)
+  | [.str "materialize", revision, candidate, digest] =>
+    return .materialize (← revision.getNat?) (← candidate.getNat?) (← digest.getNat?)
   | [.str "cancel", revision] => return .cancel (← revision.getNat?)
   | [.str "begin", revision] => return .begin (← revision.getNat?)
   | [.str "land", revision, commit] => return .land (← revision.getNat?) (← commit.getNat?)
@@ -110,6 +112,7 @@ def checkSession (line : String) : Except String String := do
       pure (some (← revision.getNat?, ← commit.getNat?))
   let observed : Review := ⟨review.phase, ← (← final.getObjVal? "revision").getNat?, conflicts,
     ← natPairs final "resolutions", ← optionalNat (← final.getObjVal? "digest"),
+    ← optionalNat (← final.getObjVal? "candidate"),
     ← (← final.getObjVal? "settling").getBool?, landed⟩
   if (← (← final.getObjVal? "phase").getStr?) ≠ phaseWord review.phase || observed ≠ review then
     throw s!"{line}: model final {repr review}"

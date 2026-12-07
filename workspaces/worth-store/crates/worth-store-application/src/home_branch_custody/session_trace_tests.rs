@@ -62,16 +62,17 @@ fn audit(revision: u64) -> HomeBranchAudit {
 /// One review record, as the trace names it and as the ledger takes it.
 fn review_step(
     choices: &mut Choices,
-    review: HomeReviewId,
-    current: u64,
+    entry: &HomeReviewEntry,
     step: u64,
 ) -> (String, CustodyRecord) {
+    let review = entry.id;
+    let current = entry.revision;
     let revision = match choices.below(4) {
         0 => current.saturating_sub(1),
         1 => current + 1,
         _ => current,
     };
-    match choices.below(8) {
+    match choices.below(9) {
         0 | 1 => {
             let conflict = choices.below(3) as u32;
             let choice = choices.below(2) as u8;
@@ -121,7 +122,11 @@ fn review_step(
             },
         ),
         6 => {
-            let (landed, commit) = (5 + choices.below(2), 100 + step);
+            let landed = 5 + choices.below(2);
+            let commit = match entry.candidate {
+                Some(candidate) if choices.below(2) == 0 => candidate.review_branch_head,
+                _ => 100 + step,
+            };
             (
                 format!(r#"["land",{landed},{commit}]"#),
                 CustodyRecord::SettlementLanded {
@@ -132,10 +137,28 @@ fn review_step(
                 },
             )
         }
-        _ => (
+        7 => (
             r#"["void"]"#.to_owned(),
             CustodyRecord::SettlementVoided { review },
         ),
+        _ => {
+            let candidate = 70 + step;
+            let digest = 7 + choices.below(2) as u8;
+            (
+                format!(r#"["materialize",{revision},{candidate},{digest}]"#),
+                CustodyRecord::ReviewMaterialized {
+                    review,
+                    revision,
+                    candidate: HomeReviewCandidate {
+                        review_branch: 3,
+                        review_branch_head: candidate,
+                        branch_revision: 6,
+                        frontier_pin: worth_runtime_world::facade::PinId::from_retention_owner(257),
+                    },
+                    digest: [digest; 32],
+                },
+            )
+        }
     }
 }
 
@@ -148,6 +171,9 @@ fn review_state(entry: &HomeReviewEntry) -> String {
     let digest = entry
         .digest
         .map_or("null".to_owned(), |digest| digest[0].to_string());
+    let candidate = entry.candidate.map_or("null".to_owned(), |candidate| {
+        candidate.review_branch_head.to_string()
+    });
     let settlement = entry.settlement.as_ref();
     let landed = settlement
         .and_then(|settled| settled.landed)
@@ -155,7 +181,7 @@ fn review_state(entry: &HomeReviewEntry) -> String {
             format!("[{revision},{commit}]")
         });
     format!(
-        r#"{{"phase":"{}","revision":{},"resolutions":[{}],"digest":{digest},"settling":{},"landed":{landed}}}"#,
+        r#"{{"phase":"{}","revision":{},"resolutions":[{}],"digest":{digest},"candidate":{candidate},"settling":{},"landed":{landed}}}"#,
         phase_word(entry.phase),
         entry.revision,
         resolutions.join(","),
@@ -168,6 +194,7 @@ fn review_sessions_compare_and_swap_their_revision() {
     let mut trace = String::new();
     let mut choices = Choices(0x5e55_1011);
     let mut outcomes = std::collections::BTreeSet::new();
+    let mut bound_landings = std::collections::BTreeSet::new();
     for conflicts in 0..3u32 {
         for run in 0..1500u32 {
             let mut ledger = CustodyLedger::default();
@@ -175,10 +202,16 @@ fn review_sessions_compare_and_swap_their_revision() {
             let review = HomeReviewId(record(&mut ledger, opening).unwrap());
             let mut steps = Vec::new();
             for step in 0..9 {
-                let current = ledger.review(review).unwrap().revision;
-                let (word, taken) = review_step(&mut choices, review, current, step);
+                let entry = ledger.review(review).unwrap();
+                let (word, taken) = review_step(&mut choices, entry, step);
+                let lands_bound_review = entry.phase == HomeReviewPhase::Settling
+                    && entry.candidate.is_some()
+                    && matches!(taken, CustodyRecord::SettlementLanded { .. });
                 let held = ledger.holds(&taken);
                 let result = denial_word(&record(&mut ledger, taken));
+                if lands_bound_review {
+                    bound_landings.insert(result.clone());
+                }
                 outcomes.insert(result.split(' ').next().unwrap().to_owned());
                 steps.push(format!(
                     r#"{{"step":{word},"held":{held},"result":"{result}"}}"#
@@ -203,6 +236,10 @@ fn review_sessions_compare_and_swap_their_revision() {
     ] {
         assert!(outcomes.contains(outcome), "no step was {outcome}");
     }
+    assert_eq!(
+        bound_landings,
+        ["malformed".to_owned(), "ok".to_owned()].into()
+    );
     write_trace("review_session.ndjson", &trace);
 }
 

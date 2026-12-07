@@ -66,7 +66,7 @@ The native checkpoint reader admits an inherited commit by following
 strictly decreasing first-parent edges from the immutable fork point.
 
 proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:79-104 sha256:fc6b249baef474bb95bbb0283c6ee6cdb89bf8909271f64c5412e9b0303e717b
-proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:138-259 sha256:9d06a821cec85a359d601ee6e26afd4a31d5bbc86a085bbd0e62565a27bf5443
+proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:138-264 sha256:54a3a7b925769a17f326182b29e08b1b9b0a2c8effe3874a20c372950f0c7306
 proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage/fork_walk_step.rs:5-25 sha256:f311600bde60c1a0dbcf17ffe7e842c12641c4f479c463d273f536bc0abb9a88
 -/
 
