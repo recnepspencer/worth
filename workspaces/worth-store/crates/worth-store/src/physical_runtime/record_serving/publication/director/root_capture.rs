@@ -3,7 +3,7 @@
 use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest};
 
 use super::RecordPublicationDirector;
-use crate::physical_runtime::durability::CommittedOverlaySnapshot;
+use crate::physical_runtime::durability::CommittedRoot;
 use std::sync::Arc;
 
 impl RecordPublicationDirector {
@@ -20,7 +20,7 @@ impl RecordPublicationDirector {
     }
 
     /// Observes the selected root's immutable metadata without pinning it.
-    pub(in crate::physical_runtime) fn committed_snapshot(&self) -> Arc<CommittedOverlaySnapshot> {
+    pub(in crate::physical_runtime) fn committed_snapshot(&self) -> Arc<CommittedRoot> {
         self.root_owner.committed_snapshot()
     }
 
@@ -33,7 +33,7 @@ impl RecordPublicationDirector {
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         (
-            Arc<CommittedOverlaySnapshot>,
+            Arc<CommittedRoot>,
             crate::physical_runtime::stability::PhysicalRootReadLease,
         ),
         crate::physical_runtime::PhysicalCheckpointReadProtectionDenial,
@@ -45,7 +45,7 @@ impl RecordPublicationDirector {
         &self,
     ) -> Result<
         (
-            Arc<CommittedOverlaySnapshot>,
+            Arc<CommittedRoot>,
             crate::physical_runtime::stability::PhysicalRootReadLease,
         ),
         crate::physical_runtime::PhysicalReadProtectionDenial,

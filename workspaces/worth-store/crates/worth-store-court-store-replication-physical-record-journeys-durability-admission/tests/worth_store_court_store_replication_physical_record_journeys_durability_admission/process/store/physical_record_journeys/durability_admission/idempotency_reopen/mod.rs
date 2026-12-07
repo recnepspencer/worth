@@ -259,10 +259,6 @@ fn indeterminate_fate_compacts_and_reopen_blocks_ordinary_retry() {
     };
     assert_eq!(fate.mutation_identity(), expected_identity);
     assert_eq!(
-        fate.diagnostic_evidence().mutation_identity(),
-        expected_identity
-    );
-    assert_eq!(
         fate.stage(),
         worth_store::physical_runtime::PhysicalMutationIndeterminateStage::DataDispatch
     );

@@ -200,7 +200,7 @@ impl CheckpointCustodyState {
 /// storage the checkpoint stream must carry.
 pub(in crate::physical_runtime) struct SelectedCheckpointCustodySnapshot {
     checkpoint: PhysicalCheckpointIdentity,
-    root: DurablePhysicalRootManifest,
+    root: crate::physical_runtime::durability::MaterializedRoot,
     root_sha256: [u8; 32],
     storage: Arc<SealedCheckpointStorage>,
 }
@@ -211,6 +211,13 @@ impl SelectedCheckpointCustodySnapshot {
     }
 
     pub(in crate::physical_runtime) fn root(&self) -> &DurablePhysicalRootManifest {
+        self.root.manifest()
+    }
+
+    /// The root this checkpoint certifies: always the root on media.
+    pub(in crate::physical_runtime) fn materialized_root(
+        &self,
+    ) -> &crate::physical_runtime::durability::MaterializedRoot {
         &self.root
     }
 
@@ -266,7 +273,8 @@ impl PhysicalCurrentRootOwner {
         let mut guard = self.lock_publication_state();
         let state = &mut *guard;
         // A checkpoint certifies only the root published on media.
-        let root = state.durable_root.clone();
+        let materialized = state.durable_root.clone();
+        let root = materialized.manifest();
         let tier = match &state.checkpoint_custody {
             CheckpointCustodyState::ReleaseCertificatePending { .. } => {
                 return Err(CheckpointCustodyDenial::ReleaseCertificateUnavailable);
@@ -297,16 +305,16 @@ impl PhysicalCurrentRootOwner {
             .ok_or(CheckpointCustodyDenial::ReleaseCertificateUnavailable)?;
         let root_sha256 = Sha256::digest(&observer.scratch).into();
         if let Some(basis) = tier {
-            let payload = basis.bind(checkpoint, &root, root_sha256)?;
+            let payload = basis.bind(checkpoint, root, root_sha256)?;
             observer.scratch = payload
                 .encode_in_reserved(std::mem::take(&mut observer.scratch))
                 .ok_or(CheckpointCustodyDenial::ReleaseCertificateUnavailable)?;
             observer.push(CheckpointCertificateKind::TierEpoch)?;
         }
-        ledger.materialize_certificates(checkpoint, &root, root_sha256, &mut preparation)?;
+        ledger.materialize_certificates(checkpoint, root, root_sha256, &mut preparation)?;
         Ok(SelectedCheckpointCustodySnapshot {
             checkpoint,
-            root,
+            root: materialized,
             root_sha256,
             storage: Arc::new(SealedCheckpointStorage::from_prepared(preparation)),
         })

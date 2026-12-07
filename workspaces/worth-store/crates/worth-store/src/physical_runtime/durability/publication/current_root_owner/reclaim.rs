@@ -381,7 +381,10 @@ impl PhysicalCurrentRootOwner {
                 return Err(PhysicalRootPublicationTransitionDenial::ReclaimFenced);
             }
         }
-        self.transition
-            .begin(identity, state.published_current()?, source_root)
+        self.transition.begin_over_materialized(
+            identity,
+            state.materialized_current()?,
+            source_root,
+        )
     }
 }

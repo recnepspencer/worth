@@ -62,6 +62,9 @@ pub(super) struct AdmittedPhysicalCheckpointCapture {
     basis: PhysicalCheckpointCaptureBasis,
     session: PhysicalDirtyGenerationCaptureSession,
     custody: Option<crate::physical_runtime::durability::SelectedCheckpointCustodySnapshot>,
+    /// The checkpoint certifies the root on media, so the WAL below its
+    /// boundary may be truncated only against that materialized root.
+    wal_truncation: crate::physical_runtime::durability::WalTruncationBound,
 }
 
 impl PhysicalCheckpointCaptureBasis {
@@ -186,8 +189,16 @@ impl PhysicalCheckpointCaptureOwner {
             )
         })?;
         let identity = self.next_identity()?;
-        let (root, custody) = match publication.checkpoint_custody_snapshot(identity) {
-            Ok(snapshot) => (snapshot.root().clone(), Some(snapshot)),
+        let (root, wal_truncation, custody) = match publication
+            .checkpoint_custody_snapshot(identity)
+        {
+            Ok(snapshot) => (
+                snapshot.root().clone(),
+                crate::physical_runtime::durability::truncate_wal_below(
+                    snapshot.materialized_root(),
+                ),
+                Some(snapshot),
+            ),
             Err(crate::physical_runtime::durability::CheckpointCustodyDenial::Backing(cause)) => {
                 return Err(PhysicalCheckpointCaptureFailure::before_candidate(
                     PhysicalCheckpointCaptureFailureKind::CheckpointCustodyBacking(cause),
@@ -229,6 +240,7 @@ impl PhysicalCheckpointCaptureOwner {
             basis: PhysicalCheckpointCaptureBasis::new(source, self.policy),
             session,
             custody,
+            wal_truncation,
         })
     }
 

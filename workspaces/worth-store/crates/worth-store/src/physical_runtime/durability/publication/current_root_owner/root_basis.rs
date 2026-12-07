@@ -11,7 +11,10 @@ impl PhysicalCurrentRootOwner {
     }
 
     pub(in crate::physical_runtime) fn published_root(&self) -> DurablePhysicalRootManifest {
-        self.lock_publication_state().durable_root.clone()
+        self.lock_publication_state()
+            .durable_root
+            .manifest()
+            .clone()
     }
 
     pub(in crate::physical_runtime) fn into_recovery_root_basis(
@@ -19,9 +22,8 @@ impl PhysicalCurrentRootOwner {
     ) -> crate::physical_runtime::PhysicalRecoveryRootBasis {
         let state = self.lock_publication_state();
         crate::physical_runtime::PhysicalRecoveryRootBasis::new(
-            state.durable_root.clone(),
+            state.durable_root.manifest().clone(),
             state.previous_root.clone(),
-            state.namespace_evidence,
         )
     }
 }

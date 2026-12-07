@@ -43,10 +43,10 @@ mod mutation_example {
             TransitionOutcome::Success(PhysicalMutationPreparationSuccess::ProvenNoEffect(
                 fate,
             )) => {
-                let _diagnostic = fate.diagnostic_evidence();
+                let _diagnostic = fate.mutation_identity();
             }
             TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Indeterminate(fate)) => {
-                let _diagnostic = fate.diagnostic_evidence();
+                let _diagnostic = fate.mutation_identity();
             }
             TransitionOutcome::Denied(_)
             | TransitionOutcome::Deferred(_)
@@ -67,10 +67,10 @@ mod mutation_example {
                 let _cost = acknowledgment.performance_evidence();
             }
             PhysicalMutationOutcome::ProvenNoEffect(fate) => {
-                let _diagnostic = fate.diagnostic_evidence();
+                let _diagnostic = fate.mutation_identity();
             }
             PhysicalMutationOutcome::Indeterminate(fate) => {
-                let _diagnostic = fate.diagnostic_evidence();
+                let _diagnostic = fate.mutation_identity();
             }
         }
     }

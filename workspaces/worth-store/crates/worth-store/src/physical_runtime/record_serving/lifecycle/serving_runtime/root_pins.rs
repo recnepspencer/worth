@@ -44,7 +44,10 @@ impl ServingPhysicalRuntime {
         root: DurablePhysicalRootManifest,
     ) -> Result<PhysicalRecordReader, PhysicalReadProtectionDenial> {
         let lease = self.root_protection().capture(&root)?;
-        Ok(self.reader_from_captured_root(std::sync::Arc::new(root.into()), lease))
+        Ok(self.reader_from_captured_root(
+            std::sync::Arc::new(crate::physical_runtime::durability::CommittedRoot::on_media(root)),
+            lease,
+        ))
     }
 
     /// Replay the pin journal before this runtime is handed out. A Store

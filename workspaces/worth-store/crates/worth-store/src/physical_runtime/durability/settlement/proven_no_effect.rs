@@ -109,10 +109,4 @@ impl ProvenNoEffectPhysicalMutation {
     pub const fn admission_detail(&self) -> Option<&PhysicalMutationPreSealAdmissionDetail> {
         self.admission_detail.as_ref()
     }
-
-    pub fn diagnostic_evidence(
-        &self,
-    ) -> crate::physical_runtime::ProvenNoEffectPhysicalMutationEvidence {
-        crate::physical_runtime::ProvenNoEffectPhysicalMutationEvidence::from_fate(self)
-    }
 }

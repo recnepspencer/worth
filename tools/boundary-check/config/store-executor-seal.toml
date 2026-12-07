@@ -111,7 +111,7 @@ count = 1
 
 [[try_lock.allowed]]
 path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/root_capture.rs"
-count = 2
+count = 1
 
 [[try_lock.allowed]]
 path = "workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/signal_overlay.rs"

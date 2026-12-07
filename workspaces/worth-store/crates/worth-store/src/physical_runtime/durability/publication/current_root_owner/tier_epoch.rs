@@ -2,10 +2,10 @@ use super::certificate_capacity::{CheckpointCustodyState, SealedTierEpochCustody
 use super::PhysicalCurrentRootOwner;
 use crate::physical_runtime::durability::{
     NamespaceDurableTierEpochRoot, PhysicalPublicationAdmissionDenial, PhysicalRetirementDenial,
-    PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
-    PhysicalRootPublicationTransitionDenial, RetainedPhysicalRoot,
+    PhysicalRootNamespaceDurabilityEvidence, PhysicalRootPublicationIdentity,
+    PhysicalRootPublicationTransition, PhysicalRootPublicationTransitionDenial,
 };
-use crate::physical_runtime::{PhysicalMutationIdentity, PhysicalRootNamespaceDurabilityEvidence};
+use crate::physical_runtime::PhysicalMutationIdentity;
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
     durable_frame_seal, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
@@ -81,7 +81,7 @@ impl PhysicalCurrentRootOwner {
             return Err(PhysicalRootPublicationTransitionDenial::CurrentRootMismatch);
         }
         self.transition
-            .begin(identity, state.published_current()?, source)
+            .begin_over_materialized(identity, state.materialized_current()?, source)
     }
 
     pub(in crate::physical_runtime) fn advance_tier_epoch_root(
@@ -142,7 +142,7 @@ impl PhysicalCurrentRootOwner {
         {
             return Err(PhysicalRetirementDenial::WalPlan);
         }
-        state.namespace_evidence = PhysicalRootNamespaceDurabilityEvidence::TierEpochCurrentRoot {
+        let evidence = PhysicalRootNamespaceDurabilityEvidence::TierEpoch {
             operation,
             epoch: intent.tier_epoch_start(),
             source_generation: source.generation(),
@@ -150,8 +150,9 @@ impl PhysicalCurrentRootOwner {
             replacement: durable.replacement,
             namespace_synchronization: durable.namespace,
         };
-        state.previous_root = Some(RetainedPhysicalRoot::from_manifest(source));
-        state.select_current(root, free);
+        state
+            .publish_replacing_successor(&source, root, free, evidence)
+            .map_err(|_| PhysicalRetirementDenial::WalPlan)?;
         durable.transition.release();
         Ok(())
     }

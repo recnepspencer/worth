@@ -77,7 +77,7 @@ pub struct PhysicalRecordReader {
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) access: AdmittedRecordAccessPolicy,
     pub(in crate::physical_runtime::record_serving) current_root:
-        std::sync::Arc<crate::physical_runtime::durability::CommittedOverlaySnapshot>,
+        std::sync::Arc<crate::physical_runtime::durability::CommittedRoot>,
     pub(in crate::physical_runtime::record_serving) generation:
         crate::physical_runtime::LifecycleGeneration,
     pub(in crate::physical_runtime::record_serving) runtime:

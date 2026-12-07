@@ -280,6 +280,7 @@ fn still_published(state: &PhysicalCurrentRootState, displaced: &DisplacedArtifa
             generation,
         } => state
             .durable_root
+            .manifest()
             .last_inline_segment()
             .is_some_and(|cell| {
                 cell.segment_id().get() == segment && cell.generation().get() == generation

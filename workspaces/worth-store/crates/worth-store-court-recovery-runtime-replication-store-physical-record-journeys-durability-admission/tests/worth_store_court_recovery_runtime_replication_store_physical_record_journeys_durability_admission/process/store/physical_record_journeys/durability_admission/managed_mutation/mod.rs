@@ -36,9 +36,6 @@ fn managed_mutation_completion_is_the_only_acknowledgment_source() {
     assert_eq!(acknowledgment.mutation_identity(), identity);
     assert_eq!(acknowledgment.completed_breadth().record_count(), 1);
     assert_eq!(acknowledgment.persisted_records().len(), 1);
-    let executed = acknowledgment.executed_boundary_evidence();
-    assert_eq!(executed.mutation_identity(), identity);
-    assert_eq!(executed.completed_breadth().record_count(), 1);
     let performance = acknowledgment.performance_evidence();
     assert_eq!(performance.mutation_identity(), identity);
     assert_eq!(performance.bytes_completed(), performance.bytes_requested());
@@ -124,10 +121,6 @@ fn cancellation_before_group_seal_is_accepted_and_proves_no_effect() {
             assert_eq!(
                 fate.cause(),
                 worth_store::physical_runtime::PhysicalMutationProvenNoEffectCause::CancelledBeforeGroupSeal
-            );
-            assert_eq!(
-                fate.diagnostic_evidence().mutation_identity(),
-                fate.mutation_identity()
             );
         }
         _ => panic!("accepted pre-effect cancellation must prove no effect"),

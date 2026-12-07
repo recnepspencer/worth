@@ -286,11 +286,6 @@ fn ordinary_mutation_outcomes_are_compile_bound() {
     worth_testkit_compiler::certification_semantic_denial(
         concat!(env!("CARGO_MANIFEST_DIR"), "/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/sources/worth_store/physical_runtime_authority/mutation_evidence_cannot_reenter_authority.rs"),
         "E0599",
-        &["into_acknowledgment", "PhysicalMutationExecutedBoundaryEvidence"],
-    ).expect("prebuilt semantic compiler denial");
-    worth_testkit_compiler::certification_semantic_denial(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/sources/worth_store/physical_runtime_authority/mutation_evidence_cannot_reenter_authority.rs"),
-        "E0599",
         &["into_acknowledgment", "PhysicalMutationPerformanceEvidence"],
     ).expect("prebuilt semantic compiler denial");
 }

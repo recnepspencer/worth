@@ -3,9 +3,8 @@ use worth_proof::{NonEmpty, UniqueVec};
 
 use crate::physical_runtime::{
     PhysicalDurabilityGroupBasis, PhysicalDurabilityGroupMemberBinding,
-    PhysicalGroupAppendAmplificationObservation, PhysicalMutationIdempotencyKeyIdentity,
-    PhysicalMutationIdentity, PhysicalWalMemberIdentity, PreparedPhysicalMutation,
-    WalAppendedPhysicalMutation,
+    PhysicalMutationIdempotencyKeyIdentity, PhysicalMutationIdentity, PhysicalWalMemberIdentity,
+    PreparedPhysicalMutation, WalAppendedPhysicalMutation,
 };
 
 const MEMBERSHIP_DOMAIN: &[u8] = b"store.physical.durability-group-membership.v1";
@@ -245,10 +244,6 @@ impl SealedPhysicalDurabilityGroupMembers {
 
     pub fn idempotency_identities(&self) -> &[PhysicalMutationIdempotencyKeyIdentity] {
         self.idempotency_identities.as_slice()
-    }
-
-    pub fn amplification_observation(&self) -> PhysicalGroupAppendAmplificationObservation {
-        PhysicalGroupAppendAmplificationObservation::for_appended_group(self)
     }
 
     pub fn into_members(self) -> NonEmpty<WalBarrierMember<WalAppendedPhysicalMutation>> {

@@ -2,7 +2,7 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/staging.rs:103-160 sha256:7cc8280e5df402738b04d1f2678c033e05324a488551b991f98c37227b7b45f3
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/identity.rs:61-88 sha256:7a17050c4c295467fb940c1c8d6657f59e1079067de307e6e2e29134713acd4b
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/staging/flush/mandatory.rs:18-48 sha256:556115c7019596f2886f72c1c15e64a119031e3d3318930c7fb643237a7e5434
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/advance.rs:43-88 sha256:4f5144bcf3bb909fb63c7fb25ee8ede8dd6a73f9a646181d323cfbddee1a6431
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/advance.rs:43-97 sha256:cf6984da6008842417497d9165437d70e91b888f9e13d673fc2a95c5e6d67cbd
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/stability/durable_pins/restore.rs:104-127 sha256:8ff31e1184ddccc186777c61a63649722ee663bab0f4d735074602e7ae1c369e
 // proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/execution_service.rs:242-255 sha256:2f45bb24f794eba117ef9144809b54fcabbe07311fa0433b2cbb9a55b3aaca43
 module DurableMutationPinProtocol {

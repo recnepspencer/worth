@@ -18,6 +18,7 @@ mod publication;
 pub(in crate::physical_runtime) use publication::RetirementClaim;
 pub use publication::{ReleaseCertificateCapacityDenial, SelectedReleaseHeadDenial};
 mod retention;
+mod root_state;
 pub(in crate::physical_runtime) use retention::PendingPublicationLease;
 pub(in crate::physical_runtime) use retention::PhysicalPublicationAdmission;
 pub(in crate::physical_runtime) use retention::PhysicalPublicationAdmissionDenial;
@@ -36,6 +37,14 @@ pub(in crate::physical_runtime) use retention::{
     RetiredArtifact, RetirementRecord, RetirementRemovalPermit,
 };
 pub use retention::{PhysicalReclaimBudget, PhysicalReclaimPass, PhysicalReclaimPassEnd};
+pub use root_state::{
+    plan_extent_copy, truncate_wal_below, CommittedRoot, ExtentCopySourceRoot, MaterializedRoot,
+    WalTruncationBound,
+};
+pub(in crate::physical_runtime) use root_state::{
+    DurableLineageLiveness, PhysicalRootNamespaceDurabilityEvidence, SuccessorRootTransition,
+    SuccessorRootTransitionDenial,
+};
 mod settlement;
 mod wal;
 
@@ -80,14 +89,13 @@ pub use checkpoint::{
 };
 pub(in crate::physical_runtime) use closeout::PhysicalIdempotencyCloseoutDenial;
 pub use closeout::{
-    PhysicalArtifactResidueClassification, PhysicalBackendDurabilityCloseoutEvidence,
-    PhysicalDurabilityCloseoutDenial, PhysicalDurabilityCloseoutOutcome,
-    PhysicalDurabilityRecoveryHandoff, PhysicalRecoveryAllocationAdmission,
-    PhysicalRecoveryAttemptBindingFact, PhysicalRecoveryCheckpointBasis,
-    PhysicalRecoveryCompletedMutationFact, PhysicalRecoveryOperationFact,
-    PhysicalRecoveryOperationFate, PhysicalRecoveryOperationFateCounts,
-    PhysicalRecoveryOperationFates, PhysicalRecoveryRootBasis, PhysicalRecoveryWalAttemptBinding,
-    PhysicalRecoveryWalSegment, PhysicalRecoveryWalTail, PhysicalRootNamespaceDurabilityEvidence,
+    PhysicalArtifactResidueClassification, PhysicalDurabilityCloseoutDenial,
+    PhysicalDurabilityCloseoutOutcome, PhysicalDurabilityRecoveryHandoff,
+    PhysicalRecoveryAllocationAdmission, PhysicalRecoveryAttemptBindingFact,
+    PhysicalRecoveryCheckpointBasis, PhysicalRecoveryCompletedMutationFact,
+    PhysicalRecoveryOperationFact, PhysicalRecoveryOperationFate,
+    PhysicalRecoveryOperationFateCounts, PhysicalRecoveryOperationFates, PhysicalRecoveryRootBasis,
+    PhysicalRecoveryWalAttemptBinding, PhysicalRecoveryWalSegment, PhysicalRecoveryWalTail,
 };
 pub(in crate::physical_runtime) use data::{
     join_dispatched_data, CompletionBoundPhysicalDataSettlement, PhysicalDataPlanBindingDenial,
@@ -105,13 +113,12 @@ pub use data::{
 pub use evidence_projection::{
     lower_physical_durability_performance_receipt, CheckpointPerformanceExpectation,
     CloseoutPerformanceExpectation, GroupCommitPerformanceExpectation,
-    IdempotencyPerformanceExpectation, IndeterminatePhysicalMutationEvidence,
-    PageBasisPerformanceExpectation, PhysicalDurabilityPerformanceClaim,
-    PhysicalDurabilityPerformanceContract, PhysicalDurabilityPerformanceEvidenceDenial,
-    PhysicalDurabilityPerformanceSummary, PhysicalIoPerformanceExpectation,
-    PhysicalMutationExecutedBoundaryEvidence, PhysicalMutationPerformanceEvidence,
+    IdempotencyPerformanceExpectation, PageBasisPerformanceExpectation,
+    PhysicalDurabilityPerformanceClaim, PhysicalDurabilityPerformanceContract,
+    PhysicalDurabilityPerformanceEvidenceDenial, PhysicalDurabilityPerformanceSummary,
+    PhysicalIoPerformanceExpectation, PhysicalMutationPerformanceEvidence,
     PhysicalQueuePerformanceExpectation, PhysicalTrafficPerformanceExpectation,
-    ProvenNoEffectPhysicalMutationEvidence, StorePhysicalDurabilityPerformanceReceiptEvidence,
+    StorePhysicalDurabilityPerformanceReceiptEvidence,
 };
 #[cfg(test)]
 pub(in crate::physical_runtime) use grouping::reopened_membership_digest;
@@ -123,13 +130,11 @@ pub use grouping::{
     PhysicalDurabilityGroupAdmissionDenial, PhysicalDurabilityGroupAdmissionOutcome,
     PhysicalDurabilityGroupBasis, PhysicalDurabilityGroupIdentity,
     PhysicalDurabilityGroupMemberBinding, PhysicalDurabilityGroupSealingDenial,
-    PhysicalGroupAppendAmplificationObservation, PhysicalGroupBarrierAmplificationObservation,
-    PhysicalGroupMemberOrdinal, PhysicalGroupQueueAdmissionTick, PhysicalGroupRootPublicationPlan,
-    PhysicalWalBarrierSettlement, PhysicalWalGroupBarrierDeclaration,
-    PhysicalWalGroupBarrierDeclarationDenial, PhysicalWalGroupBarrierFailureCause,
-    PhysicalWalGroupBarrierOutcome, PhysicalWalGroupBarrierSettlement,
-    RejectedDataSettledPhysicalMutationMembers, RejectedPhysicalDurabilityGroup,
-    SealedPhysicalDurabilityGroupMembers, SharedPhysicalRootPublicationPlan, WalBarrierMember,
+    PhysicalGroupMemberOrdinal, PhysicalGroupQueueAdmissionTick, PhysicalWalBarrierSettlement,
+    PhysicalWalGroupBarrierDeclaration, PhysicalWalGroupBarrierDeclarationDenial,
+    PhysicalWalGroupBarrierFailureCause, PhysicalWalGroupBarrierOutcome,
+    PhysicalWalGroupBarrierSettlement, RejectedDataSettledPhysicalMutationMembers,
+    RejectedPhysicalDurabilityGroup, SealedPhysicalDurabilityGroupMembers, WalBarrierMember,
     WalDurablePhysicalMutationMembers,
 };
 pub(in crate::physical_runtime) use grouping::{
@@ -197,6 +202,7 @@ pub(in crate::physical_runtime) use observation::{
 };
 #[cfg(feature = "recovery-runtime-owner")]
 pub(in crate::physical_runtime) use publication::RecoveredReleaseLedgerDenial;
+pub(in crate::physical_runtime) use publication::SupersededCommittedFrames;
 pub(in crate::physical_runtime) use publication::{
     publish_manifest_residue_candidate, publish_retirement_candidate, replace_root_candidate,
     synchronize_root_namespace, AdmittedFailedIngestDrop, AdmittedManifestResidueRetirement,
@@ -228,9 +234,6 @@ pub(in crate::physical_runtime) use publication::{
 pub use publication::{
     CertificationReadRootCapturePauseGate, CertificationReadRootCaptureStage,
     CertificationReleaseHeadObservation,
-};
-pub(in crate::physical_runtime) use publication::{
-    CommittedOverlaySnapshot, SupersededCommittedFrames,
 };
 pub use publication::{
     CompletedPhysicalRootPublication, IndeterminatePhysicalCurrentRootAdvance,

@@ -16,7 +16,6 @@ pub(in crate::physical_runtime) use clean_reopen::{
 pub(in crate::physical_runtime) use committed_overlay::{
     CommittedDrainDelegation, CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
 };
-pub(in crate::physical_runtime) use committed_snapshot::CommittedOverlaySnapshot;
 mod construction;
 mod displaced;
 pub(in crate::physical_runtime) use displaced::RetirementClaim;
@@ -37,6 +36,7 @@ mod root_basis;
 mod root_capture;
 mod root_pin_capture;
 mod serving_custody;
+mod successor_publication;
 mod superseded_frames;
 pub(in crate::physical_runtime) use root_capture::ReleasedDropSourceCaptureDenial;
 pub(in crate::physical_runtime) use serving_custody::ServingCheckpointCustody;
@@ -50,6 +50,8 @@ use worth_proof::NonEmpty;
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, RecordArtifactFile,
 };
+
+use crate::physical_runtime::durability::{CommittedRoot, MaterializedRoot};
 
 use super::{
     PhysicalRootPublicationIdentity, PhysicalRootPublicationTransition,
@@ -94,7 +96,7 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
     reclaim: std::sync::Arc<Mutex<Option<reclaim::ReclaimFenceState>>>,
     committed_gates: std::sync::Arc<committed_overlay::CommittedPublicationGates>,
     state: std::sync::Arc<Mutex<PhysicalCurrentRootState>>,
-    committed_snapshot: Arc<arc_swap::ArcSwap<CommittedOverlaySnapshot>>,
+    committed_snapshot: Arc<arc_swap::ArcSwap<CommittedRoot>>,
     transition: PhysicalRootPublicationTransitionOwner,
     publication: std::sync::Arc<
         crate::physical_runtime::durability::retention::PhysicalPublicationAdmission,
@@ -114,16 +116,16 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
 }
 
 pub(super) struct PhysicalCurrentRootState {
-    /// The committed root: durable root plus every unpublished delta.
+    /// The committed root: the materialized root plus every unpublished delta.
     current_root: DurablePhysicalRootManifest,
-    committed_snapshot: Arc<arc_swap::ArcSwap<CommittedOverlaySnapshot>>,
-    durable_root: DurablePhysicalRootManifest,
+    committed_snapshot: Arc<arc_swap::ArcSwap<CommittedRoot>>,
+    /// The root on media: data, manifest and selector synchronized.
+    durable_root: MaterializedRoot,
     committed: committed_overlay::CommittedOverlay,
     superseded: Vec<SupersededCommittedFrames>,
     /// Frames of a failed collapse the committed root still reads.
     unpublished: Vec<crate::physical_runtime::record_serving::StagedCandidateFrame>,
     previous_root: Option<RetainedPhysicalRoot>,
-    namespace_evidence: crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence,
     free_space: DurableFreeSpaceManifestHeader,
     checkpoint_custody: certificate_capacity::CheckpointCustodyState,
     release_ledger: release_capacity::ReleaseLedgerState,
@@ -218,8 +220,11 @@ impl PhysicalCurrentRootOwner {
         if self.lock_reclaim().is_some() {
             return Err(PhysicalRootPublicationTransitionDenial::ReclaimFenced);
         }
-        self.transition
-            .begin(identity, state.published_current()?, source_root)
+        self.transition.begin_over_materialized(
+            identity,
+            state.materialized_current()?,
+            source_root,
+        )
     }
 
     fn lock_publication_state(&self) -> std::sync::MutexGuard<'_, PhysicalCurrentRootState> {

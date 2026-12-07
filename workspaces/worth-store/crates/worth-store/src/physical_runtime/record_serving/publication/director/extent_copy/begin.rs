@@ -48,10 +48,10 @@ impl RecordPublicationDirector {
         Result<PhysicalExtentCopyProgress, PhysicalMutationPreparationOutcome>,
         RecordAppendError,
     > {
-        // The copy's intent names its source root, and its publication stacks
-        // a root on it: as every root-changing transition does, it starts
-        // from a root on media, so WAL-first commits are fenced and published
-        // across the source-root and snapshot capture.
+        // The copy's intent names its source root, reads its source extent
+        // from media and stacks its publication on that root: it starts only
+        // from a materialized root. WAL-first commits are fenced and the
+        // committed chain published, then the root on media is captured.
         let install_fence = self
             .fence_and_publish_committed_chain()
             .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure))?;
@@ -72,8 +72,12 @@ impl RecordPublicationDirector {
         }
         let operation = request.idempotency_key().identity().bytes();
         let allocation = self.copy_allocation()?;
-        let (root, lease) = self.root_owner.capture_read_root().map_err(|_| damaged())?;
-        if self.current_extent_source(&root, selected.record())? != selected {
+        let (materialized, lease) = self
+            .root_owner
+            .capture_materialized_root(&install_fence)
+            .map_err(|_| damaged())?;
+        let root = crate::physical_runtime::durability::plan_extent_copy(&materialized);
+        if self.current_extent_source(root.manifest(), selected.record())? != selected {
             return Err(damaged());
         }
         let cursor = self.copy_source_cursor(selected, &allocation)?;
@@ -85,11 +89,11 @@ impl RecordPublicationDirector {
             return Err(damaged());
         }
         if target_tier != selected.tier_class()
-            && (root.tier_epoch_anchor().is_none()
+            && (root.manifest().tier_epoch_anchor().is_none()
                 || free.tier_epoch_start().is_none()
-                || current.root_cell() != root.root_cell()
+                || current.root_cell() != root.manifest().root_cell()
                 || free.generation() != root.generation()
-                || free.tree_identity() != root.tree_identity())
+                || free.tree_identity() != root.manifest().tree_identity())
         {
             return Err(RecordAppendError::Denied(
                 RecordAppendDenial::BlobMovementUnsupportedTier,
