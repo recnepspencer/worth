@@ -32,6 +32,6 @@ pub fn prepare(
         kind,
         locator,
         instrumentation.clone(),
-        |_| selected.selection.materialized().cloned(),
+        &selected.selection,
     )
 }

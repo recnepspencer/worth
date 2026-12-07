@@ -22,12 +22,13 @@ use worth_relational_branch::internal_port::branch::root::RelationalBranchRoot;
 use worth_relational_branch::internal_port::indexes::data::DerivedIndexGeneration;
 
 type Entries = DerivedIndexEntryMap<AuthoritativeFieldComparisonKey, EntityId>;
-type Key = (DerivedIndexId, DerivedIndexGenerationId);
+/// A certified-empty selected index seeds from no generation.
+type Key = (DerivedIndexId, Option<DerivedIndexGenerationId>);
 
 #[derive(Debug)]
 pub(crate) struct AppliedFieldEntries {
     pub(crate) entries: Entries,
-    _seed: Arc<DerivedIndexGeneration>,
+    _seed: Option<Arc<DerivedIndexGeneration>>,
     _memory: ExecutionMemoryReservation,
 }
 
@@ -138,7 +139,7 @@ impl AppliedFieldImage {
         key: Key,
         locator: &AspectFieldLocator,
         kind_scope: Option<crate::contracts::identity::data::primitives::KindId>,
-        seed: &Arc<DerivedIndexGeneration>,
+        seed: Option<&Arc<DerivedIndexGeneration>>,
     ) -> Result<Arc<AppliedFieldEntries>, DerivedIndexMaintenanceDenial> {
         let budget = DerivedIndexMaintenanceBudget {
             maximum_work_units: None,
@@ -170,12 +171,20 @@ impl AppliedFieldImage {
                 match cursor.previous.as_deref() {
                     Some(previous) => cursor = previous,
                     None => {
-                        let worth_relational_branch::internal_port::indexes::data::DerivedIndexEntries::EntityField(selected) =
-                            &seed.entries
-                        else {
-                            return Err(Denial::GenerationKindMismatch(key.0));
+                        entries = match seed.map(|seed| &seed.entries) {
+                            None => {
+                                // A new map allocates its root before any edit.
+                                super::persistent_allocation::prepare_empty_map::<
+                                    AuthoritativeFieldComparisonKey,
+                                    EntityId,
+                                >(work)?;
+                                Entries::default()
+                            }
+                            Some(worth_relational_branch::internal_port::indexes::data::DerivedIndexEntries::EntityField(selected)) => {
+                                selected.clone()
+                            }
+                            Some(_) => return Err(Denial::GenerationKindMismatch(key.0)),
                         };
-                        entries = selected.clone();
                         break;
                     }
                 }
@@ -212,7 +221,7 @@ impl AppliedFieldImage {
                 // lock while reading Native rows or consulting request control.
                 let value = Arc::new(AppliedFieldEntries {
                     entries,
-                    _seed: Arc::clone(seed),
+                    _seed: seed.cloned(),
                     _memory: memory,
                 });
                 // Persistent snapshots let allocation and request checks run

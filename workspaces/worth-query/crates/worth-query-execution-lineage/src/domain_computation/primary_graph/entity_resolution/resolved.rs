@@ -34,7 +34,7 @@ impl<'subject> WorthQueryEntityResolutionSubject<'subject> {
 #[derive(Clone, Debug)]
 enum EntityResolutionOrigin {
     Committed {
-        generation: DerivedIndexGenerationId,
+        generation: Option<DerivedIndexGenerationId>,
         snapshot: Option<SnapshotHandle>,
     },
     Applied(worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification),
@@ -274,7 +274,7 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
             EntityResolutionOrigin::Committed {
                 generation,
                 snapshot: _,
-            } => Some(generation),
+            } => generation,
             EntityResolutionOrigin::Applied(_) => None,
         }
     }

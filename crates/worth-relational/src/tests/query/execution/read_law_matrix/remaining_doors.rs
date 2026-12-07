@@ -64,7 +64,7 @@ fn runtime_read_law_remaining_view_input_preparation() {
                     .unwrap()
             };
             assert_eq!(answer.candidate_entity_ids(), &[world.entities[0]]);
-            assert_eq!(answer.generation_id(), DerivedIndexGenerationId(1));
+            assert_eq!(answer.generation_id(), Some(DerivedIndexGenerationId(1)));
             assert_eq!(answer.examined_entry_count(), 1);
             assert!(!answer.overflowed());
         });
@@ -102,7 +102,7 @@ fn runtime_read_law_remaining_selected_view() {
                 .unwrap()
         };
         assert_eq!(answer.candidate_entity_ids(), &[world.entities[0]]);
-        assert_eq!(answer.generation_id(), DerivedIndexGenerationId(1));
+        assert_eq!(answer.generation_id(), Some(DerivedIndexGenerationId(1)));
         assert_eq!(answer.examined_entry_count(), 1);
         assert!(!answer.overflowed());
     });

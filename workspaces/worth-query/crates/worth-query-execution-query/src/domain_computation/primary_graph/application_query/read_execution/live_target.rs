@@ -270,7 +270,7 @@ fn resolve_live_target<
         reads,
         entity_id: *entity_id,
         examined_entry_count: lookup.examined_entry_count(),
-        generation_id: Some(lookup.generation_id()),
+        generation_id: lookup.generation_id(),
     })
 }
 

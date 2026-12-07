@@ -78,7 +78,7 @@ impl BoundedEntityFieldLookupRequest {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BoundedEntityFieldLookupOutcome {
     definition: crate::indexes::retained_definition::RetainedDerivedIndexDefinition,
-    generation_id: DerivedIndexGenerationId,
+    generation_id: Option<DerivedIndexGenerationId>,
     candidate_entity_ids: Vec<EntityId>,
     examined_entry_count: usize,
     overflowed: bool,
@@ -86,7 +86,9 @@ pub struct BoundedEntityFieldLookupOutcome {
 }
 
 impl BoundedEntityFieldLookupOutcome {
-    pub const fn generation_id(&self) -> DerivedIndexGenerationId {
+    /// The exact generation read, or `None` when the exact basis certifies
+    /// that the index has no entries.
+    pub const fn generation_id(&self) -> Option<DerivedIndexGenerationId> {
         self.generation_id
     }
 
@@ -189,7 +191,7 @@ impl std::error::Error for BoundedEntityFieldLookupDenial {}
 pub trait BoundedEntityFieldLookupOutcomeOwnerPort: Sized {
     fn new(
         definition: crate::indexes::retained_definition::RetainedDerivedIndexDefinition,
-        generation_id: DerivedIndexGenerationId,
+        generation_id: Option<DerivedIndexGenerationId>,
         candidate_entity_ids: Vec<EntityId>,
         examined_entry_count: usize,
         overflowed: bool,
@@ -200,7 +202,7 @@ pub trait BoundedEntityFieldLookupOutcomeOwnerPort: Sized {
 impl BoundedEntityFieldLookupOutcomeOwnerPort for BoundedEntityFieldLookupOutcome {
     fn new(
         definition: crate::indexes::retained_definition::RetainedDerivedIndexDefinition,
-        generation_id: DerivedIndexGenerationId,
+        generation_id: Option<DerivedIndexGenerationId>,
         candidate_entity_ids: Vec<EntityId>,
         examined_entry_count: usize,
         overflowed: bool,

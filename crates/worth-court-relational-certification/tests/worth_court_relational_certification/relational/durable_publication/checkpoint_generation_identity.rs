@@ -135,7 +135,7 @@ fn restored_catalog_allocates_fresh_identities_and_preserves_old_observations() 
                 execution,
             )
             .unwrap();
-        assert_eq!(observed.generation_id(), expected);
+        assert_eq!(observed.generation_id(), Some(expected));
         assert_eq!(observed.candidate_entity_ids(), &[entity]);
         let counters = recovered.index_access().generation_selection_counters();
         assert_eq!(
