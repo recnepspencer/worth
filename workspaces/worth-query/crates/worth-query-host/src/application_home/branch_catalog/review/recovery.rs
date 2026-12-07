@@ -3,11 +3,10 @@
 //! Every movement of a target that merges, an approval, a promotion, a direct
 //! merge or a reapplication, first settles whatever began on that target and
 //! did not learn its fate, under the one lifecycle turn. So at most one such
-//! movement of a target is ever unsettled, and the commit after its expected
-//! revision is its own exactly when that commit's two parents are the heads it
-//! merged: no other movement could have put a merge of them there. One whose
-//! revision is past what history can read back stays settling: it cannot be
-//! mistaken for a later movement, and nothing else waits on it.
+//! movement of a target is ever unsettled. The commit after its expected
+//! revision must match the pinned candidate for a materialized review, or the
+//! recorded merge parents for an authored draft. One whose revision is past
+//! what history can read back stays settling, and nothing else waits on it.
 
 use worth_query_execution::facade::application_home_integration::{
     home_product_branch, observe_branch_revision, WorthQueryBranchCatalogDenial,
@@ -55,6 +54,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         branch: u64,
         expected: u64,
         (target, source): (Option<u64>, u64),
+        candidate: Option<u64>,
     ) -> Result<Landing, BranchDenial> {
         let occurrence = match self.occurrence_of(branch) {
             Err(BranchDenial::BranchIncarnationMismatch) => return Ok(Landing::Not),
@@ -76,7 +76,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let mainline = after.parent_commit().map(|parent| parent.ordinal());
         let merged = after.merged_source().map(|parent| parent.ordinal());
         let first = target.is_none_or(|target| mainline == Some(target));
-        Ok(match first && merged == Some(source) {
+        let reviewed =
+            candidate.map_or(first, |commit| after.selected_commit().ordinal() == commit);
+        Ok(match reviewed && merged == Some(source) {
             true => Landing::At(ProductRevision(next)),
             false => Landing::Not,
         })
@@ -89,8 +91,19 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             .ok_or(BranchDenial::ReviewUnreadable)?;
         let opening = &entry.opening;
         let heads = (Some(opening.target_commit), opening.source_commit);
-        match self.landed_merge(opening.target_branch, settlement.expected_revision, heads)? {
-            Landing::At(landed) => self.land_review(entry, landed)?,
+        let candidate = entry
+            .candidate
+            .map(|candidate| candidate.review_branch_head);
+        match self.landed_merge(
+            opening.target_branch,
+            settlement.expected_revision,
+            heads,
+            candidate,
+        )? {
+            Landing::At(landed) => {
+                self.land_review(entry, landed)?;
+                self.retire_review_branch(entry)?;
+            }
             Landing::Not => self.custody().void_settlement(self.execution, entry.id)?,
             // It stays settling; nothing else waits on it.
             Landing::Unknown => {}
@@ -106,7 +119,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<HomePromotionFate, BranchDenial> {
         let intent = &entry.intent;
         let heads = (None, intent.fork_commit);
-        match self.landed_merge(intent.target_branch, intent.expected_revision, heads)? {
+        match self.landed_merge(intent.target_branch, intent.expected_revision, heads, None)? {
             Landing::At(revision) => {
                 self.land_promotion(entry, revision)?;
                 let operation = BranchAuditOperation::PromoteFromFork;

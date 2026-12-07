@@ -274,7 +274,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
                 }) {
                     return Err(BranchDenial::AcyclicityViolation);
                 }
-                let packet = draft.packet(&entry, &heads);
+                let packet = draft.packet(&entry, &heads, None);
                 let digest = packet
                     .ok_or(BranchDenial::ConflictsRemain)?
                     .digest()
@@ -365,7 +365,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 .cancel(self.execution, (review, revision))
                 .map_err(BranchDenial::from)
         });
-        cancelled.map(drop)
+        cancelled?;
+        let entry = self.custody().review(review)?;
+        self.retire_review_branch(&entry)
     }
 
     /// The review at `revision` and in `phase`, as its Home recorded it.

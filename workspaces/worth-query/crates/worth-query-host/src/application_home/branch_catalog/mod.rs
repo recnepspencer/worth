@@ -74,12 +74,13 @@ pub use patch::{CherryPickOptions, PatchOutcome};
 pub use promotion::{PromotionFate, PromotionKey, PromotionSettlement};
 pub use recomputation::{MergeRecomputation, RecomputedOutput, RecomputedOutputs, UnsettledOutput};
 pub use reference::{RefSpec, ResolvedRef};
+pub(in crate::application_home) use review::REVIEW_BRANCH_PREFIX;
 pub use review::{
     ApprovedMerge, BranchRequestKey, CommitProvenance, CommitProvenanceKind, CompleteRefused,
-    FieldResolution, LifecycleConflict, MergeConflict, MergeOccurrenceState, MergeProposal,
-    MergeReviewId, MergeSession, NamingResolution, Open, ProposeOutcome, RelationConflict,
-    Resolved, ResumedReview, ReviewArchive, ReviewArchiveDigest, UnresolvedConflict,
-    BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
+    FieldResolution, LifecycleConflict, MaterializedReview, MergeConflict, MergeOccurrenceState,
+    MergeProposal, MergeReviewId, MergeSession, NamingResolution, Open, ProposeOutcome,
+    RelationConflict, Resolved, ResumedReview, ReviewArchive, ReviewArchiveDigest,
+    UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
 };
 pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};

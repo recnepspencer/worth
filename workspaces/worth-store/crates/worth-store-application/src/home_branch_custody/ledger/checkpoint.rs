@@ -12,7 +12,7 @@ use crate::home_branch_custody::{
 mod promotion;
 mod review;
 
-const MAGIC: &[u8; 8] = b"WCUSTD02";
+const MAGIC: &[u8; 8] = b"WCUSTD03";
 
 impl CustodyLedger {
     pub(in crate::home_branch_custody) fn checkpoint(

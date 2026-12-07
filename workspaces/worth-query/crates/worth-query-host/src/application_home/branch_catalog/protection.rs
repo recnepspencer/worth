@@ -36,6 +36,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.refuse_fork_branch(branch)?;
                 let _turn = self.session.home.environments().lifecycle();
                 let head = operation.observe(branch)?;
+                refuse_review_reference(&head)?;
                 let decided = operation.decide(
                     &head,
                     ReferenceMoveKind::Administer,
@@ -164,6 +165,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let _root_change = home.lock_root_change();
         let root = self.observe(self.graph.current_world())?;
         let target = self.observe(candidate)?;
+        refuse_review_reference(&target)?;
         self.admit_merge_protection(&root, &target)?;
         if target.reference_generation().get() != revision.get() {
             return Err(BranchDenial::Moved);
@@ -225,4 +227,16 @@ fn origin_protection<Schema: ApplicationSchema>(
         }
     }
     Ok(branch.branch_protection(occurrence)?.rules)
+}
+
+fn refuse_review_reference(head: &ProductBranchObservation) -> Result<(), BranchDenial> {
+    if head
+        .branch_identity()
+        .name()
+        .as_str()
+        .starts_with(super::REVIEW_BRANCH_PREFIX)
+    {
+        return Err(BranchDenial::ReservedName);
+    }
+    Ok(())
 }

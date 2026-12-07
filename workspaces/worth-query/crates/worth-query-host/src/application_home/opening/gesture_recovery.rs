@@ -1,4 +1,6 @@
-//! Directory readmission retires gesture forks left unsettled by the previous process.
+//! Directory readmission retires abandoned operation branches.
+mod review_branches;
+
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
     application_contribution::{WorthQueryAdvancementDenial, WorthQueryBootstrapAdvancementPhase},
@@ -11,36 +13,45 @@ use worth_query_execution::facade::{
 #[derive(Debug)]
 pub enum GestureRecoveryDenial {
     Inventory(WorthQueryProductBranchInventoryDenial),
+    ReviewInventory(
+        worth_runtime_world::facade::RuntimeWorldServiceDenial<
+            worth_runtime_world::facade::ProductBranchInventoryDenial,
+        >,
+    ),
+    ReviewCustody(worth_store_application::HomeBranchCustodyDenial),
     Advancement(WorthQueryAdvancementDenial),
     Close(WorthQueryApplicationProductBranchCloseDenial),
 }
 
 worth_query_admission::query_denial_report!(
-    GestureRecoveryDenial, "query.host.home.gesture_recovery", "An abandoned workspace gesture could not be retired.",
+    GestureRecoveryDenial, "query.host.home.gesture_recovery", "An abandoned operation branch could not be retired.",
     match {
-        Self::Inventory(_) => (Unavailable),
+        Self::Inventory(_) | Self::ReviewInventory(_) => (Unavailable),
+        Self::ReviewCustody(cause) => (from cause),
         Self::Advancement(cause) => (from cause),
         Self::Close(_) => (Unavailable),
     }
 );
 
 /// An opening with none to retire advances nothing.
-pub(super) fn retire_unsettled_gestures<Schema: ApplicationSchema>(
+pub(super) fn retire_abandoned_branches<Schema: ApplicationSchema>(
     bootstrap: &WorthQueryBootstrapAdvancementPhase<'_>,
     graph: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    custody: &worth_store_application::HomeBranchCustody,
 ) -> Result<(), GestureRecoveryDenial> {
     let serving = graph.current_world();
-    let mut gestures = graph
+    let mut abandoned = graph
         .branches()
         .recoverable_workspace_gestures(&bootstrap.execution_request())
         .map_err(GestureRecoveryDenial::Inventory)?;
-    gestures.retain(|branch| *branch != serving);
-    if gestures.is_empty() {
+    abandoned.extend(review_branches::abandoned(bootstrap, graph, custody)?);
+    abandoned.retain(|branch| *branch != serving);
+    if abandoned.is_empty() {
         return Ok(());
     }
     graph
         .with_bootstrap_handed_off_advancement(bootstrap, true, |phase| {
-            for branch in gestures {
+            for branch in abandoned {
                 graph
                     .on_branch(branch)
                     .close(&phase)

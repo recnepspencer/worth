@@ -322,7 +322,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             sealed: None,
         };
         let sealed = WorthQueryReviewPacket::seal(
-            review_heads(&opening, &heads),
+            review_heads(&opening, &heads, None),
             &draft.resolved,
             sides.iter().cloned(),
         );

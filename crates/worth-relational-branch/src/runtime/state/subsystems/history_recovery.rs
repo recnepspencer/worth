@@ -8,7 +8,6 @@ use crate::history::data::CommitId;
 use worth_foundational::FoundationalBranchTarget;
 
 use super::history_recovery_denial::RelationalHistoryRecoveryDenial;
-use super::history_recovery_lineage::RecoveredBranchLineage;
 use super::history_recovery_validation::{
     validate_branch_target_artifact, validate_branch_target_envelope,
     validate_recovered_branch_cell,
@@ -111,9 +110,9 @@ impl HistorySubsystem {
                 .to_owned()
                 .into());
         }
-        self.recovered_branch_lineage =
-            RecoveredBranchLineage::readmit(execution, &cells, retired_edges)
-                .map_err(RelationalHistoryRecoveryDenial::Source)?;
+        self.recovered_branch_lineage
+            .readmit(execution, &cells, retired_edges)
+            .map_err(RelationalHistoryRecoveryDenial::Source)?;
         self.branch_cells.restore_all(cells);
         self.restore_retired_branch_names(retired_names)?;
         self.rebuild_checkpoint_catalog(checkpoints)?;

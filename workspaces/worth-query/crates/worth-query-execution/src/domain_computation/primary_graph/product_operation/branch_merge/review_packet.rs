@@ -19,7 +19,7 @@ mod change;
 
 /// The packet's encoding version. A packet of another version never equals one
 /// of this.
-pub const WORTH_QUERY_REVIEW_PACKET_VERSION: u16 = 2;
+pub const WORTH_QUERY_REVIEW_PACKET_VERSION: u16 = 3;
 
 /// What every packet's bytes begin with.
 pub(super) const PACKET_DOMAIN: &[u8] = b"worth.review-packet";
@@ -47,6 +47,8 @@ pub struct WorthQueryReviewHeads {
     pub target_head: CompositeCommitIdentity,
     pub source_branch: u64,
     pub source_head: CompositeCommitIdentity,
+    /// The exact settled candidate, where the Home materialized this review.
+    pub review_branch_head: Option<CompositeCommitIdentity>,
 }
 
 /// One sealed merge draft, as its approver is shown it.
@@ -166,6 +168,7 @@ fn canonical_bytes(
         target_head,
         source_branch,
         source_head,
+        review_branch_head,
     } = *heads;
     let heads = [
         target_branch,
@@ -175,13 +178,18 @@ fn canonical_bytes(
         source_head.ordinal(),
     ];
     let bases: Vec<_> = bases.iter().map(CompositeCommitIdentity::ordinal).collect();
-    encoded_packet(heads, &bases, (changes, None), resolved)
+    encoded_packet(
+        (heads, review_branch_head),
+        &bases,
+        (changes, None),
+        resolved,
+    )
 }
 
 /// A packet's canonical bytes. Where `imported` is given, records it stands for
 /// are named as the Home that archived them names them.
 pub(super) fn encoded_packet(
-    heads: [u64; 5],
+    (heads, candidate): ([u64; 5], Option<CompositeCommitIdentity>),
     bases: &[u64],
     (changes, imported): (
         &[WorthQuerySemanticChange],
@@ -193,6 +201,25 @@ pub(super) fn encoded_packet(
     out.bytes(PACKET_DOMAIN);
     out.bytes(&WORTH_QUERY_REVIEW_PACKET_VERSION.to_le_bytes());
     heads.into_iter().for_each(|head| out.u64(head));
+    match candidate {
+        None => out.tag(0),
+        Some(commit) => {
+            out.tag(1);
+            let owner = commit.owner_identity();
+            match owner.durable() {
+                Some(home) => {
+                    out.tag(1);
+                    out.bytes(&home.home().bytes());
+                    out.u64(home.slot().get());
+                }
+                None => {
+                    out.tag(0);
+                    out.u64(owner.get());
+                }
+            }
+            out.u64(commit.ordinal());
+        }
+    }
     out.count(bases.len());
     bases.iter().for_each(|base| out.u64(*base));
     // Each change is encoded alone and the encodings are sorted, so the digest

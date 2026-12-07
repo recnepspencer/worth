@@ -121,6 +121,7 @@ where
         request: &ExecutionRequest<'_, '_>,
         expected: &ProductBranchObservation,
         target: &ProductBranchObservation,
+        kind: ReferenceMoveKind,
     ) -> Result<(), Denial> {
         use crate::history::FastForwardRelation::FastForward;
         let same_reference = target.branch_identity() == expected.branch_identity()
@@ -137,7 +138,7 @@ where
                 .map(|relation| relation.relation() == FastForward)
                 .map_err(|_| Denial::NotOnFirstParentLine)
         };
-        if descends(step, head)? || descends(head, step)? {
+        if (kind == ReferenceMoveKind::Navigate && descends(step, head)?) || descends(head, step)? {
             Ok(())
         } else {
             Err(Denial::NotOnFirstParentLine)

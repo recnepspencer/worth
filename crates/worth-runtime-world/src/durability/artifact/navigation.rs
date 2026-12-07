@@ -19,6 +19,17 @@ pub(crate) struct WorldNavigationRecord {
 }
 
 impl WorldNavigationRecord {
+    pub(crate) fn move_kind(&self) -> ReferenceMoveKind {
+        if self
+            .movement
+            .is_some_and(|decision| decision.scope.move_kind == ReferenceMoveKind::Merge)
+        {
+            ReferenceMoveKind::Merge
+        } else {
+            ReferenceMoveKind::Navigate
+        }
+    }
+
     /// The same reference at exactly its next generation, selecting another
     /// commit, under a decision made for this reference, revision and kind.
     pub(in crate::durability) fn validate_description(
@@ -38,11 +49,16 @@ impl WorldNavigationRecord {
             || self.movement.is_some_and(|decision| {
                 !super::movement::decides(
                     &decision,
-                    ReferenceMoveKind::Navigate,
+                    self.move_kind(),
                     expected.incarnation.ordinal(),
                     expected.generation.get(),
                 )
             })
+            || (self.move_kind() == ReferenceMoveKind::Merge
+                && (self.principal.is_some()
+                    || !self.movement.is_some_and(|decision| {
+                        crate::branch::selects_reviewed_merge(&decision, selected.commit.ordinal())
+                    })))
         {
             return Err(WorldDurableFrameDenial::IdentityMismatch);
         }

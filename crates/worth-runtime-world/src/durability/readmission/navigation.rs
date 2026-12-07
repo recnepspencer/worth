@@ -77,9 +77,17 @@ impl WorldCheckpointImage {
         if target.commit_generation() != selected.commit_generation {
             return Err(Denial::BranchLineage);
         }
-        if !self.descends_by_first_parent(expected.commit, selected.commit, request)?
-            && !self.descends_by_first_parent(selected.commit, expected.commit, request)?
-        {
+        let in_line = match navigation.move_kind() {
+            worth_proof::ReferenceMoveKind::Merge => {
+                target.merged_source().is_some()
+                    && self.descends_by_first_parent(selected.commit, expected.commit, request)?
+            }
+            _ => {
+                self.descends_by_first_parent(expected.commit, selected.commit, request)?
+                    || self.descends_by_first_parent(selected.commit, expected.commit, request)?
+            }
+        };
+        if !in_line {
             return Err(Denial::BranchLineage);
         }
         let successor = WorldImageHead::navigated(record.clone(), origin, position);

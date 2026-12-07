@@ -44,8 +44,8 @@ impl<Schema> MergeProposal<Schema> {
 }
 
 impl<Schema: ApplicationSchema + 'static> MergeProposal<Schema> {
-    /// Withdraw the proposal. Refused once another handle, or an approval,
-    /// moved it on; the proposal is returned with the refusal.
+    /// Withdraw the proposal at this handle's revision. Resume the review
+    /// after materialization to cancel with its current revision.
     pub fn cancel<P: InstallableProgram<Schema = Schema>>(
         self,
         agent: &Session<'_, P>,
@@ -118,9 +118,14 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 .digest
                 .ok_or(BranchDenial::from_review_phase(entry.phase))?;
             let heads = operation.pinned_heads(&entry)?;
+            let candidate = operation.review_candidate(&entry)?;
             let draft = operation.review_draft(&entry, &heads)?;
             let packet = draft
-                .packet(&entry, &heads)
+                .packet(
+                    &entry,
+                    &heads,
+                    candidate.as_ref().map(|head| *head.selected_commit()),
+                )
                 .ok_or(BranchDenial::StaleReview)?;
             match packet.digest().bytes() == sealed {
                 true => Ok(operation.impacted_packet(packet)),
@@ -246,7 +251,8 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         };
         if conflicts == 0 {
             let heads = PinnedHeads { target, source };
-            let packet = WorthQueryReviewPacket::seal(review_heads(&opening, &heads), &preview, []);
+            let packet =
+                WorthQueryReviewPacket::seal(review_heads(&opening, &heads, None), &preview, []);
             opening.sealed = Some(
                 packet
                     .ok_or(BranchDenial::ReviewUnreadable)?

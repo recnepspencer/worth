@@ -76,6 +76,23 @@ impl CustodyLedger {
                 true => self.at(*review, *revision, &[Phase::Sealed]).map(drop),
                 false => Err(Denial::Malformed),
             },
+            CustodyRecord::ReviewMaterialized {
+                review,
+                revision,
+                candidate,
+                ..
+            } => {
+                let entry = self.at(*review, *revision, &[Phase::Proposed])?;
+                if entry.candidate.is_some()
+                    || !candidate.fits(&entry.opening)
+                    || self
+                        .active_frontier_pins()
+                        .contains(&candidate.frontier_pin)
+                {
+                    return Err(Denial::Malformed);
+                }
+                Ok(())
+            }
             CustodyRecord::ReviewCancelled { review, revision } => self
                 .at(
                     *review,
@@ -109,6 +126,13 @@ impl CustodyLedger {
                     audit.principal == settlement.approver,
                     audit.revision == Some(*revision),
                 ) {
+                    return Err(Denial::Malformed);
+                }
+                if self
+                    .review(*review)?
+                    .candidate
+                    .is_some_and(|candidate| candidate.review_branch_head != *commit)
+                {
                     return Err(Denial::Malformed);
                 }
                 let made = self.landed_review(*review, *revision, *commit)?;

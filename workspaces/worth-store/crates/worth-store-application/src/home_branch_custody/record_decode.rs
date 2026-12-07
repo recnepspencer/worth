@@ -60,7 +60,7 @@ fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
             import: decode_import(input)?,
             audit: decode_audit(input)?,
         },
-        1..=5 | 7 | 16 => decode_review(tag, input)?,
+        1..=5 | 7 | 16 | 22 => decode_review(tag, input)?,
         8 => CustodyRecord::PromotionAllocated(decode_intent(input)?),
         9 => CustodyRecord::PromotionBegun {
             promotion: input.u64()?,
@@ -149,6 +149,12 @@ fn decode_review(tag: u8, input: &mut Input<'_>) -> Result<CustodyRecord, Denial
             author: input.principal()?,
         },
         4 => CustodyRecord::ReviewCancelled { review, revision },
+        22 => CustodyRecord::ReviewMaterialized {
+            review,
+            revision,
+            candidate: super::HomeReviewCandidate::decode(input)?,
+            digest: input.array()?,
+        },
         5 => CustodyRecord::SettlementBegun {
             review,
             revision,

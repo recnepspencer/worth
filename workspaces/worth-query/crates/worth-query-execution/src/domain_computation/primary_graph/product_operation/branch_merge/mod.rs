@@ -227,6 +227,7 @@ pub fn diff_commits<Schema: ApplicationSchema>(
             layout: &graph.layout_ref(),
             shown: &disclosed.0,
             elevation: &ElevationKinds::installed(application),
+            fresh: &derived_touches::FreshFamilies::installed(application),
         }
         .between(&regions, from, to)
     })

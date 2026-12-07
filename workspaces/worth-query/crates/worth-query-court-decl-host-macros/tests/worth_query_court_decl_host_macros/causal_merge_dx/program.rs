@@ -120,6 +120,19 @@ impl Registration<PartSchema> for Contracts {
         let schema = FrameSource::register(FrameConsumer::register(schema)?)?;
         let schema = super::fresh_index_installation_court::declare(schema);
         let schema = super::published_outcome_court::declare(gauge_cycle_operation(schema));
+        let schema = if super::settled_upstream_court::diff::NAMING.get() {
+            let scheme =
+                worth_query_decl::facade::application_naming::ApplicationNameSchemeBuilder::<
+                    PartSchema,
+                    Part,
+                >::new("review-records.v1")
+                .role_order(&["authored"])
+                .build()
+                .expect("the optional authored naming role is valid");
+            schema.application_name_scheme::<Part>(scheme)?
+        } else {
+            schema
+        };
         Ok(
             GaugeFeature::declare_members(FootprintFeature::declare_members(schema))
                 .declared_operation::<CreateGaugeOp>(definition(CreateGaugeOp::reference()))
@@ -251,7 +264,8 @@ impl worth_query_host::InstallableProgram for PartProgram {
             BranchAuthorization::reading(governs())
                 .creating(governs())
                 .deleting(governs())
-                .merging(governs()),
+                .merging(governs())
+                .administering(governs()),
         )
     }
 
@@ -322,13 +336,17 @@ pub(super) fn seed(
     )?;
     for id in PART_IDS {
         let key = WorthQueryApplicationEntityKey::new(format!("part-{id}")).unwrap();
-        graph.bind_entity(
-            WorthQueryApplicationEntitySeed::new(Part::reference(), key)
-                .field(PartRow::COL.id, id)
-                .field(PartRow::COL.width, WIDTH)
-                .field(PartRow::COL.depth, DEPTH)
-                .field(PartRow::COL.material, id.to_string()),
-        )?;
+        let seed = WorthQueryApplicationEntitySeed::new(Part::reference(), key)
+            .field(PartRow::COL.id, id)
+            .field(PartRow::COL.width, WIDTH)
+            .field(PartRow::COL.depth, DEPTH)
+            .field(PartRow::COL.material, id.to_string());
+        let seed = if super::settled_upstream_court::diff::NAMING.get() {
+            seed.persistent_name("authored")
+        } else {
+            seed
+        };
+        graph.bind_entity(seed)?;
     }
     Ok(())
 }

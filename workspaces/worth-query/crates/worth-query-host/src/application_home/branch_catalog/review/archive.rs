@@ -99,12 +99,23 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let heads = self.pinned_heads(&entry)?;
         self.merge_authority(&heads.target, &heads.source)?;
         let draft = self.review_draft(&entry, &heads)?;
-        let packet = draft
-            .packet(&entry, &heads)
+        let candidate = self.review_candidate(&entry)?;
+        let verified = draft
+            .packet(
+                &entry,
+                &heads,
+                candidate.as_ref().map(|head| *head.selected_commit()),
+            )
             .ok_or(BranchDenial::StaleReview)?;
-        if entry.digest != Some(packet.digest().bytes()) {
+        if entry.digest != Some(verified.digest().bytes()) {
             return Err(BranchDenial::StaleReview);
         }
+        let packet = match candidate {
+            None => verified,
+            Some(_) => draft
+                .packet(&entry, &heads, None)
+                .ok_or(BranchDenial::StaleReview)?,
+        };
         let imported = self
             .custody()
             .with_imported_reviews(self.execution, |imports| {

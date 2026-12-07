@@ -29,6 +29,11 @@ impl<'a> WorthQueryTransportedReview<'a> {
         for head in &mut heads {
             *head = input.u64()?;
         }
+        // Archives carry authored changes. A local candidate cannot be admitted
+        // by another Home from a transported commit coordinate.
+        if input.take(1)? != [0] {
+            return None;
+        }
         let bases = (0..input.count(8)?)
             .map(|_| input.u64())
             .collect::<Option<_>>()?;
@@ -88,7 +93,7 @@ impl<'a> WorthQueryTransportedReview<'a> {
         !preview.scope_filtered()
             && preview.conflicts().is_empty()
             && bases == self.bases
-            && encoded_packet(self.heads, &bases, changes, &self.resolved) == self.packet
+            && encoded_packet((self.heads, None), &bases, changes, &self.resolved) == self.packet
     }
 }
 

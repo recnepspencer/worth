@@ -4,9 +4,9 @@
 //! either moves, the review is of a merge nobody can make any more, and it is
 //! proposed and reviewed again against the new heads.
 //!
-//! Nothing of a draft is stored but its heads and the sides chosen for its
-//! conflicts: the draft is the same every time it is made from them, so the
-//! packet a reviewer saw and the merge that settles are one.
+//! The authored draft is rebuilt from its heads and recorded choices. A
+//! materialized review also binds the separately verified candidate head.
+//! Approval verifies both before it moves the target.
 
 use worth_query_execution::facade::application_home_integration::{
     home_product_branch, preview_resolved_merge,
@@ -16,7 +16,7 @@ use worth_query_execution::facade::branch_merge::{
     WorthQueryPreviewOutcome, WorthQueryRecordedResolution, WorthQueryReviewHeads,
     WorthQueryReviewPacket,
 };
-use worth_runtime_world::facade::ProductBranchObservation;
+use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
 use worth_store_application::{HomeReviewEntry, HomeReviewOpening};
 
 use super::super::decision::BranchOperation;
@@ -41,10 +41,11 @@ impl ReviewDraft {
         &self,
         entry: &HomeReviewEntry,
         heads: &PinnedHeads,
+        candidate: Option<CompositeCommitIdentity>,
     ) -> Option<WorthQueryReviewPacket> {
         let resolved = recorded_choices(entry).ok()?;
         WorthQueryReviewPacket::seal(
-            review_heads(&entry.opening, heads),
+            review_heads(&entry.opening, heads, candidate),
             &self.resolved,
             resolved,
         )
@@ -54,6 +55,7 @@ impl ReviewDraft {
 pub(super) fn review_heads(
     opening: &HomeReviewOpening,
     heads: &PinnedHeads,
+    review_branch_head: Option<CompositeCommitIdentity>,
 ) -> WorthQueryReviewHeads {
     WorthQueryReviewHeads {
         target_branch: opening.target_branch,
@@ -61,6 +63,7 @@ pub(super) fn review_heads(
         target_head: *heads.target.selected_commit(),
         source_branch: opening.source_branch,
         source_head: *heads.source.selected_commit(),
+        review_branch_head,
     }
 }
 

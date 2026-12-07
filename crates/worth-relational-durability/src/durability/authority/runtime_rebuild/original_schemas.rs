@@ -18,6 +18,32 @@ pub struct OriginalSchemaGraph {
     pub(crate) schemas: Arc<ReadmittedSourceSchemaCatalog>,
 }
 impl OriginalSchemaGraph {
+    /// Keep the exact target of each Native navigation admitted by the
+    /// selected Complete checkpoint's chronology.
+    pub fn restore_navigation_history(
+        &self,
+        history: &mut worth_relational_branch::internal_port::runtime::state::subsystems::history::HistorySubsystem,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), RelationalRecoveryStop> {
+        use contracts::history::data::coordinates::CommitId;
+        use worth_relational_branch::internal_port::branch::transition::record::RelationalBranchTransition;
+
+        if let Some(covered) = &self.original.normalized {
+            for record in &covered.transitions {
+                request
+                    .consult()
+                    .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?;
+                if let RelationalBranchTransition::Navigate { branch, head, .. } =
+                    &record.transition
+                {
+                    history
+                        .record_readmitted_navigation(branch, CommitId(head.selected_commit_id()));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn admit(
         plan: &mut RecoveryPlan,
         request: &ExecutionRequest<'_, '_>,
