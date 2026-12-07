@@ -262,3 +262,15 @@ impl HistorySubsystem {
         Ok(false)
     }
 }
+
+impl HistorySubsystem {
+    /// Compare exact commits by first-parent receipts without loading their roots.
+    pub fn is_first_parent_ancestor(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        ancestor: CommitId,
+        descendant: CommitId,
+    ) -> Result<bool, RelationalRecoveryStop> {
+        inherits_fork_commit(execution, self, descendant, ancestor)
+    }
+}

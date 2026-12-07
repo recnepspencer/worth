@@ -11,7 +11,7 @@
 //! keyed by commit, for the exact history selections replay.
 use serde::{Deserialize, Serialize};
 
-use crate::contracts::history::data::coordinates::BranchId;
+use crate::contracts::history::data::coordinates::{BranchId, CommitId};
 use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator;
 
 pub mod builder;
@@ -122,6 +122,10 @@ pub struct BranchNamingRoot {
     /// inherits when absent from `pages` (shadowed by `VALUE_TOMBSTONE_TAG`).
     #[serde(default)]
     pub delta_base: Option<BranchId>,
+    /// Exact head of the captured naming when the branch is undone, even
+    /// when that commit wrote no names or groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redo_tip: Option<CommitId>,
 }
 
 impl BranchNamingRoot {

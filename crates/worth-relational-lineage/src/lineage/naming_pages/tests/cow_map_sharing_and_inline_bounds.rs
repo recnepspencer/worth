@@ -109,6 +109,7 @@ fn single_branch_store(pages: Vec<NamingPageRef>, sink: CollectedMembers) -> Col
         groups: None,
         pages,
         delta_base: None,
+        redo_tip: None,
     };
     let state = CheckpointNamingState {
         branches: vec![root],

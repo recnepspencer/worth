@@ -37,6 +37,7 @@ mod historical;
 pub(super) struct FrozenBranch {
     pub(super) index: Option<BranchNameIndex>,
     pub(super) groups: Option<Result<BranchGroupState, GroupStateDenial>>,
+    pub(super) redo_tip: Option<CommitId>,
 }
 
 impl FrozenBranch {
@@ -102,6 +103,7 @@ impl FrozenBranch {
             groups,
             pages: Vec::new(),
             delta_base: None,
+            redo_tip: self.redo_tip,
         }
     }
 
@@ -201,6 +203,7 @@ impl LineageSubsystem {
         let state = self.state.read();
         let mut ids: BTreeSet<BranchId> = state.name_indexes.by_branch.keys().cloned().collect();
         ids.extend(state.group_states.by_branch.keys().cloned());
+        ids.extend(state.navigation_leads.keys().cloned());
         let branches: BTreeMap<BranchId, FrozenBranch> = ids
             .into_iter()
             .map(|branch| {
@@ -218,6 +221,7 @@ impl LineageSubsystem {
                 let frozen = FrozenBranch {
                     index: index.map(BranchTable::separate),
                     groups: groups.map(BranchTable::separate),
+                    redo_tip: lead.map(|lead| lead.tip),
                 };
                 (branch, frozen)
             })

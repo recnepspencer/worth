@@ -67,14 +67,6 @@ impl LineageResolutionIndexes {
         }
     }
 
-    pub(super) fn clear_events(&mut self) {
-        let entity_lineages = std::mem::take(&mut self.entity_lineages);
-        *self = Self {
-            entity_lineages,
-            ..Self::default()
-        };
-    }
-
     pub(super) fn has_branch_events(&self, branch_id: &BranchId) -> bool {
         self.branch_event_positions.contains_key(branch_id)
     }

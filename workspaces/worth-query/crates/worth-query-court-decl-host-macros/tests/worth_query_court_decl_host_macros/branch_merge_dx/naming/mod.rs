@@ -5,6 +5,7 @@ pub(crate) mod cold_readmission;
 mod groups;
 mod history_refusal;
 mod index_loss;
+mod materialized_review;
 mod patch_lineage;
 mod promotion;
 mod reach;

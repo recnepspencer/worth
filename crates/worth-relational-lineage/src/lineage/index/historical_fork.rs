@@ -28,6 +28,12 @@ impl PersistentNameBranchIndex {
         target: BranchId,
         cutoff: CommitId,
     ) -> Result<Self, PersistentNameIndexDenial> {
+        let link = self.base().map(|base| base.forked(target.clone()));
+        self.fork_to(target, link).cut_at(cutoff)
+    }
+
+    /// Narrow a selected index in place, keeping its exact cold base.
+    pub(crate) fn cut_at(mut self, cutoff: CommitId) -> Result<Self, PersistentNameIndexDenial> {
         if let Some(retention_floor) = self.retention_floor
             && cutoff < retention_floor
         {
@@ -36,21 +42,19 @@ impl PersistentNameBranchIndex {
                 retention_floor,
             });
         }
-        let link = self.base().map(|base| base.forked(target.clone()));
-        let mut fork = self.fork_to(target, link);
         if let Some(through) = self.head
             && through > cutoff
         {
             let mut hidden = self.names.hidden().cloned().unwrap_or_default();
             hidden.hide(cutoff, through);
             let hidden = Arc::new(hidden);
-            fork.names.hide_commits(Arc::clone(&hidden));
-            fork.holder_lineages.hide_commits(Arc::clone(&hidden));
-            fork.member_groups.hide_commits(hidden);
-            fork.earliest_commit = self.earliest_commit.filter(|earliest| *earliest <= cutoff);
-            fork.head = fork.earliest_commit.map(|_| self.head_as_of(cutoff));
+            self.earliest_commit = self.earliest_commit.filter(|earliest| *earliest <= cutoff);
+            self.head = self.earliest_commit.map(|_| self.head_as_of(cutoff));
+            self.names.hide_commits(Arc::clone(&hidden));
+            self.holder_lineages.hide_commits(Arc::clone(&hidden));
+            self.member_groups.hide_commits(hidden);
         }
-        Ok(fork)
+        Ok(self)
     }
 
     /// The newest commit this index shows at or before `cutoff`; `cutoff`

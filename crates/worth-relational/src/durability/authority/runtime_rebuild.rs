@@ -348,7 +348,7 @@ pub(super) fn rebuild_runtime_from_plan(
         history.rebuild_recovered_canonical_routes(recovered_canonical_commits)
             .map_err(|detail| crate::runtime::state::subsystems::history::history_recovery_denial::RelationalHistoryRecoveryDenial::Invalid(detail.to_owned()))
             .map_err(RelationalRecoveryStop::from)?;
-        reconcile_recovered_lineage_artifacts(lane, &restored.lineage, &finalized_tail)?;
+        reconcile_recovered_lineage_artifacts(&restored.lineage, &finalized_tail)?;
         refresh_checkpoint_counters(
             &restored.history,
             &restored.lineage,

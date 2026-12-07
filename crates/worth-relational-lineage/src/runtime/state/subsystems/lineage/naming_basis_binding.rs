@@ -275,8 +275,11 @@ impl LineageNamingBasisBinding {
         branch: &BranchId,
         from: CommitId,
         to: CommitId,
+        inherited_from: Option<&BranchId>,
     ) -> Result<super::PreparedNamingNavigation, NamingBasisUnavailable> {
-        self.state.read().prepare_head_navigation(branch, from, to)
+        self.state
+            .read()
+            .prepare_head_navigation(branch, from, to, inherited_from)
     }
 
     pub fn install_head_navigation(&self, prepared: super::PreparedNamingNavigation) {
@@ -290,7 +293,17 @@ impl LineageNamingBasisBinding {
 
     /// After a checkpoint reopen: cuts each branch whose naming leads its head
     /// back to that head, keeping the reopened naming as its lead.
-    pub fn restore_navigated_heads(&self, heads: impl IntoIterator<Item = (BranchId, CommitId)>) {
+    pub fn navigation_tip(&self, branch: &BranchId) -> Option<CommitId> {
+        self.state
+            .read()
+            .navigation_lead(branch)
+            .map(|lead| lead.tip)
+    }
+
+    pub fn restore_navigated_heads(
+        &self,
+        heads: impl IntoIterator<Item = (BranchId, CommitId, CommitId)>,
+    ) {
         self.state.write().restore_navigated_heads(heads);
     }
 

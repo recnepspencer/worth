@@ -54,6 +54,7 @@ pub(super) fn trace_cold_chain_case(
                 groups: None,
                 pages,
                 delta_base,
+                redo_tip: None,
             }
         })
         .collect();
@@ -119,6 +120,7 @@ pub(super) fn assert_nondelta_tombstone_refuses() {
             groups: None,
             pages,
             delta_base: None,
+            redo_tip: None,
         }],
         group_log: Vec::new(),
         group_log_through: None,

@@ -126,6 +126,7 @@ fn chunked_scan_succeeds_under_strict_one_page_memory_budget() {
         groups: None,
         pages: pages.clone(),
         delta_base: None,
+        redo_tip: None,
     };
     let state = Arc::new(CheckpointNamingState {
         branches: vec![root],

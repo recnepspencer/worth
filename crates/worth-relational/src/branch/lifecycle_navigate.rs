@@ -117,13 +117,13 @@ impl RelationalRuntime {
         let inherited_from = target
             .root
             .commit_receipt()
-            .map(|receipt| receipt.branch_id.clone())
-            .filter(|source| source != identity.branch_id());
+            .map(|receipt| &receipt.branch_id)
+            .filter(|source| *source != identity.branch_id());
         let indexes = match inherited_from {
             Some(source) => self
                 .indexes
                 .catalog_binding()
-                .prepare_fork_selection(execution, &source, identity.branch_id(), &target.root)
+                .prepare_fork_selection(execution, source, identity.branch_id(), &target.root)
                 .map_err(|_| denied(Denial::DerivedIndexPreparation))?,
             None => None,
         };
@@ -138,7 +138,13 @@ impl RelationalRuntime {
         // The branch's naming moves with its head, prepared before the step
         // is durable and installed in its cutover.
         let naming = self
-            .prepare_naming_navigation(identity.branch_id(), state.observation().target(), &target)
+            .prepare_naming_navigation(
+                execution,
+                identity.branch_id(),
+                state.observation().target(),
+                &target.head,
+                inherited_from,
+            )
             .map_err(denied)?;
         let transition = RelationalBranchTransition::Navigate {
             branch: identity.branch_id().clone(),
@@ -159,11 +165,22 @@ impl RelationalRuntime {
             Ok(successor) => successor,
             Err(cause) => return Ok(Err(cause)),
         };
+        let naming_source = naming.source().cloned();
         let navigated = publication.record_with_cutover(
             execution,
             step,
             schema,
-            || Ok(transition),
+            || {
+                // A source can retire after preparation but before this
+                // transition acquires its durable publication order.
+                if naming_source
+                    .as_ref()
+                    .is_some_and(|source| self.history.branch_cell(source).is_none())
+                {
+                    return Err(Denial::NamingUnavailable);
+                }
+                Ok(transition)
+            },
             |_, _| {
                 let navigated = state.install_navigation(prepared, &self.history);
                 if let Some(indexes) = indexes {
@@ -186,9 +203,11 @@ impl RelationalRuntime {
 impl RelationalRuntime {
     fn prepare_naming_navigation(
         &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
         branch: &crate::history::data::BranchId,
         current: &FoundationalBranchTarget<RelationalBranchTarget>,
-        target: &RelationalNavigationTarget,
+        target: &RelationalBranchTarget,
+        inherited_from: Option<&crate::history::data::BranchId>,
     ) -> Result<
         worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::PreparedNamingNavigation,
         Denial,
@@ -199,9 +218,37 @@ impl RelationalRuntime {
         let commit = |head: &RelationalBranchTarget| {
             crate::history::data::CommitId(head.selected_commit_id())
         };
-        self.lineage
-            .naming_basis_binding()
-            .prepare_head_navigation(branch, commit(head), commit(&target.head))
+        let (from, to) = (commit(head), commit(target));
+        let naming = self.lineage.naming_basis_binding();
+        let source = if to <= from {
+            if !self
+                .history
+                .is_first_parent_ancestor(execution, to, from)
+                .map_err(|_| Denial::NamingUnavailable)?
+            {
+                return Err(Denial::NamingUnavailable);
+            }
+            None
+        } else {
+            let tip = naming.navigation_tip(branch);
+            let redo = match tip.filter(|tip| to <= *tip) {
+                Some(tip) => self
+                    .history
+                    .is_first_parent_ancestor(execution, to, tip)
+                    .map_err(|_| Denial::NamingUnavailable)?,
+                None => false,
+            };
+            if redo {
+                None
+            } else {
+                match inherited_from {
+                    Some(source) if self.history.branch_cell(source).is_some() => Some(source),
+                    _ => return Err(Denial::NamingUnavailable),
+                }
+            }
+        };
+        naming
+            .prepare_head_navigation(branch, from, to, source)
             .map_err(|_| Denial::NamingUnavailable)
     }
 }

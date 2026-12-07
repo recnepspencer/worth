@@ -288,10 +288,6 @@ impl LineageSubsystem {
         (forked, pinned)
     }
 
-    pub fn has_cold_naming(&self) -> bool {
-        self.state.read().cold_naming.is_some()
-    }
-
     /// Compacts the name index in O(branch rows). Group history is retained.
     pub fn advance_naming_retention_floor(
         &self,
