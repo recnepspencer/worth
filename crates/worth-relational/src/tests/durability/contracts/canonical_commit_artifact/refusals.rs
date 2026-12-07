@@ -5,6 +5,7 @@ use crate::facade::durability::{
 };
 use crate::facade::history::CommitId;
 use crate::facade::publication::PatchStreamPosition;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
 
 // The frame layout is the artifact's published contract, so these offsets
 // are stated independently of the encoder's own constants.
@@ -196,5 +197,105 @@ fn intact_frames_with_foreign_payloads_refuse_at_decode_or_canonical_form() {
     assert!(matches!(
         refusal(&padded, execution),
         Refusal::NonCanonicalPayload
+    ));
+}
+
+// Resident agreement refusals. A stored seal binds a header digest to the
+// stored tokens but cannot show the tokens expand to the payload it names.
+
+const DIGEST: std::ops::Range<usize> = 26..58;
+const SEAL_LEN: usize = 32;
+
+/// Two real commits: the older frame and the newer commit's resident owner.
+fn frame_and_other_resident(
+    execution: &ExecutionRequest<'_, '_>,
+) -> (Artifact, std::sync::Arc<CanonicalCommitEnvelope>) {
+    let runtime = runtime_with_test_schema();
+    create_entity(execution, &runtime, "resident-frame");
+    create_entity(execution, &runtime, "resident-other");
+    let mut artifacts = exported_artifacts(execution, &runtime);
+    let other = runtime.history.positioned_canonical_commits_snapshot();
+    artifacts.pop();
+    (
+        artifacts.pop().unwrap(),
+        other.last().unwrap().canonical_arc().clone(),
+    )
+}
+
+/// SHA-256 of the `canonical` field value inside a frame's logical payload.
+fn canonical_field_hash(frame: &[u8]) -> [u8; 32] {
+    let payload = logical_canonical_payload(frame);
+    let mut leaf = None;
+    crate::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(&payload)
+        .frame_fields(|name, value| {
+            if name == "canonical" {
+                leaf = Some(<sha2::Sha256 as sha2::Digest>::digest(value.0).into());
+            }
+            Ok(())
+        })
+        .unwrap();
+    leaf.unwrap()
+}
+
+#[test]
+fn resident_envelope_leaf_is_the_frame_canonical_field_hash_for_every_retained_commit() {
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host_request);
+    let runtime = memory_runtime_with_mixed_history(execution);
+    create_entity_outcome(execution, &runtime, &"x".repeat(192 * 1024));
+    let originals = runtime.history.positioned_canonical_commits_snapshot();
+    let artifacts = exported_artifacts(execution, &runtime);
+    assert_eq!(artifacts.len(), originals.len());
+    for (resident, artifact) in originals.iter().zip(&artifacts) {
+        assert_eq!(
+            artifact
+                .resident_envelope_leaf_for_request(resident.canonical_arc(), execution)
+                .unwrap(),
+            Some(canonical_field_hash(artifact.as_bytes())),
+        );
+    }
+}
+
+#[test]
+fn a_resident_owner_its_frame_does_not_encode_is_not_agreed() {
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host_request);
+    let (frame, other) = frame_and_other_resident(execution);
+    assert_eq!(
+        frame
+            .resident_envelope_leaf_for_request(&other, execution)
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_header_resealed_to_name_another_resident_is_refused_by_the_streamed_logical_proof() {
+    use sha2::Digest as _;
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host_request);
+    let (frame, other) = frame_and_other_resident(execution);
+    let named = worth_relational_branch::internal_port::history::commit::payload_commitment::payload_commitment_for_request(
+        frame.position(),
+        &other,
+        execution,
+    )
+    .unwrap()
+    .digest;
+    let mut forged = frame.as_bytes().to_vec();
+    forged[DIGEST].copy_from_slice(&named);
+    let mut seal = sha2::Sha256::new_with_prefix(b"worth.relational.canonical.value-table.v14\0");
+    seal.update(&forged[POSITION]);
+    seal.update(&forged[COMMIT]);
+    seal.update(&forged[DIGEST]);
+    seal.update(&forged[PAYLOAD_START + SEAL_LEN..]);
+    forged[PAYLOAD_START..PAYLOAD_START + SEAL_LEN].copy_from_slice(&seal.finalize());
+    let forged =
+        Artifact::from_untrusted_bytes(forged).expect("the resealed frame keeps a valid seal");
+
+    // Without the logical proof, the resident's commitment equals the header.
+    assert!(matches!(
+        forged.resident_envelope_leaf_for_request(&other, execution),
+        Err(crate::facade::durability::RelationalRecoveryStop::Durability(_))
     ));
 }

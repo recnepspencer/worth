@@ -146,6 +146,32 @@ impl VerifiedCanonicalCommitFrame {
         );
         complete(handoff, answer)
     }
+
+    /// Prove the header digest against this frame's logical payload while
+    /// streaming its expansion. Nothing is decoded and the expansion is never
+    /// buffered, so the proof needs no memory beyond the held frame.
+    pub(super) fn verify_logical_payload(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), Refusal> {
+        contracts::execution::request_custody::check_request(execution)
+            .map_err(Refusal::Request)?;
+        let mut answer = None;
+        let handoff = optional_stage(
+            execution,
+            |context, _| {
+                answer = Some(super::normalized_frame::verify_logical_digest(
+                    &self.header,
+                    &self.as_bytes()
+                        [contracts::durability::canonical_commit_artifact::frame::HEADER_LEN..],
+                    execution,
+                    context,
+                ));
+            },
+            |_| 0,
+        );
+        complete(handoff, answer)
+    }
 }
 
 fn copy_allocation(cause: ExecutionRequestArrayDenial) -> ControlledFrameCopyDenial {

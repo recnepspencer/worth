@@ -2,7 +2,7 @@
 use super::RelationalCanonicalCommitArtifact as Artifact;
 use branch::history::commit::payload_commitment::writer::in_context;
 use branch::history::commit::payload_commitment::{
-    digest_envelope_in_context, payload_commitment_in_context,
+    digest_envelope_in_context, payload_commitment_for_request,
 };
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
 use branch::history::data::positioned_canonical_commit::PositionedCanonicalCommit;
@@ -34,27 +34,41 @@ impl Artifact {
             Ok(expected == actual)
         })
     }
-    /// [`Self::matches_positioned_payload_for_request`] answering, on
-    /// agreement, the original's authoritative envelope leaf. A decoded
-    /// original proved canonical against its frame payload carries exactly
-    /// that leaf as its canonical field hash, so capture keeps the leaf the
-    /// agreement already folded instead of expanding the frame a second time.
-    /// Same passes as the boolean agreement: O(encoded original + candidate).
-    pub fn agreed_envelope_leaf_for_request(
-        original: &PositionedCanonicalCommit,
-        candidate: &Arc<CanonicalCommitEnvelope>,
+
+    /// The resident owner's authoritative envelope leaf when this frame is
+    /// exactly that owner's positioned canonical payload, without decoding it.
+    ///
+    /// The frame's logical payload streams once into its field digest, proving
+    /// the header digest without buffering the expansion. The resident's
+    /// positioned payload commitment, which covers every authoritative field
+    /// and the recorded original inputs, must then equal that same digest.
+    /// Memory is the held frame plus the value table and serializer stacks;
+    /// no decoded twin or expanded payload is ever allocated.
+    /// O(stored + logical + encoded resident) work, charged to the request.
+    pub fn resident_envelope_leaf_for_request(
+        &self,
+        resident: &CanonicalCommitEnvelope,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Option<[u8; 32]>, Stop> {
-        in_context(request, |context| {
-            context
-                .poll()
-                .map_err(|cause| Stop::Request(cause.into()))?;
-            let expected =
-                payload_commitment_in_context(original.position(), original.envelope(), context)?;
-            let agrees = Arc::ptr_eq(original.canonical_arc(), candidate)
-                || expected.digest
-                    == digest_envelope_in_context(original.position(), candidate, context)?;
-            Ok(agrees.then_some(expected.envelope_leaf))
-        })
+        self.frame
+            .verify_logical_payload(request)
+            .map_err(logical_stop)?;
+        let commitment = payload_commitment_for_request(self.position(), resident, request)?;
+        Ok((commitment.digest == *self.payload_digest().as_bytes())
+            .then_some(commitment.envelope_leaf))
+    }
+}
+
+fn logical_stop(
+    cause: contracts::durability::canonical_commit_artifact::readmission_refusal::RelationalCanonicalCommitArtifactRefusal,
+) -> Stop {
+    use contracts::durability::canonical_commit_artifact::readmission_refusal::RelationalCanonicalCommitArtifactRefusal as Refusal;
+    use contracts::durability::data::recovery_errors::{DurabilityError, RecoveryFailureClass};
+    match cause {
+        Refusal::Request(cause) => Stop::Request(cause),
+        cause => Stop::Durability(DurabilityError::new(
+            RecoveryFailureClass::CorruptCanonicalArtifact,
+            format!("original canonical frame refused: {cause:?}"),
+        )),
     }
 }
