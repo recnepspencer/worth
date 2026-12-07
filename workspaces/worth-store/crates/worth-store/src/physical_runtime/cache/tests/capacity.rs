@@ -197,8 +197,12 @@ fn tiny_and_non_divisible_budgets_and_loader_panic_unwind_cleanly() {
             buf.fill(0x5a);
             Ok(())
         });
-        if budget < PAGE_BYTES * SHARD_COUNT && cache.shard(key.address()).lock().slab_reuses() == 0
-        {
+        if budget < PAGE_BYTES {
+            assert!(matches!(
+                result,
+                Err(FrameCacheDenial::ExceedsShardCapacity { .. })
+            ));
+        } else if budget < PAGE_BYTES * SHARD_COUNT {
             assert!(matches!(
                 result,
                 Ok(_) | Err(FrameCacheDenial::ExceedsShardCapacity { .. })

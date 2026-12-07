@@ -38,6 +38,8 @@ impl ExtentGenerationLedger {
         let next = guard_generation(floor);
         if generation_precedes(self.floor, next) {
             self.floor = next;
+            self.seen
+                .retain(|_, (_, generation)| generation_precedes(next, *generation));
             true
         } else {
             false

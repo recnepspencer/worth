@@ -200,8 +200,10 @@ fn split_and_coalesced_extent_range_reuse_invalidates_overlapping_frames_across_
         0x44
     );
 
-    // 3. Reopen generation floor prevents rewind and detaches older frames.
+    // 3. Reopen generation floor prevents rewind, detaches older frames, and
+    // prunes dominated sub-floor intervals so idempotent floor repeats succeed.
     cache.seed_generation_floor(floor);
+    cache.invalidate_extent_range(full_range, floor).unwrap();
     assert!(matches!(
         cache.pin(wide_gen2, &permit),
         Err(FrameCacheDenial::GenerationMismatch { current, requested })
