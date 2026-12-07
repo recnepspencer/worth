@@ -32,7 +32,7 @@ pub(crate) fn frame_total(bytes: &[u8], offset: usize) -> Result<usize, String> 
     let header = bytes
         .get(offset..offset + FRAME_BYTES)
         .ok_or("parent oracle frame header is truncated")?;
-    if header[..8] != *b"WRC5FRM\0" {
+    if header[..8] != *b"WRST0001" {
         return Err("parent oracle frame magic is invalid".to_owned());
     }
     let payload =
@@ -45,7 +45,7 @@ pub(crate) fn frame_total(bytes: &[u8], offset: usize) -> Result<usize, String> 
 
 pub(crate) fn decode_frame(bytes: &[u8]) -> Option<Frame<'_>> {
     if bytes.len() < FRAME_BYTES
-        || bytes[..8] != *b"WRC5FRM\0"
+        || bytes[..8] != *b"WRST0001"
         || !matches!(bytes[8], 1..=11)
         || !matches!((bytes[8], bytes[9]), (_, 2) | (ROOT_ROUTING_KIND, 3))
         || read_u16(bytes, 10)? != 2

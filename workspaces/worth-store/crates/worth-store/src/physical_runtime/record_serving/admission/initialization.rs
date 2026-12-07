@@ -1,8 +1,8 @@
 use worth_store_physical_backend::{ArtifactTreeFailureKind, QualifiedFilesystemMedia};
 use worth_store_physical_format::{
-    durable_artifact_checksum, BootstrapCatalog, CurrentRootCatalogEntry,
-    CurrentRootCatalogGeneration, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
-    DurableRootSelector, RecordArtifactFile, RootSelectorIdentity, RootSelectorRole,
+    durable_frame_seal, BootstrapCatalog, CurrentRootCatalogEntry, CurrentRootCatalogGeneration,
+    DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, DurableRootSelector,
+    RecordArtifactFile, RootSelectorIdentity, RootSelectorRole,
 };
 
 use super::super::residency::initialization_artifacts::InitializationRecordArtifacts;
@@ -69,7 +69,7 @@ pub(in crate::physical_runtime::record_serving) fn initialize(
         1,
         tree_identity,
         placement.manifest_capacity().get(),
-        durable_artifact_checksum(&free_space_bytes),
+        durable_frame_seal(&free_space_bytes).expect("an encoded block is a sealed frame"),
     )
     .free_space_root(free_space.root())
     .admit()

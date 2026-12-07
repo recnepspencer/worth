@@ -2,7 +2,7 @@
 //! namespace. No record route, free-space entry, or payload is rewritten.
 
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
+    durable_frame_seal, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
     RecordArtifactFile,
 };
 
@@ -59,7 +59,7 @@ pub(in crate::physical_runtime::record_serving) fn plan_tier_epoch_activation(
         generation,
         current.tree_identity(),
         current.node_capacity(),
-        durable_artifact_checksum(&free_bytes),
+        durable_frame_seal(&free_bytes).expect("an encoded block is a sealed frame"),
     )
     .record_count(current.record_count())
     .next_block(current.next_block())

@@ -1,7 +1,7 @@
 pub(crate) use {std::path::Path, std::path::PathBuf};
 
 pub(crate) use {
-    worth_store_physical_format::durable_artifact_checksum,
+    worth_store_physical_format::durable_frame_seal,
     worth_store_physical_format::DurableFreeSpaceManifestHeader,
     worth_store_physical_format::DurablePhysicalRootManifest,
     worth_store_physical_format::RecordArtifactFile,
@@ -161,7 +161,7 @@ pub(crate) fn mutate_free_header(root: &Path, generation: u64, root_bytes: &[u8]
         candidate.generation(),
         candidate.tree_identity(),
         candidate.node_capacity(),
-        durable_artifact_checksum(&header_bytes),
+        durable_frame_seal(&header_bytes).expect("an encoded block is a sealed frame"),
     )
     .record_count(candidate.record_count())
     .next_block(candidate.next_block())

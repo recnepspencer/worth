@@ -114,7 +114,7 @@ fn root_manifest_evidence(
     Option<RecoveryObserverSelectorObservation>,
     RecoveryObserverManifestMembershipObservation,
 )> {
-    if frame.payload.len() != 336
+    if !canonical_root_payload_length(frame.payload)
         || frame.identity == 0
         || physical_format::read_u64(frame.payload, 0)? != frame.identity
         || frame.payload[18..24] != [0; 6]
@@ -154,6 +154,15 @@ fn root_manifest_evidence(
             digest: membership.finish().digest(),
         },
     ))
+}
+
+/// The one root manifest payload: 680 fixed bytes, then an anchor table of
+/// an 8-byte count prefix and exactly `count` (at most 32) 96-byte anchors.
+fn canonical_root_payload_length(payload: &[u8]) -> bool {
+    payload
+        .get(680)
+        .map(|count| usize::from(*count))
+        .is_some_and(|count| count <= 32 && payload.len() == 688 + count * 96)
 }
 
 fn segment_manifest_evidence(

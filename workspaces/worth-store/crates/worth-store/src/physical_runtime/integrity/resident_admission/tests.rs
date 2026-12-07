@@ -15,15 +15,16 @@ use worth_store_physical_format::integrity::{
 
 mod bootstrap_catalog;
 mod carried_manifest_admission;
-mod carried_manifest_derived_checksum;
 mod carried_manifest_fixture;
+mod carried_manifest_seal_binding;
 mod counter_semantics;
 mod free_space_checksum_cost;
+mod retired_format;
 mod support;
 use support::*;
 
 #[test]
-fn resident_owner_projection_preserves_schema_ten_head_and_maintenance() {
+fn resident_owner_projection_preserves_release_head_and_maintenance() {
     let store = store(78);
     let format = format();
     let key = ReleaseCustodyHeadKeyV1::new([17; 16], 2).unwrap();
@@ -35,7 +36,7 @@ fn resident_owner_projection_preserves_schema_ten_head_and_maintenance() {
         .unwrap()
         .with_maintenance_protocol();
     let bytes = expected.encode(format);
-    assert_eq!(bytes[9], 10);
+    assert_eq!(bytes[9], worth_store_physical_format::FRAME_SCHEMA);
     let (_pool, _allocation, lease) = loaded_manifest(store, 7, &bytes);
     let counters = ResidentAdmissionCounterCells::default();
     let observed = project_loaded_root_manifest(

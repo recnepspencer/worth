@@ -4,7 +4,7 @@
 use super::*;
 use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableExtentRecordPlacement, DurableFreeSpaceManifestHeader,
+    durable_frame_seal, DurableExtentRecordPlacement, DurableFreeSpaceManifestHeader,
     DurableInlineRecordPlacement, DurablePhysicalRootManifest, ExtentChunkCoordinate,
     PersistedPhysicalDataFrameSubject, PersistedPhysicalRecoveryFrame,
     PersistedPhysicalRecoveryRootState, PhysicalExtentId, PhysicalFreeSpaceMembershipBlock,
@@ -67,7 +67,12 @@ fn snapshot(
         20480,
         4096,
         2,
-        Some(free_block.reference(durable_artifact_checksum(&free_block.encode(format)))),
+        Some(
+            free_block.reference(
+                durable_frame_seal(&free_block.encode(format))
+                    .expect("an encoded block is a sealed frame"),
+            ),
+        ),
     )
     .unwrap();
     let routing = PhysicalRootRoutingBlock::leaf(7, generation, 1, routes.to_vec(), 4).unwrap();
@@ -75,12 +80,12 @@ fn snapshot(
         generation,
         7,
         4,
-        durable_artifact_checksum(&free.encode(format)),
+        durable_frame_seal(&free.encode(format)).expect("an encoded block is a sealed frame"),
     )
     .record_count(routes.len() as u64)
-    .routing_root(Some(
-        routing.reference(durable_artifact_checksum(&routing.encode(format))),
-    ))
+    .routing_root(Some(routing.reference(
+        durable_frame_seal(&routing.encode(format)).expect("an encoded block is a sealed frame"),
+    )))
     .free_space_root(free.root())
     .next_block(2)
     .latest_blob_publication(latest)
@@ -188,7 +193,8 @@ fn ordinary_append_delta_rejects_unrelated_route_free_and_root_hint_changes() {
         2,
         7,
         4,
-        durable_artifact_checksum(&result_free.encode(format)),
+        durable_frame_seal(&result_free.encode(format))
+            .expect("an encoded block is a sealed frame"),
     )
     .next_block(2)
     .release_custody_head_root(Some(head))
@@ -213,7 +219,8 @@ fn ordinary_append_delta_rejects_unrelated_route_free_and_root_hint_changes() {
         2,
         7,
         4,
-        durable_artifact_checksum(&result_free.encode(format)),
+        durable_frame_seal(&result_free.encode(format))
+            .expect("an encoded block is a sealed frame"),
     )
     .next_block(2)
     .next_release_custody_head_block(2)

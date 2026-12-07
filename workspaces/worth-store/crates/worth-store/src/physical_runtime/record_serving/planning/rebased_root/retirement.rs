@@ -15,7 +15,7 @@ use crate::physical_runtime::record_serving::{
 };
 use std::collections::BTreeMap;
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
+    durable_frame_seal, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
     ExtentArenaRange, FreeSpaceKey, RecordArtifactFile, RecordFreeSpaceManifestEntry,
 };
 
@@ -111,7 +111,7 @@ fn plan_retirement_change(
         generation,
         current.tree_identity(),
         current.node_capacity(),
-        durable_artifact_checksum(&bytes),
+        durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"),
     )
     .record_count(current.record_count())
     .next_block(current.next_block())

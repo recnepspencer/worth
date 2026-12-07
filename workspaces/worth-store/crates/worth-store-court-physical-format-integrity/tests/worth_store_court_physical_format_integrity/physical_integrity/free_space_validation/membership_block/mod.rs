@@ -3,7 +3,7 @@ use crate::free_space_validation::membership_block::*;
 
 #[test]
 fn membership_framing_checksum_version_kind_length_and_truncation_fail_closed() {
-    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_COMPLETE_CRC32C));
+    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_SEAL));
 
     let mut checksum_damage = MEMBERSHIP_LITERAL.to_vec();
     checksum_damage[96] ^= 1;
@@ -85,7 +85,7 @@ fn membership_framing_checksum_version_kind_length_and_truncation_fail_closed() 
 
 #[test]
 fn membership_tree_generation_block_reference_range_and_parent_crc_are_not_substitutable() {
-    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_COMPLETE_CRC32C));
+    let scope = membership_scope(store(7), membership_reference(MEMBERSHIP_SEAL));
 
     let mut tree = MEMBERSHIP_LITERAL.to_vec();
     tree[48..56].copy_from_slice(&9_u64.to_le_bytes());
@@ -128,7 +128,7 @@ fn membership_tree_generation_block_reference_range_and_parent_crc_are_not_subst
         6,
         1,
         1,
-        MEMBERSHIP_COMPLETE_CRC32C,
+        MEMBERSHIP_SEAL,
         first_key(),
         last_key(),
     )
@@ -151,7 +151,7 @@ fn membership_tree_generation_block_reference_range_and_parent_crc_are_not_subst
         6,
         1,
         0,
-        MEMBERSHIP_COMPLETE_CRC32C,
+        MEMBERSHIP_SEAL,
         first_key(),
         foreign_last,
     )
@@ -170,7 +170,7 @@ fn membership_tree_generation_block_reference_range_and_parent_crc_are_not_subst
         6,
         1,
         0,
-        MEMBERSHIP_COMPLETE_CRC32C,
+        MEMBERSHIP_SEAL,
         first_key(),
         worth_store_physical_format::FreeSpaceKey::arena(
             worth_store_physical_format::ExtentArenaId::new(5).unwrap(),
@@ -188,10 +188,7 @@ fn membership_tree_generation_block_reference_range_and_parent_crc_are_not_subst
         worth_store_physical_format::integrity::PhysicalBlastRadius::ReachableSubtree,
     );
 
-    let crc_scope = membership_scope(
-        store(7),
-        membership_reference(MEMBERSHIP_COMPLETE_CRC32C ^ 1),
-    );
+    let crc_scope = membership_scope(store(7), membership_reference(MEMBERSHIP_SEAL ^ 1));
     assert_membership_damage(
         MEMBERSHIP_LITERAL,
         crc_scope,
@@ -204,7 +201,7 @@ fn membership_tree_generation_block_reference_range_and_parent_crc_are_not_subst
 
 #[test]
 fn leaf_ordering_is_rejected_before_parent_checksum_agreement() {
-    let leaf_scope = membership_scope(store(7), membership_reference(MEMBERSHIP_COMPLETE_CRC32C));
+    let leaf_scope = membership_scope(store(7), membership_reference(MEMBERSHIP_SEAL));
     let mut reordered_leaf = MEMBERSHIP_LITERAL.to_vec();
     reordered_leaf[128] = 1;
     reordered_leaf[136..144].copy_from_slice(&6_u64.to_le_bytes());
@@ -221,7 +218,7 @@ fn leaf_ordering_is_rejected_before_parent_checksum_agreement() {
 
 #[test]
 fn membership_validation_record_binds_store_without_reclassifying_allocator_truth() {
-    let reference = membership_reference(MEMBERSHIP_COMPLETE_CRC32C);
+    let reference = membership_reference(MEMBERSHIP_SEAL);
     let left = membership_scope(store(7), reference);
     let right = membership_scope(store(8), reference);
     let shifted = membership_scope_at(
@@ -299,7 +296,7 @@ fn membership_validation_record_binds_store_without_reclassifying_allocator_trut
     let mut changed = MEMBERSHIP_LITERAL.to_vec();
     changed[104..112].copy_from_slice(&5_u64.to_le_bytes());
     reseal(&mut changed);
-    let changed_crc = independent_crc32c(&[&changed]);
+    let changed_crc = independent_seal(&changed);
     let changed_scope = membership_scope(store(7), membership_reference(changed_crc));
     let (
         worth_store_physical_format::integrity::FreeSpaceMembershipBlockIntegrityValidation::Intact(

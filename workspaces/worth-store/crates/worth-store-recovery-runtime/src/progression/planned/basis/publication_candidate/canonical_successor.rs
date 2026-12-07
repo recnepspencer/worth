@@ -5,7 +5,7 @@
 //! own successor this way and adopts a dead writer's candidate only when it is
 //! this derivation, byte for byte.
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurablePhysicalRootManifest, RecordArtifactFile,
+    durable_frame_seal, DurablePhysicalRootManifest, RecordArtifactFile,
 };
 
 use super::{inventory, CandidateBuildDenial};
@@ -37,7 +37,8 @@ pub(super) fn derive<'observed>(
         segment_membership::derive(&mut matcher, base, source, final_inventory, allowance)?;
     let free = free_space::derive(&mut matcher, base, source, final_inventory, allowance)?;
     let free_bytes = super::encoding::free_header(&free, format, allowance)?;
-    let free_checksum = durable_artifact_checksum(&free_bytes);
+    let free_checksum =
+        durable_frame_seal(&free_bytes).expect("an encoded block is a sealed frame");
     matcher.produce(
         RecordArtifactFile::FreeSpaceManifest { generation },
         free_bytes,

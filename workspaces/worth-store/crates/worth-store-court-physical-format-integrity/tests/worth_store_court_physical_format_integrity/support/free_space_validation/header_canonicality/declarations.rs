@@ -9,8 +9,8 @@ pub(crate) use worth_store_physical_format::{
 };
 
 pub(crate) use crate::support::free_space_validation::{
-    assert_damage, assert_rejected_counters, format, header_scope, independent_crc32c, range,
-    reseal, store, HEADER_LITERAL, HEADER_OFFSET,
+    assert_damage, assert_rejected_counters, format, header_scope, independent_crc32c,
+    independent_seal, range, reseal, store, HEADER_LITERAL, HEADER_OFFSET,
 };
 
 pub(crate) fn assert_canonicality_damage(

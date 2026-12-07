@@ -1,5 +1,5 @@
 use worth_store_physical_format::{
-    durable_artifact_checksum, PhysicalSegmentMembershipBlock, RecordArtifactFile,
+    durable_frame_seal, PhysicalSegmentMembershipBlock, RecordArtifactFile,
     RecordSegmentPageManifestEntry, SegmentManifestBlockReference, SegmentPageKey,
 };
 
@@ -211,7 +211,9 @@ impl Planner<'_, '_> {
             )
             .ok_or(CandidateBuildDenial::Invalid)?;
             let bytes = encoding::segment_block(&block, self.matcher.format, self.allowance)?;
-            roots.push(block.reference(durable_artifact_checksum(&bytes)));
+            roots.push(block.reference(
+                durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"),
+            ));
             let block_bytes = block
                 .owned_heap_bytes()
                 .ok_or(CandidateBuildDenial::Invalid)?;
@@ -257,7 +259,9 @@ impl Planner<'_, '_> {
             )
             .ok_or(CandidateBuildDenial::Invalid)?;
             let bytes = encoding::segment_block(&block, self.matcher.format, self.allowance)?;
-            roots.push(block.reference(durable_artifact_checksum(&bytes)));
+            roots.push(block.reference(
+                durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"),
+            ));
             let block_bytes = block
                 .owned_heap_bytes()
                 .ok_or(CandidateBuildDenial::Invalid)?;

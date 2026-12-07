@@ -23,7 +23,7 @@ pub(crate) use {
 pub(crate) const CHUNK: usize = 64 * 1024;
 pub(crate) const RUN: &str = "c11-blob-unread-record";
 pub(crate) const ARENA: &str = "families/records/arenas/arena-0000000000000001.data";
-pub(crate) const C5_MAGIC: &[u8] = b"WRC5FRM\0";
+pub(crate) const C5_MAGIC: &[u8] = b"WRST0001";
 pub(crate) const C5_HEADER: usize = 48;
 pub(crate) const C5_EXTENT_MANIFEST: u8 = 6;
 pub(crate) const C5_EXTENT_CHUNK: u8 = 4;

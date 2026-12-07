@@ -23,7 +23,10 @@ pub fn selected_routes(root: &Path) -> Vec<RoutedExtent> {
         "families/records/roots/root-{generation:016x}.manifest"
     )))
     .unwrap();
-    assert_eq!(manifest.len(), 384);
+    assert!(manifest.len() >= 736);
+    let anchor_count = usize::from(manifest[48 + 680]);
+    assert!(anchor_count <= 32);
+    assert_eq!(manifest.len(), 736 + anchor_count * 96);
     assert_eq!(manifest[88], 1);
     let mut pending = vec![manifest[96..168].to_vec()];
     let mut selected = Vec::new();
@@ -34,8 +37,10 @@ pub fn selected_routes(root: &Path) -> Vec<RoutedExtent> {
             "families/records/roots/root-{generation:016x}-block-{block:016x}.manifest"
         )))
         .unwrap();
+        let stored_seal = u32::from_le_bytes(bytes[44..48].try_into().unwrap());
+        assert_eq!(crc32c_parts(&[&bytes[..44], &bytes[48..]]), stored_seal);
         assert_eq!(
-            crc32c(&bytes),
+            stored_seal,
             u32::from_le_bytes(reference[20..24].try_into().unwrap())
         );
         assert_eq!(&bytes[10..12], &2_u16.to_le_bytes());
@@ -87,13 +92,19 @@ pub fn number(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
 
-pub fn crc32c(bytes: &[u8]) -> u32 {
+pub fn crc32c_parts(parts: &[&[u8]]) -> u32 {
     let mut crc = !0_u32;
-    for byte in bytes {
-        crc ^= u32::from(*byte);
-        for _ in 0..8 {
-            crc = (crc >> 1) ^ (0x82f6_3b78 & 0_u32.wrapping_sub(crc & 1));
+    for bytes in parts {
+        for byte in *bytes {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0x82f6_3b78 & 0_u32.wrapping_sub(crc & 1));
+            }
         }
     }
     !crc
+}
+
+pub fn crc32c(bytes: &[u8]) -> u32 {
+    crc32c_parts(&[bytes])
 }

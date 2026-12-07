@@ -162,7 +162,7 @@ impl RecordPublicationDirector {
             .load_bounded(
                 &allocation,
                 RecordArtifactFile::RootManifest { generation },
-                384,
+                worth_store_physical_format::MAXIMUM_ROOT_MANIFEST_FRAME_BYTES as u32,
             )
             .map_err(|_| damaged())?;
         project_loaded_root_manifest(

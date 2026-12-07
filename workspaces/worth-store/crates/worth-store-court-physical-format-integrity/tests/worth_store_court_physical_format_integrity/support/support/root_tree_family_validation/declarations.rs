@@ -97,7 +97,7 @@ pub(crate) fn root_scope(
     bytes: &[u8],
     offset: u64,
 ) -> PhysicalArtifactScope {
-    let reference = block.reference(independent_crc32c(&[bytes]));
+    let reference = block.reference(independent_seal(bytes));
     root_scope_with_reference(store, reference, bytes.len() as u64, offset)
 }
 
@@ -158,7 +158,7 @@ pub(crate) fn segment_scope(
     bytes: &[u8],
     offset: u64,
 ) -> PhysicalArtifactScope {
-    let reference = block.reference(independent_crc32c(&[bytes]));
+    let reference = block.reference(independent_seal(bytes));
     segment_scope_with_reference(store, reference, bytes.len() as u64, offset)
 }
 
@@ -182,6 +182,12 @@ pub(crate) fn segment_scope_with_reference(
 pub(crate) fn reseal_durable_frame(bytes: &mut [u8]) {
     let checksum = independent_crc32c(&[&bytes[..44], &bytes[48..]]);
     bytes[44..48].copy_from_slice(&checksum.to_le_bytes());
+}
+
+/// The seal a durable frame stores at bytes 44..48: CRC32C of every byte
+/// except the seal field. Block references name it.
+pub(crate) fn independent_seal(bytes: &[u8]) -> u32 {
+    independent_crc32c(&[&bytes[..44], &bytes[48..]])
 }
 
 pub(crate) fn independent_crc32c(parts: &[&[u8]]) -> u32 {

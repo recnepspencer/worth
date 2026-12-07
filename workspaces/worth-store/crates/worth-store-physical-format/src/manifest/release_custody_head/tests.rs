@@ -94,11 +94,11 @@ fn limits() -> ReleaseCustodyHeadTransitionLimitsV1 {
 }
 
 #[test]
-fn head_root_schema_preserves_legacy_and_roundtrips_head_frontier() {
+fn head_root_roundtrips_head_frontier_in_the_one_root_envelope() {
     let old = DurablePhysicalRootManifest::builder(8, 9, 2, 43)
         .admit()
         .unwrap();
-    assert_eq!(old.encode(format())[9], 2);
+    assert_eq!(old.encode(format())[9], crate::record_framing::FRAME_SCHEMA);
     let decoded = DurablePhysicalRootManifest::decode(&old.encode(format()), 200)
         .unwrap()
         .0;
@@ -113,8 +113,8 @@ fn head_root_schema_preserves_legacy_and_roundtrips_head_frontier() {
         .unwrap()
         .with_maintenance_protocol();
     let encoded = headed.encode(format());
-    assert_eq!(encoded.len(), 728);
-    assert_eq!(encoded[9], 10);
+    assert_eq!(encoded.len(), headed.encoded_frame_bytes());
+    assert_eq!(encoded[9], crate::record_framing::FRAME_SCHEMA);
     assert_eq!(
         DurablePhysicalRootManifest::decode(&encoded, 200)
             .unwrap()
@@ -136,8 +136,13 @@ fn head_root_schema_preserves_legacy_and_roundtrips_head_frontier() {
     ));
     let mut reserved = encoded[48..].to_vec();
     reserved[562] = 1;
-    let malformed =
-        encode_durable_frame_schema(DurableFrameKind::RootManifest, format(), 8, &reserved, 10);
+    let malformed = encode_durable_frame_schema(
+        DurableFrameKind::RootManifest,
+        format(),
+        8,
+        &reserved,
+        crate::record_framing::FRAME_SCHEMA,
+    );
     assert_eq!(
         DurablePhysicalRootManifest::decode(&malformed, 200),
         Err(crate::RootManifestDenial::ReservedFieldNonZero)

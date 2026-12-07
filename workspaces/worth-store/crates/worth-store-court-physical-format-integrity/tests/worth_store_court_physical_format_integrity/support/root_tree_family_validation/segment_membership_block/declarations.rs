@@ -10,11 +10,11 @@ pub(crate) use worth_store_physical_format::{
 };
 
 pub(crate) use crate::literal_vectors::root_tree_family_validation::{
-    SEGMENT_MEMBERSHIP_LEAF_COMPLETE_CRC32C, SEGMENT_MEMBERSHIP_LEAF_LITERAL,
+    SEGMENT_MEMBERSHIP_LEAF_LITERAL, SEGMENT_MEMBERSHIP_LEAF_SEAL,
 };
 pub(crate) use crate::support::root_tree_family_validation::{
     assert_damage, assert_rejected_counters, assert_segment_checksum_mutation_contract,
-    assert_segment_mutation_contract, field_range, format, independent_crc32c,
+    assert_segment_mutation_contract, field_range, format, independent_crc32c, independent_seal,
     reseal_durable_frame, segment_branch, segment_leaf, segment_rejection as validate_rejection,
     segment_scope, segment_scope_with_reference, store, validate_segment_intact as validate_intact,
     SEGMENT_BLOCK_OFFSET,

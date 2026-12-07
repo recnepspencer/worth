@@ -2,7 +2,7 @@ use std::path::Path;
 
 use worth_proof::TransitionOutcome;
 use worth_store_physical_format::{
-    durable_artifact_checksum, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
+    durable_frame_seal, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, ExtentArenaId, ExtentArenaRange,
     PersistedRecordIdentity, PhysicalExtentId, PhysicalFreeSpaceMembershipBlock,
     PhysicalGeneration, PhysicalGenerationAuthority, PhysicalInventoryTranscriptV1,
@@ -109,20 +109,22 @@ fn write_snapshot(
         65536,
         4096,
         2,
-        Some(membership.reference(durable_artifact_checksum(&membership_bytes))),
+        Some(membership.reference(
+            durable_frame_seal(&membership_bytes).expect("an encoded block is a sealed frame"),
+        )),
     )
     .unwrap();
     let root = DurablePhysicalRootManifest::builder(
         generation,
         7,
         4,
-        durable_artifact_checksum(&free.encode(format)),
+        durable_frame_seal(&free.encode(format)).expect("an encoded block is a sealed frame"),
     )
     .record_count(1)
     .next_block(2)
-    .routing_root(Some(
-        routing.reference(durable_artifact_checksum(&routing_bytes)),
-    ))
+    .routing_root(Some(routing.reference(
+        durable_frame_seal(&routing_bytes).expect("an encoded block is a sealed frame"),
+    )))
     .free_space_root(free.root())
     .admit()
     .unwrap();

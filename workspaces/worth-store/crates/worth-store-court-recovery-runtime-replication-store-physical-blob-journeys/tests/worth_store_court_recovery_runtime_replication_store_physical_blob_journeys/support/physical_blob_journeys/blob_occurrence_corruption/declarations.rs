@@ -75,7 +75,7 @@ pub(crate) fn omit_occurrence_and_reseal_inner_and_outer_frames(root: &Path) {
             };
             if bytes[inner_offset..].starts_with(b"WRC11BLB")
                 && bytes[inner_offset + 8] == 2
-                && bytes[outer_offset..].starts_with(b"WRC5FRM\0")
+                && bytes[outer_offset..].starts_with(b"WRST0001")
                 && bytes[outer_offset + 8] == 4
             {
                 let payload_len = u32::from_le_bytes(

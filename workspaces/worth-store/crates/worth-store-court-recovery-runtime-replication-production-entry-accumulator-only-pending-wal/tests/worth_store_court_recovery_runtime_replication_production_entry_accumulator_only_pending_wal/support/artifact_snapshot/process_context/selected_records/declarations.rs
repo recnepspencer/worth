@@ -2,7 +2,7 @@ pub(crate) use {std::collections::BTreeSet, std::collections::VecDeque};
 pub(crate) use {std::path::Path, std::path::PathBuf};
 
 pub(crate) use {
-    worth_store_physical_format::durable_artifact_checksum,
+    worth_store_physical_format::durable_frame_seal,
     worth_store_physical_format::CurrentPhysicalRecordPlacement,
     worth_store_physical_format::DurableFreeSpaceManifestHeader,
     worth_store_physical_format::DurablePhysicalRootManifest,
@@ -103,7 +103,8 @@ pub(crate) fn collect_root_tree(
         .expect("decode selected root routing block");
         assert_eq!(found_format, format);
         assert_eq!(
-            block.reference(durable_artifact_checksum(&bytes)),
+            block
+                .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")),
             reference
         );
         match block {
@@ -174,7 +175,8 @@ pub(crate) fn collect_segment_tree(
             .expect("decode selected segment membership block");
         assert_eq!(found_format, format);
         assert_eq!(
-            block.reference(durable_artifact_checksum(&bytes)),
+            block
+                .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")),
             reference
         );
         if let Some(children) = block.children() {
@@ -200,7 +202,7 @@ pub(crate) fn collect_free_space_tree(
             .expect("decode selected free-space manifest");
     assert_eq!(found_format, format);
     assert_eq!(
-        durable_artifact_checksum(&bytes),
+        durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"),
         manifest.free_space_checksum()
     );
     let mut pending = header.root().into_iter().collect::<VecDeque<_>>();
@@ -220,7 +222,8 @@ pub(crate) fn collect_free_space_tree(
             .expect("decode selected free-space membership block");
         assert_eq!(block_format, format);
         assert_eq!(
-            block.reference(durable_artifact_checksum(&bytes)),
+            block
+                .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")),
             reference
         );
         if let Some(children) = block.children() {

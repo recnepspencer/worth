@@ -1,10 +1,10 @@
 //! A routing, segment-membership or free-space membership block carried from the frame a commit staged
 //! admits exactly what fresh resident admission of the same bytes admits,
-//! for no CRC32C pass instead of three and one decode however often the
+//! for no CRC32C pass instead of two and one decode however often the
 //! commit reads it, and refuses every other frame, scope and incarnation.
 use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
-    durable_artifact_checksum, ManifestBlockReference, PhysicalTreeIdentity, RecordArtifactFile,
+    durable_frame_seal, ManifestBlockReference, PhysicalTreeIdentity, RecordArtifactFile,
     RecordFrameCoordinate,
 };
 
@@ -41,7 +41,7 @@ fn carried_blocks_equal_fresh_admission_for_no_checksum_pass_and_one_decode() {
     });
     assert_eq!(route.as_deref(), Some(&fresh_route.unwrap()));
     assert_eq!(member, Some(fresh_member.unwrap()));
-    assert_eq!((fresh_route_cost, fresh_member_cost), (3, 3));
+    assert_eq!((fresh_route_cost, fresh_member_cost), (2, 2));
     assert_eq!((route_cost, member_cost), (0, 0));
 
     // Later reads in the commit reuse the decoded block; a narrower declared
@@ -171,7 +171,7 @@ fn carried_cost_is_no_pass_per_block_at_one_and_ten_times_the_blocks_and_reads()
                 assert!(fresh_routing(&lifecycle, bytes, *artifact, *reference).is_some());
             }
         });
-        assert_eq!(fresh, 3 * scale, "fresh admission pays three per block");
+        assert_eq!(fresh, 2 * scale, "fresh admission pays two per block");
     }
 }
 
@@ -188,7 +188,8 @@ fn a_carried_free_space_block_equals_fresh_admission_and_refuses_changed_bytes()
     let block =
         PhysicalFreeSpaceMembershipBlock::leaf(TREE, GENERATION, 6, vec![entry], CAPACITY).unwrap();
     let bytes = block.encode(format());
-    let reference = block.reference(durable_artifact_checksum(&bytes));
+    let reference =
+        block.reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"));
     let artifact = RecordArtifactFile::FreeSpaceMembershipBlock {
         generation: GENERATION,
         block: 6,
@@ -220,7 +221,7 @@ fn a_carried_free_space_block_equals_fresh_admission_and_refuses_changed_bytes()
         crc_passes(|| carried.admit_free_space_block(&context, &bytes, TREE, reference, CAPACITY));
     assert_eq!(admitted, Some(expected.unwrap()));
     assert_eq!(admitted, Some(block));
-    assert_eq!((fresh_cost, cost), (3, 0));
+    assert_eq!((fresh_cost, cost), (2, 0));
 
     let mut flipped = bytes.clone();
     *flipped.last_mut().unwrap() ^= 1;

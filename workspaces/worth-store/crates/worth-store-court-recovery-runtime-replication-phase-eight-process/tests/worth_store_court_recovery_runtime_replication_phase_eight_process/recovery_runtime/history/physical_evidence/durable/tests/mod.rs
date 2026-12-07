@@ -6,7 +6,7 @@ use {
 
 #[test]
 fn root_generation_link_covers_the_last_arena_free_space_reference_bytes() {
-    let mut payload = [0_u8; 336];
+    let mut payload = [0_u8; 688];
     payload[..8].copy_from_slice(&1_u64.to_le_bytes());
     payload[232] = 1;
     fn frame(payload: &[u8]) -> RawFrame<'_> {

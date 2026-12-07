@@ -3,14 +3,16 @@ use std::path::Path;
 
 use worth_store_physical_format::PhysicalRecordFormatDeclaration;
 
-use super::independent_frame::{artifact_checksum, decode_frame};
+use super::independent_frame::{decode_frame, frame_seal};
 use super::observation::{OfflineRecordIdentity, OfflineRecordPlacement};
 use super::{read_artifact, OfflineDurableManifestDenial};
 
 mod placement;
 use placement::decode_placement;
 
-const ROOT_PAYLOAD_BYTES: usize = 336;
+/// The root manifest's fixed fields; an anchor table of an 8-byte count
+/// prefix and exactly `count` (at most 32) 96-byte anchors follows them.
+const ROOT_FIXED_PAYLOAD_BYTES: usize = 680;
 const BLOCK_PREFIX_BYTES: usize = 40;
 const REFERENCE_BYTES: usize = 72;
 const PLACEMENT_BYTES: usize = 88;
@@ -47,8 +49,12 @@ pub(super) fn decode_root_header(
 ) -> Result<OfflineRootHeader, OfflineDurableManifestDenial> {
     let frame = decode_frame(bytes, 2, format)?;
     let payload = frame.payload;
-    if payload.len() != ROOT_PAYLOAD_BYTES
-        || payload[18..24] != [0; 6]
+    let anchors = payload
+        .get(ROOT_FIXED_PAYLOAD_BYTES)
+        .map(|count| usize::from(*count));
+    if !anchors.is_some_and(|count| {
+        count <= 32 && payload.len() == ROOT_FIXED_PAYLOAD_BYTES + 8 + count * 96
+    }) || payload[18..24] != [0; 6]
         || payload[41..48] != [0; 7]
         || payload[121..128] != [0; 7]
         || payload[156..160] != [0; 4]
@@ -206,7 +212,7 @@ fn decode_block(
     header: &OfflineRootHeader,
     format: PhysicalRecordFormatDeclaration,
 ) -> Result<DecodedRecordBlock, OfflineDurableManifestDenial> {
-    if artifact_checksum(bytes) != expected.checksum {
+    if frame_seal(bytes) != Some(expected.checksum) {
         return Err(OfflineDurableManifestDenial::ReferenceMismatch);
     }
     let frame = decode_frame(bytes, 8, format)?;

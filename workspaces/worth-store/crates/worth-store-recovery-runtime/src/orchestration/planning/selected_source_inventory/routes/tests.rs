@@ -2,7 +2,7 @@
 //! is a limit the operator admitted too low.
 
 use worth_store_physical_format::{
-    durable_artifact_checksum, CurrentPhysicalRecordPlacement, DurablePhysicalRootManifest,
+    durable_frame_seal, CurrentPhysicalRecordPlacement, DurablePhysicalRootManifest,
     ManifestBlockReference, PersistedRecordIdentity, PhysicalRootRoutingBlock, RecordArtifactFile,
 };
 
@@ -124,7 +124,8 @@ fn a_routing_block_two_references_reach_is_damaged() {
             root,
             u64::from(root.node_capacity()) + 1,
             root.next_block() + 1,
-            branch.reference(durable_artifact_checksum(&bytes)),
+            branch
+                .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")),
         );
         assert_eq!(
             routed(&mut source, &branched),

@@ -95,21 +95,26 @@ fn encoding_round_trips_and_refuses_noncanonical_bytes() {
         .unwrap()
         .advanced(advance("a", 0, 1))
         .unwrap();
-    let mut bytes = vec![0; RECORD_ANCHOR_TABLE_BYTES];
+    let mut bytes = vec![0; table.encoded_bytes()];
     table.encode(&mut bytes);
     assert_eq!(RecordAnchorTable::decode(&bytes), Some(table));
 
-    let mut empty = vec![0; RECORD_ANCHOR_TABLE_BYTES];
+    let mut empty = vec![0; RecordAnchorTable::EMPTY.encoded_bytes()];
     RecordAnchorTable::EMPTY.encode(&mut empty);
-    assert_eq!(RecordAnchorTable::decode(&empty), None);
+    assert_eq!(empty.len(), 8);
+    assert_eq!(
+        RecordAnchorTable::decode(&empty),
+        Some(RecordAnchorTable::EMPTY)
+    );
 
     let mut reserved = bytes.clone();
     reserved[3] = 1;
     assert_eq!(RecordAnchorTable::decode(&reserved), None);
 
     let mut trailing = bytes.clone();
-    trailing[8 + 2 * RECORD_ANCHOR_ENTRY_BYTES] = 1;
+    trailing.push(0);
     assert_eq!(RecordAnchorTable::decode(&trailing), None);
+    assert_eq!(RecordAnchorTable::decode(&bytes[..bytes.len() - 1]), None);
 
     let mut unsorted = bytes.clone();
     let (first, second) =
@@ -144,7 +149,7 @@ mod root_layout {
     }
 
     #[test]
-    fn anchored_roots_use_schema_twelve_and_round_trip() {
+    fn anchored_roots_use_the_one_root_envelope_and_round_trip() {
         let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
         let anchors = RecordAnchorTable::EMPTY
             .advanced(advance("journal", 0, 2))
@@ -152,13 +157,13 @@ mod root_layout {
         let root = anchored_root(anchors).unwrap();
         let bytes = root.encode(format);
         assert_eq!(bytes.len(), root.encoded_frame_bytes());
-        assert_eq!(bytes[9], 12);
+        assert_eq!(bytes[9], crate::record_framing::FRAME_SCHEMA);
         let (decoded, _) = DurablePhysicalRootManifest::decode(&bytes, u16::MAX).unwrap();
         assert_eq!(decoded, root);
         assert_eq!(decoded.record_anchors(), anchors);
 
         let plain = anchored_root(RecordAnchorTable::EMPTY).unwrap();
-        assert_ne!(plain.encode(format)[9], 12);
+        assert_eq!(plain.encode(format).len() + 96, bytes.len());
         assert!(DurablePhysicalRootManifest::maximum_encoding_scratch_bytes() >= bytes.len());
     }
 
@@ -171,15 +176,15 @@ mod root_layout {
     }
 
     #[test]
-    fn schema_twelve_refuses_an_empty_or_damaged_table() {
+    fn the_root_refuses_a_miscounted_or_damaged_table() {
         let format = PhysicalRecordFormatDeclaration::builder().admit().unwrap();
         let anchors = RecordAnchorTable::EMPTY
             .advanced(advance("journal", 0, 2))
             .unwrap();
         let bytes = anchored_root(anchors).unwrap().encode(format);
-        let table = bytes.len() - RECORD_ANCHOR_TABLE_BYTES;
+        let table = bytes.len() - anchors.encoded_bytes();
         let mut emptied = bytes.clone();
-        emptied[table..].fill(0);
+        emptied[table] = 0;
         let mut damaged = bytes;
         damaged[table + 8] = b'Z';
         for altered in [emptied, damaged] {

@@ -2,11 +2,11 @@
 use crate::root_tree_family_validation::root_routing_block::*;
 
 #[test]
-fn root_routing_literal_vector_has_independent_complete_child_crc_and_validates() {
+fn root_routing_literal_vector_has_independent_child_seal_and_validates() {
     assert_eq!(root_leaf().encode(format()), ROOT_ROUTING_LEAF_LITERAL);
     assert_eq!(
-        independent_crc32c(&[&ROOT_ROUTING_LEAF_LITERAL]),
-        ROOT_ROUTING_LEAF_COMPLETE_CRC32C
+        independent_seal(&ROOT_ROUTING_LEAF_LITERAL),
+        ROOT_ROUTING_LEAF_SEAL
     );
     assert_eq!(
         u32::from_le_bytes(ROOT_ROUTING_LEAF_LITERAL[44..48].try_into().unwrap()),
@@ -20,7 +20,7 @@ fn root_routing_literal_vector_has_independent_complete_child_crc_and_validates(
         11,
         3,
         0,
-        ROOT_ROUTING_LEAF_COMPLETE_CRC32C,
+        ROOT_ROUTING_LEAF_SEAL,
         record,
         record,
     )
@@ -42,7 +42,7 @@ fn root_routing_literal_vector_has_independent_complete_child_crc_and_validates(
     assert_eq!(
         record.byte_range_digest(),
         worth_store_physical_format::integrity::PhysicalIntegrityValidationDigest::crc32c(
-            ROOT_ROUTING_LEAF_COMPLETE_CRC32C
+            ROOT_ROUTING_LEAF_SEAL
         )
     );
     assert_eq!(

@@ -20,7 +20,7 @@ pub(crate) use {
     worth_store::physical_runtime::RecordAppendBatch,
 };
 pub(crate) use {
-    worth_store_physical_format::durable_artifact_checksum,
+    worth_store_physical_format::durable_frame_seal,
     worth_store_physical_format::inspect_inline_page_records,
     worth_store_physical_format::BlobRecordKind,
     worth_store_physical_format::CurrentPhysicalRecordPlacement,
@@ -88,7 +88,9 @@ impl SelectedRoot {
             .unwrap();
             assert_eq!(found, format);
             assert_eq!(
-                block.reference(durable_artifact_checksum(&bytes)),
+                block.reference(
+                    durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")
+                ),
                 reference
             );
             match block {
@@ -121,7 +123,9 @@ impl SelectedRoot {
                 .unwrap();
             assert_eq!(found, format);
             assert_eq!(
-                block.reference(durable_artifact_checksum(&bytes)),
+                block.reference(
+                    durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")
+                ),
                 reference
             );
             match block {

@@ -4,7 +4,7 @@
 
 pub(crate) use worth_store::physical_runtime::RecordBootstrapDenial;
 pub(crate) use {
-    worth_store_physical_format::durable_artifact_checksum,
+    worth_store_physical_format::durable_frame_seal,
     worth_store_physical_format::DurableFreeSpaceManifestHeader,
     worth_store_physical_format::DurablePhysicalRootManifest,
     worth_store_physical_format::DurableRootSelector,
@@ -105,7 +105,7 @@ pub(crate) fn start_a_tier_epoch_in_the_free_space_header(root: &Path) {
         manifest.generation(),
         manifest.tree_identity(),
         manifest.node_capacity(),
-        durable_artifact_checksum(&started),
+        durable_frame_seal(&started).expect("an encoded block is a sealed frame"),
     )
     .record_count(manifest.record_count())
     .next_block(manifest.next_block())

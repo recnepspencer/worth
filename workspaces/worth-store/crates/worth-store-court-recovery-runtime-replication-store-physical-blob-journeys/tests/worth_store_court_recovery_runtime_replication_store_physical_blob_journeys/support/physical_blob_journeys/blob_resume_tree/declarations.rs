@@ -88,7 +88,7 @@ pub(crate) fn reseal_selected_leaf_index(root: &Path, record: PhysicalRecordId, 
             }
             let outer_offset = inner_offset - C5_HEADER - EXTENT_METADATA;
             let outer = &bytes[outer_offset..];
-            if &outer[..8] != b"WRC5FRM\0" || outer[8] != 4 {
+            if &outer[..8] != b"WRST0001" || outer[8] != 4 {
                 continue;
             }
             let payload_len = u32::from_le_bytes(outer[24..28].try_into().unwrap()) as usize;

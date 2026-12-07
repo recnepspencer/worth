@@ -5,7 +5,7 @@
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 use worth_store_physical_format::{
-    arena_tier_at_epoch, decode_checkpoint_certificate, durable_artifact_checksum,
+    arena_tier_at_epoch, decode_checkpoint_certificate, durable_frame_seal,
     CheckpointCertificateKind, CurrentPhysicalRecordPlacement, DurableFreeSpaceManifestHeader,
     DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration, PhysicalTierClass,
     TierEpochActivationV1, TierEpochCheckpointCertificateV1, TierEpochWalFrameWitnessV1,
@@ -67,7 +67,7 @@ impl VerifiedSelectedTierEpochCustody {
             || free_header.tree_identity() != published.tree_identity()
             || free_header.node_capacity() != published.node_capacity()
             || free_header.root() != published.free_space_root()
-            || durable_artifact_checksum(&free_bytes) != published.free_space_checksum()
+            || durable_frame_seal(&free_bytes) != Some(published.free_space_checksum())
             || free_header.tier_epoch_start() != self.free_header.tier_epoch_start()
             || free_header.next_arena() < self.free_header.next_arena()
         {

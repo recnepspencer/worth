@@ -38,6 +38,9 @@ fn supported(value: UnsupportedPhysicalIntegrityVersion) -> String {
             worth_store_physical_format::CHECKPOINT_CERTIFIED_SCHEMA
         );
     }
+    if value.axis() == PhysicalIntegrityVersionAxis::StoreFormat {
+        return worth_store_physical_format::STORE_FORMAT_VERSION.to_string();
+    }
     if value.axis() == PhysicalIntegrityVersionAxis::EnvelopeSchema {
         use worth_store_physical_format::DurableFrameKind;
         let kind = match value.scope().artifact_family() {
@@ -89,12 +92,8 @@ mod tests {
             range,
         );
         for (scope, axis, observed, supported) in [
-            (
-                root,
-                PhysicalIntegrityVersionAxis::EnvelopeSchema,
-                255,
-                "2|3|4|5|6|7|9|10|12",
-            ),
+            (root, PhysicalIntegrityVersionAxis::EnvelopeSchema, 255, "2"),
+            (root, PhysicalIntegrityVersionAxis::StoreFormat, 9, "1"),
             (
                 checkpoint,
                 PhysicalIntegrityVersionAxis::CheckpointRecordSchema,

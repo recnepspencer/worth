@@ -1,6 +1,6 @@
 use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
-    certification_crc32c_invocations, durable_artifact_checksum, DurableArtifactCrc32c,
+    certification_crc32c_invocations, durable_frame_seal, DurableArtifactCrc32c,
     DurableFreeSpaceManifestHeader, FreeSpaceHeaderScopeIdentity,
     FreeSpaceMembershipBlockScopeIdentity, PhysicalFreeSpaceMembershipBlock, PhysicalGeneration,
     PhysicalTreeIdentity, RecordArtifactFile, RecordFrameCoordinate, RecordFreeSpaceManifestEntry,
@@ -28,7 +28,9 @@ fn free_space_header_projection_does_not_rehash_and_invalidation_requires_actual
             PhysicalGeneration::from_raw(2).unwrap(),
             PhysicalTreeIdentity::new(71).unwrap(),
             None,
-            DurableArtifactCrc32c::new(durable_artifact_checksum(&bytes)),
+            DurableArtifactCrc32c::new(
+                durable_frame_seal(&bytes).expect("an encoded block is a sealed frame"),
+            ),
         ),
         PhysicalByteRange::new(0, bytes.len() as u64).unwrap(),
     );
@@ -74,7 +76,8 @@ fn free_space_membership_projection_does_not_rehash_and_invalidation_requires_ac
         format,
         FreeSpaceMembershipBlockScopeIdentity::new(
             PhysicalTreeIdentity::new(71).unwrap(),
-            block.reference(durable_artifact_checksum(&bytes)),
+            block
+                .reference(durable_frame_seal(&bytes).expect("an encoded block is a sealed frame")),
         ),
         PhysicalByteRange::new(0, bytes.len() as u64).unwrap(),
     );

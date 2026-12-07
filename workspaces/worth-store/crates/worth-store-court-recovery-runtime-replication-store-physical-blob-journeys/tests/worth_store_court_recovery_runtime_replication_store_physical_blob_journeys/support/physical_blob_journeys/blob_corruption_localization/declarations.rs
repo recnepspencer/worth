@@ -76,7 +76,7 @@ pub(crate) fn flip_middle_chunk_payload_reseal_outer(root: &Path) {
             };
             if !media[inner_offset..].starts_with(b"WRC11BLB")
                 || media[inner_offset + 8] != 2
-                || !media[outer_offset..].starts_with(b"WRC5FRM\0")
+                || !media[outer_offset..].starts_with(b"WRST0001")
                 || media[outer_offset + 8] != 4
             {
                 continue;

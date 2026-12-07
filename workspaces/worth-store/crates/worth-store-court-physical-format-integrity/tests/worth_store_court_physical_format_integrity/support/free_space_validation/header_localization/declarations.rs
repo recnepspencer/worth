@@ -5,8 +5,8 @@ pub(crate) use worth_store_physical_format::integrity::{
 };
 
 pub(crate) use crate::support::free_space_validation::{
-    assert_damage, assert_rejected_counters, header_scope, range, reseal, store,
-    HEADER_COMPLETE_CRC32C, HEADER_LITERAL,
+    assert_damage, assert_rejected_counters, header_scope, range, reseal, store, HEADER_LITERAL,
+    HEADER_SEAL,
 };
 
 pub(crate) fn assert_header_localization(

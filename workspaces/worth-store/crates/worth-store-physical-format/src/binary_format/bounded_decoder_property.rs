@@ -49,7 +49,6 @@ fn exercise_durable_decoders(bytes: &[u8]) {
     let _ = BootstrapCatalog::decode(bytes);
     let _ = StoreNamespaceIdentityRecord::decode(bytes);
     let _ = DurableExtentManifest::decode(bytes);
-    let _ = DurableSegmentManifest::decode(bytes, u32::MAX);
     let _ = inspect_inline_page(format, bytes);
     let _ = decode_inline_record(bytes, record, page, slot);
     let _ = decode_extent_chunk(bytes, coordinate);
@@ -78,7 +77,7 @@ fn fill_deterministic(bytes: &mut [u8], state: &mut u64) {
 
 fn checksum_valid_frame(kind: u8, identity: u64, payload: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0_u8; 40 + payload.len()];
-    bytes[..8].copy_from_slice(b"WRC5FRM\0");
+    bytes[..8].copy_from_slice(b"WRST0001");
     bytes[8] = kind;
     bytes[9] = 1;
     bytes[10..20].copy_from_slice(&[1, 0, 0, 64, 0, 0, 1, 1, 1, 24]);

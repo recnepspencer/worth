@@ -6,21 +6,26 @@ use super::super::{
 use super::durable_frame::{damaged_field, read_durable_frame, read_u16, read_u32, read_u64};
 use worth_store_physical_format::integrity_declarations::families::root::ROOT_MANIFEST_INTEGRITY_DECLARATION;
 
-pub(crate) const ROOT_MANIFEST_BYTES: usize = 384;
-pub(crate) const DIRECTORY_BOUND_ROOT_MANIFEST_BYTES: usize = 544;
-pub(crate) const QUARANTINE_BOUND_ROOT_MANIFEST_BYTES: usize = 576;
-pub(crate) const TIER_ANCHORED_ROOT_MANIFEST_BYTES: usize = 608;
+/// The root manifest's fixed fields: everything before the anchor table.
+const FIXED_PAYLOAD_BYTES: usize = 680;
+/// The anchor table's count prefix; each anchor adds `ANCHOR_BYTES`.
+const ANCHOR_PREFIX_BYTES: usize = 8;
+const ANCHOR_BYTES: usize = 96;
+const MAXIMUM_ANCHORS: usize = 32;
+/// A root manifest frame with no record anchors.
+pub(crate) const ROOT_MANIFEST_BYTES: usize = 48 + FIXED_PAYLOAD_BYTES + ANCHOR_PREFIX_BYTES;
 const ROOT_MANIFEST_KIND: u8 = 2;
 
-/// The canonical frame scope comes from the envelope schema, even when the
-/// acquired file is truncated. Unknown or unavailable schema keeps the legacy
-/// root scope rather than claiming the observed byte count is authoritative.
+/// The canonical frame scope comes from the anchor count the root declares,
+/// even when the acquired file is truncated. An unavailable or impossible
+/// count keeps the anchorless root scope rather than claiming the observed
+/// byte count is authoritative.
 pub(crate) fn expected_root_manifest_bytes(bytes: &[u8]) -> usize {
-    match bytes.get(9) {
-        Some(4 | 5) => DIRECTORY_BOUND_ROOT_MANIFEST_BYTES,
-        Some(6 | 7) => QUARANTINE_BOUND_ROOT_MANIFEST_BYTES,
-        Some(9) => TIER_ANCHORED_ROOT_MANIFEST_BYTES,
-        Some(12) => 3808,
+    match bytes
+        .get(48 + FIXED_PAYLOAD_BYTES)
+        .map(|count| usize::from(*count))
+    {
+        Some(count) if count <= MAXIMUM_ANCHORS => ROOT_MANIFEST_BYTES + count * ANCHOR_BYTES,
         _ => ROOT_MANIFEST_BYTES,
     }
 }
@@ -30,19 +35,14 @@ mod canonical_scope_tests {
     use super::*;
 
     #[test]
-    fn root_scope_uses_schema_not_truncated_acquisition_length() {
-        for (schema, expected) in [
-            (2, ROOT_MANIFEST_BYTES),
-            (4, DIRECTORY_BOUND_ROOT_MANIFEST_BYTES),
-            (7, QUARANTINE_BOUND_ROOT_MANIFEST_BYTES),
-            (8, ROOT_MANIFEST_BYTES),
-            (9, TIER_ANCHORED_ROOT_MANIFEST_BYTES),
-        ] {
-            let mut truncated = [0_u8; 10];
-            truncated[9] = schema;
-            assert_eq!(expected_root_manifest_bytes(&truncated), expected);
-        }
-        assert_eq!(expected_root_manifest_bytes(&[]), ROOT_MANIFEST_BYTES);
+    fn root_scope_uses_the_declared_anchor_count_not_the_acquisition_length() {
+        let mut truncated = vec![0_u8; 48 + FIXED_PAYLOAD_BYTES + 1];
+        assert_eq!(expected_root_manifest_bytes(&truncated), 736);
+        truncated[48 + FIXED_PAYLOAD_BYTES] = 2;
+        assert_eq!(expected_root_manifest_bytes(&truncated), 736 + 2 * 96);
+        truncated[48 + FIXED_PAYLOAD_BYTES] = 33;
+        assert_eq!(expected_root_manifest_bytes(&truncated), 736);
+        assert_eq!(expected_root_manifest_bytes(&[]), 736);
     }
 }
 
@@ -102,34 +102,18 @@ pub(crate) fn read_root_manifest(
         next_block,
         next_segment_block,
     )?;
-    let anchored = bytes[9] >= 9;
-    if bytes[9] == 12 {
-        anchor_table::validate(frame.payload)?;
-    }
-    if frame.payload.len() >= 496 {
-        validate_derived_directory_binding(frame.payload, generation, !anchored)?;
-    }
-    if frame.payload.len() >= 528 {
-        validate_quarantine_binding(frame.payload, anchored)?;
-    }
-    let tier_epoch_anchor = if anchored {
-        let anchor: [u8; 32] = frame.payload[528..560].try_into().expect("schema9 width");
-        if anchor == [0; 32] && bytes[9] == 9 {
-            return Err(malformed_manifest());
-        }
-        (anchor != [0; 32]).then_some(anchor)
-    } else {
-        None
-    };
+    anchor_table::validate(frame.payload)?;
+    validate_derived_directory_binding(frame.payload, generation, false)?;
+    validate_quarantine_binding(frame.payload, true)?;
+    let anchor: [u8; 32] = frame.payload[528..560].try_into().expect("fixed anchor");
     let mut payload = [0; 560];
-    let retained = frame.payload.len().min(payload.len());
-    payload[..retained].copy_from_slice(&frame.payload[..retained]);
+    payload.copy_from_slice(&frame.payload[..560]);
     Ok(OfflineRootManifestFacts {
         generation,
         format: frame.format,
         payload,
         encoded_bytes: bytes.len(),
-        tier_epoch_anchor,
+        tier_epoch_anchor: (anchor != [0; 32]).then_some(anchor),
     })
 }
 
@@ -388,4 +372,4 @@ fn pointer_damage(offset: u64, length: u64) -> OfflineIntegrityOutcome {
 }
 
 #[cfg(test)]
-mod schema_twelve_tests;
+mod anchor_table_tests;

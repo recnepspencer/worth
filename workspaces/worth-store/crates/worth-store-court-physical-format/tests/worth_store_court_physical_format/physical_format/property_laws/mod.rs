@@ -3,7 +3,7 @@
 use proptest::prelude::*;
 use worth_store_physical_format::{
     append_inline_records_owned, decode_extent_chunk, decode_inline_record, encode_extent_chunk,
-    encode_inline_page, inspect_inline_page, restamp_inline_page_generation,
+    encode_inline_page, inspect_inline_page, rebase_inline_page_generation,
     store_namespace::{
         ProposedStoreIdentity, StableStoreIdentity, StoreNamespaceIdentityRecord,
         StoreNamespaceVersion,
@@ -180,10 +180,12 @@ proptest! {
         // Restamp to higher generation preserves records and rejects stale generation.
         let new_gen = active_cell.generation().get() + restamp_delta;
         prop_assert!(
-            restamp_inline_page_generation(format, &page, active_cell.generation().get()).is_err()
+            rebase_inline_page_generation(format, &page, active_cell.generation().get()).is_err()
         );
-        let restamped = restamp_inline_page_generation(format, &page, new_gen)
-            .expect("monotonic restamp succeeds");
+        let restamped = rebase_inline_page_generation(format, &page, new_gen)
+            .expect("monotonic rebase succeeds")
+            .seal(geom.page_lsn())
+            .into_bytes();
         let restamped_cell = auth
             .page_cell(seg, page_id)
             .with_page_generation(PhysicalGeneration::from_raw(new_gen).unwrap());

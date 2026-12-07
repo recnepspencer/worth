@@ -1,7 +1,7 @@
 use super::*;
 use crate::physical_runtime::record_serving::RecordAppendDenial;
 use std::cell::Cell;
-use worth_store_physical_format::{durable_artifact_checksum, PhysicalRecordFormatDeclaration};
+use worth_store_physical_format::{durable_frame_seal, PhysicalRecordFormatDeclaration};
 
 struct CanonicalBlocks {
     blocks: Vec<(FreeSpaceBlockReference, PhysicalFreeSpaceMembershipBlock)>,
@@ -15,7 +15,8 @@ impl CanonicalBlocks {
         format: PhysicalRecordFormatDeclaration,
     ) -> FreeSpaceBlockReference {
         let frame = block.encode(format);
-        let reference = block.reference(durable_artifact_checksum(&frame));
+        let reference = block
+            .reference(durable_frame_seal(&frame).expect("an encoded block is a sealed frame"));
         self.blocks.push((reference, block));
         reference
     }
@@ -206,7 +207,10 @@ fn exhausting_one_of_five_entries_repacks_capacity_four_tree_to_leaf() {
                     .map(|(_, block)| block.encode(declaration))
             })
             .expect("the successor root is staged or reuses an exact canonical source block");
-        assert_eq!(root.checksum(), durable_artifact_checksum(&frame));
+        assert_eq!(
+            root.checksum(),
+            durable_frame_seal(&frame).expect("an encoded block is a sealed frame")
+        );
         let (block, decoded_format) = PhysicalFreeSpaceMembershipBlock::decode(&frame, 4).unwrap();
         assert_eq!(decoded_format, declaration);
         let PhysicalFreeSpaceMembershipBlock::Leaf { entries, .. } = block else {
@@ -326,12 +330,16 @@ fn height_two_seventeen_to_sixteen_repacks_full_ancestry() {
             .expect("every packed block is staged at the source frontier")
     };
     let root_frame = staged_frame(root);
-    assert_eq!(root.checksum(), durable_artifact_checksum(root_frame));
+    assert_eq!(
+        root.checksum(),
+        durable_frame_seal(root_frame).expect("an encoded block is a sealed frame")
+    );
     let (root_block, root_format) =
         PhysicalFreeSpaceMembershipBlock::decode(root_frame, 4).unwrap();
     assert_eq!(root_format, declaration);
     assert_eq!(
-        root_block.reference(durable_artifact_checksum(root_frame)),
+        root_block
+            .reference(durable_frame_seal(root_frame).expect("an encoded block is a sealed frame")),
         root
     );
     let PhysicalFreeSpaceMembershipBlock::Branch { children, .. } = root_block else {
@@ -342,10 +350,16 @@ fn height_two_seventeen_to_sixteen_repacks_full_ancestry() {
     for child in children {
         assert_eq!(child.level(), 0);
         let frame = staged_frame(child);
-        assert_eq!(child.checksum(), durable_artifact_checksum(frame));
+        assert_eq!(
+            child.checksum(),
+            durable_frame_seal(frame).expect("an encoded block is a sealed frame")
+        );
         let (block, format) = PhysicalFreeSpaceMembershipBlock::decode(frame, 4).unwrap();
         assert_eq!(format, declaration);
-        assert_eq!(block.reference(durable_artifact_checksum(frame)), child);
+        assert_eq!(
+            block.reference(durable_frame_seal(frame).expect("an encoded block is a sealed frame")),
+            child
+        );
         let PhysicalFreeSpaceMembershipBlock::Leaf { entries, .. } = block else {
             panic!("each packed child must be a leaf")
         };

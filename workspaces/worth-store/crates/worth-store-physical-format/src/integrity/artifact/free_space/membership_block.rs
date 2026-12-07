@@ -1,6 +1,6 @@
 use crate::integrity_declarations::PhysicalIntegrityArtifactFamily;
 use crate::{
-    durable_artifact_checksum, maximum_current_root_entries, FreeSpaceBlockReference,
+    durable_frame_seal, maximum_current_root_entries, FreeSpaceBlockReference,
     FreeSpaceMembershipBlockDecodeLimits, FreeSpaceMembershipBlockScopeIdentity,
     PhysicalFreeSpaceMembershipBlock, PhysicalRecordFormatDeclaration,
 };
@@ -54,7 +54,8 @@ pub fn validate_free_space_membership_block<'media>(
     if let Err(rejection) = validate_membership_identity(scope, expected, &block) {
         return rejected(rejection, byte_count);
     }
-    let complete_checksum = durable_artifact_checksum(artifact.bytes());
+    let complete_checksum =
+        durable_frame_seal(artifact.bytes()).expect("a decoded block is a sealed frame");
     if let Err(rejection) = validate_membership_reference(
         scope,
         expected.reference(),

@@ -1,16 +1,24 @@
-use super::{crc32c, crc32c_zero_extension};
+//! The Store Format v1 durable frame: a 48-byte header and the payload,
+//! sealed by one CRC32C pass over `header[..44] ‖ payload`.
+//!
+//! Every header field, the envelope schema and the page LSN included, is
+//! written before that pass, so a frame is sealed exactly once. A frame
+//! written under the retired pre-consolidation magic is refused as an
+//! unsupported store format and never reinterpreted.
+use super::crc32c;
 use crate::{PhysicalRecordFormatDeclaration, PhysicalRecordFormatDenial};
 
 pub const FRAME_HEADER_BYTES: usize = 48;
-const FRAME_MAGIC: [u8; 8] = *b"WRC5FRM\0";
+/// The magic every Store Format v1 durable frame opens with.
+const FRAME_MAGIC: [u8; 8] = *b"WRST0001";
+/// The magic of retired pre-consolidation development frames.
+const RETIRED_FRAME_MAGIC: [u8; 8] = *b"WRC5FRM\0";
+/// The one store format version this codec reads and writes.
+pub const STORE_FORMAT_VERSION: u16 = 1;
+/// The envelope schema of every durable frame kind.
 pub const FRAME_SCHEMA: u8 = 2;
+/// The root routing block envelope whose leaf entries carry route metadata.
 pub const SELECTED_ROUTE_SCHEMA: u8 = 3;
-pub const MAINTENANCE_ROOT_SCHEMA: u8 = 3;
-pub const DIRECTORY_BOUND_ROOT_SCHEMA: u8 = 4;
-pub const DIRECTORY_BOUND_MAINTENANCE_ROOT_SCHEMA: u8 = 5;
-pub const QUARANTINE_BOUND_ROOT_SCHEMA: u8 = 6;
-pub const QUARANTINE_BOUND_MAINTENANCE_ROOT_SCHEMA: u8 = 7;
-pub const TIER_ANCHORED_MAINTENANCE_ROOT_SCHEMA: u8 = 9;
 const PAGE_LSN_OFFSET: usize = 36;
 const CHECKSUM_OFFSET: usize = 44;
 
@@ -36,7 +44,6 @@ pub enum DurableFrameKind {
     RootManifest = 2,
     InlinePage = 3,
     Extent = 4,
-    SegmentManifest = 5,
     ExtentManifest = 6,
     FreeSpaceManifest = 7,
     RootRoutingBlock = 8,
@@ -50,6 +57,11 @@ pub enum DurableFrameKind {
 pub enum DurableFrameDenial {
     Truncated,
     WrongMagic,
+    /// A retired pre-consolidation frame; `found` is its envelope schema.
+    UnsupportedStoreFormatVersion {
+        found: u8,
+        supported: u16,
+    },
     IllegalKind(u8),
     UnsupportedSchema(u8),
     UnsupportedFormat(PhysicalRecordFormatDenial),
@@ -72,22 +84,10 @@ pub(crate) fn encode_frame(
     identity: u64,
     payload: &[u8],
 ) -> Vec<u8> {
-    let mut bytes = vec![0; FRAME_HEADER_BYTES + payload.len()];
-    bytes[..8].copy_from_slice(&FRAME_MAGIC);
-    bytes[8] = kind as u8;
-    bytes[9] = FRAME_SCHEMA;
-    bytes[10..20].copy_from_slice(&format.encode());
-    bytes[20..22].copy_from_slice(&(FRAME_HEADER_BYTES as u16).to_le_bytes());
-    bytes[24..28].copy_from_slice(&(payload.len() as u32).to_le_bytes());
-    bytes[28..36].copy_from_slice(&identity.to_le_bytes());
-    bytes[PAGE_LSN_OFFSET..PAGE_LSN_OFFSET + 8]
-        .copy_from_slice(&PhysicalPageLsn::GENESIS.get().to_le_bytes());
-    bytes[FRAME_HEADER_BYTES..].copy_from_slice(payload);
-    let checksum = crc32c::checksum(&[&bytes[..CHECKSUM_OFFSET], &bytes[FRAME_HEADER_BYTES..]]);
-    bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES].copy_from_slice(&checksum.to_le_bytes());
-    bytes
+    encode_frame_schema(kind, format, identity, payload, FRAME_SCHEMA)
 }
 
+/// Writes the complete header, `schema` included, then seals once.
 pub(crate) fn encode_frame_schema(
     kind: DurableFrameKind,
     format: PhysicalRecordFormatDeclaration,
@@ -95,12 +95,17 @@ pub(crate) fn encode_frame_schema(
     payload: &[u8],
     schema: u8,
 ) -> Vec<u8> {
-    let mut bytes = encode_frame(kind, format, identity, payload);
-    bytes[9] = schema;
-    refresh_checksum(&mut bytes);
+    let mut bytes = vec![0; FRAME_HEADER_BYTES + payload.len()];
+    let header = FrameHeader::new(kind, format, identity, payload.len(), schema);
+    header.write(&mut bytes, PhysicalPageLsn::GENESIS);
+    bytes[FRAME_HEADER_BYTES..].copy_from_slice(payload);
+    seal(&mut bytes);
     bytes
 }
 
+/// An unsealed frame of `payload_bytes` zero bytes whose header is final but
+/// for its seal; the encoder fills the payload and seals it with
+/// `seal_frame`. It does not decode until then.
 pub(crate) fn initialize_frame(
     kind: DurableFrameKind,
     format: PhysicalRecordFormatDeclaration,
@@ -119,46 +124,51 @@ pub(crate) fn initialize_frame_reusing(
 ) -> Vec<u8> {
     bytes.resize(FRAME_HEADER_BYTES + payload_bytes, 0);
     bytes.fill(0);
-    write_header(&mut bytes, kind, format, identity, payload_bytes);
-    refresh_checksum(&mut bytes);
+    FrameHeader::new(kind, format, identity, payload_bytes, FRAME_SCHEMA)
+        .write(&mut bytes, PhysicalPageLsn::GENESIS);
     bytes
 }
 
-pub(crate) fn reseal_frame(
+/// Rewrites the header of a filled frame at `identity`, keeping the page
+/// LSN its bytes carry, and seals it in the one checksum pass.
+pub(crate) fn seal_frame(
     bytes: &mut [u8],
     kind: DurableFrameKind,
     format: PhysicalRecordFormatDeclaration,
     identity: u64,
 ) {
-    let page_lsn = bytes
-        .get(PAGE_LSN_OFFSET..PAGE_LSN_OFFSET + 8)
-        .and_then(|encoded| encoded.try_into().ok())
-        .map(u64::from_le_bytes)
-        .map(PhysicalPageLsn::new)
-        .unwrap_or(PhysicalPageLsn::GENESIS);
+    write_unsealed_header(bytes, kind, format, identity);
+    seal(bytes);
+}
+
+/// Rewrites the header of a filled frame at `identity`, keeping the page
+/// LSN its bytes carry, and leaves it unsealed.
+pub(crate) fn write_unsealed_header(
+    bytes: &mut [u8],
+    kind: DurableFrameKind,
+    format: PhysicalRecordFormatDeclaration,
+    identity: u64,
+) {
+    let page_lsn = stored_page_lsn(bytes);
     let payload_bytes = bytes.len() - FRAME_HEADER_BYTES;
-    write_header(bytes, kind, format, identity, payload_bytes);
+    FrameHeader::new(kind, format, identity, payload_bytes, FRAME_SCHEMA).write(bytes, page_lsn);
+}
+
+/// Writes `page_lsn` into an unsealed data frame and seals it: the frame's
+/// one checksum pass, after its last header field is final.
+pub(crate) fn seal_data_frame_at(bytes: &mut [u8], page_lsn: PhysicalPageLsn) {
     write_page_lsn(bytes, page_lsn);
-    refresh_checksum(bytes);
+    seal(bytes);
 }
 
-fn write_header(
-    bytes: &mut [u8],
-    kind: DurableFrameKind,
-    format: PhysicalRecordFormatDeclaration,
-    identity: u64,
-    payload_bytes: usize,
-) {
-    bytes[..FRAME_HEADER_BYTES].fill(0);
-    bytes[..8].copy_from_slice(&FRAME_MAGIC);
-    bytes[8] = kind as u8;
-    bytes[9] = FRAME_SCHEMA;
-    bytes[10..20].copy_from_slice(&format.encode());
-    bytes[20..22].copy_from_slice(&(FRAME_HEADER_BYTES as u16).to_le_bytes());
-    bytes[24..28].copy_from_slice(&(payload_bytes as u32).to_le_bytes());
-    bytes[28..36].copy_from_slice(&identity.to_le_bytes());
+/// Returns a sealed data frame to its unsealed form at `page_lsn`.
+pub(crate) fn unseal_data_frame_at(bytes: &mut [u8], page_lsn: PhysicalPageLsn) {
+    write_page_lsn(bytes, page_lsn);
+    bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES].fill(0);
 }
 
+/// Verifies an untrusted data frame, then seals it at `page_lsn`: one pass
+/// to verify the bytes it was handed, one to seal the bytes it returns.
 pub fn encode_data_frame_page_lsn(
     bytes: &mut [u8],
     expected_kind: DurableFrameKind,
@@ -166,77 +176,18 @@ pub fn encode_data_frame_page_lsn(
 ) -> Result<(), DurableFrameDenial> {
     require_data_kind(expected_kind)?;
     let _ = decode_frame(bytes, expected_kind)?;
-    write_page_lsn(bytes, page_lsn);
-    refresh_checksum(bytes);
+    seal_data_frame_at(bytes, page_lsn);
     Ok(())
 }
 
-/// Writes a data frame's page LSN and carries its stored checksum by the
-/// field's own change, reading no payload byte. It does not verify: the
-/// restamped frame verifies exactly when the submitted frame did
-/// (`specs/lean/crc32c_field_restamp`), so only the holder of bytes it
-/// admitted may treat the result as verified. Untrusted bytes are stamped
-/// through `encode_data_frame_page_lsn`, which verifies them.
-pub fn restamp_data_frame_page_lsn(
-    bytes: &mut [u8],
-    expected_kind: DurableFrameKind,
-    page_lsn: PhysicalPageLsn,
-) -> Result<(), DurableFrameDenial> {
-    require_data_kind(expected_kind)?;
-    let trailing = checksummed_bytes_after_page_lsn(bytes, expected_kind)?;
-    let stored = u32::from_le_bytes(
-        bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES]
-            .try_into()
-            .expect("checked frame header"),
-    );
-    let old = bytes[PAGE_LSN_OFFSET..CHECKSUM_OFFSET]
-        .try_into()
-        .expect("checked frame header");
-    let delta =
-        crc32c_zero_extension::field_replacement_delta(old, page_lsn.get().to_le_bytes(), trailing);
-    write_page_lsn(bytes, page_lsn);
-    bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES].copy_from_slice(&(stored ^ delta).to_le_bytes());
-    Ok(())
-}
-
-/// The envelope facts a restamp needs, in constant time: magic, kind and a
-/// length that matches the declared payload, which is every checksummed byte
-/// after the page LSN.
-fn checksummed_bytes_after_page_lsn(
-    bytes: &[u8],
-    expected_kind: DurableFrameKind,
-) -> Result<u32, DurableFrameDenial> {
-    if bytes.len() < FRAME_HEADER_BYTES {
-        return Err(DurableFrameDenial::Truncated);
-    }
-    if bytes[..8] != FRAME_MAGIC {
-        return Err(DurableFrameDenial::WrongMagic);
-    }
-    if bytes[8] != expected_kind as u8 {
-        return Err(DurableFrameDenial::IllegalKind(bytes[8]));
-    }
-    let payload_len = u32::from_le_bytes(bytes[24..28].try_into().expect("fixed field"));
-    if bytes.len() - FRAME_HEADER_BYTES != payload_len as usize {
-        return Err(DurableFrameDenial::LengthMismatch);
-    }
-    Ok(payload_len)
-}
-
-/// The checksum of every byte of a sealed frame (`durable_artifact_checksum`),
-/// derived from its stored frame checksum without reading the payload. It is
-/// `durable_artifact_checksum(bytes)` exactly when the stored checksum
-/// verifies the frame (`specs/lean/crc32c_field_restamp`), so a reference
-/// built from it never vouches for bytes that fail their own frame check.
-/// `None` when `bytes` cannot hold a frame header and a `u32` payload.
-pub fn sealed_frame_artifact_checksum(bytes: &[u8]) -> Option<u32> {
-    let trailing = u32::try_from(bytes.len().checked_sub(FRAME_HEADER_BYTES)?).ok()?;
-    let stored = u32::from_le_bytes(bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES].try_into().ok()?);
-    Some(crc32c_zero_extension::checksum_with_field_inserted(
-        &bytes[..CHECKSUM_OFFSET],
-        &bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES],
-        trailing,
-        stored,
-    ))
+/// The seal a sealed frame stores, read from its header without a pass.
+/// It names the frame for references to it; it vouches for the bytes only
+/// once a decode of those bytes has verified it.
+pub fn durable_frame_seal(bytes: &[u8]) -> Option<u32> {
+    bytes
+        .get(CHECKSUM_OFFSET..FRAME_HEADER_BYTES)
+        .and_then(|seal| seal.try_into().ok())
+        .map(u32::from_le_bytes)
 }
 
 pub fn decode_data_frame_page_lsn(
@@ -247,17 +198,18 @@ pub fn decode_data_frame_page_lsn(
     decode_frame(bytes, expected_kind).map(|(_, frame)| frame.page_lsn)
 }
 
-fn refresh_checksum(bytes: &mut [u8]) {
-    let checksum = crc32c::checksum(&[&bytes[..CHECKSUM_OFFSET], &bytes[FRAME_HEADER_BYTES..]]);
-    bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES].copy_from_slice(&checksum.to_le_bytes());
-}
-
 pub(crate) fn decode_frame(
     bytes: &[u8],
     expected_kind: DurableFrameKind,
 ) -> Result<(PhysicalRecordFormatDeclaration, DecodedFrame<'_>), DurableFrameDenial> {
     if bytes.len() < FRAME_HEADER_BYTES {
         return Err(DurableFrameDenial::Truncated);
+    }
+    if bytes[..8] == RETIRED_FRAME_MAGIC {
+        return Err(DurableFrameDenial::UnsupportedStoreFormatVersion {
+            found: bytes[9],
+            supported: STORE_FORMAT_VERSION,
+        });
     }
     if bytes[..8] != FRAME_MAGIC {
         return Err(DurableFrameDenial::WrongMagic);
@@ -272,9 +224,7 @@ pub(crate) fn decode_frame(
         bytes[10..20].try_into().expect("checked frame header"),
     )
     .map_err(DurableFrameDenial::UnsupportedFormat)?;
-    if u16::from_le_bytes(bytes[20..22].try_into().expect("fixed field")) as usize
-        != FRAME_HEADER_BYTES
-    {
+    if usize::from(read_u16(bytes, 20)) != FRAME_HEADER_BYTES {
         return Err(DurableFrameDenial::LengthMismatch);
     }
     if bytes[22..24] != [0; 2] {
@@ -284,40 +234,23 @@ pub(crate) fn decode_frame(
     if bytes.len() != FRAME_HEADER_BYTES + payload_len {
         return Err(DurableFrameDenial::LengthMismatch);
     }
-    let stored = u32::from_le_bytes(
-        bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES]
-            .try_into()
-            .unwrap(),
-    );
     let actual = crc32c::checksum(&[&bytes[..CHECKSUM_OFFSET], &bytes[FRAME_HEADER_BYTES..]]);
-    if stored != actual {
+    if durable_frame_seal(bytes) != Some(actual) {
         return Err(DurableFrameDenial::IntegrityMismatch);
     }
-    let page_lsn = PhysicalPageLsn::new(u64::from_le_bytes(
-        bytes[PAGE_LSN_OFFSET..PAGE_LSN_OFFSET + 8]
-            .try_into()
-            .unwrap(),
-    ));
-    if !matches!(
-        expected_kind,
-        DurableFrameKind::InlinePage | DurableFrameKind::Extent
-    ) && page_lsn != PhysicalPageLsn::GENESIS
-    {
+    let page_lsn = stored_page_lsn(bytes);
+    if !is_data_kind(expected_kind) && page_lsn != PhysicalPageLsn::GENESIS {
         return Err(DurableFrameDenial::NonDataPageLsnNonZero);
     }
     Ok((
         format,
         DecodedFrame {
-            identity: u64::from_le_bytes(bytes[28..36].try_into().unwrap()),
+            identity: u64::from_le_bytes(bytes[28..36].try_into().expect("fixed field")),
             page_lsn,
             schema: bytes[9],
             payload: &bytes[FRAME_HEADER_BYTES..],
         },
     ))
-}
-
-fn write_page_lsn(bytes: &mut [u8], page_lsn: PhysicalPageLsn) {
-    bytes[PAGE_LSN_OFFSET..PAGE_LSN_OFFSET + 8].copy_from_slice(&page_lsn.get().to_le_bytes());
 }
 
 impl DurableFrameKind {
@@ -326,18 +259,6 @@ impl DurableFrameKind {
     pub const fn supports_envelope_schema(self, schema: u8) -> bool {
         schema == FRAME_SCHEMA
             || (matches!(self, Self::RootRoutingBlock) && schema == SELECTED_ROUTE_SCHEMA)
-            || (matches!(self, Self::RootManifest)
-                && matches!(
-                    schema,
-                    MAINTENANCE_ROOT_SCHEMA
-                        | DIRECTORY_BOUND_ROOT_SCHEMA
-                        | DIRECTORY_BOUND_MAINTENANCE_ROOT_SCHEMA
-                        | QUARANTINE_BOUND_ROOT_SCHEMA
-                        | QUARANTINE_BOUND_MAINTENANCE_ROOT_SCHEMA
-                        | TIER_ANCHORED_MAINTENANCE_ROOT_SCHEMA
-                        | 10
-                        | 12
-                ))
     }
 }
 
@@ -357,20 +278,90 @@ pub(crate) fn encode_frame_in_reserved(
     }
     frame.resize(total, 0);
     frame.fill(0);
-    write_header(&mut frame, kind, format, identity, payload_bytes);
-    frame[9] = schema;
+    FrameHeader::new(kind, format, identity, payload_bytes, schema)
+        .write(&mut frame, PhysicalPageLsn::GENESIS);
     write_payload(&mut frame[FRAME_HEADER_BYTES..]);
-    refresh_checksum(&mut frame);
+    seal(&mut frame);
     Some(frame)
 }
 
-fn require_data_kind(kind: DurableFrameKind) -> Result<(), DurableFrameDenial> {
-    if matches!(
+/// Every header field but the page LSN and the seal.
+struct FrameHeader {
+    kind: DurableFrameKind,
+    format: PhysicalRecordFormatDeclaration,
+    identity: u64,
+    payload_bytes: usize,
+    schema: u8,
+}
+
+impl FrameHeader {
+    const fn new(
+        kind: DurableFrameKind,
+        format: PhysicalRecordFormatDeclaration,
+        identity: u64,
+        payload_bytes: usize,
+        schema: u8,
+    ) -> Self {
+        Self {
+            kind,
+            format,
+            identity,
+            payload_bytes,
+            schema,
+        }
+    }
+
+    /// Writes the whole header with a zero seal field.
+    fn write(&self, bytes: &mut [u8], page_lsn: PhysicalPageLsn) {
+        bytes[..FRAME_HEADER_BYTES].fill(0);
+        bytes[..8].copy_from_slice(&FRAME_MAGIC);
+        bytes[8] = self.kind as u8;
+        bytes[9] = self.schema;
+        bytes[10..20].copy_from_slice(&self.format.encode());
+        bytes[20..22].copy_from_slice(&(FRAME_HEADER_BYTES as u16).to_le_bytes());
+        bytes[24..28].copy_from_slice(&(self.payload_bytes as u32).to_le_bytes());
+        bytes[28..36].copy_from_slice(&self.identity.to_le_bytes());
+        write_page_lsn(bytes, page_lsn);
+    }
+}
+
+/// The frame's one checksum pass, over every final header field and the payload.
+fn seal(bytes: &mut [u8]) {
+    let checksum = crc32c::checksum(&[&bytes[..CHECKSUM_OFFSET], &bytes[FRAME_HEADER_BYTES..]]);
+    bytes[CHECKSUM_OFFSET..FRAME_HEADER_BYTES].copy_from_slice(&checksum.to_le_bytes());
+}
+
+pub(crate) fn stored_page_lsn(bytes: &[u8]) -> PhysicalPageLsn {
+    bytes
+        .get(PAGE_LSN_OFFSET..CHECKSUM_OFFSET)
+        .and_then(|encoded| encoded.try_into().ok())
+        .map(u64::from_le_bytes)
+        .map_or(PhysicalPageLsn::GENESIS, PhysicalPageLsn::new)
+}
+
+fn write_page_lsn(bytes: &mut [u8], page_lsn: PhysicalPageLsn) {
+    bytes[PAGE_LSN_OFFSET..CHECKSUM_OFFSET].copy_from_slice(&page_lsn.get().to_le_bytes());
+}
+
+fn read_u16(bytes: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes(bytes[offset..offset + 2].try_into().expect("fixed field"))
+}
+
+const fn is_data_kind(kind: DurableFrameKind) -> bool {
+    matches!(
         kind,
         DurableFrameKind::InlinePage | DurableFrameKind::Extent
-    ) {
+    )
+}
+
+fn require_data_kind(kind: DurableFrameKind) -> Result<(), DurableFrameDenial> {
+    if is_data_kind(kind) {
         Ok(())
     } else {
         Err(DurableFrameDenial::IllegalKind(kind as u8))
     }
 }
+
+#[cfg(test)]
+#[path = "durable_frame_tests.rs"]
+mod tests;

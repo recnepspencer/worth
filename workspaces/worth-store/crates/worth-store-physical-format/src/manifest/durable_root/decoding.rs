@@ -9,7 +9,7 @@ impl DurablePhysicalRootManifest {
         let (format, frame) = decode_durable_frame(bytes, DurableFrameKind::RootManifest)
             .map_err(RootManifestDenial::Frame)?;
         let (latest_blob_publication, bound_directory, latest_blob_quarantine) =
-            publication_fields::decode(frame.schema, frame.payload)?;
+            publication_fields::decode(frame.payload)?;
         if frame.payload[18..24] != [0; 6]
             || frame.payload[41..48] != [0; 7]
             || frame.payload[121..128] != [0; 7]
@@ -28,13 +28,9 @@ impl DurablePhysicalRootManifest {
         let free_space_checksum = u32::from_le_bytes(frame.payload[152..156].try_into().unwrap());
         let next_segment_block = u64::from_le_bytes(frame.payload[224..232].try_into().unwrap());
         let (tier_epoch_anchor, head_root, next_head_block, head_maintenance) =
-            release_head_reference::decode(frame.schema, frame.payload)?;
-        let record_anchors = if frame.schema == 12 {
-            RecordAnchorTable::decode(&frame.payload[HEAD_BOUND_ROOT_PAYLOAD_BYTES..])
-                .ok_or(RootManifestDenial::InvalidRecordIdentity)?
-        } else {
-            RecordAnchorTable::EMPTY
-        };
+            release_head_reference::decode(frame.payload)?;
+        let record_anchors = RecordAnchorTable::decode(&frame.payload[RECORD_ANCHOR_OFFSET..])
+            .ok_or(RootManifestDenial::InvalidRecordIdentity)?;
         if generation == 0 || generation != frame.identity {
             return Err(RootManifestDenial::IdentityMismatch);
         }
@@ -115,10 +111,7 @@ impl DurablePhysicalRootManifest {
         .record_anchors(record_anchors)
         .admit()
         .map(|mut manifest| {
-            manifest = manifest.with_root_schema(frame.schema);
-            if frame.schema >= 10 {
-                manifest.requires_maintenance_protocol = head_maintenance;
-            }
+            manifest.requires_maintenance_protocol = head_maintenance;
             (manifest, format)
         })
         .ok_or(RootManifestDenial::InvalidPlacement)

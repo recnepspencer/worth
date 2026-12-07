@@ -1,11 +1,11 @@
 use worth_store::physical_runtime::{BoundedRecoveryFilesystemDiscovery, ReadGrant, UnchargedRead};
 use worth_store_physical_format::{
-    decode_data_frame_page_lsn, encode_data_frame_page_lsn, inspect_inline_page,
-    restamp_inline_page_generation, CurrentPhysicalRecordPlacement, DurableFrameKind,
-    PageGenerationCell, PersistedPhysicalDataFrameSubject, PersistedPhysicalRecoveryFrame,
-    PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageLsn,
-    PhysicalRecordFormatDeclaration, RecordArtifactFile, RecordFrameCoordinate,
-    RecordSegmentPageManifestEntry, SegmentGenerationCell,
+    decode_data_frame_page_lsn, inspect_inline_page, rebase_inline_page_generation,
+    CurrentPhysicalRecordPlacement, DurableFrameKind, PageGenerationCell,
+    PersistedPhysicalDataFrameSubject, PersistedPhysicalRecoveryFrame, PhysicalGeneration,
+    PhysicalGenerationAuthority, PhysicalPageLsn, PhysicalRecordFormatDeclaration,
+    RecordArtifactFile, RecordFrameCoordinate, RecordSegmentPageManifestEntry,
+    SegmentGenerationCell,
 };
 
 use super::super::super::historical_publication::{discovery_failure, HistoricalFailure};
@@ -97,14 +97,10 @@ pub(super) fn restamp_pages(
         }
         let generation =
             PhysicalGeneration::from_raw(next).map_err(|_| HistoricalFailure::Invalid)?;
-        let mut bytes = restamp_inline_page_generation(format, slice, generation.get())
-            .map_err(|_| HistoricalFailure::Invalid)?;
-        encode_data_frame_page_lsn(
-            &mut bytes,
-            DurableFrameKind::InlinePage,
-            PhysicalPageLsn::new(rewrite.page_lsn()),
-        )
-        .map_err(|_| HistoricalFailure::Invalid)?;
+        let bytes = rebase_inline_page_generation(format, slice, generation.get())
+            .map_err(|_| HistoricalFailure::Invalid)?
+            .seal(PhysicalPageLsn::new(rewrite.page_lsn()))
+            .into_bytes();
         let destination = PhysicalGenerationAuthority::for_canonical_physical_format()
             .page_cell(source_cell.segment_id(), source_cell.page_id())
             .with_page_generation(generation);

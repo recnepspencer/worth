@@ -32,8 +32,8 @@ impl RecordPublicationDirector {
             let mut chunk = prepare_extent_chunk(format, framed.coordinate(), expected)
                 .map_err(|_| damaged())?;
             chunk.payload_mut().copy_from_slice(source);
-            let bytes = chunk.seal();
-            if bytes.len() != framed.length() as usize {
+            let frame = chunk.into_data_frame();
+            if frame.len() != framed.length() as usize {
                 return Err(damaged());
             }
             let artifact_offset = destination_range
@@ -53,7 +53,7 @@ impl RecordPublicationDirector {
                     target,
                     CertifiedPriorPageBasis::for_unmaterialized_target(target),
                     vec![0],
-                    bytes,
+                    frame,
                     format,
                 )
                 .map_err(|_| damaged())?,

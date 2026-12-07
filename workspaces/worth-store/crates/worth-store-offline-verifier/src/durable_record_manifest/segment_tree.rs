@@ -3,7 +3,7 @@ use std::path::Path;
 
 use worth_store_physical_format::PhysicalRecordFormatDeclaration;
 
-use super::independent_frame::{artifact_checksum, decode_frame};
+use super::independent_frame::{decode_frame, frame_seal};
 use super::observation::OfflineSegmentPageMembership;
 use super::root_tree::{read_u16, read_u32, read_u64, OfflineRootHeader};
 use super::{read_artifact, OfflineDurableManifestDenial};
@@ -89,7 +89,7 @@ fn decode_block(
     header: &OfflineRootHeader,
     format: PhysicalRecordFormatDeclaration,
 ) -> Result<DecodedSegmentBlock, OfflineDurableManifestDenial> {
-    if artifact_checksum(bytes) != expected.checksum {
+    if frame_seal(bytes) != Some(expected.checksum) {
         return Err(OfflineDurableManifestDenial::ReferenceMismatch);
     }
     let frame = decode_frame(bytes, 9, format)?;

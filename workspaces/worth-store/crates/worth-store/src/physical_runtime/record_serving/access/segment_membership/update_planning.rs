@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_store_physical_format::{
-    sealed_frame_artifact_checksum, DurablePhysicalRootManifest, PhysicalSegmentMembershipBlock,
+    durable_frame_seal, DurablePhysicalRootManifest, PhysicalSegmentMembershipBlock,
     RecordArtifactFile, RecordSegmentPageManifestEntry, SegmentManifestBlockReference,
     SegmentPageKey,
 };
@@ -238,7 +238,7 @@ impl SegmentMembershipUpdatePlanner<'_> {
         // The block was just sealed, so the checksum of every byte follows
         // from its stored frame checksum without a second pass.
         let reference = block.reference(
-            sealed_frame_artifact_checksum(&bytes)
+            durable_frame_seal(&bytes)
                 .expect("an encoded segment-membership block is a sealed frame"),
         );
         self.blocks.push((

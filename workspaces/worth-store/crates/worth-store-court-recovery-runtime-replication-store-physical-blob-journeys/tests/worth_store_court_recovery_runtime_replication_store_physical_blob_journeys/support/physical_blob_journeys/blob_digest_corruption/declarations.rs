@@ -106,7 +106,7 @@ pub(crate) fn mutate_selected_chunk(
                 .unwrap(),
         ) as usize;
     let outer = (inner_start.saturating_sub(1024)..inner_start)
-        .filter(|offset| media[*offset..].starts_with(b"WRC5FRM\0"))
+        .filter(|offset| media[*offset..].starts_with(b"WRST0001"))
         .filter_map(|offset| {
             let length = C5_HEADER
                 + u32::from_le_bytes(media[offset + 24..offset + 28].try_into().ok()?) as usize;

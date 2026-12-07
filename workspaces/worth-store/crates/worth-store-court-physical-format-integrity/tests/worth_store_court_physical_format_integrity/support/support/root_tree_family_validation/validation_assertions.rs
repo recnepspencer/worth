@@ -73,7 +73,7 @@ pub(crate) fn assert_inner_and_scope_crc(
         u32::from_le_bytes(bytes[44..48].try_into().unwrap()),
         independent_crc32c(&[&bytes[..44], &bytes[48..]])
     );
-    assert_eq!(scope_crc, independent_crc32c(&[bytes]));
+    assert_eq!(scope_crc, independent_seal(bytes));
 }
 
 pub(crate) fn assert_invalid_inner_and_refreshed_scope_crc(
@@ -86,7 +86,7 @@ pub(crate) fn assert_invalid_inner_and_refreshed_scope_crc(
         u32::from_le_bytes(bytes[44..48].try_into().unwrap()),
         independent_crc32c(&[&bytes[..44], &bytes[48..]])
     );
-    assert_eq!(scope_crc, independent_crc32c(&[bytes]));
+    assert_eq!(scope_crc, independent_seal(bytes));
 }
 
 pub(crate) fn assert_damage(

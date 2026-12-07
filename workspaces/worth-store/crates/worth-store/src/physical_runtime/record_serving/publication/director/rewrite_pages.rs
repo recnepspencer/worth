@@ -3,7 +3,7 @@ use std::num::NonZeroU64;
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    restamp_inline_page_generation, CurrentPhysicalRecordPlacement, DurableInlineRecordPlacement,
+    rebase_inline_page_generation, CurrentPhysicalRecordPlacement, DurableInlineRecordPlacement,
     PhysicalGenerationAuthority, PhysicalRewriteRedo, RecordArtifactFile,
     RecordSegmentPageManifestEntry, SegmentPageKey,
 };
@@ -29,7 +29,7 @@ pub(super) struct SelectedPage {
     index: u32,
     pub(super) source: Vec<u8>,
     pub(super) source_generation: u64,
-    restamped: Vec<u8>,
+    rebased: worth_store_physical_format::UnsealedDataFrame,
     prior: CertifiedPriorPageBasis,
     page: worth_store_physical_format::PageGenerationCell,
     pub(super) records: Vec<crate::physical_runtime::record_serving::work_semantics::integrity_admission::AdmittedCleanInlinePageRecord>,
@@ -154,7 +154,7 @@ impl RecordPublicationDirector {
                     target,
                     page.prior,
                     vec![0],
-                    page.restamped.clone(),
+                    page.rebased.clone(),
                     self.format.declaration(),
                 )
                 .map_err(|_| damaged())?,
@@ -359,7 +359,7 @@ pub(super) fn load_selected_page(
     let page = authority
         .page_cell(segment.segment_id(), admitted.page.page_id())
         .with_page_generation(page_generation);
-    let restamped = restamp_inline_page_generation(
+    let rebased = rebase_inline_page_generation(
         director.format.declaration(),
         &bytes,
         page.generation().get(),
@@ -372,7 +372,7 @@ pub(super) fn load_selected_page(
         index,
         source: bytes,
         source_generation,
-        restamped,
+        rebased,
         prior,
         page,
         records: admitted.records,

@@ -14,7 +14,7 @@ pub(crate) use crate::literal_vectors::root_tree_family_validation::{
 };
 pub(crate) use crate::support::root_tree_family_validation::{
     assert_damage, assert_rejected_counters, bootstrap_bytes, bootstrap_scope, field_range, format,
-    independent_crc32c, reseal_durable_frame, store, BOOTSTRAP_OFFSET,
+    independent_crc32c, independent_seal, reseal_durable_frame, store, BOOTSTRAP_OFFSET,
 };
 
 pub(crate) fn assert_catalog_damage(
