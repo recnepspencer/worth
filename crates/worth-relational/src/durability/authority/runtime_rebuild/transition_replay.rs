@@ -133,6 +133,9 @@ pub(super) fn replay_branch_transition(
                     Ok::<(), std::convert::Infallible>(())
                 })
                 .map_err(|failure| replay_stop(recorded, failure))?;
+            super::unshared_state(restored)?
+                .history
+                .record_readmitted_navigation(branch, commit);
             recovered_roots.retain_current(
                 &restored.history,
                 &restored.config.schema.registry,

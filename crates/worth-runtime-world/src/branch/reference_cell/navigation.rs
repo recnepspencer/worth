@@ -1,7 +1,6 @@
-//! Undo and redo of a personal workspace: the reference moves to a commit
-//! History already retains, at exactly the next generation, authoring no
-//! commit. The protection gate refuses the move on any protected or shared
-//! reference, under the same lock that fences the reference for the step.
+//! Select a retained commit at the next generation without authoring a commit.
+//! The protection gate judges the admitted kind under the lock that fences the
+//! reference for the move.
 use super::*;
 use worth_proof::ReferenceMoveKind;
 
@@ -22,6 +21,7 @@ impl ProductBranchReferenceCell {
     pub(crate) fn begin_navigation(
         &self,
         expected: &ProductBranchObservation,
+        kind: ReferenceMoveKind,
         requires_merge_authority: bool,
     ) -> Result<WorldProductNavigationPermit, ProductBranchReferenceLoss> {
         let mut current = self.state.write();
@@ -44,11 +44,7 @@ impl ProductBranchReferenceCell {
                 &current,
             ));
         }
-        if let Err(denial) = self.policy.admit(
-            &current,
-            ReferenceMoveKind::Navigate,
-            expected.move_decision(),
-        ) {
+        if let Err(denial) = self.policy.admit(&current, kind, expected.move_decision()) {
             return Err(refused(denial, &current));
         }
         if requires_merge_authority

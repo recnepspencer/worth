@@ -87,6 +87,12 @@ pub(super) fn rebuild_runtime_from_plan(
                 .durability
                 .attach_cold_source(source.clone());
         }
+        if let Some(graph) = &original_schemas {
+            graph.restore_navigation_history(
+                &mut unshared_state(&mut restored)?.history,
+                execution,
+            )?;
+        }
         let mut checkpoint_work = None;
         if let Some(checkpoint) = plan.checkpoint.take() {
             let mut work = crate::durability::data::CheckpointRestoreWork::default();

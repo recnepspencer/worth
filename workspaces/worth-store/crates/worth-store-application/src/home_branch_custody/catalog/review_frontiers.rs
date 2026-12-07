@@ -34,6 +34,49 @@ impl HomeBranchCustody {
         })
     }
 
+    /// Pin the settled candidate and replace the draft digest in one review CAS.
+    pub fn bind_review_candidate(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        (review, revision): (HomeReviewId, u64),
+        (review_branch, review_branch_head, branch_revision): (u64, u64, u64),
+        digest: [u8; 32],
+    ) -> Result<(), Denial> {
+        self.write_pinned(
+            request,
+            |_| None,
+            |frontier_pin| {
+                (
+                    CustodyRecord::ReviewMaterialized {
+                        review,
+                        revision,
+                        candidate: super::super::HomeReviewCandidate {
+                            review_branch,
+                            review_branch_head,
+                            branch_revision,
+                            frontier_pin,
+                        },
+                        digest,
+                    },
+                    (),
+                )
+            },
+        )
+        .map(drop)
+    }
+
+    /// Resolve any pending custody write before a review operation takes effects.
+    pub fn current_review(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        review: HomeReviewId,
+    ) -> Result<HomeReviewEntry, Denial> {
+        let mut slot = self.state();
+        let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
+        self.settle_unresolved(request, state)?;
+        state.ledger.review(review).cloned()
+    }
+
     fn open_pinned(
         &self,
         request: &ExecutionRequest<'_, '_>,

@@ -23,6 +23,7 @@ use crate::lifecycle::ProductBranchNavigationDenial as Denial;
 use std::cell::Cell as Journaled;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::DurableProductReferenceGeneration;
+use worth_proof::ReferenceMoveKind;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 
 mod head;
@@ -40,7 +41,8 @@ where
         target: &ProductBranchObservation,
         principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
     ) -> Result<ProductBranchObservation, Denial> {
-        self.require_first_parent_line(request, expected, target)?;
+        let kind = navigation_kind(expected, target, principal.as_ref())?;
+        self.require_first_parent_line(request, expected, target, kind)?;
         let _operation = self
             .reserve_creation_operation()
             .map_err(|()| Denial::OwnerUnavailable)?;
@@ -67,7 +69,7 @@ where
             .operation_control
             .before_product_compare_for_test();
         let permit = cell
-            .begin_navigation(expected, self.state.move_authority.get().is_some())
+            .begin_navigation(expected, kind, self.state.move_authority.get().is_some())
             .map_err(|loss| match loss.cell_denial() {
                 Cell::Protection(protection) => Denial::Protection(*protection),
                 Cell::MovementInFlight => Denial::Busy,
@@ -205,4 +207,27 @@ where
                 _ => Denial::RecoveryRequired,
             })
     }
+}
+
+/// A reviewed selection must carry the decision for its exact merge commit.
+fn navigation_kind(
+    expected: &ProductBranchObservation,
+    target: &ProductBranchObservation,
+    principal: Option<&crate::lifecycle::ProductNavigationPrincipal>,
+) -> Result<ReferenceMoveKind, Denial> {
+    let Some(decision) = expected
+        .move_decision()
+        .filter(|decision| decision.scope.move_kind == ReferenceMoveKind::Merge)
+    else {
+        return Ok(ReferenceMoveKind::Navigate);
+    };
+    if principal.is_some()
+        || target.merged_source().is_none()
+        || !crate::branch::selects_reviewed_merge(decision, target.selected_commit().ordinal())
+    {
+        return Err(Denial::Protection(
+            crate::branch::BranchProtectionDenial::PermitMismatch,
+        ));
+    }
+    Ok(ReferenceMoveKind::Merge)
 }

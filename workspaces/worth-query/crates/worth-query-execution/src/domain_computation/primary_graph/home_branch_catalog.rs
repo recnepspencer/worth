@@ -88,6 +88,27 @@ pub fn create_named_branch<S: ApplicationSchema>(
     .map_err(Denial::Creation)
 }
 
+/// Fork review records while sharing the target's exact Signal point. A
+/// reviewed application merge can then select the candidate on the target.
+pub fn create_review_branch<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    execution: &ExecutionRequest<'_, '_>,
+    source: WorthQueryProductBranch,
+    name: &str,
+) -> Result<ProductBranchIncarnation, Denial> {
+    create_copied_branch(
+        phase,
+        execution,
+        application
+            .branches()
+            .fork(source)
+            .with_reusable_name(name.to_owned())
+            .components(|owners| owners.fork_relational().reuse_exact_signal_basis()),
+    )
+    .map_err(Denial::Creation)
+}
+
 /// Create the branch `name` at an earlier revision its source still retains.
 pub fn create_retained_branch<S: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,

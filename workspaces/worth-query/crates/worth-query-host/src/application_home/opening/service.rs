@@ -139,8 +139,11 @@ pub(in crate::application_home) fn finish_service<
         }
     };
     if matches!(open_disposition, WorthQueryHomeOpenDisposition::Opened)
-        && let Err(cause) =
-            super::gesture_recovery::retire_unsettled_gestures(phase, query.runtime())
+        && let Err(cause) = super::gesture_recovery::retire_abandoned_branches(
+            phase,
+            query.runtime(),
+            environments.branch_custody(),
+        )
     {
         return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
             OpenFailure::GestureRecovery {

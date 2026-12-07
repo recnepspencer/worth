@@ -58,6 +58,7 @@ pub enum BranchDenial {
     Reference(RuntimeWorldReferenceDenial),
     Catalog(WorthQueryBranchCatalogDenial),
     FastForward(Box<WorthQueryRootFastForwardDenial>),
+    ReviewPublication(Box<worth_query_execution::facade::application_home_integration::WorthQueryWorkspaceStepDenial>),
     /// The scope asked for is more than the principal may be shown. Nothing was
     /// read to decide it.
     DisclosureInsufficient,
@@ -274,6 +275,7 @@ worth_query_admission::query_denial_report!(
         Self::Reference(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
         Self::FastForward(cause) => (from cause.as_ref()),
+        Self::ReviewPublication(cause) => (from cause.as_ref()),
         Self::Merge(cause) => (from cause),
         Self::ChangeStream(cause) => (from cause),
         Self::Close(cause) if matches!(**cause, WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => (code "query.host.branch.obligation_unsettled", Conflict),

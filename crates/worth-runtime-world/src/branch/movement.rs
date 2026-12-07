@@ -168,3 +168,18 @@ crate::denial_report::world_denial_report!(ProductBranchMergeDenial, "branch_mer
         (InvalidInput, CorrectInput)
     ),
 });
+
+/// A reviewed merge can select only the commit named by its move decision.
+pub(crate) fn selects_reviewed_merge(
+    decision: &worth_proof::ReferenceMoveDecision,
+    commit: u64,
+) -> bool {
+    use worth_proof::ReferenceMoveKind;
+    let bytes: [u8; 8] = commit.to_le_bytes();
+    let mut digest = worth_foundational::Sha256Digest::default();
+    digest.update(&(bytes.len() as u64).to_le_bytes());
+    digest.update(&bytes);
+    decision.scope.move_kind == ReferenceMoveKind::Merge
+        && decision.abilities.bound_review
+        && decision.draft_digest == digest.finish()
+}

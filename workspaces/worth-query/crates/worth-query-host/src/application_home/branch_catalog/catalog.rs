@@ -149,6 +149,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                     let name = branch.branch_identity().name();
                     !branch.is_archived()
                         && TagName::of_reference(name).is_none()
+                        && !name.as_str().starts_with(super::REVIEW_BRANCH_PREFIX)
                         && environments.environment(name.as_str()).is_none()
                         && after.is_none_or(|after| name.as_str() > after)
                 })

@@ -1,11 +1,11 @@
 //! The fold of the recorded custody. Records are facts already durable.
-use super::import_vocabulary::{HomeImportedReview, HomeReviewImport};
+use super::import_vocabulary::HomeImportedReview;
 use super::occurrences::{HomeMergeOccurrence, MergeOccurrences};
 use super::record::CustodyRecord;
 use super::undo::UndoCustody;
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind as Kind, HomePromotionEntry,
-    HomePromotionFate as Fate, HomePromotionKey, HomeReviewEntry, HomeReviewId, HomeReviewOpening,
+    HomePromotionFate as Fate, HomePromotionKey, HomeReviewEntry, HomeReviewId,
     HomeReviewPhase as Phase, HomeReviewSettlement,
 };
 use super::HomeBranchCustodyDenial as Denial;
@@ -14,6 +14,7 @@ use std::sync::Arc;
 use worth_runtime_world::facade::PinId;
 
 mod checkpoint;
+mod review;
 
 #[path = "ledger_check.rs"]
 mod check;
@@ -126,46 +127,6 @@ impl CustodyLedger {
         &self.imports
     }
 
-    fn open_review(
-        &mut self,
-        id: HomeReviewId,
-        opening: HomeReviewOpening,
-        frontier_pin: PinId,
-    ) -> &mut HomeReviewEntry {
-        self.review_pins.insert(frontier_pin);
-        self.requests.insert(opening.request_key, id);
-        let phase = match opening.sealed {
-            Some(_) => Phase::Proposed,
-            None => Phase::Open,
-        };
-        let entry = HomeReviewEntry {
-            id,
-            phase,
-            revision: 0,
-            resolutions: BTreeMap::new(),
-            digest: opening.sealed,
-            authors: BTreeSet::from([opening.proposer.clone()]),
-            settlement: None,
-            opening: Arc::new(opening),
-            frontier_pin,
-        };
-        self.reviews.entry(id).insert_entry(entry).into_mut()
-    }
-
-    /// An imported review is proposed as its archive sealed it.
-    fn import_review(
-        &mut self,
-        review: HomeReviewId,
-        (opening, frontier_pin): (HomeReviewOpening, PinId),
-        import: HomeReviewImport,
-    ) {
-        let entry = self.open_review(review, opening, frontier_pin);
-        entry.phase = Phase::Proposed;
-        entry.digest = Some(import.digest);
-        entry.resolutions = import.resolutions.iter().cloned().collect();
-        self.imports.push(HomeImportedReview { review, import });
-    }
-
     /// Fold one durable record at the next position.
     pub(super) fn apply(
         &mut self,
@@ -219,6 +180,17 @@ impl CustodyLedger {
                 self.advance(review, Some(Phase::Proposed))?
                     .authors
                     .insert(author);
+            }
+            CustodyRecord::ReviewMaterialized {
+                review,
+                candidate,
+                digest,
+                ..
+            } => {
+                let entry = self.advance(review, None)?;
+                entry.candidate = Some(candidate);
+                entry.digest = Some(digest);
+                self.review_pins.insert(candidate.frontier_pin);
             }
             CustodyRecord::ReviewCancelled { review, .. } => {
                 self.advance(review, Some(Phase::Cancelled))?;
@@ -321,23 +293,6 @@ impl CustodyLedger {
         self.position = position;
         self.digest = digest;
         Ok(())
-    }
-
-    fn advance(
-        &mut self,
-        review: HomeReviewId,
-        phase: Option<Phase>,
-    ) -> Result<&mut HomeReviewEntry, Denial> {
-        let entry = self.reviews.get_mut(&review).ok_or(Denial::ReviewUnknown)?;
-        let (revision, entered) =
-            super::session_state::advance_cas(entry.revision, entry.phase, phase)
-                .ok_or(Denial::Malformed)?;
-        if matches!(entered, Phase::Settled | Phase::Cancelled) {
-            self.review_pins.remove(&entry.frontier_pin);
-        }
-        entry.revision = revision;
-        entry.phase = entered;
-        Ok(entry)
     }
 
     fn settle_promotion(&mut self, promotion: u64, fate: Fate) -> Result<(), Denial> {

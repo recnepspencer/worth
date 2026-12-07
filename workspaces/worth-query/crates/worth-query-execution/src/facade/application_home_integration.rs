@@ -57,10 +57,10 @@ pub use crate::domain_computation::execution_runtime::product_world::{
     EnvironmentGovernance, GovernedEnvironment,
 };
 pub use crate::domain_computation::primary_graph::home_branch_catalog::{
-    admit_reference_move, create_named_branch, create_retained_branch, decide_reference_move,
-    disclose_head, disclose_tagged, merge_bases, observe_ancestor, observe_branch_commit,
-    observe_branch_revision, reference_move_scope, resolve_history_reference, walk_branch_history,
-    WorthQueryBranchCatalogDenial,
+    admit_reference_move, create_named_branch, create_retained_branch, create_review_branch,
+    decide_reference_move, disclose_head, disclose_tagged, merge_bases, observe_ancestor,
+    observe_branch_commit, observe_branch_revision, reference_move_scope,
+    resolve_history_reference, walk_branch_history, WorthQueryBranchCatalogDenial,
 };
 pub use crate::domain_computation::primary_graph::home_environments::{
     create_environment_branch, home_branch_observation, home_branch_outbound_effects,
@@ -89,9 +89,9 @@ pub use crate::domain_computation::primary_graph::product_operation::branch_merg
     WorthQueryTouchingSides, WorthQueryTransportedCommit, WorthQueryUnpublishedSettlement,
 };
 pub use crate::domain_computation::primary_graph::product_operation::{
-    admit_workspace_step, fast_forward_product_root, observe_workspace_step, step_workspace,
-    with_workspace_branch_custody, with_workspace_cursor_custody, WorthQueryRootFastForwardDenial,
-    WorthQueryWorkspaceStepDenial,
+    admit_workspace_step, fast_forward_product_root, observe_workspace_step, select_reviewed_merge,
+    step_workspace, with_workspace_branch_custody, with_workspace_cursor_custody,
+    WorthQueryRootFastForwardDenial, WorthQueryWorkspaceStepDenial,
 };
 
 pub use worth_query_execution_lineage::facade::primary_graph::application_contribution::computation::unplaced::run_unplaced_computation;

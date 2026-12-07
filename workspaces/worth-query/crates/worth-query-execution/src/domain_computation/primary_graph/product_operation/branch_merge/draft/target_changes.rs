@@ -18,6 +18,7 @@ impl DraftBasis<'_> {
             layout: self.layout,
             shown: self.shown,
             elevation: self.elevation,
+            fresh: self.fresh,
         };
         let mut changes = Vec::new();
         for id in sides.subjects(touched) {

@@ -72,6 +72,7 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
             Self::Inventory(_) | Self::Retention(_) | Self::Advancement(_) | Self::Custody(_) | Self::ChangeStream(_) => {
                 Summary::from_denial(self)
             }
+            Self::ReviewPublication(cause) => Summary::from_denial(cause.as_ref()),
             Self::InvalidRequestKey => say(Validation, "The request key must be 1 to 128 characters."),
             Self::RequestKeyReused => say(Conflict, "That request key was already used for something else."),
             Self::ReviewNotFound => say(NotFound, "That merge review no longer exists."),

@@ -42,6 +42,7 @@ pub enum WorthQueryWorkspaceStepDenial {
     /// The target is not a commit on the head's first-parent line.
     Target(RuntimeWorldServiceDenial<CompositeMergeBaseDenial>),
     Navigation(ProductBranchNavigationDenial),
+    Decision(worth_runtime_world::facade::RuntimeWorldReferenceDenial),
 }
 
 worth_query_admission::query_denial_report!(
@@ -50,6 +51,7 @@ worth_query_admission::query_denial_report!(
         Self::Custody(cause) => (from cause),
         Self::Target(_) => (InvalidInput),
         Self::Navigation(cause) => (from cause),
+        Self::Decision(cause) => (from cause),
     }
 );
 
@@ -82,7 +84,7 @@ pub fn admit_workspace_step<Schema: ApplicationSchema>(
     head: &ProductBranchObservation,
     target: &ProductBranchObservation,
 ) -> Result<(), WorthQueryWorkspaceStepDenial> {
-    held_custody(application, phase, head, target).map(drop)
+    held_custody(application, phase, head, head, target).map(drop)
 }
 
 /// Serialize navigation and redo pin reconciliation with branch commits.
@@ -122,8 +124,55 @@ pub fn step_workspace<Schema: ApplicationSchema>(
     target: &ProductBranchObservation,
     principal: ProductNavigationPrincipal,
 ) -> Result<(ProductBranchObservation, BridgeLivePublicationWakes), WorthQueryWorkspaceStepDenial> {
+    select_retained(application, phase, head, head, target, Some(principal))
+}
+
+/// Install the exact reviewed candidate, keeping the target reference and the
+/// candidate's two parents. The caller holds the three branch turns.
+pub fn select_reviewed_merge<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    (target, source, candidate): (
+        &ProductBranchObservation,
+        &ProductBranchObservation,
+        &ProductBranchObservation,
+    ),
+    admitted: &worth_proof::AdmittedReferenceMove,
+) -> Result<(ProductBranchObservation, BridgeLivePublicationWakes), WorthQueryWorkspaceStepDenial> {
     use WorthQueryWorkspaceStepDenial as Denial;
-    let custody = held_custody(application, phase, head, target)?;
+    let execution = phase
+        .checked_execution_request_for(&application.inner.product_runtime)
+        .map_err(|cause| Denial::Custody(cause.into()))?;
+    let port = application.inner.product_runtime.owner_ref().branch_port();
+    let selected = port
+        .observe_redo_step(
+            &execution,
+            target,
+            candidate.selected_commit(),
+            STEP_COMMITS,
+        )
+        .map_err(Denial::Target)?;
+    if selected.merged_source() != Some(source.selected_commit()) {
+        return Err(Denial::Navigation(
+            ProductBranchNavigationDenial::NotOnFirstParentLine,
+        ));
+    }
+    let admitted = port
+        .admit_reference_move(target.clone(), admitted)
+        .map_err(Denial::Decision)?;
+    select_retained(application, phase, &admitted, source, &selected, None)
+}
+
+fn select_retained<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    head: &ProductBranchObservation,
+    source: &ProductBranchObservation,
+    target: &ProductBranchObservation,
+    principal: Option<ProductNavigationPrincipal>,
+) -> Result<(ProductBranchObservation, BridgeLivePublicationWakes), WorthQueryWorkspaceStepDenial> {
+    use WorthQueryWorkspaceStepDenial as Denial;
+    let custody = held_custody(application, phase, head, source, target)?;
     let execution = phase
         .checked_execution_request_for(&application.inner.product_runtime)
         .map_err(|cause| Denial::Custody(cause.into()))?;
@@ -136,7 +185,7 @@ pub fn step_workspace<Schema: ApplicationSchema>(
         .product_runtime
         .owner_ref()
         .branch_port()
-        .navigate_workspace(&execution, head, target, Some(principal))
+        .navigate_workspace(&execution, head, target, principal)
         .map_err(Denial::Navigation)?;
     let before = head
         .basis()
@@ -178,27 +227,30 @@ fn held_custody<'a, Schema: ApplicationSchema>(
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     phase: &WorthQueryAdvancementPhase<'_>,
     head: &ProductBranchObservation,
+    source: &ProductBranchObservation,
     target: &ProductBranchObservation,
 ) -> Result<HeldCustody<'a>, WorthQueryWorkspaceStepDenial> {
     use WorthQueryWorkspaceStepDenial as Denial;
     let execution = phase
         .checked_execution_request_for(&application.inner.product_runtime)
         .map_err(|cause| Denial::Custody(cause.into()))?;
-    let gestures = custody::lock_settled_gestures(application, &execution, head, head)
+    let gestures = custody::lock_settled_gestures(application, &execution, head, source)
         .map_err(Denial::Custody)?;
-    let in_flight = application
-        .inner
-        .primary_provider
-        .has_outstanding_dispatch_for_branch(head.lifecycle_incarnation());
+    let in_flight = [head, source].into_iter().any(|branch| {
+        application
+            .inner
+            .primary_provider
+            .has_outstanding_dispatch_for_branch(branch.lifecycle_incarnation())
+    });
     custody::admit_settled_dispatches(in_flight).map_err(Denial::Custody)?;
     let aftermath = custody::lock_settled_aftermath(
         &application.inner.aftermath.recovery_handles,
         &application.inner.aftermath.dispatch_journal,
         head,
-        head,
+        source,
     )
     .map_err(Denial::Custody)?;
-    let obligations = obligation_custody::lock_admitted(application, &execution, head, head)
+    let obligations = obligation_custody::lock_admitted(application, &execution, head, source)
         .map_err(Denial::Custody)?;
     let rewinding = target.selected_commit().ordinal() < head.selected_commit().ordinal();
     if rewinding {

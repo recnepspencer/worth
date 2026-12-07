@@ -26,6 +26,7 @@ pub enum BranchAuditOperation {
     TagFrontier,
     ProposeMerge,
     ApproveMerge,
+    MaterializeReview,
     ExportReviewArchive,
     ImportReviewArchive,
     PromoteFromFork,
@@ -43,7 +44,7 @@ pub enum BranchAuditOperation {
 }
 
 impl BranchAuditOperation {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::CreateBranch,
         Self::DeleteBranch,
         Self::Merge,
@@ -52,6 +53,7 @@ impl BranchAuditOperation {
         Self::TagFrontier,
         Self::ProposeMerge,
         Self::ApproveMerge,
+        Self::MaterializeReview,
         Self::ExportReviewArchive,
         Self::ImportReviewArchive,
         Self::PromoteFromFork,
@@ -78,6 +80,7 @@ impl BranchAuditOperation {
             Self::TagFrontier => "tag_frontier",
             Self::ProposeMerge => "propose_merge",
             Self::ApproveMerge => "approve_merge",
+            Self::MaterializeReview => "materialize_review",
             Self::ExportReviewArchive => "export_review_archive",
             Self::ImportReviewArchive => "import_review_archive",
             Self::PromoteFromFork => "promote_from_fork",

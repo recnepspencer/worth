@@ -3,9 +3,9 @@
 //!
 //! A proposal never moves its target. Its conflicts are resolved in a durable
 //! session whose every transition names the session revision it saw, so two
-//! resumers never both win. Sealing fixes the draft and its review digest; an
-//! approval settles exactly that draft onto exactly the head it was drafted
-//! against, once.
+//! resumers never both win. Sealing fixes the authored draft. Materialization
+//! can bind a settled candidate into its digest. Approval uses the bound
+//! packet and moves the reviewed target once.
 //!
 //! ```
 //! use worth_query_host::facade::branches::*;
@@ -54,6 +54,7 @@ mod approval;
 mod archive;
 mod import;
 mod import_authoring;
+mod materialization;
 mod occurrence;
 mod options;
 mod pinned;
@@ -66,6 +67,8 @@ mod session_choice;
 
 pub use approval::{ApprovedMerge, CompleteRefused};
 pub use archive::{ReviewArchive, ReviewArchiveDigest};
+pub use materialization::MaterializedReview;
+pub(in crate::application_home) use materialization::REVIEW_BRANCH_PREFIX;
 pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
 pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};
 pub use provenance::{CommitProvenance, CommitProvenanceKind, MergeOccurrenceState};

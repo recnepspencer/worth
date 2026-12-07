@@ -1,4 +1,6 @@
 //! Atomic settlement reads the exact prerequisite publication selected by the wave.
+pub(super) mod diff;
+mod materialized;
 use super::atomic_merge_court::merge;
 use super::fresh_measure::ForbiddenRead;
 use super::measure::MeasureEvent;

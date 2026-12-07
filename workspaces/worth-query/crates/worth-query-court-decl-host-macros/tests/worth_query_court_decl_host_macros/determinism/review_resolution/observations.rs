@@ -139,7 +139,7 @@ impl Row {
     pub(super) fn packet(room: &Stockroom, at: ProductRevision, packet: &ReviewPacket) -> Self {
         let moved = head(room, room.main()) != at;
         assert!(!moved);
-        assert_eq!(packet.schema_version(), 2);
+        assert_eq!(packet.schema_version(), 3);
         assert_eq!(packet.resolved_conflicts().len(), 3);
         let mut choices = packet
             .resolved_conflicts()

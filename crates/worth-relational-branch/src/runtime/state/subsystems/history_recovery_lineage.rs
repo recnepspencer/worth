@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use crate::branch::reference::RelationalBranchReferenceCell;
@@ -39,15 +39,20 @@ pub(super) fn validate_branch_target_lineage(
             branch_id.0, commit_id.0
         ))
     })?;
-    if artifact.identity().authoring_branch() == branch_id {
+    if artifact.identity().authoring_branch() == branch_id
+        || history
+            .recovered_branch_lineage
+            .selected(branch_id, commit_id)
+    {
         return Ok(());
     }
     if let Some(source) = fork_source_branch_id
         && let Some(fork) = fork_provenance.and_then(|provenance| provenance.target().as_basis())
-        && history.recovered_lineage_contains(
+        && history.recovered_lineage_contains_commit(
             execution,
             source,
             artifact.identity().authoring_branch(),
+            commit_id,
         )?
         && inherits_fork_commit(
             execution,
@@ -114,10 +119,11 @@ pub(super) fn validate_target_authoring_lineage(
             source_branch_id.0, commit_id.0
         ))
     })?;
-    if history.recovered_lineage_contains(
+    if history.recovered_lineage_contains_commit(
         execution,
         source_branch_id,
         artifact.identity().authoring_branch(),
+        commit_id,
     )? {
         return Ok(());
     }
@@ -132,14 +138,18 @@ pub(super) fn validate_target_authoring_lineage(
 /// The checkpoint's exact fork graph, shared by detached recovery observers.
 /// Tail-only branches are read from their live owner cells.
 #[derive(Debug, Default, Clone)]
-pub(super) struct RecoveredBranchLineage(Arc<HashMap<BranchId, Option<BranchId>>>);
+pub(super) struct RecoveredBranchLineage {
+    parents: Arc<HashMap<BranchId, Option<BranchId>>>,
+    selections: Arc<BTreeMap<BranchId, BTreeSet<CommitId>>>,
+}
 
 impl RecoveredBranchLineage {
     pub(super) fn readmit<'a>(
+        &mut self,
         execution: &ExecutionRequest<'_, '_>,
         cells: &BTreeMap<BranchId, RelationalBranchReferenceCell>,
         retired_edges: impl Iterator<Item = (&'a BranchId, &'a BranchId)> + Clone,
-    ) -> Result<Self, RelationalRecoveryStop> {
+    ) -> Result<(), RelationalRecoveryStop> {
         let mut parents = HashMap::new();
         for (branch, cell) in cells {
             account_work(execution, 1)?;
@@ -166,14 +176,33 @@ impl RecoveredBranchLineage {
                 .into());
             }
         }
-        Ok(Self(Arc::new(parents)))
+        self.parents = Arc::new(parents);
+        Ok(())
+    }
+}
+
+impl RecoveredBranchLineage {
+    fn selected(&self, branch: &BranchId, commit: CommitId) -> bool {
+        self.selections
+            .get(branch)
+            .is_some_and(|commits| commits.contains(&commit))
     }
 }
 
 impl HistorySubsystem {
+    /// Carry an exact Native selection already validated by Complete chronology
+    /// or applied by Native transition replay. Fork membership alone never
+    /// authorizes selecting a descendant's authored commit.
+    pub fn record_readmitted_navigation(&mut self, branch: &BranchId, commit: CommitId) {
+        Arc::make_mut(&mut self.recovered_branch_lineage.selections)
+            .entry(branch.clone())
+            .or_default()
+            .insert(commit);
+    }
+
     fn recovered_lineage_parent(&self, branch: &BranchId) -> Option<Option<BranchId>> {
         self.recovered_branch_lineage
-            .0
+            .parents
             .get(branch)
             .cloned()
             .or_else(|| {
@@ -191,18 +220,36 @@ impl HistorySubsystem {
         branch: &BranchId,
         candidate: &BranchId,
     ) -> Result<bool, RelationalRecoveryStop> {
+        self.walk_recovered_lineage(execution, branch, |current| current == candidate)
+    }
+
+    fn recovered_lineage_contains_commit(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        branch: &BranchId,
+        author: &BranchId,
+        commit: CommitId,
+    ) -> Result<bool, RelationalRecoveryStop> {
+        self.walk_recovered_lineage(execution, branch, |current| {
+            current == author || self.recovered_branch_lineage.selected(current, commit)
+        })
+    }
+
+    fn walk_recovered_lineage(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        branch: &BranchId,
+        found: impl Fn(&BranchId) -> bool,
+    ) -> Result<bool, RelationalRecoveryStop> {
         let mut current = branch.clone();
         let fuel = self
             .recovered_branch_lineage
-            .0
+            .parents
             .len()
             .saturating_add(self.branch_cells.len());
         for _ in 0..fuel {
             account_work(execution, 1)?;
-            match fork_walk_step::step(
-                self.recovered_lineage_parent(&current),
-                &current == candidate,
-            ) {
+            match fork_walk_step::step(self.recovered_lineage_parent(&current), found(&current)) {
                 ForkWalkStep::Stop(found) => return Ok(found),
                 ForkWalkStep::Parent(parent) => current = parent,
             }

@@ -10,7 +10,7 @@ use crate::home_branch_custody::{
     record::encode_opening,
     record_decode::decode_opening,
     wire::{Frame, Input},
-    HomeReviewEntry, HomeReviewPhase as Phase, HomeReviewSettlement,
+    HomeReviewCandidate, HomeReviewEntry, HomeReviewPhase as Phase, HomeReviewSettlement,
 };
 
 impl CustodyLedger {
@@ -41,6 +41,10 @@ impl CustodyLedger {
             });
             encode_opening(&entry.opening, out);
             out.optional_digest(entry.digest);
+            out.tag(u8::from(entry.candidate.is_some()));
+            if let Some(candidate) = entry.candidate {
+                candidate.emit(out);
+            }
             out.u64(entry.resolutions.len() as u64);
             for (&conflict, choice) in &entry.resolutions {
                 out.bytes(&conflict.to_le_bytes());
@@ -86,10 +90,14 @@ impl CustodyLedger {
             {
                 return Err(Denial::Malformed);
             }
-            if !matches!(entry.phase, Phase::Settled | Phase::Cancelled)
-                && !self.review_pins.insert(entry.frontier_pin)
-            {
-                return Err(Denial::Malformed);
+            if !matches!(entry.phase, Phase::Settled | Phase::Cancelled) {
+                if !self.review_pins.insert(entry.frontier_pin)
+                    || entry
+                        .candidate
+                        .is_some_and(|candidate| !self.review_pins.insert(candidate.frontier_pin))
+                {
+                    return Err(Denial::Malformed);
+                }
             }
             self.reviews.insert(entry.id, entry);
         }
@@ -119,6 +127,11 @@ fn read_review(input: &mut Input<'_>) -> Result<HomeReviewEntry, Denial> {
     };
     let opening = decode_opening(input)?;
     let digest = input.optional_digest()?;
+    let candidate = match input.byte()? {
+        0 => None,
+        1 => Some(HomeReviewCandidate::decode(input)?),
+        _ => return Err(Denial::Malformed),
+    };
     let mut resolutions = BTreeMap::new();
     for _ in 0..input.rows(7)? {
         let conflict = u32::from_le_bytes(input.array()?);
@@ -149,6 +162,12 @@ fn read_review(input: &mut Input<'_>) -> Result<HomeReviewEntry, Denial> {
     if !authors.contains(&opening.proposer)
         || settlement.is_some() != matches!(phase, Phase::Settling | Phase::Settled)
         || settled.is_some() != (phase == Phase::Settled)
+        || candidate.is_some_and(|candidate| {
+            digest.is_none()
+                || matches!(phase, Phase::Open | Phase::Sealed)
+                || !candidate.fits(&opening)
+                || settled.is_some_and(|(_, commit)| commit != candidate.review_branch_head)
+        })
     {
         return Err(Denial::Malformed);
     }
@@ -160,6 +179,7 @@ fn read_review(input: &mut Input<'_>) -> Result<HomeReviewEntry, Denial> {
         revision,
         resolutions,
         digest,
+        candidate,
         authors,
         settlement,
     })

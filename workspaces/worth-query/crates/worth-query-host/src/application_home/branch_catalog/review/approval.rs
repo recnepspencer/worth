@@ -5,10 +5,12 @@ use worth_execution::report::{DenialClass, Reportable as _};
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::{
-    home_product_branch, merge_branch, WorthQuerySettlementCouplingContext,
+    home_product_branch, merge_branch, with_workspace_branch_custody,
+    WorthQuerySettlementCouplingContext,
 };
 use worth_query_execution::facade::branch_merge::{WorthQueryMergeOutcome, WorthQueryReviewDigest};
 use worth_query_execution::facade::product::WorthQueryProductBranch;
+use worth_runtime_world::facade::ProductBranchObservation;
 use worth_store_application::{HomeBranchAudit, HomeReviewEntry, HomeReviewId, HomeReviewPhase};
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
@@ -20,6 +22,7 @@ use super::options::BranchRequestKey;
 use super::pinned::{PinnedHeads, ReviewDraft};
 use super::proposal::MergeProposal;
 use super::session::{MergeSession, Resolved};
+mod candidate;
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::{InstallableProgram, Session};
 
@@ -153,12 +156,36 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             HomeReviewPhase::Proposed => {}
             HomeReviewPhase::Settled => {
                 let landed = settled_under(&entry, &key, reviewed)?;
+                self.retire_review_branch(&entry)?;
                 return Ok(self.landed(into, landed, RecomputedOutputs::default()));
             }
             phase => return Err(BranchDenial::from_review_phase(phase)),
         }
-        let reviewed_draft = self.reviewed_draft(&entry, reviewed, expected)?;
-        self.settle_draft(&entry, reviewed_draft, (key, expected))
+        let (heads, draft, candidate) = self.reviewed_draft(&entry, reviewed, expected)?;
+        let landed = match candidate {
+            Some(candidate) => {
+                let source = home_product_branch(heads.source.lifecycle_incarnation());
+                let candidate_branch = home_product_branch(candidate.lifecycle_incarnation());
+                with_workspace_branch_custody(self.graph, into, || {
+                    with_workspace_branch_custody(self.graph, source, || {
+                        with_workspace_branch_custody(self.graph, candidate_branch, || {
+                            let heads = self.pinned_heads(&entry)?;
+                            let candidate = self
+                                .review_candidate(&entry)?
+                                .ok_or(BranchDenial::StaleReview)?;
+                            self.settle_candidate_review(
+                                &entry,
+                                (&heads, &draft, &candidate),
+                                (key, expected),
+                            )
+                        })
+                    })
+                })?
+            }
+            None => self.settle_draft(&entry, (heads, draft, reviewed), (key, expected))?,
+        };
+        self.retire_review_branch(&entry)?;
+        Ok(landed)
     }
 
     /// The draft `entry` sealed, made again, while its digest is `reviewed`
@@ -168,7 +195,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         entry: &HomeReviewEntry,
         reviewed: WorthQueryReviewDigest,
         expected: ProductRevision,
-    ) -> Result<(PinnedHeads, ReviewDraft, WorthQueryReviewDigest), BranchDenial> {
+    ) -> Result<(PinnedHeads, ReviewDraft, Option<ProductBranchObservation>), BranchDenial> {
         if entry.digest != Some(reviewed.bytes()) {
             return Err(BranchDenial::StaleReview);
         }
@@ -184,11 +211,16 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             | BranchDenial::Merge(worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial::OwnedParentMissing) => BranchDenial::StaleReview,
             denial => denial,
         })?;
+        let candidate = self.review_candidate(entry)?;
         let packet = draft
-            .packet(entry, &heads)
+            .packet(
+                entry,
+                &heads,
+                candidate.as_ref().map(|head| *head.selected_commit()),
+            )
             .ok_or(BranchDenial::StaleReview)?;
         match packet.digest() == reviewed {
-            true => Ok((heads, draft, reviewed)),
+            true => Ok((heads, draft, candidate)),
             false => Err(BranchDenial::StaleReview),
         }
     }
@@ -208,8 +240,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             &heads.source,
             !draft.resolutions.is_empty(),
         )?;
-        let review = (&reviewed.bytes(), &entry.authors);
-        let admitted = self.decide_reviewed(&heads.target, review, &authority)?;
+        let admitted = self.decide_reviewed(
+            &heads.target,
+            (&reviewed.bytes(), &entry.authors),
+            &authority,
+        )?;
         let approver = self.custody_principal();
         let at = (entry.id, entry.revision);
         (self.custody()).begin_settlement(self.execution, at, (key, expected.get()), approver)?;

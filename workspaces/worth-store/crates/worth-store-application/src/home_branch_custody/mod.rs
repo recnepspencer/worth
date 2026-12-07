@@ -9,6 +9,7 @@
 //! against, and the catalog refuses it once another transition has recorded
 //! first. Two resumers of one review therefore never both win.
 
+mod candidate_wire;
 mod catalog;
 mod denial;
 mod import_vocabulary;
@@ -28,8 +29,9 @@ pub use occurrences::HomeMergeOccurrence;
 pub use undo::{HomeRedoTip, HomeUndoStep, HomeUndoStepLabel};
 pub use vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
-    HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeReviewChoice,
-    HomeReviewEntry, HomeReviewId, HomeReviewOpening, HomeReviewPhase, HomeReviewSettlement,
+    HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey,
+    HomeReviewCandidate, HomeReviewChoice, HomeReviewEntry, HomeReviewId, HomeReviewOpening,
+    HomeReviewPhase, HomeReviewSettlement,
 };
 
 pub(crate) const HOME_BRANCH_CUSTODY_JOURNAL: &str = "home.branch-custody";

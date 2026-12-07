@@ -65,8 +65,8 @@ theorem reaches_onChain (firstParent : Nat → Option Nat) (target fuel commit :
 The native checkpoint reader admits an inherited commit by following
 strictly decreasing first-parent edges from the immutable fork point.
 
-proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:74-99 sha256:fc6b249baef474bb95bbb0283c6ee6cdb89bf8909271f64c5412e9b0303e717b
-proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:132-212 sha256:55c85995b8332edef16ad7d6165f59641a68899db5addb351c2bdef45321858c
+proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:79-104 sha256:fc6b249baef474bb95bbb0283c6ee6cdb89bf8909271f64c5412e9b0303e717b
+proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:138-259 sha256:9d06a821cec85a359d601ee6e26afd4a31d5bbc86a085bbd0e62565a27bf5443
 proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage/fork_walk_step.rs:5-25 sha256:f311600bde60c1a0dbcf17ffe7e842c12641c4f479c463d273f536bc0abb9a88
 -/
 

@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 
 use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
-use super::derived_touches::DerivedTouches;
+use super::derived_touches::{DerivedTouches, FreshFamilies};
 use super::describe;
 use super::disclosure::Projection;
 use super::emergency_elevation::ElevationKinds;
@@ -100,6 +100,7 @@ pub(super) struct DiffBasis<'a> {
     pub(super) layout: &'a WorthQueryPrimaryGraphLayout,
     pub(super) shown: &'a Projection,
     pub(super) elevation: &'a ElevationKinds,
+    pub(super) fresh: &'a FreshFamilies,
 }
 
 impl DiffBasis<'_> {
@@ -117,7 +118,7 @@ impl DiffBasis<'_> {
             shown: self.shown,
             elevation: self.elevation,
             guard_transfer: false,
-            derived: DerivedTouches::Refused,
+            derived: DerivedTouches::SetAside(self.fresh),
         };
         let (mut touches, mut touched) = (CommitTouches::default(), TouchedRecords::default());
         for range in regions

@@ -38,7 +38,11 @@ pub(in crate::durability) fn prepare(
     let mut published = ExecutionOrderedMap::default();
     // Each exact reference appears after its source. Commit IDs alone do not
     // order a fork from a historical parent, and exact reuse shares a commit.
-    for reference in image.references.values() {
+    for key in image.admitted_order.values() {
+        let reference = image
+            .references
+            .get(key)
+            .ok_or(Denial::MissingPredecessor)?;
         let (commit, source) = match &reference.record().record {
             WorldRecord::Branch {
                 head, components, ..

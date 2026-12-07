@@ -21,8 +21,8 @@ pub use crate::descriptor::ApplicationHomeDescriptorDenial;
 pub use crate::discard::{
     discard_home, ApplicationHomeDiscard, ApplicationHomeDiscardDenial, ApplicationHomeDiscardStage,
 };
-pub use crate::global_relational::GlobalDirectoryOpenDenial;
 pub use crate::global_relational::checkpoint::GlobalDirectoryCheckpointDenial;
+pub use crate::global_relational::GlobalDirectoryOpenDenial;
 pub use crate::historical_cursor::{
     capture_relational_branch_revision, compute_chunk_semantic_commitment,
     compute_root_semantic_commitment, compute_row_history_digest, consolidate_chunk,
@@ -46,8 +46,8 @@ pub use crate::home_branch_custody::{
     HomeBranchAudit, HomeBranchCustody, HomeBranchCustodyDenial, HomeCommitProvenance,
     HomeCommitProvenanceKind, HomeCustodyPrincipal, HomeImportedReview, HomeMergeOccurrence,
     HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeRedoTip,
-    HomeReviewChoice, HomeReviewEntry, HomeReviewId, HomeReviewImport, HomeReviewOpening,
-    HomeReviewPhase, HomeReviewSettlement, HomeUndoStep, HomeUndoStepLabel,
+    HomeReviewCandidate, HomeReviewChoice, HomeReviewEntry, HomeReviewId, HomeReviewImport,
+    HomeReviewOpening, HomeReviewPhase, HomeReviewSettlement, HomeUndoStep, HomeUndoStepLabel,
 };
 pub use crate::home_context::{
     AdmittedApplicationHome, ReadmittedApplicationHome, RecoveredPhysicalHome,

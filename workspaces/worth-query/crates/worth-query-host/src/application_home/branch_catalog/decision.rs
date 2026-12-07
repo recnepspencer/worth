@@ -216,6 +216,42 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         self.decide_bound(target, kind, draft, (None, &MergeAuthority::Ability))
     }
 
+    /// Branch read admission permits settling a candidate only on its Home-owned
+    /// review reference. It grants no move of either reviewed reference.
+    pub(super) fn decide_review_materialization(
+        &self,
+        candidate: &ProductBranchObservation,
+        draft: &[u8],
+    ) -> Result<AdmittedReferenceMove, BranchDenial> {
+        if !candidate
+            .branch_identity()
+            .name()
+            .as_str()
+            .starts_with(super::REVIEW_BRANCH_PREFIX)
+        {
+            return Err(BranchDenial::ReservedName);
+        }
+        let authority = self.observe(self.graph.current_world())?;
+        let scope =
+            reference_move_scope(self.graph, candidate, &authority, ReferenceMoveKind::Merge)?;
+        self.require_on(
+            home_product_branch(authority.lifecycle_incarnation()),
+            BranchAbility::ReadBranches,
+        )?;
+        Ok(decide_reference_move(
+            self.graph,
+            ReferenceMoveDecision {
+                scope,
+                draft_digest: digest([draft]),
+                principal: self.principal_digest(),
+                abilities: ReferenceMoveAbilities {
+                    merge: true,
+                    ..Default::default()
+                },
+            },
+        ))
+    }
+
     /// Decide the merge of a draft its merger is authorized to land by `merged`.
     pub(super) fn decide_merge(
         &self,
@@ -233,12 +269,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     pub(super) fn decide_reviewed(
         &self,
         target: &ProductBranchObservation,
-        (digest, authors): (&[u8; 32], &BTreeSet<HomeCustodyPrincipal>),
+        (draft, authors): (&[u8], &BTreeSet<HomeCustodyPrincipal>),
         merged: &MergeAuthority,
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
         let distinct_approver = !authors.contains(&self.custody_principal());
         let review = Some(distinct_approver);
-        self.decide_bound(target, ReferenceMoveKind::Merge, digest, (review, merged))
+        self.decide_bound(target, ReferenceMoveKind::Merge, draft, (review, merged))
     }
 
     /// `review` is absent where no review is bound to the draft, and otherwise

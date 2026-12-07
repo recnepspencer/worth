@@ -19,7 +19,7 @@ proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_bra
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/occurrence.rs:34-71 sha256:62c94fa226cae5c75d782bd510eab588e863d406a8a8a4180043e588c4df717c
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/occurrence/ancestry/mod.rs:35-86 sha256:545f9b240bbe836745347738670d058ff93175673157fc26c1a7bc6947985f63
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/merge.rs:231-264 sha256:7727386cc616cfaa6263bdf70f508a0dca06121a8a8eb1f9fd052bb81fc6a7bc
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/proposal.rs:209-223 sha256:ce15fef4035835ddd667e0f7d138d5d2c69cb6695ab76d58bb5f30c77d7f3fe3
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/proposal.rs:214-228 sha256:ce15fef4035835ddd667e0f7d138d5d2c69cb6695ab76d58bb5f30c77d7f3fe3
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/promotion/import.rs:47-56 sha256:56a6718ff25ca28c6949d3cadc29c9a314777a003029df380a2aefe2522df421
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/decision.rs:66-80 sha256:0572ef9807def53efb26a2d0debf2b15f15b884663d929fb3938fc683e22c773
 -/

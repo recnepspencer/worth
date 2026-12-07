@@ -609,6 +609,10 @@ let proposal = match agent.branches().propose_merge(main, head.revision(), redli
         session.seal(&agent).map_err(|(_, d)| d)?.submit_proposal(&agent).map_err(|(_, d)| d)?
     }
 };
+// Omit materialization when the authored packet provides enough evidence.
+let candidate = approver.branches().materialize_review(proposal.id())?;
+let inspection = approver.clone().on_branch(candidate.branch());
+// Run the application's ordinary typed queries through `inspection`.
 let packet = approver.branches().review_packet(proposal.id())?;
 let approved = approver
     .branches()
@@ -616,12 +620,16 @@ let approved = approver
 let revision = approved.settled_revision();
 ```
 
-- The Home records the pinned heads and the side chosen for each conflict, and
-  nothing else of the draft. The draft, its packet and its settlement are made
-  from them each time, so the reviewed digest and the settled merge are one.
+- The Home records the pinned heads and the side chosen for each conflict. If
+  the review is materialized, the Home also pins the settled candidate and
+  records its head. `materialize_review` returns that same candidate on retry
+  while its binding remains current.
 - `ReviewDigest` is SHA-256 over a versioned binary encoding of the heads, the
   merge bases, every change and every chosen side, in canonical order. Any other
-  digest is a `StaleReview`.
+  digest is a `StaleReview`. Approval of a materialized review selects the
+  inspected commit and retires the candidate branch. Cancelling also retires
+  the candidate. To review different conflict choices, cancel the proposal
+  and start a new review.
 - Reading a review needs the read ability. Resolving, sealing, submitting,
   cancelling and approving one need the merge ability, asked before anything of
   the review is read or changed, and each is audited.

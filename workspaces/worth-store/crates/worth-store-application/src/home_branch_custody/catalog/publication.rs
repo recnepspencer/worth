@@ -24,6 +24,7 @@ impl HomeBranchCustody {
                 CustodyRecord::ReviewOpened { frontier_pin, .. }
                 | CustodyRecord::ReviewImported { frontier_pin, .. } => Some(*frontier_pin),
                 CustodyRecord::RedoTipPinned { tip, .. } => Some(tip.frontier_pin),
+                CustodyRecord::ReviewMaterialized { candidate, .. } => Some(candidate.frontier_pin),
                 _ => None,
             };
             match self.write_pending(request, state, earlier) {
@@ -101,7 +102,11 @@ impl HomeBranchCustody {
         let released = match &record {
             CustodyRecord::ReviewCancelled { review, .. }
             | CustodyRecord::SettlementLanded { review, .. } => {
-                Some(state.ledger.review(*review)?.frontier_pin)
+                let entry = state.ledger.review(*review)?;
+                state
+                    .review_pin_releases
+                    .extend(entry.candidate.map(|candidate| candidate.frontier_pin));
+                Some(entry.frontier_pin)
             }
             CustodyRecord::RedoTipReleased { branch } => state
                 .ledger

@@ -13,6 +13,7 @@ pub use inventory::{
     InstalledProductBranchMetadata, InstalledProductBranches, ObservedProductBranches,
     ProductBranchInventoryDenial,
 };
+pub(crate) use movement::selects_reviewed_merge;
 pub(crate) use movement::{MovementRole, MovementSource};
 pub use movement::{ProductBranchMergeDenial, SettlementMovementKind};
 mod name;

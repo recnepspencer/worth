@@ -2,8 +2,8 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-package-archive/src/review_archive.rs:78-96 sha256:95b6935f39e229df4e4fe69faa997ba874c709001c4ecc001815d07634a3997e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-package-archive/src/review_archive.rs:114-142 sha256:94d883e79312811b7cb97e27a7867d3e825e8602176ec86c3c84967a6b0d0b27
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/archive_readmit/bind_audit.rs:25-25 sha256:cac94c692c80079d1f34dabe202c4c04214622737f3796adcc8730a6912aa3cf
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:101-115 sha256:9223af5eca81a9240cfcbb91ee370893cd882662a8b02bd67571eb283e9f573a
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:242-257 sha256:8d2acb2eac00bd6c36b9730a1918e80bad0be2f28d4bd82aa0f6a7292be31236
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:118-139 sha256:2c0bf681fa9cbada7ccb12e113c809a37c5ed28c02febe723abbe954b9b4bdfb
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger.rs:214-229 sha256:8d2acb2eac00bd6c36b9730a1918e80bad0be2f28d4bd82aa0f6a7292be31236
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/ledger_check.rs:25-42 sha256:176a2e4064d74f78b79730b3400e9085cbe1d48c92be922d598a6990ee2c8ba0
 /-! The archive verification gate after framing and hashing. Each Boolean is
 the exact comparison supplied by the verified wire boundary. -/

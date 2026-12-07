@@ -264,3 +264,63 @@ fn a_review_holds_its_own_frontier_until_it_is_cancelled() {
     assert!(ledger.holds(&cancelled), "a lost reply replays");
     assert!(ledger.active_frontier_pins().is_empty());
 }
+
+#[test]
+fn a_materialized_review_keeps_both_frontiers_and_records_only_its_candidate_landing() {
+    use worth_runtime_world::facade::PinId;
+
+    let mut ledger = CustodyLedger::default();
+    let review = HomeReviewId(record(&mut ledger, opened(0, 1)).unwrap());
+    let pin = PinId::from_retention_owner(2);
+    let materialized = CustodyRecord::ReviewMaterialized {
+        review,
+        revision: 0,
+        candidate: HomeReviewCandidate {
+            review_branch: 3,
+            review_branch_head: 70,
+            branch_revision: 6,
+            frontier_pin: pin,
+        },
+        digest: [7; 32],
+    };
+    record(&mut ledger, materialized.clone()).unwrap();
+    let entry = ledger.review(review).unwrap();
+    assert_eq!(entry.digest, Some([7; 32]));
+    assert_eq!(
+        ledger.active_frontier_pins(),
+        [entry.frontier_pin, pin].into()
+    );
+    assert!(matches!(
+        record(&mut ledger, materialized),
+        Err(Denial::ReviewRevisionMoved { current: 1 })
+    ));
+    record(
+        &mut ledger,
+        CustodyRecord::SettlementBegun {
+            review,
+            revision: 1,
+            key: [9; 32],
+            expected_revision: 4,
+            approver: principal(),
+        },
+    )
+    .unwrap();
+    let landed = |commit| CustodyRecord::SettlementLanded {
+        review,
+        revision: 5,
+        commit,
+        audit: HomeBranchAudit {
+            principal: principal(),
+            operation: "approve_merge".to_owned(),
+            branch: "main".to_owned(),
+            revision: Some(5),
+            refusal: None,
+        },
+    };
+    assert!(matches!(
+        record(&mut ledger, landed(71)),
+        Err(Denial::Malformed)
+    ));
+    record(&mut ledger, landed(70)).unwrap();
+    assert!(ledger.active_frontier_pins().is_empty());
+}

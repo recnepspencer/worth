@@ -79,6 +79,24 @@ pub struct HomeReviewSettlement {
     pub(crate) audit_digest: Option<[u8; 32]>,
 }
 
+/// The settled candidate held by a review until it settles or is cancelled.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HomeReviewCandidate {
+    pub review_branch: u64,
+    pub review_branch_head: u64,
+    pub branch_revision: u64,
+    pub(crate) frontier_pin: PinId,
+}
+
+impl HomeReviewCandidate {
+    pub(crate) fn fits(self, opening: &HomeReviewOpening) -> bool {
+        self.review_branch != opening.target_branch
+            && self.review_branch != opening.source_branch
+            && self.review_branch_head != opening.target_commit
+            && self.review_branch_head != opening.source_commit
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct HomeReviewEntry {
     pub id: HomeReviewId,
@@ -90,8 +108,9 @@ pub struct HomeReviewEntry {
     pub revision: u64,
     /// The chosen side of each resolved conflict, by its canonical index.
     pub resolutions: BTreeMap<u32, HomeReviewChoice>,
-    /// The sealed draft's digest. It never changes once recorded.
+    /// The sealed draft's digest, updated when it binds a settled candidate.
     pub digest: Option<[u8; 32]>,
+    pub candidate: Option<HomeReviewCandidate>,
     /// Everyone who shaped the reviewed packet: its proposer, and whoever
     /// resolved one of its conflicts, sealed it or submitted it.
     pub authors: BTreeSet<HomeCustodyPrincipal>,
