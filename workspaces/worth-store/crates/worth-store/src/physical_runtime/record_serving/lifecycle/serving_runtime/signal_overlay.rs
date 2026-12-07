@@ -1,15 +1,85 @@
-//! Confined optional Signal pages, outside the authoritative Store journals.
+//! Confined optional overlay pages, outside the authoritative Store journals.
+//!
+//! The Store owns only the page address and its bounded bytes. Page framing,
+//! checksums and the exact basis check belong to the caller's codec.
 use super::ServingPhysicalRuntime;
 use worth_execution::ExecutionRequest;
-use worth_signal::facade::durability::{
-    DisclosureScopeKey, EncodedSignalOverlayPage, SignalOverlayBasis, SignalOverlayPage,
-    SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
-};
+use worth_foundational::facade::DurableProductBranchIncarnation;
+use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_store_physical_backend::{
     ArtifactTreeDirectory, ArtifactTreeFailureKind, ArtifactTreeMedia,
 };
 
-struct SignalOverlayTree<'a> {
+/// The branch head and schema shared by every page under one overlay root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct VolatileOverlayHead {
+    branch: DurableProductBranchIncarnation,
+    head_commit_ordinal: u64,
+    schema_digest: [u8; 32],
+}
+
+impl VolatileOverlayHead {
+    pub const fn new(
+        branch: DurableProductBranchIncarnation,
+        head_commit_ordinal: u64,
+        schema_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            branch,
+            head_commit_ordinal,
+            schema_digest,
+        }
+    }
+
+    pub const fn branch(self) -> DurableProductBranchIncarnation {
+        self.branch
+    }
+
+    pub const fn head_commit_ordinal(self) -> u64 {
+        self.head_commit_ordinal
+    }
+
+    pub const fn schema_digest(self) -> [u8; 32] {
+        self.schema_digest
+    }
+}
+
+/// A single page leaf: one disclosure scope and slot under an overlay head.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct VolatileOverlayPageKey {
+    head: VolatileOverlayHead,
+    scope_digest: [u8; 32],
+    slot: u32,
+}
+
+impl VolatileOverlayPageKey {
+    pub const fn new(head: VolatileOverlayHead, scope_digest: [u8; 32], slot: u32) -> Self {
+        Self {
+            head,
+            scope_digest,
+            slot,
+        }
+    }
+
+    pub const fn head(self) -> VolatileOverlayHead {
+        self.head
+    }
+
+    pub const fn scope_digest(self) -> [u8; 32] {
+        self.scope_digest
+    }
+
+    pub const fn slot(self) -> u32 {
+        self.slot
+    }
+
+    fn leaf_name(self, extension: &str) -> String {
+        let scope = CanonicalDigestId::new(self.scope_digest).render_hex();
+        format!("{scope}-{:08x}.{extension}", self.slot)
+    }
+}
+
+struct OverlayTree<'a> {
     media: ArtifactTreeMedia<'a>,
     family: ArtifactTreeDirectory,
     branch: ArtifactTreeDirectory,
@@ -17,18 +87,18 @@ struct SignalOverlayTree<'a> {
 }
 
 impl ServingPhysicalRuntime {
-    /// Inspect a bounded, checksum-bound page. Bad or unavailable bytes are a
-    /// cache miss. The caller retains the exact authoritative read basis.
+    /// Offer at most `max_bytes` of a page to the caller's codec. Unavailable
+    /// or oversized bytes are a cache miss; the codec must readmit the bytes
+    /// against the exact authoritative read basis it retains.
     pub fn inspect_signal_overlay_page<R>(
         &self,
-        basis: SignalOverlayBasis,
-        scope: DisclosureScopeKey,
-        slot: u32,
+        key: VolatileOverlayPageKey,
+        max_bytes: u64,
         request: &ExecutionRequest<'_, '_>,
-        inspect: impl FnOnce(SignalOverlayPage<'_>) -> Option<R>,
+        inspect: impl FnOnce(&[u8]) -> Option<R>,
     ) -> Option<R> {
-        let (_memory, bytes) = self.read_signal_overlay_page(basis, scope, slot, request)?;
-        inspect(SignalOverlayPage::readmit(basis, scope, &bytes, request)?)
+        let (_memory, bytes) = self.read_signal_overlay_page(key, max_bytes, request)?;
+        inspect(&bytes)
     }
 
     /// Replace a single leaf. Interrupted publication can drop the cache;
@@ -36,9 +106,9 @@ impl ServingPhysicalRuntime {
     /// owner checks branch residency under the same lock used by reclamation.
     pub fn persist_signal_overlay_page(
         &self,
-        slot: u32,
+        key: VolatileOverlayPageKey,
         request: &ExecutionRequest<'_, '_>,
-        encoded: &EncodedSignalOverlayPage,
+        bytes: &[u8],
         branch_is_retained: impl FnOnce() -> bool,
     ) -> Option<()> {
         request.consult().ok()?;
@@ -46,25 +116,24 @@ impl ServingPhysicalRuntime {
         if !branch_is_retained() {
             return None;
         }
-        let SignalOverlayTree {
+        let OverlayTree {
             media,
             family,
             branch,
             head,
-        } = self.signal_overlay_tree(encoded.basis())?;
-        let scope = encoded.scope().0.render_hex();
-        let page = head.file(format!("{scope}-{slot:08x}.page")).ok()?;
+        } = self.signal_overlay_tree(key.head)?;
+        let page = head.file(key.leaf_name("page")).ok()?;
         prepare_directory(&media, &ArtifactTreeDirectory::families(), &family)?;
         prepare_directory(&media, &family, &branch)?;
         prepare_directory(&media, &branch, &head)?;
 
-        let temporary = head.file(format!("{scope}-{slot:08x}.pending")).ok()?;
+        let temporary = head.file(key.leaf_name("pending")).ok()?;
         // Reuse the same confined staging name. A completed replacement and
         // a torn staging write both leave an independently valid leaf or miss.
         if media.file_exists(&temporary).ok()? {
             media.remove_file_durably(&temporary).ok()?;
         }
-        media.write_new(&temporary, encoded.bytes()).ok()?;
+        media.write_new(&temporary, bytes).ok()?;
         media.synchronize_file(&temporary).ok()?;
         request.consult().ok()?;
         media.replace(&temporary, &page).ok()?;
@@ -73,17 +142,15 @@ impl ServingPhysicalRuntime {
 
     fn read_signal_overlay_page(
         &self,
-        basis: SignalOverlayBasis,
-        scope: DisclosureScopeKey,
-        slot: u32,
+        key: VolatileOverlayPageKey,
+        max_bytes: u64,
         request: &ExecutionRequest<'_, '_>,
     ) -> Option<(Option<worth_execution::ExecutionMemoryReservation>, Vec<u8>)> {
-        let SignalOverlayTree { media, head, .. } = self.signal_overlay_tree(basis)?;
-        let scope = scope.0.render_hex();
-        let page = head.file(format!("{scope}-{slot:08x}.page")).ok()?;
+        let OverlayTree { media, head, .. } = self.signal_overlay_tree(key.head)?;
+        let page = head.file(key.leaf_name("page")).ok()?;
         request.consult().ok()?;
         let length = media.file_length(&page).ok()?;
-        if length > SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES as u64 {
+        if length > max_bytes {
             return None;
         }
         let memory = request.reserve_retained_memory(length).ok()?;
@@ -91,8 +158,8 @@ impl ServingPhysicalRuntime {
         Some((memory, bytes))
     }
 
-    fn signal_overlay_tree(&self, basis: SignalOverlayBasis) -> Option<SignalOverlayTree<'_>> {
-        let branch = basis.branch();
+    fn signal_overlay_tree(&self, overlay: VolatileOverlayHead) -> Option<OverlayTree<'_>> {
+        let branch = overlay.branch;
         if branch.owner().home().bytes() != self.store_identity().bytes() {
             return None;
         }
@@ -101,8 +168,8 @@ impl ServingPhysicalRuntime {
         let branch = signal_overlay_branch(&family, branch)?;
         // A fork can still read its captured predecessor after the base head
         // moves. Other versions of the same slot have different roots.
-        let head = signal_overlay_head(&branch, basis)?;
-        Some(SignalOverlayTree {
+        let head = signal_overlay_head(&branch, overlay)?;
+        Some(OverlayTree {
             media,
             family,
             branch,
@@ -127,7 +194,7 @@ pub(super) fn signal_overlay_family() -> Option<ArtifactTreeDirectory> {
 
 pub(super) fn signal_overlay_branch(
     family: &ArtifactTreeDirectory,
-    branch: worth_foundational::facade::DurableProductBranchIncarnation,
+    branch: DurableProductBranchIncarnation,
 ) -> Option<ArtifactTreeDirectory> {
     family
         .child(&format!(
@@ -140,13 +207,13 @@ pub(super) fn signal_overlay_branch(
 
 pub(super) fn signal_overlay_head(
     branch: &ArtifactTreeDirectory,
-    basis: SignalOverlayBasis,
+    overlay: VolatileOverlayHead,
 ) -> Option<ArtifactTreeDirectory> {
     branch
         .child(&format!(
             "{:016x}-{}",
-            basis.head_commit().ordinal(),
-            basis.schema_version().0.render_hex(),
+            overlay.head_commit_ordinal,
+            CanonicalDigestId::new(overlay.schema_digest).render_hex(),
         ))
         .ok()
 }

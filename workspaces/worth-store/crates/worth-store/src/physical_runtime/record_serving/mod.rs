@@ -105,6 +105,7 @@ pub use lifecycle::serving_runtime::{
     CommittedBacklogDrainLease, PhysicalArenaEvacuationPass, PhysicalArenaEvacuationPassEnd,
     PhysicalCommittedBacklogFailure, PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd,
     PhysicalSealedRepackCandidate, PhysicalSealedRepackCeiling, PhysicalSealedRepackSelection,
+    VolatileOverlayHead, VolatileOverlayPageKey,
 };
 pub use lifecycle::serving_shutdown::{
     RecordServingOwnerDisposition, RecordServingTerminalObservation, RecordServingTerminalPosture,

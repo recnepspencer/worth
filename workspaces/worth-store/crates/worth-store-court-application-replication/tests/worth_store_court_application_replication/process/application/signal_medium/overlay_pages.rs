@@ -10,11 +10,38 @@ use worth_foundational::facade::{
 use worth_foundational_identities::facade::CanonicalDigestId;
 use worth_signal::facade::{
     durability::{
-        DisclosureScopeKey, InputDependencyDigest, OverlayEntryKey, OverlayInputDependency,
-        SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
+        DisclosureScopeKey, EncodedSignalOverlayPage, InputDependencyDigest, OverlayEntryKey,
+        OverlayInputDependency, SchemaVersionDigest, SignalOverlayBasis, SignalOverlayPage,
+        SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES,
     },
     NodeId,
 };
+use worth_store::physical_runtime::{
+    ServingPhysicalRuntime, VolatileOverlayHead, VolatileOverlayPageKey,
+};
+
+fn page_key(
+    basis: SignalOverlayBasis,
+    scope: DisclosureScopeKey,
+    slot: u32,
+) -> VolatileOverlayPageKey {
+    let head = VolatileOverlayHead::new(
+        basis.branch(),
+        basis.head_commit().ordinal(),
+        *basis.schema_version().0.bytes(),
+    );
+    VolatileOverlayPageKey::new(head, *scope.0.bytes(), slot)
+}
+
+fn persist(
+    serving: &ServingPhysicalRuntime,
+    slot: u32,
+    request: &ExecutionRequest<'_, '_>,
+    page: &EncodedSignalOverlayPage,
+) -> Option<()> {
+    let key = page_key(page.basis(), page.scope(), slot);
+    serving.persist_signal_overlay_page(key, request, page.bytes(), || true)
+}
 
 #[test]
 fn directory_reopen_admits_only_the_exact_intact_signal_page() {
@@ -75,17 +102,13 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
         &execution,
     )
     .unwrap();
-    serving
-        .persist_signal_overlay_page(1, &execution, &hidden, || true)
-        .unwrap();
+    persist(&serving, 1, &execution, &hidden).unwrap();
     let sibling = DurableProductBranchIncarnation::from_recorded(owner, 4);
     let sibling_basis = SignalOverlayBasis::new(sibling, first_commit, schema).unwrap();
     let foreign = SignalOverlayPage::readmit(sibling_basis, scope, page.bytes(), &execution);
     assert!(foreign.is_none());
     for slot in 1..=4 {
-        serving
-            .persist_signal_overlay_page(slot, &execution, &page, || true)
-            .expect("publish the checksum-bound leaf");
+        persist(&serving, slot, &execution, &page).expect("publish the checksum-bound leaf");
     }
     let replacement_key = OverlayEntryKey {
         schema_version_digest: upgraded,
@@ -99,12 +122,8 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
         &execution,
     )
     .unwrap();
-    serving
-        .persist_signal_overlay_page(2, &execution, &next, || true)
-        .unwrap();
-    serving
-        .persist_signal_overlay_page(3, &execution, &replacement, || true)
-        .unwrap();
+    persist(&serving, 2, &execution, &next).unwrap();
+    persist(&serving, 3, &execution, &replacement).unwrap();
     drop(serving.close());
 
     let path_for = |basis: SignalOverlayBasis, scope: DisclosureScopeKey, slot: u32| {
@@ -139,12 +158,15 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
 
     let (serving, _) = physical_open::open(directory.path(), false);
     let lookup = |basis, slot, key: OverlayEntryKey| {
+        let scope = key.disclosure_scope_key;
         serving.inspect_signal_overlay_page(
-            basis,
-            key.disclosure_scope_key,
-            slot,
+            page_key(basis, scope, slot),
+            SIGNAL_OVERLAY_PAGE_MAXIMUM_BYTES as u64,
             &execution,
-            |page| page.lookup(key).map(<[u8]>::to_vec),
+            |bytes| {
+                let page = SignalOverlayPage::readmit(basis, scope, bytes, &execution)?;
+                page.lookup(key).map(<[u8]>::to_vec)
+            },
         )
     };
     assert_eq!(lookup(old_basis, 1, key).as_deref(), Some(value.as_slice()));
@@ -194,9 +216,7 @@ fn directory_reopen_admits_only_the_exact_intact_signal_page() {
         wrong_scope: mismatched_scope.is_some(),
         corrupt: corrupted.is_some(),
     });
-    serving
-        .persist_signal_overlay_page(1, &execution, &replacement, || true)
-        .expect("build a new version of the same slot");
+    persist(&serving, 1, &execution, &replacement).expect("build a new version of the same slot");
     assert_eq!(lookup(old_basis, 1, key).as_deref(), Some(value.as_slice()));
     assert_eq!(
         lookup(upgraded_basis, 1, replacement_key).as_deref(),

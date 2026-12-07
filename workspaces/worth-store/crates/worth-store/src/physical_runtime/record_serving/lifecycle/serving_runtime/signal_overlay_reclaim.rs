@@ -1,12 +1,13 @@
 //! Reclaim optional pages for retired branches and superseded program heads.
 use worth_execution::{ExecutionRequest, MapKernelContext, WorkCeilingDenial};
 use worth_foundational::facade::DurableProductBranchIncarnation;
-use worth_signal::facade::durability::SignalOverlayBasis;
 use worth_store_physical_backend::{ArtifactTreeDirectory, ArtifactTreeFile, ArtifactTreeMedia};
 use worth_store_physical_format::store_namespace::NamespaceEntryType;
 
 use super::{
-    signal_overlay::{signal_overlay_branch, signal_overlay_family, signal_overlay_head},
+    signal_overlay::{
+        signal_overlay_branch, signal_overlay_family, signal_overlay_head, VolatileOverlayHead,
+    },
     ServingPhysicalRuntime,
 };
 use crate::physical_runtime::{
@@ -36,7 +37,7 @@ impl ServingPhysicalRuntime {
         request: &ExecutionRequest<'_, '_>,
         budget: PhysicalReclaimBudget,
         retired: impl Iterator<Item = DurableProductBranchIncarnation>,
-        superseded: impl Iterator<Item = SignalOverlayBasis>,
+        superseded: impl Iterator<Item = VolatileOverlayHead>,
     ) -> Result<PhysicalReclaimPass, (PhysicalReclaimPass, WorkCeilingDenial)> {
         let mut pass = PhysicalReclaimPass {
             retired_artifacts: 0,
@@ -56,7 +57,7 @@ impl ServingPhysicalRuntime {
         &self,
         budget: PhysicalReclaimBudget,
         retired: impl Iterator<Item = DurableProductBranchIncarnation>,
-        superseded: impl Iterator<Item = SignalOverlayBasis>,
+        superseded: impl Iterator<Item = VolatileOverlayHead>,
         pass: &mut PhysicalReclaimPass,
         work: &mut MapKernelContext<'_, '_>,
     ) -> Result<End, WorkCeilingDenial> {
@@ -83,13 +84,13 @@ impl ServingPhysicalRuntime {
                 return Ok(end);
             }
         }
-        for basis in superseded {
+        for overlay in superseded {
             checkpoint(work)?;
-            if basis.branch().owner().home().bytes() != store.bytes() {
+            if overlay.branch().owner().home().bytes() != store.bytes() {
                 return Ok(End::Denied(Denial::Delete));
             }
-            let Some(head) = signal_overlay_branch(&family, basis.branch())
-                .and_then(|branch| signal_overlay_head(&branch, basis))
+            let Some(head) = signal_overlay_branch(&family, overlay.branch())
+                .and_then(|branch| signal_overlay_head(&branch, overlay))
             else {
                 return Ok(End::Denied(Denial::Delete));
             };
