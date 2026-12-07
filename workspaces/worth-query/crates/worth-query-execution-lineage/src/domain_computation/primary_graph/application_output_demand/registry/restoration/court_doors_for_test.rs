@@ -32,6 +32,7 @@ impl WorthQueryOutputDemandRegistry {
             performed_source,
             None,
         )
+        .map(|(interest, superseded)| (interest, superseded.is_some()))
     }
 }
 

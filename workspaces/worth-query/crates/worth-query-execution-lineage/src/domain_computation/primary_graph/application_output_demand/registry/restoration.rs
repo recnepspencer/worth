@@ -1,6 +1,4 @@
 use super::admission::interest;
-use super::ready_backing::PreparedReadyBacking;
-use super::supersede_predecessors;
 use super::WorthQueryOutputDemandInterest;
 use super::WorthQueryOutputDemandKey;
 use super::WorthQueryOutputDemandRegistry;
@@ -13,7 +11,9 @@ use crate::domain_computation::primary_graph::output_lineage::RecordedSettlement
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind;
 
+mod adoption;
 pub mod origin;
+mod supersession;
 pub use origin::RestoredOutputOrigin;
 
 #[derive(Clone)]
@@ -76,7 +76,13 @@ impl WorthQueryOutputDemandRegistry {
         settlement: &std::sync::Arc<RecordedSettlementIdentity>,
         performed_source: Option<&worth_runtime_world::facade::CompositeCommitIdentity>,
         successor_of: Option<OutputRefreshPredecessor<'_>>,
-    ) -> Result<(WorthQueryOutputDemandInterest, bool), WorthQueryOutputDemandDenial> {
+    ) -> Result<
+        (
+            WorthQueryOutputDemandInterest,
+            Option<super::SupersededSettlements>,
+        ),
+        WorthQueryOutputDemandDenial,
+    > {
         let mut state = self
             .state
             .lock()
@@ -128,8 +134,9 @@ impl WorthQueryOutputDemandRegistry {
 
         let required_member = state.prepare_required_member(&key)?;
 
-        let mut retired = None;
+        let mut adopted = None;
         if newly_adopted {
+            let predecessors = state.prepare_restored_predecessors(&key)?;
             let prepared_record = new_row
                 .then(|| {
                     state.prepare_new_record(
@@ -141,55 +148,15 @@ impl WorthQueryOutputDemandRegistry {
                     )
                 })
                 .transpose()?;
-            let mut posting = state.prepare_restored_posting(settlement, prior_postings)?;
-            let supersession = if successor_of.is_some() {
-                super::supersession::reject_older_successor(&state, &requested_key)
-            } else {
-                supersede_predecessors(&mut state, &requested_key)
-            };
-            if let Err(denial) = supersession {
-                state.defer_cancelled_settlement_vacancy(posting.cleanup);
-                return Err(denial);
-            }
-
-            let completion = super::WorthQueryCompletedOutputDemand {
-                authority: WorthQueryAcceptedOutputAuthority::Restored(restored),
-                readiness:
-                    super::super::WorthQueryOutputReadinessDeliveryEvidence::without_execution(),
-            };
-            let mut restored_progress = super::WorthQueryOutputProgress::restored(
-                PreparedReadyBacking::new().complete(completion),
-            );
-            if let Some(prepared) = prepared_record {
-                state.install_prepared_record(prepared);
-            }
-            let mut record = state
-                .records
-                .get_mut(&key)
-                .expect("restored record is installed");
-            if let DemandState::Output(previous) = &record.state {
-                restored_progress.next_claim = previous.next_claim;
-            }
-            // Existing dependents retain their old settlement addresses until
-            // the regular settlement retirement path releases those postings.
-            posting.settlements.append(&mut record.settlements);
-            posting.settlements.push(std::sync::Arc::clone(settlement));
-            record.settlements = posting.settlements;
-            record.required_stop = None;
-            retired = Some((
-                std::mem::replace(&mut record.state, DemandState::Output(restored_progress)),
-                record.performed_source.take(),
-                record.successor_of.take(),
-                record.held_successor.take(),
-            ));
-            record.wake.notify();
-            record.finish();
-            super::settlement_index::SettlementIndex::fill_prepared(
-                &posting.posting,
+            let retired = state.install_restoration(
+                &key,
+                restored,
                 settlement,
-                std::sync::Arc::clone(settlement),
-                std::sync::Arc::new(key.clone()),
-            );
+                prior_postings,
+                prepared_record,
+                successor_of.is_some(),
+            )?;
+            adopted = Some((predecessors, retired));
         }
         if let Some(join) = performed {
             state.install_performed_join(&key, join);
@@ -203,9 +170,23 @@ impl WorthQueryOutputDemandRegistry {
         let interest = interest(self, key, &record, admission_kind.is_required());
         record.finish();
         state.install_required_member(required_member);
+        let retired = adopted.map(|(predecessors, replaced)| {
+            let retired = state.supersede_restored_predecessors(predecessors);
+            (replaced, retired)
+        });
+        let cleanup = newly_adopted
+            .then(|| state.take_optional_closed_cleanup())
+            .flatten();
         drop(state);
         drop(retired);
-        Ok((interest, newly_adopted))
+        self.finish_foreign_cleanup(cleanup);
+        let superseded = newly_adopted.then(|| {
+            super::SupersededSettlements::new(
+                self.clone(),
+                std::sync::Arc::new(interest.key.clone()),
+            )
+        });
+        Ok((interest, superseded))
     }
 }
 
@@ -236,13 +217,6 @@ fn idle_ready(state: &DemandState) -> Option<&super::ReadyCompletion> {
         }
         _ => None,
     }
-}
-
-/// A restored row's posting, prepared before the row is installed.
-struct PreparedRestoredPosting {
-    posting: super::settlement_index::Posting,
-    cleanup: Box<super::settlement_index::PendingVacancyCleanup>,
-    settlements: Vec<std::sync::Arc<RecordedSettlementIdentity>>,
 }
 
 impl super::DemandRegistryState {
@@ -277,32 +251,6 @@ impl super::DemandRegistryState {
                 && std::sync::Arc::ptr_eq(&accepted.correspondence, &restored.correspondence)
                 && !successor_of.is_some_and(|prior| prior.matches_ready(&ready.authority))
         }))
-    }
-
-    /// No publication of this registry posts a restored output's settlement,
-    /// so its row posts it at admission. A dependent then claims it as it
-    /// claims a published one, and retiring the row retires its marks.
-    fn prepare_restored_posting(
-        &mut self,
-        settlement: &std::sync::Arc<RecordedSettlementIdentity>,
-        prior_postings: usize,
-    ) -> Result<PreparedRestoredPosting, WorthQueryOutputDemandDenial> {
-        let capacity = || {
-            WorthQueryOutputDemandDenial::new(
-                WorthQueryOutputDemandDenialKind::RetentionBudgetExceeded,
-                "restored output posting exceeds registry custody capacity",
-            )
-        };
-        let mut settlements = Vec::new();
-        settlements
-            .try_reserve_exact(prior_postings.checked_add(1).ok_or_else(capacity)?)
-            .map_err(|_| capacity())?;
-        let (posting, cleanup) = self.reserve_settlement_vacancy(settlement)?;
-        Ok(PreparedRestoredPosting {
-            posting,
-            cleanup,
-            settlements,
-        })
     }
 }
 

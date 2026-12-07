@@ -1,7 +1,11 @@
 # Output demand protocol
 
-`OutputDemand.qnt` projects one registry key with two interested callers, one
-prerequisite row, and one retained source. The phases and observation stages
+`OutputDemand.qnt` projects the current row of one semantic source with two
+interested callers, one prerequisite row, and one retained source. The Rust
+registry keeps distinct observation-generation keys and stops older same-source
+rows when a restoration replaces them. The registry court checks row retirement,
+exact settlement handoff and deferral while an older generation holds an
+advance. The phases and observation stages
 follow `application_output_demand/registry.rs` and `registry/row_stage.rs`.
 Admission distinguishes Ordinary, Required and Recovery. A publication
 checkpoint, request-local driver and process-local source attachment each have
