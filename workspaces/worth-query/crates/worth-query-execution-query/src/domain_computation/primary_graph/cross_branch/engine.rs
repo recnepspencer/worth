@@ -1,17 +1,17 @@
 //! The installed projection: one admitted head move at a time, judged by every
 //! cross-branch invariant before the move can publish.
 use super::declared::{
-    CrossBranchInvariants, CrossBranchKeyScope, ErasedInvariant, Key, Output, ReclaimHandler,
+    CrossBranchInvariants, CrossBranchKeyScope, ErasedInvariant, Key, ReclaimHandler,
 };
 use super::entry;
 use super::head_rows::ProjectedHeadLoader;
+pub(super) use super::reduction::reduce;
 use super::validated::ValidatedCommits;
-use std::collections::HashMap;
 use std::panic::RefUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use worth_query_declaration::facade::cross_branch_projection::{
-    BranchContributionSet, ContributingBranch, CrossBranchGlobal, CrossBranchInvariantRefusal,
-    CrossBranchProjectionChange, EntityId, WorthCrossBranchProjectionSpec,
+    CrossBranchGlobal, CrossBranchInvariantRefusal, CrossBranchProjectionChange, EntityId,
+    WorthCrossBranchProjectionSpec,
 };
 use worth_relational::facade::history::{BranchId, CommitId};
 use worth_runtime_world::facade::{
@@ -44,8 +44,19 @@ pub trait CrossBranchGlobalPort: std::fmt::Debug + Send + Sync + RefUnwindSafe {
 pub(super) struct State<P: WorthCrossBranchProjectionSpec> {
     /// `None` until the Home installs the projection from its live heads.
     pub(super) heads: Option<CrossBranchProjectionHeads<P>>,
+    /// The Home the heads were rebuilt on, withdrawn if it refuses them.
+    pub(super) installed: Option<Installed>,
     /// Commits mapped once at validation, kept until each publishes.
     validated: ValidatedCommits<Vec<MappedEntity<P>>>,
+}
+
+/// The installing Home's global revision and head loader.
+pub(super) struct Installed {
+    pub(super) global: Arc<dyn CrossBranchGlobalPort>,
+    loader: Arc<ProjectedHeadLoader>,
+    /// Set once the Home's World admits head moves through the projection;
+    /// until then no principal reads it.
+    pub(super) admitting: bool,
 }
 
 /// A projection and its invariants, installed on one Home.
@@ -54,8 +65,6 @@ pub struct WorthQueryCrossBranchProjection<P: WorthCrossBranchProjectionSpec> {
     invariants: Vec<Box<dyn ErasedInvariant<P>>>,
     pub(super) key_scope: Option<CrossBranchKeyScope<Key<P>>>,
     reclaim: Option<ReclaimHandler<P>>,
-    pub(super) global: std::sync::OnceLock<Arc<dyn CrossBranchGlobalPort>>,
-    loader: std::sync::OnceLock<ProjectedHeadLoader>,
     pub(super) this: Weak<Self>,
 }
 
@@ -75,20 +84,20 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         Arc::new_cyclic(|this| Self {
             state: Mutex::new(State {
                 heads: None,
+                installed: None,
                 validated: ValidatedCommits::default(),
             }),
             invariants: declared.invariants,
             key_scope: declared.key_scope,
             reclaim: declared.reclaim,
-            global: std::sync::OnceLock::new(),
-            loader: std::sync::OnceLock::new(),
             this: this.clone(),
         })
     }
 
     /// Installs heads rebuilt from every live branch, the Home's global
     /// revision and the loader of heads selected later. Refused if already
-    /// installed.
+    /// installed. It judges commits at once, but no principal reads it until
+    /// `confirm_admitting`.
     pub fn install(
         &self,
         heads: CrossBranchProjectionHeads<P>,
@@ -96,17 +105,34 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         loader: ProjectedHeadLoader,
     ) -> Result<(), CrossBranchInvariantRefusal> {
         let mut state = self.state();
-        if state.heads.is_some()
-            || self.global.set(global).is_err()
-            || self.loader.set(loader).is_err()
-        {
+        if state.heads.is_some() || state.installed.is_some() {
             return Err(CrossBranchInvariantRefusal {
                 code: "cross_branch_already_installed",
                 detail: "the projection is already installed on a Home".to_owned(),
             });
         }
         state.heads = Some(heads);
+        state.installed = Some(Installed {
+            global,
+            loader: Arc::new(loader),
+            admitting: false,
+        });
         Ok(())
+    }
+
+    /// The Home's World now admits every head move through the projection.
+    pub fn confirm_admitting(&self) {
+        if let Some(installed) = self.state().installed.as_mut() {
+            installed.admitting = true;
+        }
+    }
+
+    /// The Home refused to admit through the projection: nothing of the
+    /// install remains, and it may be installed again.
+    pub fn withdraw_install(&self) {
+        let mut state = self.state();
+        state.heads = None;
+        state.installed = None;
     }
 
     /// Judges a proposed commit before Relational writes it, and keeps its
@@ -118,8 +144,13 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         mapped: Vec<MappedEntity<P>>,
     ) -> Result<(), CrossBranchInvariantRefusal> {
         let mut state = self.state();
+        let State {
+            heads,
+            installed,
+            validated,
+        } = &mut *state;
         // Before installation the installing rebuild observes this commit.
-        let Some(heads) = state.heads.as_mut() else {
+        let Some(heads) = heads.as_mut() else {
             return Ok(());
         };
         let plan = heads
@@ -127,10 +158,10 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
                 mapped.clone()
             })
             .map_err(denial)?;
-        let judged = self.judge(heads, &plan);
+        let judged = self.judge(heads, installed.as_ref(), &plan);
         heads.abandon(plan);
         judged?;
-        state.validated.keep(branch, commit, mapped);
+        validated.keep(branch, commit, mapped);
         Ok(())
     }
 
@@ -171,12 +202,13 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
     fn judge(
         &self,
         heads: &CrossBranchProjectionHeads<P>,
+        installed: Option<&Installed>,
         plan: &Plan<P>,
     ) -> Result<(), CrossBranchInvariantRefusal> {
         if self.invariants.is_empty() {
             return Ok(());
         }
-        let Some(port) = self.global.get() else {
+        let Some(port) = installed.map(|installed| &installed.global) else {
             return Err(denial(HeadMoveDenial::RebuildRequired));
         };
         port.with_global(&mut |global| {
@@ -209,12 +241,16 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         let (Some(head), Some(basis)) = (head, &head_move.selected) else {
             return Ok(());
         };
-        let known = self
-            .state()
-            .heads
-            .as_ref()
-            .is_none_or(|heads| heads.is_retained(head));
-        let Some(loader) = self.loader.get().filter(|_| !known) else {
+        let loader = {
+            let state = self.state();
+            let known = state
+                .heads
+                .as_ref()
+                .is_none_or(|heads| heads.is_retained(head));
+            let installed = state.installed.as_ref().filter(|_| !known);
+            installed.map(|installed| Arc::clone(&installed.loader))
+        };
+        let Some(loader) = loader else {
             return Ok(());
         };
         let selection = loader.load::<P>(basis)?;
@@ -264,11 +300,11 @@ where
         let plan = self
             .plan(&mut state, head_move)
             .map_err(|cause| refusal(denial(cause)))?;
-        let heads = state
-            .heads
-            .as_mut()
-            .expect("a planned move has installed heads");
-        if let Err(cause) = self.judge(heads, &plan) {
+        let State {
+            heads, installed, ..
+        } = &mut *state;
+        let heads = heads.as_mut().expect("a planned move has installed heads");
+        if let Err(cause) = self.judge(heads, installed.as_ref(), &plan) {
             heads.abandon(plan);
             return Err(refusal(cause));
         }
@@ -314,30 +350,6 @@ impl<P: WorthCrossBranchProjectionSpec + Send + Sync + 'static> WorldHeadMovePla
             self.owner.settle(plan, fate, self.commit);
         }
     }
-}
-
-pub(super) fn reduce<P: WorthCrossBranchProjectionSpec>(
-    key: &Key<P>,
-    contributions: Vec<(BranchId, Contribution<P>)>,
-    global: &CrossBranchGlobal<'_>,
-) -> Option<Output<P>> {
-    if contributions.is_empty() {
-        return None;
-    }
-    let mut labels = HashMap::new();
-    let labelled: Vec<_> = contributions
-        .into_iter()
-        .map(|(branch, value)| {
-            let next = labels.len() as u64;
-            let label = *labels.entry(branch).or_insert(next);
-            (ContributingBranch::labelled(label), value)
-        })
-        .collect();
-    Some(P::reduce_key(
-        key,
-        &BranchContributionSet::new(&labelled),
-        global,
-    ))
 }
 
 pub(super) fn denial(cause: HeadMoveDenial) -> CrossBranchInvariantRefusal {

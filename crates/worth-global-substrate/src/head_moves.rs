@@ -19,8 +19,9 @@ pub struct CrossBranchHeads<B, H, K, C> {
     branches: HashMap<B, Active<H, K, C>>,
     retained: HashMap<H, BranchSelection<K, C>>,
     reachability: CrossBranchReachability<H, K, C>,
-    /// Keys a global owner is deleting: no move may reference them.
-    pinned: HashSet<K>,
+    /// Keys global owners are deleting, by holder count: no move may
+    /// reference them until every holder releases its pin.
+    pinned: HashMap<K, usize>,
     epoch: u64,
     in_flight: bool,
     poisoned: bool,
@@ -92,7 +93,7 @@ impl<B, H, K, C> Default for CrossBranchHeads<B, H, K, C> {
             branches: HashMap::new(),
             retained: HashMap::new(),
             reachability: CrossBranchReachability::default(),
-            pinned: HashSet::new(),
+            pinned: HashMap::new(),
             epoch: 0,
             in_flight: false,
             poisoned: false,

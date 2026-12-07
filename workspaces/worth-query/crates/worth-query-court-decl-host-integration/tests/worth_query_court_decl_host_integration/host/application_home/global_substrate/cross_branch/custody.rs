@@ -172,6 +172,11 @@ fn a_refused_second_install_takes_no_custody_of_global_records() {
         "{refused:?}"
     );
     let owner = world.session(OWNER);
+    let read = owner.global().cross_branch(&second, &RIGHT.to_owned());
+    assert!(
+        matches!(read, Err(SessionGlobalDenial::CrossBranchDisclosureDenied)),
+        "a refused projection answers no principal: {read:?}"
+    );
     set_right(&owner, false);
     delete_global(&owner, RIGHT)
         .expect("only the admitting projection's live counts guard the record");

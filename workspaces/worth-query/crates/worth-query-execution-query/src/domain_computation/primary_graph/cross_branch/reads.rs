@@ -5,6 +5,7 @@ use super::declared::{Key, Output};
 use super::engine::{denial, reduce, WorthQueryCrossBranchProjection};
 use std::num::NonZeroUsize;
 use std::panic::RefUnwindSafe;
+use std::sync::Arc;
 use std::sync::TryLockError;
 use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::cross_branch_projection::{
@@ -50,7 +51,10 @@ impl<P: WorthCrossBranchProjectionSpec> CrossBranchProjectionReads
     type Projection = P;
 
     fn installed_on(&self, world: &GlobalRelationalWorld) -> bool {
-        self.global.get().is_some_and(|port| port.reads(world))
+        self.state()
+            .installed
+            .as_ref()
+            .is_some_and(|installed| installed.admitting && installed.global.reads(world))
     }
 
     fn key_record(&self, key: &Key<P>) -> Option<(KeyField, AspectValue)> {
@@ -66,21 +70,17 @@ impl<P: WorthCrossBranchProjectionSpec> CrossBranchProjectionReads
     where
         Output<P>: Send,
     {
-        let (referenced_by, contributions) = {
+        let (referenced_by, contributions, port) = {
             let state = self.state();
-            let heads = state
-                .heads
-                .as_ref()
-                .ok_or_else(|| denial(HeadMoveDenial::RebuildRequired))?;
+            let rebuild = || denial(HeadMoveDenial::RebuildRequired);
+            let heads = state.heads.as_ref().ok_or_else(rebuild)?;
+            let installed = state.installed.as_ref().ok_or_else(rebuild)?;
             (
                 heads.reachability().referenced_by(key),
                 heads.contributions(key),
+                Arc::clone(&installed.global),
             )
         };
-        let port = self
-            .global
-            .get()
-            .ok_or_else(|| denial(HeadMoveDenial::RebuildRequired))?;
         let mut output = None;
         port.with_global(&mut |global| {
             output = reduce::<P>(key, contributions.clone(), global);

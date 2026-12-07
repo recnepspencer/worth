@@ -12,6 +12,7 @@ mod global_reads;
 mod head_rows;
 mod reads;
 mod rebuild;
+mod reduction;
 mod validated;
 
 pub use commit_rule::CrossBranchCommitRule;

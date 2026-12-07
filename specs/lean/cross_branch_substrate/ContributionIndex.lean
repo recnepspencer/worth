@@ -5,7 +5,7 @@
 -- proof-mirror: crates/worth-global-substrate/src/reachability.rs:52-54 sha256:89fbf1a14c974b781086b6fd9947f4249ba3dc986fbe8c452863dd6e5b3c465a
 -- proof-mirror: crates/worth-global-substrate/src/reachability.rs:64-70 sha256:204e1c0a35eedae343750b0fc2a274aadf2f8028c9b7876350beecd251d784ee
 -- proof-mirror: crates/worth-global-substrate/src/reachability.rs:106-136 sha256:6c6ce0998d784623b7904d456c4b76a68e2961133a885d072207dfdcf47abe83
--- proof-mirror: crates/worth-global-substrate/src/head_moves.rs:184-205 sha256:d77e80e5b290b4a75606445b51ed58531da98b59fc2c8603ad1948dcfbb9e6e2
+-- proof-mirror: crates/worth-global-substrate/src/head_moves.rs:185-206 sha256:d77e80e5b290b4a75606445b51ed58531da98b59fc2c8603ad1948dcfbb9e6e2
 -- proof-mirror: crates/worth-global-substrate/src/head_moves_contributions.rs:41-53 sha256:ee17d7dfc00b3a84a55a76256db9923a1854e606790e1fe437ac661f02d26f80
 namespace ContributionIndex
 

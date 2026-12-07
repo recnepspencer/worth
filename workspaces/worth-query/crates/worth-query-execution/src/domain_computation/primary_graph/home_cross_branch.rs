@@ -122,8 +122,10 @@ where
         .branch_port()
         .install_head_move_provider(projection.clone())
     {
+        projection.withdraw_install();
         return Err(Denial::WorldAlreadyAdmitting);
     }
+    projection.confirm_admitting();
     if let Some(global) = global.filter(|_| projection.key_scope_names().is_some()) {
         global.register_cross_branch_custody(projection.clone());
     }

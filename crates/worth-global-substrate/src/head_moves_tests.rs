@@ -330,3 +330,17 @@ fn a_pinned_key_refuses_every_move_that_would_reference_it_until_unpinned() {
     commit(&mut heads, "b2", 20, 2, Some(1));
     assert_eq!(heads.reachability().referenced_by(&"pool"), 1);
 }
+
+#[test]
+fn overlapping_pins_keep_a_key_pinned_until_the_last_is_released() {
+    let mut heads = rooted();
+    heads.pin_unreferenced("pool").unwrap();
+    heads.pin_unreferenced("pool").unwrap();
+    heads.unpin(&"pool");
+    assert!(matches!(
+        heads.plan_commit(&"b1", Some(10), [(entity(1), Some(1))], reserve()),
+        Err(HeadMoveDenial::KeyPinned)
+    ));
+    heads.unpin(&"pool");
+    commit(&mut heads, "b1", 10, 1, Some(1));
+}

@@ -35,26 +35,35 @@ where
 
     /// Pins `key` unreferenced: refused with `StillReferencedByBranches(n)`
     /// while `n` active branches reference it, and with `EpochConflict` while
-    /// a planned move is unsettled. Until `unpin`, every move that would
-    /// reference the key refuses with `KeyPinned`.
+    /// a planned move is unsettled. Until every pin is released with
+    /// `unpin`, each move that would reference the key refuses `KeyPinned`.
     pub fn pin_unreferenced(&mut self, key: K) -> Result<(), HeadMoveDenial> {
         self.admit()?;
         self.reachability
             .require_unreferenced(&key)
             .map_err(HeadMoveDenial::Reachability)?;
-        self.pinned.insert(key);
+        let holders = self.pinned.entry(key).or_default();
+        *holders = holders.checked_add(1).ok_or(HeadMoveDenial::Reachability(
+            ReachabilityDenial::CountExhausted,
+        ))?;
         Ok(())
     }
 
+    /// Releases one pin; the key stays pinned while another holder remains.
     pub fn unpin(&mut self, key: &K) {
-        self.pinned.remove(key);
+        if let Some(holders) = self.pinned.get_mut(key) {
+            *holders -= 1;
+            if *holders == 0 {
+                self.pinned.remove(key);
+            }
+        }
     }
 
     /// O(pinned keys): a successor selection may not reference a pinned key.
     pub(super) fn refuse_pinned(&self, next: &BranchSelection<K, C>) -> Result<(), HeadMoveDenial> {
         match self
             .pinned
-            .iter()
+            .keys()
             .any(|key| !next.contributions(key).is_empty())
         {
             true => Err(HeadMoveDenial::KeyPinned),
