@@ -1,62 +1,71 @@
 /-
-Complete Native checkpoint capture keeps the resident envelope and the
-envelope leaf its agreement already folded, instead of a decoded twin per
-uncovered commit and a second expansion of every original frame.
+Complete Native checkpoint capture admits a resident commit by streaming its
+original frame's logical payload into the header digest and comparing that
+digest with the resident envelope's positioned payload commitment. It never
+decodes or expands a resident commit's frame, and it cuts each frame into its
+checkpoint members as soon as the frame is admitted.
 
 Mirrors (worth-relational-durability `durability/`, worth-relational-branch)
   authority/checkpoint_complete/source.rs     `read_canonical`,
-                                              `admitted_envelope`      -> `captureNew`, `admitNew`
-  authority/checkpoint_complete/original_image.rs
-                                              `Canonical::serialize`   -> `leafNew`
+                                              `resident_agreement`,
+                                              `decoded_admission`      -> `admitNew`
   canonical_commit_artifact/request_agreement.rs
-                                              `agreed_envelope_leaf_for_request` -> `agreeLeaf`
-  history/commit/payload_commitment.rs        `payload_commitment_in_context`    -> `commitment`
-  (master `e74cb47828`)  `read_canonical` + `canonical_leaf_from_verified_frame`
-                                              -> `captureOld`, `admitOld`, `leafOld`
+                     `resident_envelope_leaf_for_request`              -> `agreeResident`
+  canonical_commit_artifact/normalized_frame.rs
+                     `verify_logical_digest` (streamed expansion)      -> `proved`
+  (worth-relational-contracts) canonical_commit_artifact/payload_digest/streaming.rs
+                     `is_canonical_framing`                            -> `canonicalFraming`
+  authority/checkpoint_complete/canonical.rs  shared frame members     -> `outputNew`
+  authority/checkpoint_complete/original_image.rs  carried leaf        -> `rowNew`
+  history/commit/payload_commitment.rs        `payload_commitment_in_context`
+                                                                       -> `commitment`
+  (master `1dd041110d`)  `read_canonical` + `admitted_envelope` +
+                     `agreed_envelope_leaf_for_request`                -> `admitOld`
 
-Capture reads every uncovered original frame, decodes it under the request
-and proves it against the commit's resident envelope by the positioned
-payload commitment: one leaf over the position, one over the authoritative
-projection, one over the recorded original inputs. The superseded capture
-then retained the decoded envelope, so a capture held one decoded copy per
-uncovered commit for its whole life (8.4 times the frame bytes in the
-GAP-019 SACE scale court: 58 MB per 6.9 MB frame), and the original image
-expanded each frame again to hash its canonical field. At 10k symbols the
-close and automatic captures were refused under the 256 MiB maintenance
-allowance, no checkpoint ever landed, and every cold reopen replayed the
-whole journal.
+A frame records a header digest over its payload's three field leaves. The
+leaves do not fix the outer map around them: a permuted, widened or
+re-keyed framing of the same leaves has the same digest, yet readmission's
+canonical re-encoding refuses it. Admission therefore requires the canonical
+framing beside the digest, or a checkpoint would carry a frame that cold
+reopen refuses. Its stored seal binds the stored tokens to that header but cannot show that the
+tokens expand to the payload the header names; only the logical proof does.
+The superseded capture proved it by expanding the payload into memory and
+decoding a twin of the envelope, then compared the twin's commitment with the
+resident's. At 20k documents one ingest frame of 100.7 MB expanded to 138.9 MB
+and its decode then requested a further 338.3 MB, so the close capture was
+refused under the 256 MiB maintenance allowance.
 
-An envelope is modelled by the bytes of its authoritative projection, its
-recorded inputs and live state no commitment covers (diagnostics, derived
-caches). A frame payload carries the position, canonical and inputs field
-values; decode accepts it only when it is the canonical encoding of the
-decoded envelope, which carries no live state. `H` is the leaf hash and
-`fold` the leaf combiner, both parameters; collision resistance enters only
-as explicit hypotheses (`Function.Injective H`, `FoldInjective fold`).
+`H` is the leaf hash and `fold` the leaf combiner, both parameters;
+collision resistance enters only as explicit hypotheses.
 
-  * `admit_accepts_iff`: the new admission accepts exactly when the
-    superseded admission accepts, resident or journal-backed;
-  * `admitted_leaf_eq_frame_leaf`: the carried leaf is exactly the hash of
-    the frame's canonical field that the original image used to recompute;
-  * `admitted_consumers_agree`: under collision resistance an accepted
-    resident envelope agrees with the decoded twin on every authoritative
-    field and the recorded inputs, so every capture consumer reads the same
-    value from either (`capture_new_eq_old`);
-  * `admit_refuses_foreign_resident`: a resident body the frame does not
-    encode is refused (the corruption-rejection twin);
-  * `retained_new_le`, `retained_old_ge`, `retained_new_le_old`: the new
-    capture retains the frames plus at most one decoded envelope, the old one
-    every decoded envelope; `work_new_add`: two O(payload) passes per commit
-    fewer, all other passes unchanged;
-  * `vector_*`: the 10k-symbol SACE capture from the measured run;
-  * `mutant_unverified_resident_is_caught`: keeping a resident envelope
-    without the agreement keeps a body the frame does not encode.
+  * `admit_accepts_iff`: the new admission accepts exactly the frames and
+    residents the superseded one accepts, resident or journal-backed;
+  * `admitted_leaf_eq_frame_leaf`: under collision resistance the carried
+    leaf is the hash of the frame's canonical field;
+  * `admitted_consumers_agree`, `capture_new_eq_old`: every capture consumer
+    reads the same value, so the captured rows are equal;
+  * `admit_refuses_foreign_resident`: a resident the frame does not encode is
+    refused;
+  * `admission_new_lt_old`, `output_new_le_old`: a resident commit costs its
+    frame and its pieces, never a decode; canonical output shares the pieces
+    instead of copying every frame beside itself;
+  * `work_new_le_old`: a resident commit's work drops by three O(payload)
+    passes (expansion copy, decode, canonical check);
+  * `vector_*`: the measured 20k-document close capture;
+  * `mutant_unproved_header_is_caught`: comparing the resident with the
+    header without the streamed logical proof admits a resident a resealed
+    frame does not encode;
+  * `mutant_unchecked_framing_is_caught`: proving the digest without the
+    canonical framing admits a frame the superseded admission refuses.
 -/
 
--- proof-mirror: crates/worth-relational-durability/src/durability/authority/checkpoint_complete/source.rs:210-275 sha256:9a017b2ebd77a0e93e944048bebffdecb4def6cfaf5f8b246d9d523bacfeef53
--- proof-mirror: crates/worth-relational-durability/src/durability/authority/checkpoint_complete/source.rs:278-318 sha256:ff2eb07e0fb832315bb467c685790e51e4076fd274642b8e80c9941d9dd9e233
+-- proof-mirror: crates/worth-relational-durability/src/durability/authority/checkpoint_complete/source.rs:215-284 sha256:2e9f6daec917f2467e1ea3594e58a7168d7fa3646fe10652eefeef28e751e167
+-- proof-mirror: crates/worth-relational-durability/src/durability/authority/checkpoint_complete/source.rs:287-334 sha256:f22e38704fab9fbcddccf28ee267f97cda2bf34fd9e21e0cf30f094be0012631
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/request_agreement.rs:38-60 sha256:20e985a7b8b688c62fb379d2817d2cbc9d3d43f2c463b8510820f84e6203f05a
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/normalized_frame.rs:126-162 sha256:4ca9c7de14afeba644ad7682c6f927b16a96dbe6f85743b7b33aebb5c4571ec3
+-- proof-mirror: crates/worth-relational-contracts/src/durability/canonical_commit_artifact/payload_digest/streaming.rs:133-195 sha256:0fe8c782599d7c84e2418b6db5820970b087da6d2eda451f51765377334450fe
+-- proof-mirror: crates/worth-relational-durability/src/durability/authority/checkpoint_complete/canonical.rs:85-96 sha256:35d88ae371de80020e168c2a83d7e95d436e4091f5d46769e00122fcc4b34579
 -- proof-mirror: crates/worth-relational-durability/src/durability/authority/checkpoint_complete/original_image.rs:43-76 sha256:a0e0a014b70e43e3c8fc807491a4e57aebd8b4ca1ea8957600bc647d7ec2b4be
--- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/request_agreement.rs:37-59 sha256:082bb22044d1254eb514474eb0d3238a90a20b7d4efed6342beb85bf228b0b9e
 -- proof-mirror: crates/worth-relational-branch/src/history/commit/payload_commitment.rs:66-118 sha256:debb023b28ac161eec32a4d711a5d82eca683c330cfbe98d47e453c4ac68ded5
 
 namespace CaptureResidentEnvelope
@@ -71,9 +80,18 @@ structure Payload where
   position : Nat
   canonical : List Nat
   inputs : List Nat
+  /-- The outer map and its keys are byte-for-byte the encoder's. -/
+  canonicalFraming : Bool
 deriving DecidableEq, Repr
 
-/-- Decode refuses a non-canonical payload; a decoded envelope has no live state. -/
+/-- A frame: the payload its tokens expand to and the digest its header records. -/
+structure Frame where
+  payload : Payload
+  header : Nat
+deriving DecidableEq, Repr
+
+/-- The decoded fields; a decoded envelope has no live state. The superseded
+decode's canonical check is `canonicalFraming`, required in `proved`. -/
 def decode (p : Payload) : Envelope := ⟨p.canonical, p.inputs, []⟩
 
 /-- `payload_commitment_in_context`: the digest and its envelope leaf. -/
@@ -88,33 +106,54 @@ deriving DecidableEq, Repr
 
 variable (H : List Nat → Nat) (fold : Nat → Nat → Nat → Nat → Nat)
 
-/-- Superseded admission: the decoded twin is retained. -/
-def admitOld (p : Payload) (resident : Option Envelope) (entry : Entry) : Option Envelope :=
-  match resident with
-  | some r =>
-    if (commitment H fold p.position (decode p)).1 = (commitment H fold p.position r).1
-    then some (decode p) else none
-  | none =>
-    if entry.digest = (commitment H fold p.position (decode p)).1
-    then some (decode p) else none
+/-- The digest of a payload's three field leaves. `verify_logical_digest`
+computes it from the streamed expansion; the superseded expansion computed it
+from the buffered one. Both then require it to equal the header. -/
+def logical (p : Payload) : Nat := (commitment H fold p.position (decode p)).1
 
-/-- `canonical_leaf_from_verified_frame`: expand and hash the canonical field. -/
-def leafOld (p : Payload) : Nat := H p.canonical
+/-- `verify_logical_digest`: the header is the streamed digest and the
+streamed framing is canonical. The superseded expansion proved the digest and
+its decode re-encoded the payload, refusing any other framing. -/
+def proved (f : Frame) : Prop :=
+  f.header = logical H fold f.payload ∧ f.payload.canonicalFraming = true
 
-/-- `agreed_envelope_leaf_for_request`: the decoded original's leaf on agreement. -/
-def agreeLeaf (position : Nat) (decoded r : Envelope) : Option Nat :=
-  if (commitment H fold position decoded).1 = (commitment H fold position r).1
-  then some (commitment H fold position decoded).2 else none
+instance (f : Frame) : Decidable (proved H fold f) := by unfold proved; infer_instance
 
-/-- `admitted_envelope`: the resident envelope (else the decoded one) and the
-folded leaf. -/
-def admitNew (p : Payload) (resident : Option Envelope) (entry : Entry) :
+/-- Superseded admission: expand and decode (both prove the header), then
+agree the decoded twin with the resident and keep the resident, or keep the
+decoded envelope when no resident exists. -/
+def admitOld (f : Frame) (resident : Option Envelope) (entry : Entry) :
+    Option (Envelope × Nat) :=
+  if proved H fold f then
+    match resident with
+    | some r =>
+      if (commitment H fold f.payload.position (decode f.payload)).1 =
+          (commitment H fold f.payload.position r).1
+      then some (r, (commitment H fold f.payload.position (decode f.payload)).2) else none
+    | none =>
+      if entry.digest = (commitment H fold f.payload.position (decode f.payload)).1
+      then some (decode f.payload, (commitment H fold f.payload.position (decode f.payload)).2)
+      else none
+  else none
+
+/-- `resident_envelope_leaf_for_request`: prove the header and framing from
+the streamed logical payload, then compare the resident's commitment with the
+header. -/
+def agreeResident (f : Frame) (r : Envelope) : Option Nat :=
+  if proved H fold f ∧
+      (commitment H fold f.payload.position r).1 = f.header
+  then some (commitment H fold f.payload.position r).2 else none
+
+/-- `read_canonical`: `resident_agreement`, else `decoded_admission`. -/
+def admitNew (f : Frame) (resident : Option Envelope) (entry : Entry) :
     Option (Envelope × Nat) :=
   match resident with
-  | some r => (agreeLeaf H fold p.position (decode p) r).map fun leaf => (r, leaf)
+  | some r => (agreeResident H fold f r).map fun leaf => (r, leaf)
   | none =>
-    if entry.digest = (commitment H fold p.position (decode p)).1
-    then some (decode p, (commitment H fold p.position (decode p)).2) else none
+    if proved H fold f ∧
+        entry.digest = (commitment H fold f.payload.position (decode f.payload)).1
+    then some (decode f.payload, (commitment H fold f.payload.position (decode f.payload)).2)
+    else none
 
 /-- Collision resistance of the leaf combiner, as a hypothesis. -/
 def FoldInjective : Prop :=
@@ -127,87 +166,118 @@ theorem agreement_fixes_authority (hH : Function.Injective H) (hF : FoldInjectiv
   obtain ⟨hl, hi⟩ := hF _ _ _ _ _ _ _ _ h
   exact ⟨hH hl, hH hi⟩
 
-theorem admit_accepts_iff (p : Payload) (resident : Option Envelope) (entry : Entry) :
-    (admitNew H fold p resident entry).isSome = (admitOld H fold p resident entry).isSome := by
-  cases resident with
-  | none =>
-    by_cases hc : entry.digest = (commitment H fold p.position (decode p)).1 <;>
-      simp [admitNew, admitOld, hc]
-  | some r =>
-    by_cases hc : (commitment H fold p.position (decode p)).1 =
-        (commitment H fold p.position r).1 <;>
-      simp [admitNew, admitOld, agreeLeaf, hc]
+theorem admit_accepts_iff (f : Frame) (resident : Option Envelope) (entry : Entry) :
+    (admitNew H fold f resident entry).isSome = (admitOld H fold f resident entry).isSome := by
+  by_cases hh : proved H fold f
+  · have hl : f.header = logical H fold f.payload := hh.1
+    cases resident with
+    | none => simp [admitNew, admitOld, hh]
+    | some r =>
+      simp only [admitNew, admitOld, agreeResident, hh, hl, logical, true_and, ite_true]
+      by_cases hc : (commitment H fold f.payload.position (decode f.payload)).1 =
+          (commitment H fold f.payload.position r).1
+      · simp [hc]
+      · have hr : ¬ (commitment H fold f.payload.position r).1 =
+            (commitment H fold f.payload.position (decode f.payload)).1 := fun h => hc h.symm
+        simp [hc, hr]
+  · cases resident with
+    | none => simp [admitNew, admitOld, hh]
+    | some r => simp [admitNew, admitOld, agreeResident, hh]
 
-theorem admitted_leaf_eq_frame_leaf (p : Payload) (resident : Option Envelope) (entry : Entry)
-    (e : Envelope) (leaf : Nat) (h : admitNew H fold p resident entry = some (e, leaf)) :
-    leaf = leafOld H p := by
+/-- An accepted resident agrees with the frame's decoded twin. -/
+theorem resident_agrees (f : Frame) (r : Envelope) (leaf : Nat)
+    (h : agreeResident H fold f r = some leaf) :
+    (commitment H fold f.payload.position (decode f.payload)).1 =
+      (commitment H fold f.payload.position r).1 ∧
+    leaf = (commitment H fold f.payload.position r).2 := by
+  unfold agreeResident at h
+  split at h
+  · rename_i hc
+    obtain ⟨⟨hh, _⟩, hr⟩ := hc
+    simp only [Option.some.injEq] at h
+    exact ⟨by rw [hr, hh]; rfl, h.symm⟩
+  · simp at h
+
+theorem admitted_leaf_eq_frame_leaf (hH : Function.Injective H) (hF : FoldInjective fold)
+    (f : Frame) (resident : Option Envelope) (entry : Entry) (e : Envelope) (leaf : Nat)
+    (h : admitNew H fold f resident entry = some (e, leaf)) :
+    leaf = H f.payload.canonical := by
   cases resident with
   | none =>
-    by_cases hc : entry.digest = (commitment H fold p.position (decode p)).1
-    · simp only [admitNew, hc, ite_true, Option.some.injEq, Prod.mk.injEq] at h
+    simp only [admitNew] at h
+    split at h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
       rw [← h.2]; rfl
-    · simp [admitNew, hc] at h
+    · simp at h
   | some r =>
-    by_cases hc : (commitment H fold p.position (decode p)).1 =
-        (commitment H fold p.position r).1
-    · simp only [admitNew, agreeLeaf, hc, ite_true, Option.map_some, Option.some.injEq,
-        Prod.mk.injEq] at h
-      rw [← h.2]; rfl
-    · simp [admitNew, agreeLeaf, hc] at h
+    simp only [admitNew] at h
+    cases ha : agreeResident H fold f r with
+    | none => simp [ha] at h
+    | some l =>
+      simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨hc, hl⟩ := resident_agrees H fold f r l ha
+      obtain ⟨hauth, _⟩ := agreement_fixes_authority H fold hH hF _ _ _ hc
+      rw [← h.2, hl]
+      show H r.auth = H f.payload.canonical
+      rw [← hauth]; rfl
 
 /-- Every capture consumer reads authoritative fields and recorded inputs only. -/
 theorem admitted_consumers_agree (hH : Function.Injective H) (hF : FoldInjective fold)
-    (p : Payload) (resident : Option Envelope) (entry : Entry) (e : Envelope) (leaf : Nat)
-    (h : admitNew H fold p resident entry = some (e, leaf)) {α : Type}
+    (f : Frame) (resident : Option Envelope) (entry : Entry) (e : Envelope) (leaf : Nat)
+    (h : admitNew H fold f resident entry = some (e, leaf)) {α : Type}
     (view : List Nat → List Nat → α) :
-    view e.auth e.inputs = view (decode p).auth (decode p).inputs := by
+    view e.auth e.inputs = view (decode f.payload).auth (decode f.payload).inputs := by
   cases resident with
   | none =>
-    by_cases hc : entry.digest = (commitment H fold p.position (decode p)).1
-    · simp only [admitNew, hc, ite_true, Option.some.injEq, Prod.mk.injEq] at h
+    simp only [admitNew] at h
+    split at h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
       rw [← h.1]
-    · simp [admitNew, hc] at h
+    · simp at h
   | some r =>
-    by_cases hc : (commitment H fold p.position (decode p)).1 =
-        (commitment H fold p.position r).1
-    · simp only [admitNew, agreeLeaf, hc, ite_true, Option.map_some, Option.some.injEq,
-        Prod.mk.injEq] at h
-      obtain ⟨ha, hi⟩ := agreement_fixes_authority H fold hH hF _ _ _ hc
-      rw [← h.1, ← ha, ← hi]
-    · simp [admitNew, agreeLeaf, hc] at h
+    simp only [admitNew] at h
+    cases ha : agreeResident H fold f r with
+    | none => simp [ha] at h
+    | some l =>
+      simp only [ha, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨hc, _⟩ := resident_agrees H fold f r l ha
+      obtain ⟨hauth, hin⟩ := agreement_fixes_authority H fold hH hF _ _ _ hc
+      rw [← h.1, ← hauth, ← hin]
 
 theorem admit_refuses_foreign_resident (hH : Function.Injective H) (hF : FoldInjective fold)
-    (p : Payload) (r : Envelope) (entry : Entry)
-    (hforeign : r.auth ≠ p.canonical ∨ r.inputs ≠ p.inputs) :
-    admitNew H fold p (some r) entry = none := by
-  by_cases hc : (commitment H fold p.position (decode p)).1 =
-      (commitment H fold p.position r).1
-  · obtain ⟨ha, hi⟩ := agreement_fixes_authority H fold hH hF _ _ _ hc
-    simp only [decode] at ha hi
+    (f : Frame) (r : Envelope) (entry : Entry)
+    (hforeign : r.auth ≠ f.payload.canonical ∨ r.inputs ≠ f.payload.inputs) :
+    admitNew H fold f (some r) entry = none := by
+  cases ha : agreeResident H fold f r with
+  | none => simp [admitNew, ha]
+  | some l =>
+    obtain ⟨hc, _⟩ := resident_agrees H fold f r l ha
+    obtain ⟨hauth, hin⟩ := agreement_fixes_authority H fold hH hF _ _ _ hc
+    simp only [decode] at hauth hin
     rcases hforeign with hf | hf
-    · exact absurd ha.symm hf
-    · exact absurd hi.symm hf
-  · simp [admitNew, agreeLeaf, hc]
+    · exact absurd hauth.symm hf
+    · exact absurd hin.symm hf
 
 /-! ## The capture over every uncovered commit -/
 
 structure Commit where
-  payload : Payload
+  frame : Frame
   resident : Option Envelope
   entry : Entry
   frameBytes : Nat
-  decodedBytes : Nat
   logicalBytes : Nat
+  /-- The decode's request beyond the held frame: expansion plus quote. -/
+  decodeBytes : Nat
 
 /-- What the original image and the index rows read from one commit. -/
 abbrev Row := List Nat × List Nat × Nat
 
 def rowNew (c : Commit) : Option Row :=
-  (admitNew H fold c.payload c.resident c.entry).map fun x => (x.1.auth, x.1.inputs, x.2)
+  (admitNew H fold c.frame c.resident c.entry).map fun x => (x.1.auth, x.1.inputs, x.2)
 
 def rowOld (c : Commit) : Option Row :=
-  (admitOld H fold c.payload c.resident c.entry).map fun e =>
-    (e.auth, e.inputs, leafOld H c.payload)
+  (admitOld H fold c.frame c.resident c.entry).map fun _ =>
+    ((decode c.frame.payload).auth, (decode c.frame.payload).inputs, H c.frame.payload.canonical)
 
 def captureWith (row : Commit → Option Row) : List Commit → Option (List Row)
   | [] => some []
@@ -218,29 +288,21 @@ def captureWith (row : Commit → Option Row) : List Commit → Option (List Row
 
 theorem row_new_eq_old (hH : Function.Injective H) (hF : FoldInjective fold) (c : Commit) :
     rowNew H fold c = rowOld H fold c := by
-  have hacc := admit_accepts_iff H fold c.payload c.resident c.entry
-  cases hnew : admitNew H fold c.payload c.resident c.entry with
+  have hacc := admit_accepts_iff H fold c.frame c.resident c.entry
+  cases hnew : admitNew H fold c.frame c.resident c.entry with
   | none =>
-    cases hold : admitOld H fold c.payload c.resident c.entry with
+    cases hold : admitOld H fold c.frame c.resident c.entry with
     | none => simp [rowNew, rowOld, hnew, hold]
     | some d => simp [hnew, hold] at hacc
   | some x =>
     obtain ⟨e, leaf⟩ := x
-    cases hold : admitOld H fold c.payload c.resident c.entry with
+    cases hold : admitOld H fold c.frame c.resident c.entry with
     | none => simp [hnew, hold] at hacc
     | some d =>
-      have hd : d = decode c.payload := by
-        cases hr : c.resident with
-        | none =>
-          simp only [admitOld, hr] at hold
-          split at hold <;> simp_all
-        | some r =>
-          simp only [admitOld, hr] at hold
-          split at hold <;> simp_all
       have ha := admitted_consumers_agree H fold hH hF _ _ _ e leaf hnew (fun a _ => a)
       have hi := admitted_consumers_agree H fold hH hF _ _ _ e leaf hnew (fun _ i => i)
-      have hl := admitted_leaf_eq_frame_leaf H fold _ _ _ e leaf hnew
-      simp only [rowNew, rowOld, hnew, hold, Option.map_some, hd, ha, hi, hl]
+      have hl := admitted_leaf_eq_frame_leaf H fold hH hF _ _ _ e leaf hnew
+      simp only [rowNew, rowOld, hnew, hold, Option.map_some, ha, hi, hl]
 
 theorem capture_new_eq_old (hH : Function.Injective H) (hF : FoldInjective fold)
     (cs : List Commit) : captureWith (rowNew H fold) cs = captureWith (rowOld H fold) cs := by
@@ -248,93 +310,101 @@ theorem capture_new_eq_old (hH : Function.Injective H) (hF : FoldInjective fold)
   | nil => rfl
   | cons c cs ih => simp only [captureWith, row_new_eq_old H fold hH hF c, ih]
 
-/-! ## Retained memory and work -/
+/-! ## Memory and work -/
 
 def sum : List Nat → Nat
   | [] => 0
   | x :: xs => x + sum xs
 
-def maxOf : List Nat → Nat
-  | [] => 0
-  | x :: xs => max x (maxOf xs)
+/-- Superseded admission peak: the held frame and its decode. -/
+def admissionOld (c : Commit) : Nat := c.frameBytes + c.decodeBytes
 
-/-- Superseded peak: every frame and every decoded twin retained together. -/
-def retainedOld (cs : List Commit) : Nat :=
-  sum (cs.map (·.frameBytes)) + sum (cs.map (·.decodedBytes))
+/-- New admission peak: a resident commit holds its frame and its cut pieces;
+a commit without a resident still decodes, then cuts its pieces. -/
+def admissionNew (c : Commit) : Nat :=
+  match c.resident with
+  | some _ => 2 * c.frameBytes
+  | none => 2 * c.frameBytes + c.decodeBytes
 
-/-- New peak: retained frames plus the one decode in flight. -/
-def retainedNew (cs : List Commit) : Nat :=
-  sum (cs.map (·.frameBytes)) + maxOf (cs.map (·.decodedBytes))
+theorem admission_new_lt_old (c : Commit) (r : Envelope) (hr : c.resident = some r)
+    (hdecode : c.frameBytes < c.decodeBytes) : admissionNew c < admissionOld c := by
+  simp only [admissionNew, admissionOld, hr]; omega
 
-theorem maxOf_le_sum (xs : List Nat) : maxOf xs ≤ sum xs := by
-  induction xs with
-  | nil => exact Nat.le_refl 0
-  | cons x xs ih => simp only [maxOf, sum]; omega
+/-- Canonical output: the superseded capture held every frame and copied each
+into pieces beside it; the new one holds only the pieces it already cut. -/
+def outputOld (cs : List Commit) : Nat := 2 * sum (cs.map (·.frameBytes))
+def outputNew (cs : List Commit) : Nat := sum (cs.map (·.frameBytes))
 
-theorem retained_new_le_old (cs : List Commit) : retainedNew cs ≤ retainedOld cs := by
-  unfold retainedNew retainedOld
-  have := maxOf_le_sum (cs.map (·.decodedBytes))
-  omega
+theorem output_new_le_old (cs : List Commit) : outputNew cs ≤ outputOld cs := by
+  unfold outputNew outputOld; omega
 
-theorem maxOf_le (xs : List Nat) (bound : Nat) (h : ∀ x ∈ xs, x ≤ bound) :
-    maxOf xs ≤ bound := by
-  induction xs with
-  | nil => exact Nat.zero_le _
-  | cons x xs ih =>
-    simp only [maxOf]
-    exact Nat.max_le.mpr ⟨h x (by simp), ih (fun y hy => h y (by simp [hy]))⟩
+/-- Request work: seal, expansion copy, decode, canonical check and two
+commitments before; a resident commit now needs the seal, one streamed
+expansion and one commitment. -/
+def workOld (c : Commit) : Nat := c.frameBytes + 5 * c.logicalBytes
+def workNew (c : Commit) : Nat :=
+  match c.resident with
+  | some _ => c.frameBytes + 2 * c.logicalBytes
+  | none => workOld c
 
-theorem retained_new_le (cs : List Commit) (bound : Nat)
-    (h : ∀ c ∈ cs, c.decodedBytes ≤ bound) :
-    retainedNew cs ≤ sum (cs.map (·.frameBytes)) + bound := by
-  unfold retainedNew
-  have := maxOf_le (cs.map (·.decodedBytes)) bound (by
-    intro x hx
-    obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
-    exact h c hc)
-  omega
-
-theorem retained_old_ge (cs : List Commit) :
-    sum (cs.map (·.decodedBytes)) ≤ retainedOld cs := by
-  unfold retainedOld; omega
-
-/-- Request work per commit: seal, expand, decode, canonical check and the two
-commitments; the superseded capture then expanded and hashed once more. -/
-def workNew (c : Commit) : Nat := c.frameBytes + 5 * c.logicalBytes
-def workOld (c : Commit) : Nat := workNew c + 2 * c.logicalBytes
-
-theorem work_new_add (cs : List Commit) :
-    sum (cs.map workNew) + 2 * sum (cs.map (·.logicalBytes)) = sum (cs.map workOld) := by
-  induction cs with
-  | nil => rfl
-  | cons c cs ih => simp only [List.map, sum, workOld] at *; omega
+theorem work_new_le_old (c : Commit) : workNew c ≤ workOld c := by
+  unfold workNew workOld; split <;> omega
 
 theorem work_new_linear (cs : List Commit) :
-    sum (cs.map workNew) ≤ 6 * sum (cs.map (fun c => c.frameBytes + c.logicalBytes)) := by
+    sum (cs.map workNew) ≤ 5 * sum (cs.map (fun c => c.frameBytes + c.logicalBytes)) := by
   induction cs with
   | nil => exact Nat.zero_le _
-  | cons c cs ih => simp only [List.map, sum, workNew] at *; omega
+  | cons c cs ih =>
+    simp only [List.map, sum] at *
+    have : workNew c ≤ 5 * (c.frameBytes + c.logicalBytes) := by
+      unfold workNew workOld; split <;> omega
+    omega
 
-/-! ## Vectors: the 10k-symbol SACE close capture (measured)
+/-! ## Vectors: the measured 20k-document close capture
 
-Ten import frames of about 6.94 MB each decode to about 58 MB; the five small
-commits are omitted. The maintenance allowance is 256 MiB. -/
+One resident ingest frame of 100,677,160 bytes. Its superseded decode first
+expanded 138,855,863 logical bytes beside the frame and then requested
+338,276,423 bytes of decode transient. The maintenance allowance is 256 MiB. -/
 
-def importFrame : Commit := ⟨⟨0, [], []⟩, none, ⟨0⟩, 6941884, 58050000, 0⟩
-def tenK : List Commit := List.replicate 10 importFrame
+def ingest : Commit :=
+  ⟨⟨⟨1, [], [], true⟩, 0⟩, some ⟨[], [], []⟩, ⟨0⟩, 100677160, 138855863, 138855863 + 338276423⟩
 def allowance : Nat := 268435456
 
-theorem vector_old_refused : allowance < retainedOld tenK := by decide
-theorem vector_new_fits : retainedNew tenK < allowance := by decide
+theorem vector_old_refused : allowance < admissionOld ingest := by decide
+theorem vector_new_fits : admissionNew ingest < allowance := by decide
 
 /-! ## Mutant -/
 
-/-- Keeps the resident envelope with the folded leaf but skips the agreement. -/
-def admitUnverified (p : Payload) (r : Envelope) : Envelope × Nat :=
-  (r, (commitment H fold p.position (decode p)).2)
+/-- Compares the resident with the header but skips the streamed logical proof. -/
+def agreeUnproved (f : Frame) (r : Envelope) : Option Nat :=
+  if (commitment H fold f.payload.position r).1 = f.header
+  then some (commitment H fold f.payload.position r).2 else none
 
-theorem mutant_unverified_resident_is_caught :
-    (admitUnverified List.length (fun a b c d => a + b + c + d) ⟨1, [7], []⟩
-        ⟨[8], [], []⟩).1.auth ≠ (decode ⟨1, [7], []⟩).auth := by decide
+/-- A frame whose tokens expand to `[7]` but whose resealed header names the
+resident `[8, 9]`. The unproved comparison admits that resident; the
+streamed proof refuses it. -/
+def forged : Frame := ⟨⟨1, [7], [], true⟩, 19⟩
+def foreign : Envelope := ⟨[8, 9], [], []⟩
+
+theorem mutant_unproved_header_is_caught :
+    (agreeUnproved List.sum (fun a b c d => a + b + c + d) forged foreign).isSome ∧
+    agreeResident List.sum (fun a b c d => a + b + c + d) forged foreign = none := by
+  decide
+
+/-- Proves the header from the streamed digest but skips the framing check. -/
+def agreeFramingUnchecked (f : Frame) (r : Envelope) : Option Nat :=
+  if f.header = logical H fold f.payload ∧ (commitment H fold f.payload.position r).1 = f.header
+  then some (commitment H fold f.payload.position r).2 else none
+
+/-- The resident's own leaves under a permuted outer map: the digest and the
+resident's commitment both equal the header, but readmission refuses it. -/
+def reframed : Frame := ⟨⟨1, [7], [], false⟩, 9⟩
+def own : Envelope := ⟨[7], [], []⟩
+
+theorem mutant_unchecked_framing_is_caught :
+    (agreeFramingUnchecked List.sum (fun a b c d => a + b + c + d) reframed own).isSome ∧
+    admitOld List.sum (fun a b c d => a + b + c + d) reframed (some own) ⟨9⟩ = none ∧
+    admitNew List.sum (fun a b c d => a + b + c + d) reframed (some own) ⟨9⟩ = none := by
+  decide
 
 end CaptureResidentEnvelope

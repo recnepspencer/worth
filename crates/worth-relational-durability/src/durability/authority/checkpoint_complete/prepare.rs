@@ -61,15 +61,6 @@ pub fn prepare(
         base.map(|directory| &directory.manifest),
         execution,
     )?;
-    metadata.managed_indexes = super::managed_indexes::capture(
-        &frozen.components,
-        &branches,
-        base.map(|directory| &directory.manifest),
-        &placement,
-        &mut isolated,
-        &mut metadata.members,
-        execution,
-    )?;
     let canonical = CanonicalOutput::prepare(
         &commits,
         &frozen.original.artifacts,
@@ -85,6 +76,20 @@ pub fn prepare(
         frozen.original.base.as_ref(),
         &schemas,
         &dictionary,
+        &mut metadata.members,
+        execution,
+    )?;
+    // A streamed placement makes each managed-index chunk durable as it is
+    // encoded, and an abandoned capture does not return the retained storage
+    // those chunks consume. Stage them only after the canonical output and
+    // the regions, the stages whose memory grows with the Home, so a capture
+    // those refuse leaves no durable residue.
+    metadata.managed_indexes = super::managed_indexes::capture(
+        &frozen.components,
+        &branches,
+        base.map(|directory| &directory.manifest),
+        &placement,
+        &mut isolated,
         &mut metadata.members,
         execution,
     )?;

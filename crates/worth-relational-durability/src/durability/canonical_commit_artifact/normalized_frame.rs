@@ -3,6 +3,7 @@
 use super::value_table::{self, Failure, Normalization, Work};
 use contracts::durability::canonical_commit_artifact::frame::CanonicalCommitArtifactHeader;
 use contracts::durability::canonical_commit_artifact::frame_refusal::RelationalCanonicalCommitArtifactFrameRefusal as FrameRefusal;
+use contracts::durability::canonical_commit_artifact::payload_digest::streaming::StreamingPayloadDigest;
 use contracts::durability::canonical_commit_artifact::payload_digest::{
     RelationalCanonicalCommitArtifactDigest as Digest,
     RelationalCanonicalCommitArtifactDigestOwnerPort as _, RequestDigestDenial,
@@ -92,15 +93,15 @@ pub(super) fn expand<'a>(
     let logical = if len == tokens.len() {
         // Every reference strictly shrinks its token. An unchanged length
         // proves that direct borrowing is possible after shape validation.
-        decode_tokens(tokens, len, execution, context, |_| Ok(()))?;
+        decode_tokens(tokens, len, execution, context, |_, _| Ok(()))?;
         LogicalPayload::Borrowed(tokens)
     } else {
         // The recorded length is data. Prove it from bounded table references
         // before allocating an expanded buffer, even under a serial request.
-        decode_tokens(tokens, len, execution, context, |_| Ok(()))?;
+        decode_tokens(tokens, len, execution, context, |_, _| Ok(()))?;
         let mut output =
             ExecutionRequestArrayBuilder::<u8>::allocate(*execution, len).map_err(array_refusal)?;
-        decode_tokens(tokens, len, execution, context, |bytes| {
+        decode_tokens(tokens, len, execution, context, |_, bytes| {
             for part in bytes.chunks(4096) {
                 execution
                     .check_live()
@@ -122,25 +123,68 @@ pub(super) fn expand<'a>(
     Ok(logical)
 }
 
+/// Prove the header's logical digest without materializing the logical
+/// payload: the table references expand straight into the streaming field
+/// digest. Memory is the value table and the digest's nesting stack, never
+/// the expansion, so verifying a frame costs no more than holding it. The
+/// leaves alone do not fix the outer map, so its framing must also be the
+/// canonical encoder's, as readmission's re-encoding requires.
+/// O(stored + logical) work, all charged to the request.
+pub(super) fn verify_logical_digest(
+    header: &CanonicalCommitArtifactHeader,
+    payload: &[u8],
+    execution: &ExecutionRequest<'_, '_>,
+    context: &mut MapKernelContext<'_, '_>,
+) -> Result<(), Refusal> {
+    let (_, body) = value_table_payload::split(payload).map_err(Refusal::Frame)?;
+    let (length, tokens) = body.split_first_chunk().ok_or_else(shape)?;
+    let len = usize::try_from(u64::from_le_bytes(*length))
+        .ok()
+        .filter(|len| *len >= tokens.len())
+        .ok_or_else(shape)?;
+    let mut digest = StreamingPayloadDigest::new(header.position.0, header.commit_id.0, len as u64);
+    decode_tokens(tokens, len, execution, context, |context, bytes| {
+        for part in bytes.chunks(4096) {
+            checkpoint(context, part.len() as u64)
+                .map_err(|cause| Refusal::Request(cause.into()))?;
+            digest.update(part).map_err(Refusal::Frame)?;
+        }
+        Ok(())
+    })?;
+    let canonical = digest.is_canonical_framing();
+    header
+        .require_digest(digest.finish().map_err(Refusal::Frame)?)
+        .map_err(Refusal::Frame)?;
+    if !canonical {
+        return Err(Refusal::NonCanonicalPayload);
+    }
+    Ok(())
+}
+
 fn decode_tokens(
     tokens: &[u8],
     len: usize,
     execution: &ExecutionRequest<'_, '_>,
     context: &mut MapKernelContext<'_, '_>,
-    sink: impl FnMut(&[u8]) -> Result<(), Refusal>,
+    mut sink: impl FnMut(&mut MapKernelContext<'_, '_>, &[u8]) -> Result<(), Refusal>,
 ) -> Result<(), Refusal> {
+    // Table work and the sink alternate; neither runs inside the other.
+    let context = std::cell::RefCell::new(context);
     value_table::decode(
         tokens,
         len,
-        |work| match work {
-            Work::Scan(bytes) => checkpoint(context, bytes as u64)
-                .map(|()| None)
-                .map_err(|cause| Refusal::Request(cause.into())),
-            Work::Reserve(bytes) => execution
-                .reserve_retained_memory_in_stage(context, bytes)
-                .map_err(|cause| Refusal::Request(cause.into())),
+        |work| {
+            let mut context = context.borrow_mut();
+            match work {
+                Work::Scan(bytes) => checkpoint(&mut context, bytes as u64)
+                    .map(|()| None)
+                    .map_err(|cause| Refusal::Request(cause.into())),
+                Work::Reserve(bytes) => execution
+                    .reserve_retained_memory_in_stage(&context, bytes)
+                    .map_err(|cause| Refusal::Request(cause.into())),
+            }
         },
-        sink,
+        |bytes| sink(&mut context.borrow_mut(), bytes),
     )
     .map_err(|failure| match failure {
         Failure::Malformed => shape(),
