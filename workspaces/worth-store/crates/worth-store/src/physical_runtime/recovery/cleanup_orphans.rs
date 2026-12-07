@@ -1,5 +1,7 @@
+use std::collections::BTreeSet;
+
 use worth_store_physical_backend::{
-    ArtifactTreeDirectory, ArtifactTreeFailure, ArtifactTreeFile, QualifiedFilesystemMedia,
+    ArtifactTreeDirectory, ArtifactTreeFailureKind, ArtifactTreeFile, QualifiedFilesystemMedia,
 };
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, RecordArtifactFile,
@@ -39,7 +41,16 @@ pub(super) fn plan(
                 files.push(file);
             }
         })
-        .map_err(|failure| media_failure("list orphan candidates", failure))?;
+        .map_err(|failure| match failure.kind() {
+            ArtifactTreeFailureKind::AccessLimitExceeded => {
+                RecoveryFailureKind::ResourceLimitExceeded {
+                    limit: "orphan directory entries",
+                    observed: DIRECTORY_ENTRY_LIMIT as u64 + 1,
+                    cap: DIRECTORY_ENTRY_LIMIT as u64,
+                }
+            }
+            _ => RecoveryFailureKind::media("list orphan candidates", failure),
+        })?;
     }
     Ok(files)
 }
@@ -52,7 +63,7 @@ pub(super) fn remove(
     let tree = media.artifact_tree();
     for file in files {
         tree.remove_file_durably(&file)
-            .map_err(|failure| media_failure("discard orphan", failure))?;
+            .map_err(|failure| RecoveryFailureKind::media("discard orphan", failure))?;
         *removed += 1;
     }
     Ok(())
@@ -145,11 +156,3 @@ fn hex(digits: &str) -> Option<u64> {
     let value = u64::from_str_radix(digits, 16).ok()?;
     (value != 0).then_some(value)
 }
-
-fn media_failure(op: &'static str, failure: ArtifactTreeFailure) -> RecoveryFailureKind {
-    RecoveryFailureKind::MediaIoError {
-        op,
-        detail: format!("{failure:?}"),
-    }
-}
-use std::collections::BTreeSet;

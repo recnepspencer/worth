@@ -12,6 +12,7 @@ use crate::physical_runtime::{
     },
     recovery::replay_wal::RedoMember,
     AdmittedRecordPlacementPolicy, PhysicalManifestCapacityTransition,
+    RecoveryReplayReason as Replay,
 };
 
 /// Rebuilds the live planner's input from the exact geometry already bound
@@ -21,19 +22,19 @@ pub(super) fn reconstruct(
     member: &RedoMember,
     base: &DurablePhysicalRootManifest,
     placement: AdmittedRecordPlacementPolicy,
-) -> Result<PreparedPhysicalRootProjection, &'static str> {
+) -> Result<PreparedPhysicalRootProjection, Replay> {
     use PersistedPhysicalRecoveryOperation as Operation;
     let projection = &member.projection;
     let state = projection.root_state();
     if projection.source_root_generation() != base.generation()
         || state.successor_manifest_capacity() != placement.manifest_capacity().get()
     {
-        return Err("WAL member disagrees with the replay root");
+        return Err(Replay::RootMismatch);
     }
     let transition = match state.manifest_capacity_transition() {
         1 => PhysicalManifestCapacityTransition::PreserveCurrent,
         2 => PhysicalManifestCapacityTransition::ReconstructToRequested,
-        _ => return Err("unknown WAL manifest capacity transition"),
+        _ => return Err(Replay::ManifestCapacityTransition),
     };
     let records = projection.record_identities().to_vec();
     let placements = projection
@@ -49,7 +50,7 @@ pub(super) fn reconstruct(
         root_publication_allocation_bytes: NonZeroU64::new(
             state.root_publication_allocation_bytes(),
         )
-        .ok_or("empty replay root allocation budget")?,
+        .ok_or(Replay::EmptyRootAllocation)?,
         source_root: base.clone(),
         blob_reuse_source_fence: matches!(projection.operation(), Operation::ChunkReused(_)),
         manifest_capacity_transition: transition,
@@ -89,7 +90,7 @@ pub(super) fn reconstruct(
 fn apply_operation(
     prepared: &mut PreparedPhysicalRootProjection,
     operation: &PersistedPhysicalRecoveryOperation,
-) -> Result<(), &'static str> {
+) -> Result<(), Replay> {
     use PersistedPhysicalRecoveryOperation as Operation;
     match operation {
         Operation::GenerationPublished(binding) => {
@@ -99,7 +100,7 @@ fn apply_operation(
                     binding.record(),
                     binding.record_payload_sha256(),
                 )
-                .ok_or("empty blob publication generation")?,
+                .ok_or(Replay::BlobGeneration)?,
             );
         }
         Operation::DedupeQuarantined(binding) => {
@@ -124,13 +125,12 @@ fn apply_operation(
         }
         Operation::RecordAnchorsAdvanced(advance) => {
             prepared.set_record_anchor_advances(
-                RecordAnchorAdvanceSet::new(advance.advances())
-                    .ok_or("invalid recovered record anchor advance roster")?,
+                RecordAnchorAdvanceSet::new(advance.advances()).ok_or(Replay::AnchorRoster)?,
             );
             prepared.release_anchored_records(advance.released());
         }
         Operation::RecordsDropped { .. } | Operation::TerminalReleaseHeadRetired(_) => {
-            return Err("release custody is required to replay this WAL member");
+            return Err(Replay::ReleaseCustodyRequired);
         }
         Operation::None
         | Operation::SessionDeclared(_)

@@ -5,7 +5,7 @@ use crate::physical_runtime::record_serving::residency::artifact_tree::{
     PhysicalRecordArtifactTree, RecordFamilyInventory,
 };
 
-use super::{PhysicalOpenMode, RecoveryFailureKind};
+use super::{PhysicalOpenMode, RecoveryFailureKind, RecoverySelectorReason};
 
 pub(super) fn should_create(
     media: &QualifiedFilesystemMedia,
@@ -16,10 +16,7 @@ pub(super) fn should_create(
     match (
         artifacts
             .inventory()
-            .map_err(|failure| RecoveryFailureKind::MediaIoError {
-                op: "discover record family",
-                detail: format!("{failure:?}"),
-            })?,
+            .map_err(|failure| RecoveryFailureKind::media("discover record family", failure))?,
         mode,
     ) {
         (RecordFamilyInventory::ProvenAbsent, CreateIfMissing | CreateNew) => Ok(true),
@@ -31,7 +28,7 @@ pub(super) fn should_create(
         }
         (RecordFamilyInventory::Published, _) => Ok(false),
         (RecordFamilyInventory::Residue, _) => Err(RecoveryFailureKind::CorruptRootSelector {
-            detail: "incomplete record family".into(),
+            reason: RecoverySelectorReason::IncompleteRecordFamily,
         }),
     }
 }
@@ -50,10 +47,7 @@ pub(super) fn read_selector(
             ArtifactTreeFailureKind::Absent
             | ArtifactTreeFailureKind::AccessLimitExceeded
             | ArtifactTreeFailureKind::Damaged => Ok(None),
-            _ => Err(RecoveryFailureKind::MediaIoError {
-                op: "read root selector",
-                detail: format!("{failure:?}"),
-            }),
+            _ => Err(RecoveryFailureKind::media("read root selector", failure)),
         },
     }
 }
@@ -64,6 +58,12 @@ pub(super) fn unsupported_format(denial: DurableFrameDenial) -> Option<RecoveryF
             Some(RecoveryFailureKind::UnsupportedFormatVersion {
                 found: u32::from(found),
                 supported,
+            })
+        }
+        DurableFrameDenial::UnsupportedSchema(found) => {
+            Some(RecoveryFailureKind::UnsupportedFormatVersion {
+                found: u32::from(found),
+                supported: worth_store_physical_format::STORE_FORMAT_VERSION,
             })
         }
         DurableFrameDenial::UnsupportedFormat(

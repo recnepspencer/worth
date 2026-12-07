@@ -12,7 +12,9 @@ use super::{PhysicalOpenMode, RecoveryFailureKind, RecoveryOutcomeKind};
 use crate::physical_runtime::executor::RefusalDisposition;
 
 mod blob;
+mod checkpoint;
 mod fixture;
+mod refusals;
 use fixture::{payload, read_record, Home};
 
 #[test]
@@ -212,36 +214,6 @@ fn middle_frame_corruption_refuses_at_the_frame_offset_before_orphan_cleanup() {
     );
     assert_eq!(fs::read(wal).unwrap(), bytes);
     assert_eq!(fs::read(pending).unwrap(), b"do not mutate");
-}
-
-#[test]
-fn retired_store_and_wal_envelopes_are_refused_without_writes() {
-    for wal in [false, true] {
-        let home = Home::new();
-        let writer = home.open(PhysicalOpenMode::CreateNew).unwrap().runtime;
-        home.record_batch(&writer, 1, 1);
-        drop(writer);
-        let file = if wal {
-            home.wal().pop().unwrap().1
-        } else {
-            home.path().join("families/records/root-current.selector")
-        };
-        let mut bytes = fs::read(&file).unwrap();
-        bytes[..8].copy_from_slice(if wal { b"WORTHWAL" } else { b"WRC5FRM\0" });
-        fs::write(&file, &bytes).unwrap();
-        let pending = home.path().join("staging/records/keep.pending");
-        fs::write(&pending, b"do not mutate").unwrap();
-        let failure = home.open(PhysicalOpenMode::OpenExisting).unwrap_err();
-        assert!(
-            matches!(
-                failure.kind,
-                RecoveryFailureKind::UnsupportedFormatVersion { supported: 1, .. }
-            ),
-            "{failure:?}"
-        );
-        assert_eq!(fs::read(&file).unwrap(), bytes);
-        assert_eq!(fs::read(pending).unwrap(), b"do not mutate");
-    }
 }
 
 #[test]

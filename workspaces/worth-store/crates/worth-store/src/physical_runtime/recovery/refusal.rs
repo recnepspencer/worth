@@ -1,40 +1,112 @@
 use worth_store_physical_format::{PhysicalRecordFormatDenial, STORE_FORMAT_VERSION};
 
 use crate::physical_runtime::{
-    PhysicalDurabilityStateReopenFailure, PhysicalWorkRuntimeConstructionFailure,
+    PhysicalBindingCompactionReopenFailure, PhysicalDurabilityStateReopenFailure,
+    PhysicalIdempotencyReopenFailure, PhysicalWorkRuntimeConstructionFailure,
     RecordBootstrapDenial, RecordBootstrapFailure, RecordServingRebindReason,
-    StorageBudgetMismatch,
+    ReleaseCertificateCapacityDenial, StorageBudgetMismatch,
 };
 
-use super::{replay_wal::WalReplay, RecoveryFailureKind, RecoveryReportEnvelope};
+use super::{
+    replay_wal::WalReplay, RecoveryCheckpointReason, RecoveryFailureKind, RecoveryMediaReason,
+    RecoveryPolicyDenial, RecoverySelectorReason,
+};
 
 pub(super) fn bootstrap(denial: RecordBootstrapDenial, generation: u64) -> RecoveryFailureKind {
-    match denial {
-        RecordBootstrapDenial::Recovery(kind) => kind,
-        RecordBootstrapDenial::StorageBudgetMismatch(mismatch) => budget(mismatch),
-        RecordBootstrapDenial::RecordFamilyAbsent => RecoveryFailureKind::StoreMissing,
-        RecordBootstrapDenial::RecordFamilyAlreadyExists => RecoveryFailureKind::StoreAlreadyExists,
-        RecordBootstrapDenial::UnsupportedPhysicalRecordFormat(denial)
-            if let PhysicalRecordFormatDenial::UnsupportedVersion(found) = denial.reason() =>
-        {
-            RecoveryFailureKind::UnsupportedFormatVersion {
-                found: u32::from(found),
-                supported: STORE_FORMAT_VERSION,
+    use RecordBootstrapDenial as Denial;
+    use RecoveryCheckpointReason as Checkpoint;
+    use RecoveryPolicyDenial as Policy;
+    use RecoverySelectorReason as Selector;
+
+    let checkpoint = match denial {
+        Denial::Recovery(kind) => return kind,
+        Denial::StorageBudgetMismatch(mismatch) => return budget(mismatch),
+        Denial::RecordFamilyAbsent => return RecoveryFailureKind::StoreMissing,
+        Denial::RecordFamilyAlreadyExists => return RecoveryFailureKind::StoreAlreadyExists,
+        Denial::UnsupportedStoreEnvelopeVersion(found) => return unsupported(found),
+        Denial::UnsupportedPhysicalRecordFormat(denial) => {
+            return match denial.reason() {
+                PhysicalRecordFormatDenial::UnsupportedVersion(found) => {
+                    unsupported(u32::from(found))
+                }
+                other => RecoveryFailureKind::PolicyDenied(Policy::RecordFormatRejected(other)),
             }
         }
-        RecordBootstrapDenial::CatalogMissing | RecordBootstrapDenial::CatalogDamaged => {
-            RecoveryFailureKind::CorruptRootSelector {
-                detail: format!("{denial:?}"),
+        Denial::ConfigurationMismatch => {
+            return RecoveryFailureKind::PolicyDenied(Policy::ConfigurationMismatch)
+        }
+        Denial::ResidencyPolicyFormatMismatch {
+            configured,
+            admitted,
+        } => {
+            return RecoveryFailureKind::PolicyDenied(Policy::ResidencyPolicyFormatMismatch {
+                configured,
+                admitted,
+            });
+        }
+        Denial::PhysicalRecordFormatMismatch(mismatch) => {
+            return RecoveryFailureKind::PolicyDenied(Policy::RecordFormatMismatch(mismatch));
+        }
+        Denial::ReadProtectionUnavailable(denial) => {
+            return RecoveryFailureKind::PolicyDenied(Policy::ReadProtection(denial));
+        }
+        Denial::ResidencyUnavailable(denial) => return residency(denial, generation),
+        Denial::RecoveredResidencyPolicyMismatch => {
+            return RecoveryFailureKind::PolicyDenied(Policy::RecoveredResidencyPolicyMismatch);
+        }
+        Denial::RecoveredResidencyStoreMismatch => {
+            return RecoveryFailureKind::StoreIdentityMismatch
+        }
+        Denial::IdentityEntropyUnavailable => {
+            return RecoveryFailureKind::MediaIoError {
+                op: "initialize record Store",
+                reason: RecoveryMediaReason::IdentityEntropyUnavailable,
             }
         }
-        RecordBootstrapDenial::BackendUnavailable(failure) => RecoveryFailureKind::MediaIoError {
-            op: "read record Store",
-            detail: format!("{failure:?}"),
-        },
-        _ => RecoveryFailureKind::CorruptCheckpointOrManifest {
-            generation,
-            detail: format!("{denial:?}"),
-        },
+        Denial::BackendUnavailable(failure) => {
+            return RecoveryFailureKind::media("read record Store", failure)
+        }
+        Denial::CatalogMissing => {
+            return RecoveryFailureKind::CorruptRootSelector {
+                reason: Selector::CatalogMissing,
+            }
+        }
+        Denial::CatalogDamaged => {
+            return RecoveryFailureKind::CorruptRootSelector {
+                reason: Selector::CatalogDamaged,
+            }
+        }
+        Denial::AmbiguousRecordFamilyResidue => Checkpoint::AmbiguousRecordFamily,
+        Denial::CurrentRootDamaged => Checkpoint::RootDamaged,
+        Denial::FreeSpaceManifestDamaged => Checkpoint::FreeSpaceManifestDamaged,
+        Denial::RecoveredCheckpointCustodyMismatch => Checkpoint::CheckpointCustodyMismatch,
+        Denial::RecoveredCustodyResident(_) => Checkpoint::RecoveredCustodyResidentRejected,
+        #[cfg(feature = "recovery-runtime-owner")]
+        Denial::RecoveredHeadWitnessOwnerMismatch | Denial::RecoveredHeadWitnessPostureMismatch => {
+            Checkpoint::RecoveredHeadWitnessMismatch
+        }
+        #[cfg(feature = "recovery-runtime-owner")]
+        Denial::RecoveredWalRead(_) => Checkpoint::RecoveredWalReadRejected,
+        #[cfg(feature = "recovery-runtime-owner")]
+        Denial::RecoveredCheckpointRead(_)
+        | Denial::RecoveredCheckpointObservationUnavailable(_) => {
+            Checkpoint::RecoveredCheckpointReadRejected
+        }
+        #[cfg(feature = "recovery-runtime-owner")]
+        Denial::RecoveredHeadRead(_) | Denial::RecoveredHeadObservationUnavailable(_) => {
+            Checkpoint::RecoveredHeadReadRejected
+        }
+    };
+    RecoveryFailureKind::CorruptCheckpointOrManifest {
+        generation,
+        reason: checkpoint,
+    }
+}
+
+pub(super) fn unsupported(found: u32) -> RecoveryFailureKind {
+    RecoveryFailureKind::UnsupportedFormatVersion {
+        found,
+        supported: STORE_FORMAT_VERSION,
     }
 }
 
@@ -45,38 +117,170 @@ pub(super) fn rebind(reason: RecordServingRebindReason) -> RecoveryFailureKind {
             RecoveryFailureKind::StoreIdentityMismatch
         }
         RecordServingRebindReason::PhysicalDurabilityAdmissionBasisMismatch => {
-            RecoveryFailureKind::MediaIoError {
-                op: "bind durability policy",
-                detail: format!("{reason:?}"),
-            }
+            RecoveryFailureKind::PolicyDenied(
+                RecoveryPolicyDenial::DurabilityAdmissionBasisMismatch,
+            )
         }
     }
 }
 
 pub(super) fn construction(
     cause: RecordBootstrapFailure,
-    report: &RecoveryReportEnvelope,
+    generation: u64,
     wal: &WalReplay,
 ) -> RecoveryFailureKind {
-    match cause {
-        RecordBootstrapFailure::PublishedRootReadmission(denial) => {
-            bootstrap(denial, report.base_generation)
+    use PhysicalWorkRuntimeConstructionFailure as Work;
+    use RecoveryCheckpointReason as Checkpoint;
+    use RecoveryPolicyDenial as Policy;
+    let checkpoint = match cause {
+        RecordBootstrapFailure::Backend(failure) => {
+            return RecoveryFailureKind::media("initialize record Store", failure)
         }
-        RecordBootstrapFailure::PublishedRootRebindRequired(reason) => rebind(reason),
-        RecordBootstrapFailure::WorkRuntimeConstruction(
-            PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
-                PhysicalDurabilityStateReopenFailure::Wal(failure),
-            ),
-        ) => wal.failure(failure),
-        RecordBootstrapFailure::WorkRuntimeConstruction(
-            PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(failure),
-        ) => RecoveryFailureKind::CorruptCheckpointOrManifest {
-            generation: report.base_generation,
-            detail: format!("{failure:?}"),
+        RecordBootstrapFailure::FormatEncoding => {
+            return RecoveryFailureKind::MediaIoError {
+                op: "initialize record Store",
+                reason: RecoveryMediaReason::FormatEncoding,
+            }
+        }
+        RecordBootstrapFailure::PublishedRootReadmission(denial) => {
+            return bootstrap(denial, generation)
+        }
+        RecordBootstrapFailure::PublishedRootRebindRequired(reason) => return rebind(reason),
+        RecordBootstrapFailure::PublishedRootStale(reason) => Checkpoint::Stale(reason),
+        RecordBootstrapFailure::WorkRuntimeConstruction(failure) => match failure {
+            Work::DurableWorkRequiresInspection(reason) => Checkpoint::Work(reason),
+            Work::ProfileRejected(denial) => {
+                return RecoveryFailureKind::PolicyDenied(Policy::WorkProfile(denial))
+            }
+            Work::BackendCapabilityRejected(denial) => {
+                return RecoveryFailureKind::PolicyDenied(Policy::BackendCapability(denial))
+            }
+            Work::DurabilityStateReopenRejected(failure) => {
+                return durability(failure, generation, wal)
+            }
+            Work::ServingCaptureCustodyReservationRejected(
+                ReleaseCertificateCapacityDenial::CapacityExhausted,
+            ) => {
+                return RecoveryFailureKind::PolicyDenied(Policy::ReleaseCustodyCapacity);
+            }
+            Work::ServingCaptureCustodyReservationRejected(denial) => {
+                Checkpoint::ReleaseCustody(Box::new(denial))
+            }
         },
-        _ => RecoveryFailureKind::MediaIoError {
-            op: "construct serving runtime",
-            detail: format!("{cause:?}"),
+    };
+    RecoveryFailureKind::CorruptCheckpointOrManifest {
+        generation,
+        reason: checkpoint,
+    }
+}
+
+fn durability(
+    failure: PhysicalDurabilityStateReopenFailure,
+    generation: u64,
+    wal: &WalReplay,
+) -> RecoveryFailureKind {
+    use PhysicalBindingCompactionReopenFailure as Compaction;
+    use PhysicalDurabilityStateReopenFailure as Reopen;
+    use PhysicalIdempotencyReopenFailure as Binding;
+    let checkpoint = match failure {
+        Reopen::Wal(failure) => return wal.failure(failure),
+        Reopen::PublicationRetentionRejected => {
+            return RecoveryFailureKind::PolicyDenied(
+                RecoveryPolicyDenial::PublicationRetentionRejected,
+            )
+        }
+        Reopen::RecoveredCheckpointCustodyRequired => {
+            RecoveryCheckpointReason::CheckpointCustodyRequired
+        }
+        Reopen::Checkpoint(failure) | Reopen::Idempotency(Binding::Checkpoint(failure)) => {
+            match failure {
+                Compaction::ForeignStore => return RecoveryFailureKind::StoreIdentityMismatch,
+                Compaction::Media(failure) => {
+                    return RecoveryFailureKind::media("read checkpoint", failure)
+                }
+                Compaction::AllocationRejected => {
+                    return RecoveryFailureKind::PolicyDenied(
+                        RecoveryPolicyDenial::CheckpointAllocationRejected,
+                    )
+                }
+                Compaction::Integrity(
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unsupported(
+                        version,
+                    ),
+                ) => {
+                    return unsupported(version.observed());
+                }
+                Compaction::ArtifactTooShort
+                | Compaction::ArtifactLayoutMismatch
+                | Compaction::Integrity(_)
+                | Compaction::SourceIncarnationMismatch
+                | Compaction::CounterOverflow => {
+                    RecoveryCheckpointReason::Checkpoint(Box::new(failure))
+                }
+            }
+        }
+        Reopen::Idempotency(Binding::LiveBindingLimitExceeded { observed, cap }) => {
+            return RecoveryFailureKind::ResourceLimitExceeded {
+                limit: "live idempotency bindings",
+                observed,
+                cap,
+            };
+        }
+        Reopen::Idempotency(Binding::PendingUnresolvedLimitExceeded { observed, cap }) => {
+            return RecoveryFailureKind::ResourceLimitExceeded {
+                limit: "pending unresolved mutations",
+                observed,
+                cap,
+            };
+        }
+        Reopen::Idempotency(
+            failure @ (Binding::CompactionRecordRejected
+            | Binding::WalBindingRejected
+            | Binding::NonCanonicalCompactionOrder
+            | Binding::DuplicateBinding
+            | Binding::LeaseIssuedAfterDurableGeneration
+            | Binding::WalTailDiscontinuity
+            | Binding::WalBindingConflict
+            | Binding::PendingReleaseBindingMismatch
+            | Binding::GroupMemberCountMismatch
+            | Binding::GroupOrdinalMismatch
+            | Binding::GroupMembershipMismatch
+            | Binding::GroupIdentityCollision
+            | Binding::CounterOverflow),
+        ) => RecoveryCheckpointReason::Idempotency(Box::new(failure)),
+    };
+    RecoveryFailureKind::CorruptCheckpointOrManifest {
+        generation,
+        reason: checkpoint,
+    }
+}
+
+pub(in crate::physical_runtime) fn residency(
+    failure: crate::physical_runtime::record_serving::PhysicalRecordResidencyFailure,
+    generation: u64,
+) -> RecoveryFailureKind {
+    use crate::physical_runtime::record_serving::PhysicalRecordResidencyFailureKind as Kind;
+    match failure.kind() {
+        Kind::StoreIdentityMismatch => RecoveryFailureKind::StoreIdentityMismatch,
+        Kind::ConfigurationIncompatible | Kind::AllocationUnavailable | Kind::PhysicalPressure => {
+            RecoveryFailureKind::PolicyDenied(RecoveryPolicyDenial::Residency(failure))
+        }
+        Kind::WritebackStateConflict
+        | Kind::SettlementAuthorityMismatch
+        | Kind::AllocationAuthorityMismatch
+        | Kind::AllocationUseConflict
+        | Kind::CaptureSessionAuthorityMismatch
+        | Kind::DirtyGenerationExhausted
+        | Kind::SpeculativeContractConflict
+        | Kind::PublicationConflict
+        | Kind::LifecycleClosed
+        | Kind::FrameLoadTerminated
+        | Kind::FrameLoadConflict
+        | Kind::CandidateContractConflict
+        | Kind::FrameIdentityConflict
+        | Kind::FrameStateConflict => RecoveryFailureKind::CorruptCheckpointOrManifest {
+            generation,
+            reason: RecoveryCheckpointReason::Residency(failure),
         },
     }
 }

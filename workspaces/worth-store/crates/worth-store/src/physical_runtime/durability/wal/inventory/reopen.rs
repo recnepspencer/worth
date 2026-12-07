@@ -22,7 +22,7 @@ mod tier_epoch;
 mod trailing_empty_segment;
 use checkpoint_cutoff::require_checkpoint_cutoff_within_retained_wal;
 use empty::empty_inventory;
-use paths::{artifact, map_inventory_failure, map_listing_failure, wal_directory};
+use paths::{artifact, map_inventory_failure, wal_directory};
 
 pub(in crate::physical_runtime) fn reopen_wal_inventory(
     media: &QualifiedFilesystemMedia,
@@ -38,13 +38,13 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     }
     let directory = wal_directory();
     let tree = media.artifact_tree();
-    paths::ensure_wal_directory(&tree, &directory)?;
-    let inventory_limit = usize::try_from(policy.segment_inventory_limit().get().get())
-        .map_err(|_| PhysicalWalOpenFailure::InventoryLimitExceeded)?;
-    let names = tree
-        .list_file_names_bounded(&directory, inventory_limit)
-        .map_err(map_listing_failure)?;
+
+    if let Some(replay) = &mut recovery {
+        replay.checkpoint_cutoff = cutoff.lsn().map(|lsn| lsn.get());
+    }
+    let names = paths::list_segments(&tree, &directory, policy, recovery.as_deref_mut())?;
     if names.is_empty() {
+        empty::require_unpublished_origin(recovery.as_deref())?;
         return empty_inventory(&directory, cutoff, record_format);
     }
 
@@ -58,6 +58,13 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     segments.sort_unstable();
     let trailing_empty = trailing_empty_segment::separate(&tree, &directory, &mut segments)?;
     if segments.is_empty() {
+        if let Some(replay) = &mut recovery {
+            replay.location = (
+                worth_store_physical_format::wal::WAL_ORIGIN.segment().get(),
+                0,
+            );
+        }
+        empty::require_unpublished_origin(recovery.as_deref())?;
         let inventory = empty_inventory(&directory, cutoff, record_format)?;
         repair::apply(&tree, recovery, None, None, trailing_empty)?;
         return Ok(inventory);
@@ -121,6 +128,7 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                 if recovery.is_some()
                     && identity == worth_store_physical_format::wal::WAL_ORIGIN.artifact()
                 {
+                    empty::require_unpublished_origin(recovery.as_deref())?;
                     let inventory = empty_inventory(&directory, cutoff, record_format)?;
                     repair::apply(&tree, recovery, None, Some(candidate.admit_origin()), None)?;
                     return Ok(inventory);

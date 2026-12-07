@@ -1,4 +1,6 @@
-use crate::physical_runtime::{recovery::select_base, RecordBootstrapDenial, RecoveryFailureKind};
+use crate::physical_runtime::{
+    recovery::select_base, RecordBootstrapDenial, RecoveryFailureKind, RecoverySelectorReason,
+};
 
 use super::{
     load_selected_root, BootstrapTransitionFailure, CurrentRootAdmission,
@@ -32,7 +34,7 @@ pub(super) fn load(
         }
     }
     Err(refuse(RecoveryFailureKind::CorruptRootSelector {
-        detail: "neither selector names an intact published root".into(),
+        reason: RecoverySelectorReason::NoIntactSelectedRoot,
     }))
 }
 

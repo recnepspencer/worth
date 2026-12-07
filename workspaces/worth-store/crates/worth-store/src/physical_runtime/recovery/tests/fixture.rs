@@ -158,3 +158,32 @@ pub(super) fn read_record(
         output.extend_from_slice(&buffer[..count]);
     }
 }
+
+/// Capture every artifact and directory under the admitted lease, so a
+/// refusal test also detects replacement, deletion and namespace changes.
+pub(super) fn artifact_snapshot(
+    home: &Path,
+) -> std::collections::BTreeMap<PathBuf, Option<Vec<u8>>> {
+    fn visit(
+        root: &Path,
+        directory: &Path,
+        paths: &mut std::collections::BTreeMap<PathBuf, Option<Vec<u8>>>,
+    ) {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let relative = path.strip_prefix(root).unwrap().to_path_buf();
+            if entry.file_type().unwrap().is_dir() {
+                paths.insert(relative, None);
+                visit(root, &path, paths);
+            } else {
+                paths.insert(relative, Some(std::fs::read(path).unwrap()));
+            }
+        }
+    }
+    let mut paths = std::collections::BTreeMap::new();
+    for family in ["families", "staging"] {
+        visit(home, &home.join(family), &mut paths);
+    }
+    paths
+}

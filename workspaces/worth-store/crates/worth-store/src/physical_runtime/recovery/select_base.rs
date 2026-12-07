@@ -4,7 +4,7 @@ use worth_store_physical_format::{
     RootSelectorDecodeDenial, RootSelectorRole,
 };
 
-use super::{discover, RecoveryFailureKind};
+use super::{discover, RecoveryFailureKind, RecoverySelectorReason};
 
 /// The bootstrap catalog is replaced after both selector files. In the
 /// interval between those replacements, the previous selector can name the
@@ -53,7 +53,7 @@ pub(in crate::physical_runtime) fn candidates(
     candidates.dedup();
     if candidates.is_empty() {
         return Err(RecoveryFailureKind::CorruptRootSelector {
-            detail: "neither selector identifies a published root".into(),
+            reason: RecoverySelectorReason::NoPublishedSelector,
         });
     }
     Ok(candidates)

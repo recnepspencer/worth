@@ -18,6 +18,15 @@ use crate::physical_runtime::{
 
 #[test]
 fn multi_chunk_blob_reopens_from_retained_wal_and_discards_abandoned_staging() {
+    recover_ingested_blob(false);
+}
+
+#[test]
+fn rebuilt_blob_catalog_is_published_before_open_returns() {
+    recover_ingested_blob(true);
+}
+
+fn recover_ingested_blob(interrupt_catalog: bool) {
     const CHUNK: usize = 64 * 1024;
     let home = Home::new();
     let writer = home.open(PhysicalOpenMode::CreateNew).unwrap().runtime;
@@ -50,6 +59,12 @@ fn multi_chunk_blob_reopens_from_retained_wal_and_discards_abandoned_staging() {
         }
         generation = ingest.finish().unwrap().generation().sequence();
     }
+    let publication_generation = writer
+        .records()
+        .unwrap()
+        .selected_latest_blob_publication()
+        .unwrap()
+        .root_generation();
     drop(writer);
 
     // Keep the real ingester's WAL bytes and candidate artifacts. Restore the
@@ -57,6 +72,21 @@ fn multi_chunk_blob_reopens_from_retained_wal_and_discards_abandoned_staging() {
     fs::write(&catalog, genesis_catalog).unwrap();
     fs::write(records.join("root-current.selector"), genesis_selector).unwrap();
     fs::remove_file(records.join("root-previous.selector")).unwrap();
+    if interrupt_catalog {
+        // Ingest waits for each single-member commit before starting another.
+        // Keep the authoritative publication and interrupt its later index writes.
+        let [(identity, file)] = home.wal().try_into().unwrap();
+        let wal = fs::read(&file).unwrap();
+        let segment =
+            worth_store_physical_format::wal::inspect_verified_wal_segment(identity, &wal).unwrap();
+        let published_frames = (publication_generation - 1) as usize;
+        assert!(segment.frames().len() > published_frames);
+        let cutoff = segment.frames()[..published_frames]
+            .iter()
+            .map(|frame| frame.encoded_bytes() as usize)
+            .sum::<usize>();
+        fs::write(file, &wal[..cutoff]).unwrap();
+    }
     let pending = home
         .path()
         .join("staging/records/unreferenced-blob.pending");
@@ -89,6 +119,20 @@ fn multi_chunk_blob_reopens_from_retained_wal_and_discards_abandoned_staging() {
         offset += read;
     }
     assert_eq!(recovered, bytes);
+    if interrupt_catalog {
+        assert_eq!(
+            opened.report.replayed_wal_frames,
+            publication_generation - 1
+        );
+        assert!(opened.report.recovered_generation > publication_generation);
+        let rebuilt = opened.report.recovered_generation;
+        drop(reader);
+        drop(opened);
+        let clean = home.open(PhysicalOpenMode::OpenExisting).unwrap();
+        assert_eq!(clean.report.recovered_generation, rebuilt);
+        assert_eq!(clean.report.outcome, RecoveryOutcomeKind::CleanOpen);
+        assert_eq!(clean.report.replayed_wal_frames, 0);
+    }
 }
 
 fn blob_scope() -> AdmittedBlobScope {

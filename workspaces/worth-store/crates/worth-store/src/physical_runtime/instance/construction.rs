@@ -116,6 +116,23 @@ impl PhysicalStoreInstanceParts {
         let recovering = recovery.is_some();
         if let Some(recovery) = &mut recovery {
             recovery.select(&bootstrap);
+            match prepared_work.take_interrupted_root_publications() {
+                Ok(markers) => recovery.set_interrupted_publications(markers),
+                Err(reason) => {
+                    return Err(PhysicalStoreInstanceConstructionFailure {
+                        termination,
+                        read_protection,
+                        media,
+                        core,
+                        residency,
+                        durability,
+                        cause:
+                            PhysicalWorkRuntimeConstructionFailure::DurableWorkRequiresInspection(
+                                reason,
+                            ),
+                    });
+                }
+            }
         }
         let durability_reopen = match reopen_durability_basis(
             &media,
@@ -125,7 +142,7 @@ impl PhysicalStoreInstanceParts {
             bootstrap.format.declaration(),
             &reopen_grant,
             &checkpoint_custody,
-            recovery.as_deref_mut().map(|open| &mut open.wal),
+            recovery.map(|open| &mut open.wal),
         ) {
             Ok(reopened) => reopened,
             Err(failure) => {
@@ -218,11 +235,6 @@ impl PhysicalStoreInstanceParts {
         // Ordinary open must still prove the custody of any observed residue.
         if recovering {
             bootstrap.publication_residue = Default::default();
-            if let Some(recovery) = recovery {
-                recovery.set_interrupted_publications(
-                    prepared_work.take_interrupted_root_publications(),
-                );
-            }
         } else {
             prepared_work.admit_publication_residue(
                 retirement_residue::PublicationResidueAdmission::classify(&bootstrap, &reopened),

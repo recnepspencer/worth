@@ -4,7 +4,8 @@ mod blob_catalog;
 mod cleanup_orphans;
 mod discover;
 mod materialize;
-mod refusal;
+mod reasons;
+pub(super) mod refusal;
 pub(super) mod replay_wal;
 mod report;
 pub(super) mod select_base;
@@ -18,6 +19,7 @@ use crate::physical_runtime::{
     PhysicalRecordInitialization, PhysicalStore, RecordServingState, ServingPhysicalRuntime,
 };
 
+pub use reasons::*;
 pub use report::{
     PhysicalOpenMode, PhysicalOpenOutcome, RecoveryFailureKind, RecoveryFailureReport,
     RecoveryOutcomeKind, RecoveryReportEnvelope,
@@ -122,14 +124,14 @@ impl RecoveryOpen {
             )),
             TransitionOutcome::Failed(failure) => Err(refusal::construction(
                 failure.cause(),
-                &self.report,
+                self.report.base_generation,
                 &self.wal,
             )),
             TransitionOutcome::RebindRequired(failure) => Err(refusal::rebind(failure.reason())),
             TransitionOutcome::Stale(stale) => {
                 Err(RecoveryFailureKind::CorruptCheckpointOrManifest {
                     generation: self.report.base_generation,
-                    detail: format!("{:?}", stale.reason()),
+                    reason: RecoveryCheckpointReason::Stale(stale.reason()),
                 })
             }
             TransitionOutcome::Deferred(deferred) => match deferred {},

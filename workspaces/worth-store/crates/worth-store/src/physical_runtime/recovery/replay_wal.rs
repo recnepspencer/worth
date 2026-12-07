@@ -1,3 +1,4 @@
+use worth_store_physical_backend::{ArtifactTreeDirectory, ArtifactTreeFile, ArtifactTreeMedia};
 use worth_store_physical_format::{
     wal::WalArtifactStoreDenial, PersistedPhysicalRecoveryProjection,
 };
@@ -5,7 +6,7 @@ use worth_store_physical_format::{
 use crate::physical_runtime::durability::PersistedPhysicalMutationAttemptBinding;
 use crate::physical_runtime::PhysicalWalOpenFailure;
 
-use super::RecoveryFailureKind;
+use super::{refusal, RecoveryFailureKind, RecoveryPolicyDenial, RecoveryWalReason};
 
 /// Redo carried out of the verified WAL pass while the media owner remains
 /// locked. A member keeps its original attempt identity and LSN range.
@@ -20,6 +21,9 @@ pub(in crate::physical_runtime) struct RedoMember {
 #[derive(Default)]
 pub(in crate::physical_runtime) struct WalReplay {
     pub(in crate::physical_runtime) base_generation: u64,
+    pub(in crate::physical_runtime) missing_directory: Option<ArtifactTreeDirectory>,
+    pub(in crate::physical_runtime) inventory_limit: u64,
+    pub(in crate::physical_runtime) checkpoint_cutoff: Option<u64>,
     pub(in crate::physical_runtime) location: (u64, u64),
     pub(in crate::physical_runtime) truncated: bool,
     pub(in crate::physical_runtime) removed_segments: u64,
@@ -57,6 +61,10 @@ impl WalReplay {
         &mut self,
         tree: &ArtifactTreeMedia<'_>,
     ) -> Result<(), RecoveryFailureKind> {
+        if let Some(directory) = self.missing_directory.take() {
+            tree.create_directory(&directory)
+                .map_err(|failure| RecoveryFailureKind::media("create WAL directory", failure))?;
+        }
         for repair in std::mem::take(&mut self.repairs) {
             let remove = matches!(repair, WalRepair::Remove(_));
             repair
@@ -112,6 +120,23 @@ impl WalReplay {
                 found: u32::from(found),
                 supported,
             },
+            Wal::SegmentInspection(WalArtifactStoreDenial::ArtifactReadBudgetExceeded {
+                bytes,
+                maximum,
+            }) => RecoveryFailureKind::ResourceLimitExceeded {
+                limit: "WAL artifact read bytes",
+                observed: bytes,
+                cap: maximum,
+            },
+            Wal::SegmentInspection(WalArtifactStoreDenial::StoreBindingMismatch) => {
+                RecoveryFailureKind::StoreIdentityMismatch
+            }
+            Wal::SegmentInspection(WalArtifactStoreDenial::Io) => {
+                RecoveryFailureKind::MediaIoError {
+                    op: "read WAL segment",
+                    reason: super::RecoveryMediaReason::WalRead,
+                }
+            }
             Wal::SegmentByteLimitExceeded { admitted, observed } => {
                 RecoveryFailureKind::ResourceLimitExceeded {
                     limit: "WAL segment bytes",
@@ -126,16 +151,35 @@ impl WalReplay {
                     cap: admitted,
                 }
             }
-            Wal::Media(failure) => RecoveryFailureKind::MediaIoError {
-                op: "open WAL",
-                detail: format!("{failure:?}"),
+            Wal::UnsupportedRecoveryProjectionVersion(found) => {
+                refusal::unsupported(u32::from(found))
+            }
+            Wal::InventoryLimitExceeded => RecoveryFailureKind::ResourceLimitExceeded {
+                limit: "WAL segment inventory",
+                observed: self.inventory_limit + 1,
+                cap: self.inventory_limit,
             },
-            other => RecoveryFailureKind::CorruptWalTail {
-                segment_id: self.location.0,
-                offset: self.location.1,
-                detail: format!("{other:?}"),
-            },
+            Wal::SegmentAllocationRejected | Wal::ReopenAllocationRejected => {
+                RecoveryFailureKind::PolicyDenied(RecoveryPolicyDenial::WalAllocationRejected)
+            }
+            Wal::Media(failure) => RecoveryFailureKind::media("open WAL", failure),
+            Wal::NonCanonicalArtifact
+            | Wal::EmptySegment
+            | Wal::PublishedRootWithoutWal
+            | Wal::SegmentInspection(_)
+            | Wal::MemberPayloadRejected
+            | Wal::IncompletePublicationGroup
+            | Wal::CheckpointCutoffOutsideRetainedWal
+            | Wal::Topology(_)
+            | Wal::CounterOverflow => self.corrupt(failure),
+        }
+    }
+
+    fn corrupt(&self, failure: PhysicalWalOpenFailure) -> RecoveryFailureKind {
+        RecoveryFailureKind::CorruptWalTail {
+            segment_id: self.location.0,
+            offset: self.location.1,
+            reason: RecoveryWalReason::Inventory(failure),
         }
     }
 }
-use worth_store_physical_backend::{ArtifactTreeFile, ArtifactTreeMedia};

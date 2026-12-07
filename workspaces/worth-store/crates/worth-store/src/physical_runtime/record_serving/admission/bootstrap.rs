@@ -88,6 +88,7 @@ pub enum RecordBootstrapDenial {
     CatalogMissing,
     CatalogDamaged,
     UnsupportedPhysicalRecordFormat(UnsupportedPhysicalRecordFormat),
+    UnsupportedStoreEnvelopeVersion(u32),
     PhysicalRecordFormatMismatch(PhysicalRecordFormatMismatch),
     CurrentRootDamaged,
     RecoveredCheckpointCustodyMismatch,

@@ -229,8 +229,10 @@ pub use ordered_journal::*;
 pub use record_serving::PhysicalIntegrityScrubReadDeferral;
 pub use record_serving::*;
 pub use recovery::{
-    PhysicalOpenMode, PhysicalOpenOutcome, RecoveryFailureKind, RecoveryFailureReport,
-    RecoveryOutcomeKind, RecoveryReportEnvelope,
+    PhysicalOpenMode, PhysicalOpenOutcome, RecoveryBlobCatalogReason, RecoveryCheckpointReason,
+    RecoveryFailureKind, RecoveryFailureReport, RecoveryMediaReason, RecoveryOutcomeKind,
+    RecoveryPolicyDenial, RecoveryPublicationReason, RecoveryReplayReason, RecoveryReportEnvelope,
+    RecoverySelectorReason, RecoveryWalReason, RecoveryWorkReason,
 };
 #[cfg(feature = "recovery-runtime-owner")]
 pub use recovery_construction::*;

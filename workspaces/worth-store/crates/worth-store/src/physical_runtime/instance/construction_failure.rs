@@ -2,6 +2,7 @@
 /// refusal happens before any owner is installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PhysicalWorkRuntimeConstructionFailure {
+    DurableWorkRequiresInspection(crate::physical_runtime::RecoveryWorkReason),
     ProfileRejected(crate::physical_runtime::PhysicalWorkProfileDenial),
     BackendCapabilityRejected(worth_store_physical_backend::BackendCapabilityAdmissionDenial),
     DurabilityStateReopenRejected(super::PhysicalDurabilityStateReopenFailure),

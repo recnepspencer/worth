@@ -1,5 +1,7 @@
 use std::{fmt, time::Duration};
 
+use super::reasons::*;
+
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use crate::physical_runtime::{executor::RefusalDisposition, ServingPhysicalRuntime};
@@ -44,17 +46,18 @@ pub enum RecoveryFailureKind {
     StoreIdentityMismatch,
     StoreMissing,
     StoreAlreadyExists,
+    PolicyDenied(RecoveryPolicyDenial),
     CorruptRootSelector {
-        detail: String,
+        reason: RecoverySelectorReason,
     },
     CorruptCheckpointOrManifest {
         generation: u64,
-        detail: String,
+        reason: RecoveryCheckpointReason,
     },
     CorruptWalTail {
         segment_id: u64,
         offset: u64,
-        detail: String,
+        reason: RecoveryWalReason,
     },
     ResourceLimitExceeded {
         limit: &'static str,
@@ -63,7 +66,7 @@ pub enum RecoveryFailureKind {
     },
     MediaIoError {
         op: &'static str,
-        detail: String,
+        reason: RecoveryMediaReason,
     },
 }
 
@@ -128,12 +131,25 @@ impl RecoveryFailureKind {
             Self::UnsupportedFormatVersion { .. }
             | Self::StoreMissing
             | Self::StoreAlreadyExists
+            | Self::PolicyDenied(_)
             | Self::ResourceLimitExceeded { .. } => RefusalDisposition::PolicyOrBudgetDenied,
             Self::StoreIdentityMismatch
             | Self::CorruptRootSelector { .. }
             | Self::CorruptCheckpointOrManifest { .. }
             | Self::CorruptWalTail { .. }
             | Self::MediaIoError { .. } => RefusalDisposition::MediaOrIntegrityFault,
+        }
+    }
+}
+
+impl RecoveryFailureKind {
+    pub(in crate::physical_runtime) const fn media(
+        op: &'static str,
+        failure: worth_store_physical_backend::ArtifactTreeFailure,
+    ) -> Self {
+        Self::MediaIoError {
+            op,
+            reason: RecoveryMediaReason::Artifact(failure),
         }
     }
 }
