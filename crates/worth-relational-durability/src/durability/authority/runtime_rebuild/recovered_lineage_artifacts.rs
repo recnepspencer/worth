@@ -212,22 +212,13 @@ impl RecoveredLineageIdentityLedger {
 }
 
 pub fn reconcile_recovered_lineage_artifacts(
-    lane: &contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
     lineage: &LineageSubsystem,
     tail_log: &[PositionedCanonicalCommit],
 ) -> Result<(), DurabilityError> {
-    let cold_backed = lineage.has_cold_naming();
+    // Replay has already installed lineage in commit and branch-transition
+    // order. Rebuilding naming from fork origins alone would lose navigations.
     let mut events_by_id = BTreeMap::new();
-    let rows: Vec<_> = if cold_backed {
-        lineage
-            .published_rows()
-            .into_iter()
-            .map(|(event, commit)| ((*event).clone(), commit))
-            .collect()
-    } else {
-        lineage.drain_events()
-    };
-    for (event, publication_commit_id) in rows {
+    for (event, publication_commit_id) in lineage.published_rows() {
         match events_by_id.entry(event.event_id()) {
             Entry::Vacant(entry) => {
                 entry.insert((event, publication_commit_id));
@@ -246,7 +237,8 @@ pub fn reconcile_recovered_lineage_artifacts(
             let publication_commit_id = envelope.commit.commit_id;
             match events_by_id.entry(durable_event.event_id()) {
                 Entry::Occupied(entry)
-                    if entry.get() == &(durable_event.clone(), publication_commit_id) => {}
+                    if entry.get().0.as_ref() == durable_event
+                        && entry.get().1 == publication_commit_id => {}
                 Entry::Occupied(_) => {
                     return Err(replay_failure(format!(
                         "replayed lineage event {} conflicts with its durable canonical artifact",
@@ -287,12 +279,9 @@ pub fn reconcile_recovered_lineage_artifacts(
     let next_lineage_id = lineage
         .maximum_node_id()
         .max(maximum_allocated_lineage(
-            events_by_id.values().map(|(event, _)| event),
+            events_by_id.values().map(|(event, _)| event.as_ref()),
         ))
         .and_then(|lineage_id| lineage_id.checked_add(1));
-    if !cold_backed {
-        lineage.replace_events(lane, events_by_id.into_values().collect());
-    }
     lineage.advance_identity_to(next_lineage_id, next_event_id);
     Ok(())
 }

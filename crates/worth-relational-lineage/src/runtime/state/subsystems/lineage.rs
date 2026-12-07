@@ -371,8 +371,4 @@ impl LineageSubsystem {
         self.state.write().replace_events(lane, events);
         admissions.clear();
     }
-
-    pub fn drain_events(&self) -> Vec<(LineageEventRecord, CommitId)> {
-        self.state.write().drain_events().collect()
-    }
 }

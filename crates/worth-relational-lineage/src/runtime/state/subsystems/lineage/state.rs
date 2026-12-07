@@ -321,17 +321,6 @@ impl LineageState {
             .last()
             .map(|published| published.event.event_id());
     }
-
-    pub(crate) fn drain_events(
-        &mut self,
-    ) -> impl Iterator<Item = (LineageEventRecord, CommitId)> + use<> {
-        self.published_event_positions.clear();
-        self.resolution_indexes.clear_events();
-        self.name_indexes.clear();
-        std::mem::take(&mut self.published_events)
-            .into_iter()
-            .map(|p| (Arc::unwrap_or_clone(p.event), p.publication_commit_id))
-    }
 }
 
 impl Default for LineageState {

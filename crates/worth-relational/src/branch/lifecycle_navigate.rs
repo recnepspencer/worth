@@ -117,13 +117,13 @@ impl RelationalRuntime {
         let inherited_from = target
             .root
             .commit_receipt()
-            .map(|receipt| receipt.branch_id.clone())
-            .filter(|source| source != identity.branch_id());
+            .map(|receipt| &receipt.branch_id)
+            .filter(|source| *source != identity.branch_id());
         let indexes = match inherited_from {
             Some(source) => self
                 .indexes
                 .catalog_binding()
-                .prepare_fork_selection(execution, &source, identity.branch_id(), &target.root)
+                .prepare_fork_selection(execution, source, identity.branch_id(), &target.root)
                 .map_err(|_| denied(Denial::DerivedIndexPreparation))?,
             None => None,
         };
@@ -138,7 +138,12 @@ impl RelationalRuntime {
         // The branch's naming moves with its head, prepared before the step
         // is durable and installed in its cutover.
         let naming = self
-            .prepare_naming_navigation(identity.branch_id(), state.observation().target(), &target)
+            .prepare_naming_navigation(
+                identity.branch_id(),
+                state.observation().target(),
+                &target.head,
+                inherited_from,
+            )
             .map_err(denied)?;
         let transition = RelationalBranchTransition::Navigate {
             branch: identity.branch_id().clone(),
@@ -188,7 +193,8 @@ impl RelationalRuntime {
         &self,
         branch: &crate::history::data::BranchId,
         current: &FoundationalBranchTarget<RelationalBranchTarget>,
-        target: &RelationalNavigationTarget,
+        target: &RelationalBranchTarget,
+        inherited_from: Option<&crate::history::data::BranchId>,
     ) -> Result<
         worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::PreparedNamingNavigation,
         Denial,
@@ -201,7 +207,7 @@ impl RelationalRuntime {
         };
         self.lineage
             .naming_basis_binding()
-            .prepare_head_navigation(branch, commit(head), commit(&target.head))
+            .prepare_head_navigation(branch, commit(head), commit(target), inherited_from)
             .map_err(|_| Denial::NamingUnavailable)
     }
 }

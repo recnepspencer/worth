@@ -275,8 +275,11 @@ impl LineageNamingBasisBinding {
         branch: &BranchId,
         from: CommitId,
         to: CommitId,
+        inherited_from: Option<&BranchId>,
     ) -> Result<super::PreparedNamingNavigation, NamingBasisUnavailable> {
-        self.state.read().prepare_head_navigation(branch, from, to)
+        self.state
+            .read()
+            .prepare_head_navigation(branch, from, to, inherited_from)
     }
 
     pub fn install_head_navigation(&self, prepared: super::PreparedNamingNavigation) {

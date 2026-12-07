@@ -1,11 +1,11 @@
-//! A branch's naming under branch-head navigation (workspace undo and redo).
+//! A branch's naming under branch-head navigation.
 //!
 //! A navigated branch's name index and group state show exactly its head
 //! commit, so reads, name minting and writes never see an undone commit.
-//! Undo cuts them at the target the way a historical fork does
-//! ([`PersistentNameBranchIndex::fork_at`] on the branch itself) and keeps the
-//! state at the redo tip, the branch's *lead*. Redo cuts the lead at the new
-//! head, or reinstalls it outright at the tip. Neither reads a row.
+//! Selecting a new head authored on another branch carries that commit's
+//! naming. Undo cuts the selected naming at the destination and keeps the
+//! state at the redo tip, the branch's *lead*. Redo cuts or reinstalls that
+//! lead. These operations share tables without reading their rows.
 //!
 //! The first commit authored from a navigated head abandons the lead: the
 //! undone commits stay hidden, and are recorded as cut so a canonical rebuild
@@ -13,7 +13,6 @@
 //! reopening cuts it at the branch head again
 //! ([`LineageNamingBasisBinding::restore_navigated_heads`]).
 //!
-//! [`PersistentNameBranchIndex::fork_at`]: crate::lineage::index::PersistentNameBranchIndex
 //! [`LineageNamingBasisBinding::restore_navigated_heads`]: super::LineageNamingBasisBinding::restore_navigated_heads
 
 use crate::contracts::history::data::coordinates::{BranchId, CommitId};
@@ -55,19 +54,7 @@ impl NamingLead {
         branch: &BranchId,
         at: CommitId,
     ) -> Result<Cut, NamingBasisUnavailable> {
-        let index = match &self.index {
-            Some(BranchNameIndex::Current(index)) => Some(BranchNameIndex::Current(
-                index
-                    .fork_at(branch.clone(), at)
-                    .map_err(|denial| NamingBasisUnavailable::from(&denial))?,
-            )),
-            other => other.as_ref().map(BranchTable::separate),
-        };
-        let groups = self.groups.as_ref().map(|slot| match slot {
-            Ok(groups) => Ok(groups.forked_to(branch, at)),
-            Err(denial) => Err(denial.clone()),
-        });
-        Ok(Cut { index, groups })
+        Cut::at(branch, at, self.index.as_ref(), self.groups.as_ref())
     }
 
     /// The newest commit the lead's naming records.
@@ -85,10 +72,51 @@ impl NamingLead {
     }
 }
 
-/// A branch's own naming components after a navigation.
+/// The naming components at a selected commit.
+#[derive(Debug)]
 pub(super) struct Cut {
     pub(super) index: Option<BranchNameIndex>,
     pub(super) groups: Option<GroupSlot>,
+}
+
+impl Cut {
+    fn at(
+        branch: &BranchId,
+        commit: CommitId,
+        index: Option<&BranchNameIndex>,
+        groups: Option<&GroupSlot>,
+    ) -> Result<Self, NamingBasisUnavailable> {
+        // A navigation replaces an existing branch selection. Preserve the
+        // selected tables' cold routes even if the destination has its own
+        // root in the same checkpoint.
+        let index = match index {
+            Some(BranchNameIndex::Current(index)) => Some(BranchNameIndex::Current(
+                index
+                    .fork_to(branch.clone(), index.base().cloned())
+                    .cut_at(commit)
+                    .map_err(|denial| NamingBasisUnavailable::from(&denial))?,
+            )),
+            other => other.map(BranchTable::separate),
+        };
+        let groups = groups.map(|slot| match slot {
+            Ok(groups) => Ok(groups.fork_at(commit, groups.base().cloned())),
+            Err(denial) => Err(denial.clone()),
+        });
+        Ok(Self { index, groups })
+    }
+
+    fn unavailable(self) -> Self {
+        Self {
+            index: self.index.map(|_| {
+                BranchNameIndex::Unavailable(
+                    crate::lineage::index::PersistentNameIndexDenial::CheckpointedUnavailable,
+                )
+            }),
+            groups: self
+                .groups
+                .map(|_| Err(GroupStateDenial::CheckpointedUnavailable)),
+        }
+    }
 }
 
 /// The naming a branch-head navigation installs, prepared before the
@@ -99,42 +127,48 @@ pub struct PreparedNamingNavigation {
     branch: BranchId,
     from: CommitId,
     to: CommitId,
+    inherited_from: Option<BranchId>,
     cold_base_moves: u64,
-    index: Option<BranchNameIndex>,
-    groups: Option<GroupSlot>,
+    /// The new selection, or `None` if the current one already applies.
+    cut: Option<Cut>,
     /// The lead left in place: `None` once the head is back at the tip.
     lead: Option<NamingLead>,
-    /// Whether the navigation changes the branch's naming at all.
-    changes: bool,
 }
 
 impl LineageState {
-    /// Prepares moving `branch`'s naming from head `from` to `to`, a commit on
-    /// the branch's own first-parent line. Reads no row.
-    ///
-    /// A redo with no lead changes nothing: every commit past the newest
-    /// naming the branch shows records no naming. Refuses
-    /// `Unrecoverable` when `to` is below the index's retention floor, or a
-    /// redo leaves the lead's tip behind.
+    /// Prepares the naming of the selected commit without reading any rows.
+    /// A forward selection with no redo lead can carry the authoring branch's
+    /// selection. Undo and redo use the branch's own selected history.
     pub(crate) fn prepare_head_navigation(
         &self,
         branch: &BranchId,
         from: CommitId,
         to: CommitId,
+        inherited_from: Option<&BranchId>,
     ) -> Result<PreparedNamingNavigation, NamingBasisUnavailable> {
-        let unchanged = || PreparedNamingNavigation {
+        let mut prepared = PreparedNamingNavigation {
             branch: branch.clone(),
             from,
             to,
+            inherited_from: inherited_from.cloned(),
             cold_base_moves: self.cold_base_moves,
-            index: None,
-            groups: None,
+            cut: None,
             lead: None,
-            changes: false,
         };
-        let lead = match self.navigation_leads.get(branch) {
+        let retained = self.navigation_leads.get(branch);
+        if retained.is_none() && to > from {
+            if let Some(source) = inherited_from {
+                prepared.cut = Some(Cut::at(
+                    branch,
+                    to,
+                    self.fork_source_index(source, to),
+                    self.fork_source_groups(source, to),
+                )?);
+            }
+            return Ok(prepared);
+        }
+        let lead = match retained {
             Some(lead) => lead.separate(),
-            None if to > from => return Ok(unchanged()),
             None => NamingLead {
                 at: from,
                 tip: from,
@@ -153,55 +187,47 @@ impl LineageState {
         if lead.at != from || to > lead.tip {
             return Err(NamingBasisUnavailable::Unrecoverable);
         }
-        let (cut, lead) = if to == lead.tip {
-            let cut = Cut {
-                index: lead.index.as_ref().map(BranchTable::separate),
-                groups: lead.groups.as_ref().map(BranchTable::separate),
-            };
-            (cut, None)
+        if to == lead.tip {
+            prepared.cut = Some(Cut {
+                index: lead.index,
+                groups: lead.groups,
+            });
         } else {
-            (lead.cut(branch, to)?, Some(NamingLead { at: to, ..lead }))
-        };
-        Ok(PreparedNamingNavigation {
-            index: cut.index,
-            groups: cut.groups,
-            lead,
-            changes: true,
-            ..unchanged()
-        })
+            prepared.cut = Some(lead.cut(branch, to)?);
+            prepared.lead = Some(NamingLead { at: to, ..lead });
+        }
+        Ok(prepared)
     }
 
     /// Installs a prepared navigation once it is durable. Cannot fail: a cold
     /// base that moved since preparation is cut again from the moved lead.
     pub(crate) fn install_head_navigation(&mut self, prepared: PreparedNamingNavigation) {
-        let prepared = if prepared.cold_base_moves == self.cold_base_moves || !prepared.changes {
+        let prepared = if prepared.cold_base_moves == self.cold_base_moves || prepared.cut.is_none()
+        {
             prepared
         } else {
-            match self.prepare_head_navigation(&prepared.branch, prepared.from, prepared.to) {
+            match self.prepare_head_navigation(
+                &prepared.branch,
+                prepared.from,
+                prepared.to,
+                prepared.inherited_from.as_ref(),
+            ) {
                 Ok(again) => again,
                 Err(_) => PreparedNamingNavigation {
-                    index: prepared.index.as_ref().map(|_| {
-                        BranchNameIndex::Unavailable(
-                            crate::lineage::index::PersistentNameIndexDenial::CheckpointedUnavailable,
-                        )
-                    }),
-                    groups: prepared
-                        .groups
-                        .as_ref()
-                        .map(|_| Err(GroupStateDenial::CheckpointedUnavailable)),
+                    cut: prepared.cut.map(Cut::unavailable),
                     ..prepared
                 },
             }
         };
-        if !prepared.changes {
+        let Some(cut) = prepared.cut else {
             return;
-        }
+        };
         let branch = prepared.branch;
-        match prepared.index {
+        match cut.index {
             Some(index) => self.name_indexes.by_branch.insert(branch.clone(), index),
             None => self.name_indexes.by_branch.remove(&branch),
         }
-        match prepared.groups {
+        match cut.groups {
             Some(groups) => self.group_states.by_branch.insert(branch.clone(), groups),
             None => self.group_states.by_branch.remove(&branch),
         }
