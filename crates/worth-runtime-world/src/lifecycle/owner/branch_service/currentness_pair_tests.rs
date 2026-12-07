@@ -1,9 +1,7 @@
 //! Exact pair admission and the reference locks used by actual retirement.
 use super::tests::{create_reused_branch, reuse_intent, setup};
 use crate::branch::ProductBranchCurrentnessFailure;
-use crate::lifecycle::{
-    RuntimeWorldObservationPort, RuntimeWorldObservationService,
-};
+use crate::lifecycle::{RuntimeWorldObservationPort, RuntimeWorldObservationService};
 use std::sync::Arc;
 
 type TestOwner = crate::lifecycle::RuntimeWorldOwnerRoot<(), (), (), (), ()>;
@@ -19,7 +17,13 @@ fn pair_currentness_returns_identical_custody_when_candidate_retires_after_admis
     let candidate = create_reused_branch(&owner, &source, reuse_intent("candidate"));
     let first = owner.admit_product_branch_currentness(&source).unwrap();
     let second = owner.admit_product_branch_currentness(&candidate).unwrap();
-    drop(owner.state.branches.retire(&candidate).unwrap());
+    drop(
+        owner
+            .state
+            .branches
+            .retire(&candidate, &crate::head_move::without_provider())
+            .unwrap(),
+    );
     let custody = Box::new(43);
     let address = &*custody as *const i32;
     let stopped = first
@@ -82,7 +86,19 @@ fn pair_currentness_locks_both_retirement_cells_only_through_installation() {
         assert!(!candidate_cell.writers_are_locked_out_for_test());
         assert_eq!(owner.state.operation.active(), 0);
     }
-    drop(owner.state.branches.retire(&candidate).unwrap());
-    drop(owner.state.branches.retire(&source).unwrap());
+    drop(
+        owner
+            .state
+            .branches
+            .retire(&candidate, &crate::head_move::without_provider())
+            .unwrap(),
+    );
+    drop(
+        owner
+            .state
+            .branches
+            .retire(&source, &crate::head_move::without_provider())
+            .unwrap(),
+    );
     assert_eq!(owner.state.operation.active(), 0);
 }

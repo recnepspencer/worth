@@ -101,6 +101,13 @@ selected branch. Requests using pinned data still use current principal
 status. Global onboarding and status changes use global directory grants.
 [Onboard principals at runtime](docs/build-an-application.md#onboard-principals-at-runtime)
 
+Cross-branch projections reduce one value per key over every branch, and
+their invariants refuse any head move that would break them: commits, merges,
+undo and redo, forks, fast-forwards and deletes. A fork shares its parent's
+contributions without copying them, and Directory Homes rebuild the
+projection from branch heads on reopen.
+[Cross-branch projections and invariants](docs/build-an-application.md#cross-branch-projections-and-invariants)
+
 ### Entities, Aspects & Partial Edits
 Records in WORTH are entities whose fields are grouped into typed "aspects" (supporting booleans, integers, exact arbitrary-precision integers & rationals, decimals, canonical finite floats, strings/interned symbols, dates/timestamps, UUIDs, inline bytes, optional records, and marker-only records). You can edit individual fields without rewriting whole rows, and every record carries a generational identity so deleted slots are never confused with newly created ones.
 - **Tie in when:** Referencing records across branches or restarts — use declared unique keys or Persistent Names rather than raw internal slot IDs.

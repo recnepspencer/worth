@@ -26,8 +26,16 @@ impl ObservedForkedBranch {
         );
         #[cfg(not(test))]
         let _ = branch;
-        match custody.install_creation_cell(reservation, cancellation) {
-            Ok(observation) => RuntimeWorldBranchCreationOutcome::Performed(observation),
+        // Admitted before any owner forked; a reactivated creation was
+        // planned by the rebuild that followed readmission.
+        let admitted = custody
+            .take_head_move()
+            .unwrap_or_else(crate::head_move::readmitted_head);
+        match custody.install_creation_cell(reservation, cancellation, &admitted) {
+            Ok(observation) => {
+                admitted.published();
+                RuntimeWorldBranchCreationOutcome::Performed(observation)
+            }
             Err(ProductBranchSourceInstallFailure {
                 reservation,
                 denial,

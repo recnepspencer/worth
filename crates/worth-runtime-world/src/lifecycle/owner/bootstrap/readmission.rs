@@ -277,7 +277,13 @@ where
                         .reserve_root(owner)
                         .map_err(|_| Denial::RecoveryCapacity)?;
                     reservation
-                        .install_root_borrowed(name, branch, lifecycle, &mut cell)
+                        .install_root_borrowed(
+                            name,
+                            branch,
+                            lifecycle,
+                            &mut cell,
+                            &crate::head_move::readmitted_head(),
+                        )
                         .map_err(|_| Denial::BranchLineage)?;
                 } else {
                     let boundary = install
@@ -291,7 +297,12 @@ where
                         .map_err(|_| Denial::RecoveryCapacity)?;
                     reservation
                         .install_horizon_branch_borrowed(
-                            name, branch, lifecycle, &mut cell, boundary,
+                            name,
+                            branch,
+                            lifecycle,
+                            &mut cell,
+                            boundary,
+                            &crate::head_move::readmitted_head(),
                         )
                         .map_err(|_| Denial::BranchLineage)?;
                 }

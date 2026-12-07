@@ -41,6 +41,7 @@ mod content;
 mod entity_reobservation;
 mod field_reads;
 mod fragment;
+mod located_field;
 pub use fragment::WorthQueryInvariantFragment;
 mod graph_member;
 mod incoming_sum;

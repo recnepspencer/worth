@@ -13,7 +13,8 @@ use crate::branch::version::RelationalBranchVersion;
 use crate::history::data::BranchId;
 
 pub use observation::{
-    relational_branch_observation, RelationalBranchComparisonBasis, RelationalBranchForkBasis,
+    relational_branch_observation, relational_branch_reference_name,
+    RelationalBranchComparisonBasis, RelationalBranchForkBasis,
     RelationalBranchObservationConstructionDenial, RelationalBranchReferenceObservation,
 };
 pub use worth_relational_contracts::internal_port::branch::reference::observation;

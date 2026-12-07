@@ -14,7 +14,7 @@ macro_rules! __worth_query_complete_feature_lowering {
         [$(($QueryBinding:ty, $query_definition:expr))*]
         [$(($Reading:ty, $reading:expr, $reading_declaration:ident))*]
         [$(($IndexBinding:ty, $index_install:tt))*]
-        [$(($Invariant:ty, $invariant_definition:expr, $invariant_rule:expr))*]
+        [$(($Invariant:ty, $invariant_definition:expr, $invariant_rule:tt))*]
         [$(($Alias:ident, $alias_generics:tt, $AliasBinding:ty, $AliasDelivery:ty))*]
         [$($spec:tt)*]
     ) => {
@@ -27,7 +27,7 @@ macro_rules! __worth_query_complete_feature_lowering {
             [$vis $Runtime [$($names)*] [$($declared)*] [$($where)*] $Schema]
             [$(($field, $HandlerBinding, $Handler))*]
             [$(($role, $Roles, $IH, $PH))*]
-            [] $($index_install)*
+            [] [] $($index_install)* $($invariant_rule)*
         );
         impl<$($declared)*> $crate::facade::declaration::application_program::ApplicationFeatureDefinition<$Schema>
             for $Definition<$($names)*> where $($where)*
@@ -104,7 +104,10 @@ macro_rules! __worth_query_complete_feature_lowering {
                 $({
                     let definition: $crate::facade::declaration::application_schema::ApplicationInvariantDefinition<$Schema, $Invariant> =
                         $invariant_definition;
-                    setup.invariant(definition.reference(), definition.execution_point(), $invariant_rule)?;
+                    let rule = $crate::__worth_query_complete_feature_lowering!(
+                        @invariant_rule configuration, $invariant_rule
+                    );
+                    setup.invariant(definition.reference(), definition.execution_point(), rule)?;
                 })*
                 let _ = (configuration.schema, setup);
                 Ok(())
@@ -145,6 +148,17 @@ macro_rules! __worth_query_complete_feature_lowering {
             ::core::option::Option::None => ::core::result::Result::Err(
                 $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial::missing_managed_index_provider::<$Schema, $IndexBinding>(),
             ),
+        }
+    };
+    (@invariant_rule $configuration:ident, [static_rule $rule:expr]) => {
+        $rule
+    };
+    (@invariant_rule $configuration:ident, [configured_rule $field:ident, $Value:ty, $rule:expr]) => {
+        match $configuration.$field {
+            ::core::option::Option::Some(value) => ($rule)(value),
+            ::core::option::Option::None => {
+                return ::core::result::Result::Err($crate::__worth_query_feature_runtime!(@missing $field))
+            }
         }
     };
     (@aliases $head:tt) => {};

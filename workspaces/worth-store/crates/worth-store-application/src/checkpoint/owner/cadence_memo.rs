@@ -33,16 +33,23 @@ impl HomeCheckpointOwner {
         let Some(global) = self.global_coverage() else {
             return false;
         };
+        let Some(reachability) = crate::checkpoint::cadence::reachability_coverage(serving) else {
+            return false;
+        };
         memo.proves_not_due(
             serving,
-            crate::checkpoint::cadence::coverage(native, world, global),
+            crate::checkpoint::cadence::coverage(native, world, global, reachability),
             self.uncovered_wal_bytes(serving),
             limits,
         )
     }
 
     pub(in crate::checkpoint) fn global_coverage(&self) -> Option<u64> {
-        match self.global_relational.get().and_then(std::sync::Weak::upgrade) {
+        match self
+            .global_relational
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+        {
             Some(global) => global.covered_position(),
             None => Some(0),
         }

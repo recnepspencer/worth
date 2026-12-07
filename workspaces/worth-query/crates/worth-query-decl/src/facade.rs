@@ -101,6 +101,7 @@ pub mod application_naming {
     pub use worth_query_declaration::facade::application_naming::*;
     pub use worth_query_macros::{ApplicationNameDiscriminator, WorthQueryNameRole};
 }
+pub use worth_query_declaration::facade::cross_branch_projection;
 pub use worth_query_declaration::{
     worth_query_ability, worth_query_access_fragment, worth_query_application_query,
     worth_query_authentication_audience, worth_query_authentication_method, worth_query_capability,
@@ -131,13 +132,13 @@ pub use worth_query_macros::worth_query_actions;
 /// available through `worth_query_host::facade::MemoFootprint`.
 pub use worth_query_macros::MemoFootprint;
 pub use worth_query_macros::{
-    WorthBinaryValue, WorthManagedIndex, WorthQuery, WorthQueryAbilities, WorthQueryAction,
-    WorthQueryComponentSet, WorthQueryContext, WorthQueryDerived, WorthQueryDerivedRelation,
-    WorthQueryEdit, WorthQueryFeature, WorthQueryFeatureDependsOn, WorthQueryFiniteCase,
-    WorthQueryInvariant, WorthQueryOneOf, WorthQueryProducer, WorthQueryProgram,
-    WorthQueryProjectedDomain, WorthQueryProjection, WorthQueryReading, WorthQueryRecord,
-    WorthQueryRelation, WorthQueryResource, WorthQueryRow, WorthQueryScalar, WorthQuerySchema,
-    WorthQueryVocabulary,
+    WorthBinaryValue, WorthCrossBranchProjection, WorthManagedIndex, WorthQuery,
+    WorthQueryAbilities, WorthQueryAction, WorthQueryComponentSet, WorthQueryContext,
+    WorthQueryDerived, WorthQueryDerivedRelation, WorthQueryEdit, WorthQueryFeature,
+    WorthQueryFeatureDependsOn, WorthQueryFiniteCase, WorthQueryInvariant, WorthQueryOneOf,
+    WorthQueryProducer, WorthQueryProgram, WorthQueryProjectedDomain, WorthQueryProjection,
+    WorthQueryReading, WorthQueryRecord, WorthQueryRelation, WorthQueryResource, WorthQueryRow,
+    WorthQueryScalar, WorthQuerySchema, WorthQueryVocabulary,
 };
 
 /// Canonical proof-carrying query artifact for declaration consumers.

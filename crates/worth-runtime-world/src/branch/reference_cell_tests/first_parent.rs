@@ -27,6 +27,7 @@ fn cas_refuses_a_sibling_and_a_skipped_parent_before_materialization() {
                 |_| panic!("invalid lineage must refuse before materialization"),
                 None,
                 None,
+                &crate::head_move::without_provider(),
             )
             .unwrap_err();
         assert_eq!(

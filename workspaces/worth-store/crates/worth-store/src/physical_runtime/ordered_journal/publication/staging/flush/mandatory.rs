@@ -1,13 +1,14 @@
-//! Publish a lead, its World occurrence, and its successor pin together.
+//! Publish a lead with all required entries in a single WAL member.
 use super::*;
 use crate::physical_runtime::stability::durable_pins::SuccessorRootPin;
 
 impl ServingPhysicalRuntime {
-    pub(super) fn publish_required_pin(
+    pub(super) fn publish_mandatory_bundle(
         &self,
         staged: Vec<StagedJournalEntry>,
         tail: Vec<(OrderedJournalName, OrderedJournalPublication)>,
-        pin: Arc<SuccessorRootPin>,
+        pin: Option<Arc<SuccessorRootPin>>,
+        mandatory_follower: bool,
         writer: &AdmissionReservation,
         interruption: Interruption,
         settle: impl Fn(OrderedJournalFollowerFate),
@@ -18,7 +19,7 @@ impl ServingPhysicalRuntime {
             .into_iter()
             .map(|entry| (entry.journal, entry.publication))
             .chain(tail);
-        match self.publish_planned(entries, writer, interruption, Some(pin)) {
+        match self.publish_planned(entries, writer, interruption, pin) {
             Ok(Ok(published)) => {
                 let (prefix, lead_and_followers) = published.entries().split_at(cells.len());
                 for (cell, (_, receipt)) in cells.iter().zip(prefix) {
@@ -51,6 +52,12 @@ impl ServingPhysicalRuntime {
                         .collect(),
                 );
                 settle(OrderedJournalFollowerFate::ProvenNoEffect);
+                if mandatory_follower && matches!(failure, Failure::Staging(_) | Failure::Batch(_))
+                {
+                    return Err(Failure::FollowerRefused {
+                        detail: format!("Mandatory ordered journal bundle refused: {failure:?}"),
+                    });
+                }
                 Err(failure)
             }
         }

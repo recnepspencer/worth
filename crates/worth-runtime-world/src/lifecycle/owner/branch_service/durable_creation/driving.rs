@@ -68,6 +68,19 @@ where
             body.phase = CreationPhase::Prepared;
         }
         if body.phase == CreationPhase::Prepared {
+            // The selection record carries the fork admitted before owners
+            // forked; a creation resumed after readmission was planned by the
+            // rebuild that followed it.
+            let mut admitted = custody
+                .take_head_move()
+                .unwrap_or_else(crate::head_move::readmitted_head);
+            let _offer = admitted
+                .offer_durable(
+                    &body.binding,
+                    worth_foundational::facade::WorldDurableJournal::Branches,
+                )
+                .map_err(|_| Denial::OwnerUnavailable)?;
+            custody.return_commit_admission(admitted);
             match body.binding.publish(
                 body.selected.as_ref().expect("prepared selection"),
                 execution,

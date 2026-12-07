@@ -63,6 +63,15 @@ where
                 crate::branch::BranchProtectionDenial::PermitMismatch,
             ));
         }
+        let mut admission = crate::head_move::admit_head_move(
+            self.state.head_moves.get(),
+            &crate::head_move::WorldHeadMove::selecting(
+                expected.snapshot(),
+                target.snapshot(),
+                crate::head_move::WorldHeadMoveKind::Navigate,
+            ),
+        )
+        .map_err(Denial::CrossBranch)?;
         // The rules are judged here, under the lock that also fences the
         // reference, so a protected reference refuses before anything moves.
         self.state
@@ -76,6 +85,24 @@ where
                 Cell::RecoveryRequired => Denial::RecoveryRequired,
                 _ => Denial::HeadMoved,
             })?;
+        // A durable step's record carries the admitted plan in its member.
+        let _offer = match self.state.durable.as_ref() {
+            Some(binding) => admission
+                .offer_durable(
+                    binding,
+                    worth_foundational::facade::WorldDurableJournal::Branches,
+                )
+                .inspect_err(|_| {})
+                .map_err(Denial::Journal),
+            None => Ok(None),
+        };
+        let _offer = match _offer {
+            Ok(offer) => offer,
+            Err(denial) => {
+                permit.proven_no_effect();
+                return Err(denial);
+            }
+        };
         let journaled = Journaled::new(false);
         let navigate = || {
             self.navigate_relational(request, expected, target, |relational| {
@@ -132,7 +159,8 @@ where
                 return Err(denial);
             }
         };
-        permit.install(successor);
+        permit.install(successor, &admission);
+        admission.published();
         Ok(observation)
     }
 

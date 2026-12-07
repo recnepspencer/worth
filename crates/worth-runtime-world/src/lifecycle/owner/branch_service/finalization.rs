@@ -24,6 +24,8 @@ pub(super) struct ForkedBranchInstallation {
     pub(super) attempt: ReservedBranchCreationAttempt,
     pub(super) progress: CompositeAttemptProgress,
     pub(super) successor_basis: AdmittedCompositeRuntimeWorldBasis,
+    /// The fork's admission, taken before any owner forked.
+    pub(super) admitted: crate::head_move::HeadMoveAdmission,
 }
 
 pub(super) fn install_forked_branch<D, I, E, Ctx, T>(

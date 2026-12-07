@@ -9,8 +9,8 @@ use super::*;
 use crate::lifecycle::{RuntimeWorldHomeBranchCreationRequest, RuntimeWorldPreparationService};
 use crate::publication::{ActiveAttemptCustody, RuntimeWorldCancellationToken};
 use crate::recovery::ProductUnpublishedCause;
-use state::{CreationPhase, DurableCreationNativeSource};
 pub(crate) use state::WorldDurableCreationCustody;
+use state::{CreationPhase, DurableCreationNativeSource};
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
     D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
@@ -23,7 +23,9 @@ where
         request: RuntimeWorldHomeBranchCreationRequest,
         cancellation: &RuntimeWorldCancellationToken,
     ) -> Result<RuntimeWorldBranchCreationOutcome, RuntimeWorldBranchAdmissionDenial> {
-        let custody = self.prepare_durable_creation(execution, request, cancellation)?;
+        let admitted = self.admit_fork(&request.source, &request.intent)?;
+        let mut custody = self.prepare_durable_creation(execution, request, cancellation)?;
+        custody.return_commit_admission(admitted);
         self.drive_durable_creation(execution, custody, cancellation)
     }
     pub(super) fn drive_durable_creation(

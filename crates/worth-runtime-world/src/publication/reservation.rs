@@ -10,7 +10,7 @@ use super::{
 #[path = "reservation/capacities.rs"]
 mod capacities;
 
-pub(crate) use capacities::{ReservedAttemptCapacities, ReservedAttemptCapacityInputs};
+pub(crate) use capacities::{HeadMoves, ReservedAttemptCapacities, ReservedAttemptCapacityInputs};
 
 /// Component calls have one fixed order. A current-read condition guards only
 /// Native's prepared memory cutover; no guard spans preparation, owning cleanup,

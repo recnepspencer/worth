@@ -16,6 +16,7 @@ impl ProductBranchRegistry {
     pub(crate) fn retire(
         &self,
         observed: &ProductBranchObservation,
+        admitted: &crate::head_move::HeadMoveAdmission,
     ) -> Result<
         (
             ProductBranchReferenceCell,
@@ -44,7 +45,7 @@ impl ProductBranchRegistry {
             .get(branch)
             .expect("the observed incarnation was checked under the registry guard")
             .cell
-            .retire(observed.move_decision())
+            .retire(observed.move_decision(), admitted)
             .map_err(|denial| match denial {
                 ProductBranchReferenceCellDenial::Protection(denial) => {
                     ProductBranchRegistryDenial::Protection(denial)

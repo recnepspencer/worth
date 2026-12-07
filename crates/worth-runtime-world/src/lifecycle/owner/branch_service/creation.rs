@@ -32,6 +32,7 @@ where
     T: Copy + Ord + Send + Sync + 'static,
 {
     let generation = super::fork_generation(&source)?;
+    let admitted = owner.admit_fork(&source, &intent)?;
     let name = intent.name().clone();
     let mut reservation = owner
         .state
@@ -80,6 +81,7 @@ where
                 attempt,
                 progress,
                 successor_basis,
+                admitted,
             },
             cancellation,
         ),

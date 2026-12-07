@@ -18,7 +18,7 @@ fn retiring_cell_rejects_fresh_live_observation_during_in_flight_and_recovery_re
 
     // Enter RetirementInFlight (pending Branches append).
     let (permit, retiring_snapshot) = cell
-        .begin_durable_retirement(None)
+        .begin_durable_retirement(None, &crate::head_move::without_provider())
         .expect("enter RetirementInFlight");
     assert_eq!(retiring_snapshot.selected_commit(), prior.selected_commit());
     assert!(cell.is_retired_or_retiring());
@@ -48,7 +48,7 @@ fn retiring_cell_rejects_fresh_live_observation_during_in_flight_and_recovery_re
 
     // Dropping an armed permit (indeterminate append) enters RetirementRecoveryRequired.
     let (indeterminate_permit, _) = cell
-        .begin_durable_retirement(None)
+        .begin_durable_retirement(None, &crate::head_move::without_provider())
         .expect("re-enter RetirementInFlight");
     drop(indeterminate_permit);
     assert!(cell.is_retired_or_retiring());

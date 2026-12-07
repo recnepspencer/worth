@@ -85,6 +85,7 @@ fn staged_entries_ride_in_the_led_publication_as_one_wal_member() {
 
 #[derive(Default)]
 struct Follower {
+    mandatory: bool,
     refuse: bool,
     /// Payload bytes of the one entry it supplies.
     bytes: usize,
@@ -93,6 +94,10 @@ struct Follower {
 }
 
 impl OrderedJournalFollower for Follower {
+    fn is_mandatory(&self) -> bool {
+        self.mandatory
+    }
+
     fn follow(
         &self,
         lead: &OrderedJournalLead,
@@ -139,7 +144,10 @@ fn a_refusing_follower_writes_nothing_and_an_admitting_one_commits_with_its_lead
         "the stage keeps waiting"
     );
     assert_holds(serving, commits(), 0);
-    let admitting = Arc::new(Follower::default());
+    let admitting = Arc::new(Follower {
+        mandatory: true,
+        ..Follower::default()
+    });
     let _scope = serving.scope_journal_follower(commits(), admitting.clone());
     let before = mutations(serving);
     serving
@@ -264,12 +272,15 @@ fn a_split_led_publication_declines_a_follower_beyond_one_batch_and_keeps_its_co
 }
 
 #[test]
-fn unused_nested_follower_withdraws_without_consuming_the_outer_offer() {
+fn mandatory_follower_cannot_be_shadowed_or_reused() {
     let world = PhysicalResidencyStoreWorld::initialize_for_recovery("scoped-led-follower")
         .expect("journal store");
     let serving = world.serving();
     let placement = world.placement();
-    let outer = Arc::new(Follower::default());
+    let outer = Arc::new(Follower {
+        mandatory: true,
+        ..Follower::default()
+    });
     let inner = Arc::new(Follower {
         refuse: true,
         ..Follower::default()
@@ -277,6 +288,12 @@ fn unused_nested_follower_withdraws_without_consuming_the_outer_offer() {
     let _outer_scope = serving.scope_journal_follower(commits(), outer.clone());
     {
         let _inner_scope = serving.scope_journal_follower(commits(), inner.clone());
+        let refused = serving.publish_led(commits(), lead(1, 0, placement), (1, [1; 32]), None);
+        assert!(matches!(
+            refused,
+            Err(OrderedJournalBundleFailure::FollowerRefused { .. })
+        ));
+        assert_holds(serving, commits(), 0);
     }
     serving
         .publish_led(commits(), lead(1, 0, placement), (1, [1; 32]), None)
@@ -287,4 +304,81 @@ fn unused_nested_follower_withdraws_without_consuming_the_outer_offer() {
         Some(OrderedJournalFollowerFate::Committed(_))
     ));
     assert_holds(serving, transitions(), 1);
+    let second = serving.publish_led(commits(), lead(2, 0, placement), (2, [2; 32]), None);
+    assert!(matches!(
+        second,
+        Err(OrderedJournalBundleFailure::FollowerRefused { .. })
+    ));
+    assert_holds(serving, commits(), 1);
+}
+
+#[test]
+fn mandatory_follower_beyond_batch_limit_refuses_the_entire_member() {
+    let world = PhysicalResidencyStoreWorld::initialize_for_recovery_with_wal_segment_bytes(
+        "mandatory-led-batch-limit",
+        std::num::NonZeroU64::new(64 << 20).unwrap(),
+    )
+    .expect("journal store");
+    let serving = world.serving();
+    let placement = world.placement();
+    let predecessor = stage(serving, ledger(), 1, 0, placement);
+    let limit = serving.ordered_journal_batch_bytes() as usize;
+    let follower = Arc::new(Follower {
+        mandatory: true,
+        bytes: 64 << 10,
+        ..Follower::default()
+    });
+    let _scope = serving.scope_journal_follower(commits(), follower.clone());
+    let before = mutations(serving);
+    let result = serving.publish_led(
+        commits(),
+        lead(1, limit - (64 << 10), placement),
+        (1, [1; 32]),
+        None,
+    );
+    assert!(matches!(
+        result,
+        Err(OrderedJournalBundleFailure::FollowerRefused { .. })
+    ));
+    assert_eq!(mutations(serving), before);
+    assert_eq!(predecessor.fate(), OrderedJournalStagedFate::Staged);
+    assert_eq!(
+        *follower.fate.lock().unwrap(),
+        Some(OrderedJournalFollowerFate::ProvenNoEffect)
+    );
+    assert_holds(serving, commits(), 0);
+    assert_holds(serving, transitions(), 0);
+}
+
+#[test]
+fn mandatory_follower_refuses_a_full_stage_without_advancing_the_lead() {
+    let world = PhysicalResidencyStoreWorld::initialize_for_recovery("mandatory-led-stage-limit")
+        .expect("journal store");
+    let serving = world.serving();
+    let placement = world.placement();
+    let maximum = worth_store::physical_runtime::MAXIMUM_STAGED_ENTRIES;
+    let tickets: Vec<_> = (1..=maximum as u64)
+        .map(|position| stage(serving, ledger(), position, 0, placement))
+        .collect();
+    let follower = Arc::new(Follower {
+        mandatory: true,
+        ..Follower::default()
+    });
+    let _scope = serving.scope_journal_follower(commits(), follower.clone());
+    let before = mutations(serving);
+    let result = serving.publish_led(commits(), lead(1, 0, placement), (1, [1; 32]), None);
+    assert!(matches!(
+        result,
+        Err(OrderedJournalBundleFailure::FollowerRefused { .. })
+    ));
+    assert_eq!(mutations(serving), before);
+    assert!(tickets
+        .iter()
+        .all(|ticket| ticket.fate() == OrderedJournalStagedFate::Staged));
+    assert_eq!(
+        *follower.fate.lock().unwrap(),
+        Some(OrderedJournalFollowerFate::ProvenNoEffect)
+    );
+    assert_holds(serving, commits(), 0);
+    assert_holds(serving, transitions(), 0);
 }

@@ -12,6 +12,8 @@ pub enum RuntimeWorldBranchRetirementDenial {
     /// The request stopped after submission, so the branch remains fenced
     /// until recovery decides the fate of the original journal frame.
     PendingRequest(worth_execution::WorkCeilingDenial),
+    /// The installed cross-branch admission refused the retirement.
+    CrossBranchRefused,
 }
 
 use worth_execution::report::{DenialClass, Disposition, ReportCode, Reportable, RetryHint};
@@ -41,6 +43,7 @@ impl Reportable for RuntimeWorldBranchRetirementDenial {
             Self::Request(cause) => cause.denial_class(),
             Self::Protection(cause) => cause.denial_class(),
             Self::PendingRequest(_) => DenialClass::Indeterminate,
+            Self::CrossBranchRefused => DenialClass::Invariant,
         }
     }
 
@@ -53,6 +56,7 @@ impl Reportable for RuntimeWorldBranchRetirementDenial {
             Self::Request(cause) => cause.disposition(),
             Self::Protection(cause) => cause.disposition(),
             Self::PendingRequest(_) => Disposition::Escalate,
+            Self::CrossBranchRefused => Disposition::Final,
         }
     }
 
@@ -70,6 +74,10 @@ impl Reportable for RuntimeWorldBranchRetirementDenial {
             }
             Self::Request(cause) => cause.report_code(),
             Self::Protection(cause) => cause.report_code(),
+            Self::CrossBranchRefused => {
+                ReportCode::new("world.branch_retirement.cross_branch_refused")
+                    .expect("static report code")
+            }
             Self::PendingRequest(_) => ReportCode::new("world.branch_retirement.pending_request")
                 .expect("static report code"),
         }
@@ -84,6 +92,7 @@ impl Reportable for RuntimeWorldBranchRetirementDenial {
             Self::Protection(cause) => cause.diagnostic_summary(),
             Self::Request(_) => "The execution request did not complete branch retirement.",
             Self::PendingRequest(_) => "Recovery must settle the submitted branch retirement.",
+            Self::CrossBranchRefused => "The installed cross-branch admission refused retirement.",
         }
     }
 }

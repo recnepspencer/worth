@@ -6,6 +6,7 @@ use worth_store_ordered_journal::facade::{
     RELATIONAL_CANONICAL_COMMITS,
 };
 
+pub(crate) const GLOBAL_REACHABILITY_JOURNAL: &str = "home.global-reachability";
 pub(crate) const HOME_ANCHOR: &str = "home";
 pub(crate) const CHECKPOINT_ANCHOR: &str = "home.checkpoint";
 pub(crate) const RELATIONAL_INITIAL_INPUTS_ANCHOR: &str = "relational.initial-inputs";
@@ -14,6 +15,7 @@ pub(crate) const RELATIONAL_INITIAL_INPUTS_ANCHOR: &str = "relational.initial-in
 pub(crate) enum HomeJournalAdmission {
     Native,
     GlobalNative,
+    GlobalReachability,
     Signal,
     World,
     Transition,
@@ -32,7 +34,7 @@ pub(crate) struct HomeJournal {
     pub(crate) admission: HomeJournalAdmission,
 }
 
-pub(crate) const HOME_JOURNALS: [HomeJournal; 15] = [
+pub(crate) const HOME_JOURNALS: [HomeJournal; 16] = [
     HomeJournal {
         name: "home.transitions",
         admission: HomeJournalAdmission::Transition,
@@ -44,6 +46,10 @@ pub(crate) const HOME_JOURNALS: [HomeJournal; 15] = [
     HomeJournal {
         name: GLOBAL_RELATIONAL_CANONICAL_COMMITS,
         admission: HomeJournalAdmission::GlobalNative,
+    },
+    HomeJournal {
+        name: GLOBAL_REACHABILITY_JOURNAL,
+        admission: HomeJournalAdmission::GlobalReachability,
     },
     HomeJournal {
         name: RELATIONAL_BRANCH_TRANSITIONS,
@@ -97,7 +103,7 @@ pub(crate) const HOME_JOURNALS: [HomeJournal; 15] = [
 
 pub(crate) fn registry() -> OrderedJournalRegistry {
     OrderedJournalRegistry::declare(
-        3,
+        4,
         &HOME_JOURNALS.map(|journal| journal.name),
         &[
             HOME_ANCHOR,

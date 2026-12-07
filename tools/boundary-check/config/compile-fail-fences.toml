@@ -47,6 +47,24 @@ expected_codes = ["E0271"]
 law = "Global actions execute through the session's global handle."
 
 [[fences]]
+id = "p1.cross_branch_projection_requires_ability"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-decl/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-decl/src/truth_class_contract/cross_branch_ability.rs"
+expected_codes = []
+law = "Cross-branch projections require an explicit ability."
+
+[[fences]]
+id = "p1.map_entity_forbids_global_or_sibling_reader"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-decl/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-decl/src/truth_class_contract/cross_branch_mapping_scope.rs"
+expected_codes = ["E0050"]
+law = "Entity mapping receives only an entity identity and its own row delta."
+
+[[fences]]
 id = "m4.head_view_forbids_history_access"
 milestone = "store-m4"
 phase = "M4.0"

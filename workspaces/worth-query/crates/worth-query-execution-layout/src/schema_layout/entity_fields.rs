@@ -13,6 +13,18 @@ pub struct WorthQueryEntityFieldLayout<'layout> {
 }
 
 impl WorthQueryPrimaryGraphLayout {
+    /// Every installed field as `(entity, field layout)`, in canonical order.
+    pub fn all_fields(&self) -> impl Iterator<Item = (&str, WorthQueryEntityFieldLayout<'_>)> {
+        self.fields.iter().map(|((entity, aspect, field), layout)| {
+            let field = WorthQueryEntityFieldLayout {
+                aspect,
+                field,
+                locator: &layout.locator,
+            };
+            (entity.as_str(), field)
+        })
+    }
+
     /// Every installed field of `entity`. Bounded by the entity's declared
     /// fields; a range read of the field table, no scan of other entities.
     pub fn entity_fields<'layout>(

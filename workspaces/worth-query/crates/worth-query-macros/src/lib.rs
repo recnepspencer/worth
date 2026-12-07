@@ -49,6 +49,7 @@ mod binary_value;
 mod case;
 mod component_set;
 mod context;
+mod cross_branch_projection;
 #[cfg(test)]
 mod derive_contract_tests;
 mod derived;
@@ -130,6 +131,12 @@ pub fn derive_worth_query_record(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(WorthQueryOneOf, attributes(worth_query))]
 pub fn derive_worth_query_one_of(input: TokenStream) -> TokenStream {
     expand(input, one_of::expand)
+}
+
+/// Declares the schema and explicit global ability for a cross-branch projection.
+#[proc_macro_derive(WorthCrossBranchProjection, attributes(worth_query))]
+pub fn derive_worth_cross_branch_projection(input: TokenStream) -> TokenStream {
+    expand(input, cross_branch_projection::expand)
 }
 
 /// Declares a query result row's slots, result shape and projection.

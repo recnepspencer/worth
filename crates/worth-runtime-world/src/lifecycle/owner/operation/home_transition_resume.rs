@@ -170,6 +170,7 @@ where
                 claim.record.commit.clone(),
                 claim.record.identity.clone(),
                 operation,
+                self.state.head_moves.get().cloned(),
             );
             let custody = ActiveAttemptCustody::reactivate_open(
                 claim.record.attempt.clone(),

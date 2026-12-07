@@ -25,6 +25,8 @@ pub enum WorldDurablePublicationDenial {
     OriginalSignalEvidenceRequired,
     Medium(WorldDurableMediumDenial),
     MovementAdmission,
+    /// The installed cross-branch admission refused the commit's head move.
+    CrossBranch(crate::head_move::WorldHeadMoveRefusal),
     EvidenceRequired,
     Indeterminate,
     CancelledAfterEffect,
@@ -204,11 +206,28 @@ impl WorldPendingDurablePublication {
         mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> WorldDurablePublicationOutcome {
-        match self
+        // Each try offers a freshly admitted plan with the occurrence record;
+        // a withdrawn offer settles its plan without effect.
+        let (expected, commit) = (
+            self.ready.expected_head.clone(),
+            Arc::clone(&self.ready.commit),
+        );
+        let offer = self
             .ready
             .custody
-            .advance_durable_occurrence(&self.binding, &self.subject, execution)
-        {
+            .offer_durable_commit(&expected, &commit, &self.binding);
+        let _offer = match offer {
+            Ok(offer) => offer,
+            Err(cause) => return self.ready.durable_recovery(cause),
+        };
+        let advanced =
+            self.ready
+                .custody
+                .advance_durable_occurrence(&self.binding, &self.subject, execution);
+        if advanced.is_err() {
+            self.ready.custody.forget_commit_admission();
+        }
+        match advanced {
             Ok(()) => {
                 let late = if self.cancellation.is_cancelled() {
                     crate::publication::CompositeLateCancellationPosture::RequestedAfterProductMovement
@@ -315,6 +334,11 @@ crate::denial_report::world_denial_report!(WorldDurablePublicationDenial, "durab
         (Indeterminate, Escalate)
     ),
     Self::Medium(cause) => ("medium", "The durable medium refused World publication.", (from cause)),
+    Self::CrossBranch(_) => (
+        "cross_branch",
+        "The installed cross-branch admission refused the head move.",
+        (Invariant, Final)
+    ),
     Self::MovementAdmission => (
         "movement_admission",
         "Admission refused the durable World product movement.",

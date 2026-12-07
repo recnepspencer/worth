@@ -140,6 +140,15 @@ where
         let (cell, snapshot) =
             self.issue_reused_head(branch.clone(), lifecycle, generation, Arc::clone(&commit))?;
         let observation = self.issue_reused_observation(snapshot, commit, observation_capacity)?;
+        // The reused reference holds its source's branch: same contributions.
+        let admitted = crate::head_move::admit_head_move(
+            self.state.head_moves.get(),
+            &crate::head_move::planned_fork_head_move(
+                &source,
+                &crate::branch::RelationalBranchCreationPlan::ReuseExact,
+            ),
+        )
+        .map_err(|_| RuntimeWorldBranchAdmissionDenial::CrossBranchRefused)?;
 
         #[cfg(test)]
         install_control::pause_before_source_guarded_install(self.owner_identity());
@@ -150,8 +159,10 @@ where
                 lifecycle,
                 &mut Some(cell.with_purpose(purpose)),
                 cancellation,
+                &admitted,
             )
             .map_err(|failure| map_source_install_denial(failure.denial))?;
+        admitted.published();
         drop(operation);
         Ok(observation)
     }
@@ -255,6 +266,29 @@ fn map_registry_denial(
         | ProductBranchRegistryDenial::NameAlreadyInstalled => {
             RuntimeWorldBranchAdmissionDenial::DuplicateName
         }
+    }
+}
+
+impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
+where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
+    /// Admits a fork before any component owner forks.
+    pub(super) fn admit_fork(
+        &self,
+        source: &ProductBranchObservation,
+        intent: &crate::branch::ProductBranchCreationIntent,
+    ) -> Result<crate::head_move::HeadMoveAdmission, RuntimeWorldBranchAdmissionDenial> {
+        let plans = intent
+            .plans()
+            .ok_or(RuntimeWorldBranchAdmissionDenial::PlansOmitted)?;
+        crate::head_move::admit_head_move(
+            self.state.head_moves.get(),
+            &crate::head_move::planned_fork_head_move(source, plans.relational()),
+        )
+        .map_err(|_| RuntimeWorldBranchAdmissionDenial::CrossBranchRefused)
     }
 }
 

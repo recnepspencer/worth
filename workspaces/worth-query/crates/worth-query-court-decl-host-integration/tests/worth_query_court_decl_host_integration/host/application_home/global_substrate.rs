@@ -1,4 +1,5 @@
 //! Global records are live everywhere, while their writes and grants are isolated.
+mod cross_branch;
 mod recovery;
 mod schema;
 mod trace;

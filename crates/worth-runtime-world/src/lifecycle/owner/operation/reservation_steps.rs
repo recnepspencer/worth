@@ -235,6 +235,7 @@ pub(super) struct ReservedAttemptAssembly {
     pub(super) expected_head: ProductBranchObservation,
     pub(super) deadline: Option<RuntimeWorldInstant>,
     pub(super) operation: RuntimeWorldOperationReservation,
+    pub(super) head_moves: crate::publication::HeadMoves,
 }
 
 /// Bind the issued identities and the held capacities into the linear attempt.
@@ -264,6 +265,7 @@ pub(super) fn assemble_reserved_attempt(
         expected_head,
         deadline,
         operation,
+        head_moves,
     } = assembly;
     let capacities = resources_to_capacities(
         ReservedPublicationResources {
@@ -278,6 +280,7 @@ pub(super) fn assemble_reserved_attempt(
         commit_identity,
         product_unpublished_identity,
         operation,
+        head_moves,
     );
     ReservedCompositePublicationAttempt::new(
         attempt_identity,
@@ -295,6 +298,7 @@ pub(super) fn resources_to_capacities(
     commit_identity: CompositeCommitIdentity,
     product_unpublished_identity: ProductUnpublishedOwnerEffectsIdentity,
     operation: RuntimeWorldOperationReservation,
+    head_moves: crate::publication::HeadMoves,
 ) -> ReservedAttemptCapacities {
     let ReservedPublicationResources {
         history,
@@ -320,5 +324,6 @@ pub(super) fn resources_to_capacities(
         reserved_publication_capacity,
         history,
         operation,
+        head_moves,
     })
 }

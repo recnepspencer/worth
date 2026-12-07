@@ -47,6 +47,17 @@ pub fn relational_branch_observation(
             },
         );
     }
+    let branch_id = FoundationalBranchId::new(relational_branch_reference_name(
+        runtime_instance_id,
+        branch_name,
+    ))?;
+    Ok(RelationalBranchReferenceObservation::new(
+        branch_id, target, generation,
+    ))
+}
+
+/// The reference-observation name of `branch_name` in one Relational runtime.
+pub fn relational_branch_reference_name(runtime_instance_id: u64, branch_name: &str) -> String {
     let runtime_digits = runtime_instance_id
         .checked_ilog10()
         .map_or(1, |digits| digits as usize + 1);
@@ -58,10 +69,7 @@ pub fn relational_branch_observation(
     let mut name = String::with_capacity(length);
     write!(&mut name, "relational/{runtime_instance_id}/{branch_name}")
         .expect("writing a branch identity into String cannot fail");
-    let branch_id = FoundationalBranchId::new(name)?;
-    Ok(RelationalBranchReferenceObservation::new(
-        branch_id, target, generation,
-    ))
+    name
 }
 
 impl From<FoundationalBranchIdConstructionDenial>

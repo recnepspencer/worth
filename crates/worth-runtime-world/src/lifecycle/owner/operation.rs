@@ -137,6 +137,7 @@ where
             expected_head,
             deadline,
             operation,
+            head_moves: self.state.head_moves.get().cloned(),
         }))
     }
 
@@ -238,10 +239,10 @@ where
         if !self.owner_is_present()
             || (initial_state == RuntimeWorldOperationState::Preparing
                 && self
-                .state
-                .branches
-                .root_recovery_required
-                .load(std::sync::atomic::Ordering::Acquire))
+                    .state
+                    .branches
+                    .root_recovery_required
+                    .load(std::sync::atomic::Ordering::Acquire))
             || close.state() != super::super::close::RuntimeWorldCloseState::Open
         {
             return Err(());

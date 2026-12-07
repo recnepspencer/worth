@@ -1,0 +1,158 @@
+//! A cross-branch invariant judges every head move, whichever API moves it.
+pub(super) mod projection;
+
+use super::world::*;
+use std::sync::Arc;
+use worth_query_host::facade::branches::{BranchEntry, BranchName};
+
+fn opened(
+    path: Option<&std::path::Path>,
+    initialize: bool,
+) -> (World, Arc<projection::Projection>) {
+    let world = World::open(path, initialize);
+    let projection = world.projection.clone();
+    world
+        .home
+        .install_cross_branch_projection(&projection)
+        .expect("the projection installs from the opened heads");
+    (world, projection)
+}
+
+fn cut(world: &World, name: &str) -> Result<BranchEntry, String> {
+    let owner = world.session(OWNER);
+    let branches = owner.branches();
+    let main = branches.observe(owner.branch()).unwrap();
+    branches
+        .create_branch(
+            owner.branch(),
+            &BranchName::new(name).unwrap(),
+            main.revision(),
+        )
+        .map_err(|denial| format!("{denial:?}"))
+}
+
+fn enable(session: &Session<'_>, enabled: bool) -> Result<(), String> {
+    session
+        .run(super::schema::branched::EnableGrant {
+            key: KEYS[0].to_owned(),
+            enabled,
+        })
+        .map(drop)
+        .map_err(|refusal| format!("{refusal:?}"))
+}
+
+fn enabled_grants(projection: &projection::Projection) -> usize {
+    projection.referenced_by(&KEYS[0].to_owned())
+}
+
+#[test]
+fn a_commit_that_exceeds_capacity_across_branches_is_refused() {
+    for path in [None, Some(super::directory())] {
+        let (world, projection) = opened(path.as_deref(), true);
+        let branch = cut(&world, BRANCH)
+            .expect("forking the seeded head fits")
+            .branch();
+        let holder = world.session(BRANCH_ONLY);
+        enable(&world.session(BRANCH_ONLY).on_branch(branch), true)
+            .expect("one enabled grant fits");
+        assert_eq!(enabled_grants(&projection), 1);
+
+        let refused = enable(&holder, true).expect_err("a second enabled grant exceeds one");
+        assert!(refused.contains("capacity_exceeded"), "{refused}");
+        assert_eq!(
+            enabled_grants(&projection),
+            1,
+            "the refused commit moved no head"
+        );
+    }
+}
+
+#[test]
+fn undoing_a_release_that_would_exceed_capacity_is_refused() {
+    for path in [None, Some(super::directory())] {
+        // The owner's seeded grant on `right` allows two enabled branches.
+        let (world, projection) = opened(path.as_deref(), true);
+        let right = || KEYS[1].to_owned();
+        let branch = cut(&world, BRANCH).unwrap().branch();
+        assert_eq!(
+            projection.referenced_by(&right()),
+            2,
+            "the fork inherited the grant"
+        );
+        let on_branch = world.session(OWNER).on_branch(branch);
+        on_branch
+            .run(super::schema::branched::EnableGrant {
+                key: right(),
+                enabled: false,
+            })
+            .expect("the owner releases the branch's grant");
+        cut(&world, "b2").expect("the released grant left room for another fork");
+        assert_eq!(projection.referenced_by(&right()), 2);
+
+        let steps = on_branch.undo();
+        let head = steps.cursor().unwrap().head;
+        let undone = steps.undo(head);
+        assert!(
+            undone.is_err(),
+            "undo would enable a third grant: {undone:?}"
+        );
+        assert_eq!(projection.referenced_by(&right()), 2);
+        assert_eq!(
+            on_branch.undo().cursor().unwrap().head,
+            head,
+            "the branch head did not move"
+        );
+    }
+}
+
+#[test]
+fn a_fork_inherits_contributions_and_deleting_a_branch_releases_them() {
+    for path in [None, Some(super::directory())] {
+        let (world, projection) = opened(path.as_deref(), true);
+        let holder = world.session(BRANCH_ONLY);
+        enable(&holder, true).unwrap();
+        cut(&world, BRANCH).expect_err("the fork would inherit a second grant");
+        assert_eq!(
+            enabled_grants(&projection),
+            1,
+            "the refused fork installed no head"
+        );
+
+        enable(&holder, false).unwrap();
+        let branch = cut(&world, BRANCH).expect("a fork without the grant fits");
+        enable(&world.session(BRANCH_ONLY).on_branch(branch.branch()), true).unwrap();
+        assert_eq!(enabled_grants(&projection), 1);
+        world
+            .session(OWNER)
+            .branches()
+            .delete_branch(&BranchName::new(BRANCH).unwrap())
+            .expect("the owner deletes the branch");
+        assert_eq!(
+            enabled_grants(&projection),
+            0,
+            "deleting the branch released its grant"
+        );
+        enable(&holder, true).expect("the released capacity is available again");
+    }
+}
+
+#[test]
+fn reopening_rebuilds_the_projection_from_heads_and_keeps_judging() {
+    let path = super::directory();
+    let lease = worth_query_testkit_host::facade::host::checkpoint_capture::lease(128 << 20);
+    let request = worth_execution::ExecutionRequest::leased(&lease);
+    {
+        let (world, _) = opened(Some(&path), true);
+        let branch = cut(&world, BRANCH).unwrap().branch();
+        enable(&world.session(BRANCH_ONLY).on_branch(branch), true).unwrap();
+        world.home.close(&request).unwrap().reclaim();
+    }
+    let (reopened, projection) = opened(Some(&path), false);
+    assert_eq!(
+        enabled_grants(&projection),
+        1,
+        "the rebuild found the branch's grant"
+    );
+    let refused = enable(&reopened.session(BRANCH_ONLY), true).unwrap_err();
+    assert!(refused.contains("capacity_exceeded"), "{refused}");
+}

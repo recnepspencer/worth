@@ -8,6 +8,7 @@ impl ProductBranchRegistryReservation {
         lifecycle: ProductBranchIncarnation,
         cell: &mut Option<ProductBranchReferenceCell>,
         permit: &mut crate::branch::WorldProductCreationPermit,
+        _admitted: &crate::head_move::HeadMoveAdmission,
     ) -> crate::branch::WorldCreationCellRetirement {
         let snapshot = cell
             .as_ref()

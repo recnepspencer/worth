@@ -9,6 +9,7 @@ mod deadline;
 mod descriptor;
 mod discard;
 mod frame_encoding;
+mod global_reachability;
 mod global_relational;
 mod historical_cursor;
 mod home_branch_custody;

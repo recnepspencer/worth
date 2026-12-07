@@ -40,6 +40,7 @@ impl ForkedBranchFinalization {
             attempt,
             progress,
             successor_basis,
+            admitted,
         } = installation;
         let (_, results) = progress
             .into_ready_results()
@@ -51,6 +52,7 @@ impl ForkedBranchFinalization {
         );
         let mut custody = parts.custody;
         let commit = custody.prepare_commit(successor_basis, &results);
+        custody.return_commit_admission(admitted);
         Self {
             branch,
             lifecycle,
