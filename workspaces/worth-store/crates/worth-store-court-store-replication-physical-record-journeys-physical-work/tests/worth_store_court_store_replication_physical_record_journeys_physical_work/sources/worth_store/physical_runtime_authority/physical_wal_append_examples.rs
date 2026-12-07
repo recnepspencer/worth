@@ -1,10 +1,10 @@
 use worth_proof::NonEmpty;
 use worth_store::physical_runtime::certification::CertificationPhysicalRecordSubmission;
 use worth_store::physical_runtime::{
-    IndeterminatePhysicalWalGroupAppend, PhysicalWalAppendFailureCause,
-    PhysicalWalGroupAppendContinuation, PhysicalWalGroupAppendFailureCause,
-    PhysicalWalGroupAppendOutcome, PreparedPhysicalMutation, RejectedPhysicalDurabilityGroup,
-    SealedPhysicalDurabilityGroupMembers, WalAppendedPhysicalMutation,
+    IndeterminatePhysicalWalGroupAppend, PhysicalWalGroupAppendContinuation,
+    PhysicalWalGroupAppendFailureCause, PhysicalWalGroupAppendOutcome, PreparedPhysicalMutation,
+    RejectedPhysicalDurabilityGroup, SealedPhysicalDurabilityGroupMembers,
+    WalAppendedPhysicalMutation,
 };
 enum WalGroupAppendDecision {
     #[expect(
@@ -112,18 +112,6 @@ fn synchronize_wal_group(
     }
 }
 
-fn blocked_dependency_keeps_its_signal_classification(
-    cause: &PhysicalWalAppendFailureCause,
-) -> bool {
-    match cause {
-        PhysicalWalAppendFailureCause::DependencyBlocked { class, condition } => {
-            let _exact_signal_cause = (*class, *condition);
-            true
-        }
-        _ => false,
-    }
-}
-
 use worth_store::physical_runtime::PhysicalRecordSubmission;
 
 fn inspect_wal_append(
@@ -150,10 +138,5 @@ fn inspect_wal_append(
 }
 
 pub(crate) fn main() {
-    let _ = (
-        append_wal_group,
-        synchronize_wal_group,
-        blocked_dependency_keeps_its_signal_classification,
-        inspect_wal_append,
-    );
+    let _ = (append_wal_group, synchronize_wal_group, inspect_wal_append);
 }

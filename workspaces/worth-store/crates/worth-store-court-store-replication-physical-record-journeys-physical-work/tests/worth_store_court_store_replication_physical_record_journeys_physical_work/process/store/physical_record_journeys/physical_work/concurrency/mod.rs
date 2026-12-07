@@ -259,8 +259,8 @@ fn close_waits_for_a_dispatched_execution_capability_before_disposal() {
             "C5_PREDICATE:duplicate-work-registry: close used a registry disjoint from active execution"
         );
         assert!(
-            !progress.reached(worth_store::physical_runtime::PhysicalStoreClosePhase::SignalDisposed),
-            "C5_PREDICATE:duplicate-work-registry: Signal disposed before the canonical execution registry drained"
+            !progress.reached(worth_store::physical_runtime::PhysicalStoreClosePhase::ResidencyClosed),
+            "C5_PREDICATE:duplicate-work-registry: residency closed before the canonical execution registry drained"
         );
         gate.release();
         (effect.join().unwrap().unwrap(), closing.join().unwrap())
@@ -367,14 +367,14 @@ fn cancellation_and_dispatch_have_one_atomic_physical_winner() {
                 );
                 assert_eq!(effects, 1);
                 assert_eq!(
-                    cancellation.obligation(),
+                    cancellation,
                     worth_store::physical_runtime::PhysicalEffectObligation::SettlementContinues
                 );
             }
             Err(worth_store::physical_runtime::PhysicalWorkPreEffectDenial::ConsumerCancelled) => {
                 assert_eq!(effects, 0);
                 assert_eq!(
-                    cancellation.obligation(),
+                    cancellation,
                     worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched
                 );
             }

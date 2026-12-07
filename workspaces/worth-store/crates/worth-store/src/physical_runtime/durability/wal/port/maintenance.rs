@@ -9,8 +9,8 @@ use crate::physical_runtime::{
     instance::RecordSchedulerReservationDenial, PhysicalExecutorCommand,
     PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalSchedulerDenial,
     PhysicalWalAppendFailureCause, PhysicalWalAppendScope, PhysicalWalBarrierScope,
-    PhysicalWalFrameWriteDisposition, PhysicalWorkAdmission, PhysicalWorkReadiness,
-    PhysicalWorkScheduler, PhysicalWorkSettlementEvidence,
+    PhysicalWalFrameWriteDisposition, PhysicalWorkAdmission, PhysicalWorkScheduler,
+    PhysicalWorkSettlementEvidence,
 };
 
 #[path = "maintenance/barrier_command.rs"]
@@ -211,19 +211,10 @@ pub(super) fn prepare_wal_frame_command(
         &runtime.health,
     )
     .map_err(PhysicalWalAppendFailureCause::PreEffect)?;
-    let ready = match runtime
-        .signal
+    let ready = runtime
+        .readiness
         .request(admitted)
-        .map_err(PhysicalWalAppendFailureCause::PreEffect)?
-    {
-        PhysicalWorkReadiness::Ready(ready) => ready,
-        PhysicalWorkReadiness::Blocked(blocked) => {
-            return Err(PhysicalWalAppendFailureCause::DependencyBlocked {
-                class: blocked.class(),
-                condition: blocked.condition(),
-            })
-        }
-    };
+        .map_err(PhysicalWalAppendFailureCause::PreEffect)?;
     let (reservation, backend) = if commit_critical {
         port.scheduler
             .commit_wal_append(port.record.scheduler_security(), scope.byte_count())
@@ -235,8 +226,8 @@ pub(super) fn prepare_wal_frame_command(
         RecordSchedulerReservationDenial::Admission(denial) => {
             PhysicalWalAppendFailureCause::SchedulerReservationDenied(denial)
         }
-        RecordSchedulerReservationDenial::OwedBackgroundTurn => {
-            PhysicalWalAppendFailureCause::Scheduler(PhysicalSchedulerDenial::OwedBackgroundTurn)
+        RecordSchedulerReservationDenial::Executor(refusal) => {
+            PhysicalWalAppendFailureCause::Scheduler(PhysicalSchedulerDenial::Executor(refusal))
         }
     })?;
     let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None)

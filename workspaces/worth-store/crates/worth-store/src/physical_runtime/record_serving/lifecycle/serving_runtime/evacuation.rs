@@ -22,9 +22,9 @@
 //! cancelling it would orphan that arena's file.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
 
 use super::ServingPhysicalRuntime;
+use crate::physical_runtime::executor::MaintenanceScope;
 use crate::physical_runtime::record_serving::publication::ExtentCopyResidue;
 use crate::physical_runtime::{
     AdmittedRecordPlacementPolicy, PhysicalArenaEvacuationPreparationOutcome as Outcome,
@@ -32,6 +32,7 @@ use crate::physical_runtime::{
     PhysicalMutationIdempotencyKey, PhysicalMutationIdempotencyMaterial, PhysicalMutationOutcome,
     PhysicalMutationRequest, PhysicalRecordSubmission, RecordAppendDenial, RecordAppendError,
 };
+use worth_execution::WorkCeilingDenial;
 
 /// Producer polls one pass may spend scanning routes for a source extent.
 const SCAN_POLLS: usize = 1024;
@@ -76,54 +77,38 @@ impl ServingPhysicalRuntime {
             worth_execution::WorkCeilingDenial,
         ),
     > {
-        use worth_execution::WorkCeilingDenial;
         let mut pass = PhysicalArenaEvacuationPass {
             moved_extents: 0,
             end: PhysicalArenaEvacuationPassEnd::Idle,
         };
-        let stepped = super::request_lease::with_request_lease(request, |lease| {
-            request.run_native_with_checkpoint(|context| {
-                let interruption = context
-                    .retain_interruption_view(lease)
-                    .ok()
-                    .map(std::sync::Arc::new);
-                let mut admit = || {
-                    if context.has_accounting() {
-                        context.checkpoint(1)
-                    } else {
-                        context.poll()
-                    }
-                    .map_err(WorkCeilingDenial::Stopped)
-                };
-                self.evacuate_checked(
-                    placement,
-                    max_moves,
-                    &mut pass,
-                    &mut admit,
-                    interruption.as_ref(),
-                )
+        let stepped = self
+            .run_maintenance(request, |scope| {
+                self.evacuate_checked(placement, max_moves, &mut pass, scope)
             })
-        })
-        .and_then(|stepped| stepped)
-        .map_err(|stop| (pass, stop))?;
-        stepped.0.map_err(|stop| (pass, stop))?;
-        Ok(pass)
+            .map_err(|stop| (pass, stop))?;
+        match stepped {
+            Ok(Ok(())) => Ok(pass),
+            Ok(Err(stop)) => Err((pass, stop)),
+            Err(_refusal) => {
+                pass.end = PhysicalArenaEvacuationPassEnd::Refused;
+                Ok(pass)
+            }
+        }
     }
 
-    fn evacuate_checked<Stop>(
+    fn evacuate_checked(
         &self,
         placement: AdmittedRecordPlacementPolicy,
         max_moves: u64,
         pass: &mut PhysicalArenaEvacuationPass,
-        admit: &mut impl FnMut() -> Result<(), Stop>,
-        interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> Result<(), Stop> {
+        scope: &mut MaintenanceScope<'_>,
+    ) -> Result<(), WorkCeilingDenial> {
         if max_moves == 0 {
             pass.end = PhysicalArenaEvacuationPassEnd::BudgetExhausted;
             return Ok(());
         }
         let submission = self.record_submission();
-        match self.settle_copy_residue(&submission, admit, interruption)? {
+        match self.settle_copy_residue(&submission, scope)? {
             Residue::Clear => {}
             Residue::Moved => pass.moved_extents += 1,
             Residue::Deferred => {
@@ -146,7 +131,7 @@ impl ServingPhysicalRuntime {
             };
             let mut polled = None;
             for _ in 0..SCAN_POLLS {
-                admit()?;
+                scope.admit()?;
                 let Some(request) = mutation_request(&key) else {
                     break;
                 };
@@ -180,7 +165,7 @@ impl ServingPhysicalRuntime {
                     return Ok(());
                 }
             };
-            match self.move_extent(&submission, progress.phase, admit, interruption)? {
+            match self.move_extent(&submission, progress.phase, scope)? {
                 MoveOutcome::Moved => pass.moved_extents += 1,
                 MoveOutcome::Deferred => {
                     pass.end = PhysicalArenaEvacuationPassEnd::BudgetExhausted;
@@ -189,7 +174,7 @@ impl ServingPhysicalRuntime {
                 MoveOutcome::Refused => {
                     // Settle what the refused move left now, when budget allows,
                     // so the next pass starts clean either way.
-                    self.settle_copy_residue(&submission, admit, interruption)?;
+                    self.settle_copy_residue(&submission, scope)?;
                     pass.end = PhysicalArenaEvacuationPassEnd::Refused;
                     return Ok(());
                 }
@@ -202,19 +187,18 @@ impl ServingPhysicalRuntime {
     /// and otherwise parking it as `Held` without writing `Kind::Cancelled`).
     /// Exhausting `COPY_ADVANCES` or hitting a caller stop leaves the copy live
     /// for the next pass to resume.
-    fn move_extent<Stop>(
+    fn move_extent(
         &self,
         submission: &PhysicalRecordSubmission,
         mut phase: PhysicalExtentCopyPhase,
-        admit: &mut impl FnMut() -> Result<(), Stop>,
-        interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> Result<MoveOutcome, Stop> {
+        scope: &mut MaintenanceScope<'_>,
+    ) -> Result<MoveOutcome, WorkCeilingDenial> {
         for _ in 0..COPY_ADVANCES {
             if phase == PhysicalExtentCopyPhase::ReadyForAdoption {
                 break;
             }
             // A stopped caller leaves the copy live; the next pass resumes it.
-            admit()?;
+            scope.admit()?;
             match submission.advance_extent_copy() {
                 Ok(next) => phase = next.phase,
                 Err(RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure)) => {
@@ -239,7 +223,7 @@ impl ServingPhysicalRuntime {
             return Ok(MoveOutcome::Refused);
         }
         Ok(
-            if self.settle_copy_residue(submission, admit, interruption)? == Residue::Clear {
+            if self.settle_copy_residue(submission, scope)? == Residue::Clear {
                 MoveOutcome::Moved
             } else {
                 MoveOutcome::Refused
@@ -251,23 +235,21 @@ impl ServingPhysicalRuntime {
     /// evacuation copy, or cancels an unpublished copy on a published arena
     /// (a published copy refuses cancellation) and finalizes it across
     /// covering checkpoints.
-    fn settle_copy_residue<Stop>(
+    fn settle_copy_residue(
         &self,
         submission: &PhysicalRecordSubmission,
-        admit: &mut impl FnMut() -> Result<(), Stop>,
-        interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> Result<Residue, Stop> {
+        scope: &mut MaintenanceScope<'_>,
+    ) -> Result<Residue, WorkCeilingDenial> {
         match submission.extent_copy_residue() {
             ExtentCopyResidue::None => return Ok(Residue::Clear),
             ExtentCopyResidue::Busy | ExtentCopyResidue::Held => return Ok(Residue::Blocked),
             ExtentCopyResidue::Resume(phase) => {
-                return match self.move_extent(submission, phase, admit, interruption)? {
+                return match self.move_extent(submission, phase, scope)? {
                     MoveOutcome::Moved => Ok(Residue::Moved),
                     MoveOutcome::Deferred => Ok(Residue::Deferred),
                     MoveOutcome::Refused => {
                         if submission.extent_copy_residue() == ExtentCopyResidue::Settle {
-                            let _ =
-                                self.finish_settle_obligation(submission, admit, interruption)?;
+                            let _ = self.finish_settle_obligation(submission, scope)?;
                         }
                         Ok(Residue::Blocked)
                     }
@@ -275,21 +257,18 @@ impl ServingPhysicalRuntime {
             }
             ExtentCopyResidue::Settle => {}
         }
-        Ok(
-            if self.finish_settle_obligation(submission, admit, interruption)? {
-                Residue::Clear
-            } else {
-                Residue::Blocked
-            },
-        )
+        Ok(if self.finish_settle_obligation(submission, scope)? {
+            Residue::Clear
+        } else {
+            Residue::Blocked
+        })
     }
 
-    fn finish_settle_obligation<Stop>(
+    fn finish_settle_obligation(
         &self,
         submission: &PhysicalRecordSubmission,
-        admit: &mut impl FnMut() -> Result<(), Stop>,
-        interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> Result<bool, Stop> {
+        scope: &mut MaintenanceScope<'_>,
+    ) -> Result<bool, WorkCeilingDenial> {
         match submission.cancel_extent_copy() {
             Ok(PhysicalExtentCopyResolutionProgress::Resolved) => return Ok(true),
             Ok(PhysicalExtentCopyResolutionProgress::AwaitingCheckpoint { .. })
@@ -297,8 +276,8 @@ impl ServingPhysicalRuntime {
             Err(_) => return Ok(false),
         }
         for _ in 0..FINALIZE_CHECKPOINTS {
-            admit()?;
-            let Some(checkpoint) = self.maintenance_checkpoint(interruption) else {
+            scope.admit()?;
+            let Some(checkpoint) = self.maintenance_checkpoint(scope) else {
                 return Ok(false);
             };
             match submission.finalize_extent_copy(&checkpoint) {
@@ -360,9 +339,9 @@ pub(super) fn fresh_material(domain: &[u8; 8]) -> [u8; 32] {
     let mut material = [0u8; 32];
     material[..8].copy_from_slice(domain);
     material[8..16].copy_from_slice(&ATTEMPT.fetch_add(1, Ordering::Relaxed).to_le_bytes());
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
+    let nanos = worth_execution::time::system_time_sampler()
+        .wall()
+        .map_or(0, |wall| u128::from(wall.unix_nanos()));
     material[16..32].copy_from_slice(&nanos.to_le_bytes());
     material
 }

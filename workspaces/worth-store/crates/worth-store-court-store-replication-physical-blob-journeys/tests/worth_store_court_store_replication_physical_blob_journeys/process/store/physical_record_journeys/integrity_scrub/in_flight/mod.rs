@@ -38,26 +38,32 @@ fn cancel_after_effect_keeps_live_resources_and_the_completed_window() {
             ),
         target.declared_bytes() as u64
     );
-    assert!(matches!(
-        second.next_window(),
-        worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::Deferred(
-            worth_store::physical_runtime::PhysicalIntegrityScrubDeferral::AnotherWindowActive
-        )
-    ));
+    let (second_done, second_finished) = std::sync::mpsc::channel();
+    let waiter = std::thread::spawn(move || {
+        let progress = second.next_window();
+        second_done.send(()).unwrap();
+        progress
+    });
+    assert!(
+        second_finished
+            .recv_timeout(std::time::Duration::from_millis(50))
+            .is_err(),
+        "a second scrub window waits for the active window"
+    );
     cancellation.cancel();
     gate.release();
     let (mut first, observation) = worker.join().unwrap();
     assert!(
         matches!(observation, worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation) if observation.counters.completed_windows == 1 && observation.counters.acquired_bytes == target.declared_bytes() as u64)
     );
+    assert!(matches!(
+        waiter.join().unwrap(),
+        worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(_)
+    ));
     assert!(
         matches!(first.next_window(), worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::Cancelled(counters) if counters.completed_windows == 1)
     );
     assert_released(&serving);
-    assert!(matches!(
-        second.next_window(),
-        worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(_)
-    ));
     serving.close();
 }
 

@@ -4,6 +4,7 @@ use crate::physical_runtime::{PhysicalExecutorCommand, PhysicalExecutorDispatch}
 
 mod arena_presence;
 mod checkpoint;
+mod effect_door;
 mod inspection_read;
 mod metadata_read;
 mod publication;
@@ -23,9 +24,11 @@ pub use yieldpoint::{
     CertificationPhysicalExecutionCheckpoint, CertificationPhysicalExecutionPauseGate,
 };
 
-/// Sole owner of the qualified media route used by physical work.
+/// Sole owner of the qualified media route used by physical work. Every
+/// effect it dispatches passes the instance executor `io` first.
 pub(in crate::physical_runtime) struct PhysicalWorkExecutor {
     media: QualifiedFilesystemMedia,
+    io: std::sync::Arc<crate::physical_runtime::executor::PhysicalExecutor>,
     recovery: crate::physical_runtime::work::PhysicalEffectJournal,
     arenas: arena_presence::ExtentArenaPresence,
     #[cfg(feature = "certification-test-authority")]
@@ -33,10 +36,14 @@ pub(in crate::physical_runtime) struct PhysicalWorkExecutor {
 }
 
 impl PhysicalWorkExecutor {
-    pub(super) fn new(media: QualifiedFilesystemMedia) -> Self {
+    pub(super) fn new(
+        media: QualifiedFilesystemMedia,
+        io: std::sync::Arc<crate::physical_runtime::executor::PhysicalExecutor>,
+    ) -> Self {
         let recovery = crate::physical_runtime::work::PhysicalEffectJournal::new(&media);
         Self {
             media,
+            io,
             recovery,
             arenas: arena_presence::ExtentArenaPresence::new(),
             #[cfg(feature = "certification-test-authority")]
@@ -84,11 +91,9 @@ impl PhysicalWorkExecutor {
                 self.dispatch_publication_write(command)
             }
             PhysicalExecutorCommand::NewArtifact(command) => self.dispatch_new_artifact(command),
-            PhysicalExecutorCommand::PublicationEffect(command) => {
-                self.dispatch_publication_effect(command, false)
-            }
-            PhysicalExecutorCommand::RootPublicationEffect(command) => {
-                self.dispatch_publication_effect(command, true)
+            PhysicalExecutorCommand::PublicationEffect(command)
+            | PhysicalExecutorCommand::RootPublicationEffect(command) => {
+                self.dispatch_publication_effect(command)
             }
             PhysicalExecutorCommand::ResidencyWriteback(command) => {
                 self.dispatch_residency_writeback(command)

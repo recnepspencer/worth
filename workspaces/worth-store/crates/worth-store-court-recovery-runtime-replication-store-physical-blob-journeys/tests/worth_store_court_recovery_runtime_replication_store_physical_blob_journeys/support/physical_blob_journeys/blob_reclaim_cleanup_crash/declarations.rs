@@ -155,14 +155,9 @@ pub(crate) fn child(root: &Path, role: &str) {
                 serving.pause_physical_mutation_at(worth_store::physical_runtime::production::PhysicalMutationCheckpoint::BeforeEffectCutover);
             reservation_gate.release();
             await_cleanup_seam(&drop_gate, "original drop before group seal");
-            serving
-                .certification_advance_physical_signal_clock(
-                    worth_signal::facade::ClockAdvanceRequest::new(
-                        worth_signal::facade::ClockDomain::MonotonicExecution,
-                        worth_signal::facade::ClockTick::new(5_000),
-                    ),
-                )
-                .unwrap();
+            serving.certification_elapse_next_mutation_deadline(
+                worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(5_000).unwrap(),
+            );
             drop_gate.release();
         });
         first.wait()

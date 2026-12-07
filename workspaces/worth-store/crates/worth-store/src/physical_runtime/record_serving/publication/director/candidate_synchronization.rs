@@ -55,11 +55,9 @@ impl RecordPublicationDirector {
             |index| self.root_work.execute(scopes[index]),
             |result| !synchronized(result),
             is_pre_effect_capacity_deferral,
-            || {
-                if let Some(runtime) = self.runtime.upgrade() {
-                    runtime.submission.await_abandonment_idle();
-                }
-            },
+            // A deferred synchronization's capacity lease was released when
+            // it dropped, so the serial drain needs nothing to settle first.
+            || {},
         )
     }
 
@@ -115,7 +113,7 @@ fn is_pre_effect_capacity_deferral(
                     PhysicalInstanceForegroundAdmissionDenial::Foreground(
                         ForegroundReservationAdmissionDenial::InsufficientCapacity(_)
                     )
-                ) | RecordSchedulerReservationDenial::OwedBackgroundTurn
+                ) | RecordSchedulerReservationDenial::Executor(_)
             )
             | PhysicalRootPublicationWorkFailure::Scheduler(
                 PhysicalSchedulerDenial::EffectSlotsExhausted

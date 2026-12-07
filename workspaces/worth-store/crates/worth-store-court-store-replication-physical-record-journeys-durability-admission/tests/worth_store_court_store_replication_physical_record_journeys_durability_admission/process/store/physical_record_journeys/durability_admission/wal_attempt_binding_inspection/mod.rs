@@ -47,7 +47,8 @@ fn real_wal_attempt_binding_is_independently_decoded_and_substitution_hostile() 
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key.clone(),
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000)
+                        .unwrap(),
                 ),
             ),
         )

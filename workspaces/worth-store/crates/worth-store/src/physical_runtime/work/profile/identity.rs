@@ -1,10 +1,7 @@
-use super::{
-    PhysicalSignalAspectDeclaration, PhysicalSignalAspectRole, PhysicalSignalPolicySelection,
-    PhysicalWorkCapacity, PHYSICAL_ASYNC_CAPABILITIES,
-};
+use super::{PhysicalSignalAspectDeclaration, PhysicalSignalAspectRole, PhysicalWorkCapacity};
 use sha2::{Digest, Sha256};
 
-const PROFILE_DOMAIN: &[u8] = b"worth-store.physical-signal-profile.v5";
+const PROFILE_DOMAIN: &[u8] = b"worth-store.physical-work-profile.v6";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PhysicalSignalProfileIdentity(pub(super) [u8; 32]);
@@ -26,13 +23,6 @@ pub(super) fn profile_identity(
     for authority in security_authorities {
         digest.update(authority);
     }
-    digest.update((PHYSICAL_ASYNC_CAPABILITIES.len() as u64).to_le_bytes());
-    for capability in PHYSICAL_ASYNC_CAPABILITIES {
-        digest.update([family_code(capability.family())]);
-        digest.update(capability.contract_id().to_le_bytes());
-        digest.update(capability.max_payload_bytes().to_le_bytes());
-    }
-    PhysicalSignalPolicySelection::update_profile_identity(&mut digest);
     digest.update((aspects.len() as u64).to_le_bytes());
     for aspect in aspects {
         update_aspect(&mut digest, aspect);
@@ -51,20 +41,6 @@ pub(super) fn profile_identity(
     PhysicalSignalProfileIdentity(digest.finalize().into())
 }
 
-const fn family_code(family: super::PhysicalWorkSignalFamily) -> u8 {
-    match family {
-        super::PhysicalWorkSignalFamily::ReadFault => 1,
-        super::PhysicalWorkSignalFamily::ExactWriteback => 2,
-        super::PhysicalWorkSignalFamily::Publication => 3,
-        super::PhysicalWorkSignalFamily::Lifecycle => 4,
-        super::PhysicalWorkSignalFamily::WalAppend => 5,
-        super::PhysicalWorkSignalFamily::DurabilityBarrier => 6,
-        super::PhysicalWorkSignalFamily::CheckpointCapture => 7,
-        super::PhysicalWorkSignalFamily::RootPublication => 8,
-        super::PhysicalWorkSignalFamily::WalReclamation => 9,
-    }
-}
-
 fn update_aspect(digest: &mut Sha256, aspect: &PhysicalSignalAspectDeclaration) {
     let contract = aspect.contract();
     digest.update((contract.aspect_key().as_str().len() as u64).to_le_bytes());
@@ -77,16 +53,7 @@ fn update_aspect(digest: &mut Sha256, aspect: &PhysicalSignalAspectDeclaration) 
     }]);
     digest.update(aspect.families().bits().to_le_bytes());
     match aspect.partition() {
-        Some(partition) => {
-            digest.update([1]);
-            let segments = partition.path().segments();
-            digest.update((segments.len() as u64).to_le_bytes());
-            for segment in segments {
-                digest.update((segment.len() as u64).to_le_bytes());
-                digest.update(segment.as_bytes());
-            }
-            digest.update([super::aspect_bindings::coverage_code(partition.coverage())]);
-        }
+        Some(partition) => partition.update_digest(digest),
         None => digest.update([0]),
     }
 }

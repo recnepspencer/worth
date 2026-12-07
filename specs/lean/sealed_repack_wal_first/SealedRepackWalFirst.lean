@@ -31,7 +31,7 @@ Mirrors (worth-store)
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/retirement_progression.rs:40-56 sha256:a8c01673aa49129718fa625be92538b99ece54a18bb3ec8c23c62218825453a1
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/retirement_progression.rs:167-176 sha256:de216634497921b23f8f9095ce8967aa53fca18099e92eed954c92d9164b633c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/covering_witness.rs:26-37 sha256:4bb54326f5e0f8d02d514af3e0b81af3557048d5b9475b3f1724d3a25e26f45b
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/maintenance_checkpoint.rs:43-47 sha256:5b1438e8d14c72a4ecf85b2762c80c67389daeb0b07f9caf6ff40b1e60de1b0b
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/maintenance_checkpoint.rs:44-48 sha256:5b1438e8d14c72a4ecf85b2762c80c67389daeb0b07f9caf6ff40b1e60de1b0b
 
 Model.
 

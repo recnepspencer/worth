@@ -6,10 +6,9 @@
 //! repack of a generation it covers needs none, and becomes the covering
 //! witness the next reclaim pass starts from.
 
-use std::sync::Arc;
-
 use super::evacuation::fresh_material;
 use super::ServingPhysicalRuntime;
+use crate::physical_runtime::executor::MaintenanceScope;
 use crate::physical_runtime::{
     CompletedPhysicalCheckpoint, PhysicalCheckpointDeadline, PhysicalCheckpointIdempotencyKey,
     PhysicalCheckpointOutcome, PhysicalCheckpointRequest,
@@ -18,12 +17,14 @@ use worth_proof::TransitionOutcome;
 
 impl ServingPhysicalRuntime {
     /// A completed fuzzy Store checkpoint, or `None` when it did not
-    /// complete. It observes `interruption`, so the caller's cancellation or
+    /// complete. Only a maintenance pass completes one: it observes the
+    /// scope's interruption, so the funding request's cancellation or
     /// deadline ends it instead of a wait past them.
     pub(super) fn maintenance_checkpoint(
         &self,
-        interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
+        scope: &MaintenanceScope<'_>,
     ) -> Option<CompletedPhysicalCheckpoint> {
+        let interruption = scope.interruption();
         if interruption.is_some_and(|view| view.check_live().is_err()) {
             return None;
         }

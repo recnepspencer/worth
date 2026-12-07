@@ -17,9 +17,8 @@ use crate::physical_runtime::{
     record_serving::RecordWorkAdmission,
     PhysicalDurabilityObservation, PhysicalEffectRecoveryObligation, PhysicalExecutorCommand,
     PhysicalMutationWorkRequest, PhysicalSchedulerDemand, PhysicalWorkAdmission,
-    PhysicalWorkExecution, PhysicalWorkReadiness, PhysicalWorkScheduler,
-    PhysicalWorkSettlementEvidence, SealedPhysicalDurabilityGroupMembers,
-    WalDurablePhysicalMutationMembers,
+    PhysicalWorkExecution, PhysicalWorkScheduler, PhysicalWorkSettlementEvidence,
+    SealedPhysicalDurabilityGroupMembers, WalDurablePhysicalMutationMembers,
 };
 
 #[derive(Clone)]
@@ -142,19 +141,10 @@ impl PhysicalWalGroupBarrierPort {
             &runtime.health,
         )
         .map_err(PhysicalWalGroupBarrierFailureCause::PreEffect)?;
-        let ready = match runtime
-            .signal
+        let ready = runtime
+            .readiness
             .request(admitted)
-            .map_err(PhysicalWalGroupBarrierFailureCause::PreEffect)?
-        {
-            PhysicalWorkReadiness::Ready(ready) => ready,
-            PhysicalWorkReadiness::Blocked(blocked) => {
-                return Err(PhysicalWalGroupBarrierFailureCause::DependencyBlocked {
-                    class: blocked.class(),
-                    condition: blocked.condition(),
-                });
-            }
-        };
+            .map_err(PhysicalWalGroupBarrierFailureCause::PreEffect)?;
         let (reservation, backend) = self
             .scheduler
             .commit_wal_durability_barrier(self.record.scheduler_security())
@@ -162,9 +152,9 @@ impl PhysicalWalGroupBarrierPort {
                 RecordSchedulerReservationDenial::Admission(denial) => {
                     PhysicalWalGroupBarrierFailureCause::SchedulerReservationDenied(denial)
                 }
-                RecordSchedulerReservationDenial::OwedBackgroundTurn => {
+                RecordSchedulerReservationDenial::Executor(refusal) => {
                     PhysicalWalGroupBarrierFailureCause::Scheduler(
-                        crate::physical_runtime::PhysicalSchedulerDenial::OwedBackgroundTurn,
+                        crate::physical_runtime::PhysicalSchedulerDenial::Executor(refusal),
                     )
                 }
             })?;
@@ -196,10 +186,7 @@ impl PhysicalWalGroupBarrierPort {
         else {
             return indeterminate(appended, PhysicalEffectRecoveryObligation::Cleared);
         };
-        let settled = match self
-            .execution
-            .execute_physical_work_posting_settlement(command)
-        {
+        let settled = match self.execution.execute_physical_work_settled(command) {
             Ok(settled) => settled,
             Err(cause) => {
                 return PhysicalWalGroupBarrierOutcome::BarrierNotStarted {

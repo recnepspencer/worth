@@ -6,17 +6,15 @@ use worth_store_physical_backend::{
 };
 use worth_store_physical_format::PhysicalCheckpointIdentity;
 
-use crate::physical_runtime::recovery_coordination::settlement::{
-    scheduler_posture, settle, signal_completion_is_terminal,
-};
+use crate::physical_runtime::recovery_coordination::settlement::{scheduler_posture, settle};
 use crate::physical_runtime::work::{
     CompletedPhysicalCheckpointAction, IndeterminatePhysicalCheckpointAction,
     PhysicalCheckpointRecoveryAction, PhysicalCheckpointWorkAction, PhysicalCheckpointWorkScope,
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
-    PhysicalMutationWorkRequest, PhysicalRetryPayload,
+    PhysicalMutationWorkRequest,
 };
 use crate::physical_runtime::{
-    PhysicalSchedulerDemand, PhysicalWorkAdmission, PhysicalWorkReadiness, PhysicalWorkScheduler,
+    PhysicalSchedulerDemand, PhysicalWorkAdmission, PhysicalWorkScheduler,
     PhysicalWorkSchedulerPosture,
 };
 
@@ -52,7 +50,7 @@ pub(super) fn remove(
         BackendRecoveryCleanupRemovalOutcome::Completed(completed) => {
             let scheduler = execute_ready_queue_plan(plan, completed.queue());
             let posture = scheduler_posture(&scheduler);
-            let signal = settle(
+            settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,
@@ -68,9 +66,7 @@ pub(super) fn remove(
                     PhysicalEffectRecoveryObligation::Cleared,
                 ),
             );
-            if posture == PhysicalWorkSchedulerPosture::Executed
-                && signal_completion_is_terminal(signal)
-            {
+            if posture == PhysicalWorkSchedulerPosture::Executed {
                 RecoveryCheckpointResidueOutcome::Removed {
                     candidate: admitted.candidate,
                     candidate_digest: admitted.candidate_digest,
@@ -83,20 +79,17 @@ pub(super) fn remove(
             let scheduler = denied
                 .queue()
                 .map(|queue| scheduler_posture(&execute_ready_queue_plan(plan, queue)));
-            let signal = settle(
+            settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,
                     PhysicalExecutorOutcome::DeniedBeforeEffect {
                         failure: denied.failure(),
-                        retry: PhysicalRetryPayload::Checkpoint { payload: None },
                     },
                     PhysicalEffectRecoveryObligation::Cleared,
                 ),
             );
-            if scheduler.is_some_and(|posture| posture != PhysicalWorkSchedulerPosture::Executed)
-                || !signal_completion_is_terminal(signal)
-            {
+            if scheduler.is_some_and(|posture| posture != PhysicalWorkSchedulerPosture::Executed) {
                 RecoveryCheckpointResidueOutcome::Indeterminate
             } else {
                 RecoveryCheckpointResidueOutcome::DeniedBeforeEffect(
@@ -106,7 +99,7 @@ pub(super) fn remove(
         }
         BackendRecoveryCleanupRemovalOutcome::Indeterminate(indeterminate) => {
             let _scheduler = execute_ready_queue_plan(plan, indeterminate.queue());
-            let _signal = settle(
+            settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,
@@ -162,26 +155,8 @@ fn admit_execution(
             .cancel_before_dispatch(receipt_identity);
         RecoveryCheckpointResidueDenial::Admission
     })?;
-    let ready = match coordination.signal.request(admitted) {
-        Ok(PhysicalWorkReadiness::Ready(ready)) => ready,
-        Ok(PhysicalWorkReadiness::Blocked(blocked)) => {
-            let identity = blocked.intent().identity();
-            let route = blocked.authority().binding();
-            match blocked.into_revalidation_parts() {
-                Some((_, request)) => {
-                    cancel(
-                        coordination,
-                        crate::physical_runtime::PhysicalWorkConsumerHandle::new(
-                            identity, request, route,
-                        ),
-                    );
-                }
-                _ => {
-                    let _ = coordination.submission.cancel_before_dispatch(identity);
-                }
-            }
-            return Err(RecoveryCheckpointResidueDenial::Admission);
-        }
+    let ready = match coordination.readiness.request(admitted) {
+        Ok(ready) => ready,
         Err(_) => {
             let _ = coordination
                 .submission
@@ -237,5 +212,4 @@ fn cancel(
     let _ = coordination
         .submission
         .cancel_before_dispatch(consumer.identity());
-    let _ = coordination.signal.cancel(consumer);
 }

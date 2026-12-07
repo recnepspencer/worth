@@ -1,4 +1,3 @@
-use worth_signal::facade::MAX_ASPECTS;
 use worth_store_aspect_native::StoreAspectContractAdmission;
 
 use super::{
@@ -12,7 +11,6 @@ pub enum PhysicalWorkProfileDenial {
     DependencyProjectionMaskAbsent,
     OutputMutationMaskAbsent,
     WorkFamilySetEmpty,
-    SignalAspectCapacityExceeded,
 }
 
 #[derive(Debug, Clone)]
@@ -55,13 +53,7 @@ impl PhysicalWorkProfileDeclaration {
         let mut security_authorities = security_authorities.into_iter().collect::<Vec<_>>();
         security_authorities.sort_unstable();
         security_authorities.dedup();
-        let mut aspects = Vec::new();
-        for aspect in source {
-            if aspects.len() == MAX_ASPECTS {
-                return Err(PhysicalWorkProfileDenial::SignalAspectCapacityExceeded);
-            }
-            aspects.push(aspect);
-        }
+        let mut aspects = source.into_iter().collect::<Vec<_>>();
         for aspect in &aspects {
             if aspect.families().is_empty() {
                 return Err(PhysicalWorkProfileDenial::WorkFamilySetEmpty);
@@ -144,6 +136,6 @@ impl PhysicalWorkProfileDeclaration {
 impl Default for PhysicalWorkProfileDeclaration {
     fn default() -> Self {
         Self::from_security_authorities([], [])
-            .expect("empty physical work profile is within Signal capacity")
+            .expect("an empty physical work profile declares no aspect")
     }
 }

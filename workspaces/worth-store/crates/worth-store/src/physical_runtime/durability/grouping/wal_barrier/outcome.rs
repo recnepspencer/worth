@@ -1,4 +1,3 @@
-use worth_signal::facade::{AsyncNodeAdmissionClass, AsyncNodeConditionBlockClass};
 use worth_store_physical_backend::ArtifactTreeFailure;
 
 use super::PhysicalWalGroupBarrierDeclarationDenial;
@@ -17,10 +16,6 @@ pub enum PhysicalWalGroupBarrierFailureCause {
     SubmissionStale(crate::physical_runtime::PhysicalWorkSubmissionStale),
     SubmissionFailed(crate::physical_runtime::PhysicalWorkSubmissionFailure),
     PreEffect(PhysicalWorkPreEffectDenial),
-    DependencyBlocked {
-        class: AsyncNodeAdmissionClass,
-        condition: Option<AsyncNodeConditionBlockClass>,
-    },
     SchedulerReservationDenied(
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
     ),

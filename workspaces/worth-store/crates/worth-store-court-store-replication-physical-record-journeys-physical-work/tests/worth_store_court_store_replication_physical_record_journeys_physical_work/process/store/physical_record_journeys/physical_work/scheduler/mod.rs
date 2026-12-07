@@ -153,19 +153,10 @@ fn cancelled_ready_work_is_denied_before_scheduler_demand_admission() {
     let ready = ready_work(&serving, mutation_request);
     let consumer = ready.consumer_handle();
     let capacity_before = serving.physical_scheduler_capacity();
-    serving
-        .advance_physical_signal_clock(
-            consumer,
-            worth_signal::facade::ClockAdvanceRequest::new(
-                worth_signal::facade::ClockDomain::MonotonicExecution,
-                worth_signal::facade::ClockTick::new(1_000),
-            ),
-        )
-        .unwrap();
-    let timeout = serving.timeout_physical_work(consumer).unwrap();
+    let cancellation = serving.cancel_physical_work(consumer).unwrap();
 
     assert_eq!(
-        timeout.obligation(),
+        cancellation,
         worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched
     );
     assert!(matches!(

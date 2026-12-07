@@ -44,7 +44,6 @@ pub struct PhysicalRecoveryCleanupRemovalDenial {
     physical: Option<crate::physical_runtime::DeniedRecoveryCleanupPhysicalRemoval>,
     work: Option<crate::physical_runtime::PhysicalWorkIdentity>,
     scheduler: Option<PhysicalWorkSchedulerPosture>,
-    signal: Option<crate::physical_runtime::PhysicalSignalSettlementOutcome>,
     integrity: Option<crate::physical_runtime::RootProtocolAdmissionDenial>,
 }
 
@@ -59,19 +58,11 @@ pub enum PhysicalRecoveryCleanupRemovalIndeterminate {
     Media {
         physical: crate::physical_runtime::IndeterminateRecoveryCleanupPhysicalRemoval,
         scheduler: PhysicalWorkSchedulerPosture,
-        signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
     },
     Scheduler {
         physical: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
         revalidation: crate::physical_runtime::RecoveryCleanupArtifactRevalidationProgress,
         posture: PhysicalWorkSchedulerPosture,
-        signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
-    },
-    Signal {
-        physical: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
-        revalidation: crate::physical_runtime::RecoveryCleanupArtifactRevalidationProgress,
-        posture: PhysicalWorkSchedulerPosture,
-        outcome: crate::physical_runtime::PhysicalSignalSettlementOutcome,
     },
     Yieldpoint {
         physical: crate::physical_runtime::CompletedRecoveryCleanupPhysicalRemoval,
@@ -147,9 +138,6 @@ impl PhysicalRecoveryCleanupRemovalDenial {
     pub const fn scheduler(&self) -> Option<PhysicalWorkSchedulerPosture> {
         self.scheduler
     }
-    pub const fn signal(&self) -> Option<crate::physical_runtime::PhysicalSignalSettlementOutcome> {
-        self.signal
-    }
     pub const fn integrity(&self) -> Option<crate::physical_runtime::RootProtocolAdmissionDenial> {
         self.integrity
     }
@@ -161,9 +149,9 @@ impl PhysicalRecoveryCleanupRemovalIndeterminate {
     ) -> crate::physical_runtime::RecoveryCleanupArtifactRevalidationProgress {
         match self {
             Self::Media { physical, .. } => physical.revalidation(),
-            Self::Scheduler { revalidation, .. }
-            | Self::Signal { revalidation, .. }
-            | Self::Yieldpoint { revalidation, .. } => *revalidation,
+            Self::Scheduler { revalidation, .. } | Self::Yieldpoint { revalidation, .. } => {
+                *revalidation
+            }
         }
     }
 }

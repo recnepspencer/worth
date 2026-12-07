@@ -19,7 +19,6 @@ pub struct PhysicalIntegrityScrubCounters {
 
 #[derive(Debug, Clone, Copy)]
 pub enum PhysicalIntegrityScrubDeferral {
-    AnotherWindowActive,
     Allocation,
     SelectedRecordRead(crate::physical_runtime::record_serving::RecordReadDenial),
     SelectedRecordStream(crate::physical_runtime::record_serving::RecordStreamFailureKind),

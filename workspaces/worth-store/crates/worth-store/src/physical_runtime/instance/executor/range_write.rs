@@ -7,8 +7,8 @@ use super::recovery_obligation::scheduler_recovery;
 use super::PhysicalWorkExecutor;
 use crate::physical_runtime::{
     record_serving::residency::artifact_tree::PhysicalRecordArtifactTree,
-    work::PhysicalRetryPayload, PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch,
-    PhysicalExecutorOutcome, PhysicalWriteExecutorCommand,
+    PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
+    PhysicalWriteExecutorCommand,
 };
 
 /// Whether a durable root may read the bytes a range write replaces.
@@ -86,6 +86,7 @@ impl PhysicalWorkExecutor {
             extent_allocation: _,
         } = command;
         let durability = write_durability(work.intent().durability());
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let prepared = match &destination {
             RangeDestination::MayBeRead => self.prepare_effect_recovery(
@@ -118,6 +119,7 @@ impl PhysicalWorkExecutor {
                 durability,
             )
         };
+        drop(effect);
         if matches!(
             physical,
             ScheduledArtifactRangeWriteOutcome::DeniedBeforeEffect(_)
@@ -125,7 +127,7 @@ impl PhysicalWorkExecutor {
             // A write denied before its effect may have found its arena gone.
             self.arenas.forget(coordinate.artifact());
         }
-        let (outcome, physical_recovery) = self.classify_range_write(plan, physical, payload, role);
+        let (outcome, physical_recovery) = self.classify_range_write(plan, physical, role);
         let recovery = self.finish_effect_recovery(prepared, physical_recovery);
         Ok(PhysicalExecutorDispatch::new(dispatched, outcome, recovery))
     }
@@ -134,7 +136,6 @@ impl PhysicalWorkExecutor {
         &self,
         plan: worth_store_io_scheduler::QueueExecutionReadyPlan,
         physical: ScheduledArtifactRangeWriteOutcome,
-        payload: Box<[u8]>,
         role: PhysicalRangeWriteRole,
     ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
         match physical {
@@ -164,10 +165,7 @@ impl PhysicalWorkExecutor {
                 (outcome, recovery)
             }
             ScheduledArtifactRangeWriteOutcome::DeniedBeforeEffect(failure) => (
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: retry_payload(role, payload),
-                },
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
                 PhysicalEffectRecoveryObligation::Cleared,
             ),
             ScheduledArtifactRangeWriteOutcome::Indeterminate(failure) => (
@@ -203,12 +201,5 @@ fn write_durability(
         crate::physical_runtime::PhysicalWorkDurabilityRequirement::RootPublication => {
             unreachable!("root publication commands use the dedicated root executor")
         }
-    }
-}
-
-fn retry_payload(role: PhysicalRangeWriteRole, payload: Box<[u8]>) -> PhysicalRetryPayload {
-    match role {
-        PhysicalRangeWriteRole::ExactWrite => PhysicalRetryPayload::ExactWrite(payload),
-        PhysicalRangeWriteRole::Publication => PhysicalRetryPayload::Publication(payload),
     }
 }

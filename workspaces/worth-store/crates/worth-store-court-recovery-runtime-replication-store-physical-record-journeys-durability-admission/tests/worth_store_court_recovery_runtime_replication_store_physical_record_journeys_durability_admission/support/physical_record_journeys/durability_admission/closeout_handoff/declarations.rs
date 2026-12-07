@@ -1,5 +1,5 @@
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_signal::facade::TemporalDuration;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use {
     worth_store::physical_runtime::lower_physical_durability_performance_receipt,
     worth_store::physical_runtime::PageBasisPerformanceExpectation,

@@ -110,14 +110,6 @@ pub enum PhysicalRecoveryPublicationCommandIndeterminate {
             Option<PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>>,
         posture: crate::physical_runtime::PhysicalWorkSchedulerPosture,
     },
-    Signal {
-        stage: PhysicalRecoveryPublicationCommandStage,
-        physical: CompletedArtifactTreePublicationEffect,
-        candidates: Box<[CompletedPhysicalRecoveryPublicationCandidate]>,
-        root_protocol:
-            Option<PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>>,
-        outcome: crate::physical_runtime::PhysicalSignalSettlementOutcome,
-    },
     Yieldpoint {
         stage: PhysicalRecoveryPublicationCommandStage,
         physical: CompletedArtifactTreePublicationEffect,
@@ -131,7 +123,6 @@ pub enum PhysicalRecoveryPublicationCommandIndeterminate {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalRecoveryPublicationSettlementFailure {
     Scheduler(crate::physical_runtime::PhysicalWorkSchedulerPosture),
-    Signal(crate::physical_runtime::PhysicalSignalSettlementOutcome),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

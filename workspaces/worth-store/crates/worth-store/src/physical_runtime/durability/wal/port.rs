@@ -2,7 +2,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
-use worth_signal::facade::{AsyncNodeAdmissionClass, AsyncNodeConditionBlockClass};
 use worth_store_io_scheduler::QueueExecutionOutcome;
 use worth_store_physical_backend::ArtifactTreeFailure;
 
@@ -39,10 +38,6 @@ pub enum PhysicalWalAppendFailureCause {
     SubmissionStale(crate::physical_runtime::PhysicalWorkSubmissionStale),
     SubmissionFailed(crate::physical_runtime::PhysicalWorkSubmissionFailure),
     PreEffect(PhysicalWorkPreEffectDenial),
-    DependencyBlocked {
-        class: AsyncNodeAdmissionClass,
-        condition: Option<AsyncNodeConditionBlockClass>,
-    },
     SchedulerReservationDenied(
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
     ),
@@ -76,8 +71,6 @@ pub(in crate::physical_runtime) struct PhysicalWalAppendPort {
     >,
     #[cfg(feature = "certification-test-authority")]
     fail_next_member_before_effect: Arc<AtomicBool>,
-    #[cfg(feature = "certification-test-authority")]
-    owe_before_maintenance_barrier: Arc<AtomicBool>,
 }
 
 impl PhysicalWalAppendPort {
@@ -105,15 +98,7 @@ impl PhysicalWalAppendPort {
             publication: Arc::new(OnceLock::new()),
             #[cfg(feature = "certification-test-authority")]
             fail_next_member_before_effect: Arc::new(AtomicBool::new(false)),
-            #[cfg(feature = "certification-test-authority")]
-            owe_before_maintenance_barrier: Arc::new(AtomicBool::new(false)),
         }
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn certification_owe_before_maintenance_barrier(&self) {
-        self.owe_before_maintenance_barrier
-            .store(true, Ordering::Relaxed);
     }
 
     #[cfg(feature = "certification-test-authority")]
@@ -241,10 +226,7 @@ impl PhysicalWalAppendPort {
         reserved
             .root_projection()
             .expose_arena_reservations_to_wal();
-        let settled = match self
-            .execution
-            .execute_physical_work_posting_settlement(command)
-        {
+        let settled = match self.execution.execute_physical_work_settled(command) {
             Ok(settled) => settled,
             Err(cause) => {
                 reserved.root_projection().arena_wal_proven_no_effect();

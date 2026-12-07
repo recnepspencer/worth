@@ -40,9 +40,12 @@ mod mutation_terminal;
 mod pre_seal_cancellation;
 mod publication_retention;
 pub(in crate::physical_runtime) use publication_retention::AdmittedPublicationRetention;
+#[cfg(feature = "certification-test-authority")]
+pub(in crate::physical_runtime) use retirement_lane::RetirementLaneClaim;
 mod record_anchor_planning;
 mod record_append_fingerprint;
 mod retirement;
+mod retirement_lane;
 mod retirement_progression;
 mod retirement_release;
 pub(in crate::physical_runtime::record_serving) use arena_evacuation::ArenaEvacuationSelection;
@@ -99,7 +102,7 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     access: AdmittedRecordAccessPolicy,
     residue: RecordPublicationResidueObservation,
     preparation: Mutex<RecordPreparationState>,
-    retirement_owner: Mutex<()>,
+    retirement_owner: retirement_lane::RetirementLane,
     retirement_release: Mutex<Option<retirement_release::PendingRetirementRelease>>,
     arena_evacuation: Mutex<Option<arena_evacuation::ArenaEvacuationProgress>>,
     extent_copy: Mutex<Option<extent_copy::ExtentCopySession>>,
@@ -121,6 +124,8 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     stop_after_retirement_delete: AtomicBool,
     #[cfg(feature = "certification-test-authority")]
     fail_next_committed_frame_write: AtomicBool,
+    #[cfg(feature = "certification-test-authority")]
+    elapsed_deadline_span: std::sync::atomic::AtomicU64,
 }
 
 pub(in crate::physical_runtime) struct RecordPublicationTerminalState {
@@ -250,7 +255,7 @@ impl RecordPublicationDirector {
                 recovered_retiring_arena: None,
                 recovered_copy_destination: None,
             }),
-            retirement_owner: Mutex::new(()),
+            retirement_owner: retirement_lane::RetirementLane::default(),
             retirement_release: Mutex::new(None),
             arena_evacuation: Mutex::new(None),
             extent_copy: Mutex::new(None),
@@ -272,6 +277,8 @@ impl RecordPublicationDirector {
             stop_after_retirement_delete: AtomicBool::new(false),
             #[cfg(feature = "certification-test-authority")]
             fail_next_committed_frame_write: AtomicBool::new(false),
+            #[cfg(feature = "certification-test-authority")]
+            elapsed_deadline_span: std::sync::atomic::AtomicU64::new(0),
         });
         if director
             .seed_extent_release(&unresolved_retirements)

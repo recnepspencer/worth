@@ -50,8 +50,8 @@ fn trailing_empty_segment_from_interrupted_rotation_is_cleaned_before_reopen() {
     {
         worth_proof::TransitionOutcome::Success(serving) => serving,
         worth_proof::TransitionOutcome::Failed(inspection) => match inspection.cause() {
-            worth_store::physical_runtime::RecordBootstrapFailure::SignalConstruction(
-                worth_store::physical_runtime::PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+            worth_store::physical_runtime::RecordBootstrapFailure::WorkRuntimeConstruction(
+                worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                     worth_store::physical_runtime::PhysicalDurabilityStateReopenFailure::Wal(failure),
                 ),
             ) => panic!("MUTANT_PREDICATE:c7-trailing-empty-wal-cleanup-omitted {failure:?}"),

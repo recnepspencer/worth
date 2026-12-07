@@ -1,7 +1,6 @@
 pub(crate) use std::path::Path;
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_signal::facade::PartitionSubscription;
 pub(crate) use worth_store_security::StoreAuthorityBoundSecurityScopeReceipt;
 pub(crate) use {worth_foundational::aspects, worth_foundational::AspectContract};
 pub(crate) use {
@@ -15,15 +14,14 @@ pub(crate) use {
 };
 pub(crate) use {
     worth_store::physical_runtime::FilesystemMediaAdmission,
+    worth_store::physical_runtime::PhysicalAspectPartition,
     worth_store::physical_runtime::PhysicalMutationWorkRequest,
     worth_store::physical_runtime::PhysicalReadWorkRequest,
     worth_store::physical_runtime::PhysicalRecordOpen,
     worth_store::physical_runtime::PhysicalRuntimeAdmission,
-    worth_store::physical_runtime::PhysicalSignalAspectBindingSet,
     worth_store::physical_runtime::PhysicalSignalAspectDeclaration,
     worth_store::physical_runtime::PhysicalSignalAspectRole,
     worth_store::physical_runtime::PhysicalStore,
-    worth_store::physical_runtime::PhysicalWorkAspectDelta,
     worth_store::physical_runtime::PhysicalWorkCapacity,
     worth_store::physical_runtime::PhysicalWorkProfileDeclaration,
     worth_store::physical_runtime::PhysicalWorkScope,
@@ -50,7 +48,6 @@ pub(crate) struct MaelstromFixture {
     pub(crate) profile: PhysicalWorkProfileDeclaration,
     pub(crate) reads: [PhysicalReadWorkRequest; 2],
     pub(crate) write: PhysicalMutationWorkRequest,
-    pub(crate) read_delta: PhysicalWorkAspectDelta,
 }
 
 pub(crate) struct MaelstromPauseGates {
@@ -78,7 +75,6 @@ pub(crate) struct MaelstromSemanticBases {
     pub(crate) first_read: PhysicalWorkSemanticBasis,
     pub(crate) second_read: PhysicalWorkSemanticBasis,
     pub(crate) write: PhysicalWorkSemanticBasis,
-    pub(crate) first_read_fact: StoreAspectBoundaryFact,
 }
 
 pub(crate) fn maelstrom_fixture() -> MaelstromFixture {
@@ -101,18 +97,6 @@ pub(crate) fn maelstrom_fixture() -> MaelstromFixture {
         )
         .unwrap(),
     );
-    let profile_bindings =
-        worth_store::physical_runtime::PhysicalSignalAspectBindingSet::from_profile(
-            profile.clone(),
-        );
-    let read_delta = worth_store::physical_runtime::PhysicalWorkAspectDelta::from_boundary_fact(
-        profile_bindings
-            .binding_for_identity(&admitted.first_read.identity)
-            .unwrap(),
-        &bases.first_read_fact,
-        first_scope.clone(),
-    )
-    .unwrap();
     let reads = [
         worth_store::physical_runtime::PhysicalReadWorkRequest::new(
             first_scope,
@@ -145,7 +129,6 @@ pub(crate) fn maelstrom_fixture() -> MaelstromFixture {
         profile,
         reads,
         write,
-        read_delta,
     }
 }
 
@@ -194,20 +177,15 @@ pub(crate) fn physical_work_profile(
     worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
         bindings.security,
         [
-            read_aspect(&bindings.first_read, "bootstrap-catalog", "frame-0"),
-            read_aspect(
-                &bindings.second_read,
-                "root-manifest",
-                "generation-1-frame-0",
-            ),
+            read_aspect(&bindings.first_read, "bootstrap-catalog"),
+            read_aspect(&bindings.second_read, "root-manifest"),
             worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
                 bindings.write.admission.clone(),
                 worth_store::physical_runtime::PhysicalSignalAspectRole::DependencyAndOutput,
             )
             .with_partition(
-                worth_signal::facade::PartitionSubscription::partition_and_detail(
+                worth_store::physical_runtime::PhysicalAspectPartition::whole_partition(
                     "bootstrap-catalog",
-                    "frame-0",
                 ),
             ),
         ],
@@ -224,14 +202,13 @@ pub(crate) fn physical_work_profile(
 pub(crate) fn read_aspect(
     binding: &AdmittedBinding,
     partition: &str,
-    detail: &str,
 ) -> PhysicalSignalAspectDeclaration {
     worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
         binding.admission.clone(),
         worth_store::physical_runtime::PhysicalSignalAspectRole::Dependency,
     )
     .with_partition(
-        worth_signal::facade::PartitionSubscription::partition_and_detail(partition, detail),
+        worth_store::physical_runtime::PhysicalAspectPartition::whole_partition(partition),
     )
     .for_families(
         worth_store::physical_runtime::PhysicalWorkSignalFamilySet::only(
@@ -241,15 +218,13 @@ pub(crate) fn read_aspect(
 }
 
 pub(crate) fn semantic_bases(bindings: &MaelstromBindings) -> MaelstromSemanticBases {
-    let (first_read, first_read_fact) =
-        read_basis(&bindings.first_read, bindings.witness, "available");
+    let (first_read, _) = read_basis(&bindings.first_read, bindings.witness, "available");
     let (second_read, _) = read_basis(&bindings.second_read, bindings.witness, "available");
     let write = write_basis(&bindings.write, bindings.witness);
     MaelstromSemanticBases {
         first_read,
         second_read,
         write,
-        first_read_fact,
     }
 }
 

@@ -54,10 +54,7 @@ impl RecordPublicationDirector {
                 _ => RecordAppendDenial::PublishedLayoutDamaged,
             })?;
         let source = match selected {
-            ArenaEvacuationSelection::Idle => {
-                self.mutation.cancel_compaction_background();
-                return Ok(Outcome::Idle);
-            }
+            ArenaEvacuationSelection::Idle => return Ok(Outcome::Idle),
             ArenaEvacuationSelection::Continue => return Ok(Outcome::ScanPending),
             ArenaEvacuationSelection::ReleasePending { arena } => {
                 return Ok(Outcome::RetirementWaiting {
@@ -66,7 +63,6 @@ impl RecordPublicationDirector {
                 })
             }
             ArenaEvacuationSelection::Empty { source_root, arena } => {
-                self.mutation.cancel_compaction_background();
                 if let Err(cause) = self.prepare_empty_arena_retirement(source_root, arena) {
                     return Ok(Outcome::RetirementWaiting {
                         arena: arena.get(),

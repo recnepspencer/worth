@@ -9,8 +9,6 @@ pub(crate) fn prove_causal_work_and_resident_reuse(observations: &[ScaleObservat
                     .scan_frames
                     .saturating_add(value.scan_faults.saturating_mul(2))
             && value.scan_media_reads < value.scan_frames
-            && value.signal_clock_advance == 0
-            && value.signal_invalidation_delta == 0
     }));
 }
 
@@ -36,8 +34,6 @@ pub(crate) struct ScaleObservation {
     pub(crate) scan_media_reads: u64,
     pub(crate) scan_media_bytes: u64,
     pub(crate) scan_manifest_bytes: u64,
-    pub(crate) signal_clock_advance: u64,
-    pub(crate) signal_invalidation_delta: u64,
     pub(crate) point_allocations: usize,
     pub(crate) scan_allocations: usize,
     pub(crate) invalid_worlds: u8,

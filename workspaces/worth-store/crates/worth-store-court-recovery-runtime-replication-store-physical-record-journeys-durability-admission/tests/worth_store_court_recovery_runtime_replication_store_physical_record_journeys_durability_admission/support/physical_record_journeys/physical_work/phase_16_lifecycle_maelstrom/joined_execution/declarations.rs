@@ -5,7 +5,6 @@ pub(crate) use {
 pub(crate) use {
     worth_store::physical_runtime::PhysicalEffectObligation,
     worth_store::physical_runtime::PhysicalExecutorCommand,
-    worth_store::physical_runtime::PhysicalSignalSettlementOutcome,
     worth_store::physical_runtime::PhysicalWorkConcurrencyRelation,
     worth_store::physical_runtime::PhysicalWorkConsumerHandle,
     worth_store::physical_runtime::PhysicalWorkEffectFate,
@@ -39,7 +38,7 @@ pub(crate) struct ReorderedReadCommands {
 }
 
 pub(crate) fn execute(world: &MaelstromWorld, model: &LifecycleMaelstromModel) -> JoinedTrace {
-    let (first, second, write) = apply_one_slice_delta(world);
+    let (first, second, write) = ready_works(world);
     let denial =
         crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::deny_scheduler_breadth(&world.serving, world.fixture.reads[0].clone());
     let pre_dispatch_cancellation = prove_pre_dispatch_cancellation(
@@ -47,9 +46,9 @@ pub(crate) fn execute(world: &MaelstromWorld, model: &LifecycleMaelstromModel) -
         crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::ready_read(&world.serving, world.fixture.reads[1].clone()),
     );
     let post_dispatch_cancellation = prove_reordered_reads(world, first, second, model);
-    let retry = prove_clock_retry(world, write, model);
+    let resubmitted = prove_resubmission_after_pre_effect_failure(world, write, model);
     let writeback = prove_exact_writeback(world, model);
-    assert_causal_evidence(world, retry, writeback);
+    assert_causal_evidence(world, resubmitted, writeback);
     JoinedTrace {
         denial,
         pre_dispatch_cancellation,
@@ -57,37 +56,15 @@ pub(crate) fn execute(world: &MaelstromWorld, model: &LifecycleMaelstromModel) -
     }
 }
 
-pub(crate) fn apply_one_slice_delta(
+pub(crate) fn ready_works(
     world: &MaelstromWorld,
 ) -> (ReadyPhysicalWork, ReadyPhysicalWork, ReadyPhysicalWork) {
+    let before = world.serving.media_counters();
     let first = crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::ready_read(&world.serving, world.fixture.reads[0].clone());
     let second = crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::ready_read(&world.serving, world.fixture.reads[1].clone());
     let write = crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::ready_write(&world.serving, world.fixture.write.clone());
-    let lineages = [
-        first.signal_request(),
-        second.signal_request(),
-        write.signal_request(),
-    ];
-    let before = world.serving.media_counters();
-    world
-        .serving
-        .certification_apply_physical_aspect_delta(world.fixture.read_delta.clone())
-        .unwrap();
-    let first = revalidate(&world.serving, first);
-    let second = revalidate(&world.serving, second);
-    let write = revalidate(&world.serving, write);
-    assert_ne!(first.signal_request(), lineages[0]);
-    assert_eq!(second.signal_request(), lineages[1]);
-    assert_eq!(write.signal_request(), lineages[2]);
     assert_eq!(world.serving.media_counters(), before);
     (first, second, write)
-}
-
-pub(crate) fn revalidate(
-    serving: &ServingPhysicalRuntime,
-    ready: ReadyPhysicalWork,
-) -> ReadyPhysicalWork {
-    crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::expect_ready(serving.revalidate_physical_work(ready).unwrap())
 }
 
 pub(crate) fn prove_pre_dispatch_cancellation(
@@ -101,7 +78,7 @@ pub(crate) fn prove_pre_dispatch_cancellation(
     let before = serving.media_counters();
     let cancelled = serving.cancel_physical_work(consumer).unwrap();
     assert_eq!(
-        cancelled.obligation(),
+        cancelled,
         worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched
     );
     assert!(matches!(
@@ -140,15 +117,16 @@ pub(crate) fn prove_reordered_reads(
     cancelled
 }
 
-pub(crate) fn prove_clock_retry(
+pub(crate) fn prove_resubmission_after_pre_effect_failure(
     world: &MaelstromWorld,
     write: ReadyPhysicalWork,
     model: &LifecycleMaelstromModel,
 ) -> PhysicalWorkIdentity {
     let before = world.serving.media_counters();
-    let identity = crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::retry_write_after_clock_wake(
+    let identity = crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::resubmit_write_after_pre_effect_failure(
         &world.serving,
         write,
+        world.fixture.write.clone(),
         &world.original_writeback,
     );
     let after = world.serving.media_counters();
@@ -156,7 +134,7 @@ pub(crate) fn prove_clock_retry(
         after.attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite)
             - before
                 .attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedWrite),
-        model.retry_write_attempts
+        model.resubmitted_write_attempts
     );
     assert_eq!(
         after.completed_operations_for(
@@ -164,7 +142,7 @@ pub(crate) fn prove_clock_retry(
         ) - before.completed_operations_for(
             worth_store_physical_backend::MediaOperationRole::PositionedWrite
         ),
-        model.retry_write_completions
+        model.resubmitted_write_completions
     );
     identity
 }
@@ -195,16 +173,12 @@ pub(crate) fn prove_exact_writeback(
 
 pub(crate) fn assert_causal_evidence(
     world: &MaelstromWorld,
-    retry: PhysicalWorkIdentity,
+    resubmitted: PhysicalWorkIdentity,
     writeback: PhysicalWorkIdentity,
 ) {
     let causal = world.observer.causal().records();
-    assert!(causal.iter().any(|record| record.identity() == retry));
+    assert!(causal.iter().any(|record| record.identity() == resubmitted));
     assert!(causal.iter().any(|record| record.identity() == writeback));
-    assert!(causal.iter().all(|record| {
-        record.derived_completion()
-            != Some(worth_store::physical_runtime::PhysicalSignalSettlementOutcome::DerivedStateUnavailable)
-    }));
     let backend = causal
         .iter()
         .filter_map(|record| record.backend_operation())
@@ -252,7 +226,7 @@ pub(crate) fn execute_reordered_reads(
             .cancel_physical_work(commands.first_consumer)
             .unwrap();
         assert_eq!(
-            cancellation.obligation(),
+            cancellation,
             worth_store::physical_runtime::PhysicalEffectObligation::SettlementContinues
         );
         gates.second_read.release();

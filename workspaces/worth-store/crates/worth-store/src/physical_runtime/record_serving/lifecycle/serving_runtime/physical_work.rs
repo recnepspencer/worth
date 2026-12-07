@@ -14,58 +14,16 @@ impl ServingPhysicalRuntime {
         )
     }
 
-    pub fn physical_signal_runtime_identity(
-        &self,
-    ) -> crate::physical_runtime::PhysicalSignalRuntimeIdentity {
-        self.parts.work_runtime.signal.runtime_identity()
-    }
-
     pub fn physical_signal_profile_identity(
         &self,
     ) -> crate::physical_runtime::PhysicalSignalProfileIdentity {
-        self.parts.work_runtime.signal.profile()
+        self.parts.work_runtime.readiness.profile()
     }
 
     pub fn physical_signal_aspect_binding_observations(
         &self,
     ) -> Box<[crate::physical_runtime::PhysicalSignalAspectBindingObservation]> {
-        self.parts.work_runtime.signal.binding_observations()
-    }
-
-    pub fn physical_signal_clock_observation(
-        &self,
-    ) -> Result<
-        crate::physical_runtime::PhysicalSignalClockObservation,
-        crate::physical_runtime::PhysicalSignalClockObservationFailure,
-    > {
-        self.parts.work_runtime.signal.clock_observation()
-    }
-
-    pub fn physical_signal_observation(
-        &self,
-    ) -> Result<
-        crate::physical_runtime::PhysicalSignalObservation,
-        crate::physical_runtime::PhysicalSignalClockObservationFailure,
-    > {
-        self.parts.work_runtime.signal.observation()
-    }
-
-    pub fn apply_physical_aspect_delta(
-        &self,
-        delta: crate::physical_runtime::PhysicalWorkAspectDelta,
-    ) -> Result<(), crate::physical_runtime::PhysicalSignalDeltaApplicationFailure> {
-        self.parts.work_runtime.signal.apply_delta(delta)
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub fn certification_apply_physical_aspect_delta(
-        &self,
-        delta: crate::physical_runtime::PhysicalWorkAspectDelta,
-    ) -> Result<(), crate::physical_runtime::PhysicalSignalDeltaApplicationFailure> {
-        self.parts
-            .work_runtime
-            .signal
-            .apply_delta_for_certification(delta)
+        self.parts.work_runtime.readiness.binding_observations()
     }
 
     pub fn physical_read_submission(&self) -> crate::physical_runtime::PhysicalReadSubmission {
@@ -100,30 +58,10 @@ impl ServingPhysicalRuntime {
         &self,
         admitted: crate::physical_runtime::AdmittedPhysicalWork,
     ) -> Result<
-        crate::physical_runtime::PhysicalWorkReadiness,
+        crate::physical_runtime::ReadyPhysicalWork,
         crate::physical_runtime::PhysicalWorkPreEffectDenial,
     > {
         self.physical_work_lifecycle().request(admitted)
-    }
-
-    pub fn revalidate_physical_work(
-        &self,
-        ready: crate::physical_runtime::ReadyPhysicalWork,
-    ) -> Result<
-        crate::physical_runtime::PhysicalWorkReadiness,
-        crate::physical_runtime::PhysicalWorkPreEffectDenial,
-    > {
-        self.physical_work_lifecycle().revalidate_ready(ready)
-    }
-
-    pub fn revalidate_blocked_physical_work(
-        &self,
-        blocked: crate::physical_runtime::BlockedPhysicalWork,
-    ) -> Result<
-        crate::physical_runtime::PhysicalWorkReadiness,
-        crate::physical_runtime::PhysicalWorkPreEffectDenial,
-    > {
-        self.physical_work_lifecycle().revalidate_blocked(blocked)
     }
 
     pub fn admit_physical_scheduler_capability(
@@ -243,53 +181,10 @@ impl ServingPhysicalRuntime {
         &self,
         consumer: crate::physical_runtime::PhysicalWorkConsumerHandle,
     ) -> Result<
-        crate::physical_runtime::PhysicalWorkCancellationJoin,
+        crate::physical_runtime::PhysicalEffectObligation,
         crate::physical_runtime::PhysicalWorkCancellationFailure,
     > {
         self.physical_work_lifecycle().cancel(consumer)
-    }
-
-    pub fn schedule_physical_work_retry(
-        &self,
-        settled: &crate::physical_runtime::SettledPhysicalWork,
-    ) -> Result<
-        crate::physical_runtime::PhysicalWorkRetryScheduleOutcome,
-        crate::physical_runtime::PhysicalWorkRetryFailure,
-    > {
-        self.physical_work_lifecycle().schedule_retry(settled)
-    }
-
-    pub fn advance_physical_signal_clock(
-        &self,
-        consumer: crate::physical_runtime::PhysicalWorkConsumerHandle,
-        request: worth_signal::facade::ClockAdvanceRequest,
-    ) -> Result<
-        worth_signal::facade::ValidatedClockAdvance,
-        crate::physical_runtime::PhysicalWorkRetryFailure,
-    > {
-        self.physical_work_lifecycle()
-            .advance_clock(consumer, request)
-    }
-
-    pub fn admit_physical_work_retry(
-        &self,
-        retry: &crate::physical_runtime::PhysicalWorkRetrySchedule,
-        settled: crate::physical_runtime::SettledPhysicalWork,
-    ) -> Result<
-        crate::physical_runtime::PhysicalWorkRetryAdmission,
-        crate::physical_runtime::PhysicalWorkRetryFailure,
-    > {
-        self.physical_work_lifecycle().admit_retry(retry, settled)
-    }
-
-    pub fn timeout_physical_work(
-        &self,
-        consumer: crate::physical_runtime::PhysicalWorkConsumerHandle,
-    ) -> Result<
-        crate::physical_runtime::PhysicalWorkTimeoutJoin,
-        crate::physical_runtime::PhysicalWorkCancellationFailure,
-    > {
-        self.physical_work_lifecycle().timeout(consumer)
     }
 
     /// Returns `(live_bindings, current_generation_bindings)` held against the

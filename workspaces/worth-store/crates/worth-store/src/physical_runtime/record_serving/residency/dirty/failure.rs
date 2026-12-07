@@ -2,9 +2,8 @@ use super::AdmittedDirtyFrame;
 use worth_store_physical_format::RecordFrameCoordinate;
 
 use crate::physical_runtime::{
-    LifecycleGeneration, PhysicalEffectIdentity, PhysicalSignalSettlementOutcome,
-    PhysicalWorkEffectFate, PhysicalWorkIdentity, PhysicalWorkPreEffectDenial,
-    PhysicalWorkRecoveryDisposition,
+    LifecycleGeneration, PhysicalEffectIdentity, PhysicalWorkEffectFate, PhysicalWorkIdentity,
+    PhysicalWorkPreEffectDenial, PhysicalWorkRecoveryDisposition,
 };
 
 #[derive(Debug)]
@@ -18,7 +17,6 @@ pub struct PhysicalWritebackTransitionFailure {
 pub enum PhysicalWritebackFailureCause {
     RuntimeReleased,
     SubmissionRejected,
-    DependencyBlocked,
     StaleOrForeignDirtyFrame,
     PreEffect(PhysicalWorkPreEffectDenial),
     SchedulerReservation(
@@ -47,7 +45,6 @@ pub struct PhysicalRecordWritebackFailureEvidence {
     effect: Option<PhysicalEffectIdentity>,
     effect_fate: PhysicalWorkEffectFate,
     recovery: Option<PhysicalWorkRecoveryDisposition>,
-    signal: Option<PhysicalSignalSettlementOutcome>,
 }
 
 impl PhysicalWritebackTransitionFailure {
@@ -80,7 +77,6 @@ impl PhysicalRecordWritebackFailureEvidence {
             effect: None,
             effect_fate: PhysicalWorkEffectFate::ProvenNoEffect,
             recovery: None,
-            signal: None,
         }
     }
 
@@ -95,7 +91,6 @@ impl PhysicalRecordWritebackFailureEvidence {
             effect: settlement.effect(),
             effect_fate: settlement.effect_fate(),
             recovery: Some(settlement.recovery()),
-            signal: Some(settlement.signal()),
         }
     }
 
@@ -121,10 +116,6 @@ impl PhysicalRecordWritebackFailureEvidence {
 
     pub const fn recovery(self) -> Option<PhysicalWorkRecoveryDisposition> {
         self.recovery
-    }
-
-    pub const fn signal(self) -> Option<PhysicalSignalSettlementOutcome> {
-        self.signal
     }
 
     pub(in crate::physical_runtime::record_serving) fn pressure(

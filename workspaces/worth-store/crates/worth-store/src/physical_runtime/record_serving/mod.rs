@@ -144,6 +144,8 @@ pub use publication::streaming::{
 #[cfg(feature = "certification-test-authority")]
 pub use publication::CertificationPhysicalRecordSubmission;
 pub use publication::RecordPublicationStage;
+#[cfg(feature = "certification-test-authority")]
+pub(in crate::physical_runtime) use publication::RetirementLaneClaim;
 pub(in crate::physical_runtime) use publication::{
     checkpoint_pin_scan_bytes, AdmittedPublicationRetention, AdoptedExtentCopy,
     CompletedExtentCopy, PlannedPhysicalMutationParts, PreparedDerivedDirectoryBasis,

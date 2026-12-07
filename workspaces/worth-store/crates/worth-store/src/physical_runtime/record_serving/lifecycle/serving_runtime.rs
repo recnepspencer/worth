@@ -15,6 +15,7 @@ pub use committed_backlog::{CommittedBacklogDrainLease, PhysicalCommittedBacklog
 mod evacuation;
 pub use evacuation::{PhysicalArenaEvacuationPass, PhysicalArenaEvacuationPassEnd};
 mod maintenance_checkpoint;
+mod maintenance_run;
 mod repack;
 pub use repack::{
     PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd, PhysicalSealedRepackCeiling,
@@ -27,7 +28,6 @@ pub use certification::CertificationRetirementPause;
 mod ordered_journals;
 mod physical_work;
 mod record_reader;
-mod request_lease;
 mod retirement;
 mod root_pins;
 mod scrub;
@@ -84,7 +84,7 @@ impl ServingPhysicalRuntime {
                 Err(super::super::RecordServingAdmissionInspectionRequired::new(
                     identity,
                     terminal,
-                    super::super::RecordBootstrapFailure::SignalConstruction(cause),
+                    super::super::RecordBootstrapFailure::WorkRuntimeConstruction(cause),
                 ))
             }
         }

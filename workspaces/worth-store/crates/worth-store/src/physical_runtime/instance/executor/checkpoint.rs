@@ -10,7 +10,7 @@ use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::work::{
     CompletedPhysicalCheckpointAction, IndeterminatePhysicalCheckpointAction,
     PhysicalCheckpointCommandPayload, PhysicalCheckpointExecutorCommand,
-    PhysicalCheckpointRecoveryAction, PhysicalCheckpointWorkAction, PhysicalRetryPayload,
+    PhysicalCheckpointRecoveryAction, PhysicalCheckpointWorkAction,
 };
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
@@ -39,6 +39,7 @@ impl PhysicalWorkExecutor {
             sequence: scope.checkpoint().sequence().get(),
             action: recovery_action,
         };
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(payload_digest)?;
         let prepared = self.prepare_effect_recovery(&dispatched, target, payload_digest)?;
         let (candidate, published, namespace) = checkpoint_artifacts(scope.checkpoint());
@@ -76,6 +77,7 @@ impl PhysicalWorkExecutor {
                 synchronize_namespace(tree, plan, namespace, recovery_action)
             }
         };
+        drop(effect);
         // A refused candidate creation never opens its stream's obligation.
         let recovery = if matches!(outcome, PhysicalExecutorOutcome::DeniedBeforeEffect { .. }) {
             self.abandon_effect_recovery(prepared)
@@ -115,9 +117,7 @@ fn create_candidate(
                 physical.completed_bytes(),
             )
         }
-        ScheduledArtifactNewWriteOutcome::DeniedBeforeEffect(failure) => {
-            denied_checkpoint(failure, Some(payload))
-        }
+        ScheduledArtifactNewWriteOutcome::DeniedBeforeEffect(failure) => denied_checkpoint(failure),
         ScheduledArtifactNewWriteOutcome::Indeterminate(physical) => {
             let role = if physical.write_operation().is_some() {
                 MediaOperationRole::PositionedWrite
@@ -168,9 +168,7 @@ fn append_candidate(
                 physical.range().byte_count(),
             )
         }
-        ScheduledArtifactAppendOutcome::DeniedBeforeEffect(failure) => {
-            denied_checkpoint(failure, Some(payload))
-        }
+        ScheduledArtifactAppendOutcome::DeniedBeforeEffect(failure) => denied_checkpoint(failure),
         ScheduledArtifactAppendOutcome::Indeterminate(physical) => indeterminate_checkpoint(
             action,
             physical.operation(),
@@ -266,7 +264,7 @@ fn publication_effect(
             completed_checkpoint(plan, completed.queue(), action, operation, role, 0)
         }
         ScheduledArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure) => {
-            denied_checkpoint(failure, None)
+            denied_checkpoint(failure)
         }
         ScheduledArtifactTreePublicationEffectOutcome::Indeterminate(physical) => {
             indeterminate_checkpoint(action, physical.operation(), role, 0, physical.failure())
@@ -300,13 +298,9 @@ fn completed_checkpoint(
 
 fn denied_checkpoint(
     failure: worth_store_physical_backend::ArtifactTreeFailure,
-    payload: Option<PhysicalCheckpointCommandPayload>,
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
     (
-        PhysicalExecutorOutcome::DeniedBeforeEffect {
-            failure,
-            retry: PhysicalRetryPayload::Checkpoint { payload },
-        },
+        PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
         PhysicalEffectRecoveryObligation::Cleared,
     )
 }
@@ -337,7 +331,7 @@ fn checkpoint_artifacts(
 ) -> (ArtifactTreeFile, ArtifactTreeFile, ArtifactTreeDirectory) {
     let namespace = ArtifactTreeDirectory::families();
     let candidate = ArtifactTreeDirectory::staging()
-        .file(&format!(
+        .file(format!(
             "checkpoint-{:016x}.candidate",
             identity.sequence().get()
         ))

@@ -7,16 +7,9 @@ use worth_store_physical_format::{
     DurableRootSelector, PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
 
-use crate::physical_runtime::recovery_coordination::settlement::{
-    scheduler_posture, settle, signal_completion_is_terminal,
-};
-#[cfg(feature = "certification-test-authority")]
-use crate::physical_runtime::recovery_coordination::settlement::{
-    settle_with_certification, PhysicalRecoverySettlementCertificationStage,
-};
+use crate::physical_runtime::recovery_coordination::settlement::{scheduler_posture, settle};
 use crate::physical_runtime::work::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
-    PhysicalRetryPayload,
 };
 use crate::physical_runtime::PhysicalWorkSchedulerPosture;
 
@@ -26,7 +19,6 @@ pub struct CompletedPhysicalRecoveryCleanupFreshnessRead {
     selector: DurableRootSelector,
     physical: CompletedScheduledRecoveryReopenRead,
     work: crate::physical_runtime::PhysicalWorkIdentity,
-    signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 }
 
 pub struct PhysicalRecoveryCleanupFreshnessReadDenial {
@@ -41,7 +33,6 @@ pub struct PhysicalRecoveryCleanupFreshnessReadProgress {
     denied: Option<DeniedScheduledRecoveryReopenRead>,
     work: Option<crate::physical_runtime::PhysicalWorkIdentity>,
     scheduler: Option<PhysicalWorkSchedulerPosture>,
-    signal: Option<crate::physical_runtime::PhysicalSignalSettlementOutcome>,
 }
 
 pub enum PhysicalRecoveryCleanupFreshnessReadDenialKind {
@@ -49,7 +40,6 @@ pub enum PhysicalRecoveryCleanupFreshnessReadDenialKind {
     Execution(crate::physical_runtime::PhysicalWorkPreEffectDenial),
     Media,
     SchedulerSettlement(PhysicalWorkSchedulerPosture),
-    SignalSettlement(crate::physical_runtime::PhysicalSignalSettlementOutcome),
     Yieldpoint(crate::physical_runtime::PhysicalRecoveryYieldpointWaitResult),
     InvalidSelector,
 }
@@ -69,7 +59,6 @@ struct CompletedFreshnessSettlement {
     physical: CompletedScheduledRecoveryReopenRead,
     work: crate::physical_runtime::PhysicalWorkIdentity,
     posture: PhysicalWorkSchedulerPosture,
-    signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 }
 
 pub(super) fn read(
@@ -145,8 +134,6 @@ fn complete_read(
         Some(
             PhysicalRecoveryCleanupFreshnessReadDenialKind::SchedulerSettlement(settlement.posture),
         )
-    } else if !signal_completion_is_terminal(settlement.signal) {
-        Some(PhysicalRecoveryCleanupFreshnessReadDenialKind::SignalSettlement(settlement.signal))
     } else {
         None
     };
@@ -189,7 +176,6 @@ fn complete_read(
                 settlement.physical.clone(),
                 settlement.work,
                 settlement.posture,
-                settlement.signal,
             ),
         );
     }
@@ -198,7 +184,6 @@ fn complete_read(
             selector,
             physical: settlement.physical,
             work: settlement.work,
-            signal: settlement.signal,
         },
     )
 }
@@ -228,21 +213,11 @@ fn settle_completed_read(
         },
         PhysicalEffectRecoveryObligation::Cleared,
     );
-    #[cfg(feature = "certification-test-authority")]
-    let signal = settle_with_certification(
-        coordination,
-        dispatch,
-        PhysicalRecoverySettlementCertificationStage::Cleanup(
-            super::PhysicalRecoveryCleanupCommandStage::FreshnessRead,
-        ),
-    );
-    #[cfg(not(feature = "certification-test-authority"))]
-    let signal = settle(coordination, dispatch);
+    settle(coordination, dispatch);
     CompletedFreshnessSettlement {
         physical: completed,
         work: execution.work,
         posture,
-        signal,
     }
 }
 
@@ -258,13 +233,12 @@ fn deny_media_read(
     let scheduler = physical
         .queue()
         .map(|queue| scheduler_posture(&execute_ready_queue_plan(execution.plan, queue)));
-    let signal = settle(
+    settle(
         coordination,
         PhysicalExecutorDispatch::new(
             execution.dispatched,
             PhysicalExecutorOutcome::DeniedBeforeEffect {
                 failure: physical.failure(),
-                retry: PhysicalRetryPayload::Read,
             },
             PhysicalEffectRecoveryObligation::Cleared,
         ),
@@ -275,7 +249,6 @@ fn deny_media_read(
             denied: Some(physical),
             work: Some(execution.work),
             scheduler,
-            signal: Some(signal),
             ..PhysicalRecoveryCleanupFreshnessReadProgress::default()
         },
     );
@@ -325,20 +298,18 @@ fn completed_progress(
     physical: CompletedScheduledRecoveryReopenRead,
     work: crate::physical_runtime::PhysicalWorkIdentity,
     scheduler: PhysicalWorkSchedulerPosture,
-    signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 ) -> PhysicalRecoveryCleanupFreshnessReadProgress {
     PhysicalRecoveryCleanupFreshnessReadProgress {
         physical: Some(physical),
         denied: None,
         work: Some(work),
         scheduler: Some(scheduler),
-        signal: Some(signal),
     }
 }
 
 impl CompletedFreshnessSettlement {
     fn into_progress(self) -> PhysicalRecoveryCleanupFreshnessReadProgress {
-        completed_progress(self.physical, self.work, self.posture, self.signal)
+        completed_progress(self.physical, self.work, self.posture)
     }
 }
 
@@ -351,9 +322,6 @@ impl CompletedPhysicalRecoveryCleanupFreshnessRead {
     }
     pub const fn work(&self) -> crate::physical_runtime::PhysicalWorkIdentity {
         self.work
-    }
-    pub const fn signal(&self) -> crate::physical_runtime::PhysicalSignalSettlementOutcome {
-        self.signal
     }
 }
 
@@ -381,8 +349,5 @@ impl PhysicalRecoveryCleanupFreshnessReadProgress {
     }
     pub const fn scheduler(&self) -> Option<PhysicalWorkSchedulerPosture> {
         self.scheduler
-    }
-    pub const fn signal(&self) -> Option<crate::physical_runtime::PhysicalSignalSettlementOutcome> {
-        self.signal
     }
 }

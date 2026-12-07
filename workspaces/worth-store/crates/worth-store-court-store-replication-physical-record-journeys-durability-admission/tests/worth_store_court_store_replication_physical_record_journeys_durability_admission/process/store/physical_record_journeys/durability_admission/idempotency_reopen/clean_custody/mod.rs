@@ -69,8 +69,8 @@ fn tampered_certificate_body_fails_ordinary_reopen() {
     assert!(
         matches!(
             cause,
-            worth_store::physical_runtime::RecordBootstrapFailure::SignalConstruction(
-                worth_store::physical_runtime::PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+            worth_store::physical_runtime::RecordBootstrapFailure::WorkRuntimeConstruction(
+                worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                     worth_store::physical_runtime::PhysicalDurabilityStateReopenFailure::Checkpoint(
                         worth_store::physical_runtime::PhysicalBindingCompactionReopenFailure::ArtifactLayoutMismatch
                     )

@@ -16,7 +16,6 @@ pub struct PhysicalWorkDrainObservation {
     inspection_required: Box<[PhysicalWorkIdentity]>,
     released_before_dispatch: Box<[PhysicalWorkIdentity]>,
     residual: Box<[PhysicalWorkIdentity]>,
-    derived_reconciliation_deferred: Box<[PhysicalWorkIdentity]>,
     evidence_capacity: usize,
     evidence_overflow: u64,
     safe_evidence_elided: u64,
@@ -43,8 +42,6 @@ pub(super) enum PhysicalWorkTerminalEvent {
         consumer: Option<super::PhysicalWorkConsumerHandle>,
     },
     AbandonedAfterDispatch(PhysicalWorkIdentity),
-    DerivedReconciliationDeferred(PhysicalWorkIdentity),
-    DerivedReconciliationCompleted(PhysicalWorkIdentity),
 }
 
 impl PhysicalWorkTerminalLedger {
@@ -65,20 +62,6 @@ impl PhysicalWorkTerminalLedger {
         if entries.len() < self.capacity {
             entries.push(event);
         } else if event.must_retain() {
-            if let PhysicalWorkTerminalEvent::DerivedReconciliationDeferred(identity) = event
-                && let Some(same_work) = entries.iter().position(|retained| {
-                    matches!(
-                        retained,
-                        PhysicalWorkTerminalEvent::Settled {
-                            identity: settled,
-                            ..
-                        } if *settled == identity
-                    )
-                })
-            {
-                entries[same_work] = event;
-                return;
-            }
             if let Some(safe) = entries.iter().position(|retained| !retained.must_retain()) {
                 entries.swap_remove(safe);
                 entries.push(event);
@@ -104,7 +87,6 @@ impl PhysicalWorkTerminalLedger {
         let mut continued_after_consumer_cancellation = Vec::new();
         let mut inspection_required = Vec::new();
         let mut released_before_dispatch = Vec::new();
-        let mut derived_reconciliation_deferred = Vec::new();
         for event in entries.iter().copied() {
             match event {
                 PhysicalWorkTerminalEvent::Settled {
@@ -137,13 +119,6 @@ impl PhysicalWorkTerminalLedger {
                 PhysicalWorkTerminalEvent::AbandonedAfterDispatch(identity) => {
                     inspection_required.push(identity);
                 }
-                PhysicalWorkTerminalEvent::DerivedReconciliationDeferred(identity) => {
-                    settled.push(identity);
-                    derived_reconciliation_deferred.push(identity);
-                }
-                PhysicalWorkTerminalEvent::DerivedReconciliationCompleted(identity) => {
-                    settled.push(identity);
-                }
             }
         }
         let mut residual = residual
@@ -156,9 +131,7 @@ impl PhysicalWorkTerminalLedger {
         sort_identities(&mut inspection_required);
         sort_identities(&mut released_before_dispatch);
         sort_identities(&mut residual);
-        sort_identities(&mut derived_reconciliation_deferred);
         settled.dedup();
-        derived_reconciliation_deferred.dedup();
         PhysicalWorkDrainObservation {
             settled: settled.into_boxed_slice(),
             cancelled_before_dispatch: cancelled_before_dispatch.into_boxed_slice(),
@@ -167,7 +140,6 @@ impl PhysicalWorkTerminalLedger {
             inspection_required: inspection_required.into_boxed_slice(),
             released_before_dispatch: released_before_dispatch.into_boxed_slice(),
             residual: residual.into_boxed_slice(),
-            derived_reconciliation_deferred: derived_reconciliation_deferred.into_boxed_slice(),
             evidence_capacity: self.capacity,
             evidence_overflow: self.evidence_overflow.load(Ordering::Acquire),
             safe_evidence_elided: self.safe_evidence_elided.load(Ordering::Acquire),
@@ -187,22 +159,6 @@ impl PhysicalWorkTerminalLedger {
                 _ => None,
             })
             .collect()
-    }
-
-    pub(super) fn resolve_derived_reconciliation(&self, identity: PhysicalWorkIdentity) {
-        let mut entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(deferred) = entries.iter_mut().find(|event| {
-            matches!(
-                event,
-                PhysicalWorkTerminalEvent::DerivedReconciliationDeferred(candidate)
-                    if *candidate == identity
-            )
-        }) {
-            *deferred = PhysicalWorkTerminalEvent::DerivedReconciliationCompleted(identity);
-        }
     }
 }
 
@@ -229,10 +185,6 @@ impl PhysicalWorkDrainObservation {
 
     pub const fn residual(&self) -> &[PhysicalWorkIdentity] {
         &self.residual
-    }
-
-    pub const fn derived_reconciliation_deferred(&self) -> &[PhysicalWorkIdentity] {
-        &self.derived_reconciliation_deferred
     }
 
     pub const fn evidence_overflow(&self) -> u64 {
@@ -272,7 +224,7 @@ impl PhysicalWorkTerminalEvent {
                 Self::ReleasedBeforeDispatch {
                     consumer: Some(_),
                     ..
-                } | Self::DerivedReconciliationDeferred(_)
+                }
             )
     }
 
@@ -289,9 +241,6 @@ impl PhysicalWorkTerminalEvent {
             }
             Self::AbandonedAfterDispatch(_) => true,
             Self::CancelledBeforeDispatch(_) | Self::ReleasedBeforeDispatch { .. } => false,
-            Self::DerivedReconciliationDeferred(_) | Self::DerivedReconciliationCompleted(_) => {
-                false
-            }
         }
     }
 }

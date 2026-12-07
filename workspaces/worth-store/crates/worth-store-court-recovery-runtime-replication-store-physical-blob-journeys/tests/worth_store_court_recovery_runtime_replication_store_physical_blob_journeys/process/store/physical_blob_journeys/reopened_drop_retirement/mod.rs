@@ -27,7 +27,9 @@ fn selected_payload_drop_reopens_with_its_unretired_native_extent() {
     );
     assert_eq!(frontier.remaining_payload_records(), 2);
 
-    serving.certification_owe_before_retirement_barrier();
+    let retirement_pause = serving
+        .certification_try_pause_retirement()
+        .expect("no retirement is in flight");
     let payload = serving
         .blobs()
         .unwrap()
@@ -50,7 +52,7 @@ fn selected_payload_drop_reopens_with_its_unretired_native_extent() {
     assert_eq!(payload.bytes_released(), 0);
     let displaced_range = payload.displaced_extents()[0].range();
     let retained = serving.certification_charged_growth_bytes();
-    serving.certification_release_owed_background_turn();
+    drop(retirement_pause);
     serving.close();
 
     let reopened = serving_from_open(directory.path());

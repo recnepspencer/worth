@@ -125,7 +125,7 @@ impl RecordPublicationDirector {
                 .request_ready(prepared)
                 .map_err(|failure| Some(failure.into_dirty()))?;
             let admitted = writeback
-                .admit_commit_critical(ready, None)
+                .admit_commit_critical(ready)
                 .map_err(|failure| Some(failure.into_dirty()))?;
             match writeback
                 .execute(admitted)

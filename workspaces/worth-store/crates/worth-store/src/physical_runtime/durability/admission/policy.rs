@@ -1,7 +1,6 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use worth_proof::{ProofOutcome, TransitionOutcome};
-use worth_signal::facade::TemporalDuration;
 use worth_store_physical_backend::{
     BackendCapabilityKind, BackendTargetProfile, CapabilityEvidenceClass,
     PhysicalDurabilityAdmissionBasis, PhysicalDurabilityAdmissionIdentity,
@@ -20,8 +19,8 @@ mod limits;
 
 pub use limits::{PhysicalCheckpointPolicy, PhysicalIdempotencyPolicy};
 
-pub use identity::ConfiguredPhysicalDurabilityDeclaration;
 use identity::policy_identity;
+pub use identity::ConfiguredPhysicalDurabilityDeclaration;
 
 pub type PhysicalDurabilityPolicyAdmissionOutcome = ProofOutcome<
     AdmittedPhysicalDurabilityPolicy,
@@ -56,19 +55,18 @@ nonzero_limit!(LiveIdempotencyBindingLimit, NonZeroU32);
 nonzero_limit!(CheckpointMemoryLimit, NonZeroU64);
 nonzero_limit!(RetainedWalTailLimit, NonZeroU64);
 
-/// Maximum authoritative Signal-clock time a mutation may wait for grouping.
+/// Maximum group-queue time a mutation may wait for grouping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct GroupCommitDelay(TemporalDuration);
+pub struct GroupCommitDelay(super::super::PhysicalDeadlineSpan);
 
 impl GroupCommitDelay {
-    pub fn new(milliseconds: NonZeroU64) -> Self {
-        Self(
-            TemporalDuration::temporal_duration(milliseconds.get())
-                .expect("a nonzero group delay is a valid Signal duration"),
-        )
+    pub const fn new(milliseconds: NonZeroU64) -> Self {
+        Self(super::super::PhysicalDeadlineSpan::from_nonzero(
+            milliseconds,
+        ))
     }
 
-    pub const fn signal_duration(self) -> TemporalDuration {
+    pub const fn span(self) -> super::super::PhysicalDeadlineSpan {
         self.0
     }
 }

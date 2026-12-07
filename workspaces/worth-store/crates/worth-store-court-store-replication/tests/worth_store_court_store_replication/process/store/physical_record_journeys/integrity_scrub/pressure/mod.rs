@@ -80,9 +80,6 @@ fn bounded_scrub_preserves_foreground_progress_at_thirty_two_times_residency() {
         0,
         "a deferred diagnostic window must not retain submitted ready work"
     );
-    let signal = serving.physical_signal_observation().unwrap();
-    assert_eq!(signal.active_in_flight_count(), 0);
-    assert_eq!(signal.active_locality_count(), 0);
     assert_eq!(
         serving
             .residency_observation()

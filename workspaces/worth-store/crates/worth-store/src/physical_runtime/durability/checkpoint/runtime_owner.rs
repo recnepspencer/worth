@@ -145,20 +145,12 @@ impl PhysicalCheckpointRuntimeOwner {
                 continue;
             }
 
-            let Some(work_runtime) = self.work_runtime.upgrade() else {
+            if self.work_runtime.upgrade().is_none() {
                 return TransitionOutcome::stale(PhysicalCheckpointStartStale::WorkOwnerReleased)
                     .into();
-            };
-            let current_tick = match work_runtime.signal.clock_observation() {
-                Ok(clock) => clock.current_tick(),
-                Err(_) => {
-                    return TransitionOutcome::stale(
-                        PhysicalCheckpointStartStale::WorkOwnerReleased,
-                    )
-                    .into()
-                }
-            };
-            if request.deadline().signal_deadline().get() <= current_tick {
+            }
+            let origin = crate::physical_runtime::PhysicalGroupQueueAdmissionTick::ORIGIN.get();
+            if request.deadline().signal_deadline().get() <= origin {
                 return TransitionOutcome::denied(PhysicalCheckpointStartDenial::DeadlineElapsed)
                     .into();
             }

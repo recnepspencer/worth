@@ -208,13 +208,10 @@ impl RecordPublicationDirector {
     pub(super) fn group_queue_admission_tick(
         &self,
     ) -> Result<PhysicalGroupQueueAdmissionTick, PhysicalMutationPreparationOutcome> {
-        let runtime = self.runtime.upgrade().ok_or_else(|| {
+        self.runtime.upgrade().ok_or_else(|| {
             stale_preparation(PhysicalMutationPreparationStale::PublicationAuthorityReleased)
         })?;
-        let clock = runtime.signal.clock_observation().map_err(|_| {
-            stale_preparation(PhysicalMutationPreparationStale::SignalOwnerUnavailable)
-        })?;
-        Ok(PhysicalGroupQueueAdmissionTick::new(clock.current_tick()))
+        Ok(PhysicalGroupQueueAdmissionTick::ORIGIN)
     }
 
     fn preflight_durable_append(

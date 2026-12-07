@@ -77,28 +77,21 @@ impl PhysicalWalAppendPort {
                 cause: PhysicalWalGroupAppendFailureCause::RuntimeReleased,
             };
         };
-        let clock = match runtime.signal.clock_observation() {
-            Ok(clock) => clock,
-            Err(_) => {
-                return PhysicalWalGroupAppendOutcome::NotAdmitted {
-                    members,
-                    cause: PhysicalWalGroupAppendFailureCause::SignalClockUnavailable,
-                }
-            }
-        };
+        drop(runtime);
         let byte_limit = self
             .scheduler
             .capacity_snapshot()
             .configured()
             .bandwidth_tokens();
-        let admitted =
-            match self
-                .grouping
-                .admit(members, self.durability, clock.current_tick(), byte_limit)
-            {
-                Ok(admitted) => admitted,
-                Err(rejected) => return PhysicalWalGroupAppendOutcome::AdmissionRejected(rejected),
-            };
+        let admitted = match self.grouping.admit(
+            members,
+            self.durability,
+            super::super::super::PhysicalGroupQueueAdmissionTick::ORIGIN.get(),
+            byte_limit,
+        ) {
+            Ok(admitted) => admitted,
+            Err(rejected) => return PhysicalWalGroupAppendOutcome::AdmissionRejected(rejected),
+        };
         let sealing_bindings = admitted.idempotency_sealing_bindings();
         let (basis, members) = admitted.into_parts();
         self.reserve_charge_and_append(basis, Vec::new(), members, &sealing_bindings)

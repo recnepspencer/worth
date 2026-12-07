@@ -15,7 +15,6 @@ pub enum PhysicalCheckpointCaptureFailureKind {
     BindingCompactionUnavailable,
     BindingCompactionCommitFailed,
     WorkSubmissionUnavailable,
-    DependencyBlocked,
     SchedulerCapacityUnavailable,
     BackgroundYielded,
     BackgroundDeferred,
@@ -75,7 +74,6 @@ impl PhysicalCheckpointCaptureFailure {
             | Action::SubmissionStale
             | Action::SubmissionFailed
             | Action::PreEffect => PhysicalCheckpointCaptureFailureKind::WorkSubmissionUnavailable,
-            Action::DependencyBlocked => PhysicalCheckpointCaptureFailureKind::DependencyBlocked,
             Action::SchedulerCapacityUnavailable => {
                 PhysicalCheckpointCaptureFailureKind::SchedulerCapacityUnavailable
             }

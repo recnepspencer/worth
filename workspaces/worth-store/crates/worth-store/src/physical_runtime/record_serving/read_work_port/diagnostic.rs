@@ -2,7 +2,7 @@ use worth_proof::TransitionOutcome;
 use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 use super::{
-    scheduler_preparation::{admit_ready, prepare_admitted_command, require_projection_failure},
+    scheduler_preparation::{admit_ready, prepare_admitted_command},
     CanonicalRecordReadFailure as Failure, CanonicalRecordReadFailureEvidence as Evidence,
     CanonicalRecordReadPort, PreparedCanonicalMetadataRead, PreparedCanonicalRecordRead,
     RecordReadPartition,
@@ -53,19 +53,18 @@ impl CanonicalRecordReadPort {
         let demand =
             PhysicalSchedulerDemand::scrub_selected_record_background(ready, lease, capacity)
                 .map_err(|denial| Evidence::during_work(Failure::Scheduler(denial), identity))?;
-        let prepared = prepare_admitted_command(
+        let command = prepare_admitted_command(
             &runtime,
             self.scheduler.effects(),
             identity,
             (demand, backend, policy),
             PhysicalExecutorCommand::read,
         )?;
-        let (command, projection_failure) = require_projection_failure(prepared, identity)?;
         Ok(PreparedCanonicalRecordRead::new(
             self.execution.clone(),
             command,
             identity,
-            self.execution.bind_projection_failure(projection_failure),
+            self.execution.bind_projection_failure(),
         ))
     }
 
@@ -99,19 +98,18 @@ impl CanonicalRecordReadPort {
         let demand =
             PhysicalSchedulerDemand::scrub_selected_record_background(ready, lease, capacity)
                 .map_err(|denial| Evidence::during_work(Failure::Scheduler(denial), identity))?;
-        let prepared = prepare_admitted_command(
+        let command = prepare_admitted_command(
             &runtime,
             self.scheduler.effects(),
             identity,
             (demand, backend, policy),
             PhysicalExecutorCommand::metadata,
         )?;
-        let (command, projection_failure) = require_projection_failure(prepared, identity)?;
         Ok(PreparedCanonicalMetadataRead::new(
             self.execution.clone(),
             command,
             identity,
-            self.execution.bind_projection_failure(projection_failure),
+            self.execution.bind_projection_failure(),
         ))
     }
 }
@@ -126,6 +124,9 @@ fn admission_denial(denial: PhysicalScrubSchedulerAdmissionDenial) -> PhysicalSc
         }
         PhysicalScrubSchedulerAdmissionDenial::Deferred => {
             PhysicalSchedulerDenial::BackgroundPacingDeferred
+        }
+        PhysicalScrubSchedulerAdmissionDenial::Executor(refusal) => {
+            PhysicalSchedulerDenial::Executor(refusal)
         }
     }
 }

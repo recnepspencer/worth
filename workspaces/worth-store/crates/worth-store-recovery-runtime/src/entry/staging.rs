@@ -18,8 +18,6 @@ pub struct PhysicalRecoveryStagingCounters {
     pub performed_effects: u64,
     pub live_commands_after_close: u64,
     pub live_scheduler_reservations_after_close: u64,
-    pub pending_signal_reconciliations_after_close: u64,
-    pub signal_reconciliation_overflow_after_close: u64,
     pub live_media_handles_after_close: u64,
 }
 

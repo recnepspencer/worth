@@ -58,8 +58,8 @@ fn unfundable_capture_reservation_denies_serving_entry_before_any_effect() {
             else {
                 panic!("an unfundable reservation must not become Serving");
             };
-            let worth_store::physical_runtime::RecordBootstrapFailure::SignalConstruction(
-                worth_store::physical_runtime::PhysicalSignalConstructionFailure::ServingCaptureCustodyReservationRejected(
+            let worth_store::physical_runtime::RecordBootstrapFailure::WorkRuntimeConstruction(
+                worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure::ServingCaptureCustodyReservationRejected(
                     worth_store::physical_runtime::ReleaseCertificateCapacityDenial::Resident(
                         worth_store::physical_runtime::PhysicalRecoveryRejoinResidentDenial::OperationAllocation(allocation),
                     ),

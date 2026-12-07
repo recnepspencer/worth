@@ -7,7 +7,6 @@ pub use {
     worth_store::physical_runtime::PhysicalSchedulerDenial,
     worth_store::physical_runtime::PhysicalWorkOperationFamily,
     worth_store::physical_runtime::PhysicalWorkPreEffectDenial,
-    worth_store::physical_runtime::PhysicalWorkReadiness,
 };
 pub use {
     worth_store_io_scheduler::admit_secure_io_scope_for_scheduler,
@@ -87,15 +86,7 @@ pub fn ready_work(
         outcome => panic!("physical work should declare: {outcome:?}"),
     };
     let admitted = serving.admit_physical_work(receipt).unwrap();
-    match serving.request_physical_work(admitted).unwrap() {
-        worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => ready,
-        worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(blocked) => {
-            panic!(
-                "physical work unexpectedly blocked: {:?}",
-                blocked.condition()
-            )
-        }
-    }
+    serving.request_physical_work(admitted).unwrap()
 }
 
 pub fn ready_read_work(
@@ -111,13 +102,5 @@ pub fn ready_read_work(
         outcome => panic!("physical work should declare: {outcome:?}"),
     };
     let admitted = serving.admit_physical_work(receipt).unwrap();
-    match serving.request_physical_work(admitted).unwrap() {
-        worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => ready,
-        worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(blocked) => {
-            panic!(
-                "physical work unexpectedly blocked: {:?}",
-                blocked.condition()
-            )
-        }
-    }
+    serving.request_physical_work(admitted).unwrap()
 }

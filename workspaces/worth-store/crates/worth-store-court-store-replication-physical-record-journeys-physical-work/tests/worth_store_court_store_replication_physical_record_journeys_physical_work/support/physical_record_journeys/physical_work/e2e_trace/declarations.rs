@@ -9,7 +9,6 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalRuntimeAdmission,
     worth_store::physical_runtime::PhysicalSchedulerDemand,
     worth_store::physical_runtime::PhysicalSchedulerDenial,
-    worth_store::physical_runtime::PhysicalSignalSettlementOutcome,
     worth_store::physical_runtime::PhysicalStore,
     worth_store::physical_runtime::PhysicalWorkCapacity,
     worth_store::physical_runtime::PhysicalWorkCounterStage,
@@ -42,11 +41,6 @@ pub(crate) fn assert_causal_trace(
         .iter()
         .map(|record| {
             assert!(record.backend_operation().is_some());
-            assert_ne!(
-                record.derived_completion(),
-                Some(worth_store::physical_runtime::PhysicalSignalSettlementOutcome::DerivedStateUnavailable)
-            );
-            assert!(record.derived_completion().is_some());
             match record.effect_fate() {
                 worth_store::physical_runtime::PhysicalWorkEffectFate::ReadCompleted => {
                     assert_eq!(record.recovery(), worth_store::physical_runtime::PhysicalWorkRecoveryDisposition::NoEffect);
@@ -68,7 +62,7 @@ pub(crate) fn assert_causal_trace(
         for other in &causal[index + 1..] {
             assert_ne!(record.identity(), other.identity());
             assert_ne!(record.backend_operation(), other.backend_operation());
-            assert_ne!(record.signal_request(), other.signal_request());
+            assert_ne!(record.ticket(), other.ticket());
         }
     }
 }

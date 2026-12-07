@@ -298,15 +298,7 @@ impl PhysicalResidencyCertification {
         &self,
         ready: ReadyPhysicalWriteback,
     ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
-        self.residency.writeback().admit(ready, None)
-    }
-
-    pub fn admit_writeback_retry(
-        &self,
-        ready: ReadyPhysicalWriteback,
-        retry: crate::physical_runtime::PhysicalRetryCommand,
-    ) -> Result<AdmittedPhysicalWriteback, PhysicalWritebackTransitionFailure> {
-        self.residency.writeback().admit(ready, Some(retry))
+        self.residency.writeback().admit(ready)
     }
 
     pub fn execute_writeback(

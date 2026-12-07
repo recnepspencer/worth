@@ -7,18 +7,16 @@ pub(super) mod settlement;
 pub(in crate::physical_runtime) use command::{
     PhysicalCheckpointCommandPayload, PhysicalCheckpointExecutorCommand,
     PhysicalMetadataExecutorCommand, PhysicalPublicationExecutorCommand,
-    PhysicalReadExecutorCommand, PhysicalResidencyWritebackExecutorCommand, PhysicalRetryPayload,
+    PhysicalReadExecutorCommand, PhysicalResidencyWritebackExecutorCommand,
     PhysicalWalAppendExecutorCommand, PhysicalWalBarrierExecutorCommand,
     PhysicalWalFrameCompletionBinding, PhysicalWalReclamationExecutorCommand,
     PhysicalWalSegmentCreateExecutorCommand, PhysicalWriteExecutorCommand,
 };
 pub use command::{
     PhysicalExecutorCommand, PhysicalExecutorCommandDenial, PhysicalPublicationEffect,
-    PhysicalRetryCommand,
 };
 pub use joined_outcome::{
-    PhysicalSignalSettlementOutcome, PhysicalWorkBatchDenial, PhysicalWorkExecutionBatchOutcome,
-    PhysicalWorkExecutionOutcome,
+    PhysicalWorkBatchDenial, PhysicalWorkExecutionBatchOutcome, PhysicalWorkExecutionOutcome,
 };
 pub use outcome::PhysicalEffectRecoveryObligation;
 pub use outcome::{

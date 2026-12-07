@@ -150,23 +150,6 @@ pub(super) fn deny_queue_headroom(
     ))
 }
 
-pub(super) fn reservation_shortage_retains_background_head(
-    denial: &super::RecordSchedulerReservationDenial,
-) -> bool {
-    use worth_store_io_scheduler::foreground_reservation::{
-        ForegroundReservationAdmissionDenial, PhysicalInstanceForegroundAdmissionDenial,
-    };
-    match denial {
-        super::RecordSchedulerReservationDenial::OwedBackgroundTurn => true,
-        super::RecordSchedulerReservationDenial::Admission(
-            PhysicalInstanceForegroundAdmissionDenial::Foreground(
-                ForegroundReservationAdmissionDenial::InsufficientCapacity(_),
-            ),
-        ) => true,
-        super::RecordSchedulerReservationDenial::Admission(_) => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use worth_store_io_scheduler::foreground_reservation::{

@@ -1,22 +1,22 @@
-use worth_signal::facade::TemporalDuration;
+use super::super::PhysicalDeadlineSpan;
 
 use super::PhysicalMutationIdempotencyKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PhysicalMutationDeadline(TemporalDuration);
+pub struct PhysicalMutationDeadline(PhysicalDeadlineSpan);
 
 impl PhysicalMutationDeadline {
     pub fn after_milliseconds(milliseconds: u64) -> Option<Self> {
-        TemporalDuration::temporal_duration(milliseconds)
-            .ok()
-            .map(Self)
+        PhysicalDeadlineSpan::milliseconds(milliseconds).map(Self)
     }
 
-    pub const fn at(deadline: TemporalDuration) -> Self {
+    pub const fn at(deadline: PhysicalDeadlineSpan) -> Self {
         Self(deadline)
     }
 
-    pub const fn signal_deadline(self) -> TemporalDuration {
+    /// The deadline's span. The accessor keeps its established name for the
+    /// publication callers that read it.
+    pub const fn signal_deadline(self) -> PhysicalDeadlineSpan {
         self.0
     }
 }

@@ -41,7 +41,7 @@ fn two_classified_blob_publications_in_one_group_cannot_advance_latest_marker() 
         let request = worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
             key,
             worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+                worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000).unwrap(),
             ),
         );
         match submission

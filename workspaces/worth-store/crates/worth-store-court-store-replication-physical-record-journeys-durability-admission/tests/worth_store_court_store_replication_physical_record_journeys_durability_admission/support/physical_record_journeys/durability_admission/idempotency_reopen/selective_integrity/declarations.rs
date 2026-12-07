@@ -9,7 +9,7 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial,
     worth_store::physical_runtime::PhysicalMutationOutcome,
     worth_store::physical_runtime::PhysicalRecordOpen,
-    worth_store::physical_runtime::PhysicalSignalConstructionFailure,
+    worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure,
     worth_store::physical_runtime::RecordBootstrapFailure,
 };
 

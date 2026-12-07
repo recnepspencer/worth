@@ -1,16 +1,10 @@
 use worth_store_io_scheduler::{execute_ready_queue_plan, QueueExecutionOutcome};
 use worth_store_physical_backend::ScheduledArtifactTreePublicationEffectOutcome;
 
-use crate::physical_runtime::recovery_coordination::settlement::{
-    settle, signal_completion_is_terminal,
-};
-#[cfg(feature = "certification-test-authority")]
-use crate::physical_runtime::recovery_coordination::settlement::{
-    settle_with_certification, PhysicalRecoverySettlementCertificationStage,
-};
+use crate::physical_runtime::recovery_coordination::settlement::settle;
 use crate::physical_runtime::work::{
     IndeterminatePhysicalPublicationEffect, PhysicalEffectRecoveryObligation,
-    PhysicalExecutorDispatch, PhysicalExecutorOutcome, PhysicalRetryPayload,
+    PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
 use crate::physical_runtime::{PhysicalPublicationEffect, PhysicalWorkSchedulerPosture};
 
@@ -27,7 +21,6 @@ use crate::physical_runtime::recovery_coordination::{
 pub(super) struct CompletedPublicationEffect {
     pub(super) physical: worth_store_physical_backend::CompletedArtifactTreePublicationEffect,
     pub(super) posture: PhysicalWorkSchedulerPosture,
-    pub(super) signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
     pub(super) candidates: Box<[CompletedPhysicalRecoveryPublicationCandidate]>,
     pub(super) root_protocol:
         Option<PerformedRecoveryPhysicalEffect<RecoveryRootProtocolReplacementAction>>,
@@ -69,14 +62,7 @@ pub(super) fn complete(
                 },
                 PhysicalEffectRecoveryObligation::Cleared,
             );
-            #[cfg(feature = "certification-test-authority")]
-            let signal = settle_with_certification(
-                coordination,
-                dispatch,
-                PhysicalRecoverySettlementCertificationStage::Publication(stage),
-            );
-            #[cfg(not(feature = "certification-test-authority"))]
-            let signal = settle(coordination, dispatch);
+            settle(coordination, dispatch);
             if posture != PhysicalWorkSchedulerPosture::Executed {
                 return Err(PhysicalRecoveryPublicationCommandOutcome::Indeterminate(
                     PhysicalRecoveryPublicationCommandIndeterminate::Scheduler {
@@ -88,34 +74,19 @@ pub(super) fn complete(
                     },
                 ));
             }
-            if !signal_completion_is_terminal(signal) {
-                return Err(PhysicalRecoveryPublicationCommandOutcome::Indeterminate(
-                    PhysicalRecoveryPublicationCommandIndeterminate::Signal {
-                        stage,
-                        physical,
-                        candidates,
-                        root_protocol,
-                        outcome: signal,
-                    },
-                ));
-            }
             Ok(CompletedPublicationEffect {
                 physical,
                 posture,
-                signal,
                 candidates,
                 root_protocol,
             })
         }
         ScheduledArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure) => {
-            let _ = settle(
+            settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,
-                    PhysicalExecutorOutcome::DeniedBeforeEffect {
-                        failure,
-                        retry: PhysicalRetryPayload::RootPublicationEffect,
-                    },
+                    PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
                     PhysicalEffectRecoveryObligation::Cleared,
                 ),
             );
@@ -134,7 +105,7 @@ pub(super) fn complete(
         }
         ScheduledArtifactTreePublicationEffectOutcome::Indeterminate(physical) => {
             let retained = physical.clone();
-            let _ = settle(
+            settle(
                 coordination,
                 PhysicalExecutorDispatch::new(
                     dispatched,

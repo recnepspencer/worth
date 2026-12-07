@@ -1,4 +1,3 @@
-use worth_signal::facade::PartitionSubscription;
 use worth_store_aspect_native::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StorePhysicalBoundaryWitness,
 };
@@ -59,7 +58,9 @@ fn install_for_partition(
     let declaration =
         PhysicalSignalAspectDeclaration::new(admission, PhysicalSignalAspectRole::Dependency)
             .for_families(families)
-            .with_partition(PartitionSubscription::whole_partition(policy_partition));
+            .with_partition(
+                crate::physical_runtime::PhysicalAspectPartition::whole_partition(policy_partition),
+            );
     InstalledDurabilityPolicySemantics { basis, declaration }
 }
 
@@ -118,9 +119,6 @@ mod tests {
         ] {
             assert!(!families.contains(family));
         }
-        assert_eq!(
-            installed.declaration.partition().unwrap().path().segments()[0],
-            partition
-        );
+        assert_eq!(installed.declaration.partition().unwrap().name(), partition);
     }
 }

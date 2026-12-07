@@ -104,17 +104,6 @@ impl StagedPhysicalRecovery {
             .fail_publication_scheduler_settlement_at_for_certification(stage);
     }
 
-    #[cfg(feature = "certification-test-authority")]
-    pub fn certification_fail_publication_signal_settlement_at(
-        &self,
-        stage: worth_store::physical_runtime::PhysicalRecoveryPublicationCommandStage,
-    ) {
-        self.state
-            .state()
-            .coordination
-            .fail_publication_signal_settlement_at_for_certification(stage);
-    }
-
     /// Cancels at the closed-staging safe point without publishing any root.
     ///
     /// Staging effects have escaped, so this is a retained `Blocked` posture,

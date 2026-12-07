@@ -20,7 +20,7 @@ use {
 };
 
 #[test]
-fn write_settles_physical_truth_before_signal_completion() {
+fn write_settles_physical_truth_with_one_positioned_write() {
     let root = tempdir().unwrap();
     let (profile, _, mutation_request) = work_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
@@ -49,10 +49,6 @@ fn write_settles_physical_truth_before_signal_completion() {
         outcome.settled().evidence().fate(),
         worth_store::physical_runtime::PhysicalWorkEffectFate::WriteCompleted
     );
-    assert_eq!(
-        outcome.signal(),
-        worth_store::physical_runtime::PhysicalSignalSettlementOutcome::Committed
-    );
     assert_eq!(outcome.settled().intent().identity(), consumer.identity());
     let after = serving.media_counters();
     assert_eq!(
@@ -65,7 +61,7 @@ fn write_settles_physical_truth_before_signal_completion() {
 }
 
 #[test]
-fn exact_write_checkpoint_precedes_scheduler_and_signal_settlement() {
+fn exact_write_checkpoint_precedes_scheduler_settlement() {
     let root = tempdir().unwrap();
     let (profile, _, mutation_request) = work_fixture();
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
@@ -117,10 +113,6 @@ fn read_returns_the_exact_bounded_destination() {
         worth_store::physical_runtime::PhysicalWorkEffectFate::ReadCompleted
     );
     assert_eq!(outcome.settled().evidence().completed_payload_bytes(), 8);
-    assert_eq!(
-        outcome.signal(),
-        worth_store::physical_runtime::PhysicalSignalSettlementOutcome::Committed
-    );
     serving.close();
 }
 
@@ -140,53 +132,9 @@ fn cancellation_before_dispatch_revokes_the_command_without_an_effect() {
 
     let cancellation = serving.cancel_physical_work(consumer).unwrap();
 
-    assert!(cancellation.signal().cancelled_request().is_some());
     assert_eq!(
-        cancellation.obligation(),
+        cancellation,
         worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched
-    );
-    assert!(matches!(
-        serving.execute_physical_work(command),
-        Err(worth_store::physical_runtime::PhysicalWorkPreEffectDenial::ConsumerCancelled)
-    ));
-    assert_eq!(serving.media_counters(), before);
-    let closed = serving.close();
-    assert_eq!(
-        closed.work().drain().cancelled_before_dispatch(),
-        &[consumer.identity()]
-    );
-}
-
-#[test]
-fn signal_timeout_uses_deterministic_clock_and_proves_no_dispatch() {
-    let root = tempdir().unwrap();
-    let (profile, _, mutation_request) = work_fixture();
-    let serving = serving_from_initialization_with_work_profile(root.path(), profile);
-    let admitted = admitted_write(&serving, mutation_request);
-    let consumer = admitted.consumer_handle();
-    let command = worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
-        admitted,
-        b"timedout".as_slice(),
-    )
-    .unwrap();
-    let before = serving.media_counters();
-    serving
-        .advance_physical_signal_clock(
-            consumer,
-            worth_signal::facade::ClockAdvanceRequest::new(
-                worth_signal::facade::ClockDomain::MonotonicExecution,
-                worth_signal::facade::ClockTick::new(1_000),
-            ),
-        )
-        .unwrap();
-
-    let timeout = serving.timeout_physical_work(consumer).unwrap();
-
-    assert!(timeout.signal().timed_out_request().is_some());
-    assert_eq!(
-        timeout.obligation(),
-        worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched,
-        "C5_PREDICATE:store-local-async-registry: local timeout state overrode Signal's effect obligation"
     );
     assert!(matches!(
         serving.execute_physical_work(command),
@@ -227,34 +175,6 @@ fn bounded_completion_batch_preserves_each_physical_identity() {
 
     assert!(batch.denied_before_effect().is_empty());
     assert_eq!(batch.executions().len(), 2);
-    let signal_outcomes = batch
-        .executions()
-        .iter()
-        .map(|execution| execution.signal())
-        .collect::<Vec<_>>();
-    assert!(
-        signal_outcomes
-            .iter()
-            .all(|outcome| *outcome != worth_store::physical_runtime::PhysicalSignalSettlementOutcome::DerivedStateUnavailable),
-        "batch Signal outcomes: {signal_outcomes:?}"
-    );
-    assert_eq!(
-        signal_outcomes
-            .iter()
-            .filter(|outcome| **outcome
-                == worth_store::physical_runtime::PhysicalSignalSettlementOutcome::Committed)
-            .count(),
-        1
-    );
-    assert_eq!(
-        signal_outcomes
-            .iter()
-            .filter(|outcome| {
-                **outcome == worth_store::physical_runtime::PhysicalSignalSettlementOutcome::ReconciledFromPhysicalTruth
-            })
-            .count(),
-        1
-    );
     assert_eq!(
         batch
             .executions()
@@ -289,25 +209,17 @@ fn bounded_completion_batch_preserves_each_physical_identity() {
 
     let closed = serving.close_plan().execute();
     assert!(
-        matches!(closed, worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }),
-        "close inspection: records={:?}, residency={}, drain={:?}, signal={:?}, cancellations={}, summary={:?}, media={:?}",
+        matches!(
+            closed,
+            worth_store::physical_runtime::PhysicalStoreCloseOutcome::Closed { .. }
+        ),
+        "close inspection: records={:?}, residency={}, drain={:?}, media={:?}",
         closed.shutdown().records().posture(),
         closed.shutdown().residency().requires_inspection(),
         closed.shutdown().work().drain(),
-        closed.shutdown().signal(),
-        closed.shutdown().signal_cancellation_failures(),
-        closed.shutdown().signal_summary(),
         closed.shutdown().media().release(),
     );
     assert_eq!(closed.shutdown().work().drain().settled(), identities);
-    assert_eq!(
-        closed
-            .shutdown()
-            .signal_summary()
-            .unwrap()
-            .active_in_flight_node_count(),
-        0
-    );
 }
 
 #[path = "mixed_route_batch.rs"]

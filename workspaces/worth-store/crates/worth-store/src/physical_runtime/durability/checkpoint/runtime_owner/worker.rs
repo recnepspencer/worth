@@ -31,6 +31,5 @@ pub(super) fn run_worker(
     };
     let terminal = result.terminal();
     owner.record_result(result, panicked);
-    owner.capture.release_background_selection();
     attempt.complete(terminal);
 }

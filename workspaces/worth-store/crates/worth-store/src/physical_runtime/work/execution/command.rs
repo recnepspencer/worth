@@ -11,13 +11,11 @@ mod wal;
 pub(in crate::physical_runtime) use types::{
     PhysicalCheckpointExecutorCommand, PhysicalMetadataExecutorCommand,
     PhysicalPublicationExecutorCommand, PhysicalReadExecutorCommand,
-    PhysicalResidencyWritebackExecutorCommand, PhysicalRetryPayload,
-    PhysicalWalAppendExecutorCommand, PhysicalWalBarrierExecutorCommand,
-    PhysicalWalReclamationExecutorCommand, PhysicalWalSegmentCreateExecutorCommand,
-    PhysicalWriteExecutorCommand,
+    PhysicalResidencyWritebackExecutorCommand, PhysicalWalAppendExecutorCommand,
+    PhysicalWalBarrierExecutorCommand, PhysicalWalReclamationExecutorCommand,
+    PhysicalWalSegmentCreateExecutorCommand, PhysicalWriteExecutorCommand,
 };
 pub use types::{
     PhysicalExecutorCommand, PhysicalExecutorCommandDenial, PhysicalPublicationEffect,
-    PhysicalRetryCommand,
 };
 pub(in crate::physical_runtime) use wal::PhysicalWalFrameCompletionBinding;

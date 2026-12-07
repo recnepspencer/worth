@@ -178,7 +178,7 @@ pub enum RecordBootstrapFailure {
     PublishedRootReadmission(RecordBootstrapDenial),
     PublishedRootStale(RecordServingStaleReason),
     PublishedRootRebindRequired(RecordServingRebindReason),
-    SignalConstruction(crate::physical_runtime::PhysicalSignalConstructionFailure),
+    WorkRuntimeConstruction(crate::physical_runtime::PhysicalWorkRuntimeConstructionFailure),
 }
 
 pub(in crate::physical_runtime::record_serving) enum BootstrapTransitionFailure {

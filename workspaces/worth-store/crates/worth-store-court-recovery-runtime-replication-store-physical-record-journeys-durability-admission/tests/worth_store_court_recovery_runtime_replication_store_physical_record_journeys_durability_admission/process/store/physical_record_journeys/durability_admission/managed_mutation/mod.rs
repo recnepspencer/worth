@@ -145,26 +145,21 @@ fn cancellation_before_group_seal_is_accepted_and_proves_no_effect() {
 }
 
 #[test]
-fn deadline_uses_the_authoritative_signal_clock() {
+fn deadline_elapsed_before_group_seal_proves_no_effect() {
     let parent = tempfile::tempdir().unwrap();
     let serving = serving_from_initialization(&parent.path().join("store"));
     let (_, placement, _) = configuration();
-    let prepared = prepare_with_deadline(&serving, placement, [185; 32], b"signal-deadline", 7);
-    serving
-        .certification_advance_physical_signal_clock(
-            worth_signal::facade::ClockAdvanceRequest::new(
-                worth_signal::facade::ClockDomain::MonotonicExecution,
-                worth_signal::facade::ClockTick::new(7),
-            ),
-        )
-        .unwrap();
+    let prepared = prepare_with_deadline(&serving, placement, [185; 32], b"elapsed-deadline", 7);
+    serving.certification_elapse_next_mutation_deadline(
+        worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(7).unwrap(),
+    );
 
     match prepared.execute() {
         worth_store::physical_runtime::PhysicalMutationOutcome::ProvenNoEffect(fate) => assert_eq!(
             fate.cause(),
             worth_store::physical_runtime::PhysicalMutationProvenNoEffectCause::DeadlineElapsedBeforeGroupSeal
         ),
-        _ => panic!("elapsed Signal deadline must prove no effect before group seal"),
+        _ => panic!("an elapsed deadline must prove no effect before group seal"),
     }
     assert_eq!(serving.close().mutations().proven_no_effect(), 1);
 }

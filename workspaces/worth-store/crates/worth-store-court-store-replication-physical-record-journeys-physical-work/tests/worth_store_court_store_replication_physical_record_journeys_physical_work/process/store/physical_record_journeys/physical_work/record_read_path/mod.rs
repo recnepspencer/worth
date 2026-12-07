@@ -1,7 +1,7 @@
 #[allow(unused_imports)]
 use crate::physical_record_journeys::physical_work::record_read_path::*;
 
-use worth_store_testkit_store::physical_work::record_read_signal_cleanup::await_read_signal_cleanup;
+use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
     worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
@@ -36,10 +36,6 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
     let media_before = serving.media_counters();
     let residency_before = serving.residency_observation().counters();
     let work_before = serving.physical_work_counters();
-    let invalidations_before = serving
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
     let settled_before = serving.physical_work_observer().causal().records().len();
     let (cold_bytes, cold) = read_record(
         serving
@@ -49,7 +45,7 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
             .unwrap(),
         PAYLOAD.len(),
     );
-    await_read_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     let media_after_cold = serving.media_counters();
     let residency_after_cold = serving.residency_observation().counters();
     let work_after_cold = serving.physical_work_counters();
@@ -63,15 +59,11 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
             .unwrap(),
         PAYLOAD.len(),
     );
-    await_read_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     let media_after_hot = serving.media_counters();
     let residency_after_hot = serving.residency_observation().counters();
     let work_after_hot = serving.physical_work_counters();
     let settled_after_hot = serving.physical_work_observer().causal().records();
-    let invalidations_after = serving
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
 
     assert_eq!(cold_bytes, PAYLOAD);
     assert_eq!(hot_bytes, PAYLOAD);
@@ -80,10 +72,6 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
     assert_eq!(hot.physical_work_count(), 0);
     assert_eq!(hot.first_physical_work(), None);
     assert_eq!(hot.last_physical_work(), None);
-    assert_eq!(
-        invalidations_after, invalidations_before,
-        "successful cold and hot reads must not manufacture dependency changes"
-    );
 
     let cold_reads = media_delta(media_before, media_after_cold);
     let hot_reads = media_delta(media_after_cold, media_after_hot);
@@ -112,10 +100,6 @@ fn cold_read_carries_artifact_proof_so_hot_read_creates_no_physical_work() {
         settled_after_cold.len(),
         "the hot read must create no physical work identity"
     );
-    assert!(settled_after_hot.iter().all(|record| {
-        record.derived_completion()
-            == Some(worth_store::physical_runtime::PhysicalSignalSettlementOutcome::Committed)
-    }));
     assert!(
         media_role_delta(
             media_before,

@@ -8,7 +8,7 @@ use {
 };
 
 #[test]
-fn root_candidate_signal_completion_precedes_replacement_and_current_root_advance() {
+fn root_candidate_preparation_precedes_replacement_and_current_root_advance() {
     let parent = tempfile::tempdir().unwrap();
     let serving = serving_from_initialization(&parent.path().join("store"));
     let (_, placement, _) = configuration();
@@ -26,34 +26,8 @@ fn root_candidate_signal_completion_precedes_replacement_and_current_root_advanc
         )
         .unwrap_or_else(|rejected| panic!("exact group rejected: {:?}", rejected.cause()));
 
-    let graph_nodes_before = serving
-        .physical_signal_observation()
-        .unwrap()
-        .active_graph_node_count();
     let replacements_before = serving.media_counters().replacements();
-    let signal_gate = serving.certification_pause_physical_signal_after_dequeue();
-    let (prepared_tx, prepared_rx) = std::sync::mpsc::sync_channel(1);
-    let preparation = std::thread::spawn(move || {
-        prepared_tx
-            .send(submission.prepare_root_publication(joined))
-            .unwrap();
-    });
-    if !signal_gate.await_arrivals(1) {
-        signal_gate.release();
-        let _ = preparation.join();
-        panic!("root candidate synchronization did not traverse the physical Signal route");
-    }
-
-    assert!(matches!(
-        prepared_rx.try_recv(),
-        Err(std::sync::mpsc::TryRecvError::Empty)
-    ));
-    assert_eq!(serving.media_counters().replacements(), replacements_before);
-    signal_gate.release();
-    let prepared = match prepared_rx
-        .recv_timeout(std::time::Duration::from_secs(5))
-        .expect("root preparation must resume after Signal completion")
-    {
+    let prepared = match submission.prepare_root_publication(joined) {
         worth_store::physical_runtime::PhysicalRootPublicationPreparationOutcome::Prepared(prepared) => prepared,
         worth_store::physical_runtime::PhysicalRootPublicationPreparationOutcome::NotStarted(failure) => {
             panic!("root preparation did not start: {:?}", failure.cause())
@@ -65,7 +39,6 @@ fn root_candidate_signal_completion_precedes_replacement_and_current_root_advanc
             )
         }
     };
-    preparation.join().unwrap();
     let record = prepared.settled_members()[0].record_id(0).unwrap();
     assert_eq!(prepared.source_root_generation(), 1);
     assert_eq!(prepared.candidate_root_generation(), 2);
@@ -149,12 +122,5 @@ fn root_candidate_signal_completion_precedes_replacement_and_current_root_advanc
         )
         .unwrap();
     assert_eq!(read_record(session, PAYLOAD.len()).0, PAYLOAD);
-    assert_eq!(
-        serving
-            .physical_signal_observation()
-            .unwrap()
-            .active_graph_node_count(),
-        graph_nodes_before
-    );
     serving.close();
 }

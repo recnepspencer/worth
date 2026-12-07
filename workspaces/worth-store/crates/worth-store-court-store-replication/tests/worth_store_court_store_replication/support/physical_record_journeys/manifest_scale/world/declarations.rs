@@ -50,8 +50,6 @@ pub(crate) struct LiveScaleMeasurements {
     pub(crate) residency_after_scan: PhysicalResidencyCounterSnapshot,
     pub(crate) point: RecordReadObservation,
     pub(crate) scan: RecordScanCounterSnapshot,
-    pub(crate) signal_clock_advance: u64,
-    pub(crate) signal_invalidation_delta: u64,
 }
 
 impl LiveScaleMeasurements {
@@ -111,8 +109,6 @@ impl LiveScaleMeasurements {
                     worth_store_physical_backend::MediaOperationRole::PositionedRead,
                 )),
             scan_manifest_bytes: self.scan.manifest_bytes(),
-            signal_clock_advance: self.signal_clock_advance,
-            signal_invalidation_delta: self.signal_invalidation_delta,
             point_allocations: 0,
             scan_allocations: 0,
             invalid_worlds: 0,
@@ -241,7 +237,6 @@ pub(crate) fn observe_live_reads(
 ) -> LiveScaleMeasurements {
     let media_before_point = serving.media_counters();
     let residency_before_point = serving.residency_observation().counters();
-    let signal_before = serving.physical_signal_observation().unwrap();
     let session = serving
         .records()
         .expect("read protection admission")
@@ -263,10 +258,7 @@ pub(crate) fn observe_live_reads(
     let scan = worth_store_testkit_store::scale_support::complete_scan(serving, 7, 16_384);
     let media_after_scan = serving.media_counters();
     let residency_after_scan = serving.residency_observation().counters();
-    await_signal_cleanup(serving);
-    let signal_after = serving.physical_signal_observation().unwrap();
-    assert_eq!(signal_after.active_locality_count(), 0);
-    assert_eq!(signal_after.active_in_flight_count(), 0);
+    worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup(serving);
     LiveScaleMeasurements {
         media_before_point,
         media_after_point,
@@ -276,13 +268,6 @@ pub(crate) fn observe_live_reads(
         residency_after_scan,
         point,
         scan,
-        signal_clock_advance: signal_after
-            .clock()
-            .last_advance_ordinal()
-            .saturating_sub(signal_before.clock().last_advance_ordinal()),
-        signal_invalidation_delta: signal_after
-            .aspect_invalidation_count()
-            .saturating_sub(signal_before.aspect_invalidation_count()),
     }
 }
 
@@ -329,25 +314,6 @@ pub(crate) fn assert_invalid_worlds(
         "unpublished residue was treated as current"
     );
     assert_eq!(invalid.count(), 5);
-}
-
-pub(crate) fn await_signal_cleanup(
-    serving: &worth_store::physical_runtime::ServingPhysicalRuntime,
-) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    loop {
-        let observation = serving.physical_signal_observation().unwrap();
-        if observation.active_locality_count() == 0 && observation.active_in_flight_count() == 0 {
-            return;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "scale read retained Signal state: locality={}, in_flight={}",
-            observation.active_locality_count(),
-            observation.active_in_flight_count(),
-        );
-        std::thread::yield_now();
-    }
 }
 
 pub(crate) fn scale_allocations(stdout: &str) -> (usize, usize) {

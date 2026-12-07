@@ -38,7 +38,6 @@ pub struct ManagedPhysicalIntegrityScrubHandle {
     terminal: Option<ManagedPhysicalIntegrityScrubProgress>,
     validator: worth_store_physical_integrity::PhysicalIntegrityScrubValidator,
     checkpoint_source: Option<worth_store_physical_backend::InspectionSourceVersion>,
-    background_ready: bool,
 }
 
 impl ManagedPhysicalIntegrityScrubHandle {
@@ -106,15 +105,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
             terminal: None,
             validator: worth_store_physical_integrity::PhysicalIntegrityScrubValidator::new(),
             checkpoint_source: None,
-            background_ready: false,
         })
-    }
-
-    fn release_background(&mut self) {
-        if self.background_ready {
-            self.read.release_ready_background();
-            self.background_ready = false;
-        }
     }
 
     pub fn cancellation(&self) -> PhysicalIntegrityScrubCancellation {
@@ -191,14 +182,12 @@ impl ManagedPhysicalIntegrityScrubHandle {
             };
             return self.finish(outcome);
         }
+        // Windows of one runtime run one at a time: a second handle waits for
+        // the active window to settle, then re-checks its own gate.
         let window = self.window.clone();
-        let _permit = match window.try_lock() {
-            Ok(permit) => permit,
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(std::sync::TryLockError::WouldBlock) => {
-                return self.defer(PhysicalIntegrityScrubDeferral::AnotherWindowActive)
-            }
-        };
+        let _permit = window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(terminal) = self.gate() {
             return self.finish(terminal);
         }
@@ -218,10 +207,6 @@ impl ManagedPhysicalIntegrityScrubHandle {
             target.source(),
             PhysicalIntegrityScrubSource::SelectedRecord(_)
         ) {
-            if !self.background_ready {
-                self.read.note_ready_background();
-                self.background_ready = true;
-            }
             let reader = self
                 .selected_reader
                 .as_ref()
@@ -236,7 +221,6 @@ impl ManagedPhysicalIntegrityScrubHandle {
                     Ok(window) => window,
                     Err(cause) => {
                         drop(allocation);
-                        self.release_background();
                         return self.defer(cause);
                     }
                 };
@@ -251,12 +235,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
             );
             drop(allocation);
             self.next_target += 1;
-            self.release_background();
             return ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation);
-        }
-        if !self.background_ready {
-            self.read.note_ready_background();
-            self.background_ready = true;
         }
         let evidence = match self
             .read
@@ -279,10 +258,6 @@ impl ManagedPhysicalIntegrityScrubHandle {
         );
         drop(allocation);
         self.next_target += 1;
-        // This quantum was dispatched. The next pull queues its own head, so
-        // foreground work between windows is not held for a quantum nobody has
-        // requested. A capacity-deferred pull keeps the head until it runs.
-        self.release_background();
         // A cancellation arriving after I/O preserves this real completed window.
         // The next pull emits the terminal state with the same counters.
         ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation)
@@ -321,7 +296,6 @@ impl ManagedPhysicalIntegrityScrubHandle {
         self.request.targets = Box::new([]);
         self.checkpoint_source = None;
         self.selected_reader.take();
-        self.release_background();
         self.registration.finished.store(true, Ordering::Release);
         self.terminal = Some(terminal);
         terminal
@@ -330,7 +304,6 @@ impl ManagedPhysicalIntegrityScrubHandle {
 
 impl Drop for ManagedPhysicalIntegrityScrubHandle {
     fn drop(&mut self) {
-        self.release_background();
         self.registration.finished.store(true, Ordering::Release);
     }
 }

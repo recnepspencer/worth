@@ -4,7 +4,7 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/displaced.rs:121-160 sha256:024e85f6a8a052e8f22fb8c56d8fbf452ff35e7b7103410e05d664daf61de8f6
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_scan.rs:48-57 sha256:d692cf2060c80522cdf297d11bd7e4461b7c535d0ded26298430dadb18b1c153
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/binding_compaction/recovered_retirement.rs:35-88 sha256:ee01394abd7891e1d2b4a5284c3774a0f212f8f102797da957361d5cf20b96ae
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/retirement.rs:101-158 sha256:77afc2fb8eecb13ac882f24b157ad0267beba526f61ad366601f3ae0042b5b18
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/retirement.rs:99-156 sha256:77afc2fb8eecb13ac882f24b157ad0267beba526f61ad366601f3ae0042b5b18
 // Root publication retains the old membership basis. The runtime indexes
 // retirement work from that history and reconstructs it on a cold open.
 // A cache hit supplies the same scoped membership as a checked lookup.

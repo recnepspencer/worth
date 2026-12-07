@@ -252,7 +252,6 @@ pub enum RecordReadWorkDenial {
     InvalidCoordinate,
     SubmissionRejected,
     AdmissionRejected,
-    DependencyBlocked,
     SchedulerReservationRejected,
     SchedulerRejected,
     CommandRejected,

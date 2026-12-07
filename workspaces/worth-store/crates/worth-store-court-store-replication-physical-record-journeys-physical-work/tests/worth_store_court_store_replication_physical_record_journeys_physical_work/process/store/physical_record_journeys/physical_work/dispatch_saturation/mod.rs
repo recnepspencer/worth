@@ -16,7 +16,7 @@ use {
 };
 
 #[test]
-fn ready_scrub_bounds_foreground_refill_across_real_io() {
+fn ready_scrub_window_progresses_once_foreground_capacity_releases() {
     let root = tempdir().unwrap();
     let (profile, writes) = foreground_saturation_fixture();
     serving_from_initialization_with_work_profile(root.path(), profile.clone()).close();
@@ -83,15 +83,6 @@ fn ready_scrub_bounds_foreground_refill_across_real_io() {
         ),
         "the ready scrub stays queued when its quantum does not fit"
     );
-    match serving.reserve_physical_scheduler_foreground(page_write_lane()) {
-        Err(
-            worth_store::physical_runtime::RecordSchedulerReservationDenial::OwedBackgroundTurn,
-        ) => {}
-        Err(denial) => {
-            panic!("a refilled foreground write must wait for the ready scrub, got {denial:?}")
-        }
-        Ok(_) => panic!("a refilled foreground write must wait for the ready scrub"),
-    }
     drop(blocker);
     let progress = scrub.next_window();
     assert!(
@@ -101,7 +92,7 @@ fn ready_scrub_bounds_foreground_refill_across_real_io() {
                 _
             )
         ),
-        "the owed scrub window must read real bytes, got {progress:?}"
+        "the ready scrub window must read real bytes, got {progress:?}"
     );
     execute_write(&serving, fourth, b"write-04");
     let after = serving.media_counters();

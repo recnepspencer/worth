@@ -88,26 +88,6 @@ impl PhysicalExecutorCommand {
         }
     }
 
-    pub(super) fn retry_wal_segment_create(
-        work: ResourceAdmittedPhysicalWork,
-        artifact: worth_store_physical_backend::ArtifactTreeFile,
-        range: worth_store_physical_backend::ArtifactNewWriteRange,
-        frame: EncodedWalFrameV1,
-    ) -> Result<Self, PhysicalExecutorCommandDenial> {
-        require_retry_range(&work, 0, range.byte_count())?;
-        Self::wal_frame_write(work, artifact, frame)
-    }
-
-    pub(super) fn retry_wal_append(
-        work: ResourceAdmittedPhysicalWork,
-        artifact: worth_store_physical_backend::ArtifactTreeFile,
-        range: worth_store_physical_backend::ArtifactAppendRange,
-        frame: EncodedWalFrameV1,
-    ) -> Result<Self, PhysicalExecutorCommandDenial> {
-        require_retry_range(&work, range.offset(), range.byte_count())?;
-        Self::wal_frame_write(work, artifact, frame)
-    }
-
     pub(in crate::physical_runtime) fn wal_barrier(
         work: ResourceAdmittedPhysicalWork,
         artifact: worth_store_physical_backend::ArtifactTreeFile,
@@ -126,19 +106,4 @@ impl PhysicalExecutorCommand {
             strength,
         }))
     }
-}
-
-fn require_retry_range(
-    work: &ResourceAdmittedPhysicalWork,
-    offset: u64,
-    byte_count: u64,
-) -> Result<(), PhysicalExecutorCommandDenial> {
-    let scope = work
-        .intent()
-        .scope()
-        .wal_append_target()
-        .ok_or(PhysicalExecutorCommandDenial::WalAppendCommandRequiresWalScope)?;
-    (scope.offset() == offset && scope.byte_count() == byte_count)
-        .then_some(())
-        .ok_or(PhysicalExecutorCommandDenial::RetryRangeMismatch)
 }

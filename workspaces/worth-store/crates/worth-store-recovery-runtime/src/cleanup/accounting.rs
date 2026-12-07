@@ -95,7 +95,6 @@ impl RecoveryCleanupAccounting {
                 );
             }
             PhysicalRecoveryCleanupFreshnessReadDenialKind::SchedulerSettlement(_)
-            | PhysicalRecoveryCleanupFreshnessReadDenialKind::SignalSettlement(_)
             | PhysicalRecoveryCleanupFreshnessReadDenialKind::InvalidSelector => {
                 self.record_freshness_scheduler(true, false, false, true);
             }

@@ -42,7 +42,8 @@ fn ordinary_prepared_mutation_appends_one_independently_verifiable_wal_frame() {
             worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
                 key.clone(),
                 worth_store::physical_runtime::PhysicalMutationDeadline::at(
-                    worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+                    worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000)
+                        .unwrap(),
                 ),
             ),
         )

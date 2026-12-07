@@ -109,10 +109,6 @@ fn overlapping_pin_coalesces_without_second_media_work_or_signal_authority() {
     );
 
     let work_before_waiter = serving.physical_work_counters();
-    let signal_before_waiter = serving
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
     let waiter_residency = residency.clone();
     let waiter = std::thread::spawn(move || waiter_residency.pin_exact(coordinate).unwrap());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -126,13 +122,6 @@ fn overlapping_pin_coalesces_without_second_media_work_or_signal_authority() {
 
     assert_eq!(serving.media_counters(), media_before);
     assert_eq!(serving.physical_work_counters(), work_before_waiter);
-    assert_eq!(
-        serving
-            .physical_signal_observation()
-            .unwrap()
-            .aspect_invalidation_count(),
-        signal_before_waiter
-    );
     gate.release();
     let owner = owner.join().unwrap();
     let waiter = waiter.join().unwrap();
@@ -195,10 +184,6 @@ fn coalesced_transient_read_preserves_terminal_truth_and_store_health() {
     let media_before = serving.media_counters();
     let residency = serving.certification_physical_residency();
     let residency_before = residency.counters();
-    let invalidations_before = serving
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
     let owner_reader = serving.records().expect("read protection admission");
     let owner = std::thread::spawn(move || match owner_reader.open(record, limits) {
         Err(error) => error,
@@ -268,14 +253,6 @@ fn coalesced_transient_read_preserves_terminal_truth_and_store_health() {
     assert_eq!(
         residency_after.source_loads(),
         residency_before.source_loads() + 1
-    );
-    assert_eq!(
-        serving
-            .physical_signal_observation()
-            .unwrap()
-            .aspect_invalidation_count(),
-        invalidations_before,
-        "a coalesced transient denial must not invent projection damage"
     );
 
     let mut retry = serving

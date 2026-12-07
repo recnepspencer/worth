@@ -1,8 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 const RELEASE_ACTIVE: u8 = 0;
-const RELEASE_ABANDONMENT_OWNED: u8 = 1;
-const RELEASED: u8 = 2;
+const RELEASED: u8 = 1;
 
 pub(in crate::physical_runtime::work) struct PhysicalCommandRelease {
     release_state: AtomicU8,
@@ -19,32 +18,10 @@ impl PhysicalCommandRelease {
         }
     }
 
-    pub(in crate::physical_runtime::work) fn claim_abandonment(&self) -> bool {
-        self.release_state
-            .compare_exchange(
-                RELEASE_ACTIVE,
-                RELEASE_ABANDONMENT_OWNED,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok()
-    }
-
     pub(in crate::physical_runtime::work) fn claim_release(&self) -> bool {
         self.release_state
             .compare_exchange(
                 RELEASE_ACTIVE,
-                RELEASED,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok()
-    }
-
-    pub(in crate::physical_runtime::work) fn complete_abandonment(&self) -> bool {
-        self.release_state
-            .compare_exchange(
-                RELEASE_ABANDONMENT_OWNED,
                 RELEASED,
                 Ordering::AcqRel,
                 Ordering::Acquire,

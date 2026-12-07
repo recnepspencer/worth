@@ -46,8 +46,8 @@ pub use {
     worth_store::physical_runtime::PhysicalRecordOpen,
     worth_store::physical_runtime::PhysicalRecordPlacementPolicy,
     worth_store::physical_runtime::PhysicalRuntimeAdmission,
-    worth_store::physical_runtime::PhysicalSignalConstructionFailure,
     worth_store::physical_runtime::PhysicalStore, worth_store::physical_runtime::PhysicalWalPolicy,
+    worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure,
     worth_store::physical_runtime::RecordBootstrapDenial,
     worth_store::physical_runtime::RecordBootstrapFailure,
     worth_store::physical_runtime::RecordServingAdmissionOutcome,
@@ -204,8 +204,8 @@ pub fn assert_anchored_open_requires_recovered_custody(root: &Path) {
     assert!(
         matches!(
             cause,
-            worth_store::physical_runtime::RecordBootstrapFailure::SignalConstruction(
-                worth_store::physical_runtime::PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+            worth_store::physical_runtime::RecordBootstrapFailure::WorkRuntimeConstruction(
+                worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                     worth_store::physical_runtime::PhysicalDurabilityStateReopenFailure::RecoveredCheckpointCustodyRequired
                 )
             )

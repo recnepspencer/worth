@@ -14,13 +14,32 @@ pub enum PhysicalWorkPreEffectDenial {
     SignalProfileMismatch,
     UnhealthyServing,
     CapabilityAbsent,
-    DependencyBlocked,
     CommandAbsent,
-    SignalOwnerUnavailable,
     PhysicalAuthorityMismatch,
     ConsumerCancelled,
     RecoveryJournalUnavailable,
     AdmissionStopped,
+}
+
+impl PhysicalWorkPreEffectDenial {
+    /// The single-origin classification of this pre-effect denial.
+    pub const fn disposition(self) -> crate::physical_runtime::executor::RefusalDisposition {
+        use crate::physical_runtime::executor::RefusalDisposition as Disposition;
+        match self {
+            Self::StaleGeneration | Self::ConsumerCancelled | Self::AdmissionStopped => {
+                Disposition::CancelledOrShuttingDown
+            }
+            Self::ForeignStore
+            | Self::ForeignRuntime
+            | Self::SignalProfileMismatch
+            | Self::CapabilityAbsent
+            | Self::CommandAbsent
+            | Self::PhysicalAuthorityMismatch => Disposition::PolicyOrBudgetDenied,
+            Self::UnhealthyServing | Self::RecoveryJournalUnavailable => {
+                Disposition::MediaOrIntegrityFault
+            }
+        }
+    }
 }
 
 pub struct PhysicalWorkAdmission;
@@ -159,9 +178,6 @@ fn require_current_identity(
     }
     if health.is_some_and(ServingHealth::requires_inspection) {
         return Err(PhysicalWorkPreEffectDenial::UnhealthyServing);
-    }
-    if !state.signal_available() {
-        return Err(PhysicalWorkPreEffectDenial::SignalOwnerUnavailable);
     }
     Ok(())
 }

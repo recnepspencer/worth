@@ -133,11 +133,7 @@ fn validate_queue_age(
         .current_tick
         .checked_sub(oldest_tick)
         .ok_or(PhysicalDurabilityGroupAdmissionDenial::QueueClockRegressed)?;
-    let admitted = context
-        .durability
-        .group_commit_delay()
-        .signal_duration()
-        .get();
+    let admitted = context.durability.group_commit_delay().span().get();
     if member_count > 1 && observed > admitted {
         return Err(PhysicalDurabilityGroupAdmissionDenial::QueueAgeExceeded {
             admitted,

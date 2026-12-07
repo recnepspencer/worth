@@ -72,9 +72,6 @@ mod tests {
                 PhysicalWorkSignalFamily::RootPublication,
             )
         );
-        assert_eq!(
-            installed.declaration.partition().unwrap().path().segments()[0],
-            partition
-        );
+        assert_eq!(installed.declaration.partition().unwrap().name(), partition);
     }
 }

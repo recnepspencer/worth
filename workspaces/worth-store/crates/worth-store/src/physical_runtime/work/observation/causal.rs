@@ -6,15 +6,13 @@ use std::{
     },
 };
 
-use worth_signal::facade::{ResourceAttemptId, ResourceRequestHandle};
 use worth_store_physical_backend::{
     BackendQueueExecutionPlanBinding, MediaOperationIdentity, MediaOperationRole,
 };
 
 use super::super::{
-    PhysicalSignalAspectBindingDigest, PhysicalSignalSettlementOutcome,
-    PhysicalWorkCounterSnapshot, PhysicalWorkEffectFate, PhysicalWorkIdentity,
-    PhysicalWorkRecoveryDisposition, SettledPhysicalWork,
+    PhysicalSignalAspectBindingDigest, PhysicalWorkCounterSnapshot, PhysicalWorkEffectFate,
+    PhysicalWorkIdentity, PhysicalWorkRecoveryDisposition, PhysicalWorkTicket, SettledPhysicalWork,
 };
 
 mod counter_patch;
@@ -25,9 +23,7 @@ use counter_patch::PhysicalWorkCounterPatch;
 pub struct PhysicalWorkCausalRecord {
     identity: PhysicalWorkIdentity,
     operation: super::super::PhysicalWorkOperationFamily,
-    signal_request: ResourceRequestHandle,
-    signal_predecessor: Option<ResourceRequestHandle>,
-    signal_attempt: ResourceAttemptId,
+    ticket: PhysicalWorkTicket,
     signal_family: super::super::PhysicalWorkSignalFamily,
     signal_binding: PhysicalSignalAspectBindingDigest,
     scheduler_binding: BackendQueueExecutionPlanBinding,
@@ -35,7 +31,6 @@ pub struct PhysicalWorkCausalRecord {
     backend_role: Option<MediaOperationRole>,
     effect_fate: PhysicalWorkEffectFate,
     recovery: PhysicalWorkRecoveryDisposition,
-    derived_completion: Option<PhysicalSignalSettlementOutcome>,
     counters: PhysicalWorkCounterSnapshot,
 }
 
@@ -55,9 +50,7 @@ struct PhysicalWorkCausalLedgerState {
 struct RetainedPhysicalWorkCausalRecord {
     identity: PhysicalWorkIdentity,
     operation: super::super::PhysicalWorkOperationFamily,
-    signal_request: ResourceRequestHandle,
-    signal_predecessor: Option<ResourceRequestHandle>,
-    signal_attempt: ResourceAttemptId,
+    ticket: PhysicalWorkTicket,
     signal_family: super::super::PhysicalWorkSignalFamily,
     signal_binding: PhysicalSignalAspectBindingDigest,
     scheduler_binding: BackendQueueExecutionPlanBinding,
@@ -65,7 +58,6 @@ struct RetainedPhysicalWorkCausalRecord {
     backend_role: Option<MediaOperationRole>,
     effect_fate: PhysicalWorkEffectFate,
     recovery: PhysicalWorkRecoveryDisposition,
-    derived_completion: Option<PhysicalSignalSettlementOutcome>,
     counter_patch: PhysicalWorkCounterPatch,
 }
 
@@ -116,24 +108,6 @@ impl PhysicalWorkCausalLedger {
                 settled,
                 counter_patch,
             ));
-    }
-
-    pub(in crate::physical_runtime) fn record_derived_completion(
-        &self,
-        identity: PhysicalWorkIdentity,
-        outcome: PhysicalSignalSettlementOutcome,
-    ) {
-        if let Some(record) = self
-            .state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .records
-            .iter_mut()
-            .rev()
-            .find(|record| record.identity == identity)
-        {
-            record.derived_completion = Some(outcome);
-        }
     }
 
     fn record_overflow(&self) {
@@ -189,11 +163,9 @@ impl RetainedPhysicalWorkCausalRecord {
         Self {
             identity: settled.intent().identity(),
             operation: settled.intent().operation(),
-            signal_request: settled.signal_request(),
-            signal_predecessor: settled.signal_evidence().replaces,
-            signal_attempt: settled.request_attempt(),
-            signal_family: settled.signal_family(),
-            signal_binding: settled.signal_binding(),
+            ticket: settled.ticket(),
+            signal_family: settled.authority().signal_family(),
+            signal_binding: settled.authority().binding(),
             scheduler_binding: settled.scheduler_binding(),
             backend_operation: settled
                 .effect_identity()
@@ -201,7 +173,6 @@ impl RetainedPhysicalWorkCausalRecord {
             backend_role: settled.evidence().backend_role(),
             effect_fate: settled.evidence().fate(),
             recovery: settled.recovery_disposition(),
-            derived_completion: None,
             counter_patch,
         }
     }
@@ -210,9 +181,7 @@ impl RetainedPhysicalWorkCausalRecord {
         PhysicalWorkCausalRecord {
             identity: self.identity,
             operation: self.operation,
-            signal_request: self.signal_request,
-            signal_predecessor: self.signal_predecessor,
-            signal_attempt: self.signal_attempt,
+            ticket: self.ticket,
             signal_family: self.signal_family,
             signal_binding: self.signal_binding,
             scheduler_binding: self.scheduler_binding,
@@ -220,7 +189,6 @@ impl RetainedPhysicalWorkCausalRecord {
             backend_role: self.backend_role,
             effect_fate: self.effect_fate,
             recovery: self.recovery,
-            derived_completion: self.derived_completion,
             counters,
         }
     }
@@ -235,16 +203,8 @@ impl PhysicalWorkCausalRecord {
         self.operation
     }
 
-    pub const fn signal_request(self) -> ResourceRequestHandle {
-        self.signal_request
-    }
-
-    pub const fn signal_predecessor(self) -> Option<ResourceRequestHandle> {
-        self.signal_predecessor
-    }
-
-    pub const fn signal_attempt(self) -> ResourceAttemptId {
-        self.signal_attempt
+    pub const fn ticket(self) -> PhysicalWorkTicket {
+        self.ticket
     }
 
     pub const fn signal_family(self) -> super::super::PhysicalWorkSignalFamily {
@@ -273,10 +233,6 @@ impl PhysicalWorkCausalRecord {
 
     pub const fn recovery(self) -> PhysicalWorkRecoveryDisposition {
         self.recovery
-    }
-
-    pub const fn derived_completion(self) -> Option<PhysicalSignalSettlementOutcome> {
-        self.derived_completion
     }
 
     pub const fn counters(self) -> PhysicalWorkCounterSnapshot {

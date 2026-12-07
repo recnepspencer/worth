@@ -31,7 +31,6 @@ pub enum PhysicalScheduledWritebackAdmissionDenial {
     ReadOnlyPlan,
     CanonicalWorkMismatch,
     Residency(PhysicalResidencyDenial),
-    Retry(crate::physical_runtime::PhysicalExecutorCommandDenial),
 }
 
 #[derive(Debug)]

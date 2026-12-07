@@ -1,36 +1,24 @@
-use worth_signal::facade::{
-    AdmittedResourceRetry, ResourceAttemptId, ResourcePayloadContractDigest, ResourcePolicyDigest,
-    ResourceRequestHandle, ResourceSupersessionRecord,
-};
+//! The ticket a synchronous readiness grant issues to one physical work.
+use std::num::NonZeroU64;
 
-pub(in crate::physical_runtime) struct PhysicalSignalReadinessEvidence {
-    pub(in crate::physical_runtime) signal_request: ResourceRequestHandle,
-    pub(in crate::physical_runtime) supersession: Option<ResourceSupersessionRecord>,
-    pub(in crate::physical_runtime) replaces: Option<ResourceRequestHandle>,
-    pub(in crate::physical_runtime) attempt: ResourceAttemptId,
-    pub(in crate::physical_runtime) capability_registry: ResourcePolicyDigest,
-    pub(in crate::physical_runtime) capability_bundle: ResourcePolicyDigest,
-    pub(in crate::physical_runtime) payload_contract: ResourcePayloadContractDigest,
+/// Store-issued identity of one readiness grant. Each request and each
+/// revalidation of the same work receives a fresh ticket from its runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PhysicalWorkTicket(NonZeroU64);
+
+impl PhysicalWorkTicket {
+    pub(in crate::physical_runtime) const fn new(serial: NonZeroU64) -> Self {
+        Self(serial)
+    }
+
+    pub const fn serial(self) -> u64 {
+        self.0.get()
+    }
 }
 
-impl PhysicalSignalReadinessEvidence {
-    pub(in crate::physical_runtime) const fn payload_contract(
-        &self,
-    ) -> &ResourcePayloadContractDigest {
-        &self.payload_contract
-    }
-
-    pub(in crate::physical_runtime) fn for_retry(&self, admitted: AdmittedResourceRetry) -> Self {
-        let predecessor = admitted.scheduled().previous();
-        let request = admitted.admitted_request();
-        Self {
-            signal_request: request.handle(),
-            supersession: None,
-            replaces: Some(predecessor),
-            attempt: request.attempt(),
-            capability_registry: self.capability_registry.clone(),
-            capability_bundle: self.capability_bundle.clone(),
-            payload_contract: self.payload_contract.clone(),
-        }
-    }
+/// What readiness proved about one admitted work: the ticket its runtime
+/// issued for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::physical_runtime) struct PhysicalWorkReadinessEvidence {
+    pub(in crate::physical_runtime) ticket: PhysicalWorkTicket,
 }

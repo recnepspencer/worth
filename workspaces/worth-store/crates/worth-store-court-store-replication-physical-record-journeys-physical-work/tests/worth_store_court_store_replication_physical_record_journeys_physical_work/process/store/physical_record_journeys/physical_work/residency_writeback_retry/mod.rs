@@ -8,7 +8,7 @@ use {
 };
 
 #[test]
-fn no_effect_writeback_retains_dirty_ownership_through_signal_retry() {
+fn no_effect_writeback_retains_dirty_ownership_through_retry() {
     let root = tempfile::tempdir().unwrap();
     let (profile, _, _) = work_fixture();
     serving_from_initialization_with_work_profile(root.path(), profile.clone()).close();
@@ -40,7 +40,6 @@ fn no_effect_writeback_retains_dirty_ownership_through_signal_retry() {
                 .unwrap(),
         )
         .unwrap();
-    let consumer = ready.consumer_handle();
     let identity = ready.identity();
     let admitted = residency.admit_writeback(ready).unwrap();
     let before = serving.media_counters();
@@ -101,43 +100,28 @@ fn no_effect_writeback_retains_dirty_ownership_through_signal_retry() {
         1
     );
 
-    serving
-        .advance_physical_signal_clock(consumer, clock_advance(1_000))
+    let (_, dirty) = retryable.into_parts();
+    let ready = residency
+        .request_writeback(
+            residency
+                .prepare_writeback(
+                    dirty,
+                    worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement::BufferedWrite,
+                )
+                .unwrap(),
+        )
         .unwrap();
-    serving.timeout_physical_work(consumer).unwrap();
-    let retry = match serving
-        .schedule_physical_work_retry(retryable.settled())
-        .unwrap()
-    {
-        worth_store::physical_runtime::PhysicalWorkRetryScheduleOutcome::Scheduled(retry) => retry,
-        worth_store::physical_runtime::PhysicalWorkRetryScheduleOutcome::Denied(report) => {
-            panic!("no-effect residency retry should schedule: {report:?}")
-        }
-    };
-    serving
-        .advance_physical_signal_clock(consumer, clock_advance(1_001))
-        .unwrap();
-    let (settled, dirty) = retryable.into_parts();
-    let retry = serving.admit_physical_work_retry(&retry, settled).unwrap();
-    let retry_consumer = retry
-        .consumer_handle()
-        .expect("Signal admitted the residency retry generation");
-    assert_ne!(retry_consumer.signal_request(), consumer.signal_request());
-    let (ready, retry_command, _) = retry.into_parts();
-    assert_eq!(ready.intent().identity(), identity);
-    let ready = residency.bind_writeback_retry(ready, dirty).unwrap();
+    let retry_identity = ready.identity();
+    let admitted = residency.admit_writeback(ready).unwrap_or_else(|failure| {
+        panic!(
+            "C5_PREDICATE:local-physical-work-scheduler: retained dirty ownership was rejected by local scheduler state: {:?}",
+            failure.cause()
+        )
+    });
     assert_eq!(
         serving.residency_observation().writebacks().attempts(),
         writeback_before.attempts() + 2
     );
-    let admitted = residency
-        .admit_writeback_retry(ready, retry_command)
-        .unwrap_or_else(|failure| {
-            panic!(
-                "C5_PREDICATE:local-physical-work-scheduler: canonical retry identity was rejected by local scheduler state: {:?}",
-                failure.cause()
-            )
-        });
     let settlement = match residency.execute_writeback(admitted).unwrap() {
         worth_store::physical_runtime::PhysicalWritebackExecution::Clean(settlement) => settlement,
         worth_store::physical_runtime::PhysicalWritebackExecution::Retryable(_) => {
@@ -148,7 +132,7 @@ fn no_effect_writeback_retains_dirty_ownership_through_signal_retry() {
         }
     };
 
-    assert_eq!(settlement.identity(), identity);
+    assert_eq!(settlement.identity(), retry_identity);
     assert_eq!(
         settlement.effect_fate(),
         worth_store::physical_runtime::PhysicalWorkEffectFate::WriteCompleted

@@ -7,7 +7,6 @@ use worth_store_physical_backend::AdmittedRecoveryFilesystemMedia;
 use worth_store_physical_backend::QualifiedFilesystemMedia;
 
 mod background_dispatch;
-mod background_head;
 mod blob_ingest;
 mod blob_movement;
 pub(in crate::physical_runtime) use blob_movement::BlobMovementFrameAdmission;
@@ -18,6 +17,7 @@ mod commit_critical;
 mod compaction;
 pub(in crate::physical_runtime) use compaction::CompactionFrameAdmission;
 mod foreground_budget;
+mod permit_turn;
 use foreground_budget::{
     metadata_budget, read_budget, wal_append_budget, wal_barrier_budget, write_budget,
 };
@@ -28,8 +28,6 @@ pub(in crate::physical_runtime) use rebuild::RebuildReadAdmission;
 mod reclamation;
 #[cfg(feature = "recovery-runtime-owner")]
 pub(in crate::physical_runtime) use reclamation::PhysicalWalReclamationSchedulerAdmissionDenial;
-#[cfg(feature = "certification-test-authority")]
-mod certification;
 mod root_publication;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +35,8 @@ pub enum RecordSchedulerReservationDenial {
     Admission(
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundAdmissionDenial,
     ),
-    OwedBackgroundTurn,
+    /// The instance permit gate refused the turn before any effect.
+    Executor(crate::physical_runtime::executor::ExecutorRefusal),
 }
 
 /// Store-owned admission from qualified media evidence. It owns no media.
@@ -49,9 +48,8 @@ pub(in crate::physical_runtime) struct PhysicalSchedulerAdmissionOwner {
     durable_rename: IoSchedulerBackendCapabilityAdmission,
     foreground:
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundCapacity,
-    dispatch: worth_store_io_scheduler::PhysicalDispatchSelection,
+    executor: std::sync::Arc<crate::physical_runtime::executor::PhysicalExecutor>,
     effects: crate::physical_runtime::work::PhysicalEffectAdmission,
-    heads: std::sync::Arc<background_head::RetainedBackgroundHeads>,
 }
 
 impl PhysicalSchedulerAdmissionOwner {
@@ -76,11 +74,10 @@ impl PhysicalSchedulerAdmissionOwner {
             foreground: worth_store_io_scheduler::foreground_reservation::
                 PhysicalInstanceForegroundCapacity::new(capacity::foreground_capacity(capacity))
                 .expect("an admitted physical-work profile has nonzero scheduler capacity"),
-            dispatch: worth_store_io_scheduler::PhysicalDispatchSelection::new(),
+            executor: permit_turn::instance_executor(capacity),
             effects: crate::physical_runtime::work::PhysicalEffectAdmission::new(
                 capacity.commands(),
             ),
-            heads: std::sync::Arc::new(background_head::RetainedBackgroundHeads::default()),
         };
         Ok(owner)
     }
@@ -110,11 +107,10 @@ impl PhysicalSchedulerAdmissionOwner {
             foreground: worth_store_io_scheduler::foreground_reservation::
                 PhysicalInstanceForegroundCapacity::new(capacity::foreground_capacity(capacity))
                 .expect("an admitted recovery profile has nonzero scheduler capacity"),
-            dispatch: worth_store_io_scheduler::PhysicalDispatchSelection::new(),
+            executor: permit_turn::instance_executor(capacity),
             effects: crate::physical_runtime::work::PhysicalEffectAdmission::new(
                 capacity.commands(),
             ),
-            heads: std::sync::Arc::new(background_head::RetainedBackgroundHeads::default()),
         })
     }
 
@@ -243,44 +239,6 @@ impl PhysicalSchedulerAdmissionOwner {
         Ok((reservation, self.buffered_file))
     }
 
-    pub(in crate::physical_runtime) fn note_ready_background(&self) {
-        self.dispatch.note_ready_background();
-    }
-
-    pub(in crate::physical_runtime) fn release_ready_background(&self) {
-        self.dispatch.release_ready_background();
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn note_wal_reclamation_background_head(&self) {
-        self.heads.note(
-            background_head::BackgroundHeadKind::Reclamation,
-            &self.dispatch,
-        );
-    }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub(in crate::physical_runtime) fn note_checkpoint_background_head(&self) {
-        self.heads.note(
-            background_head::BackgroundHeadKind::Checkpoint,
-            &self.dispatch,
-        );
-    }
-
-    pub(in crate::physical_runtime) fn cancel_checkpoint_background_head(&self) {
-        self.heads.cancel(
-            background_head::BackgroundHeadKind::Checkpoint,
-            &self.dispatch,
-        );
-    }
-
-    pub(in crate::physical_runtime) fn cancel_wal_reclamation_background_head(&self) {
-        self.heads.cancel(
-            background_head::BackgroundHeadKind::Reclamation,
-            &self.dispatch,
-        );
-    }
-
     pub(in crate::physical_runtime) fn effects(
         &self,
     ) -> &crate::physical_runtime::work::PhysicalEffectAdmission {
@@ -296,17 +254,13 @@ impl PhysicalSchedulerAdmissionOwner {
         worth_store_io_scheduler::foreground_reservation::PhysicalInstanceForegroundReservation,
         RecordSchedulerReservationDenial,
     > {
-        let turn = self
-            .dispatch
-            .begin_foreground()
-            .map_err(|_| RecordSchedulerReservationDenial::OwedBackgroundTurn)?;
+        let _turn = self
+            .turn(crate::physical_runtime::executor::IoLane::ForegroundCommit)
+            .map_err(RecordSchedulerReservationDenial::Executor)?;
         capacity::deny_queue_headroom(self.foreground.snapshot(), lane.requested_budget())?;
-        let reservation = self
-            .foreground
+        self.foreground
             .reserve(lane, backend, security)
-            .map_err(RecordSchedulerReservationDenial::Admission)?;
-        turn.commit();
-        Ok(reservation)
+            .map_err(RecordSchedulerReservationDenial::Admission)
     }
 
     pub(in crate::physical_runtime) fn capacity_snapshot(

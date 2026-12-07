@@ -1,7 +1,7 @@
 use worth_store::physical_runtime::{
     AdmittedPhysicalWork, PhysicalReadSubmission, PhysicalReadWorkRequest,
-    PhysicalWorkPreEffectDenial, PhysicalWorkReadiness, PhysicalWorkSemanticBasis,
-    PhysicalWorkSubmissionOutcome, ServingPhysicalRuntime,
+    PhysicalWorkPreEffectDenial, PhysicalWorkSemanticBasis, PhysicalWorkSubmissionOutcome,
+    ReadyPhysicalWork, ServingPhysicalRuntime,
 };
 
 #[expect(
@@ -30,7 +30,7 @@ fn accept_typed_semantic_basis(basis: PhysicalWorkSemanticBasis) -> PhysicalWork
 fn request_admitted_work(
     serving: &ServingPhysicalRuntime,
     admitted: AdmittedPhysicalWork,
-) -> Result<PhysicalWorkReadiness, PhysicalWorkPreEffectDenial> {
+) -> Result<ReadyPhysicalWork, PhysicalWorkPreEffectDenial> {
     serving.request_physical_work(admitted)
 }
 

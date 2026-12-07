@@ -2,8 +2,8 @@ pub use {std::sync::mpsc, std::sync::mpsc::TryRecvError};
 pub use {std::time::Duration, std::time::Instant};
 
 pub use worth_proof::TransitionOutcome;
-pub use worth_signal::facade::TemporalDuration;
 pub use worth_store::physical_runtime::certification::CertificationPhysicalRecordSubmission;
+pub use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub use worth_store_physical_format::PhysicalCheckpointSource;
 pub use {
     worth_store::physical_runtime::certification::CertificationPhysicalExecutionCheckpoint,
@@ -109,7 +109,8 @@ pub fn release_foreground_arrivals(
     gate: &CertificationPhysicalExecutionPauseGate,
     completion: &std::sync::mpsc::Receiver<()>,
 ) {
-    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
+    let deadline =
+        worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
     let mut next_arrival = 1;
     loop {
         match completion.try_recv() {
@@ -267,7 +268,7 @@ pub fn checkpoint_request() -> PhysicalCheckpointRequest {
     worth_store::physical_runtime::PhysicalCheckpointRequest::fuzzy(
         worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey::new([0x73; 32]),
         worth_store::physical_runtime::PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(10_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(10_000).unwrap(),
         ),
     )
 }

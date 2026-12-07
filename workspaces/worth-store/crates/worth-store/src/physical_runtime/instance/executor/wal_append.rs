@@ -4,7 +4,7 @@ use worth_store_physical_backend::{
 };
 
 use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
-use crate::physical_runtime::work::{PhysicalRetryPayload, PhysicalWalAppendExecutorCommand};
+use crate::physical_runtime::work::PhysicalWalAppendExecutorCommand;
 use crate::physical_runtime::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
 };
@@ -33,6 +33,7 @@ impl PhysicalWorkExecutor {
             offset: scope.offset(),
             byte_count: scope.byte_count(),
         };
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let prepared = self.prepare_effect_recovery(&dispatched, target, Some(payload_digest))?;
         let physical = self.media.artifact_tree().append_scheduled_wal_frame_at(
@@ -43,6 +44,7 @@ impl PhysicalWorkExecutor {
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
+        drop(effect);
         let (outcome, physical_recovery) = match physical {
             ScheduledArtifactAppendOutcome::Completed(completed) => {
                 let (physical, queue) = completed.into_parts();
@@ -57,14 +59,7 @@ impl PhysicalWorkExecutor {
                 )
             }
             ScheduledArtifactAppendOutcome::DeniedBeforeEffect(failure) => (
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: PhysicalRetryPayload::WalAppend {
-                        artifact,
-                        range,
-                        frame,
-                    },
-                },
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
                 PhysicalEffectRecoveryObligation::Cleared,
             ),
             ScheduledArtifactAppendOutcome::Indeterminate(failure) => (

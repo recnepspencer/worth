@@ -156,16 +156,4 @@ impl NamespaceDurablePhysicalRecovery {
             .coordination
             .fail_reopen_scheduler_settlement_at_for_certification(stage);
     }
-
-    #[cfg(feature = "certification-test-authority")]
-    pub fn certification_fail_reopen_signal_settlement_at(
-        &self,
-        stage: worth_store::physical_runtime::PhysicalRecoveryFreshReopenStage,
-    ) {
-        self.backing
-            .payload()
-            .state
-            .coordination
-            .fail_reopen_signal_settlement_at_for_certification(stage);
-    }
 }

@@ -1,4 +1,5 @@
 use super::failure_accounting::{assert_failed_media_accounting, assert_failed_route};
+pub(crate) use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
 
 pub(crate) use {
     std::collections::BTreeMap, std::collections::BTreeSet, std::path::Path, std::time::Duration,
@@ -65,7 +66,7 @@ pub(crate) fn calibrate(workload: Workload) -> Vec<RouteTarget> {
         .identified_operation_attempts_for(role);
     let causal_start = serving.physical_work_observer().causal().records().len();
     assert!(run(&serving, record, workload));
-    await_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     let range_records =
         ordered_range_records(&serving.physical_work_observer().causal().records()[causal_start..]);
     let media_delta = serving
@@ -138,24 +139,23 @@ pub(crate) fn exercise(target: RouteTarget) {
         target.route
     );
     let before_media = serving.media_counters();
-    let before_invalidation = signal(&serving).aspect_invalidation_count();
     let causal_start = serving.physical_work_observer().causal().records().len();
     assert!(
         !run(&serving, record, target.workload),
         "{:?} scheduled failure did not reach the public workload",
         target.route
     );
-    await_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     let after_media = serving.media_counters();
     assert_failed_media_accounting(target, before_media, after_media);
-    assert_failed_route(target, &serving, causal_start, before_invalidation);
+    assert_failed_route(target, &serving, causal_start);
     retry(&serving, record, target.workload).unwrap_or_else(|failure| {
         panic!(
             "{:?} transient denial must allow same-runtime retry: {failure}",
             target.route
         )
     });
-    await_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     assert!(!serving.close_plan().execute().requires_inspection());
 }
 
@@ -290,9 +290,7 @@ pub(crate) fn route_for(
         .find(|binding| binding.digest() == record.signal_binding())
         .and_then(|binding| binding.partition())
         .expect("range work must identify one installed partition")
-        .path()
-        .segments()[0]
-        .as_str();
+        .name();
     match partition {
         "store.physical.record.root" => {
             crate::physical_record_journeys::physical_work::read_partition_failures::Route::Root
@@ -309,7 +307,3 @@ pub(crate) fn route_for(
         unexpected => panic!("range work crossed unexpected partition {unexpected}"),
     }
 }
-
-#[path = "declarations/signal_cleanup.rs"]
-mod signal_cleanup;
-pub(crate) use signal_cleanup::*;

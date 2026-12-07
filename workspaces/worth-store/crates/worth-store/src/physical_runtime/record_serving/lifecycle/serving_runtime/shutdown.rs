@@ -22,3 +22,6 @@ impl ServingPhysicalRuntime {
         crate::physical_runtime::PhysicalStoreAbortOutcome::execute(self.parts)
     }
 }
+
+#[cfg(test)]
+mod executor_tests;

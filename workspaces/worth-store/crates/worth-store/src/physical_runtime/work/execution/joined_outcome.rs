@@ -1,15 +1,7 @@
 use super::super::SettledPhysicalWork;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PhysicalSignalSettlementOutcome {
-    Committed,
-    ReconciledFromPhysicalTruth,
-    DerivedStateUnavailable,
-}
-
 pub struct PhysicalWorkExecutionOutcome {
     settled: SettledPhysicalWork,
-    signal: PhysicalSignalSettlementOutcome,
     residency_writeback: Option<super::PhysicalResidencyWritebackCompletion>,
 }
 
@@ -27,22 +19,16 @@ pub struct PhysicalWorkBatchDenial {
 impl PhysicalWorkExecutionOutcome {
     pub(in crate::physical_runtime) const fn new(
         settled: SettledPhysicalWork,
-        signal: PhysicalSignalSettlementOutcome,
         residency_writeback: Option<super::PhysicalResidencyWritebackCompletion>,
     ) -> Self {
         Self {
             settled,
-            signal,
             residency_writeback,
         }
     }
 
     pub const fn settled(&self) -> &SettledPhysicalWork {
         &self.settled
-    }
-
-    pub const fn signal(&self) -> PhysicalSignalSettlementOutcome {
-        self.signal
     }
 
     pub fn into_settled(self) -> SettledPhysicalWork {
@@ -53,10 +39,9 @@ impl PhysicalWorkExecutionOutcome {
         self,
     ) -> (
         SettledPhysicalWork,
-        PhysicalSignalSettlementOutcome,
         Option<super::PhysicalResidencyWritebackCompletion>,
     ) {
-        (self.settled, self.signal, self.residency_writeback)
+        (self.settled, self.residency_writeback)
     }
 }
 

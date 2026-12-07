@@ -27,7 +27,6 @@ fn scheduler_admitted_cancellation_cannot_reach_writeback_dispatch() {
         .unwrap();
     let identity = ready.identity();
     let consumer = ready.consumer_handle();
-    let signal_request = consumer.signal_request();
     let scheduler_before = serving.physical_scheduler_capacity();
     let admitted = residency.admit_writeback(ready).unwrap();
     let media_before = serving.media_counters();
@@ -35,16 +34,8 @@ fn scheduler_admitted_cancellation_cannot_reach_writeback_dispatch() {
     let cancellation = serving.cancel_physical_work(consumer).unwrap();
 
     assert_eq!(
-        cancellation.obligation(),
+        cancellation,
         worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched,
-        "C5_PREDICATE:predispatch-cancellation-dispatches"
-    );
-    assert_eq!(
-        cancellation
-            .signal()
-            .cancelled_request()
-            .map(|cancelled| cancelled.handle()),
-        Some(signal_request),
         "C5_PREDICATE:predispatch-cancellation-dispatches"
     );
     let failure = match residency.execute_writeback(admitted) {
@@ -108,7 +99,6 @@ fn cancellation_after_writeback_media_preserves_store_settlement() {
         .unwrap();
     let identity = ready.identity();
     let consumer = ready.consumer_handle();
-    let signal_request = consumer.signal_request();
     let scheduler_before = serving.physical_scheduler_capacity();
     let admitted = residency.admit_writeback(ready).unwrap();
     let gate = serving.certification_pause_physical_execution_at(
@@ -124,15 +114,8 @@ fn cancellation_after_writeback_media_preserves_store_settlement() {
         );
         let cancellation = serving.cancel_physical_work(consumer).unwrap();
         assert_eq!(
-            cancellation.obligation(),
+            cancellation,
             worth_store::physical_runtime::PhysicalEffectObligation::SettlementContinues
-        );
-        assert_eq!(
-            cancellation
-                .signal()
-                .cancelled_request()
-                .map(|cancelled| cancelled.handle()),
-            Some(signal_request)
         );
         gate.release();
         execution.join().unwrap().unwrap()
@@ -156,10 +139,6 @@ fn cancellation_after_writeback_media_preserves_store_settlement() {
     assert_eq!(
         settlement.recovery(),
         worth_store::physical_runtime::PhysicalWorkRecoveryDisposition::ContinueSettlement
-    );
-    assert_eq!(
-        settlement.signal(),
-        worth_store::physical_runtime::PhysicalSignalSettlementOutcome::ReconciledFromPhysicalTruth
     );
     assert_eq!(
         serving
@@ -193,7 +172,7 @@ fn cancellation_after_writeback_media_preserves_store_settlement() {
 }
 
 #[test]
-fn predispatch_timeout_returns_dirty_authority_without_a_media_attempt() {
+fn predispatch_cancellation_returns_dirty_authority_without_a_media_attempt() {
     let root = tempfile::tempdir().unwrap();
     let (profile, _, _) = work_fixture();
     serving_from_initialization_with_work_profile(root.path(), profile.clone()).close();
@@ -214,19 +193,16 @@ fn predispatch_timeout_returns_dirty_authority_without_a_media_attempt() {
     let media_before = serving.media_counters();
     let scheduler_before = serving.physical_scheduler_capacity();
     let writeback_before = serving.residency_observation().writebacks();
-    serving
-        .advance_physical_signal_clock(consumer, clock_advance(1_000))
-        .unwrap();
 
-    let timeout = serving.timeout_physical_work(consumer).unwrap();
+    let cancellation = serving.cancel_physical_work(consumer).unwrap();
 
     assert_eq!(
-        timeout.obligation(),
+        cancellation,
         worth_store::physical_runtime::PhysicalEffectObligation::NotDispatched
     );
     let failure = match residency.admit_writeback(ready) {
         Err(failure) => failure,
-        Ok(_) => panic!("a timed-out writeback must not enter scheduler admission"),
+        Ok(_) => panic!("a cancelled writeback must not enter scheduler admission"),
     };
     assert!(matches!(
         failure.cause(),

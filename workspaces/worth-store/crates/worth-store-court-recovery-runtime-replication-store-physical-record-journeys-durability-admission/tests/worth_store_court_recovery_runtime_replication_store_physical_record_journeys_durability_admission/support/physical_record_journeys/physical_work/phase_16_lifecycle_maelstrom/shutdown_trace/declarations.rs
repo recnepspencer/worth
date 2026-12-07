@@ -2,7 +2,6 @@ pub(crate) use {std::time::Duration, std::time::Instant};
 
 pub(crate) use worth_store_physical_backend::MediaPauseGate;
 pub(crate) use {
-    worth_store::physical_runtime::certification::CertificationPhysicalSignalPauseGate,
     worth_store::physical_runtime::CertificationFrameReadFailure,
     worth_store::physical_runtime::CertificationFrameWorkFailure,
     worth_store::physical_runtime::PhysicalExecutorCommand,
@@ -38,11 +37,7 @@ pub(crate) fn close_and_finish(
     let hot_pin = prewarmed_writeback_pin(&world.serving);
     let abandoned = crate::physical_record_journeys::physical_work::phase_16_lifecycle_maelstrom::workflows::ready_read(&world.serving, world.fixture.reads[0].clone());
     let abandoned_identity = abandoned.intent().identity();
-    let signal_gate = world
-        .serving
-        .certification_pause_physical_signal_after_dequeue();
     drop(abandoned);
-    assert!(signal_gate.await_arrivals(1));
     let close = world.serving.close_plan();
     world.gates.close_read_activation.arm().unwrap();
     let (closed, close_read) = execute_dispatched_close(
@@ -50,7 +45,6 @@ pub(crate) fn close_and_finish(
         close_execution,
         close_read,
         &world.gates.close_read,
-        signal_gate,
         hot_pin,
     );
     assert!(world.gates.close_read_activation.is_consumed());
@@ -106,7 +100,6 @@ pub(crate) fn execute_dispatched_close(
     execution: PhysicalWorkExecution,
     command: PhysicalExecutorCommand,
     media_gate: &MediaPauseGate,
-    signal_gate: CertificationPhysicalSignalPauseGate,
     hot_pin: HotPinFence,
 ) -> (PhysicalStoreCloseOutcome, PhysicalWorkExecutionOutcome) {
     let progress = close.observation();
@@ -134,11 +127,8 @@ pub(crate) fn execute_dispatched_close(
             worth_store::physical_runtime::PhysicalStoreClosePhase::DispatchSettlementComplete
         ));
         assert!(!progress
-            .reached(worth_store::physical_runtime::PhysicalStoreClosePhase::SignalDisposed));
-        assert!(!progress
             .reached(worth_store::physical_runtime::PhysicalStoreClosePhase::MediaReleased));
         media_gate.release();
-        signal_gate.release();
         let closed = closing.join().unwrap();
         let effect = effect.join().unwrap().unwrap();
         assert_eq!(
@@ -170,14 +160,6 @@ pub(crate) fn assert_shutdown(
     assert!(drain.released_before_dispatch().contains(&abandoned));
     assert!(drain.settled().contains(&dispatched_close));
     assert_eq!(closed.shutdown().work().residual(), 0);
-    assert_eq!(
-        closed
-            .shutdown()
-            .signal_summary()
-            .unwrap()
-            .active_in_flight_node_count(),
-        0
-    );
 }
 
 pub(crate) fn wait_until(mut predicate: impl FnMut() -> bool) {

@@ -101,12 +101,6 @@ pub(super) fn record_indeterminate(
             synchronization,
             ..
         }
-        | PhysicalRecoveryStagingCommandIndeterminate::Signal {
-            stage,
-            materialization,
-            synchronization,
-            ..
-        }
         | PhysicalRecoveryStagingCommandIndeterminate::Yieldpoint {
             stage,
             materialization,

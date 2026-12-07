@@ -51,7 +51,6 @@ pub(super) fn occurrence(
     ordinal: u64,
     work: crate::physical_runtime::PhysicalWorkIdentity,
     scheduler: crate::physical_runtime::PhysicalWorkSchedulerPosture,
-    signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
 ) -> crate::physical_runtime::recovery_coordination::RecoveryPublicationCandidateOccurrence {
     crate::physical_runtime::recovery_coordination::RecoveryPublicationCandidateOccurrence::new(
         coordination.session_identity(),
@@ -62,7 +61,6 @@ pub(super) fn occurrence(
         ordinal,
         work,
         scheduler,
-        signal,
     )
 }
 

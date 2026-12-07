@@ -101,7 +101,9 @@ fn binding_role_and_partition_are_canonical_profile_truth() {
                     worth_store::physical_runtime::PhysicalSignalAspectRole::DependencyAndOutput,
                 )
                 .with_partition(
-                    worth_signal::facade::PartitionSubscription::whole_partition("artifact-7"),
+                    worth_store::physical_runtime::PhysicalAspectPartition::whole_partition(
+                        "artifact-7",
+                    ),
                 ),
             ],
         )
@@ -183,7 +185,7 @@ fn work_family_scope_is_canonical_and_empty_scope_is_rejected() {
 }
 
 #[test]
-fn partitioned_dependency_profile_initializes_the_real_signal_owner() {
+fn partitioned_dependency_profile_installs_its_route_in_the_runtime() {
     let root = tempdir().unwrap();
     let (_, identity, admission, witness) = admitted_contract(1);
     let profile =
@@ -195,7 +197,9 @@ fn partitioned_dependency_profile_initializes_the_real_signal_owner() {
                     worth_store::physical_runtime::PhysicalSignalAspectRole::Dependency,
                 )
                 .with_partition(
-                    worth_signal::facade::PartitionSubscription::whole_partition("artifact-7"),
+                    worth_store::physical_runtime::PhysicalAspectPartition::whole_partition(
+                        "artifact-7",
+                    ),
                 ),
             ],
         )
@@ -209,15 +213,14 @@ fn partitioned_dependency_profile_initializes_the_real_signal_owner() {
     .digest();
 
     let serving = serving_from_initialization_with_work_profile(root.path(), profile);
-    let observation = serving.physical_signal_observation().unwrap();
+    let installed = serving.physical_signal_aspect_binding_observations();
     let installed_binding_count = declared_binding_count + EXPECTED_NATIVE_RECORD_BINDING_COUNT;
-    assert_eq!(observation.aspect_binding_count(), installed_binding_count);
-    assert_eq!(observation.locality_owner_count(), installed_binding_count);
-    assert_eq!(
-        serving.certification_physical_signal_route_depth(route),
-        Some(0),
-        "partitioned caller binding must retain its route through native installation"
-    );
+    assert_eq!(installed.len(), usize::from(installed_binding_count));
+    let caller = installed
+        .iter()
+        .find(|binding| binding.digest() == route)
+        .expect("partitioned caller binding must retain its route through native installation");
+    assert_eq!(caller.partition().unwrap().name(), "artifact-7");
     serving.close();
 }
 
@@ -271,49 +274,4 @@ fn profile_identity_changes_with_exact_contract_shape_and_physical_witness() {
         .unwrap()
         .identity()
     );
-}
-
-#[test]
-fn signal_aspect_width_is_rejected_before_worker_construction() {
-    let (_, _, _, witness) = admitted_contract(1);
-    let contracts = (0..=worth_signal::facade::MAX_ASPECTS)
-        .map(|index| {
-            contract_admission(
-                &format!("store.physical.work.profile.{index}"),
-                1_000 + index as u64,
-                worth_foundational::ScalarAspectType::String,
-                witness,
-            )
-        })
-        .collect::<Vec<_>>();
-    assert!(matches!(
-        worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
-            contracts
-        ),
-        Err(worth_store::physical_runtime::PhysicalWorkProfileDenial::SignalAspectCapacityExceeded)
-    ));
-}
-
-#[test]
-fn signal_aspect_capacity_denial_stops_consuming_the_profile_source() {
-    let (_, _, admission, witness) = admitted_contract(1);
-    let hostile_unbounded_source =
-        std::iter::repeat(admission)
-            .enumerate()
-            .map(|(index, admission)| {
-                assert!(
-                    index <= worth_signal::facade::MAX_ASPECTS,
-                    "profile construction consumed beyond its declared Signal capacity"
-                );
-                admission
-            });
-
-    assert!(matches!(
-        worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
-            hostile_unbounded_source,
-        ),
-        Err(worth_store::physical_runtime::PhysicalWorkProfileDenial::SignalAspectCapacityExceeded)
-    ));
 }

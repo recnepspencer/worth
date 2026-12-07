@@ -32,7 +32,7 @@ impl RecordPublicationDirector {
     #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime) fn certification_try_hold_retirement_owner(
         &self,
-    ) -> Option<std::sync::MutexGuard<'_, ()>> {
+    ) -> Option<super::retirement_lane::RetirementLaneClaim<'_>> {
         self.try_begin_retirement()
     }
 
@@ -45,12 +45,10 @@ impl RecordPublicationDirector {
 
     /// One in-flight retirement owns the claim. A concurrent caller must not
     /// append its own intent after this attempt has completed.
-    pub(super) fn try_begin_retirement(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
-        match self.retirement_owner.try_lock() {
-            Ok(guard) => Some(guard),
-            Err(std::sync::TryLockError::WouldBlock) => None,
-            Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
-        }
+    pub(super) fn try_begin_retirement(
+        &self,
+    ) -> Option<super::retirement_lane::RetirementLaneClaim<'_>> {
+        self.retirement_owner.claim()
     }
 
     /// Commits a durable retirement intent for a freshly claimed, already
@@ -300,12 +298,12 @@ impl RecordPublicationDirector {
 fn retirement_work_denial(failure: PhysicalRootPublicationWorkFailure) -> PhysicalRetirementDenial {
     match failure {
         PhysicalRootPublicationWorkFailure::Scheduler(
-            PhysicalSchedulerDenial::OwedBackgroundTurn
+            PhysicalSchedulerDenial::Executor(_)
             | PhysicalSchedulerDenial::EffectConflict
             | PhysicalSchedulerDenial::EffectSlotsExhausted,
         )
         | PhysicalRootPublicationWorkFailure::SchedulerReservation(
-            crate::physical_runtime::RecordSchedulerReservationDenial::OwedBackgroundTurn,
+            crate::physical_runtime::RecordSchedulerReservationDenial::Executor(_),
         ) => PhysicalRetirementDenial::Waiting,
         _ => PhysicalRetirementDenial::Delete,
     }
@@ -315,7 +313,7 @@ fn scheduler_waiting(cause: &PhysicalWalAppendFailureCause) -> bool {
     matches!(
         cause,
         PhysicalWalAppendFailureCause::Scheduler(
-            PhysicalSchedulerDenial::OwedBackgroundTurn
+            PhysicalSchedulerDenial::Executor(_)
                 | PhysicalSchedulerDenial::EffectConflict
                 | PhysicalSchedulerDenial::EffectSlotsExhausted
         )

@@ -14,9 +14,9 @@ use crate::physical_runtime::{
     PhysicalExecutorCommand, PhysicalMutationWorkRequest, PhysicalPublicationEffect,
     PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope, PhysicalSchedulerDemand,
     PhysicalWorkAdmission, PhysicalWorkExecution, PhysicalWorkPreEffectDenial,
-    PhysicalWorkReadiness, PhysicalWorkScheduler, PhysicalWorkScope,
-    PhysicalWorkSubmissionDeferred, PhysicalWorkSubmissionDenial, PhysicalWorkSubmissionFailure,
-    PhysicalWorkSubmissionStale, SettledPhysicalWork,
+    PhysicalWorkScheduler, PhysicalWorkScope, PhysicalWorkSubmissionDeferred,
+    PhysicalWorkSubmissionDenial, PhysicalWorkSubmissionFailure, PhysicalWorkSubmissionStale,
+    SettledPhysicalWork,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,6 @@ pub(in crate::physical_runtime) enum PhysicalRootPublicationWorkFailure {
     SubmissionStale(PhysicalWorkSubmissionStale),
     SubmissionFailed(PhysicalWorkSubmissionFailure),
     PreEffect(PhysicalWorkPreEffectDenial),
-    DependencyBlocked,
     SchedulerReservation(RecordSchedulerReservationDenial),
     Scheduler(crate::physical_runtime::PhysicalSchedulerDenial),
     Command(crate::physical_runtime::PhysicalExecutorCommandDenial),
@@ -41,7 +40,6 @@ pub enum PhysicalRootPublicationWorkFailureCause {
     SubmissionStale,
     SubmissionFailed,
     PreEffect,
-    DependencyBlocked,
     SchedulerReservation,
     Scheduler,
     EffectConflict,
@@ -61,7 +59,6 @@ impl PhysicalRootPublicationWorkFailure {
             Self::SubmissionStale(_) => PhysicalRootPublicationWorkFailureCause::SubmissionStale,
             Self::SubmissionFailed(_) => PhysicalRootPublicationWorkFailureCause::SubmissionFailed,
             Self::PreEffect(_) => PhysicalRootPublicationWorkFailureCause::PreEffect,
-            Self::DependencyBlocked => PhysicalRootPublicationWorkFailureCause::DependencyBlocked,
             Self::SchedulerReservation(_) => {
                 PhysicalRootPublicationWorkFailureCause::SchedulerReservation
             }
@@ -150,16 +147,10 @@ impl PhysicalRootPublicationWorkPort {
             &runtime.health,
         )
         .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?;
-        let ready = match runtime
-            .signal
+        let ready = runtime
+            .readiness
             .request(admitted)
-            .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?
-        {
-            PhysicalWorkReadiness::Ready(ready) => ready,
-            PhysicalWorkReadiness::Blocked(_) => {
-                return Err(PhysicalRootPublicationWorkFailure::DependencyBlocked)
-            }
-        };
+            .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?;
         let (reservation, backend) = self.scheduler_admission(scope.action())?;
         let demand = PhysicalSchedulerDemand::foreground(ready, reservation, None)
             .map_err(PhysicalRootPublicationWorkFailure::Scheduler)?;
@@ -303,16 +294,10 @@ impl PhysicalRootPublicationWorkPort {
             &runtime.health,
         )
         .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?;
-        let ready = match runtime
-            .signal
+        let ready = runtime
+            .readiness
             .request(admitted)
-            .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?
-        {
-            PhysicalWorkReadiness::Ready(ready) => ready,
-            PhysicalWorkReadiness::Blocked(_) => {
-                return Err(PhysicalRootPublicationWorkFailure::DependencyBlocked)
-            }
-        };
+            .map_err(PhysicalRootPublicationWorkFailure::PreEffect)?;
         let (reservation, backend) = self
             .scheduler
             .record_generation_removal(self.record.scheduler_security(), bytes)

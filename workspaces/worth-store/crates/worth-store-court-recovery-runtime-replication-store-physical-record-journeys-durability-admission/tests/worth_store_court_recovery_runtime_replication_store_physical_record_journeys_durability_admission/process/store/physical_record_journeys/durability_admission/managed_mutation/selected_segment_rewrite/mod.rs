@@ -117,7 +117,7 @@ fn a_completed_rewrite_retries_as_the_same_request() {
     let request = worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
         key.clone(),
         worth_store::physical_runtime::PhysicalMutationDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000).unwrap(),
         ),
     );
     match serving
@@ -138,7 +138,7 @@ fn a_completed_rewrite_retries_as_the_same_request() {
     let retry = worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
         key,
         worth_store::physical_runtime::PhysicalMutationDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000).unwrap(),
         ),
     );
     match serving

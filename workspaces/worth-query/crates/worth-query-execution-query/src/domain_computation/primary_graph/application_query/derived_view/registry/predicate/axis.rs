@@ -203,7 +203,7 @@ impl SourcePredicateAxis {
         };
         Ok(root)
     }
-    pub fn invalidate_scope(
+    pub(crate) fn invalidate_scope(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         world: &PredicateWorld,

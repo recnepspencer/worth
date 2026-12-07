@@ -1,9 +1,7 @@
-use worth_signal::facade::ResourceRequestHandle;
-
 use super::super::submission::{PhysicalEffectActivity, PhysicalWorkCapacityLease};
 use super::super::{
     AdmittedPhysicalWorkAuthority, PhysicalWorkIntent, PhysicalWorkPressureClass,
-    PhysicalWorkRecoveryDisposition, PhysicalWorkSignalFamily, PhysicalWorkTerminalStage,
+    PhysicalWorkRecoveryDisposition, PhysicalWorkTerminalStage,
 };
 
 pub struct AdmittedPhysicalWork {
@@ -37,20 +35,12 @@ impl AdmittedPhysicalWork {
         self.capacity.mark_stage(stage);
     }
 
-    pub(super) fn bind_signal(
+    pub(super) fn bind_ticket(
         &self,
-        request: ResourceRequestHandle,
-        route: super::super::PhysicalSignalAspectBindingDigest,
-        superseded: Option<ResourceRequestHandle>,
-    ) -> bool {
-        self.capacity.bind_signal(request, route, superseded)
-    }
-
-    pub(in crate::physical_runtime) fn register_signal_locality(
-        &self,
+        ticket: super::PhysicalWorkTicket,
         route: super::super::PhysicalSignalAspectBindingDigest,
     ) -> bool {
-        self.capacity.register_signal_locality(route)
+        self.capacity.bind_ticket(ticket, route)
     }
 
     pub(super) fn release_settled(
@@ -59,10 +49,6 @@ impl AdmittedPhysicalWork {
         recovery: PhysicalWorkRecoveryDisposition,
     ) {
         self.capacity.release_settled(fate, recovery);
-    }
-
-    pub(super) fn mark_retry_pending(&self) {
-        self.capacity.mark_retry_pending();
     }
 
     pub(super) fn is_cancelled(&self) -> bool {
@@ -84,9 +70,5 @@ impl AdmittedPhysicalWork {
         &self,
     ) -> Result<(), super::super::PhysicalWorkPreEffectDenial> {
         self.capacity.require_consumer_active()
-    }
-
-    pub(in crate::physical_runtime) const fn signal_family(&self) -> PhysicalWorkSignalFamily {
-        self.authority.signal_family()
     }
 }

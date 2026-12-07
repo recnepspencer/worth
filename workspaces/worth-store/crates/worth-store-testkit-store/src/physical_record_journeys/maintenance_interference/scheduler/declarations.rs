@@ -4,7 +4,6 @@ pub use {
     worth_store::physical_runtime::PhysicalReadWorkRequest,
     worth_store::physical_runtime::PhysicalWorkCapacity,
     worth_store::physical_runtime::PhysicalWorkCapacityDimension,
-    worth_store::physical_runtime::PhysicalWorkReadiness,
     worth_store::physical_runtime::RecordSchedulerReservationDenial,
     worth_store::physical_runtime::ServingPhysicalRuntime,
 };
@@ -41,16 +40,12 @@ impl HeldReadySlots<'_> {
             .serving
             .admit_physical_work(receipt)
             .expect("an admitted ready read can be cancelled");
-        match self.serving.request_physical_work(admitted).unwrap() {
-            worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => {
-                self.serving
-                    .cancel_physical_work(ready.consumer_handle())
-                    .expect("cancelling a ready read releases its slot");
-                drop(ready);
-            }
-            worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(_) => {
-                panic!("ready read blocked before dispatch")
-            }
+        {
+            let ready = self.serving.request_physical_work(admitted).unwrap();
+            self.serving
+                .cancel_physical_work(ready.consumer_handle())
+                .expect("cancelling a ready read releases its slot");
+            drop(ready);
         }
     }
 }
@@ -62,16 +57,12 @@ impl Drop for HeldReadySlots<'_> {
                 .serving
                 .admit_physical_work(receipt)
                 .expect("an admitted ready read can be cancelled");
-            match self.serving.request_physical_work(admitted).unwrap() {
-                worth_store::physical_runtime::PhysicalWorkReadiness::Ready(ready) => {
-                    self.serving
-                        .cancel_physical_work(ready.consumer_handle())
-                        .expect("cancelling a ready read releases its slot");
-                    drop(ready);
-                }
-                worth_store::physical_runtime::PhysicalWorkReadiness::Blocked(_) => {
-                    panic!("ready read blocked before dispatch")
-                }
+            {
+                let ready = self.serving.request_physical_work(admitted).unwrap();
+                self.serving
+                    .cancel_physical_work(ready.consumer_handle())
+                    .expect("cancelling a ready read releases its slot");
+                drop(ready);
             }
         }
     }

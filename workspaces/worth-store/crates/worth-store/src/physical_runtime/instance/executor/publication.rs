@@ -41,6 +41,7 @@ impl PhysicalWorkExecutor {
             retirement_retry: _,
             extent_allocation: _,
         } = command;
+        let effect = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         // The write creates its artifact: no durable root reads a file that
         // did not exist.
@@ -53,6 +54,7 @@ impl PhysicalWorkExecutor {
                 .backend_execution_binding(),
             BackendQueueExecutionAdaptation::None,
         );
+        drop(effect);
         let (outcome, physical_recovery) = match physical {
             ScheduledArtifactNewWriteOutcome::Completed(completed) => {
                 let physical = completed.physical().clone();
@@ -68,12 +70,7 @@ impl PhysicalWorkExecutor {
                 )
             }
             ScheduledArtifactNewWriteOutcome::DeniedBeforeEffect(failure) => (
-                PhysicalExecutorOutcome::DeniedBeforeEffect {
-                    failure,
-                    retry: crate::physical_runtime::work::PhysicalRetryPayload::NewArtifact(
-                        payload,
-                    ),
-                },
+                PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
                 PhysicalEffectRecoveryObligation::Cleared,
             ),
             ScheduledArtifactNewWriteOutcome::Indeterminate(physical) => (
@@ -91,7 +88,6 @@ impl PhysicalWorkExecutor {
     pub(super) fn dispatch_publication_effect(
         &self,
         command: PhysicalPublicationExecutorCommand,
-        root_publication: bool,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
         let PhysicalPublicationExecutorCommand {
@@ -99,6 +95,7 @@ impl PhysicalWorkExecutor {
             artifact,
             effect,
         } = command;
+        let admitted = self.admit_effect(&work)?;
         let (dispatched, plan) = work.into_execution_parts(None)?;
         if matches!(effect, PhysicalPublicationEffect::RemoveArtifact) {
             self.arenas.forget(artifact);
@@ -137,6 +134,7 @@ impl PhysicalWorkExecutor {
                 BackendQueueExecutionAdaptation::None,
             ),
         };
+        drop(admitted);
         #[cfg(feature = "certification-test-authority")]
         if matches!(effect, PhysicalPublicationEffect::ReplaceCatalog)
             && matches!(
@@ -151,7 +149,7 @@ impl PhysicalWorkExecutor {
             );
         }
         let (outcome, physical_recovery) =
-            classify_publication_effect(plan, physical, artifact, effect, root_publication);
+            classify_publication_effect(plan, physical, artifact, effect);
         let recovery = self.finish_effect_recovery(prepared, physical_recovery);
         Ok(PhysicalExecutorDispatch::new(dispatched, outcome, recovery))
     }
@@ -175,7 +173,6 @@ fn classify_publication_effect(
     physical: ScheduledArtifactTreePublicationEffectOutcome,
     artifact: worth_store_physical_format::RecordArtifactFile,
     effect: PhysicalPublicationEffect,
-    root_publication: bool,
 ) -> (PhysicalExecutorOutcome, PhysicalEffectRecoveryObligation) {
     match physical {
         ScheduledArtifactTreePublicationEffectOutcome::Completed(completed) => {
@@ -194,14 +191,7 @@ fn classify_publication_effect(
             )
         }
         ScheduledArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure) => (
-            PhysicalExecutorOutcome::DeniedBeforeEffect {
-                failure,
-                retry: if root_publication {
-                    crate::physical_runtime::work::PhysicalRetryPayload::RootPublicationEffect
-                } else {
-                    crate::physical_runtime::work::PhysicalRetryPayload::PublicationEffect(effect)
-                },
-            },
+            PhysicalExecutorOutcome::DeniedBeforeEffect { failure },
             PhysicalEffectRecoveryObligation::Cleared,
         ),
         ScheduledArtifactTreePublicationEffectOutcome::Indeterminate(failure) => (

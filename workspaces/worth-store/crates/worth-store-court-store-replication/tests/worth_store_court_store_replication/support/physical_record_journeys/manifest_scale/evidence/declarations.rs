@@ -38,7 +38,6 @@ pub(crate) fn emit(input: ScaleCourtroomEvidence<'_>) {
     assert_eq!(input.observation.point_allocations, 16_384);
     assert!(input.observation.scan_allocations >= input.observation.point_allocations);
     assert!(input.observation.scan_allocations < 65_536);
-    assert_eq!(input.observation.signal_invalidation_delta, 0);
     assert_eq!(input.observation.invalid_worlds, 5);
     assert!(input.invalid.missing_catalog_refused);
     assert!(input.invalid.checksum_damage_refused);

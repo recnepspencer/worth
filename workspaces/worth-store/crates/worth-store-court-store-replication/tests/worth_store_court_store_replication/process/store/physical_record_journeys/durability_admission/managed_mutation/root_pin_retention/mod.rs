@@ -46,7 +46,7 @@ fn write() -> PhysicalRootPinWrite {
     PhysicalRootPinWrite {
         placement: configuration().1,
         deadline: PhysicalMutationDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000).unwrap(),
         ),
     }
 }

@@ -3,8 +3,8 @@ use worth_store_physical_format::RecordFrameCoordinate;
 use crate::physical_runtime::{
     instance::PhysicalStoreWorkRuntime, work::PhysicalWorkAdmissionAuthority,
     PhysicalExecutorCommand, PhysicalExecutorCommandDenial, PhysicalSchedulerDemand,
-    PhysicalWorkAdmission, PhysicalWorkIdentity, PhysicalWorkReadiness,
-    PhysicalWorkSubmissionReceipt, ReadyPhysicalWork, ResourceAdmittedPhysicalWork,
+    PhysicalWorkAdmission, PhysicalWorkIdentity, PhysicalWorkSubmissionReceipt, ReadyPhysicalWork,
+    ResourceAdmittedPhysicalWork,
 };
 #[cfg(feature = "certification-test-authority")]
 use worth_store_io_scheduler::{
@@ -14,7 +14,6 @@ use worth_store_io_scheduler::{
 
 use super::{
     CanonicalRecordReadFailure, CanonicalRecordReadFailureEvidence, CanonicalRecordReadPort,
-    PreparedPhysicalCommand,
 };
 
 pub(super) enum RangeSchedulerRoute<'route, 'grant> {
@@ -57,7 +56,7 @@ impl CanonicalRecordReadPort {
         identity: PhysicalWorkIdentity,
         coordinate: RecordFrameCoordinate,
         route: RangeSchedulerRoute<'route, 'grant>,
-    ) -> Result<PreparedPhysicalCommand, CanonicalRecordReadFailureEvidence> {
+    ) -> Result<PhysicalExecutorCommand, CanonicalRecordReadFailureEvidence> {
         let (reservation, backend) = self
             .scheduler
             .record_read(
@@ -124,7 +123,7 @@ impl CanonicalRecordReadPort {
         runtime: &PhysicalStoreWorkRuntime,
         ready: ReadyPhysicalWork,
         identity: PhysicalWorkIdentity,
-    ) -> Result<PreparedPhysicalCommand, CanonicalRecordReadFailureEvidence> {
+    ) -> Result<PhysicalExecutorCommand, CanonicalRecordReadFailureEvidence> {
         let (reservation, backend) = self
             .scheduler
             .record_metadata(self.record.scheduler_security())
@@ -148,25 +147,6 @@ impl CanonicalRecordReadPort {
     }
 }
 
-pub(super) fn require_projection_failure(
-    prepared: PreparedPhysicalCommand,
-    identity: PhysicalWorkIdentity,
-) -> Result<
-    (
-        PhysicalExecutorCommand,
-        crate::physical_runtime::PhysicalWorkAspectDelta,
-    ),
-    CanonicalRecordReadFailureEvidence,
-> {
-    let projection_failure = prepared.projection_failure.ok_or_else(|| {
-        CanonicalRecordReadFailureEvidence::during_work(
-            CanonicalRecordReadFailure::ProjectionFailureUnavailable,
-            identity,
-        )
-    })?;
-    Ok((prepared.command, projection_failure))
-}
-
 pub(super) fn admit_ready(
     runtime: &PhysicalStoreWorkRuntime,
     receipt: PhysicalWorkSubmissionReceipt,
@@ -179,18 +159,12 @@ pub(super) fn admit_ready(
             .map_err(|failure| {
                 CanonicalRecordReadFailureEvidence::during_work(failure, identity)
             })?;
-    match runtime
-        .signal
+    let ready = runtime
+        .readiness
         .request(admitted)
         .map_err(CanonicalRecordReadFailure::PreEffect)
-        .map_err(|failure| CanonicalRecordReadFailureEvidence::during_work(failure, identity))?
-    {
-        PhysicalWorkReadiness::Ready(ready) => Ok((ready, identity)),
-        PhysicalWorkReadiness::Blocked(_) => Err(CanonicalRecordReadFailureEvidence::during_work(
-            CanonicalRecordReadFailure::DependencyBlocked,
-            identity,
-        )),
-    }
+        .map_err(|failure| CanonicalRecordReadFailureEvidence::during_work(failure, identity))?;
+    Ok((ready, identity))
 }
 
 fn prepare_command(
@@ -202,7 +176,7 @@ fn prepare_command(
     build: impl FnOnce(
         ResourceAdmittedPhysicalWork,
     ) -> Result<PhysicalExecutorCommand, PhysicalExecutorCommandDenial>,
-) -> Result<PreparedPhysicalCommand, CanonicalRecordReadFailureEvidence> {
+) -> Result<PhysicalExecutorCommand, CanonicalRecordReadFailureEvidence> {
     let policy = super::super::record_queue_policy::admit_record_queue_policy(demand.queue_work());
     prepare_admitted_command(runtime, effects, identity, (demand, backend, policy), build)
 }
@@ -219,7 +193,7 @@ pub(super) fn prepare_admitted_command(
     build: impl FnOnce(
         ResourceAdmittedPhysicalWork,
     ) -> Result<PhysicalExecutorCommand, PhysicalExecutorCommandDenial>,
-) -> Result<PreparedPhysicalCommand, CanonicalRecordReadFailureEvidence> {
+) -> Result<PhysicalExecutorCommand, CanonicalRecordReadFailureEvidence> {
     let (demand, backend, policy) = admission;
     PhysicalWorkAdmission::require_current(&runtime.submission, demand.intent(), &runtime.health)
         .map_err(CanonicalRecordReadFailure::PreEffect)
@@ -231,16 +205,7 @@ pub(super) fn prepare_admitted_command(
                 CanonicalRecordReadFailureEvidence::during_work(failure, identity)
             })?;
     debug_assert_eq!(work.intent().identity(), identity);
-    let projection_failure = runtime
-        .signal
-        .admit_projection_failure(&work)
-        .map_err(|_| CanonicalRecordReadFailure::ProjectionFailureUnavailable)
-        .map_err(|failure| CanonicalRecordReadFailureEvidence::during_work(failure, identity))?;
-    let command = build(work)
+    build(work)
         .map_err(CanonicalRecordReadFailure::Command)
-        .map_err(|failure| CanonicalRecordReadFailureEvidence::during_work(failure, identity))?;
-    Ok(PreparedPhysicalCommand {
-        command,
-        projection_failure,
-    })
+        .map_err(|failure| CanonicalRecordReadFailureEvidence::during_work(failure, identity))
 }

@@ -59,11 +59,6 @@ fn generic_signal_completion_cannot_upgrade_proven_no_effect() {
         outcome.settled().evidence().fate(),
         worth_store::physical_runtime::PhysicalWorkEffectFate::ProvenNoEffect
     );
-    assert_eq!(
-        outcome.signal(),
-        worth_store::physical_runtime::PhysicalSignalSettlementOutcome::ReconciledFromPhysicalTruth,
-        "C5_PREDICATE:generic-signal-settlement: generic completion upgraded physical no-effect truth"
-    );
     let after = serving.media_counters();
     assert_eq!(
         after.completed_operations_for(
@@ -110,44 +105,6 @@ fn physical_settlement_requires_backend_and_scheduler_evidence() {
         outcome.settled().evidence().fate(),
         worth_store::physical_runtime::PhysicalWorkEffectFate::WriteCompleted,
         "C5_PREDICATE:settlement: completed backend and scheduler evidence must produce exact physical settlement"
-    );
-    assert_eq!(
-        outcome.signal(),
-        worth_store::physical_runtime::PhysicalSignalSettlementOutcome::Committed
-    );
-    serving.close();
-}
-
-#[test]
-fn derived_completion_must_join_the_real_signal_request() {
-    let root = tempfile::tempdir().unwrap();
-    let (profile, _, request) = work_fixture();
-    let serving = serving_from_initialization_with_work_profile(root.path(), profile);
-    let admitted = admitted_write(&serving, request);
-    let command = worth_store::physical_runtime::PhysicalExecutorCommand::exact_write(
-        admitted,
-        b"derived1".as_slice(),
-    )
-    .unwrap();
-
-    let outcome = serving
-        .execute_physical_work(command)
-        .expect("the canonical write must reach physical settlement");
-
-    assert_eq!(
-        outcome.signal(),
-        worth_store::physical_runtime::PhysicalSignalSettlementOutcome::Committed
-    );
-    let signal = serving.physical_signal_observation().unwrap();
-    assert_eq!(
-        signal.active_locality_count(),
-        0,
-        "C5_PREDICATE:derived-completion: reported completion must retire Signal locality"
-    );
-    assert_eq!(
-        signal.active_in_flight_count(),
-        0,
-        "C5_PREDICATE:derived-completion: reported completion must retire the Signal request"
     );
     serving.close();
 }

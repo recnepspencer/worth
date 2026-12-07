@@ -1,8 +1,7 @@
-use super::settlement::{settle, signal_completion_is_terminal};
+use super::settlement::settle;
 use super::{PhysicalRecoveryCoordination, PhysicalRecoveryFreshReopenDenialKind};
 use crate::physical_runtime::work::{
     PhysicalEffectRecoveryObligation, PhysicalExecutorDispatch, PhysicalExecutorOutcome,
-    PhysicalRetryPayload,
 };
 use worth_store_io_scheduler::{execute_ready_queue_plan, QueueExecutionOutcome};
 use worth_store_physical_backend::{
@@ -43,7 +42,7 @@ impl PhysicalRecoveryCoordination {
                 } else {
                     crate::physical_runtime::PhysicalWorkSchedulerPosture::RejectedAfterEffect
                 };
-                let signal = settle(
+                settle(
                     self,
                     PhysicalExecutorDispatch::new(
                         dispatched,
@@ -60,24 +59,18 @@ impl PhysicalRecoveryCoordination {
                         posture,
                     ));
                 }
-                if !signal_completion_is_terminal(signal) {
-                    return Err(PhysicalRecoveryFreshReopenDenialKind::SignalSettlement(
-                        signal,
-                    ));
-                }
                 Ok(completed)
             }
             RecoveryReopenReadOutcome::Denied(denied) => {
                 let _scheduler = denied
                     .queue()
                     .map(|queue| execute_ready_queue_plan(plan, queue));
-                let _ = settle(
+                settle(
                     self,
                     PhysicalExecutorDispatch::new(
                         dispatched,
                         PhysicalExecutorOutcome::DeniedBeforeEffect {
                             failure: denied.failure(),
-                            retry: PhysicalRetryPayload::Read,
                         },
                         PhysicalEffectRecoveryObligation::Cleared,
                     ),

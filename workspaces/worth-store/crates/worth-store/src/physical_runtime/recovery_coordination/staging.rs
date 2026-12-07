@@ -77,12 +77,6 @@ pub enum PhysicalRecoveryStagingCommandIndeterminate {
         synchronization: Option<CompletedArtifactTreePublicationEffect>,
         posture: crate::physical_runtime::PhysicalWorkSchedulerPosture,
     },
-    Signal {
-        stage: PhysicalRecoveryStagingCommandStage,
-        materialization: Option<PhysicalRecoveryStagingMaterializationEvidence>,
-        synchronization: Option<CompletedArtifactTreePublicationEffect>,
-        outcome: crate::physical_runtime::PhysicalSignalSettlementOutcome,
-    },
     Yieldpoint {
         stage: PhysicalRecoveryStagingCommandStage,
         materialization: Option<PhysicalRecoveryStagingMaterializationEvidence>,
@@ -193,7 +187,7 @@ impl PhysicalRecoveryStagingCommandIndeterminate {
                 *scheduler
             }
             Self::Scheduler { posture, .. } => Some(*posture),
-            Self::Signal { .. } | Self::Yieldpoint { .. } => {
+            Self::Yieldpoint { .. } => {
                 Some(crate::physical_runtime::PhysicalWorkSchedulerPosture::Executed)
             }
         }

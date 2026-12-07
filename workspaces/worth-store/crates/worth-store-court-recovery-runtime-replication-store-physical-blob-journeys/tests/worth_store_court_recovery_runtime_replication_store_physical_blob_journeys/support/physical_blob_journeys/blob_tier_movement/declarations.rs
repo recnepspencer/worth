@@ -4,8 +4,8 @@
 pub(crate) use {std::num::NonZeroU64, std::path::Path};
 
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_signal::facade::TemporalDuration;
 pub(crate) use worth_store::physical_runtime::BlobChunkSize;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use {
     worth_store::physical_runtime::BlobCheckpointLimit,
     worth_store::physical_runtime::BlobIngestDeclaration,
@@ -73,7 +73,7 @@ pub(crate) fn copy_checkpoint(
     let request = PhysicalCheckpointRequest::fuzzy(
         PhysicalCheckpointIdempotencyKey::new(key),
         PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(30_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(30_000).unwrap(),
         ),
     );
     let worth_proof::TransitionOutcome::Success(handle) =

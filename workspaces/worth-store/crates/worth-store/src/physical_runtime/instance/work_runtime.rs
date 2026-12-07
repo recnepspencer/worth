@@ -2,17 +2,17 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 
 use crate::physical_runtime::{
     record_serving::ServingHealth, LifecycleGeneration, PhysicalExecutorCommand,
-    PhysicalWorkAspectDelta, PhysicalWorkBatchDenial, PhysicalWorkExecutionBatchOutcome,
-    PhysicalWorkExecutionOutcome, PhysicalWorkPreEffectDenial,
+    PhysicalWorkBatchDenial, PhysicalWorkExecutionBatchOutcome, PhysicalWorkExecutionOutcome,
+    PhysicalWorkPreEffectDenial,
 };
 
-use super::{PhysicalWorkExecutor, PhysicalWorkSignalOwner};
+use super::{PhysicalWorkExecutor, PhysicalWorkReadinessOwner};
 use crate::physical_runtime::work::PhysicalWorkSubmissionOwner;
 
 pub(in crate::physical_runtime) struct PhysicalStoreWorkRuntime {
     clock: worth_execution::MonotonicClock,
     pub(in crate::physical_runtime) submission: PhysicalWorkSubmissionOwner,
-    pub(in crate::physical_runtime) signal: PhysicalWorkSignalOwner,
+    pub(in crate::physical_runtime) readiness: PhysicalWorkReadinessOwner,
     pub(in crate::physical_runtime) executor: PhysicalWorkExecutor,
     pub(in crate::physical_runtime) health: ServingHealth,
     pub(in crate::physical_runtime) recovery:
@@ -25,12 +25,6 @@ pub struct PhysicalWorkExecution {
     runtime: Weak<PhysicalStoreWorkRuntime>,
     gate: Arc<PhysicalExecutionGate>,
     generation: LifecycleGeneration,
-}
-
-#[derive(Debug)]
-pub(in crate::physical_runtime) struct PhysicalProjectionFailureCapability {
-    runtime: Weak<PhysicalStoreWorkRuntime>,
-    delta: PhysicalWorkAspectDelta,
 }
 
 struct PhysicalExecutionGate {
@@ -53,7 +47,7 @@ impl PhysicalStoreWorkRuntime {
     pub(super) fn new(
         clock: worth_execution::MonotonicClock,
         submission: PhysicalWorkSubmissionOwner,
-        signal: PhysicalWorkSignalOwner,
+        readiness: PhysicalWorkReadinessOwner,
         executor: PhysicalWorkExecutor,
         health: ServingHealth,
         recovery: crate::physical_runtime::work::PhysicalEffectRecoveryInventory,
@@ -61,7 +55,7 @@ impl PhysicalStoreWorkRuntime {
         Arc::new(Self {
             clock,
             submission,
-            signal,
+            readiness,
             executor,
             health,
             recovery,
@@ -125,16 +119,6 @@ impl PhysicalStoreWorkRuntime {
             state.drain_waiting = false;
         }
     }
-
-    pub(in crate::physical_runtime) fn reconcile_signal_derivation(&self) {
-        for (identity, outcome) in self.signal.harvest_posted_settlements() {
-            self.record_signal_settlement(identity, outcome);
-        }
-        for (identity, outcome) in self.signal.reconcile_settlements() {
-            self.submission
-                .record_reconciled_derived_completion(identity, outcome);
-        }
-    }
 }
 
 impl PhysicalWorkExecution {
@@ -153,12 +137,8 @@ impl PhysicalWorkExecution {
     }
     pub(in crate::physical_runtime) fn bind_projection_failure(
         &self,
-        delta: PhysicalWorkAspectDelta,
-    ) -> PhysicalProjectionFailureCapability {
-        PhysicalProjectionFailureCapability {
-            runtime: self.runtime.clone(),
-            delta,
-        }
+    ) -> super::PhysicalProjectionFailureCapability {
+        super::PhysicalProjectionFailureCapability::bind(self.runtime.clone())
     }
 
     pub fn execute_physical_work(
@@ -168,16 +148,16 @@ impl PhysicalWorkExecution {
         self.execute_admitted(command, PhysicalStoreWorkRuntime::execute_physical_work)
     }
 
-    /// Executes WAL commit work whose Signal settlement is posted rather than
-    /// awaited; see `PhysicalStoreWorkRuntime::execute_physical_work_posting_settlement`.
-    pub(in crate::physical_runtime) fn execute_physical_work_posting_settlement(
+    /// Executes work for its settled physical evidence alone.
+    pub(in crate::physical_runtime) fn execute_physical_work_settled(
         &self,
         command: PhysicalExecutorCommand,
     ) -> Result<crate::physical_runtime::SettledPhysicalWork, PhysicalWorkPreEffectDenial> {
-        self.execute_admitted(
-            command,
-            PhysicalStoreWorkRuntime::execute_physical_work_posting_settlement,
-        )
+        self.execute_admitted(command, |runtime, command| {
+            runtime
+                .execute_physical_work(command)
+                .map(PhysicalWorkExecutionOutcome::into_settled)
+        })
     }
 
     fn execute_admitted<T>(
@@ -250,18 +230,6 @@ impl PhysicalWorkExecution {
         Ok(PhysicalExecutionCall {
             gate: Arc::clone(&self.gate),
         })
-    }
-}
-
-impl PhysicalProjectionFailureCapability {
-    pub(in crate::physical_runtime) fn consume(self) {
-        let Some(runtime) = self.runtime.upgrade() else {
-            return;
-        };
-        if runtime.signal.apply_delta(self.delta).is_err() {
-            runtime.signal.revoke_derived_admission();
-        }
-        runtime.health.revoke();
     }
 }
 

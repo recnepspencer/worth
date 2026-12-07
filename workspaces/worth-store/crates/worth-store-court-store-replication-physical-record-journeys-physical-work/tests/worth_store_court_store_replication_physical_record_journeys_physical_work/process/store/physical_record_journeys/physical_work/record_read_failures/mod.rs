@@ -2,7 +2,7 @@
 use crate::physical_record_journeys::physical_work::record_read_failures::*;
 
 use worth_store_testkit_store::physical_record_journeys::serving_from_open;
-use worth_store_testkit_store::physical_work::record_read_signal_cleanup::await_read_signal_cleanup;
+use worth_store_testkit_store::physical_work::record_read_cleanup::await_live_work_cleanup;
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
     worth_store_testkit_store::physical_record_journeys::serving_from_initialization,
@@ -47,10 +47,6 @@ fn denied_before_effect_read_releases_work_and_allows_same_runtime_retry() {
     let before_terminal = serving
         .physical_work_counters()
         .total(worth_store::physical_runtime::PhysicalWorkCounterStage::Terminal);
-    let invalidations_before = serving
-        .physical_signal_observation()
-        .unwrap()
-        .aspect_invalidation_count();
     let failure = match serving
         .records()
         .expect("read protection admission")
@@ -66,16 +62,8 @@ fn denied_before_effect_read_releases_work_and_allows_same_runtime_retry() {
             if failure.kind() == worth_store_physical_backend::ArtifactTreeFailureKind::DeniedBeforeEffect
     ));
     assert!(failure.observation().physical_work_count() > 0);
-    await_read_signal_cleanup(&serving);
+    await_live_work_cleanup(&serving);
     let after_media = serving.media_counters();
-    assert_eq!(
-        serving
-            .physical_signal_observation()
-            .unwrap()
-            .aspect_invalidation_count(),
-        invalidations_before,
-        "a transient denial must not invalidate physical projection truth"
-    );
     assert_eq!(
         after_media.attempts_for(worth_store_physical_backend::MediaOperationRole::PositionedRead)
             - before_media

@@ -7,7 +7,6 @@ mod retirement;
 pub use retirement::CertificationRetirementPause;
 mod cutover;
 mod root_completion;
-mod signal_handoffs;
 mod tier_epoch;
 mod wal_durable;
 
@@ -27,18 +26,15 @@ impl ServingPhysicalRuntime {
         )
     }
 
-    pub fn certification_advance_physical_signal_clock(
+    /// The next mutation to check its deadline before group seal observes
+    /// `span` elapsed; a deadline inside that span proves no effect.
+    pub fn certification_elapse_next_mutation_deadline(
         &self,
-        request: worth_signal::facade::ClockAdvanceRequest,
-    ) -> Result<
-        worth_signal::facade::ValidatedClockAdvance,
-        crate::physical_runtime::PhysicalWorkRetryFailure,
-    > {
+        span: crate::physical_runtime::PhysicalDeadlineSpan,
+    ) {
         self.parts
-            .work_runtime
-            .signal
-            .advance_clock_for_certification(request)
-            .map_err(|_| crate::physical_runtime::PhysicalWorkRetryFailure::DerivedStateUnavailable)
+            .publication
+            .certification_elapse_next_mutation_deadline(span);
     }
 
     /// The checkpoint-capture envelope the next capture holds, in bytes.
@@ -78,27 +74,6 @@ impl ServingPhysicalRuntime {
     /// Retained-storage bytes currently charged against the growth ceiling.
     pub fn certification_charged_growth_bytes(&self) -> u64 {
         self.parts.publication.charged_growth_bytes()
-    }
-
-    /// Owes a background turn after the next retirement frame is written, before its barrier.
-    pub fn certification_owe_before_retirement_barrier(&self) {
-        self.parts
-            .publication
-            .certification_owe_before_maintenance_barrier();
-    }
-
-    /// Makes the next foreground reservation wait for a background turn.
-    pub fn certification_owe_background_turn(&self) {
-        self.parts
-            .scheduler_admission
-            .certification_owe_background_turn();
-    }
-
-    /// Clears the background turn installed by `certification_owe_background_turn`.
-    pub fn certification_release_owed_background_turn(&self) {
-        self.parts
-            .scheduler_admission
-            .certification_release_owed_background_turn();
     }
 
     /// Limits usable candidate growth so rewrite admission can be denied one-over.
@@ -176,15 +151,6 @@ impl ServingPhysicalRuntime {
             .pause_after_command_shard_lock_for_certification()
     }
 
-    pub fn certification_pause_physical_signal_after_dequeue(
-        &self,
-    ) -> crate::physical_runtime::certification::CertificationPhysicalSignalPauseGate {
-        self.parts
-            .work_runtime
-            .signal
-            .pause_after_dequeue_for_certification()
-    }
-
     pub fn certification_pause_physical_execution_at(
         &self,
         checkpoint: crate::physical_runtime::certification::
@@ -194,23 +160,6 @@ impl ServingPhysicalRuntime {
             .work_runtime
             .executor
             .pause_at_for_certification(checkpoint)
-    }
-
-    pub fn certification_fail_next_physical_signal_abandonment(&self) {
-        self.parts
-            .work_runtime
-            .signal
-            .fail_next_abandonment_for_certification();
-    }
-
-    pub fn certification_physical_signal_route_depth(
-        &self,
-        route: crate::physical_runtime::PhysicalSignalAspectBindingDigest,
-    ) -> Option<usize> {
-        self.parts
-            .work_runtime
-            .signal
-            .route_depth_for_certification(route)
     }
 
     pub fn certification_require_serving_inspection(&self) {
@@ -240,35 +189,8 @@ impl ServingPhysicalRuntime {
             .certification_reclamation_under_pressure(0)
     }
 
-    pub fn certification_note_reclamation_background_head(&self) {
-        self.parts
-            .scheduler_admission
-            .note_wal_reclamation_background_head();
-    }
-
     pub fn certification_fail_next_checkpoint_admission(&self) {
         self.parts.checkpoint.certification_fail_next_admission();
-    }
-
-    pub fn certification_foreground_is_blocked_by_background(&self) -> bool {
-        use worth_store_io_scheduler::foreground_reservation::{
-            BandwidthToken, DirtyPageBudget, ForegroundLaneDeclaration, ForegroundResourceBudget,
-            QueueSlot, WorkerPermit, WriteBackWindow,
-        };
-        let lane = ForegroundLaneDeclaration::ordinary_page_write().with_budget(
-            ForegroundResourceBudget::new()
-                .with_queue_slots(QueueSlot::new(1).expect("one foreground slot is nonzero"))
-                .with_bandwidth(BandwidthToken::bytes(4_096).expect("bandwidth is nonzero"))
-                .with_write_back(WriteBackWindow::pages(1).expect("one page is nonzero"))
-                .with_dirty_pages(DirtyPageBudget::pages(1).expect("one dirty page is nonzero"))
-                .with_worker_permits(WorkerPermit::new(1).expect("one worker is nonzero")),
-        );
-        matches!(
-            self.parts
-                .scheduler_admission
-                .reserve_record_lane(lane, self.parts.record_work.scheduler_security(),),
-            Err(crate::physical_runtime::RecordSchedulerReservationDenial::OwedBackgroundTurn)
-        )
     }
 
     /// Exercise the production blob scheduler path with a quantum that cannot
@@ -306,18 +228,6 @@ impl ServingPhysicalRuntime {
                     )
                 )
         )
-    }
-
-    pub fn certification_cancel_checkpoint_background_head(&self) {
-        self.parts
-            .scheduler_admission
-            .cancel_checkpoint_background_head();
-    }
-
-    pub fn certification_cancel_wal_reclamation_background_head(&self) {
-        self.parts
-            .scheduler_admission
-            .cancel_wal_reclamation_background_head();
     }
 
     pub fn certification_publication_summary(

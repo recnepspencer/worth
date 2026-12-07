@@ -64,7 +64,7 @@ fn declare(
     checkpoint: PhysicalCheckpointPolicy,
 ) {
     digest.update(group.limit.get().get().to_le_bytes());
-    digest.update(group.delay.signal_duration().get().to_le_bytes());
+    digest.update(group.delay.span().get().to_le_bytes());
     digest.update(wal.segment_byte_limit().get().get().to_le_bytes());
     digest.update(wal.segment_inventory_limit().get().get().to_le_bytes());
     digest.update(idempotency.retention.get().get().to_le_bytes());

@@ -3,8 +3,8 @@ pub(crate) use {
     std::time::Instant,
 };
 
-pub(crate) use worth_signal::facade::TemporalDuration;
 pub(crate) use worth_store::physical_runtime::certification::CertificationPhysicalExecutionCheckpoint;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use worth_store_physical_backend::MediaOperationRole;
 pub(crate) use {worth_proof::NonEmpty, worth_proof::TransitionOutcome};
 pub(crate) use {
@@ -100,7 +100,7 @@ pub(crate) fn checkpoint_request(key: u8) -> PhysicalCheckpointRequest {
     worth_store::physical_runtime::PhysicalCheckpointRequest::fuzzy(
         worth_store::physical_runtime::PhysicalCheckpointIdempotencyKey::new([key; 32]),
         worth_store::physical_runtime::PhysicalCheckpointDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(10_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(10_000).unwrap(),
         ),
     )
 }

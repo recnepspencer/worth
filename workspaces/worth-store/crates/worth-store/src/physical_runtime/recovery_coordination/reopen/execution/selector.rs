@@ -11,7 +11,6 @@ use super::super::{
 pub(super) struct AdmittedSelectorRead {
     pub(super) physical: CompletedScheduledRecoveryReopenRead,
     pub(super) work: crate::physical_runtime::PhysicalWorkIdentity,
-    pub(super) signal: crate::physical_runtime::PhysicalSignalSettlementOutcome,
     pub(super) observed: DurableRootSelector,
 }
 
@@ -44,7 +43,6 @@ pub(super) fn read_and_admit(
     Ok(AdmittedSelectorRead {
         physical: read.physical,
         work: read.work,
-        signal: read.signal,
         observed,
     })
 }

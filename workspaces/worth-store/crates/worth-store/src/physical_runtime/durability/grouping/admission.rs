@@ -223,9 +223,10 @@ impl PhysicalGroupMemberOrdinal {
 }
 
 impl PhysicalGroupQueueAdmissionTick {
-    pub(in crate::physical_runtime) const fn new(tick: u64) -> Self {
-        Self(tick)
-    }
+    /// The group queue's logical origin. No production path advances Store's
+    /// logical queue clock, so every member is admitted here with zero queue
+    /// age; wall-clock deadlines bound real waiting where publication groups.
+    pub(in crate::physical_runtime) const ORIGIN: Self = Self(0);
 
     pub const fn get(self) -> u64 {
         self.0

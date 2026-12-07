@@ -1,4 +1,4 @@
-pub(crate) use worth_signal::facade::TemporalDuration;
+pub(crate) use worth_store::physical_runtime::PhysicalDeadlineSpan;
 pub(crate) use worth_store_physical_backend::MediaOperationRole;
 pub(crate) use {worth_proof::NonEmpty, worth_proof::TransitionOutcome};
 pub(crate) use {
@@ -50,7 +50,7 @@ pub(crate) fn request(key: PhysicalMutationIdempotencyKey) -> PhysicalMutationRe
     worth_store::physical_runtime::PhysicalMutationRequest::platform_durable(
         key,
         worth_store::physical_runtime::PhysicalMutationDeadline::at(
-            worth_signal::facade::TemporalDuration::temporal_duration(1_000).unwrap(),
+            worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(1_000).unwrap(),
         ),
     )
 }

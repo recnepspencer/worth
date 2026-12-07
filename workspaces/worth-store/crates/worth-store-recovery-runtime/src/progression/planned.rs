@@ -136,17 +136,6 @@ impl PlannedPhysicalRecovery {
         ))
     }
 
-    #[cfg(feature = "certification-test-authority")]
-    pub fn certification_fail_staging_signal_settlement_at(
-        &self,
-        stage: worth_store::physical_runtime::PhysicalRecoveryStagingCommandStage,
-    ) {
-        self.state
-            .state()
-            .coordination
-            .fail_signal_settlement_at_for_certification(stage);
-    }
-
     pub fn cancel_before_execution(self) -> PhysicalRecoveryOutcome {
         let PlannedRecoveryState {
             authority,

@@ -9,6 +9,7 @@ mod blob;
 mod certification_input;
 mod diagnostics;
 mod durability;
+pub mod executor;
 mod identity;
 mod instance;
 mod integrity;
@@ -97,7 +98,7 @@ pub use durability::{
     PhysicalDataEffectSource, PhysicalDataFrameIdentity, PhysicalDataFrameKind,
     PhysicalDataFrameSubject, PhysicalDataSettledGroupAdmissionOutcome,
     PhysicalDataSettledGroupDenial, PhysicalDataSettlementFailureCause,
-    PhysicalDataSettlementOutcome, PhysicalDurabilityCloseoutDenial,
+    PhysicalDataSettlementOutcome, PhysicalDeadlineSpan, PhysicalDurabilityCloseoutDenial,
     PhysicalDurabilityCloseoutOutcome, PhysicalDurabilityDeclaration,
     PhysicalDurabilityDeclarationBuilder, PhysicalDurabilityGroupAdmissionDenial,
     PhysicalDurabilityGroupAdmissionOutcome, PhysicalDurabilityGroupBasis,
@@ -171,14 +172,12 @@ pub(in crate::physical_runtime) use durability::{
 };
 pub use identity::{DeclaredStoreRoot, RuntimeIdentity};
 pub use instance::{
-    PhysicalDurabilityStateReopenFailure, PhysicalSignalClockObservation,
-    PhysicalSignalClockObservationFailure, PhysicalSignalConstructionFailure,
-    PhysicalSignalDeltaApplicationFailure, PhysicalSignalObservation,
-    PhysicalSignalRuntimeIdentity, PhysicalSignalShutdownOutcome, PhysicalStoreAbortOutcome,
-    PhysicalStoreCloseFailure, PhysicalStoreCloseFailureCause, PhysicalStoreCloseObservation,
-    PhysicalStoreCloseOutcome, PhysicalStoreClosePhase, PhysicalStoreClosePlan,
-    PhysicalStoreCloseStartRefused, PhysicalStoreCloseTask, PhysicalStoreCloseTaskPoll,
-    PhysicalStoreCloseTaskReadiness, PhysicalWorkExecution, RecordSchedulerReservationDenial,
+    PhysicalDurabilityStateReopenFailure, PhysicalStoreAbortOutcome, PhysicalStoreCloseFailure,
+    PhysicalStoreCloseFailureCause, PhysicalStoreCloseObservation, PhysicalStoreCloseOutcome,
+    PhysicalStoreClosePhase, PhysicalStoreClosePlan, PhysicalStoreCloseStartRefused,
+    PhysicalStoreCloseTask, PhysicalStoreCloseTaskPoll, PhysicalStoreCloseTaskReadiness,
+    PhysicalWorkExecution, PhysicalWorkRuntimeConstructionFailure,
+    RecordSchedulerReservationDenial,
 };
 #[cfg(feature = "recovery-runtime-owner")]
 pub use integrity::{
@@ -308,21 +307,19 @@ pub use stability::{
 };
 pub use work::PhysicalEffectRecoveryObligation;
 pub use work::{
-    AdmittedPhysicalWork, AdmittedPhysicalWorkAuthority, BlockedPhysicalWork,
-    CompletedPhysicalCheckpointAction, CompletedPhysicalPublicationEffect,
-    CompletedPhysicalWalBarrier, CompletedPhysicalWalReclamationAction, DispatchedPhysicalWork,
+    AdmittedPhysicalWork, AdmittedPhysicalWorkAuthority, CompletedPhysicalCheckpointAction,
+    CompletedPhysicalPublicationEffect, CompletedPhysicalWalBarrier,
+    CompletedPhysicalWalReclamationAction, DispatchedPhysicalWork, PhysicalAspectPartition,
     PhysicalCheckpointRecoveryAction, PhysicalEffectIdentity, PhysicalEffectObligation,
     PhysicalExecutorCommand, PhysicalExecutorCommandDenial, PhysicalMetadataReadWorkRequest,
     PhysicalMutationSubmission, PhysicalMutationWorkRequest, PhysicalOperationIdentity,
     PhysicalPublicationEffect, PhysicalReadSubmission, PhysicalReadWorkRequest,
-    PhysicalRecoveryJournalCounters, PhysicalRetryCommand, PhysicalSchedulerDemand,
-    PhysicalSchedulerDenial, PhysicalSignalAspectBinding, PhysicalSignalAspectBindingDigest,
+    PhysicalRecoveryJournalCounters, PhysicalSchedulerDemand, PhysicalSchedulerDenial,
+    PhysicalSignalAspectBinding, PhysicalSignalAspectBindingDigest,
     PhysicalSignalAspectBindingObservation, PhysicalSignalAspectBindingSet,
-    PhysicalSignalAspectDeclaration, PhysicalSignalAspectRole, PhysicalSignalAspectSubscription,
-    PhysicalSignalBindingDenial, PhysicalSignalProfileIdentity, PhysicalSignalSettlementOutcome,
+    PhysicalSignalAspectDeclaration, PhysicalSignalAspectRole, PhysicalSignalProfileIdentity,
     PhysicalWalAppendScope, PhysicalWalBarrierScope, PhysicalWorkAdmission,
-    PhysicalWorkAspectDelta, PhysicalWorkAspectDeltaDenial, PhysicalWorkBatchDenial,
-    PhysicalWorkCancellationFailure, PhysicalWorkCancellationJoin, PhysicalWorkCapacity,
+    PhysicalWorkBatchDenial, PhysicalWorkCancellationFailure, PhysicalWorkCapacity,
     PhysicalWorkCapacityDimension, PhysicalWorkCausalObservation, PhysicalWorkCausalRecord,
     PhysicalWorkConcurrencyRelation, PhysicalWorkConcurrencyScope, PhysicalWorkConsumerHandle,
     PhysicalWorkCounterSnapshot, PhysicalWorkCounterStage, PhysicalWorkDeclarationDenial,
@@ -331,29 +328,26 @@ pub use work::{
     PhysicalWorkGeneration, PhysicalWorkHealthRevocation, PhysicalWorkIdentity, PhysicalWorkIntent,
     PhysicalWorkNoEffectEvidence, PhysicalWorkObservation, PhysicalWorkOperationFamily,
     PhysicalWorkPreEffectDenial, PhysicalWorkPressureClass, PhysicalWorkProfileDeclaration,
-    PhysicalWorkProfileDenial, PhysicalWorkPublicationResiduePosture, PhysicalWorkReadiness,
+    PhysicalWorkProfileDenial, PhysicalWorkPublicationResiduePosture,
     PhysicalWorkRecoveryAdmissionCounters, PhysicalWorkRecoveryAdmissionObservation,
     PhysicalWorkRecoveryAdmissionOutcome, PhysicalWorkRecoveryDisposition,
     PhysicalWorkRecoveryIngressRejection, PhysicalWorkRecoveryLocator,
-    PhysicalWorkRecoveryObservationSubject, PhysicalWorkRecoveryTarget, PhysicalWorkRetryAdmission,
-    PhysicalWorkRetryFailure, PhysicalWorkRetrySchedule, PhysicalWorkRetryScheduleOutcome,
-    PhysicalWorkScheduler, PhysicalWorkSchedulerPosture, PhysicalWorkScope,
-    PhysicalWorkSemanticBasis, PhysicalWorkSemanticBasisDenial, PhysicalWorkSemanticPosture,
-    PhysicalWorkSettlementEvidence, PhysicalWorkShutdownObservation, PhysicalWorkSignalDeclaration,
-    PhysicalWorkSignalFamily, PhysicalWorkSignalFamilySet, PhysicalWorkSubmissionDeferred,
-    PhysicalWorkSubmissionDenial, PhysicalWorkSubmissionFailure, PhysicalWorkSubmissionOutcome,
-    PhysicalWorkSubmissionReceipt, PhysicalWorkSubmissionStale, PhysicalWorkSupersessionJoin,
+    PhysicalWorkRecoveryObservationSubject, PhysicalWorkRecoveryTarget, PhysicalWorkScheduler,
+    PhysicalWorkSchedulerPosture, PhysicalWorkScope, PhysicalWorkSemanticBasis,
+    PhysicalWorkSemanticBasisDenial, PhysicalWorkSemanticPosture, PhysicalWorkSettlementEvidence,
+    PhysicalWorkShutdownObservation, PhysicalWorkSignalFamily, PhysicalWorkSignalFamilySet,
+    PhysicalWorkSubmissionDeferred, PhysicalWorkSubmissionDenial, PhysicalWorkSubmissionFailure,
+    PhysicalWorkSubmissionOutcome, PhysicalWorkSubmissionReceipt, PhysicalWorkSubmissionStale,
     PhysicalWorkTerminalCause, PhysicalWorkTerminalDisposition, PhysicalWorkTerminalFailure,
-    PhysicalWorkTerminalObservation, PhysicalWorkTerminalStage, PhysicalWorkTimeoutJoin,
+    PhysicalWorkTerminalObservation, PhysicalWorkTerminalStage, PhysicalWorkTicket,
     ReadyPhysicalWork, ResourceAdmittedPhysicalWork, SettledPhysicalWork,
 };
 pub(in crate::physical_runtime) use work::{
     PhysicalExecutorDispatch, PhysicalExecutorOutcome, PhysicalPublicationExecutorCommand,
     PhysicalReadExecutorCommand, PhysicalResidencyWritebackCompletion,
-    PhysicalResidencyWritebackExecutorCommand, PhysicalRetryPayload,
-    PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope,
-    PhysicalWalBarrierExecutorCommand, PhysicalWalFrameCompletionBinding, PhysicalWorkSettlement,
-    PhysicalWriteExecutorCommand,
+    PhysicalResidencyWritebackExecutorCommand, PhysicalRootPublicationWorkAction,
+    PhysicalRootPublicationWorkScope, PhysicalWalBarrierExecutorCommand,
+    PhysicalWalFrameCompletionBinding, PhysicalWorkSettlement, PhysicalWriteExecutorCommand,
 };
 #[cfg(all(feature = "recovery-runtime-owner", feature = "test-support"))]
 pub use worth_store_physical_backend::filesystem_observation_limit_for_test;

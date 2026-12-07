@@ -194,14 +194,10 @@ fn sealed_original_drop_no_effect_is_cleaned_through_ordinary_reclaim() {
                 serving.pause_physical_mutation_at(worth_store::physical_runtime::production::PhysicalMutationCheckpoint::BeforeEffectCutover);
             reservation_gate.release();
             require_pause_arrival(&drop_gate, "drop did not reach pre-seal seam");
-            let advance = serving.certification_advance_physical_signal_clock(
-                worth_signal::facade::ClockAdvanceRequest::new(
-                    worth_signal::facade::ClockDomain::MonotonicExecution,
-                    worth_signal::facade::ClockTick::new(5_000),
-                ),
+            serving.certification_elapse_next_mutation_deadline(
+                worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(5_000).unwrap(),
             );
             drop_gate.release();
-            advance.unwrap();
         });
         first.wait()
     });

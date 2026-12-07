@@ -10,9 +10,6 @@ pub enum PhysicalExecutorCommandDenial {
     OperationFamilyMismatch,
     ExactCommandRequiresOneRange,
     PayloadLengthMismatch,
-    RetryIdentityMismatch,
-    RetryRangeMismatch,
-    ResidencyRetryRequiresClaim,
     RetirementRemovalRequiresClaim,
     ArtifactCommandRequiresArtifactScope,
     WalAppendCommandRequiresWalScope,
@@ -48,41 +45,6 @@ pub enum PhysicalPublicationEffect {
     ReplaceCatalog,
     SynchronizeRecordFamily,
     RemoveArtifact,
-}
-
-pub struct PhysicalRetryCommand {
-    identity: super::super::super::PhysicalWorkIdentity,
-    payload: PhysicalRetryPayload,
-}
-
-pub(in crate::physical_runtime) enum PhysicalRetryPayload {
-    Metadata,
-    Read,
-    ExactWrite(Box<[u8]>),
-    Publication(Box<[u8]>),
-    NewArtifact(Box<[u8]>),
-    PublicationEffect(PhysicalPublicationEffect),
-    RootPublicationEffect,
-    ResidencyWriteback,
-    WalSegmentCreate {
-        artifact: worth_store_physical_backend::ArtifactTreeFile,
-        range: worth_store_physical_backend::ArtifactNewWriteRange,
-        frame: EncodedWalFrameV1,
-    },
-    WalAppend {
-        artifact: worth_store_physical_backend::ArtifactTreeFile,
-        range: worth_store_physical_backend::ArtifactAppendRange,
-        frame: EncodedWalFrameV1,
-    },
-    WalBarrier {
-        artifact: worth_store_physical_backend::ArtifactTreeFile,
-        binding_digest: [u8; 32],
-        strength: worth_store_physical_backend::SyncStrength,
-    },
-    Checkpoint {
-        payload: Option<PhysicalCheckpointCommandPayload>,
-    },
-    WalReclamation,
 }
 
 pub struct PhysicalMetadataExecutorCommand {
@@ -222,81 +184,6 @@ impl PhysicalExecutorCommand {
         claim: PhysicalWritebackClaim,
     ) -> Self {
         Self::ResidencyWriteback(PhysicalResidencyWritebackExecutorCommand { work, claim })
-    }
-}
-
-impl PhysicalRetryCommand {
-    pub(in crate::physical_runtime) const fn new(
-        identity: super::super::super::PhysicalWorkIdentity,
-        payload: PhysicalRetryPayload,
-    ) -> Self {
-        Self { identity, payload }
-    }
-
-    pub const fn identity(&self) -> super::super::super::PhysicalWorkIdentity {
-        self.identity
-    }
-
-    pub fn bind(
-        self,
-        work: ResourceAdmittedPhysicalWork,
-    ) -> Result<PhysicalExecutorCommand, PhysicalExecutorCommandDenial> {
-        if work.intent().identity() != self.identity {
-            return Err(PhysicalExecutorCommandDenial::RetryIdentityMismatch);
-        }
-        match self.payload {
-            PhysicalRetryPayload::Metadata => PhysicalExecutorCommand::metadata(work),
-            PhysicalRetryPayload::Read => PhysicalExecutorCommand::read(work),
-            PhysicalRetryPayload::ExactWrite(payload) => {
-                PhysicalExecutorCommand::exact_write(work, payload)
-            }
-            PhysicalRetryPayload::Publication(payload) => {
-                PhysicalExecutorCommand::publication(work, payload)
-            }
-            PhysicalRetryPayload::NewArtifact(payload) => {
-                PhysicalExecutorCommand::new_artifact(work, payload)
-            }
-            PhysicalRetryPayload::PublicationEffect(effect) => {
-                PhysicalExecutorCommand::publication_effect(work, effect)
-            }
-            PhysicalRetryPayload::RootPublicationEffect => {
-                PhysicalExecutorCommand::root_publication_effect(work)
-            }
-            PhysicalRetryPayload::ResidencyWriteback => {
-                Err(PhysicalExecutorCommandDenial::ResidencyRetryRequiresClaim)
-            }
-            PhysicalRetryPayload::WalSegmentCreate {
-                artifact,
-                range,
-                frame,
-            } => PhysicalExecutorCommand::retry_wal_segment_create(work, artifact, range, frame),
-            PhysicalRetryPayload::WalAppend {
-                artifact,
-                range,
-                frame,
-            } => PhysicalExecutorCommand::retry_wal_append(work, artifact, range, frame),
-            PhysicalRetryPayload::WalBarrier {
-                artifact,
-                binding_digest,
-                strength,
-            } => PhysicalExecutorCommand::wal_barrier(work, artifact, binding_digest, strength),
-            PhysicalRetryPayload::Checkpoint { payload } => {
-                PhysicalExecutorCommand::checkpoint(work, payload)
-            }
-            PhysicalRetryPayload::WalReclamation => PhysicalExecutorCommand::wal_reclamation(work),
-        }
-    }
-
-    pub(in crate::physical_runtime) fn admit_residency_retry(
-        self,
-        work: &ResourceAdmittedPhysicalWork,
-    ) -> Result<(), PhysicalExecutorCommandDenial> {
-        if work.intent().identity() != self.identity {
-            return Err(PhysicalExecutorCommandDenial::RetryIdentityMismatch);
-        }
-        matches!(self.payload, PhysicalRetryPayload::ResidencyWriteback)
-            .then_some(())
-            .ok_or(PhysicalExecutorCommandDenial::ResidencyRetryRequiresClaim)
     }
 }
 

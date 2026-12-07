@@ -1,4 +1,4 @@
-use super::{route_for, signal, RouteTarget, ServingPhysicalRuntime};
+use super::{route_for, RouteTarget, ServingPhysicalRuntime};
 
 pub(crate) fn assert_failed_media_accounting(
     target: RouteTarget,
@@ -55,14 +55,7 @@ pub(crate) fn assert_failed_route(
     target: RouteTarget,
     serving: &ServingPhysicalRuntime,
     causal_start: usize,
-    invalidations_before: u64,
 ) {
-    assert_eq!(
-        signal(serving).aspect_invalidation_count(),
-        invalidations_before,
-        "{:?} transient denial must not invalidate physical truth",
-        target.route
-    );
     let records = serving.physical_work_observer().causal().records();
     let failures = records[causal_start..]
         .iter()

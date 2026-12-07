@@ -1,4 +1,4 @@
-use super::{background_head::BackgroundHeadKind, PhysicalSchedulerAdmissionOwner};
+use super::PhysicalSchedulerAdmissionOwner;
 use worth_store_io_scheduler::foreground_reservation::*;
 use worth_store_io_scheduler::*;
 
@@ -36,8 +36,9 @@ impl PhysicalSchedulerAdmissionOwner {
         if bytes == 0 {
             return Err(Denial::BlobMovementAdmissionMismatch);
         }
-        let kind = BackgroundHeadKind::BlobMovement;
-        self.heads.note(kind, &self.dispatch);
+        let _turn = self
+            .turn(crate::physical_runtime::executor::IoLane::BackgroundMaintenance)
+            .map_err(Denial::Executor)?;
         let held = super::foreground_budget::write_budget(bytes, true, true);
         let lane = ForegroundLaneDeclaration::ordinary_page_write()
             .with_latency_envelope(ForegroundLatencyEnvelope::bounded_interference(
@@ -83,18 +84,12 @@ impl PhysicalSchedulerAdmissionOwner {
             .with_secure_io_scope(secure_io),
         ) {
             Ok(admission) => admission,
-            Err(denial) => {
-                if !matches!(denial, BackgroundPacingDenial::InsufficientIdleCapacity(_)) {
-                    self.heads.cancel(kind, &self.dispatch);
-                }
-                return Err(Denial::BackgroundPacing(denial));
-            }
+            Err(denial) => return Err(Denial::BackgroundPacing(denial)),
         };
         let pacing = admit_background_pacing(
             BackgroundIdleCapacityLeaseRequest::new(admission)
                 .with_foreground_pressure_events(foreground_pressure_events),
         );
-        self.heads.settle(kind, &self.dispatch, &pacing);
         match pacing {
             BackgroundPacingOutcome::AdmittedWithDebt(admitted) => Ok(BlobMovementFrameAdmission {
                 bytes,
@@ -103,12 +98,7 @@ impl PhysicalSchedulerAdmissionOwner {
                 backend: self.buffered_file,
                 policy,
             }),
-            _ => Err(Denial::OwedBackgroundTurn),
+            _ => Err(Denial::BackgroundPacingDeferred),
         }
-    }
-
-    pub(in crate::physical_runtime) fn cancel_blob_movement_background_head(&self) {
-        self.heads
-            .cancel(BackgroundHeadKind::BlobMovement, &self.dispatch);
     }
 }

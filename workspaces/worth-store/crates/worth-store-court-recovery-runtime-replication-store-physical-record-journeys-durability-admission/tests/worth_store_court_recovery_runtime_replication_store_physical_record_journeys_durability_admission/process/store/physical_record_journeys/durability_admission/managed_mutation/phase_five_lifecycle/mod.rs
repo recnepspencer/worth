@@ -47,14 +47,9 @@ fn cancellation_timeout_abandonment_close_and_reopen_settle_once() {
         }
     }
 
-    serving
-        .certification_advance_physical_signal_clock(
-            worth_signal::facade::ClockAdvanceRequest::new(
-                worth_signal::facade::ClockDomain::MonotonicExecution,
-                worth_signal::facade::ClockTick::new(7),
-            ),
-        )
-        .unwrap();
+    serving.certification_elapse_next_mutation_deadline(
+        worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(7).unwrap(),
+    );
     match prepare_with_deadline(&serving, placement, [0xA3; 32], b"together-timeout", 7).execute() {
         worth_store::physical_runtime::PhysicalMutationOutcome::ProvenNoEffect(fate) => assert_eq!(
             fate.cause(),
@@ -71,14 +66,9 @@ fn cancellation_timeout_abandonment_close_and_reopen_settle_once() {
     let effectful =
         prepare_with_deadline(&serving, placement, [0xA4; 32], b"together-effectful", 20).start();
     assert!(post_effect.await_arrival());
-    serving
-        .certification_advance_physical_signal_clock(
-            worth_signal::facade::ClockAdvanceRequest::new(
-                worth_signal::facade::ClockDomain::MonotonicExecution,
-                worth_signal::facade::ClockTick::new(20),
-            ),
-        )
-        .unwrap();
+    serving.certification_elapse_next_mutation_deadline(
+        worth_store::physical_runtime::PhysicalDeadlineSpan::milliseconds(20).unwrap(),
+    );
     assert!(matches!(
         effectful.request_cancellation(),
         worth_store::physical_runtime::PhysicalMutationCancellationOutcome::SettlementAlreadyEffectful { .. }

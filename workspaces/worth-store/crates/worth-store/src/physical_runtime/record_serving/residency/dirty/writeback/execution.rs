@@ -52,8 +52,8 @@ impl FrameWritebackPort {
                 ))
             }
         };
-        let (settled, signal, completion) = outcome.into_residency_writeback_parts();
-        let settlement = PhysicalWritebackSettlement::from_settled(&settled, signal);
+        let (settled, completion) = outcome.into_residency_writeback_parts();
+        let settlement = PhysicalWritebackSettlement::from_settled(&settled);
         if settled.retry_is_physically_safe() && completion.is_none() {
             self.frame_ports.observe_retryable_writeback();
             return Ok(PhysicalWritebackExecution::Retryable(Box::new(

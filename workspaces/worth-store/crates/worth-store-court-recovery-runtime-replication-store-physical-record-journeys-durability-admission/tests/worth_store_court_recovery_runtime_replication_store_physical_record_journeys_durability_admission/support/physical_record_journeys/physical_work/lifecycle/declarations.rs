@@ -3,7 +3,6 @@ pub(crate) use std::collections::BTreeSet;
 pub(crate) use tempfile::tempdir;
 pub(crate) use worth_proof::TransitionOutcome;
 pub(crate) use {
-    worth_store::physical_runtime::PhysicalSignalShutdownOutcome,
     worth_store::physical_runtime::PhysicalWorkSubmissionDenial,
     worth_store::physical_runtime::PhysicalWorkSubmissionOutcome,
     worth_store::physical_runtime::PhysicalWorkSubmissionStale,

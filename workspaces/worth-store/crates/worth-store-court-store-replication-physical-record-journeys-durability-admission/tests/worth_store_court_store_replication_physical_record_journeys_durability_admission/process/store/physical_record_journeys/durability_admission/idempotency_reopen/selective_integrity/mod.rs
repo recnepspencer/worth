@@ -38,8 +38,8 @@ fn checksum_valid_binding_mutation_with_stale_footer_aggregate_blocks_ordinary_r
     assert!(
         matches!(
             cause,
-            worth_store::physical_runtime::RecordBootstrapFailure::SignalConstruction(
-                worth_store::physical_runtime::PhysicalSignalConstructionFailure::DurabilityStateReopenRejected(
+            worth_store::physical_runtime::RecordBootstrapFailure::WorkRuntimeConstruction(
+                worth_store::physical_runtime::PhysicalWorkRuntimeConstructionFailure::DurabilityStateReopenRejected(
                     worth_store::physical_runtime::PhysicalDurabilityStateReopenFailure::Idempotency(
                         worth_store::physical_runtime::PhysicalIdempotencyReopenFailure::Checkpoint(
                             worth_store::physical_runtime::PhysicalBindingCompactionReopenFailure::ArtifactLayoutMismatch

@@ -287,13 +287,9 @@ impl PhysicalCheckpointCaptureOwner {
         )
     }
 
-    pub(in crate::physical_runtime) fn release_background_selection(&self) {
-        self.work.release_background_selection();
-    }
-
     #[cfg(feature = "certification-test-authority")]
     pub(in crate::physical_runtime) fn fail_next_admission(&self) {
-        self.work.fail_next_admission_after_noting_head();
+        self.work.fail_next_admission();
     }
 
     #[cfg(feature = "certification-test-authority")]

@@ -1,6 +1,6 @@
 use crate::physical_runtime::{
-    PhysicalEffectIdentity, PhysicalSignalSettlementOutcome, PhysicalWorkEffectFate,
-    PhysicalWorkIdentity, PhysicalWorkRecoveryDisposition, SettledPhysicalWork,
+    PhysicalEffectIdentity, PhysicalWorkEffectFate, PhysicalWorkIdentity,
+    PhysicalWorkRecoveryDisposition, SettledPhysicalWork,
 };
 
 use super::AdmittedDirtyFrame;
@@ -31,20 +31,15 @@ pub struct PhysicalWritebackSettlement {
     effect: Option<PhysicalEffectIdentity>,
     effect_fate: PhysicalWorkEffectFate,
     recovery: PhysicalWorkRecoveryDisposition,
-    signal: PhysicalSignalSettlementOutcome,
 }
 
 impl PhysicalWritebackSettlement {
-    pub(super) fn from_settled(
-        settled: &SettledPhysicalWork,
-        signal: PhysicalSignalSettlementOutcome,
-    ) -> Self {
+    pub(super) fn from_settled(settled: &SettledPhysicalWork) -> Self {
         Self {
             identity: settled.intent().identity(),
             effect: settled.effect_identity(),
             effect_fate: settled.evidence().fate(),
             recovery: settled.recovery_disposition(),
-            signal,
         }
     }
 
@@ -62,10 +57,6 @@ impl PhysicalWritebackSettlement {
 
     pub const fn recovery(self) -> PhysicalWorkRecoveryDisposition {
         self.recovery
-    }
-
-    pub const fn signal(self) -> PhysicalSignalSettlementOutcome {
-        self.signal
     }
 }
 
