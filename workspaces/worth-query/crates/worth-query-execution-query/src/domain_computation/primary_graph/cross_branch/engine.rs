@@ -123,7 +123,7 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
 
     /// Judges a proposed commit before Relational writes it, and keeps its
     /// mapped entities for the head move that publishes it.
-    pub fn check_commit(
+    pub(super) fn check_commit(
         &self,
         branch: &BranchId,
         commit: CommitId,
