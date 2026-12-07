@@ -117,13 +117,13 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
     let before_rebuild = serving
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(catalog_key)
         .unwrap()
         .selected_record();
     let rebuild = serving.layouts().unwrap().rebuild(
-        worth_store_contracts::DurableArtifactFamilyId::BlobCatalog,
+        worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
         worth_store::physical_runtime::LayoutRebuildLimits::new(
             std::num::NonZeroU64::new(1_000).unwrap(),
             std::num::NonZeroU64::new(1_000).unwrap(),
@@ -147,7 +147,7 @@ fn damaged_middle_chunk_localizes_without_poisoning_other_ranges() {
         serving
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(catalog_key)
             .unwrap()

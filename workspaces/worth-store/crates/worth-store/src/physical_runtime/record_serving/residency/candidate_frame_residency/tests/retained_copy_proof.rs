@@ -14,12 +14,12 @@ use worth_store_buffer_pool::{
 use worth_store_physical_format::store_namespace::{
     ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
 };
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     certification_crc32c_invocations, durable_artifact_checksum, encode_inline_page,
     InlineRecordAppend, PersistedRecordIdentity, PhysicalGeneration, PhysicalGenerationAuthority,
     PhysicalPageId, PhysicalRecordFormatDeclaration, PhysicalRecordSlot, PhysicalSegmentId,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use super::super::stage_progression::StagedCandidateFrameDenial;
 use super::super::*;

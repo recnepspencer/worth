@@ -155,7 +155,7 @@ fn readmission_denies_missing_authenticity_missing_custody_and_replayed_evidence
 }
 
 fn assert_readmission_denial(
-    authority: &worth_store_authority::StoreCurrentAuthorityWitness,
+    authority: &worth_store_physical_format::StoreCurrentAuthorityWitness,
     declaration: StoreRawSecurityScopeDeclaration,
     expectation: StoreSecurityScopeAdmissionExpectation,
     expected_denial: StoreSecurityScopeAdmissionDenial,

@@ -17,7 +17,10 @@ pub use {
     worth_store::physical_runtime::WalSegmentByteLimit,
     worth_store::physical_runtime::WalSegmentInventoryLimit,
 };
-pub use {worth_store_wal::WalArtifactStoreDenial, worth_store_wal::WalTopologyDenialKind};
+pub use {
+    worth_store_physical_format::wal::WalArtifactStoreDenial,
+    worth_store_physical_format::wal::WalTopologyDenialKind,
+};
 
 pub use crate::physical_record_journeys::durability_admission::wal_append::prepared;
 pub use {
@@ -66,28 +69,28 @@ impl HostileInventory {
             }
             Self::SegmentIdentityMismatch => {
                 worth_store::physical_runtime::PhysicalWalOpenFailure::SegmentInspection(
-                    worth_store_wal::WalArtifactStoreDenial::StoreBindingMismatch,
+                    worth_store_physical_format::wal::WalArtifactStoreDenial::StoreBindingMismatch,
                 )
             }
             Self::TornFrame => {
                 worth_store::physical_runtime::PhysicalWalOpenFailure::SegmentInspection(
-                    worth_store_wal::WalArtifactStoreDenial::InvalidFrame,
+                    worth_store_physical_format::wal::WalArtifactStoreDenial::InvalidFrame,
                 )
             }
             Self::PayloadDigestMismatch => {
                 worth_store::physical_runtime::PhysicalWalOpenFailure::SegmentInspection(
-                    worth_store_wal::WalArtifactStoreDenial::DigestMismatch,
+                    worth_store_physical_format::wal::WalArtifactStoreDenial::DigestMismatch,
                 )
             }
             Self::SegmentGap => worth_store::physical_runtime::PhysicalWalOpenFailure::Topology(
-                worth_store_wal::WalTopologyDenialKind::NonContiguousSegment,
+                worth_store_physical_format::wal::WalTopologyDenialKind::NonContiguousSegment,
             ),
             Self::LsnGap => worth_store::physical_runtime::PhysicalWalOpenFailure::Topology(
-                worth_store_wal::WalTopologyDenialKind::Gap,
+                worth_store_physical_format::wal::WalTopologyDenialKind::Gap,
             ),
             Self::GenerationMismatch => {
                 worth_store::physical_runtime::PhysicalWalOpenFailure::Topology(
-                    worth_store_wal::WalTopologyDenialKind::WrongGeneration,
+                    worth_store_physical_format::wal::WalTopologyDenialKind::WrongGeneration,
                 )
             }
         }

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::physical_runtime::SharedRecoveryCheckpoint;
 use worth_store_physical_backend::AdmittedRecoveryFilesystemMedia;
-use worth_store_wal::WalSegmentArtifactIdentity;
+use worth_store_physical_format::wal::WalSegmentArtifactIdentity;
 
 use crate::physical_runtime::{
     CompletedPhysicalRecoveryFreshReopen, PhysicalRecoveryCoordinationCapacity,

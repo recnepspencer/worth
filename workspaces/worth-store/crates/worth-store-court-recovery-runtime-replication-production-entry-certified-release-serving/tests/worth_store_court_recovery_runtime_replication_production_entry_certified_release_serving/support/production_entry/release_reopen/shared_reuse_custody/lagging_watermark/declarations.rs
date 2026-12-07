@@ -5,7 +5,7 @@
 pub(crate) use std::num::NonZeroU64;
 
 pub(crate) use worth_store::physical_runtime::BlobChunkSize;
-pub(crate) use worth_store_contracts::DurableArtifactFamilyId;
+pub(crate) use worth_store_physical_format::DurableArtifactFamilyId;
 pub(crate) use worth_store_physical_format::IndexedThroughBlobPublication;
 pub(crate) use worth_store_recovery_runtime::PhysicalRecoveryStaticConfiguration;
 pub(crate) use worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld;
@@ -132,7 +132,7 @@ pub(crate) fn run() {
         .layouts()
         .unwrap()
         .rebuild(
-            worth_store_contracts::DurableArtifactFamilyId::BlobCatalog,
+            worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
             worth_store::physical_runtime::LayoutRebuildLimits::new(
                 std::num::NonZeroU64::new(1024).unwrap(),
                 std::num::NonZeroU64::new(1024).unwrap(),

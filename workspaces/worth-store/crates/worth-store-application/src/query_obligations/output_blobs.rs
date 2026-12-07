@@ -16,7 +16,9 @@ use worth_store::physical_runtime::{
 
 const MAGIC: &[u8; 8] = b"WQOUTBL1";
 const ENTRY_BYTES: usize = 40;
-const CHUNK_BYTES: usize = 1 << 20;
+/// Output chunks are the Home budget's chunk size, so they always fit one
+/// WAL append and the frame cache's chunk working set.
+const CHUNK_BYTES: usize = crate::open::physical_admission::BUDGET.max_chunk_bytes() as usize;
 const CATALOG_BYTES: u64 = 32 << 20;
 
 struct Catalog {

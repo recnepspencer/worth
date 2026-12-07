@@ -90,7 +90,7 @@
 //! ```
 //! Store physical chunk write admission cannot be requested from raw authority and bytes:
 //! ```compile_fail
-//! use worth_store_contracts::{StorePhysicalAuthorityWitness, ROADMAP_2_S1_SCOPE};
+//! use worth_store_physical_format::{StorePhysicalAuthorityWitness, ROADMAP_2_S1_SCOPE};
 //! use worth_store_physical_format::PhysicalChunkChecksumAuthority;
 //!
 //! let authority = StorePhysicalAuthorityWitness::for_physical_format_vocabulary(ROADMAP_2_S1_SCOPE).unwrap();
@@ -124,7 +124,7 @@
 //! ```
 //! Raw persisted layouts cannot reopen the ordinary public physical facade directly:
 //! ```compile_fail
-//! use worth_store_contracts::{
+//! use worth_store_physical_format::{
 //!     AcceptedHandoffReadiness, HandoffEvidenceDigestSet, StableDigest, ROADMAP_2_S1_SCOPE,
 //! };
 //! use worth_store_physical_format::{

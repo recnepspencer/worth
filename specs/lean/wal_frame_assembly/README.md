@@ -45,13 +45,13 @@ The proof shows:
 | the removed single-buffer encoder (kept as `copying_reference` in `assembly_tests.rs`) | `reference` |
 | `worth-store/.../member_planning/payload_prefix.rs` `MemberPayloadPrefix` | `backpatch` |
 | `worth-store/.../durability/wal/port.rs` `prepare_command` | `sharedCost` vs `copyingCost` |
-| `worth-store-wal/src/artifact_store/mod.rs` `WalFrameAppendPlan::relative_path` | `lazyPath` |
+| `worth-store-physical-format/src/wal/artifact_store/mod.rs` `WalFrameAppendPlan::relative_path` | `lazyPath` |
 
 The Rust courts are `wal_frame/assembly_tests.rs` (byte-for-byte equality
 with the copying encoder from 1 B to 64 KiB + 5 B, relative-prefix backpatch,
 one shared allocation at 1x/10x, refusal twins, corrupted and truncated frames
-still failing decode), `worth-store-wal/src/append/frame_plan.rs`
+still failing decode), `worth-store-physical-format/src/wal/append/frame_plan.rs`
 (assembled versus copying plans: bytes, digest, header, frontier, path,
-refusals) and `worth-store-wal/src/writer_scratch/tests.rs`.
+refusals) and `worth-store-physical-format/src/wal/writer_scratch/tests.rs`.
 
 Check with `python tools/lean/run_lean.py check specs/lean/wal_frame_assembly/WalFrameAssembly.lean`.

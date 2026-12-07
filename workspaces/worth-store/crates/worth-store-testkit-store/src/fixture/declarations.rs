@@ -5,9 +5,9 @@ pub use super::blob_scope_admission::{
 pub use {std::num::NonZeroU32, std::num::NonZeroU64, std::path::Path};
 
 pub use worth_proof::TransitionOutcome;
-pub use worth_store_authority::require_current_store_authority;
-pub use worth_store_contracts::ROADMAP_2_REPLAY_PHYSICAL_BOUNDARY;
 pub use worth_store_physical_backend::FilesystemAccessPosture;
+pub use worth_store_physical_format::require_current_store_authority;
+pub use worth_store_physical_format::ROADMAP_2_REPLAY_PHYSICAL_BOUNDARY;
 pub use {
     worth_foundational::aspects, worth_foundational::AspectValue,
     worth_foundational::ContractValidationInput, worth_foundational::InternedString,

@@ -139,7 +139,7 @@ impl ServingPhysicalRuntime {
 
     pub(in crate::physical_runtime) fn registered_btree_family(
         &self,
-        family: worth_store_contracts::DurableArtifactFamilyId,
+        family: worth_store_physical_format::DurableArtifactFamilyId,
     ) -> Result<
         crate::physical_runtime::artifact_family::RegisteredDerivedFamily,
         crate::physical_runtime::artifact_family::RegisteredFamilyDenial,

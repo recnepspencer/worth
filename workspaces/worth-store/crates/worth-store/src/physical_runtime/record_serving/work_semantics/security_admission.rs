@@ -1,5 +1,5 @@
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StorePhysicalBoundaryWitness,
 };
 use worth_store_security::{
@@ -12,8 +12,8 @@ use super::{contract, validated_value};
 
 pub(in crate::physical_runtime) fn physical_witness() -> StorePhysicalBoundaryWitness {
     let authority =
-        worth_store_contracts::StorePhysicalAuthorityWitness::for_aspect_native_boundary(
-            worth_store_contracts::ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
+        worth_store_physical_format::StorePhysicalAuthorityWitness::for_aspect_native_boundary(
+            worth_store_physical_format::ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
         )
         .expect("record work is inside the aspect-native roadmap gate");
     StorePhysicalBoundaryWitness::from_physical_authority(authority)
@@ -44,7 +44,8 @@ pub(super) fn read_security_admission(
 pub(in crate::physical_runtime) fn admit_record_security_scope(
     authority_fact: &StoreAspectBoundaryFact,
 ) -> StoreAuthorityBoundSecurityScopeReceipt {
-    let current = worth_store_authority::require_current_store_authority(authority_fact.clone());
+    let current =
+        worth_store_physical_format::require_current_store_authority(authority_fact.clone());
     let authenticity = StoreAuthenticityRequirement::not_required();
     let expectation = StoreSecurityScopeAdmissionExpectation::new(
         StoreKeyScope::StoreManagedRoot,

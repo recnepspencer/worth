@@ -1,6 +1,9 @@
 use std::io::Write;
 
-use {worth_store_wal::inspect_complete_wal_segment, worth_store_wal::plan_wal_frame_append};
+use {
+    worth_store_physical_format::wal::inspect_complete_wal_segment,
+    worth_store_physical_format::wal::plan_wal_frame_append,
+};
 
 use {
     worth_store_testkit_store::physical_record_journeys::configuration,
@@ -24,21 +27,21 @@ fn interrupted_final_frame_is_truncated_to_its_verified_prefix_before_reopen() {
     build_three_segment_inventory_with_policy(&store_root, reopen_bytes, 3);
     let active = segment_path(&store_root, 3, 1);
     let complete = std::fs::read(&active).unwrap();
-    let identity = worth_store_wal::WalSegmentArtifactIdentity::new(
-        worth_store_wal::WalSegmentId::new(3).unwrap(),
-        worth_store_wal::WalSegmentGeneration::new(1).unwrap(),
+    let identity = worth_store_physical_format::wal::WalSegmentArtifactIdentity::new(
+        worth_store_physical_format::wal::WalSegmentId::new(3).unwrap(),
+        worth_store_physical_format::wal::WalSegmentGeneration::new(1).unwrap(),
     );
     let inspection = inspect_complete_wal_segment(identity, &complete).unwrap();
     let lsn_start = inspection.lsn_range().end_exclusive();
-    let lsn_end = worth_store_wal::LogSequenceNumber::new(lsn_start.get() + 1);
+    let lsn_end = worth_store_physical_format::wal::LogSequenceNumber::new(lsn_start.get() + 1);
     let planned = plan_wal_frame_append(
-        worth_store_wal::WalAppendFrontier::observed(
+        worth_store_physical_format::wal::WalAppendFrontier::observed(
             identity.segment(),
             identity.generation(),
             complete.len() as u64,
             lsn_start,
         ),
-        worth_store_wal::WalLsnRange::new(lsn_start, lsn_end).unwrap(),
+        worth_store_physical_format::wal::WalLsnRange::new(lsn_start, lsn_end).unwrap(),
         "interrupted-next-frame",
         b"not-yet-committed",
     )
@@ -113,7 +116,7 @@ fn partial_first_frame_without_a_verified_predecessor_is_rejected_without_cleanu
     assert_eq!(
         reopen_failure(&store_root, wal_policy(SEGMENT_BYTES, 4)),
         worth_store::physical_runtime::PhysicalWalOpenFailure::SegmentInspection(
-            worth_store_wal::WalArtifactStoreDenial::InvalidFrame
+            worth_store_physical_format::wal::WalArtifactStoreDenial::InvalidFrame
         ),
     );
     assert_eq!(std::fs::read(&partial).unwrap(), &source[..37]);

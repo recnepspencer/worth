@@ -1,5 +1,5 @@
 use worth_store_physical_backend::{ArtifactTreeFile, ArtifactTreeMedia};
-use worth_store_wal::{
+use worth_store_physical_format::wal::{
     inspect_bounded_wal_active_tail_with_evidence, inspect_interrupted_wal_segment_start,
     InterruptedWalSegmentStart, InterruptedWalTail, VerifiedWalSegment,
     WalActiveTailInspectionDenial, WalArtifactStoreDenial, WalSegmentArtifactIdentity,
@@ -46,7 +46,7 @@ pub(super) fn inspect<'segment>(
                 let denial = match failure.denial() {
                     WalActiveTailInspectionDenial::FrameLimitExceeded { observed, admitted } => {
                         let frame_bytes = std::mem::size_of::<
-                            worth_store_wal::VerifiedWalFramePayload<'_>,
+                            worth_store_physical_format::wal::VerifiedWalFramePayload<'_>,
                         >() as u64;
                         return Err(PhysicalWalOpenFailure::ReopenAllocationLimitExceeded {
                             admitted: admitted.saturating_mul(frame_bytes),

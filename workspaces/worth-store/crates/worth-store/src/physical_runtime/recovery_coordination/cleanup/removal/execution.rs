@@ -1,4 +1,4 @@
-use worth_store_wal::WalSegmentArtifactIdentity;
+use worth_store_physical_format::wal::WalSegmentArtifactIdentity;
 
 use super::*;
 use crate::physical_runtime::recovery_coordination::settlement::{completion_posture, settle};

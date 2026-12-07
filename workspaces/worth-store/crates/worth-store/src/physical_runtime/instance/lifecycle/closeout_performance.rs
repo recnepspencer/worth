@@ -10,7 +10,7 @@ use crate::physical_runtime::{
 };
 
 pub(super) struct PhysicalCloseoutPerformanceObservation<'a> {
-    pub(super) witness: worth_store_aspect_native::StorePhysicalBoundaryWitness,
+    pub(super) witness: worth_store_physical_format::StorePhysicalBoundaryWitness,
     pub(super) mutation: PhysicalMutationShutdown,
     pub(super) mutation_cost: PhysicalMutationCostSnapshot,
     pub(super) checkpoint: PhysicalCheckpointShutdown,

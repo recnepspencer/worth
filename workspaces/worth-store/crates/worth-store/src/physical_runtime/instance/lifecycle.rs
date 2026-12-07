@@ -47,7 +47,7 @@ struct ShutdownProtocol<State, Terminate> {
     recovery_wal_tail: Option<crate::physical_runtime::PhysicalRecoveryWalTail>,
     recovery_allocation: Option<crate::physical_runtime::PhysicalRecoveryAllocationAdmission>,
     wal_observation: crate::physical_runtime::PhysicalWalObservation,
-    performance_witness: worth_store_aspect_native::StorePhysicalBoundaryWitness,
+    performance_witness: worth_store_physical_format::StorePhysicalBoundaryWitness,
     health: Option<ServingHealth>,
     residency_owner: Option<PhysicalResidencyOwner>,
     durability_owner: crate::physical_runtime::durability::ReopenedPhysicalDurabilityRuntimeOwner,

@@ -1,5 +1,5 @@
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{BlobManifestResidueCleanup, BlobManifestResidueCleanupPhaseV1};
-use worth_store_wal::WalLsnRange;
 
 use super::StoreRecoveryBindingSampleDenial;
 

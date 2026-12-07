@@ -8,7 +8,7 @@ pub fn prepare_persisted_wal_frame(
     subject: &str,
     payload: &[u8],
 ) -> (PathBuf, Vec<u8>) {
-    let plan = worth_store_wal::prepare_wal_frame_append(
+    let plan = worth_store_physical_format::wal::prepare_wal_frame_append(
         family_root,
         segment,
         1,

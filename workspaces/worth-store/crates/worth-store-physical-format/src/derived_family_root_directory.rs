@@ -1,4 +1,4 @@
-use worth_store_contracts::DurableArtifactFamilyId;
+use crate::DurableArtifactFamilyId;
 
 use crate::{IndexedThroughBlobPublication, PersistedRecordIdentity};
 
@@ -157,7 +157,8 @@ impl DerivedFamilyRootDirectoryV1 {
         let mut non_canonical = false;
         for frame in bytes[PREFIX_V2_BYTES..].as_chunks::<ENTRY_BYTES>().0.iter() {
             let entry = parse_entry(frame)?;
-            let tag = family_tag(entry.family).ok_or(DerivedFamilyDirectoryDenial::UnknownFamily)?;
+            let tag =
+                family_tag(entry.family).ok_or(DerivedFamilyDirectoryDenial::UnknownFamily)?;
             if tag <= previous {
                 non_canonical = true;
             }

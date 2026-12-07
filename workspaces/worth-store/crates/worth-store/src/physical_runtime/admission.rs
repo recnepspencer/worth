@@ -3,6 +3,12 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+mod budget;
+
+pub use budget::{
+    BudgetEnvelopeDenial, StorageBudgetConfig, StorageBudgetEnvelope, MIN_STORAGE_CHUNK_BYTES,
+};
+
 use super::{
     diagnostics::{
         process_counter_snapshot, record_admission_attempt, record_admission_cancellation,
@@ -75,6 +81,7 @@ impl std::error::Error for AdmissionError {}
 pub struct PhysicalRuntimeAdmission {
     clock: worth_execution::MonotonicClock,
     declared_root: DeclaredStoreRoot,
+    storage_budget: StorageBudgetEnvelope,
 }
 
 impl PhysicalRuntimeAdmission {
@@ -88,13 +95,28 @@ impl PhysicalRuntimeAdmission {
         Ok(Self {
             declared_root,
             clock,
+            storage_budget: StorageBudgetEnvelope::DEFAULT,
         })
+    }
+
+    /// Replaces the default storage budget with `budget` once every coupled
+    /// inequality holds. Validation is pure: a refused budget leaves no file
+    /// opened or created, because admission itself touches no filesystem.
+    pub fn with_storage_budget(
+        mut self,
+        budget: StorageBudgetConfig,
+    ) -> Result<Self, BudgetEnvelopeDenial> {
+        self.storage_budget = StorageBudgetEnvelope::validate(budget).inspect_err(|_| {
+            record_admission_denial();
+        })?;
+        Ok(self)
     }
 
     pub fn cancel(self) -> CancelledPhysicalRuntimeAdmission {
         let Self {
             declared_root,
             clock: _,
+            storage_budget: _,
         } = self;
         record_admission_cancellation();
         CancelledPhysicalRuntimeAdmission { declared_root }
@@ -138,6 +160,7 @@ fn admit_with_runtime_identity_source(
     let PhysicalRuntimeAdmission {
         declared_root,
         clock,
+        storage_budget,
     } = admission;
     let root_admission = RootAdmission::admit(declared_root).inspect_err(|_| {
         record_admission_denial();
@@ -147,8 +170,12 @@ fn admit_with_runtime_identity_source(
         record_admission_denial();
         AdmissionError::RuntimeIdentityExhausted
     })?;
-    let admitted_runtime =
-        AdmittedPhysicalRuntime::from_admission(runtime_identity, root_admission, clock);
+    let admitted_runtime = AdmittedPhysicalRuntime::from_admission(
+        runtime_identity,
+        root_admission,
+        clock,
+        storage_budget,
+    );
     record_admitted_incarnation();
     assembly.complete();
 

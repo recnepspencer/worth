@@ -61,7 +61,7 @@ fn production_catalog_split_answers_point_range_prefix_from_selected_pages() {
     let reopened = serving_from_open(root.path());
     let layouts = reopened.layouts().unwrap();
     let catalog = layouts
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();
     let ordinary = catalog.point(model[0].0).unwrap();
     for (key, _, record) in &model {

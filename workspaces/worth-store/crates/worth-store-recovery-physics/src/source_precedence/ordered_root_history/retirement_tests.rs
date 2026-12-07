@@ -1,4 +1,4 @@
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 
 use super::{
     decide_ordered_root_step_basis as decide, OrderedRootStepBasis, RetirementReleaseIntent,

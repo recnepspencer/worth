@@ -12,7 +12,7 @@ use std::mem::size_of;
 use worth_store_buffer_pool::{
     PhysicalOperationAllocationScope as Scope, PhysicalResidencyDimension as Dimension,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 
 fn interval(start: u64) -> WalLsnRange {
     WalLsnRange::new(

@@ -104,7 +104,7 @@ const fn durability_tag(durability: PhysicalWorkDurabilityRequirement) -> u8 {
 }
 
 const fn budget(
-    shape: worth_store_contracts::QueueProducerResourceShape,
+    shape: worth_store_physical_format::QueueProducerResourceShape,
 ) -> BackendQueueExecutionBudgetBinding {
     BackendQueueExecutionBudgetBinding::new(
         shape.queue_slots(),

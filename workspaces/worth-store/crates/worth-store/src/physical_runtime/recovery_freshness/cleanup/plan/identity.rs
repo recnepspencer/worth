@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
-use worth_store_wal::WalSegmentArtifactIdentity;
+use worth_store_physical_format::wal::WalSegmentArtifactIdentity;
 
 use super::admission::CommonBasis;
 use super::candidates::PendingCandidate;

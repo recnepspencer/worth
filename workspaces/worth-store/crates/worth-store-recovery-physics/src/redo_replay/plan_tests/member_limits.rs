@@ -2,7 +2,7 @@
 //! it runs past is stated over all the members, as recovery admitted it.
 
 use super::*;
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 
 fn member(start: u64) -> PhysicalRedoMemberInput {
     PhysicalRedoMemberInput::new(

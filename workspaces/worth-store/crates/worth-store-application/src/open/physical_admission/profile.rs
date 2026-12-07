@@ -12,8 +12,8 @@ use worth_store::physical_runtime::{
     PhysicalCheckpointPolicy, PhysicalDurabilityDeclaration, PhysicalIdempotencyPolicy,
     PhysicalOperationAllocationScope, PhysicalRecordAccessPolicy, PhysicalRecordFormatDeclaration,
     PhysicalRecordPlacementPolicy, PhysicalRecordResidencyPolicy, PhysicalSpeculativeWorkKind,
-    PhysicalWalPolicy, RecordByteLimit, RetainedWalTailLimit, WalSegmentByteLimit,
-    WalSegmentInventoryLimit,
+    PhysicalWalPolicy, RecordByteLimit, RetainedWalTailLimit, StorageBudgetEnvelope,
+    WalSegmentByteLimit, WalSegmentInventoryLimit,
 };
 use worth_store_recovery_runtime::{
     PhysicalRecoveryLimitDeclaration, PhysicalRecoveryStaticConfiguration,
@@ -24,8 +24,12 @@ mod certification;
 #[cfg(feature = "certification-test-authority")]
 pub use certification::ApplicationHomeCertificationProfile;
 
+/// The coupled storage budget every Home is created and recovered under.
+/// Its WAL segment, append limit, retained tail and chunk size feed the
+/// policies below, so the Home can never declare budgets that disagree.
+pub(crate) const BUDGET: StorageBudgetEnvelope = StorageBudgetEnvelope::DEFAULT;
 /// Bytes one WAL segment may hold before the WAL rolls to the next.
-pub(crate) const WAL_SEGMENT_BYTES: u64 = 64 << 20;
+pub(crate) const WAL_SEGMENT_BYTES: u64 = BUDGET.wal_segment_bytes();
 /// Bytes recovery may admit along each byte-bounded dimension.
 const RECOVERY_BYTES: u64 = 1 << 30;
 /// Retained-memory budget for the Home's free extent index. Store evacuates
@@ -34,7 +38,7 @@ const ARENA_INDEX_BYTES: u32 = 1 << 20;
 /// WAL bytes the Home retains uncheckpointed before writes meet retention
 /// pressure. The window includes both the original journal redo and new
 /// checkpoint members until the checkpoint publishes and retires that tail.
-const RETAINED_WAL_TAIL_BYTES: u64 = RECOVERY_BYTES / 2;
+const RETAINED_WAL_TAIL_BYTES: u64 = BUDGET.checkpoint_trigger_wal_bytes();
 
 pub(crate) fn record_format() -> AdmittedPhysicalRecordFormat {
     AdmittedPhysicalRecordFormat::admit(
@@ -57,7 +61,8 @@ pub(crate) fn placement() -> AdmittedRecordPlacementPolicy {
 pub(crate) fn access() -> worth_store::physical_runtime::AdmittedRecordAccessPolicy {
     PhysicalRecordAccessPolicy::builder()
         .append_byte_limit(
-            RecordByteLimit::new((WAL_SEGMENT_BYTES / 2) as u32).expect("nonzero append limit"),
+            RecordByteLimit::new(BUDGET.wal_append_limit_bytes() as u32)
+                .expect("nonzero append limit"),
         )
         .admit(record_format())
         .expect("the default access policy admits")
@@ -185,6 +190,7 @@ mod tests {
     fn recovery_working_memory_covers_the_declared_retained_wal_tail() {
         let limits = recovery_limits();
         assert!(limits.wal_bytes >= RETAINED_WAL_TAIL_BYTES + WAL_SEGMENT_BYTES);
+        assert_eq!(limits.wal_bytes, BUDGET.hard_wal_backpressure_bytes());
         let residency = residency();
         let recovery = PhysicalOperationAllocationScope::Recovery;
         assert_eq!(
@@ -204,5 +210,6 @@ mod tests {
         );
         assert_eq!(residency.dirty_frames(), canonical.dirty_frames());
         assert_eq!(residency.resident_bytes(), canonical.resident_bytes());
+        assert_eq!(residency.resident_bytes(), BUDGET.frame_cache_bytes());
     }
 }

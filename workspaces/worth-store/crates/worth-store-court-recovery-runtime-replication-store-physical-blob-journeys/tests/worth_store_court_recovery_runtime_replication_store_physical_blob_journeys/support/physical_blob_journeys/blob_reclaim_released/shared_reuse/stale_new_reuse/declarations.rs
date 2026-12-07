@@ -1,4 +1,4 @@
-pub(crate) use worth_store_contracts::DurableArtifactFamilyId;
+pub(crate) use worth_store_physical_format::DurableArtifactFamilyId;
 pub(crate) use {
     worth_store::physical_runtime::AdmittedBlobScope,
     worth_store::physical_runtime::PhysicalIndexPointKey,
@@ -53,7 +53,7 @@ pub(crate) fn assert_catalog_selects(
     let point = serving
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(key)
         .unwrap();

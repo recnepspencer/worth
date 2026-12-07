@@ -33,7 +33,7 @@ impl super::PhysicalRecoveryCoordination {
     pub fn begin_recovery_wal_segment<'coordination, 'source>(
         &'coordination self,
         observed: &'source ObservedWalArtifact,
-        identity: worth_store_wal::WalSegmentArtifactIdentity,
+        identity: worth_store_physical_format::wal::WalSegmentArtifactIdentity,
     ) -> Result<
         IntegrityAdmittedRecoveryWalSegmentBuilder<'coordination, 'source>,
         RecoveryWalIntegrityAdmissionDenial,

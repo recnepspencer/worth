@@ -1,5 +1,5 @@
-use worth_store_contracts::QueueProducerResourceShape;
 use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
+use worth_store_physical_format::QueueProducerResourceShape;
 
 use super::{PhysicalWorkDurabilityRequirement, PhysicalWorkOperationFamily, PhysicalWorkScope};
 

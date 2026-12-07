@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
 use worth_store_physical_backend::{ArtifactTreeFile, QualifiedFilesystemMedia};
-use worth_store_wal::{LogSequenceNumber, WalAppendFrontier};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalAppendFrontier};
 
 use crate::physical_runtime::durability::retention::PhysicalPublicationAdmission;
 use crate::physical_runtime::record_serving::PreparedPhysicalMutation;
@@ -28,15 +28,15 @@ struct PlannedMaintenanceFrame {
     frame_payload_digest: [u8; 32],
     frame_bytes: u64,
     frontier: WalAppendFrontier,
-    segment: worth_store_wal::WalSegmentId,
-    generation: worth_store_wal::WalSegmentGeneration,
-    lsn_range: worth_store_wal::WalLsnRange,
+    segment: worth_store_physical_format::wal::WalSegmentId,
+    generation: worth_store_physical_format::wal::WalSegmentGeneration,
+    lsn_range: worth_store_physical_format::wal::WalLsnRange,
     retirement: Option<(crate::physical_runtime::durability::RetiredArtifact, bool)>,
     extent_copy: Option<worth_store_physical_format::PhysicalExtentCopyRecord>,
 }
 
 pub(super) struct PhysicalWalRuntimeState {
-    pub(super) frame_scratch: worth_store_wal::WalFrameScratch,
+    pub(super) frame_scratch: worth_store_physical_format::wal::WalFrameScratch,
     pub(super) record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
     pub(super) copy_obligations: Vec<super::RetainedExtentCopyObligation>,
     pub(super) reopened_checkpoint_cutoff: u64,
@@ -150,7 +150,7 @@ impl PhysicalWalRuntimeOwner {
             .shared
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let identity = worth_store_wal::WalSegmentArtifactIdentity::new(
+        let identity = worth_store_physical_format::wal::WalSegmentArtifactIdentity::new(
             declaration.segment(),
             declaration.generation(),
         );

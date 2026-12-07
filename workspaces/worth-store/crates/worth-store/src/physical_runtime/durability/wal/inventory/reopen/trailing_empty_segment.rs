@@ -1,5 +1,7 @@
 use worth_store_physical_backend::{ArtifactTreeDirectory, ArtifactTreeFile, ArtifactTreeMedia};
-use worth_store_wal::{WalSegmentArtifactIdentity, WalTopologyDenialKind, WAL_ORIGIN};
+use worth_store_physical_format::wal::{
+    WalSegmentArtifactIdentity, WalTopologyDenialKind, WAL_ORIGIN,
+};
 
 use super::{artifact, PhysicalWalOpenFailure};
 

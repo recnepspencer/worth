@@ -221,7 +221,7 @@ fn released_indexed_publication_defers_current_residue_to_recovery_hold() {
     assert!(serving
         .layouts()
         .unwrap()
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap()
         .point(key)
         .unwrap()

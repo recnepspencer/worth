@@ -56,7 +56,8 @@ not inherit the heap-shaped implementation boundary from the legacy crate.
 
 Dependency direction:
 
-- `worth-store-contracts` is the bottom shared vocabulary.
+- `worth-store-physical-format` is the bottom shared vocabulary: Store
+  contracts, the aspect-native boundary, authority witnesses and WAL framing.
 - Roadmap 2 physical foundation crates may depend on contracts and lower
   physical crates.
 - Roadmap 1 semantic durable-program crates may consume physical contracts and

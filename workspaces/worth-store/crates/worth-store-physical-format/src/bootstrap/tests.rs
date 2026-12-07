@@ -4,9 +4,7 @@ use crate::{
     PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId, PhysicalRecordSlot,
     PhysicalRootReference, PhysicalSegmentId, PlatformPhysicalAppendRequest,
 };
-use worth_store_contracts::{
-    AcceptedHandoffReadiness, HandoffEvidenceDigestSet, StableDigest, ROADMAP_2_S1_SCOPE,
-};
+use crate::{AcceptedHandoffReadiness, HandoffEvidenceDigestSet, StableDigest, ROADMAP_2_S1_SCOPE};
 
 #[test]
 fn bootstrap_catalog_discovery_is_tiny_fixed_versioned_and_checksummed() {

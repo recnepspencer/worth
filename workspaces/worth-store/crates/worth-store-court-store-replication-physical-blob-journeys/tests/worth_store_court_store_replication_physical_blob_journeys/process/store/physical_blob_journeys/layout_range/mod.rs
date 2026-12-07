@@ -44,7 +44,7 @@ fn catalog_range_and_object_prefix_follow_selected_leaf_without_scan() {
     keys.sort_by_key(|(key, _)| key.canonical_bytes());
     let layouts = serving.layouts().unwrap();
     let index = layouts
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();
     let budget = worth_store::physical_runtime::PhysicalIndexScanBudget::pages(1).unwrap();
     let mut range = index

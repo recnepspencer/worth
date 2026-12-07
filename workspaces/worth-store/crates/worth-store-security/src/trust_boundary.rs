@@ -1,4 +1,4 @@
-use worth_store_authority::StoreCurrentAuthorityWitness;
+use worth_store_physical_format::StoreCurrentAuthorityWitness;
 
 use crate::{
     StoreKeyVersionPosture, StoreRawSecurityScopeDeclaration,

@@ -18,8 +18,8 @@ use std::num::NonZeroU64;
 use worth_proof::TransitionOutcome;
 use worth_store_physical_backend::AdmittedRecoveryFilesystemMedia;
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
+use worth_store_physical_format::wal::WAL_ORIGIN;
 use worth_store_physical_integrity::VerifiedCheckpointFacts;
-use worth_store_wal::WAL_ORIGIN;
 
 const GENERATION_ZERO_BASIS_DOMAIN: &[u8] = b"worth.store.recovery.generation-zero-basis@1";
 

@@ -1,12 +1,12 @@
 use std::path::Path;
 
+use worth_store_physical_format::wal::{
+    inspect_verified_wal_segment, prepare_wal_frame_append, WalLsnRange,
+    WalSegmentArtifactIdentity, WalSegmentGeneration, WalSegmentId,
+};
 use worth_store_recovery_physics::{
     admit_physical_wal_tail, PhysicalWalFrameFacts, PhysicalWalSegmentCandidate,
     SelectedPhysicalWalTail,
-};
-use worth_store_wal::{
-    inspect_verified_wal_segment, prepare_wal_frame_append, WalLsnRange,
-    WalSegmentArtifactIdentity, WalSegmentGeneration, WalSegmentId,
 };
 
 pub fn selected_wal_tail(range: WalLsnRange) -> SelectedPhysicalWalTail {

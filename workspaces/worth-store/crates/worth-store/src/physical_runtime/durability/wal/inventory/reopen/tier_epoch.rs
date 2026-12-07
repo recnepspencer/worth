@@ -1,8 +1,8 @@
 //! A tier-epoch WAL intent is retained maintenance, never a data group.
 
 use std::collections::BTreeMap;
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{TierEpochActivationPhaseV1, TierEpochActivationV1};
-use worth_store_wal::WalLsnRange;
 
 use super::{PhysicalWalBindingReopenCutoff, PhysicalWalOpenFailure};
 
@@ -42,7 +42,7 @@ pub(super) fn observe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use worth_store_wal::LogSequenceNumber;
+    use worth_store_physical_format::wal::LogSequenceNumber;
 
     #[test]
     fn observe_records_intent_metadata_and_rejects_mismatched_completion() {

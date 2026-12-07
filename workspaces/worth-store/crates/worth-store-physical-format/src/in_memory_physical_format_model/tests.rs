@@ -1,3 +1,4 @@
+use crate::{AcceptedHandoffReadiness, HandoffEvidenceDigestSet, StableDigest, ROADMAP_2_S1_SCOPE};
 use crate::{
     ExtentGenerationCell, InMemoryPhysicalFormatModel, InMemoryPhysicalFormatModelDenialKind,
     InMemoryPhysicalFormatModelRequest, PersistedPhysicalLayout, PhysicalExtentId,
@@ -8,9 +9,6 @@ use crate::{
 use worth_store_budgets::{
     pre_execution_budget_admission, PreExecutionBudgetEnvelope, PreExecutionBudgetRequest,
     PreExecutionBudgetScope,
-};
-use worth_store_contracts::{
-    AcceptedHandoffReadiness, HandoffEvidenceDigestSet, StableDigest, ROADMAP_2_S1_SCOPE,
 };
 
 #[test]

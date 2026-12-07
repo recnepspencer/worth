@@ -41,7 +41,7 @@ fn earlier_invalid_inner_member_does_not_hide_a_later_outer_lsn_gap_or_repair_me
     assert_eq!(
         reopen_failure(&store_root, wal_policy(SEGMENT_BYTES, 3)),
         worth_store::physical_runtime::PhysicalWalOpenFailure::Topology(
-            worth_store_wal::WalTopologyDenialKind::Gap
+            worth_store_physical_format::wal::WalTopologyDenialKind::Gap
         ),
     );
     assert_eq!(std::fs::read(&first).unwrap(), first_before);

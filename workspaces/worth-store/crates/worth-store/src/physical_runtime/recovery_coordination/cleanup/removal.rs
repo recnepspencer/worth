@@ -1,9 +1,11 @@
 use worth_store_physical_backend::PhysicalRecoveryMediaGeneration;
+use worth_store_physical_format::wal::{
+    LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity,
+};
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, PhysicalCheckpointIdentity,
     PhysicalRecordFormatDeclaration,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity};
 
 use crate::physical_runtime::PhysicalWorkCompletionPosture;
 

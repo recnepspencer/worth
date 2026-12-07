@@ -87,7 +87,7 @@ pub enum LayoutRebuildFailure {
     InvalidDerivedLocator,
     DirectoryFormat(worth_store_physical_format::DerivedFamilyDirectoryDenial),
     DirectoryAppend(PhysicalLayoutAppendFailure),
-    UnregisteredFamily(worth_store_contracts::DurableArtifactFamilyId),
+    UnregisteredFamily(worth_store_physical_format::DurableArtifactFamilyId),
 }
 
 #[derive(Debug, Clone, Copy)]

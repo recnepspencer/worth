@@ -1,4 +1,4 @@
-use worth_store_aspect_native::StorePhysicalBoundaryWitness;
+use worth_store_physical_format::StorePhysicalBoundaryWitness;
 
 use crate::physical_runtime::work::{
     PhysicalSignalAspectDeclaration, PhysicalWorkSemanticBasis, PhysicalWorkSignalFamily,
@@ -40,9 +40,9 @@ pub(super) fn install(witness: StorePhysicalBoundaryWitness) -> InstalledPublica
 impl RecordPublicationSemanticBases {
     fn new(
         contract: &worth_foundational::AspectContract,
-        identity: worth_store_aspect_native::StoreAspectIdentity,
+        identity: worth_store_physical_format::StoreAspectIdentity,
         witness: StorePhysicalBoundaryWitness,
-        admission: &worth_store_aspect_native::StoreAspectContractAdmission,
+        admission: &worth_store_physical_format::StoreAspectContractAdmission,
     ) -> Self {
         let basis = |identity, value| {
             PhysicalWorkSemanticBasis::mutation(

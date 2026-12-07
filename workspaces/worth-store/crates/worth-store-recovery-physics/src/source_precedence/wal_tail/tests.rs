@@ -1,4 +1,4 @@
-use worth_store_wal::{
+use worth_store_physical_format::wal::{
     inspect_verified_wal_active_tail, inspect_verified_wal_segment, plan_wal_frame_append,
     LogSequenceNumber, WalAppendFrontier, WalLsnRange, WalSegmentArtifactIdentity,
     WalSegmentGeneration, WalSegmentId,
@@ -8,7 +8,7 @@ use super::*;
 
 #[test]
 fn generation_zero_without_checkpoint_or_wal_keeps_empty_origin() {
-    let origin = worth_store_wal::WAL_ORIGIN.lsn().get();
+    let origin = worth_store_physical_format::wal::WAL_ORIGIN.lsn().get();
     let selected = select_candidates(origin, None, Vec::new()).unwrap();
     assert!(selected.segments().is_empty());
     assert!(selected.protected_checkpoint_covered().is_empty());
@@ -254,7 +254,7 @@ fn interrupted_candidate(
 }
 
 fn candidate_from_verified(
-    verified: worth_store_wal::VerifiedWalArtifact,
+    verified: worth_store_physical_format::wal::VerifiedWalArtifact,
     interruption: Option<PhysicalWalInterruptionFacts>,
 ) -> PhysicalWalSegmentCandidate {
     let inspection = verified.inspection();
@@ -279,7 +279,7 @@ fn plan_frame(
     end: u64,
     declared_identity: &str,
     payload: &[u8],
-) -> worth_store_wal::PlannedWalFrameAppend {
+) -> worth_store_physical_format::wal::PlannedWalFrameAppend {
     plan_wal_frame_append(
         WalAppendFrontier::empty(identity.segment(), identity.generation()),
         WalLsnRange::new(LogSequenceNumber::new(start), LogSequenceNumber::new(end)).unwrap(),

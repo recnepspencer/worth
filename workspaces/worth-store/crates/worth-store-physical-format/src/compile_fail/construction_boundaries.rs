@@ -53,7 +53,7 @@
 //! Semantic artifact digests are not physical placement identity:
 //!
 //! ```compile_fail
-//! use worth_store_contracts::StableDigest;
+//! use worth_store_physical_format::StableDigest;
 //! use worth_store_physical_format::PhysicalReferenceAuthority;
 //!
 //! let digest = StableDigest::new("sha256:not-physical-identity").unwrap();

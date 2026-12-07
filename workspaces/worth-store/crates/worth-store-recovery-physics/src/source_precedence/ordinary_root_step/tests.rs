@@ -2,6 +2,7 @@
 //! production recovery journeys, not claimed by these direct predicate tests.
 
 use super::*;
+use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::{
     durable_artifact_checksum, DurableExtentRecordPlacement, DurableFreeSpaceManifestHeader,
     DurableInlineRecordPlacement, DurablePhysicalRootManifest, ExtentChunkCoordinate,
@@ -12,7 +13,6 @@ use worth_store_physical_format::{
     ReleaseCustodyHeadBlockReferenceV1, ReleaseCustodyHeadKeyV1, SelectedRecordContentClass,
     SelectedRecordRouteMetadata,
 };
-use worth_store_wal::LogSequenceNumber;
 
 #[path = "bound_tests.rs"]
 mod bounds;

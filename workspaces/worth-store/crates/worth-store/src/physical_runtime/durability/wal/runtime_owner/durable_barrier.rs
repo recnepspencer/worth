@@ -1,4 +1,4 @@
-use worth_store_wal::LogSequenceNumber;
+use worth_store_physical_format::wal::LogSequenceNumber;
 
 use super::PhysicalWalRuntimeState;
 

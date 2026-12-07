@@ -1,12 +1,12 @@
 use super::*;
 use crate::{decode_physical_redo_records, PhysicalRedoPlanningDenial};
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     PersistedInlineSegmentAllocation, PersistedPhysicalRecoveryFrame,
     PersistedPhysicalRecoveryProjection, PersistedPhysicalRecoveryRootState,
     PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 #[test]
 fn cursor_advances_exact_successors_and_rejects_same_generation_cross_operation() {

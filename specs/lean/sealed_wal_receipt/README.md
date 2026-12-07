@@ -82,7 +82,7 @@ the copying `new`.
   bytes. A restamp while it is shared leaves it unchanged. An unshared
   restamp writes in place. Wrong-length frames are refused by both
   constructors.
-- `worth-store-wal/src/append/frame_plan.rs` and
+- `worth-store-physical-format/src/wal/append/frame_plan.rs` and
   `worth-store-physical-format/src/wal_frame/assembly_tests.rs`: a clone of
   the sealed frame shares its allocation and digest.
 

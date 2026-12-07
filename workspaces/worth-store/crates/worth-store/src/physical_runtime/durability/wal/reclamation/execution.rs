@@ -129,7 +129,7 @@ impl PhysicalWalReclamationOwner {
         planned_segments: u32,
         reclaimed_segments: u32,
         reclaimed_bytes: u64,
-        first_unreclaimed: worth_store_wal::WalSegmentArtifactIdentity,
+        first_unreclaimed: worth_store_physical_format::wal::WalSegmentArtifactIdentity,
     ) -> PhysicalWalReclamationObservation {
         self.wal.seal_for_inspection();
         PhysicalWalReclamationObservation::InspectionRequired(PhysicalWalReclamationReport::new(

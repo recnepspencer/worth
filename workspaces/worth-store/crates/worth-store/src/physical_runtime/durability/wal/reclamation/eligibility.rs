@@ -175,15 +175,15 @@ mod tests {
     use super::*;
     use crate::physical_runtime::durability::wal::copy_obligation::observe_copy_record;
     use crate::physical_runtime::durability::wal::inventory::PhysicalWalSegmentInventoryEntry;
+    use worth_store_physical_format::wal::{
+        LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity, WalSegmentGeneration,
+        WalSegmentId,
+    };
     use worth_store_physical_format::{
         DurableExtentRecordPlacement, ExtentArenaId, ExtentArenaRange, PersistedRecordIdentity,
         PhysicalExtentCopyIntent, PhysicalExtentCopyRecord, PhysicalExtentCopyResolution,
         PhysicalExtentCopyResolutionKind, PhysicalExtentId, PhysicalGeneration,
         PhysicalGenerationAuthority, PhysicalRecordFormatDeclaration,
-    };
-    use worth_store_wal::{
-        LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity, WalSegmentGeneration,
-        WalSegmentId,
     };
 
     fn entry(segment: u64, start: u64, end: u64) -> PhysicalWalSegmentInventoryEntry {

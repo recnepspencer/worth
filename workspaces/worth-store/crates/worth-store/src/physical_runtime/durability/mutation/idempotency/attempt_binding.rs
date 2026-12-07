@@ -107,7 +107,7 @@ impl PhysicalMutationAttemptBinding<WalAllocated> {
     /// The v1 binding has a fixed-width field roster. The WAL member
     /// reserves this prefix before writing the redo whose digest it binds.
     pub(in crate::physical_runtime) const PERSISTED_BYTES: usize = 11 * 8
-        + worth_store_wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN.len()
+        + worth_store_physical_format::wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN.len()
         + 8 * 32
         + 2 * 16
         + 7 * 8

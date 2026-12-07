@@ -1,6 +1,10 @@
 use std::num::NonZeroU64;
 use std::path::Path;
 
+use worth_store_physical_format::wal::{
+    inspect_verified_wal_segment, prepare_wal_frame_append, WalSegmentArtifactIdentity,
+    WalSegmentGeneration, WalSegmentId,
+};
 use worth_store_physical_format::{
     durable_artifact_checksum, CheckpointBindingCompactionHeader, CheckpointRootBasis,
     CheckpointStreamEncoder, CheckpointWalSourceRange, CurrentPhysicalRecordPlacement,
@@ -23,10 +27,6 @@ use worth_store_recovery_physics::{
     select_current_previous_root, select_physical_recovery_sources,
     PhysicalManifestBlockProjection, PhysicalSourceSelection, PhysicalWalSegmentCandidate,
     SelectedCompactionProduct,
-};
-use worth_store_wal::{
-    inspect_verified_wal_segment, prepare_wal_frame_append, WalSegmentArtifactIdentity,
-    WalSegmentGeneration, WalSegmentId,
 };
 
 /// Builds the exact current recovery-physics source selection required by the

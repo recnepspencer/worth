@@ -1,5 +1,5 @@
+use worth_store_physical_format::wal::{WalLsnRange, WalSegmentArtifactIdentity};
 use worth_store_physical_format::PhysicalCheckpointIdentity;
-use worth_store_wal::{WalLsnRange, WalSegmentArtifactIdentity};
 
 pub struct RecoveryCleanupRemovalAction;
 impl worth_proof::ActionMarker for RecoveryCleanupRemovalAction {}

@@ -1,7 +1,9 @@
 mod member_planning;
 
 use worth_proof::NonEmpty;
-use worth_store_wal::{WalAppendFrontier, WalSegmentArtifactIdentity, WalSegmentId};
+use worth_store_physical_format::wal::{
+    WalAppendFrontier, WalSegmentArtifactIdentity, WalSegmentId,
+};
 
 use crate::physical_runtime::{
     AdmittedPhysicalDurabilityGroupMember, PhysicalDurabilityGroupMemberBinding,
@@ -58,7 +60,7 @@ impl PhysicalWalRuntimeOwner {
         let group_lsn_start = state
             .frontier
             .last_lsn_end()
-            .unwrap_or(worth_store_wal::WAL_ORIGIN.lsn());
+            .unwrap_or(worth_store_physical_format::wal::WAL_ORIGIN.lsn());
         let current = plan_group(
             admitted,
             state.frontier,
@@ -238,7 +240,9 @@ impl ReservedPhysicalWalGroupMembers {
             .mutation()
             .member_basis()
             .lsn_range();
-        let range = worth_store_wal::WalLsnRange::new(first.start(), last.end_exclusive()).ok()?;
+        let range =
+            worth_store_physical_format::wal::WalLsnRange::new(first.start(), last.end_exclusive())
+                .ok()?;
         crate::physical_runtime::durability::retention::WalPublicationReservation::new(
             self.publication_segment(),
             range,

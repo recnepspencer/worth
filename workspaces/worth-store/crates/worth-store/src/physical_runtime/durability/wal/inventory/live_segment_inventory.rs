@@ -1,4 +1,6 @@
-use worth_store_wal::{WalLsnRange, WalSegmentArtifactIdentity, WalSegmentInspection};
+use worth_store_physical_format::wal::{
+    WalLsnRange, WalSegmentArtifactIdentity, WalSegmentInspection,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime::durability) struct PhysicalWalSegmentInventoryEntry {
@@ -121,7 +123,7 @@ impl PhysicalWalSegmentInventory {
 
     pub(in crate::physical_runtime::durability::wal) fn first_lsn_start(
         &self,
-    ) -> Option<worth_store_wal::LogSequenceNumber> {
+    ) -> Option<worth_store_physical_format::wal::LogSequenceNumber> {
         self.entries.first().map(|entry| entry.lsn_range.start())
     }
 
@@ -131,7 +133,7 @@ impl PhysicalWalSegmentInventory {
         let Some(first) = self.entries.first() else {
             return false;
         };
-        worth_store_wal::WAL_ORIGIN.begins(first.identity, first.lsn_range.start())
+        worth_store_physical_format::wal::WAL_ORIGIN.begins(first.identity, first.lsn_range.start())
     }
 
     pub(in crate::physical_runtime::durability::wal) fn active(
@@ -163,7 +165,7 @@ impl PhysicalWalSegmentInventory {
 
     pub(in crate::physical_runtime::durability::wal) fn first_closed_before(
         &self,
-        durable_end: worth_store_wal::LogSequenceNumber,
+        durable_end: worth_store_physical_format::wal::LogSequenceNumber,
     ) -> Option<PhysicalWalSegmentInventoryEntry> {
         let first_retained =
             crate::physical_runtime::durability::checkpoint::first_required_segment(

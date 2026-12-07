@@ -3,12 +3,14 @@
 
 use std::path::Path;
 
+use worth_store_physical_format::wal::{
+    inspect_verified_wal_segment, prepare_wal_frame_append, WAL_ORIGIN,
+};
 use worth_store_physical_format::{
     store_namespace::{ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion},
     DurablePhysicalRootManifest, DurableRootSelector, PhysicalRecordFormatDeclaration,
     RootSelectorIdentity, RootSelectorRole,
 };
-use worth_store_wal::{inspect_verified_wal_segment, prepare_wal_frame_append, WAL_ORIGIN};
 
 use super::*;
 use crate::{
@@ -152,9 +154,9 @@ fn candidate(segment: u64, generation: u64, start: u64, end: u64) -> PhysicalWal
         b"frame",
     )
     .unwrap();
-    let identity = worth_store_wal::WalSegmentArtifactIdentity::new(
-        worth_store_wal::WalSegmentId::new(segment).unwrap(),
-        worth_store_wal::WalSegmentGeneration::new(generation).unwrap(),
+    let identity = worth_store_physical_format::wal::WalSegmentArtifactIdentity::new(
+        worth_store_physical_format::wal::WalSegmentId::new(segment).unwrap(),
+        worth_store_physical_format::wal::WalSegmentGeneration::new(generation).unwrap(),
     );
     let inspection = inspect_verified_wal_segment(identity, frame.encoded_frame())
         .unwrap()

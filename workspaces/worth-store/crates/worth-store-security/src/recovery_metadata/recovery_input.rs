@@ -1,4 +1,4 @@
-use worth_store_contracts::StableDigest;
+use worth_store_physical_format::StableDigest;
 
 use super::{
     RecoveryCheckpointRecordSecurityMetadataSource, RecoveryWalRecordSecurityMetadataSource,

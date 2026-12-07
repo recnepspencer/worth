@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use worth_store_wal::WalLsnRange;
+use worth_store_physical_format::wal::WalLsnRange;
 
 use crate::physical_runtime::PhysicalMutationIdentity;
 

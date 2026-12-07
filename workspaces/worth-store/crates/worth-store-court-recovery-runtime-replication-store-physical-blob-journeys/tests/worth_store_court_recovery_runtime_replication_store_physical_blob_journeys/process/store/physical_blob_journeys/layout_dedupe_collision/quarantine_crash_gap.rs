@@ -88,7 +88,7 @@ fn crash_gap_before_quarantine_leaves_reclaimable_orphan_and_original_reuse() {
         reopened
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::DedupeIndex)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::DedupeIndex)
             .is_ok(),
         "without a selected kind12 marker the existing dedupe basis remains usable"
     );

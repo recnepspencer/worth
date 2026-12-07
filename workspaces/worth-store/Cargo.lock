@@ -2159,17 +2159,13 @@ dependencies = [
  "worth-foundational-identities",
  "worth-proof",
  "worth-signal",
- "worth-store-aspect-native",
- "worth-store-authority",
  "worth-store-buffer-pool",
- "worth-store-contracts",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-recovery-physics",
  "worth-store-security",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2200,48 +2196,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-aspect-native"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "sha2",
- "worth-foundational",
- "worth-foundational-identities",
- "worth-proof",
- "worth-store-contracts",
-]
-
-[[package]]
-name = "worth-store-authority"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "worth-store-aspect-native",
-]
-
-[[package]]
 name = "worth-store-budgets"
 version = "0.1.0"
-dependencies = [
- "worth-store-contracts",
-]
 
 [[package]]
 name = "worth-store-buffer-pool"
 version = "0.1.0"
 dependencies = [
  "worth-execution",
- "worth-store-contracts",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-security",
-]
-
-[[package]]
-name = "worth-store-contracts"
-version = "0.1.0"
-dependencies = [
- "serde",
 ]
 
 [[package]]
@@ -2296,13 +2261,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-store-court-aspect-native"
-version = "0.1.0"
-dependencies = [
- "worth-store-aspect-native",
-]
-
-[[package]]
 name = "worth-store-court-buffer-pool"
 version = "0.1.0"
 dependencies = [
@@ -2329,7 +2287,6 @@ dependencies = [
  "proptest",
  "serde_json",
  "worth-foundational",
- "worth-store-contracts",
  "worth-store-offline-integrity-observer",
  "worth-store-physical-format",
  "worth-store-testkit-executables",
@@ -2365,7 +2322,6 @@ dependencies = [
  "worth-foundational",
  "worth-proof",
  "worth-store",
- "worth-store-authority",
  "worth-store-offline-verifier",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2389,8 +2345,6 @@ dependencies = [
  "worth-proof",
  "worth-relational",
  "worth-store",
- "worth-store-authority",
- "worth-store-contracts",
  "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2415,8 +2369,6 @@ dependencies = [
  "worth-proof",
  "worth-relational",
  "worth-store",
- "worth-store-authority",
- "worth-store-contracts",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-recovery-physics",
@@ -2438,8 +2390,6 @@ dependencies = [
  "worth-proof",
  "worth-relational",
  "worth-store",
- "worth-store-authority",
- "worth-store-contracts",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2467,9 +2417,7 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-authority",
  "worth-store-buffer-pool",
- "worth-store-contracts",
  "worth-store-offline-integrity-observer",
  "worth-store-offline-verifier",
  "worth-store-physical-backend",
@@ -2480,7 +2428,6 @@ dependencies = [
  "worth-store-security",
  "worth-store-test-support",
  "worth-store-testkit-store",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2497,7 +2444,6 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-contracts",
  "worth-store-offline-verifier",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2505,7 +2451,6 @@ dependencies = [
  "worth-store-security",
  "worth-store-test-support",
  "worth-store-testkit-store",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2518,7 +2463,6 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-contracts",
  "worth-store-offline-verifier",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2581,8 +2525,6 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-authority",
- "worth-store-contracts",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2604,14 +2546,12 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-contracts",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-security",
  "worth-store-testkit-executables",
  "worth-store-testkit-store",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2627,7 +2567,6 @@ dependencies = [
  "worth-signal",
  "worth-store",
  "worth-store-buffer-pool",
- "worth-store-contracts",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2659,14 +2598,10 @@ dependencies = [
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-contracts",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-security",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2703,27 +2638,21 @@ dependencies = [
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-contracts",
  "worth-store-physical-format",
  "worth-store-security",
- "worth-store-wal",
 ]
 
 [[package]]
 name = "worth-store-physical-format"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "sha2",
  "tempfile",
  "worth-foundational",
  "worth-foundational-identities",
  "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
  "worth-store-budgets",
- "worth-store-contracts",
 ]
 
 [[package]]
@@ -2743,7 +2672,6 @@ dependencies = [
  "worth-store",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2754,7 +2682,6 @@ dependencies = [
  "worth-foundational",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2800,17 +2727,12 @@ dependencies = [
  "sha2",
  "worth-foundational",
  "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-contracts",
+ "worth-store-physical-format",
 ]
 
 [[package]]
 name = "worth-store-subscription-support"
 version = "0.1.0"
-dependencies = [
- "worth-store-contracts",
-]
 
 [[package]]
 name = "worth-store-test-support"
@@ -2826,10 +2748,7 @@ dependencies = [
  "worth-foundational-identities",
  "worth-proof",
  "worth-store",
- "worth-store-aspect-native",
- "worth-store-authority",
  "worth-store-budgets",
- "worth-store-contracts",
  "worth-store-ordered-journal",
  "worth-store-physical-backend",
  "worth-store-physical-format",
@@ -2837,7 +2756,6 @@ dependencies = [
  "worth-store-recovery-physics",
  "worth-store-recovery-runtime",
  "worth-store-security",
- "worth-store-wal",
 ]
 
 [[package]]
@@ -2878,7 +2796,6 @@ dependencies = [
  "worth-proof",
  "worth-relational",
  "worth-store",
- "worth-store-authority",
  "worth-store-ordered-journal",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
@@ -2904,34 +2821,16 @@ dependencies = [
  "worth-proof",
  "worth-signal",
  "worth-store",
- "worth-store-authority",
- "worth-store-contracts",
  "worth-store-offline-verifier",
  "worth-store-physical-backend",
  "worth-store-physical-format",
  "worth-store-physical-integrity",
  "worth-store-security",
- "worth-store-wal",
 ]
 
 [[package]]
 name = "worth-store-testkit-sweep"
 version = "0.1.0"
-
-[[package]]
-name = "worth-store-wal"
-version = "0.1.0"
-dependencies = [
- "sha2",
- "tempfile",
- "worth-foundational",
- "worth-proof",
- "worth-store-aspect-native",
- "worth-store-authority",
- "worth-store-contracts",
- "worth-store-physical-format",
- "worth-store-security",
-]
 
 [[package]]
 name = "worth-testkit-compiler"

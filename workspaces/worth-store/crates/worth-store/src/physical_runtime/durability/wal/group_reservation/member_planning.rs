@@ -1,12 +1,12 @@
 use worth_proof::NonEmpty;
 use worth_store_physical_backend::{ArtifactAppendRange, ArtifactTreeDirectory, ArtifactTreeFile};
+use worth_store_physical_format::wal::{
+    plan_assembled_wal_frame_append, LogSequenceNumber, WalAppendFrontier, WalLsnRange,
+    WalSegmentArtifactIdentity,
+};
 use worth_store_physical_format::{
     DerivedFamilyRootDirectoryBinding, IndexedThroughBlobPublication,
     PersistedPhysicalRecoveryOperation,
-};
-use worth_store_wal::{
-    plan_assembled_wal_frame_append, LogSequenceNumber, WalAppendFrontier, WalLsnRange,
-    WalSegmentArtifactIdentity,
 };
 
 use crate::physical_runtime::durability::{
@@ -22,7 +22,7 @@ use crate::physical_runtime::{
 
 use super::{nonempty, restore_admitted_vec, ReservedPhysicalWalGroupMembers};
 use crate::physical_runtime::durability::wal::PhysicalWalReservationDenial;
-use worth_store_wal::{WalFrameScratch, WalGroupScratch};
+use worth_store_physical_format::wal::{WalFrameScratch, WalGroupScratch};
 
 mod blob_semantic;
 mod declared_identity;

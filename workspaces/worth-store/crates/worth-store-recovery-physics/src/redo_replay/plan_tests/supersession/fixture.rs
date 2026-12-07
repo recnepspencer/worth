@@ -1,6 +1,7 @@
 //! Canonically encoded append images; every test crosses real WAL/projection admission.
 use super::super::*;
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::{
     append_inline_records_owned, encode_data_frame_page_lsn, DurableFrameKind,
     DurableInlineRecordPlacement, InlineRecordAppend, PersistedInlineSegmentAllocation,
@@ -8,7 +9,6 @@ use worth_store_physical_format::{
     PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId, PhysicalPageLsn,
     PhysicalRecordSlot, PhysicalSegmentId, RecordFrameCoordinate, RecordSegmentPageManifestEntry,
 };
-use worth_store_wal::LogSequenceNumber;
 
 pub(in super::super) fn admitted_images(
     members: Vec<PhysicalRedoMemberInput>,

@@ -11,11 +11,11 @@
 use sha2::{Digest, Sha256};
 
 use crate::source_precedence::RootHistoryAllowance;
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, PhysicalInventoryTranscriptV1,
     PhysicalRecordFormatDeclaration,
 };
-use worth_store_wal::WalLsnRange;
 
 use super::VerifiedOrderedRootEdge;
 use super::{OrderedRootHistoryBuilder, OrderedRootHistoryDenial as Denial};

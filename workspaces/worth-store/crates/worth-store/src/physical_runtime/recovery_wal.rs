@@ -4,7 +4,7 @@
 //! facade. The runtime therefore depends on the Store owner of the lifecycle,
 //! while the WAL crate remains an implementation dependency of that owner.
 
-pub use worth_store_wal::{
+pub use worth_store_physical_format::wal::{
     wal_frame_integrity_scope_identity, LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity,
     WalSegmentGeneration, WalSegmentId, WalSegmentInspection,
 };

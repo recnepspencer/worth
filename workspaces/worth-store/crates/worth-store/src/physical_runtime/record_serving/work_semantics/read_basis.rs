@@ -1,7 +1,7 @@
-use worth_store_aspect_native::{
+use worth_store_physical_format::RecordArtifactFile;
+use worth_store_physical_format::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StorePhysicalBoundaryWitness,
 };
-use worth_store_physical_format::RecordArtifactFile;
 
 use crate::physical_runtime::work::{
     PhysicalSignalAspectDeclaration, PhysicalSignalAspectRole, PhysicalWorkSemanticBasis,

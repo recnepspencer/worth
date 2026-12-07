@@ -17,7 +17,7 @@ fn protected_layout_probe_height_two_has_exact_path_and_range_budget() {
         .unwrap();
     let layouts = serving.layouts().unwrap();
     let index = layouts
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();
     for key in &keys {
         let point = index.point(*key).unwrap();
@@ -84,7 +84,7 @@ fn protected_layout_probe_height_three_counts_actual_node_path() {
         .unwrap();
     let layouts = serving.layouts().unwrap();
     let index = layouts
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();
     for key in &keys {
         assert_eq!(index.point(*key).unwrap().counters().page_touches(), 3);
@@ -124,7 +124,7 @@ fn protected_layout_probe_height_five_remains_readable_with_bounded_paths() {
     assert_eq!(keys.len(), 16);
     let layouts = serving.layouts().unwrap();
     let index = layouts
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();
     for key in &keys {
         let point = index.point(*key).unwrap();

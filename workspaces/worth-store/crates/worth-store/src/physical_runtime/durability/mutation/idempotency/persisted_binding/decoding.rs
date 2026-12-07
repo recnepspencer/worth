@@ -2,7 +2,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use worth_foundational_identities::facade::CanonicalDigestId;
 
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 
 use crate::physical_runtime::durability::mutation::request_fingerprint::reopen_exact_native_fingerprint;
 use crate::physical_runtime::{
@@ -19,7 +19,8 @@ use super::super::{
 };
 use super::PersistedPhysicalMutationAttemptBinding;
 
-const PERSISTED_BINDING_DOMAIN: &[u8] = worth_store_wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN;
+const PERSISTED_BINDING_DOMAIN: &[u8] =
+    worth_store_physical_format::wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN;
 
 #[derive(Clone, Copy)]
 pub(in crate::physical_runtime) struct PhysicalBindingDecodingContext {

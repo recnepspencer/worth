@@ -62,9 +62,9 @@ impl PhysicalWorkExecutor {
         match target {
             Target::Record(artifact) => crate::physical_runtime::record_serving::residency::artifact_tree::PhysicalRecordArtifactTree::new(&self.media).artifact(artifact),
             Target::Wal(identity) => {
-                let name = worth_store_wal::WalSegmentArtifactIdentity::new(
-                    worth_store_wal::WalSegmentId::new(identity.segment().get()).expect("canonical segment"),
-                    worth_store_wal::WalSegmentGeneration::new(identity.generation().get()).expect("canonical generation"),
+                let name = worth_store_physical_format::wal::WalSegmentArtifactIdentity::new(
+                    worth_store_physical_format::wal::WalSegmentId::new(identity.segment().get()).expect("canonical segment"),
+                    worth_store_physical_format::wal::WalSegmentGeneration::new(identity.generation().get()).expect("canonical generation"),
                 ).file_name();
                 ArtifactTreeDirectory::families().child("wal").expect("owner WAL directory").file(&name).expect("canonical WAL filename")
             }

@@ -2,6 +2,7 @@
 //! resident bytes it proved, projecting what an independent decode of those
 //! bytes reads with no CRC32C pass, and refuses everything else.
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     certification_crc32c_invocations, decode_data_frame_page_lsn, encode_inline_page,
     inspect_inline_page, inspect_inline_page_records, DurableFrameKind, InlineRecordAppend,
@@ -9,7 +10,6 @@ use worth_store_physical_format::{
     PhysicalPageId, PhysicalRecordFormatDeclaration, PhysicalRecordSlot, PhysicalSegmentId,
     RecordArtifactFile, RecordFrameCoordinate,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use super::CarriedInlinePageAdmission;
 use crate::physical_runtime::durability::{

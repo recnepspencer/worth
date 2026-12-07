@@ -20,11 +20,11 @@ use crate::physical_runtime::durability::{
 };
 use sha2::{Digest, Sha256};
 use worth_proof::CanonicalVec;
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     wal_frame::{encode_wal_frame_v1, WalFrameV1EncodeRequest},
     *,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 const PAGE: u32 = 16384;
 const OLD_SLOTS: u16 = 128;

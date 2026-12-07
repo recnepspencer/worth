@@ -26,8 +26,8 @@ pub use {
     worth_store_physical_backend::MediaOperationRole,
 };
 pub use {
-    worth_store_wal::artifact_store::verify_bounded_wal_segment,
-    worth_store_wal::artifact_store::BoundedWalSegmentVerificationRequest,
+    worth_store_physical_format::wal::artifact_store::verify_bounded_wal_segment,
+    worth_store_physical_format::wal::artifact_store::BoundedWalSegmentVerificationRequest,
 };
 
 pub use {

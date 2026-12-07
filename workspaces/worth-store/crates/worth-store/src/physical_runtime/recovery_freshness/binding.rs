@@ -1,6 +1,6 @@
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::BlobManifestResidueCleanup;
-use worth_store_wal::WalLsnRange;
 
 use crate::physical_runtime::{PhysicalMutationIdentity, PhysicalMutationRequestFingerprint};
 

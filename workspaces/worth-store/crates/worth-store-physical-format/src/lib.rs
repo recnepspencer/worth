@@ -9,7 +9,12 @@ pub use worth_foundational_identities::facade::CanonicalDigestId;
 pub mod access;
 pub mod integrity_declarations;
 pub mod physical_work_obligation;
+pub mod wal;
 pub mod wal_frame;
+
+mod aspect_boundary;
+mod store_authority;
+mod store_contract;
 
 mod arena_frame;
 mod backup_bundle;
@@ -57,6 +62,12 @@ pub use extent_copy::{
 mod root_selector;
 mod security_metadata;
 pub mod store_namespace;
+
+// Store contract, current-authority, and aspect-native boundary vocabulary
+// (folded from the former contracts, authority, and aspect-native crates).
+pub use aspect_boundary::*;
+pub use store_authority::*;
+pub use store_contract::*;
 
 // Lifecycle-ordered public exports (≤12 groups).
 pub use access::counters::PhysicalLayoutAccessCounterSnapshot;

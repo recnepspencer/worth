@@ -1,7 +1,7 @@
+use crate::RoadmapScope;
 use crate::{
     InMemoryPhysicalFormatModelCounterSnapshot, MinimalManifestVerifierReport, PhysicalReference,
 };
-use worth_store_contracts::RoadmapScope;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InMemoryPhysicalFormatModelEvidence {

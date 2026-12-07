@@ -3,7 +3,7 @@ pub use std::process::Command;
 pub use {std::num::NonZeroU16, std::num::NonZeroU64};
 
 pub use worth_store::physical_runtime::BlobChunkSize;
-pub use worth_store_authority::require_current_store_authority;
+pub use worth_store_physical_format::require_current_store_authority;
 pub use {
     worth_foundational::aspects, worth_foundational::AspectValue,
     worth_foundational::ContractValidationInput, worth_foundational::InternedString,

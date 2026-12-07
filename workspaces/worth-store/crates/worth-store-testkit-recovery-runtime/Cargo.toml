@@ -17,7 +17,6 @@ worth-store-ordered-journal.workspace = true
 "worth-proof" = { "path" = "../../../../crates/worth-proof" }
 "worth-relational" = { "path" = "../../../../crates/worth-relational" }
 "worth-store" = { "path" = "../worth-store", "features" = ["certification-test-authority", "recovery-runtime-owner", "test-support"] }
-"worth-store-authority" = { "path" = "../worth-store-authority" }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
 "worth-store-physical-integrity" = { "path" = "../worth-store-physical-integrity", "features" = ["test-support"] }
 "worth-store-recovery-physics" = { "path" = "../worth-store-recovery-physics", "features" = ["test-support"] }

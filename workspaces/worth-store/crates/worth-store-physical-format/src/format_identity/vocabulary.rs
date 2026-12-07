@@ -3,7 +3,7 @@ use crate::{
     PhysicalGeneration, PhysicalPageId, PhysicalRecordSlot, PhysicalRootReference,
     PhysicalSegmentId, PhysicalVocabularyError,
 };
-use worth_store_contracts::{PhysicalAuthorityScope, StorePhysicalAuthorityWitness};
+use crate::{PhysicalAuthorityScope, StorePhysicalAuthorityWitness};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PhysicalVocabularyTerm {
@@ -186,12 +186,12 @@ impl PhysicalFormatVocabularyDeclaration {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use worth_store_contracts::StorePhysicalAuthorityWitness;
+    use crate::StorePhysicalAuthorityWitness;
 
     #[test]
     fn physical_vocabulary_admits_all_required_terms() {
         let authority = StorePhysicalAuthorityWitness::for_physical_format_vocabulary(
-            worth_store_contracts::ROADMAP_2_S1_SCOPE,
+            crate::ROADMAP_2_S1_SCOPE,
         )
         .expect("S.1 physical vocabulary authority");
         let vocabulary = PhysicalFormatVocabulary::declare()
@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn missing_free_space_map_vocabulary_is_rejected() {
         let authority = StorePhysicalAuthorityWitness::for_physical_format_vocabulary(
-            worth_store_contracts::ROADMAP_2_S1_SCOPE,
+            crate::ROADMAP_2_S1_SCOPE,
         )
         .expect("S.1 physical vocabulary authority");
         let denial = PhysicalFormatVocabulary::declare()

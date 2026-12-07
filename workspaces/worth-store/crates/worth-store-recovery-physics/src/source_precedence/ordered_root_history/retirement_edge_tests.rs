@@ -2,6 +2,7 @@
 //! when the edge is admitted and when the history advances over it.
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{
     durable_artifact_checksum, CurrentPhysicalRecordPlacement, DurableExtentRecordPlacement,
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, ExtentArenaId, ExtentArenaRange,
@@ -10,7 +11,6 @@ use worth_store_physical_format::{
     PhysicalRecordFormatDeclaration, PhysicalSegmentId, RecordFreeSpaceManifestEntry,
     RecordSegmentPageManifestEntry, SelectedRecordContentClass, SelectedRecordRouteMetadata,
 };
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use super::super::OrderedRootHistoryBuilder;
 use super::{

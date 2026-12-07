@@ -1,6 +1,6 @@
 use worth_proof::CanonicalVec;
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{PhysicalRewriteRedo, RecordArtifactFile};
-use worth_store_wal::WalLsnRange;
 
 pub(in crate::physical_runtime) use super::prepared_frames::PhysicalDataPlanBindingDenial;
 pub(in crate::physical_runtime) use super::prepared_frames::{

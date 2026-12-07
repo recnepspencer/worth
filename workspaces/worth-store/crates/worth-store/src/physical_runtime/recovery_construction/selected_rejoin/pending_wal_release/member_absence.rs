@@ -2,11 +2,11 @@
 //! retirement edge has no member; Store rereads every sampled member at or
 //! above the checkpoint cutoff instead of trusting the plan's edge kind.
 
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{
     decode_canonical_redo_v3_with_storage, BoundedDecodeStorage, PhysicalRecordFormatDeclaration,
     PhysicalRecoveryProjectionDecodeLimits,
 };
-use worth_store_wal::WalLsnRange;
 
 use super::super::{
     resident::{

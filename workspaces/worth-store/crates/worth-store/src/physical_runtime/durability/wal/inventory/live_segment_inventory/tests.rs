@@ -1,4 +1,4 @@
-use worth_store_wal::{
+use worth_store_physical_format::wal::{
     LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity, WalSegmentGeneration, WalSegmentId,
 };
 

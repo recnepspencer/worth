@@ -113,10 +113,10 @@ impl IntegrityAdmittedRecoveryWalFrame {
     pub const fn lsn_end(&self) -> u64 {
         self.lsn_end
     }
-    pub fn lsn_range(&self) -> worth_store_wal::WalLsnRange {
-        worth_store_wal::WalLsnRange::new(
-            worth_store_wal::LogSequenceNumber::new(self.lsn_start),
-            worth_store_wal::LogSequenceNumber::new(self.lsn_end),
+    pub fn lsn_range(&self) -> worth_store_physical_format::wal::WalLsnRange {
+        worth_store_physical_format::wal::WalLsnRange::new(
+            worth_store_physical_format::wal::LogSequenceNumber::new(self.lsn_start),
+            worth_store_physical_format::wal::LogSequenceNumber::new(self.lsn_end),
         )
         .expect("C9 admitted WAL frame carries an ordered LSN range")
     }

@@ -1,5 +1,5 @@
 pub use worth_proof::TransitionOutcome;
-pub use worth_store_contracts::ROADMAP_2_REPLAY_PHYSICAL_BOUNDARY;
+pub use worth_store_physical_format::ROADMAP_2_REPLAY_PHYSICAL_BOUNDARY;
 pub use worth_store_security::StoreAuthorityBoundSecurityScopeReceipt;
 pub use {
     worth_foundational::aspects, worth_foundational::AspectMask, worth_foundational::AspectValue,

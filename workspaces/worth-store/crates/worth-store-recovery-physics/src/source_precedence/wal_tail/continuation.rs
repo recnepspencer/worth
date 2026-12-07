@@ -1,4 +1,4 @@
-use worth_store_wal::WalSegmentArtifactIdentity;
+use worth_store_physical_format::wal::WalSegmentArtifactIdentity;
 
 use super::{PhysicalWalSegmentCandidate, SelectedPhysicalWalTailDenial};
 use crate::source_precedence::CheckpointCoveredWalArtifact;

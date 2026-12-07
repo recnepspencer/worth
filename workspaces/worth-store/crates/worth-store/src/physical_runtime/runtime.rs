@@ -6,6 +6,7 @@ use super::{
     root_admission::RootAdmission,
     shutdown::{AbortedRuntime, ClosedRuntime, ShutdownCoordinator},
     DeclaredStoreRoot, PhysicalCapability, RuntimeCounterSnapshot, RuntimeIdentity,
+    StorageBudgetEnvelope,
 };
 
 /// Sole move-only owner of the responsibilities installed at admission.
@@ -15,6 +16,7 @@ pub struct AdmittedPhysicalRuntime {
 
 pub(super) struct PhysicalRuntimeCore {
     clock: worth_execution::MonotonicClock,
+    storage_budget: StorageBudgetEnvelope,
     runtime_identity: RuntimeIdentity,
     resource_lifecycle: ResourceLifecycle,
     diagnostics: RuntimeDiagnostics,
@@ -26,6 +28,7 @@ impl AdmittedPhysicalRuntime {
         runtime_identity: RuntimeIdentity,
         root_admission: RootAdmission,
         clock: worth_execution::MonotonicClock,
+        storage_budget: StorageBudgetEnvelope,
     ) -> Self {
         let diagnostics = RuntimeDiagnostics::admitted(runtime_identity);
         let resource_lifecycle = ResourceLifecycle::new(diagnostics.counter_cells());
@@ -33,6 +36,7 @@ impl AdmittedPhysicalRuntime {
         Self {
             core: PhysicalRuntimeCore {
                 clock,
+                storage_budget,
                 runtime_identity,
                 resource_lifecycle,
                 diagnostics,
@@ -47,6 +51,11 @@ impl AdmittedPhysicalRuntime {
 
     pub fn declared_store_root(&self) -> &DeclaredStoreRoot {
         self.core.shutdown.declared_root()
+    }
+
+    /// The coupled storage budget validated when this runtime was admitted.
+    pub const fn storage_budget(&self) -> StorageBudgetEnvelope {
+        self.core.storage_budget
     }
 
     pub fn observe(&self) -> ObservationHandle {
@@ -154,6 +163,7 @@ impl PhysicalRuntimeCore {
             diagnostics,
             shutdown,
             clock: _,
+            storage_budget: _,
         } = self;
         let closed = shutdown.close(runtime_identity);
         drop((resource_lifecycle, diagnostics));
@@ -167,6 +177,7 @@ impl PhysicalRuntimeCore {
             diagnostics,
             shutdown,
             clock: _,
+            storage_budget: _,
         } = self;
         let aborted = shutdown.abort(runtime_identity);
         drop((resource_lifecycle, diagnostics));

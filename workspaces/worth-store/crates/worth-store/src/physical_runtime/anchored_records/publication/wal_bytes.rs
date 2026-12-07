@@ -31,7 +31,7 @@ const INLINE_SEGMENT_ALLOCATION: u64 = 2 * 8 + 2 * 4;
 // Binding uses twelve length-prefixed fields and fixed attempt/group/LSN
 // counters. The domain is the same persisted attempt binding as the encoder.
 const ATTEMPT_BINDING: u64 = 12 * FIELD
-    + worth_store_wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN.len() as u64
+    + worth_store_physical_format::wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN.len() as u64
     + 9 * 32
     + 16
     + 7 * 8

@@ -76,7 +76,7 @@ fn noncontiguous_empty_tail_is_rejected_without_cleanup() {
     assert_eq!(
         reopen_failure(&store_root, wal_policy(SEGMENT_BYTES, 4)),
         worth_store::physical_runtime::PhysicalWalOpenFailure::Topology(
-            worth_store_wal::WalTopologyDenialKind::NonContiguousSegment
+            worth_store_physical_format::wal::WalTopologyDenialKind::NonContiguousSegment
         ),
     );
     assert!(noncontiguous.exists());

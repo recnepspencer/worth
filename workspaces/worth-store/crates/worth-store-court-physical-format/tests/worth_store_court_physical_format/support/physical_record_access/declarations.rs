@@ -1,11 +1,11 @@
-pub(crate) use worth_store_contracts::{
-    AcceptedHandoffReadiness, HandoffEvidenceDigestSet, StableDigest, ROADMAP_2_S1_SCOPE,
-};
 pub(crate) use worth_store_physical_format::{
     access::extent::extent_access_counters, access::page::page_access_counters,
     InMemoryPhysicalFormatModel, InMemoryPhysicalFormatModelRequest, PhysicalExtentId,
     PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId, PhysicalRecordSlot,
     PhysicalSegmentId, PlatformPhysicalAppendRequest,
+};
+pub(crate) use worth_store_physical_format::{
+    AcceptedHandoffReadiness, HandoffEvidenceDigestSet, StableDigest, ROADMAP_2_S1_SCOPE,
 };
 
 pub(crate) fn open_facade() -> InMemoryPhysicalFormatModel {
@@ -18,7 +18,7 @@ pub(crate) fn open_facade() -> InMemoryPhysicalFormatModel {
 }
 
 pub(crate) fn readiness() -> AcceptedHandoffReadiness {
-    worth_store_contracts::AcceptedHandoffReadiness::from_foundational_handoff_artifacts(
+    worth_store_physical_format::AcceptedHandoffReadiness::from_foundational_handoff_artifacts(
         ROADMAP_2_S1_SCOPE,
         digest_set(),
     )
@@ -26,7 +26,7 @@ pub(crate) fn readiness() -> AcceptedHandoffReadiness {
 }
 
 pub(crate) fn digest_set() -> HandoffEvidenceDigestSet {
-    worth_store_contracts::HandoffEvidenceDigestSet::new(
+    worth_store_physical_format::HandoffEvidenceDigestSet::new(
         digest("backend"),
         digest("deferred"),
         digest("harness"),
@@ -38,7 +38,8 @@ pub(crate) fn digest_set() -> HandoffEvidenceDigestSet {
 }
 
 pub(crate) fn digest(name: &str) -> StableDigest {
-    worth_store_contracts::StableDigest::new(format!("sha256:{name}")).expect("non-empty digest")
+    worth_store_physical_format::StableDigest::new(format!("sha256:{name}"))
+        .expect("non-empty digest")
 }
 
 pub(crate) fn slot_cell(value: u16) -> worth_store_physical_format::SlotGenerationCell {

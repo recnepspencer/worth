@@ -97,7 +97,7 @@ impl PhysicalRecordSubmission {
     pub(in crate::physical_runtime) fn prepare_btree_node_append(
         &self,
         encoded: Vec<u8>,
-        expected_family: worth_store_contracts::DurableArtifactFamilyId,
+        expected_family: worth_store_physical_format::DurableArtifactFamilyId,
         placement: AdmittedRecordPlacementPolicy,
         request: PhysicalMutationRequest,
     ) -> PhysicalMutationPreparationOutcome {

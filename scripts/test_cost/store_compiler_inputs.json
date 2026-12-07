@@ -10,7 +10,6 @@
           "audience": "test-support-harness-production-authority:workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs",
           "authority": {"declaration": "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs", "source_commit": "1c4b93bb9a", "suite_identity": "test-support-harness-production-authority"},
           "dependencies": [
-            {"default_features": true, "features": [], "name": "worth-store-contracts", "path": "workspaces/worth-store/crates/worth-store-contracts"},
             {"default_features": true, "features": [], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"}
           ],
           "sources": [
@@ -114,7 +113,6 @@
           "audience": "test-support-harness-physical-authority:workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs",
           "authority": {"declaration": "workspaces/worth-store/crates/worth-store-court-recovery-runtime-replication-production-entry-production-custody-serving/tests/worth_store_court_recovery_runtime_replication_production_entry_production_custody_serving/compile_fail/test_support/harness_authority_compile_fail/mod.rs", "source_commit": "1c4b93bb9a", "suite_identity": "test-support-harness-physical-authority"},
           "dependencies": [
-            {"default_features": true, "features": [], "name": "worth-store-contracts", "path": "workspaces/worth-store/crates/worth-store-contracts"},
             {"default_features": true, "features": [], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"},
             {"default_features": true, "features": ["physical-isolation-fixtures"], "name": "worth-store-test-support", "path": "workspaces/worth-store/crates/worth-store-test-support"}
           ],
@@ -142,16 +140,12 @@
             {"default_features": true, "features": [], "name": "worth-proof", "path": "crates/worth-proof"},
             {"default_features": true, "features": [], "name": "worth-signal", "path": "crates/worth-signal"},
             {"default_features": true, "features": ["certification-test-authority"], "name": "worth-store", "path": "workspaces/worth-store/crates/worth-store"},
-            {"default_features": true, "features": [], "name": "worth-store-aspect-native", "path": "workspaces/worth-store/crates/worth-store-aspect-native"},
-            {"default_features": true, "features": [], "name": "worth-store-authority", "path": "workspaces/worth-store/crates/worth-store-authority"},
             {"default_features": true, "features": [], "name": "worth-store-buffer-pool", "path": "workspaces/worth-store/crates/worth-store-buffer-pool"},
-            {"default_features": true, "features": [], "name": "worth-store-contracts", "path": "workspaces/worth-store/crates/worth-store-contracts"},
             {"default_features": true, "features": ["store-runtime-owner"], "name": "worth-store-physical-backend", "path": "workspaces/worth-store/crates/worth-store-physical-backend"},
             {"default_features": true, "features": ["certification-test-authority"], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"},
             {"default_features": true, "features": [], "name": "worth-store-physical-integrity", "path": "workspaces/worth-store/crates/worth-store-physical-integrity"},
             {"default_features": true, "features": ["test-support"], "name": "worth-store-recovery-physics", "path": "workspaces/worth-store/crates/worth-store-recovery-physics"},
-            {"default_features": true, "features": [], "name": "worth-store-security", "path": "workspaces/worth-store/crates/worth-store-security"},
-            {"default_features": true, "features": [], "name": "worth-store-wal", "path": "workspaces/worth-store/crates/worth-store-wal"}
+            {"default_features": true, "features": [], "name": "worth-store-security", "path": "workspaces/worth-store/crates/worth-store-security"}
           ],
           "sources": [
             "workspaces/worth-store/crates/worth-store-court-store-replication-physical-record-journeys-physical-work/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/sources/worth_store/physical_runtime_authority/record_chunk_view_exposes_no_pool_authority.rs",

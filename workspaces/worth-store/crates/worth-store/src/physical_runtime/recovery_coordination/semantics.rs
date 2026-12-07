@@ -3,7 +3,7 @@ use worth_foundational::{
     MutationMask, ProjectionMask, ScalarAspectType,
 };
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::{
+use worth_store_physical_format::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StoreAspectContractAdmission,
     StoreAspectIdentity, StoreAspectPatchAuthorityInput, StoreAspectPatchBoundaryFact,
     StorePhysicalBoundaryWitness,

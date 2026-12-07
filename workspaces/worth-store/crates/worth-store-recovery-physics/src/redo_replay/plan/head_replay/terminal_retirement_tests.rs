@@ -1,9 +1,9 @@
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::{
     PersistedPhysicalRecoveryProjection, PhysicalPageSizeClass,
     PhysicalRecoveryProjectionDecodeLimits, ReleaseCustodyHeadBlockV1,
 };
-use worth_store_wal::LogSequenceNumber;
 
 use super::*;
 use crate::redo_replay::head_replay_limit_for_test;

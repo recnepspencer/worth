@@ -1,9 +1,9 @@
+use crate::RoadmapScope;
 use crate::{
     InMemoryPhysicalFormatModelCounterSnapshot, MinimalManifestVerifierReport,
     OfflinePhysicalVerifier, PhysicalHeaderAuthority, PlatformPhysicalModelLayoutReport,
     PlatformPhysicalScanReport,
 };
-use worth_store_contracts::RoadmapScope;
 
 use super::denials::InMemoryPhysicalFormatModelDenial;
 use super::restore::map_verifier_denial_for_restore;

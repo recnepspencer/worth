@@ -1,10 +1,10 @@
 use worth_proof::CanonicalVec;
+use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::{
     decode_data_frame_page_lsn, encode_data_frame_page_lsn, encode_inline_page, DurableFrameKind,
     PhysicalGeneration, PhysicalGenerationAuthority, PhysicalPageId, PhysicalPageLsn,
     PhysicalRecordFormatDeclaration, PhysicalSegmentId, RecordArtifactFile,
 };
-use worth_store_wal::LogSequenceNumber;
 
 use super::{AdmittedDataFrame, PageWalBasis, PageWalStampDenial, PhysicalRedoLsn};
 use crate::physical_runtime::durability::{

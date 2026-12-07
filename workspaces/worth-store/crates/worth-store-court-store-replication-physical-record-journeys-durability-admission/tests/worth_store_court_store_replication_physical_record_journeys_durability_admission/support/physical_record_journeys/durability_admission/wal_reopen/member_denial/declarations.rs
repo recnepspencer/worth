@@ -3,9 +3,11 @@ pub(crate) use std::path::Path;
 pub(crate) use worth_store::physical_runtime::PhysicalWalOpenFailure;
 pub(crate) use {sha2::Digest, sha2::Sha256};
 pub(crate) use {
-    worth_store_wal::inspect_complete_wal_segment, worth_store_wal::WalSegmentArtifactIdentity,
-    worth_store_wal::WalSegmentGeneration, worth_store_wal::WalSegmentId,
-    worth_store_wal::WalTopologyDenialKind,
+    worth_store_physical_format::wal::inspect_complete_wal_segment,
+    worth_store_physical_format::wal::WalSegmentArtifactIdentity,
+    worth_store_physical_format::wal::WalSegmentGeneration,
+    worth_store_physical_format::wal::WalSegmentId,
+    worth_store_physical_format::wal::WalTopologyDenialKind,
 };
 
 pub(crate) use {
@@ -38,9 +40,9 @@ pub(crate) fn reseal_with_invalid_inner_redo(path: &Path) {
     bytes[84..116].copy_from_slice(&payload_digest);
     let digest = sha2::Sha256::digest(&bytes[..payload_end]);
     bytes[payload_end..payload_end + 32].copy_from_slice(&digest);
-    let identity = worth_store_wal::WalSegmentArtifactIdentity::new(
-        worth_store_wal::WalSegmentId::new(1).unwrap(),
-        worth_store_wal::WalSegmentGeneration::new(1).unwrap(),
+    let identity = worth_store_physical_format::wal::WalSegmentArtifactIdentity::new(
+        worth_store_physical_format::wal::WalSegmentId::new(1).unwrap(),
+        worth_store_physical_format::wal::WalSegmentGeneration::new(1).unwrap(),
     );
     inspect_complete_wal_segment(identity, &bytes)
         .expect("resealed outer WAL frame must remain independently valid");

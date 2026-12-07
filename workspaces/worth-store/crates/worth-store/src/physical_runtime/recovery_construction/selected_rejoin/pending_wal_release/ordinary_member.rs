@@ -30,7 +30,7 @@ pub(super) struct MatchedOrdinaryMember {
     group: PhysicalRedoGroupBinding,
     fate: RecoveryOperationFate,
     redo_sha256: [u8; 32],
-    lsn_range: worth_store_wal::WalLsnRange,
+    lsn_range: worth_store_physical_format::wal::WalLsnRange,
     retained_scratch_bytes: u64,
 }
 
@@ -59,7 +59,7 @@ pub(super) struct MemberStamp {
     group: PhysicalRedoGroupBinding,
     fate: RecoveryOperationFate,
     redo_sha256: [u8; 32],
-    lsn_range: Option<worth_store_wal::WalLsnRange>,
+    lsn_range: Option<worth_store_physical_format::wal::WalLsnRange>,
 }
 
 impl MemberStamp {

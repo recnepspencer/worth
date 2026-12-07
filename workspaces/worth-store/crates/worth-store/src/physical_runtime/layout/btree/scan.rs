@@ -87,7 +87,7 @@ impl<'access, 'runtime> PhysicalBTreeIndex<'access, 'runtime> {
 
     fn admit_scan<'index>(
         &'index self,
-        family: worth_store_contracts::DurableArtifactFamilyId,
+        family: worth_store_physical_format::DurableArtifactFamilyId,
         store: worth_store_physical_format::store_namespace::StableStoreIdentity,
         lower: [u8; 24],
         upper: Option<[u8; 24]>,

@@ -10,7 +10,7 @@ use worth_store_physical_format::{
 /// Called only on a verified WAL frame, including frames below checkpoint.
 pub(super) fn observe(
     payload: &[u8],
-    range: worth_store_wal::WalLsnRange,
+    range: worth_store_physical_format::wal::WalLsnRange,
     format: PhysicalRecordFormatDeclaration,
     context: PhysicalBindingDecodingContext,
     obligations: &mut [RetainedExtentCopyObligation],

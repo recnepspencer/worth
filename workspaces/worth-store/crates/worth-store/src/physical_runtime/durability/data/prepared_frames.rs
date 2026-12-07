@@ -1,6 +1,6 @@
 use worth_proof::CanonicalVec;
+use worth_store_physical_format::wal::{LogSequenceNumber, WalLsnRange};
 use worth_store_physical_format::{PhysicalRecordFormatDeclaration, PhysicalRewriteRedo};
-use worth_store_wal::{LogSequenceNumber, WalLsnRange};
 
 use super::page_wal_basis::PageWalStampDenial;
 use super::{

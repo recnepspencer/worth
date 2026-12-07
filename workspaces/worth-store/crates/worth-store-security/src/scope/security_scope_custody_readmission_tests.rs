@@ -213,7 +213,7 @@ fn trust_boundary_category_fact_rejects_wrong_store_aspect_category() {
 }
 
 fn imported_declaration(
-    authority: &worth_store_authority::StoreCurrentAuthorityWitness,
+    authority: &worth_store_physical_format::StoreCurrentAuthorityWitness,
 ) -> StoreRawSecurityScopeDeclaration {
     StoreRawSecurityScopeDeclaration::deserialized_unadmitted(
         authority.physical_witness(),
@@ -226,7 +226,7 @@ fn imported_declaration(
 }
 
 fn exported_declaration(
-    authority: &worth_store_authority::StoreCurrentAuthorityWitness,
+    authority: &worth_store_physical_format::StoreCurrentAuthorityWitness,
 ) -> StoreRawSecurityScopeDeclaration {
     StoreRawSecurityScopeDeclaration::deserialized_unadmitted(
         authority.physical_witness(),
@@ -239,7 +239,7 @@ fn exported_declaration(
 }
 
 fn stale_declaration(
-    authority: &worth_store_authority::StoreCurrentAuthorityWitness,
+    authority: &worth_store_physical_format::StoreCurrentAuthorityWitness,
 ) -> StoreRawSecurityScopeDeclaration {
     StoreRawSecurityScopeDeclaration::deserialized_unadmitted(
         authority.physical_witness(),
@@ -263,7 +263,7 @@ fn expectation() -> StoreSecurityScopeAdmissionExpectation {
 fn trigger(
     crossing: StoreTrustBoundaryCrossing,
     declaration: StoreRawSecurityScopeDeclaration,
-    authority: &worth_store_authority::StoreCurrentAuthorityWitness,
+    authority: &worth_store_physical_format::StoreCurrentAuthorityWitness,
     expectation: StoreSecurityScopeAdmissionExpectation,
 ) -> StoreTrustBoundaryReadmissionTrigger {
     trust_boundary_readmission_trigger(crossing, declaration, authority, expectation)

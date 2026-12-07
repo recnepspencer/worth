@@ -1,17 +1,19 @@
 use worth_foundational::{aspects, AspectValue, InternedString, ScalarAspectType};
 use worth_proof::TransitionOutcome;
-use worth_store_aspect_native::{
+use worth_store_physical_format::require_current_store_authority;
+use worth_store_physical_format::{
     StoreAspectAuthorityInput, StoreAspectBoundaryFact, StoreAspectIdentity,
     StorePhysicalBoundaryWitness,
 };
-use worth_store_authority::require_current_store_authority;
-use worth_store_contracts::{StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE};
+use worth_store_physical_format::{
+    StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
+};
 use worth_store_security::{
     StoreAuthenticityRequirement, StoreAuthenticityRequirementClass, StoreCustodyPosture,
     StoreKeyScope, StoreKeyVersionPosture, StoreRawSecurityScopeDeclaration, StoreTenantScope,
 };
 
-use worth_store_contracts::CorruptionHandoffDamageCase;
+use worth_store_physical_format::CorruptionHandoffDamageCase;
 
 use crate::{
     reject_offline_classification_as_blob_authority, reject_offline_observation_as_blob_authority,
@@ -89,7 +91,9 @@ fn offline_blob_corruption_observation_accepts_only_raw_unadmitted_reports() {
     ));
 }
 
-fn current_authority(identity_key: &str) -> worth_store_authority::StoreCurrentAuthorityWitness {
+fn current_authority(
+    identity_key: &str,
+) -> worth_store_physical_format::StoreCurrentAuthorityWitness {
     require_current_store_authority(boundary_fact(identity_key, "current"))
 }
 

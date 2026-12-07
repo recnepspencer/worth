@@ -1,7 +1,9 @@
 //! Candidate validation and frame-boundary trimming preserve supplied storage.
 
 use super::{PhysicalWalFrameFacts, PhysicalWalInterruptionFacts, SelectedPhysicalWalTailDenial};
-use worth_store_wal::{WalLsnRange, WalSegmentArtifactIdentity, WalSegmentInspection};
+use worth_store_physical_format::wal::{
+    WalLsnRange, WalSegmentArtifactIdentity, WalSegmentInspection,
+};
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct PhysicalWalSegmentCandidate {

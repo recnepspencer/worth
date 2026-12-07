@@ -1,5 +1,5 @@
 use super::*;
-use worth_store_wal::LogSequenceNumber;
+use worth_store_physical_format::wal::LogSequenceNumber;
 
 #[test]
 fn complete_group_carries_each_member_price_fact_once() {
@@ -71,7 +71,8 @@ fn correctly_digested_duplicate_member_or_idempotency_identity_is_rejected() {
 
 #[test]
 fn one_verified_frame_requires_its_four_slot_capacity_before_inspection() {
-    let frame = std::mem::size_of::<worth_store_wal::VerifiedWalFramePayload<'_>>() as u64;
+    let frame =
+        std::mem::size_of::<worth_store_physical_format::wal::VerifiedWalFramePayload<'_>>() as u64;
     let segment = 1_024;
     let too_small = PublicationRoster::new(segment + frame * 3);
     assert_eq!(too_small.admitted_frame_view_count(segment).unwrap(), 0);
@@ -85,7 +86,8 @@ fn one_verified_frame_requires_its_four_slot_capacity_before_inspection() {
 
 #[test]
 fn fifth_frame_requires_old_and_new_doubling_buffers_at_peak() {
-    let frame = std::mem::size_of::<worth_store_wal::VerifiedWalFramePayload<'_>>() as u64;
+    let frame =
+        std::mem::size_of::<worth_store_physical_format::wal::VerifiedWalFramePayload<'_>>() as u64;
     let segment = 1_024;
     assert_eq!(
         PublicationRoster::frame_view_capacity_ceiling(5).unwrap(),

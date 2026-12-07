@@ -1,5 +1,5 @@
-use worth_store_aspect_native::StorePhysicalBoundaryWitness;
-use worth_store_authority::StoreCurrentAuthorityWitness;
+use worth_store_physical_format::StoreCurrentAuthorityWitness;
+use worth_store_physical_format::StorePhysicalBoundaryWitness;
 
 use crate::{
     StoreAuthenticityRequirement, StoreCustodyPosture, StoreKeyScope, StoreKeyVersionPosture,

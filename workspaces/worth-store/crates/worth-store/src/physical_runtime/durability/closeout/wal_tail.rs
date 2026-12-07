@@ -1,4 +1,6 @@
-use worth_store_wal::{LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity};
+use worth_store_physical_format::wal::{
+    LogSequenceNumber, WalLsnRange, WalSegmentArtifactIdentity,
+};
 
 use super::super::wal::inventory::PhysicalWalSegmentInventoryEntry;
 

@@ -26,7 +26,7 @@ class IntegrityDependencyGuardTests(unittest.TestCase):
         self.assertEqual(GUARD.OBSERVER_DEPENDENCIES, {
             "worth-foundational", "worth-store-physical-format", "serde", "serde_json",
         })
-        for owner in ("worth-store", "worth-store-physical-integrity", "worth-store-wal",
+        for owner in ("worth-store", "worth-store-physical-integrity",
                       "worth-store-recovery-runtime", "worth-store-offline-verifier"):
             self.assertNotIn(owner, GUARD.OBSERVER_DEPENDENCIES)
 

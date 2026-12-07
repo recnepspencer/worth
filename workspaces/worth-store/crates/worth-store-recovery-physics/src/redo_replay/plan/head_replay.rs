@@ -3,13 +3,13 @@
 //! selected media; the claimed result blocks remain WAL-chosen, not allocated
 //! again during recovery.
 
+use worth_store_physical_format::wal::WalLsnRange;
 use worth_store_physical_format::{
     DurablePhysicalRootManifest, PersistedPhysicalRecoveryOperation,
     PersistedReleaseCustodyHeadEffectV1, PersistedReleaseHeadTreeClaim,
     PhysicalRecordFormatDeclaration, ReleaseCustodyHeadBlockReferenceV1,
     ReleaseCustodyHeadNodeWriteV1, ReleaseCustodyHeadPathNodeV1,
 };
-use worth_store_wal::WalLsnRange;
 
 use crate::{PhysicalRedoGroupBinding, PhysicalSourceSelection, RecoveryOperationFate};
 

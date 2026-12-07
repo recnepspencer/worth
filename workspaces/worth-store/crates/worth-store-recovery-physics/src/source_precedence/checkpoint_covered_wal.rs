@@ -1,4 +1,6 @@
-use worth_store_wal::{WalLsnRange, WalSegmentArtifactIdentity, WalSegmentInspection};
+use worth_store_physical_format::wal::{
+    WalLsnRange, WalSegmentArtifactIdentity, WalSegmentInspection,
+};
 
 use super::PhysicalWalSegmentCandidate;
 

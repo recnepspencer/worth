@@ -139,7 +139,7 @@ impl AttemptBindingFields<'_> {
     pub(super) fn write(&self, bytes: &mut impl CanonicalBindingEncoding) {
         let lease = self.key.lease();
         let range = self.member.lsn_range();
-        bytes.field(worth_store_wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN);
+        bytes.field(worth_store_physical_format::wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN);
         bytes.field(&self.key.identity().bytes());
         bytes.field(&lease.store_identity().bytes());
         bytes.field(&lease.policy_identity().bytes());

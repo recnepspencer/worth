@@ -1,7 +1,7 @@
 use worth_store_physical_backend::{
     ArtifactTreeFailure, BackendQueueExecutionCompletion, MediaOperationIdentity,
 };
-use worth_store_wal::WalSegmentArtifactIdentity;
+use worth_store_physical_format::wal::WalSegmentArtifactIdentity;
 
 use super::{
     RecoveryCleanupArtifactRevalidationDenial, RecoveryCleanupArtifactRevalidationProgress,

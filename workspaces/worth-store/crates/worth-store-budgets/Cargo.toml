@@ -10,7 +10,6 @@
 
 
 [dependencies]
-worth-store-contracts.workspace = true
 
 [lints]
 workspace = true

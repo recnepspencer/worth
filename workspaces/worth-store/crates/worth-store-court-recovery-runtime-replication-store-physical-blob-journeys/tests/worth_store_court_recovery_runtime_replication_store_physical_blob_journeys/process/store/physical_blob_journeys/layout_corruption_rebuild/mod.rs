@@ -43,7 +43,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         let original = serving
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(key)
             .unwrap()
@@ -74,7 +74,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
     .unwrap();
     let layouts = serving.layouts().unwrap();
     let btree = layouts
-        .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+        .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
         .unwrap();
     assert!(matches!(
         btree.point(key),
@@ -146,7 +146,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         .layouts()
         .unwrap()
         .rebuild(
-            worth_store_contracts::DurableArtifactFamilyId::BlobCatalog,
+            worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog,
             bounded,
             placement(),
             worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(30_000)
@@ -179,7 +179,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         serving
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(key)
             .unwrap()
@@ -210,7 +210,7 @@ fn damaged_catalog_leaf_denies_point_then_rebuilds_from_selected_blob_authority(
         reopened
             .layouts()
             .unwrap()
-            .btree(worth_store_contracts::DurableArtifactFamilyId::BlobCatalog)
+            .btree(worth_store_physical_format::DurableArtifactFamilyId::BlobCatalog)
             .unwrap()
             .point(key)
             .unwrap()
