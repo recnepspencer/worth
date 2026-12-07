@@ -152,7 +152,15 @@ where
                 target, ..
             } => Some(target),
         };
-        let head_move = crate::head_move::planned_fork_head_move(&record.source, target);
+        // Admitted under the recorded destination head, the head the
+        // recovered branch installs with, as a live creation is.
+        let child = crate::identity::readmission::readmit_commit(
+            self.owner_identity(),
+            record.intent.destination.commit,
+        )
+        .ok_or(Denial::OriginalSourceMismatch)?;
+        let head_move =
+            crate::head_move::planned_fork_head_move(&record.source, target).heading(child);
         crate::head_move::admit_head_move(self.state.head_moves.get(), &head_move)
             .map_err(|_| Denial::CrossBranchRefused)
     }

@@ -5,8 +5,10 @@ use super::super::world::*;
 use super::{cut, opened, referenced};
 use std::num::NonZeroUsize;
 use worth_query_decl::facade::application_operation::ApplicationMutationFieldScope;
+use worth_query_host::facade::application_invariants::WorthQueryCrossBranchInstallDenial;
 use worth_query_host::facade::branches::BranchName;
 use worth_query_host::facade::forks::{AuthContext, ForkSpec};
+use worth_query_host::facade::WorthQueryCrossBranchHomeDenial;
 use worth_query_host::SessionGlobalDenial;
 
 const RIGHT: &str = KEYS[1];
@@ -153,4 +155,24 @@ fn deleting_a_global_record_refuses_while_live_branches_reference_its_key() {
             "a deleted setting allows no grant: {refused}"
         );
     }
+}
+
+#[test]
+fn a_refused_second_install_takes_no_custody_of_global_records() {
+    let world = opened(None, true);
+    let (second, _) = super::projection::declare();
+    let refused = world.home.install_cross_branch_projection(&second);
+    assert!(
+        matches!(
+            refused,
+            Err(WorthQueryCrossBranchHomeDenial::Install(
+                WorthQueryCrossBranchInstallDenial::WorldAlreadyAdmitting
+            ))
+        ),
+        "{refused:?}"
+    );
+    let owner = world.session(OWNER);
+    set_right(&owner, false);
+    delete_global(&owner, RIGHT)
+        .expect("only the admitting projection's live counts guard the record");
 }

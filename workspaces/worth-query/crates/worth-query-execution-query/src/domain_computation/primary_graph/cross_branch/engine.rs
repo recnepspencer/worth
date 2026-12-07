@@ -15,9 +15,9 @@ use worth_query_declaration::facade::cross_branch_projection::{
 };
 use worth_relational::facade::history::{BranchId, CommitId};
 use worth_runtime_world::facade::{
-    CompositeCommitIdentity, CrossBranchHeads, HeadMove, HeadMoveDenial, HeadMovePlan,
-    RuntimeWorldHeadMoveProvider, WorldHeadMove, WorldHeadMoveFate, WorldHeadMoveKind,
-    WorldHeadMovePlan, WorldHeadMoveRefusal,
+    CompositeCommitIdentity, CrossBranchHeads, GlobalRelationalWorld, HeadMove, HeadMoveDenial,
+    HeadMovePlan, RuntimeWorldHeadMoveProvider, WorldHeadMove, WorldHeadMoveFate,
+    WorldHeadMoveKind, WorldHeadMovePlan, WorldHeadMoveRefusal,
 };
 
 type Contribution<P> = <P as WorthCrossBranchProjectionSpec>::Contribution;
@@ -36,6 +36,9 @@ pub trait CrossBranchGlobalPort: std::fmt::Debug + Send + Sync + RefUnwindSafe {
     /// Judges at one global revision. Implementations may judge on another
     /// thread, outside the caller's execution lease.
     fn with_global(&self, judge: &mut GlobalJudge<'_>) -> Result<(), CrossBranchInvariantRefusal>;
+
+    /// Whether this port reads exactly `world`.
+    fn reads(&self, world: &GlobalRelationalWorld) -> bool;
 }
 
 pub(super) struct State<P: WorthCrossBranchProjectionSpec> {

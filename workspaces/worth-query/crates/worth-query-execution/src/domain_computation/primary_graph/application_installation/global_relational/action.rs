@@ -188,7 +188,7 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
                 creation_key,
             } => {
                 if !action.edits.deletes().is_empty() {
-                    pins = self.pin_custody(request, selected, entity, &authorization.scope)?;
+                    self.pin_custody(request, selected, entity, &authorization.scope, &mut pins)?;
                 }
                 self.stage(action.edits, entity, creation_key, authorization.scope)?
             }

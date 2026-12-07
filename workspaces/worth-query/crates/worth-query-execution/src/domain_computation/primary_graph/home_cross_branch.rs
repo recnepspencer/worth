@@ -110,12 +110,7 @@ where
     let heads = rebuild_heads::<P>(rebuilt).map_err(Denial::Rebuild)?;
     let checked = verify_journal::<P>(&heads, journaled).map_err(Denial::Rebuild)?;
     let port: Arc<dyn CrossBranchGlobalPort> = match global {
-        Some(global) => {
-            if projection.key_scope_names().is_some() {
-                global.register_cross_branch_custody(projection.clone());
-            }
-            global.cross_branch_reads()
-        }
+        Some(global) => global.cross_branch_reads(),
         None => Arc::new(
             worth_query_execution_query::facade::primary_graph::cross_branch::NoGlobalRecords,
         ),
@@ -128,6 +123,9 @@ where
         .install_head_move_provider(projection.clone())
     {
         return Err(Denial::WorldAlreadyAdmitting);
+    }
+    if let Some(global) = global.filter(|_| projection.key_scope_names().is_some()) {
+        global.register_cross_branch_custody(projection.clone());
     }
     Ok(checked)
 }

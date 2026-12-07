@@ -26,16 +26,19 @@ impl<S> GlobalQueryApplication<S> {
 }
 
 impl<S: ApplicationSchema> GlobalQueryApplication<S> {
-    /// Pins every projection key the deleted `scope` record holds. Called
-    /// under the global write: pinning never blocks, so a projection busy
-    /// settling a head move refuses the deletion for a retry instead.
+    /// Pins every projection key the deleted `scope` record holds into the
+    /// caller's `pins`, which outlive the global write: a pin is released only
+    /// after the write, even when a later pin refuses. Called under the
+    /// global write, pinning never blocks, so a projection busy settling a
+    /// head move refuses the deletion for a retry instead.
     pub(super) fn pin_custody(
         &self,
         request: &ExecutionRequest<'_, '_>,
         selected: &GlobalRelationalRead<'_>,
         entity: &str,
         scope: &AuthorizedScope,
-    ) -> Result<Vec<CrossBranchCustodyPin>, GlobalQueryDenial> {
+        pins: &mut Vec<CrossBranchCustodyPin>,
+    ) -> Result<(), GlobalQueryDenial> {
         use GlobalQueryDenial as Denial;
         let custody = self
             .custody
@@ -43,7 +46,6 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clone();
-        let mut pins = Vec::new();
         for custody in &custody {
             let Some((scope_entity, aspect, field)) = custody.key_scope_names() else {
                 continue;
@@ -71,6 +73,6 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
                 }
             }
         }
-        Ok(pins)
+        Ok(())
     }
 }

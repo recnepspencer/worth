@@ -58,6 +58,10 @@ impl<S: ApplicationSchema> GlobalQueryApplication<S> {
     {
         use GlobalQueryDenial as Denial;
         let ability = <Spec<R> as CrossBranchProjectionDeclaration>::ABILITY;
+        // Another Home's projection never answers this Home's principals.
+        if !projection.installed_on(&self.world) {
+            return Err(Denial::AuthorizationDenied);
+        }
         let (names, value) = projection
             .key_record(key)
             .ok_or(Denial::AuthorizationDenied)?;

@@ -100,3 +100,29 @@ fn a_confined_principal_observes_identical_results_whether_or_not_a_secret_branc
         "the two Homes really differ for a principal holding the ability"
     );
 }
+
+#[test]
+fn a_principal_authorized_on_one_home_cannot_read_another_homes_projection() {
+    let own = paired(false);
+    let other = paired(true);
+    let session = own.world.session(READER);
+    assert_eq!(
+        session
+            .global()
+            .cross_branch(&own.world.projection, &LEFT.to_owned())
+            .expect("the reader holds the ability on its own Home")
+            .referenced_by,
+        0,
+        "no branch of its own Home enables the left grant"
+    );
+    let foreign = session
+        .global()
+        .cross_branch(&other.world.projection, &LEFT.to_owned());
+    assert!(
+        matches!(
+            foreign,
+            Err(SessionGlobalDenial::CrossBranchDisclosureDenied)
+        ),
+        "another Home's projection answers no principal of this one: {foreign:?}"
+    );
+}

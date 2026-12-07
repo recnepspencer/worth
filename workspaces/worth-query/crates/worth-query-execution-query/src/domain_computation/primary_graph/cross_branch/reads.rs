@@ -10,7 +10,7 @@ use worth_foundational::facade::AspectValue;
 use worth_query_declaration::facade::cross_branch_projection::{
     CrossBranchInvariantRefusal, WorthCrossBranchProjectionSpec,
 };
-use worth_runtime_world::facade::HeadMoveDenial;
+use worth_runtime_world::facade::{GlobalRelationalWorld, HeadMoveDenial};
 
 /// A unique global field by `(entity, aspect, field)`.
 pub(crate) type KeyField = (&'static str, &'static str, &'static str);
@@ -30,6 +30,10 @@ pub trait CrossBranchProjectionReads {
     /// record and the stored value naming the key, if the projection is keyed.
     fn key_record(&self, key: &Key<Self::Projection>) -> Option<(KeyField, AspectValue)>;
 
+    /// Whether the projection is installed on the Home whose global records
+    /// are `world`, and so judges that Home's head moves.
+    fn installed_on(&self, world: &GlobalRelationalWorld) -> bool;
+
     /// Reads `key` from the installed heads. The caller has already decided
     /// that the reader may see it.
     fn read_key(
@@ -44,6 +48,10 @@ impl<P: WorthCrossBranchProjectionSpec> CrossBranchProjectionReads
     for WorthQueryCrossBranchProjection<P>
 {
     type Projection = P;
+
+    fn installed_on(&self, world: &GlobalRelationalWorld) -> bool {
+        self.global.get().is_some_and(|port| port.reads(world))
+    }
 
     fn key_record(&self, key: &Key<P>) -> Option<(KeyField, AspectValue)> {
         let scope = self.key_scope.as_ref()?;
