@@ -60,15 +60,7 @@ pub fn decode_wal_frame_v1_header(
 pub(super) fn decode_unverified_wal_frame_v1_header(
     header: &[u8; WAL_FRAME_V1_HEADER_BYTES],
 ) -> Result<UnverifiedWalFrameV1Header, WalFrameV1Denial> {
-    if &header[..8] == RETIRED_MAGIC {
-        return Err(WalFrameV1Denial::UnsupportedStoreFormatVersion {
-            found: read_u16(header, 8),
-            supported: STORE_FORMAT_VERSION,
-        });
-    }
-    if &header[..8] != MAGIC {
-        return Err(WalFrameV1Denial::WrongMagic);
-    }
+    admit_magic_prefix(header)?;
     let version = read_u16(header, 8);
     if version != WAL_FRAME_V1_VERSION {
         return Err(WalFrameV1Denial::UnsupportedVersion(version));
@@ -92,6 +84,24 @@ pub(super) fn decode_unverified_wal_frame_v1_header(
                 .expect("fixed seal"),
         ),
     })
+}
+
+/// An interrupted header must be a prefix of the current envelope. Refuse
+/// retired magic even when a full header did not survive.
+pub(crate) fn admit_magic_prefix(bytes: &[u8]) -> Result<(), WalFrameV1Denial> {
+    if bytes.starts_with(RETIRED_MAGIC) {
+        let found = bytes.get(8..10).map_or(0, |version| {
+            u16::from_le_bytes(version.try_into().expect("fixed version width"))
+        });
+        return Err(WalFrameV1Denial::UnsupportedStoreFormatVersion {
+            found,
+            supported: STORE_FORMAT_VERSION,
+        });
+    }
+    if !MAGIC.starts_with(&bytes[..bytes.len().min(MAGIC.len())]) {
+        return Err(WalFrameV1Denial::WrongMagic);
+    }
+    Ok(())
 }
 
 impl UnverifiedWalFrameV1Header {

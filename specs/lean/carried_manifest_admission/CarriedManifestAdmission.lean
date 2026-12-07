@@ -83,7 +83,7 @@ Model.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/free_space_routing/reader.rs:262-272 sha256:de940608255c794d5451131b95fe4829de3f071c4aac7a7da8ac694526f8208c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/carried_manifest_slot.rs:1-28 sha256:f19db7f582aaf80bf080220037cb84b918989f167a65e40c2449401c854ff11d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:50-76 sha256:7467bedd4d6a9d77e2d25c7059884c78df7b9a7c2c0fa1dba2cd8a0ce82f4cea
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:174-263 sha256:19514f06f981cd54865c5bca7ea041f58c8506a3e29031abacffcc6925d113d0
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:174-263 sha256:c314e2ac7b031c48df55dafdb91888f83edae6ee258f0d1c2762c7e02b178ff6
 
 namespace CarriedManifestAdmission
 

@@ -35,7 +35,7 @@ pub(in crate::physical_runtime) use current_root_owner::{
     AdmittedFailedIngestDrop, AdmittedManifestResidueRetirement, AdmittedReleasedGenerationDrop,
     CheckpointCertificateFrame, CheckpointCustodyCandidate, CheckpointCustodyDenial,
     CheckpointCustodyOrigin, CleanReopenCheckpointCustody, CommittedDrainDelegation,
-    CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
+    CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation, CommittedRootMembers,
     ManifestResidueDisplacement, ManifestResidueProof, PhysicalBlobReclaimAdmissionDenial,
     PhysicalBlobSessionClaim, PhysicalBlobSessionClaimDenial, PhysicalBlobTerminalAdmissionDenial,
     PhysicalCurrentRootOwner, PhysicalReclaimAttempt, PhysicalReconciledReclaimDescriptorFate,

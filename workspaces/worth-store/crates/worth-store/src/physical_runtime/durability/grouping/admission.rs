@@ -49,6 +49,22 @@ pub struct PhysicalDurabilityGroupBasis {
     member_count: NonZeroU32,
 }
 
+impl PhysicalDurabilityGroupBasis {
+    pub(in crate::physical_runtime) fn reopened(
+        first: &crate::physical_runtime::durability::PersistedPhysicalMutationAttemptBinding,
+        encoded_bytes: u64,
+    ) -> Self {
+        let binding = first.group();
+        Self {
+            identity: binding.group,
+            membership: binding.membership,
+            aggregate_bytes: encoded_bytes,
+            oldest_queue_age: 0,
+            member_count: binding.member_count,
+        }
+    }
+}
+
 pub struct AdmittedPhysicalDurabilityGroup {
     basis: PhysicalDurabilityGroupBasis,
     members: NonEmpty<AdmittedPhysicalDurabilityGroupMember>,

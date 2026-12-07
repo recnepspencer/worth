@@ -53,7 +53,10 @@ fn compaction_rebuild_rejects_reordered_records_and_independent_bounds() {
     live_bounded.consume_compaction_record(&records[0]).unwrap();
     assert_eq!(
         live_bounded.consume_compaction_record(&records[1]),
-        Err(PhysicalIdempotencyReopenFailure::LiveBindingLimitExceeded)
+        Err(PhysicalIdempotencyReopenFailure::LiveBindingLimitExceeded {
+            observed: 2,
+            cap: 1
+        })
     );
 
     let pending_one = idempotency_policy(1, 4);
@@ -63,7 +66,12 @@ fn compaction_rebuild_rejects_reordered_records_and_independent_bounds() {
         .unwrap();
     assert_eq!(
         pending_bounded.consume_compaction_record(&records[1]),
-        Err(PhysicalIdempotencyReopenFailure::PendingUnresolvedLimitExceeded)
+        Err(
+            PhysicalIdempotencyReopenFailure::PendingUnresolvedLimitExceeded {
+                observed: 2,
+                cap: 1
+            }
+        )
     );
     fixture.media.close();
 }
@@ -204,7 +212,10 @@ fn committed_wal_history_beyond_the_pending_bound_reopens_with_both_bounds_intac
     assert_eq!(
         refused,
         Some(Err(
-            PhysicalIdempotencyReopenFailure::LiveBindingLimitExceeded
+            PhysicalIdempotencyReopenFailure::LiveBindingLimitExceeded {
+                observed: 5,
+                cap: 4
+            }
         ))
     );
     fixture.media.close();

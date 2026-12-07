@@ -3,12 +3,12 @@ use worth_store_physical_format::wal::{
     WalAppendFrontier, WalSegmentArtifactIdentity, WalSegmentScanRecord, WalTopologyScan,
 };
 
+use crate::physical_runtime::recovery::replay_wal::WalReplay;
 use crate::physical_runtime::PhysicalWalPolicy;
 
 use super::{
     PhysicalWalBindingReopenCutoff, PhysicalWalOpenFailure, PhysicalWalSegmentInventory,
-    PhysicalWalSegmentInventoryUpdateDenial, ReopenedPhysicalWalInventory,
-    ReopenedPhysicalWalMember,
+    ReopenedPhysicalWalInventory, ReopenedPhysicalWalMember,
 };
 
 mod checkpoint_cutoff;
@@ -16,11 +16,13 @@ mod empty;
 mod interrupted_active_tail;
 mod manifest_residue;
 mod paths;
+mod repair;
+mod segment_bytes;
 mod tier_epoch;
 mod trailing_empty_segment;
 use checkpoint_cutoff::require_checkpoint_cutoff_within_retained_wal;
 use empty::empty_inventory;
-use paths::{artifact, map_listing_failure, wal_directory};
+use paths::{artifact, map_inventory_failure, wal_directory};
 
 pub(in crate::physical_runtime) fn reopen_wal_inventory(
     media: &QualifiedFilesystemMedia,
@@ -29,19 +31,20 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
     binding_context: crate::physical_runtime::durability::PhysicalBindingDecodingContext,
     reopen_grant: &worth_store_buffer_pool::OperationAllocationGrant,
+    mut recovery: Option<&mut WalReplay>,
 ) -> Result<ReopenedPhysicalWalInventory, PhysicalWalOpenFailure> {
     if reopen_grant.scope() != worth_store_buffer_pool::PhysicalOperationAllocationScope::Recovery {
         return Err(PhysicalWalOpenFailure::ReopenAllocationRejected);
     }
     let directory = wal_directory();
     let tree = media.artifact_tree();
-    paths::ensure_wal_directory(&tree, &directory)?;
-    let inventory_limit = usize::try_from(policy.segment_inventory_limit().get().get())
-        .map_err(|_| PhysicalWalOpenFailure::InventoryLimitExceeded)?;
-    let names = tree
-        .list_file_names_bounded(&directory, inventory_limit)
-        .map_err(map_listing_failure)?;
+
+    if let Some(replay) = &mut recovery {
+        replay.checkpoint_cutoff = cutoff.lsn().map(|lsn| lsn.get());
+    }
+    let names = paths::list_segments(&tree, &directory, policy, recovery.as_deref_mut())?;
     if names.is_empty() {
+        empty::require_unpublished_origin(recovery.as_deref())?;
         return empty_inventory(&directory, cutoff, record_format);
     }
 
@@ -55,8 +58,16 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     segments.sort_unstable();
     let trailing_empty = trailing_empty_segment::separate(&tree, &directory, &mut segments)?;
     if segments.is_empty() {
+        if let Some(replay) = &mut recovery {
+            replay.location = (
+                worth_store_physical_format::wal::WAL_ORIGIN.segment().get(),
+                0,
+            );
+        }
+        empty::require_unpublished_origin(recovery.as_deref())?;
         let inventory = empty_inventory(&directory, cutoff, record_format)?;
-        return trailing_empty_segment::remove_origin(&tree, trailing_empty).map(|()| inventory);
+        repair::apply(&tree, recovery, None, None, trailing_empty)?;
+        return Ok(inventory);
     }
 
     let byte_limit = policy.segment_byte_limit().get().get();
@@ -85,37 +96,24 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     let mut semantic_failure = None;
     let mut retained_released_drop = false;
     for identity in segments.iter().copied() {
+        let before = recovery.as_ref().map_or(0, |replay| replay.members.len());
+        if let Some(recovery) = &mut recovery {
+            recovery.location = (identity.segment().get(), 0);
+        }
         let artifact = artifact(&directory, identity);
-        let byte_count = tree
-            .file_length(&artifact)
-            .map_err(PhysicalWalOpenFailure::Media)?;
-        if byte_count == 0 {
-            return Err(PhysicalWalOpenFailure::EmptySegment);
-        }
-        if byte_count > byte_limit {
-            return Err(PhysicalWalOpenFailure::SegmentByteLimitExceeded {
-                admitted: byte_limit,
-                observed: byte_count,
-            });
-        }
-        // The exact on-disk length, not the policy maximum, is the live
-        // segment buffer reserve during this sequential inspection.
-        publication_roster.admitted_frame_view_count(byte_count)?;
-        let allocation = usize::try_from(byte_count)
-            .map_err(|_| PhysicalWalOpenFailure::SegmentAllocationRejected)?;
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(allocation)
-            .map_err(|_| PhysicalWalOpenFailure::SegmentAllocationRejected)?;
-        bytes.resize(allocation, 0);
-        tree.read_exact_at(&artifact, 0, &mut bytes)
-            .map_err(PhysicalWalOpenFailure::Media)?;
+        let retained = recovery
+            .as_ref()
+            .map_or(0, |replay| replay.retained_bytes());
+        let (bytes, frame_limit) =
+            segment_bytes::read(&tree, &artifact, byte_limit, &publication_roster, retained)?;
+        let byte_count = bytes.len() as u64;
         let admitted = interrupted_active_tail::inspect(
             identity,
             &artifact,
             &bytes,
-            identity == active_identity,
-            publication_roster.admitted_frame_view_count(byte_count)?,
+            identity == active_identity && (recovery.is_none() || trailing_empty.is_none()),
+            frame_limit,
+            recovery.as_deref_mut(),
         )?;
         let (verified, repair) = match admitted {
             interrupted_active_tail::ActiveTailInspection::Verified {
@@ -123,14 +121,21 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                 interrupted_tail,
             } => (prefix, interrupted_tail),
             interrupted_active_tail::ActiveTailInspection::InterruptedStart(candidate) => {
-                let previous = inspections
-                    .last()
-                    .ok_or(PhysicalWalOpenFailure::SegmentInspection(
-                        worth_store_physical_format::wal::WalArtifactStoreDenial::InvalidFrame,
-                    ))?
-                    .identity();
-                interrupted_segment = Some(candidate.admit_after(previous)?);
-                break;
+                if let Some(previous) = inspections.last() {
+                    interrupted_segment = Some(candidate.admit_after(previous.identity())?);
+                    break;
+                }
+                if recovery.is_some()
+                    && identity == worth_store_physical_format::wal::WAL_ORIGIN.artifact()
+                {
+                    empty::require_unpublished_origin(recovery.as_deref())?;
+                    let inventory = empty_inventory(&directory, cutoff, record_format)?;
+                    repair::apply(&tree, recovery, None, Some(candidate.admit_origin()), None)?;
+                    return Ok(inventory);
+                }
+                return Err(PhysicalWalOpenFailure::SegmentInspection(
+                    worth_store_physical_format::wal::WalArtifactStoreDenial::InvalidFrame,
+                ));
             }
         };
         if let Some(repair) = repair {
@@ -148,6 +153,9 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                 .ok_or(PhysicalWalOpenFailure::CounterOverflow)?;
             if semantic_failure.is_some() {
                 continue;
+            }
+            if let Some(recovery) = &mut recovery {
+                recovery.location.1 = offset;
             }
             let semantic_observation = (|| -> Result<(), PhysicalWalOpenFailure> {
                 if worth_store_physical_format::payload_is_extent_copy_any(frame.payload()) {
@@ -253,6 +261,7 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                     binding_context,
                     byte_count,
                     active_frame_views_bytes,
+                    recovery.as_deref_mut(),
                 )? && cutoff
                     .lsn()
                     .is_none_or(|lsn| frame.lsn_range().start() >= lsn);
@@ -275,13 +284,18 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
             })();
             if let Err(failure) = semantic_observation {
                 if failure == PhysicalWalOpenFailure::MemberPayloadRejected {
-                    semantic_failure = Some(failure);
+                    semantic_failure = Some((failure, identity.segment().get(), offset));
                 } else {
                     return Err(failure);
                 }
             }
         }
         let inspection = verified.inspection();
+        if let Some(replay) = &mut recovery
+            && replay.members.len() != before
+        {
+            replay.replayed_segments.push(artifact);
+        }
         total_frames = total_frames
             .checked_add(inspection.frame_count())
             .ok_or(PhysicalWalOpenFailure::CounterOverflow)?;
@@ -305,7 +319,10 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     WalTopologyScan::from_segment_scan(scans)
         .admit_replay_cursor(generation)
         .map_err(|denial| PhysicalWalOpenFailure::Topology(denial.kind()))?;
-    if let Some(failure) = semantic_failure {
+    if let Some((failure, segment, offset)) = semantic_failure {
+        if let Some(recovery) = &mut recovery {
+            recovery.location = (segment, offset);
+        }
         return Err(failure);
     }
     let active = inspections
@@ -324,15 +341,13 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
         PhysicalWalSegmentInventory::from_reopened(inspections).map_err(map_inventory_failure)?;
     let publication_groups = publication_roster.finish()?;
     require_checkpoint_cutoff_within_retained_wal(cutoff, &segment_inventory, active_lsn_end)?;
-    if let Some(interrupted_tail) = interrupted_tail {
-        interrupted_tail.truncate_durably(&tree)?;
-    }
-    if let Some(interrupted_segment) = interrupted_segment {
-        interrupted_segment.remove_durably(&tree)?;
-    }
-    if let Some(trailing_empty) = trailing_empty {
-        trailing_empty.remove_durably(&tree)?;
-    }
+    repair::apply(
+        &tree,
+        recovery,
+        interrupted_tail,
+        interrupted_segment,
+        trailing_empty,
+    )?;
     let requires_inspection =
         cutoff.lsn().is_none() && !segment_inventory.retains_canonical_wal_origin();
     Ok(ReopenedPhysicalWalInventory {
@@ -381,19 +396,4 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
         retirement_locations,
         retained_maintenance,
     })
-}
-
-fn map_inventory_failure(
-    denial: PhysicalWalSegmentInventoryUpdateDenial,
-) -> PhysicalWalOpenFailure {
-    use worth_store_physical_format::wal::WalTopologyDenialKind as Kind;
-    let kind = match denial {
-        PhysicalWalSegmentInventoryUpdateDenial::ArtifactOrder => Kind::StaleSegment,
-        PhysicalWalSegmentInventoryUpdateDenial::GenerationMismatch => Kind::WrongGeneration,
-        PhysicalWalSegmentInventoryUpdateDenial::LsnDiscontinuity => Kind::Gap,
-        PhysicalWalSegmentInventoryUpdateDenial::ByteCountOverflow => {
-            return PhysicalWalOpenFailure::CounterOverflow;
-        }
-    };
-    PhysicalWalOpenFailure::Topology(kind)
 }

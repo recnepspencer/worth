@@ -9,12 +9,12 @@ use worth_store_physical_backend::{
 use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 mod family_lifecycle;
-mod layout;
+pub(in crate::physical_runtime) mod layout;
 
 use layout::RecordArtifactDirectories;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::physical_runtime::record_serving) enum RecordFamilyInventory {
+pub(in crate::physical_runtime) enum RecordFamilyInventory {
     ProvenAbsent,
     Published,
     Residue,

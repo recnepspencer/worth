@@ -340,3 +340,5 @@ impl PhysicalMutationIdempotencyRegistry {
 #[cfg(test)]
 #[path = "registry/tests.rs"]
 mod tests;
+
+mod recovered_completion;

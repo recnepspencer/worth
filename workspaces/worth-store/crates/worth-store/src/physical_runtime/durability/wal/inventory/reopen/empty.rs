@@ -43,3 +43,12 @@ pub(super) fn empty_inventory(
 
 #[cfg(test)]
 mod tests;
+
+pub(super) fn require_unpublished_origin(
+    recovery: Option<&crate::physical_runtime::recovery::replay_wal::WalReplay>,
+) -> Result<(), PhysicalWalOpenFailure> {
+    if recovery.is_some_and(|replay| replay.base_generation > 1) {
+        return Err(PhysicalWalOpenFailure::PublishedRootWithoutWal);
+    }
+    Ok(())
+}

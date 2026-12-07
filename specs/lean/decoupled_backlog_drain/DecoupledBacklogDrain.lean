@@ -17,7 +17,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:143-152 sha256:3b7ac93ac5e6a6887bc90c98a26e6533b61f158153f078aa93d793b9bb769f7d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture.rs:147-172 sha256:a5e0d7063310fe49f2ebec4e7aa81f3c88d497d84af294723ec1d2bfb254cedf
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/checkpoint/capture/execution.rs:27-60 sha256:86dd58dd732032f8e25bb9e8d74728923257d256d03f4ffaafef5143b49ca3cd
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:139-212 sha256:b666579df095a47a5bcac81b24e68d7b03d303a0f5daffd1f656414678e70574
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:139-212 sha256:3b151952df4c8e9f822fe06080ef91f1081fcfceba6b1ae12861c1913bde9af6
 /-
 A Home's backlog drainer publishes the WAL-first committed backlog on its own
 thread, beside the upkeep thread's checkpoint.

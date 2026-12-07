@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::indeterminate;
 use crate::physical_runtime::durability::{
-    CommittedRootDelta, CommittedRootInstallation, PhysicalMutationCheckpoint,
+    CommittedRootDelta, CommittedRootInstallation, CommittedRootMembers, PhysicalMutationCheckpoint,
 };
 use crate::physical_runtime::record_serving::publication::director::committed_staging::{
     discard, StagingFailure,
@@ -176,7 +176,7 @@ impl RecordPublicationDirector {
             delta: CommittedRootDelta {
                 identity: transition.identity(),
                 group,
-                members,
+                members: CommittedRootMembers::Live(members),
                 source_root,
                 root,
                 metadata_bytes,

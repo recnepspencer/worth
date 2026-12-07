@@ -126,6 +126,10 @@ pub struct PhysicalIndexScanBudget {
 }
 
 impl PhysicalIndexScanBudget {
+    pub(in crate::physical_runtime) const fn recovery_pages(maximum_pages: u64) -> Self {
+        Self { maximum_pages }
+    }
+
     pub fn pages(maximum_pages: u64) -> Result<Self, PhysicalIndexScanRequestDenial> {
         if maximum_pages == 0 {
             return Err(PhysicalIndexScanRequestDenial::ZeroPageBudget);

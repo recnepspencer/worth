@@ -1,4 +1,6 @@
-use worth_store_physical_backend::{ArtifactTreeDirectory, QualifiedFilesystemMedia};
+use worth_store_physical_backend::{
+    ArtifactTreeDirectory, ArtifactTreeFile, QualifiedFilesystemMedia,
+};
 use worth_store_physical_format::{
     physical_work_obligation::PHYSICAL_WORK_OBLIGATION_V6_RECORD_BYTES,
     store_namespace::StableStoreIdentity,
@@ -9,7 +11,7 @@ use super::{
     integrity_admission::{admit_bounded_obligation, scope_from_pending_name},
     observation::{
         PhysicalWorkRecoveryAdmissionCounters, PhysicalWorkRecoveryAdmissionObservation,
-        PhysicalWorkRecoveryIngressRejection,
+        PhysicalWorkRecoveryIngressRejection, PhysicalWorkRecoveryObservationSubject,
     },
     PhysicalWorkRecoveryLocator,
 };
@@ -165,6 +167,38 @@ impl PhysicalEffectRecoveryInventory {
         })
     }
 
+    /// The current catalog and its verified WAL suffix decide which root
+    /// survived a dead publication. Carry only the markers whose effects
+    /// that decision settles. A damaged journal never authorizes deletion.
+    pub(in crate::physical_runtime) fn take_root_publication_markers(
+        &mut self,
+    ) -> Vec<ArtifactTreeFile> {
+        if self.evidence_damaged() {
+            return Vec::new();
+        }
+        let directory = journal_directory();
+        let mut removed = Vec::new();
+        let mut remaining = Vec::new();
+        let mut retained_observations = Vec::new();
+        let obligations = std::mem::take(&mut self.obligations).into_vec();
+        let observations = std::mem::take(&mut self.observations).into_vec();
+        for (locator, observation) in obligations.into_iter().zip(observations) {
+            if is_root_publication_marker(locator)
+                && let PhysicalWorkRecoveryObservationSubject::PendingFile(name) =
+                    observation.subject()
+                && let Ok(file) = directory.file(name.as_ref())
+            {
+                removed.push(file);
+            } else {
+                remaining.push(locator);
+                retained_observations.push(observation);
+            }
+        }
+        self.obligations = remaining.into_boxed_slice();
+        self.observations = retained_observations.into_boxed_slice();
+        removed
+    }
+
     pub(in crate::physical_runtime) fn obligations(&self) -> &[PhysicalWorkRecoveryLocator] {
         &self.obligations
     }
@@ -184,4 +218,14 @@ impl PhysicalEffectRecoveryInventory {
     ) -> PhysicalWorkRecoveryAdmissionCounters {
         self.counters
     }
+}
+
+fn is_root_publication_marker(locator: PhysicalWorkRecoveryLocator) -> bool {
+    locator.family() == super::super::PhysicalWorkOperationFamily::RootPublication
+        && matches!(
+            locator.target(),
+            super::PhysicalWorkRecoveryTarget::CatalogReplacement(
+                worth_store_physical_format::RecordArtifactFile::CatalogCandidate { .. }
+            ) | super::PhysicalWorkRecoveryTarget::RecordNamespaceSynchronization
+        )
 }

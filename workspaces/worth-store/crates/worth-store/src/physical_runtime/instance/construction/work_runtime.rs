@@ -76,6 +76,28 @@ pub(super) fn prepare_work_runtime(
 }
 
 impl PreparedPhysicalWorkRuntime {
+    pub(super) fn take_interrupted_root_publications(
+        &mut self,
+    ) -> Result<
+        Vec<worth_store_physical_backend::ArtifactTreeFile>,
+        crate::physical_runtime::RecoveryWorkReason,
+    > {
+        let markers = self.recovery.take_root_publication_markers();
+        if self.recovery.evidence_damaged() {
+            return Err(crate::physical_runtime::RecoveryWorkReason::DamagedJournal);
+        }
+        if let Some(obligation) = self.recovery.obligations().first() {
+            return Err(
+                crate::physical_runtime::RecoveryWorkReason::UnresolvedObligation {
+                    family: obligation.family(),
+                    target: obligation.target(),
+                },
+            );
+        }
+        self.health = ServingHealth::new(false);
+        Ok(markers)
+    }
+
     pub(super) fn admit_publication_residue(
         &self,
         admission: super::retirement_residue::PublicationResidueAdmission,

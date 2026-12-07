@@ -15,6 +15,7 @@ pub(in crate::physical_runtime) use clean_reopen::{
 };
 pub(in crate::physical_runtime) use committed_overlay::{
     CommittedDrainDelegation, CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
+    CommittedRootMembers,
 };
 mod construction;
 mod displaced;

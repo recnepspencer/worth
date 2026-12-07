@@ -3,6 +3,9 @@ use crate::physical_runtime::{
     PhysicalRecordFormatMismatch, RecordBootstrapDenial, RecordServingRebindReason,
     UnsupportedPhysicalRecordFormat,
 };
+use worth_store_physical_format::integrity::{
+    PhysicalIntegrityVersionAxis, UnsupportedPhysicalIntegrityVersion,
+};
 
 pub(super) fn classify_catalog(
     denial: crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial,
@@ -33,12 +36,10 @@ pub(super) fn classify_catalog(
             )
         }
         ResidentIntegrityAdmissionDenial::Validation(
-            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unsupported(unsupported),
-        ) if unsupported.axis()
-            == worth_store_physical_format::integrity::PhysicalIntegrityVersionAxis::PhysicalFormat =>
-        {
-            unsupported_format(unsupported.observed())
-        }
+            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unsupported(
+                unsupported,
+            ),
+        ) if record_version_axis(unsupported.axis()) => unsupported_format(unsupported),
         _ => BootstrapTransitionFailure::Denied(RecordBootstrapDenial::CatalogDamaged),
     }
 }
@@ -46,16 +47,12 @@ pub(super) fn classify_catalog(
 pub(super) fn classify_root(
     denial: crate::physical_runtime::RootProtocolAdmissionDenial,
 ) -> BootstrapTransitionFailure {
-    use worth_store_physical_format::integrity::{
-        PhysicalIntegrityRejection, PhysicalIntegrityVersionAxis,
-    };
+    use worth_store_physical_format::integrity::PhysicalIntegrityRejection;
 
     match denial {
         crate::physical_runtime::RootProtocolAdmissionDenial::Validation(
             PhysicalIntegrityRejection::Unsupported(unsupported),
-        ) if unsupported.axis() == PhysicalIntegrityVersionAxis::PhysicalFormat => {
-            unsupported_format(unsupported.observed())
-        }
+        ) if record_version_axis(unsupported.axis()) => unsupported_format(unsupported),
         _ => BootstrapTransitionFailure::Denied(RecordBootstrapDenial::CurrentRootDamaged),
     }
 }
@@ -75,16 +72,32 @@ pub(super) fn classify_free_space(
         }
         crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial::Validation(
             worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unsupported(unsupported),
-        ) if unsupported.axis()
-            == worth_store_physical_format::integrity::PhysicalIntegrityVersionAxis::PhysicalFormat =>
+        ) if record_version_axis(unsupported.axis()) =>
         {
-            unsupported_format(unsupported.observed())
+            unsupported_format(unsupported)
         }
         _ => BootstrapTransitionFailure::Denied(RecordBootstrapDenial::FreeSpaceManifestDamaged),
     }
 }
 
-fn unsupported_format(observed: u32) -> BootstrapTransitionFailure {
+fn record_version_axis(axis: PhysicalIntegrityVersionAxis) -> bool {
+    matches!(
+        axis,
+        PhysicalIntegrityVersionAxis::StoreFormat
+            | PhysicalIntegrityVersionAxis::EnvelopeSchema
+            | PhysicalIntegrityVersionAxis::PhysicalFormat
+    )
+}
+
+fn unsupported_format(
+    unsupported: UnsupportedPhysicalIntegrityVersion,
+) -> BootstrapTransitionFailure {
+    let observed = unsupported.observed();
+    if unsupported.axis() != PhysicalIntegrityVersionAxis::PhysicalFormat {
+        return BootstrapTransitionFailure::Denied(
+            RecordBootstrapDenial::UnsupportedStoreEnvelopeVersion(observed),
+        );
+    }
     BootstrapTransitionFailure::Denied(RecordBootstrapDenial::UnsupportedPhysicalRecordFormat(
         UnsupportedPhysicalRecordFormat::new(
             worth_store_physical_format::PhysicalRecordFormatDenial::UnsupportedVersion(

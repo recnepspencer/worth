@@ -108,7 +108,7 @@ impl Drop for CommittedInstallFence {
 pub(in crate::physical_runtime) struct CommittedRootDelta {
     pub(in crate::physical_runtime) identity: PhysicalRootPublicationIdentity,
     pub(in crate::physical_runtime) group: PhysicalDurabilityGroupBasis,
-    pub(in crate::physical_runtime) members: NonEmpty<RootPublicationPhysicalMutationMember>,
+    pub(in crate::physical_runtime) members: CommittedRootMembers,
     pub(in crate::physical_runtime) source_root: DurablePhysicalRootManifest,
     pub(in crate::physical_runtime) root: DurablePhysicalRootManifest,
     pub(in crate::physical_runtime) metadata_bytes: Option<u64>,
@@ -116,6 +116,15 @@ pub(in crate::physical_runtime) struct CommittedRootDelta {
         Vec<crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation>,
     pub(in crate::physical_runtime) frames: Vec<StagedCandidateFrame>,
     pub(in crate::physical_runtime) tail: RootSelectionTail,
+}
+
+pub(in crate::physical_runtime) enum CommittedRootMembers {
+    Live(NonEmpty<RootPublicationPhysicalMutationMember>),
+    Recovered {
+        start: u64,
+        end: u64,
+        wal_bytes: u64,
+    },
 }
 
 /// The committed state one WAL-first commit installs.
@@ -331,7 +340,6 @@ impl PhysicalCurrentRootOwner {
         delta: &CommittedRootDelta,
         written: bool,
     ) {
-        let members = delta.members.as_slice();
         let metadata = if written {
             delta.metadata_bytes
         } else {
@@ -339,8 +347,24 @@ impl PhysicalCurrentRootOwner {
         };
         // The root is published whatever the reservation ledger says; an
         // unsettled reservation stays charged rather than hiding garbage.
-        let _ = self.publication.settle_published_members(members, metadata);
-        self.settle_completed_candidate_growth(members);
+        match &delta.members {
+            CommittedRootMembers::Live(members) => {
+                let members = members.as_slice();
+                let _ = self.publication.settle_published_members(members, metadata);
+                self.settle_completed_candidate_growth(members);
+            }
+            CommittedRootMembers::Recovered {
+                start,
+                end,
+                wal_bytes,
+            } => {
+                if let Some(metadata) = metadata {
+                    let _ = self
+                        .publication
+                        .settle_exact_group(*start, *end, *wal_bytes, metadata);
+                }
+            }
+        }
     }
 
     /// Whether any unpublished deltas remain resident (waiting or taken by a

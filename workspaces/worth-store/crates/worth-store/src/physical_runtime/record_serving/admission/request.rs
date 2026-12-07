@@ -21,6 +21,33 @@ pub struct PhysicalRecordInitialization {
 }
 
 impl PhysicalRecordInitialization {
+    pub(in crate::physical_runtime) const fn placement(&self) -> AdmittedRecordPlacementPolicy {
+        self.placement
+    }
+
+    pub(in crate::physical_runtime) fn into_open(self) -> PhysicalRecordOpen {
+        let Self {
+            journal_registry,
+            read_protection,
+            format,
+            placement: _,
+            access,
+            residency,
+            work_profile,
+            durability,
+        } = self;
+        PhysicalRecordOpen {
+            recovered_checkpoint_custody: None,
+            journal_registry,
+            read_protection,
+            format,
+            access,
+            residency,
+            work_profile,
+            durability,
+        }
+    }
+
     pub fn new(
         format: AdmittedPhysicalRecordFormat,
         placement: AdmittedRecordPlacementPolicy,

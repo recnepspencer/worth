@@ -52,6 +52,16 @@ impl WorkingSegment {
 }
 
 impl InlineSegmentAllocation {
+    pub(in crate::physical_runtime::record_serving) const fn from_persisted(
+        allocation: worth_store_physical_format::PersistedInlineSegmentAllocation,
+    ) -> Self {
+        Self {
+            segment: allocation.segment(),
+            page_capacity: allocation.page_capacity(),
+            used_pages: allocation.used_pages(),
+        }
+    }
+
     pub(in crate::physical_runtime) const fn segment(self) -> SegmentGenerationCell {
         self.segment
     }
@@ -166,22 +176,21 @@ pub(in crate::physical_runtime::record_serving) fn plan_inline_segments(
     } else {
         (None, 0)
     };
-    let loaded_tail = if let (true, Some(last), Some(segment)) =
-        (copy_tail_page, last_inline, active.as_ref())
-    {
-        let loaded = load_published_tail_page(
-            allocation,
-            &artifacts,
-            media.store_identity(),
-            format,
-            last,
-            segment,
-        )?;
-        peak_read_width = peak_read_width.max(loaded.image.bytes().len());
-        Some(loaded)
-    } else {
-        None
-    };
+    let loaded_tail =
+        if let (true, Some(last), Some(segment)) = (copy_tail_page, last_inline, active.as_ref()) {
+            let loaded = load_published_tail_page(
+                allocation,
+                &artifacts,
+                media.store_identity(),
+                format,
+                last,
+                segment,
+            )?;
+            peak_read_width = peak_read_width.max(loaded.image.bytes().len());
+            Some(loaded)
+        } else {
+            None
+        };
     let materialized = materialize_inline_inputs(inline)?;
     let mut inline = VecDeque::from(materialized.records);
     let mut plans = Vec::new();
