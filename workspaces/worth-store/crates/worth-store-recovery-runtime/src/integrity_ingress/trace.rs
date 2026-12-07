@@ -1,5 +1,5 @@
 use super::{RecoveryIntegrityIngressCounters, RecoveryIntegrityIngressObservation};
-use worth_store_physical_integrity::PhysicalArtifactScope;
+use worth_store_physical_format::integrity::PhysicalArtifactScope;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RecoveryIntegrityIngressTrace {

@@ -1,12 +1,12 @@
 //! A tag-7 starting point at the checkpoint source, which may precede the
 //! final selected root after ordinary and released WAL publications.
 
+use worth_store_physical_format::integrity::VerifiedCheckpointFacts;
 use worth_store_physical_format::{
     BlobReclaimDescriptorV3, BlobReclaimSourceBasisV1, DropSetManifestV3,
     DurablePhysicalRootManifest, OriginalDropReservedV1, PersistedRecordIdentity,
     ReleaseCheckpointAccumulatorV1, ReleaseCheckpointBatchV1, ReleasedGenerationReclaimBasisV1,
 };
-use worth_store_physical_integrity::VerifiedCheckpointFacts;
 
 use super::WitnessedSelectedControlFrame;
 

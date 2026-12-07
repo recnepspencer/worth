@@ -17,8 +17,6 @@
 "worth-store-offline-verifier" = { "path" = "../worth-store-offline-verifier" }
 "worth-store-physical-backend" = { "path" = "../worth-store-physical-backend", "features" = ["store-runtime-owner"] }
 "worth-store-physical-format" = { "path" = "../worth-store-physical-format", "features" = ["certification-test-authority"] }
-"worth-store-physical-integrity" = { "path" = "../worth-store-physical-integrity" }
-"worth-store-security" = { "path" = "../worth-store-security" }
 "worth-store-test-support" = { "path" = "../worth-store-test-support", "default-features" = false }
 "worth-store-testkit-store" = { "path" = "../worth-store-testkit-store" }
 

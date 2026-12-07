@@ -1,6 +1,6 @@
 use worth_proof::TransitionOutcome;
+use worth_store_physical_format::integrity::{validate_wal_frame, UntrustedPhysicalArtifact};
 use worth_store_physical_format::wal_frame::{encode_wal_frame_v1, WalFrameV1EncodeRequest};
-use worth_store_physical_integrity::{validate_wal_frame, UntrustedPhysicalArtifact};
 
 use super::*;
 use crate::physical_runtime::{
@@ -67,13 +67,13 @@ fn coordination_rejects_same_store_observed_under_another_media_generation() {
 fn intact(
     observed: &ObservedWalArtifact,
     scope: PhysicalArtifactScope,
-) -> worth_store_physical_integrity::IntegrityValidatedWalFrame<'_> {
+) -> worth_store_physical_format::integrity::IntegrityValidatedWalFrame<'_> {
     let validation = validate_wal_frame(
         UntrustedPhysicalArtifact::from_bounded_bytes(observed.bytes().unwrap()),
         scope,
     )
     .0;
-    let worth_store_physical_integrity::WalFrameIntegrityValidation::Intact(validation) =
+    let worth_store_physical_format::integrity::WalFrameIntegrityValidation::Intact(validation) =
         validation
     else {
         panic!("fixture frame must be intact")

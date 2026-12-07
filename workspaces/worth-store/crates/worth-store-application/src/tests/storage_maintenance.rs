@@ -4,10 +4,10 @@ use worth_store::physical_runtime::{
     ManagedPhysicalIntegrityScrubProgress as Progress, ManagedPhysicalIntegrityScrubRequest,
     PhysicalIntegrityScrubTarget,
 };
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     PhysicalArtifactReadTarget, PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 #[test]
 fn caller_stop_leaves_the_scrub_window_available_to_a_funded_request() {

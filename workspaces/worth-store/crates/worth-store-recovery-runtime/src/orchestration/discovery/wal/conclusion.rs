@@ -1,7 +1,7 @@
 use worth_store::physical_runtime::{
     IntegrityAdmittedRecoveryWalSegment, PhysicalRecoveryCoordination,
 };
-use worth_store_physical_integrity::{PhysicalDamageCause, PhysicalIntegrityRejection};
+use worth_store_physical_format::integrity::{PhysicalDamageCause, PhysicalIntegrityRejection};
 use worth_store_recovery_physics::{AdmittedWalFrameRejectionKind, PhysicalRecoveryResidue};
 
 use crate::entry::{

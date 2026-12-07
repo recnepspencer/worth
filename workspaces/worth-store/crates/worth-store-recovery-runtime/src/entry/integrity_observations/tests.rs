@@ -12,7 +12,7 @@ use worth_store::physical_runtime::{
     PhysicalRuntimeAdmission, PhysicalStore, QualifiedRecoveryFilesystemMedia,
     RecoveryWalAllocationDenial as Denial,
 };
-use worth_store_physical_integrity::PhysicalByteRange;
+use worth_store_physical_format::integrity::PhysicalByteRange;
 
 const SERVING: u64 = PhysicalRecoveryCoordinationCapacity::serving_evidence_backing_bytes();
 const ORIGINAL: u64 = SERVING + (16 << 10);

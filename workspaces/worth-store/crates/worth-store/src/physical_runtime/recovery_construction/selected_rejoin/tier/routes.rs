@@ -5,6 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_store_physical_backend::{
     ArtifactCeiling, BoundedRecoveryFilesystemDiscovery, PageAddress, ReadGrant, UnchargedRead,
 };
+use worth_store_physical_format::integrity::{
+    validate_root_routing_block, PhysicalArtifactScope, PhysicalByteRange,
+    RootRoutingBlockIntegrityValidation, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     arena_tier_at_epoch, BlobRecordKind, CurrentPhysicalRecordPlacement,
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
@@ -12,10 +16,6 @@ use worth_store_physical_format::{
     PhysicalInventoryTranscriptBuilderV1, PhysicalRecordFormatDeclaration, PhysicalTierClass,
     PhysicalTreeIdentity, RecordArtifactFile, RootRoutingBlockScopeIdentity,
     SelectedRecordContentClass,
-};
-use worth_store_physical_integrity::{
-    validate_root_routing_block, PhysicalArtifactScope, PhysicalByteRange,
-    RootRoutingBlockIntegrityValidation, UntrustedPhysicalArtifact,
 };
 
 use super::super::control_frames::{SelectedArtifactSlice, SelectedControlMediaFingerprint};

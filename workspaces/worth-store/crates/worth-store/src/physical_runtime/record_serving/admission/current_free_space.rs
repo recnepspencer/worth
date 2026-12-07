@@ -1,8 +1,8 @@
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     DurableArtifactCrc32c, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
     FreeSpaceHeaderScopeIdentity, PhysicalGeneration, PhysicalTreeIdentity, RecordArtifactFile,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use crate::physical_runtime::integrity::resident_admission::{
     free_space::admit_resident_free_space_header, load::ResidentAdmissionContext,

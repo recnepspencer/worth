@@ -102,7 +102,7 @@ impl PhysicalWalGroupBarrierPort {
         let request = PhysicalMutationWorkRequest::wal_durability_barrier(
             scope,
             self.record.wal_barrier_basis(),
-            self.record.security(),
+            self.record.custody(),
         )
         .map_err(PhysicalWalGroupBarrierFailureCause::SubmissionDenied)?;
         let receipt = match runtime

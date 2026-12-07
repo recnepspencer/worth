@@ -5,6 +5,10 @@ pub(crate) use {
     worth_store_testkit_recovery_runtime::phase_three_support::publish_synthetic_genesis,
 };
 pub(crate) use {
+    worth_store_physical_format::integrity::PhysicalDamageCause,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
+};
+pub(crate) use {
     worth_store_physical_format::BootstrapCatalog,
     worth_store_physical_format::CurrentRootCatalogEntry,
     worth_store_physical_format::CurrentRootCatalogGeneration,
@@ -12,10 +16,6 @@ pub(crate) use {
     worth_store_physical_format::PhysicalRecordFormatDeclaration,
     worth_store_physical_format::RootSelectorIdentity,
     worth_store_physical_format::RootSelectorRole,
-};
-pub(crate) use {
-    worth_store_physical_integrity::PhysicalDamageCause,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
 };
 pub(crate) use {
     worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact,
@@ -43,7 +43,7 @@ pub(crate) fn assert_bootstrap_damage(
         worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
             artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::BootstrapCatalog,
             denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
             ),
         } if expected(localization.cause())
     )));

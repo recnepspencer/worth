@@ -108,7 +108,7 @@ fn inspect_entry(
 
 fn rejected_entry(
     name: &str,
-    scope: Option<worth_store_physical_integrity::PhysicalArtifactScope>,
+    scope: Option<worth_store_physical_format::integrity::PhysicalArtifactScope>,
     rejection: PhysicalWorkRecoveryIngressRejection,
 ) -> PhysicalWorkEntryInspection {
     PhysicalWorkEntryInspection::Rejected(PhysicalWorkRecoveryAdmissionObservation::rejected(

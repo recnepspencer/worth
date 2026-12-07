@@ -1,12 +1,12 @@
 use sha2::{Digest, Sha256};
 use worth_store_physical_backend::BoundedRecoveryFilesystemDiscovery;
+use worth_store_physical_format::integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 use worth_store_physical_format::{
     checkpoint_stream_encoded_digest, maximum_current_root_entries,
     store_namespace::StableStoreIdentity, DurablePhysicalRootManifest, DurableRootSelector,
     PhysicalCheckpointSource, PhysicalRecordFormatDeclaration, ReleaseCheckpointCertificateV1,
     RootSelectorRole,
 };
-use worth_store_physical_integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 use worth_store_recovery_physics::{
     VerifiedSelectedCheckpointCustody, VerifiedSelectedReleaseHeadCustodyV2,
 };

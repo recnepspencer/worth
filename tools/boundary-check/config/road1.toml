@@ -10,7 +10,7 @@ guidance = "Ordered journal framing and declarations stay below Store's live run
 [[source_dependency_allowlists]]
 workspace_manifest = "workspaces/worth-store/Cargo.toml"
 sources = ["worth-store-physical-observations"]
-allowed_targets = ["serde_json", "worth-store", "worth-store-physical-format", "worth-store-physical-integrity"]
+allowed_targets = ["serde_json", "worth-store", "worth-store-physical-format"]
 guidance = "Integrity report serialization consumes the managed scrub handle and has no recovery or media dependency."
 
 [[source_dependency_allowlists]]
@@ -476,7 +476,6 @@ sources = [
   "worth-store-buffer-pool",
   "worth-store-physical-backend",
   "worth-store-physical-format",
-  "worth-store-physical-integrity",
   "worth-store-recovery-physics",
 ]
 forbidden_targets = ["worth-signal"]

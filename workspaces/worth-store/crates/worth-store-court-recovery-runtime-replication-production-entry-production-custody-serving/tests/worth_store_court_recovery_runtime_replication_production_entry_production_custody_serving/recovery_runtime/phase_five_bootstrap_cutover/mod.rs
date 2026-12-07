@@ -28,7 +28,7 @@ fn corrupt_bootstrap_is_rejected_before_owner_projection() {
             .expect("corrupt bootstrap must block fallback selection"),
     );
     assert_bootstrap_damage(blocked.evidence().source_denials.as_slice(), |cause| {
-        cause == worth_store_physical_integrity::PhysicalDamageCause::ChecksumMismatch
+        cause == worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch
     });
     let observations = blocked.evidence().integrity_observations();
     assert_eq!(observations.len(), 1);
@@ -68,7 +68,7 @@ fn wrong_store_bootstrap_is_rejected_before_owner_projection() {
         }
     )));
     assert_bootstrap_damage(denials, |cause| {
-        cause == worth_store_physical_integrity::PhysicalDamageCause::StoreIdentityMismatch
+        cause == worth_store_physical_format::integrity::PhysicalDamageCause::StoreIdentityMismatch
     });
 }
 

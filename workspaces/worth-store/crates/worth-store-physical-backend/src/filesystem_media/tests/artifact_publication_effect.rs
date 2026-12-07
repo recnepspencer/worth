@@ -2,12 +2,9 @@ use super::super::*;
 use crate::BackendQueueExecutionAdaptation;
 use worth_proof::TransitionOutcome;
 use worth_store_physical_format::StorePhysicalBoundaryWitness;
+use worth_store_physical_format::{StoreCustodyScope, StoreCustodyScopeIdentity};
 use worth_store_physical_format::{
     StorePhysicalAuthorityWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
-};
-use worth_store_security::{
-    StoreAuthenticityRequirement, StoreCustodyPosture, StoreKeyScope, StoreKeyVersionPosture,
-    StoreSecurityScopeIdentity, StoreTenantScope,
 };
 
 fn qualified(root: &std::path::Path, schedule: MediaFaultSchedule) -> QualifiedFilesystemMedia {
@@ -35,18 +32,14 @@ fn artifacts(
     (records, current, candidate)
 }
 
-fn security_scope() -> StoreSecurityScopeIdentity {
+fn custody_scope() -> StoreCustodyScopeIdentity {
     let authority = StorePhysicalAuthorityWitness::for_aspect_native_boundary(
         ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
     )
     .unwrap();
-    StoreSecurityScopeIdentity::from_physical_security_scope(
+    StoreCustodyScopeIdentity::new(
         StorePhysicalBoundaryWitness::from_physical_authority(authority).unwrap(),
-        StoreKeyScope::StoreManagedRoot,
-        StoreKeyVersionPosture::Current,
-        StoreTenantScope::StoreInternal,
-        StoreAuthenticityRequirement::not_required(),
-        StoreCustodyPosture::InternalStoreCustody,
+        StoreCustodyScope::ManagedRecords,
     )
 }
 
@@ -54,15 +47,12 @@ fn binding(
     media: &QualifiedFilesystemMedia,
     profile: crate::BackendTargetProfile,
 ) -> crate::BackendQueueExecutionPlanBinding {
-    let scope = security_scope();
+    let scope = custody_scope();
     let replay = crate::BackendQueueExecutionReplayBinding::from_store_queue_replay(
         1,
         1,
         1,
         scope,
-        scope.tenant_scope(),
-        scope.key_scope(),
-        scope.authenticity_requirement(),
         1,
         0,
         0,

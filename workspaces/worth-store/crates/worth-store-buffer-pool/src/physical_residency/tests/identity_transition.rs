@@ -1,5 +1,5 @@
 use super::*;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     PhysicalArtifactScope, PhysicalByteRange, PhysicalIntegrityValidationDigest,
     PhysicalIntegrityValidationMechanism, PhysicalIntegrityValidationRecord,
 };

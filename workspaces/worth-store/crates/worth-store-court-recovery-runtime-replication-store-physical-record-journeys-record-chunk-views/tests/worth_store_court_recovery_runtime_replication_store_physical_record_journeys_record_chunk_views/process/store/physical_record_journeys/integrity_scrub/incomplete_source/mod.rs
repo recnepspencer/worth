@@ -25,7 +25,7 @@ fn short_actual_read_counts_only_prefix_without_validating_zero_padding() {
     let progress = handle.next_window();
     assert!(
         matches!(progress, worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation)
-        if matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Indeterminate(_)))
+        if matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Indeterminate(_)))
         && observation.validation_counters.inspected_frames() == 0 && observation.counters.acquired_bytes == prefix_length
         && observation.quarantine.is_none()),
         "{progress:?}"
@@ -53,7 +53,7 @@ fn absent_expected_source_is_unknown_and_does_not_revoke_serving() {
     let progress = handle.next_window();
     assert!(
         matches!(progress, worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation)
-        if matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Unknown(_)))
+        if matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unknown(_)))
         && observation.counters.acquired_bytes == 0 && observation.quarantine.is_none()),
         "{progress:?}"
     );

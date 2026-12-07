@@ -1,12 +1,12 @@
 use worth_store_physical_backend::CompletedScheduledRecoveryReopenRead;
-use worth_store_physical_format::{
-    store_namespace::StableStoreIdentity, DurableRootSelector, PhysicalRecordFormatDeclaration,
-    RecordArtifactFile, RootSelectorIdentity, RootSelectorRole,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_current_root_selector, CurrentRootSelectorIntegrityValidation,
     IntegrityValidatedCurrentRootSelector, PhysicalArtifactScope, PhysicalByteRange,
     UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::{
+    store_namespace::StableStoreIdentity, DurableRootSelector, PhysicalRecordFormatDeclaration,
+    RecordArtifactFile, RootSelectorIdentity, RootSelectorRole,
 };
 
 use super::completed_read::{BoundScheduledRootProtocolSource, ScheduledRootProtocolSource};

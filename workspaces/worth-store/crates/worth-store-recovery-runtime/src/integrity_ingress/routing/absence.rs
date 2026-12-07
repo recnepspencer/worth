@@ -1,5 +1,5 @@
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
-use worth_store_physical_integrity::PhysicalArtifactScope;
+use worth_store_physical_format::integrity::PhysicalArtifactScope;
 
 use super::super::{RecoveryIntegrityIngressCounters, RecoveryIntegrityIngressRejection};
 use super::{recorded, RecoveryIntegrityIngressAttempt};

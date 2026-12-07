@@ -1,5 +1,7 @@
 use worth_store_buffer_pool::{PhysicalFrameLease, PhysicalResidentFrameGeneration};
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalIntegrityValidationRecord};
+use worth_store_physical_format::integrity::{
+    PhysicalArtifactScope, PhysicalIntegrityValidationRecord,
+};
 
 use super::denial::ResidentIntegrityAdmissionDenial;
 use super::source_scope::require_exact_resident_source;

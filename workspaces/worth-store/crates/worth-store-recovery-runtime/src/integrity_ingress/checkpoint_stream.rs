@@ -3,10 +3,10 @@ use worth_store::physical_runtime::{
     ObservedRecoveryArtifact, PhysicalRecoveryReadAllocation, PhysicalRecoveryRejoinResidentDenial,
     SharedCheckpointAdmissionDenial,
 };
-use worth_store_physical_format::store_namespace::StableStoreIdentity;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     PhysicalArtifactScope, PhysicalByteRange, PhysicalIntegrityRejection, UntrustedPhysicalArtifact,
 };
+use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::{
     IntegrityAdmittedRecoveryArtifact, RecoveryIntegrityIngressObservation,
@@ -140,14 +140,14 @@ macro_rules! bind_record {
             observed: &'media ObservedRecoveryArtifact,
             scope: PhysicalArtifactScope,
             range: PhysicalByteRange,
-            validated: worth_store_physical_integrity::$validated<'media>,
+            validated: worth_store_physical_format::integrity::$validated<'media>,
             trace: &mut RecoveryIntegrityIngressTrace,
         ) -> Result<$output, CheckpointStreamAdmissionFailure> {
             let attempt = IntegrityAdmittedRecoveryArtifact::$method(
                 observed,
                 scope,
                 range,
-                worth_store_physical_integrity::$validation::Intact(validated),
+                worth_store_physical_format::integrity::$validation::Intact(validated),
                 trace.counters_mut(),
             );
             trace.retain(attempt.observation());

@@ -93,7 +93,7 @@ impl PhysicalWalReclamationWorkPort {
         let request = PhysicalMutationWorkRequest::wal_reclamation(
             scope,
             self.record.wal_reclamation_basis(),
-            self.record.security(),
+            self.record.custody(),
         )
         .map_err(|_| PhysicalWalReclamationActionFailure::SubmissionDenied)?;
         let receipt = submit(&runtime, request)?;

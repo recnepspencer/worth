@@ -1,6 +1,4 @@
-use worth_store_security::{
-    StoreAuthenticityRequirement, StoreKeyScope, StoreSecurityScopeIdentity, StoreTenantScope,
-};
+use worth_store_physical_format::StoreCustodyScopeIdentity;
 
 use crate::{AdmittedBackendCapabilityWitness, BackendTargetProfile, CapabilityEvidenceClass};
 
@@ -50,10 +48,7 @@ pub struct BackendQueueExecutionReplayBinding {
     work_class: u8,
     backend_requirement: u8,
     durability_class: u8,
-    security_scope_identity: StoreSecurityScopeIdentity,
-    tenant_scope: StoreTenantScope,
-    key_scope: StoreKeyScope,
-    authenticity_requirement: StoreAuthenticityRequirement,
+    custody_scope: StoreCustodyScopeIdentity,
     flush_epoch: u64,
     recovery_ordering: u8,
     writeback_policy: u8,
@@ -92,9 +87,7 @@ pub struct BackendQueueExecutionCompletion {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BackendQueueSpeculativeScope {
-    pub(super) security_scope_identity: StoreSecurityScopeIdentity,
-    pub(super) tenant_scope: StoreTenantScope,
-    pub(super) key_scope: StoreKeyScope,
+    pub(super) custody_scope: StoreCustodyScopeIdentity,
 }
 
 impl BackendQueueExecutionPlanBinding {
@@ -151,10 +144,7 @@ impl BackendQueueExecutionReplayBinding {
         work_class: u8,
         backend_requirement: u8,
         durability_class: u8,
-        security_scope_identity: StoreSecurityScopeIdentity,
-        tenant_scope: StoreTenantScope,
-        key_scope: StoreKeyScope,
-        authenticity_requirement: StoreAuthenticityRequirement,
+        custody_scope: StoreCustodyScopeIdentity,
         flush_epoch: u64,
         recovery_ordering: u8,
         writeback_policy: u8,
@@ -164,10 +154,7 @@ impl BackendQueueExecutionReplayBinding {
             work_class,
             backend_requirement,
             durability_class,
-            security_scope_identity,
-            tenant_scope,
-            key_scope,
-            authenticity_requirement,
+            custody_scope,
             flush_epoch,
             recovery_ordering,
             writeback_policy,
@@ -179,16 +166,8 @@ impl BackendQueueExecutionReplayBinding {
         self.backend_requirement
     }
 
-    pub const fn security_scope_identity(self) -> StoreSecurityScopeIdentity {
-        self.security_scope_identity
-    }
-
-    pub const fn tenant_scope(self) -> StoreTenantScope {
-        self.tenant_scope
-    }
-
-    pub const fn key_scope(self) -> StoreKeyScope {
-        self.key_scope
+    pub const fn custody_scope(self) -> StoreCustodyScopeIdentity {
+        self.custody_scope
     }
 }
 

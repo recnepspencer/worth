@@ -9,7 +9,7 @@ pub(crate) use root_routing::{root_routing_block, AdmittedRootRoutingProjection}
 pub(crate) use segment_membership::segment_membership_block;
 
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
-use worth_store_physical_integrity::{PhysicalByteRange, UntrustedPhysicalArtifact};
+use worth_store_physical_format::integrity::{PhysicalByteRange, UntrustedPhysicalArtifact};
 
 use super::RecoveryIntegrityIngressRejection;
 

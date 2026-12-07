@@ -157,7 +157,7 @@ fn injected_monotonic_deadline_after_read_keeps_bytes_without_claiming_integrity
     let (mut handle, observation) = worker.join().unwrap();
     assert!(
         matches!(observation, worth_store::physical_runtime::ManagedPhysicalIntegrityScrubProgress::WindowInspected(observation)
-        if matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Indeterminate(_)))
+        if matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Indeterminate(_)))
         && observation.counters.acquired_bytes == target.declared_bytes() as u64
         && observation.validation_counters.inspected_frames() == 0)
     );

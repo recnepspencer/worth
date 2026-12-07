@@ -1,15 +1,15 @@
 use worth_store_buffer_pool::{PhysicalFrameLease, PhysicalResidencyDenial};
-use worth_store_physical_format::{
-    PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView, PhysicalSegmentMembershipBlock,
-    RootRoutingBlockDecodeLimits, RootRoutingBlockPreflight, RootRoutingCoordinateKey,
-    DURABLE_FRAME_HEADER_BYTES,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_root_routing_block, validate_root_routing_block_borrowed,
     validate_segment_membership_block, BorrowedRootRoutingBlockIntegrityValidation,
     IntegrityValidatedRootRoutingBlock, IntegrityValidatedSegmentMembershipBlock,
     PhysicalArtifactScope, RootRoutingBlockIntegrityValidation,
     SegmentMembershipBlockIntegrityValidation, UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::{
+    PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView, PhysicalSegmentMembershipBlock,
+    RootRoutingBlockDecodeLimits, RootRoutingBlockPreflight, RootRoutingCoordinateKey,
+    DURABLE_FRAME_HEADER_BYTES,
 };
 
 use super::{

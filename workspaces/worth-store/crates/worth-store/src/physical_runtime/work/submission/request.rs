@@ -40,7 +40,7 @@ impl PhysicalReadSubmission {
                 operation: PhysicalWorkOperationFamily::ArtifactMetadataRead,
                 scope: request.scope,
                 semantic_basis: request.semantic_basis,
-                security: request.security,
+                custody: request.custody,
                 effect: crate::physical_runtime::work::PhysicalWorkEffectClass::ReadOnly,
                 durability: PhysicalWorkDurabilityRequirement::ReadOnly,
                 recovery: PhysicalWorkRecoveryDisposition::NoEffect,
@@ -56,7 +56,7 @@ impl PhysicalReadSubmission {
                 operation: PhysicalWorkOperationFamily::ArtifactRangeRead,
                 scope: request.scope,
                 semantic_basis: request.semantic_basis,
-                security: request.security,
+                custody: request.custody,
                 effect: crate::physical_runtime::work::PhysicalWorkEffectClass::ReadOnly,
                 durability: PhysicalWorkDurabilityRequirement::ReadOnly,
                 recovery: PhysicalWorkRecoveryDisposition::NoEffect,
@@ -74,7 +74,7 @@ impl PhysicalMutationSubmission {
                 operation: request.operation,
                 scope: request.scope,
                 semantic_basis: request.semantic_basis,
-                security: request.security,
+                custody: request.custody,
                 effect: request.effect,
                 durability: request.durability,
                 recovery: request.recovery,
@@ -87,7 +87,7 @@ struct PhysicalWorkIntentRequest {
     operation: PhysicalWorkOperationFamily,
     scope: crate::physical_runtime::work::PhysicalWorkScope,
     semantic_basis: crate::physical_runtime::work::PhysicalWorkSemanticBasis,
-    security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+    custody: worth_store_physical_format::AdmittedStoreCustodyScope,
     effect: crate::physical_runtime::work::PhysicalWorkEffectClass,
     durability: PhysicalWorkDurabilityRequirement,
     recovery: PhysicalWorkRecoveryDisposition,
@@ -123,7 +123,7 @@ fn submit(
         operation: request.operation,
         scope: request.scope,
         semantic_basis: request.semantic_basis,
-        security: request.security,
+        custody: request.custody,
         effect: request.effect,
         durability: request.durability,
         signal_profile: shared.signal_profile,
@@ -159,8 +159,8 @@ fn admit_submission_contracts(
     ) {
         return Err(PhysicalWorkSubmissionDenial::SemanticContractNotInstalled);
     }
-    if !shared.bindings.admits_security(request.security) {
-        return Err(PhysicalWorkSubmissionDenial::SecurityAuthorityMismatch);
+    if !shared.bindings.admits_custody(request.custody) {
+        return Err(PhysicalWorkSubmissionDenial::CustodyAuthorityMismatch);
     }
     Ok(())
 }

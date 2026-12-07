@@ -2,13 +2,13 @@ use std::sync::Arc;
 
 use worth_store_physical_backend::ArtifactTreeFailure;
 use worth_store_physical_backend::QualifiedFilesystemMedia;
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, DurablePhysicalRootManifest, ManifestBlockReference,
     PersistedRecordIdentity, PhysicalRootRoutingBlock, PhysicalRootRoutingBlockView,
     PhysicalTreeIdentity, RecordArtifactFile, RootRoutingBlockScopeIdentity,
     RootRoutingCoordinateKey,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use crate::physical_runtime::record_serving::{
     residency::{

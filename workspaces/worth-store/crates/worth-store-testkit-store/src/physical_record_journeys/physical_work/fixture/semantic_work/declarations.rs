@@ -27,7 +27,7 @@ pub use {
 pub use {
     crate::physical_record_journeys::physical_work::fixture::authority::admitted_contract,
     crate::physical_record_journeys::physical_work::fixture::authority::admitted_named_contract,
-    crate::physical_record_journeys::physical_work::fixture::authority::security_scope,
+    crate::physical_record_journeys::physical_work::fixture::authority::custody_scope,
     crate::physical_record_journeys::physical_work::fixture::authority::validated_value,
 };
 
@@ -39,7 +39,7 @@ pub fn work_fixture() -> (
     PhysicalMutationWorkRequest,
 ) {
     let (contract, identity, contract_admission, physical_witness) = admitted_contract(1);
-    let security = security_scope(physical_witness);
+    let security = custody_scope(physical_witness);
     let profile = worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
         security,
         [contract_admission.clone()],
@@ -128,7 +128,7 @@ pub fn family_locality_fixture() -> (
         admitted_named_contract("store.physical.work.write-eligibility", 82, 1);
     let profile =
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
-            security_scope(witness),
+            custody_scope(witness),
             [
                 worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
                     read_admission.clone(),
@@ -196,7 +196,7 @@ pub fn family_locality_fixture() -> (
         )
         .unwrap(),
     );
-    let security = security_scope(witness);
+    let security = custody_scope(witness);
     let read = worth_store::physical_runtime::PhysicalReadWorkRequest::new(
         read_scope, read_basis, security,
     )

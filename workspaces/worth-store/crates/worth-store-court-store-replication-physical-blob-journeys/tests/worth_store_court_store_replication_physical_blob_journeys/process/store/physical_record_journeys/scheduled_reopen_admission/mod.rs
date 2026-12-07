@@ -53,7 +53,7 @@ fn previous_role_substitution_cannot_enter_current_selector_interpretation() {
         panic!("a previous-role substitution in the current slot must be denied")
     };
     let Some(worth_store::physical_runtime::RootProtocolAdmissionDenial::Validation(
-        worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization),
+        worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization),
     )) = denial.integrity()
     else {
         panic!("role substitution must retain the validator's narrow damage cause")
@@ -64,19 +64,19 @@ fn previous_role_substitution_cannot_enter_current_selector_interpretation() {
     );
     assert_eq!(
         localization.cause(),
-        worth_store_physical_integrity::PhysicalDamageCause::SelectorRoleMismatch,
+        worth_store_physical_format::integrity::PhysicalDamageCause::SelectorRoleMismatch,
     );
     assert_eq!(
         localization.damaged_range(),
-        worth_store_physical_integrity::PhysicalByteRange::new(64, 1).unwrap(),
+        worth_store_physical_format::integrity::PhysicalByteRange::new(64, 1).unwrap(),
     );
     assert_eq!(
         localization.field(),
-        Some(worth_store_physical_integrity::PhysicalFormatField::SelectorRole),
+        Some(worth_store_physical_format::integrity::PhysicalFormatField::SelectorRole),
     );
     assert_eq!(
         localization.blast_radius(),
-        worth_store_physical_integrity::PhysicalBlastRadius::ReachableSubtree,
+        worth_store_physical_format::integrity::PhysicalBlastRadius::ReachableSubtree,
     );
     let counters = coordination.root_protocol_counters();
     assert_eq!(

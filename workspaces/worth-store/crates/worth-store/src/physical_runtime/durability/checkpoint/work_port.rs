@@ -130,7 +130,7 @@ impl PhysicalCheckpointWorkPort {
         let request = PhysicalMutationWorkRequest::checkpoint_capture(
             scope,
             self.record.checkpoint_capture_basis(),
-            self.record.security(),
+            self.record.custody(),
         )
         .map_err(|_denial| PhysicalCheckpointActionFailure::SubmissionDenied)?;
         let receipt = submit(&runtime, request)?;

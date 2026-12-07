@@ -1,4 +1,4 @@
-use worth_store_security::StoreAuthorityBoundSecurityScopeReceipt;
+use worth_store_physical_format::AdmittedStoreCustodyScope;
 
 use super::{
     PhysicalSignalAspectBindingDigest, PhysicalWorkDurabilityRequirement, PhysicalWorkEffectClass,
@@ -24,7 +24,7 @@ pub(in crate::physical_runtime) struct PhysicalWorkAdmissionAuthority {
 ///
 /// This value is not effect authority. It proves that the immutable work packet
 /// belongs to the current Store/runtime generation, is confined to the Store's
-/// artifact namespace, and carries an admitted security scope and installed
+/// artifact namespace, and carries an admitted custody scope and installed
 /// semantic binding.
 #[derive(Debug)]
 pub struct AdmittedPhysicalWorkAuthority {
@@ -32,7 +32,7 @@ pub struct AdmittedPhysicalWorkAuthority {
     runtime: crate::physical_runtime::RuntimeIdentity,
     generation: PhysicalWorkGeneration,
     scope_digest: [u8; 32],
-    security: StoreAuthorityBoundSecurityScopeReceipt,
+    custody: AdmittedStoreCustodyScope,
     binding: PhysicalSignalAspectBindingDigest,
     signal_family: PhysicalWorkSignalFamily,
     operation: PhysicalWorkOperationFamily,
@@ -96,7 +96,7 @@ impl AdmittedPhysicalWorkAuthority {
             runtime: intent.identity().runtime(),
             generation: intent.identity().generation(),
             scope_digest: intent.scope().stable_digest(),
-            security: intent.security_authority(),
+            custody: intent.custody(),
             binding,
             signal_family,
             operation: intent.operation(),
@@ -122,8 +122,8 @@ impl AdmittedPhysicalWorkAuthority {
         &self.scope_digest
     }
 
-    pub const fn security(&self) -> StoreAuthorityBoundSecurityScopeReceipt {
-        self.security
+    pub const fn custody(&self) -> AdmittedStoreCustodyScope {
+        self.custody
     }
 
     pub const fn binding(&self) -> PhysicalSignalAspectBindingDigest {

@@ -1,5 +1,5 @@
 use worth_store::physical_runtime::PhysicalRecoveryCoordination;
-use worth_store_physical_integrity::VerifiedCheckpointStream;
+use worth_store_physical_format::integrity::VerifiedCheckpointStream;
 
 fn duplicate(stream: VerifiedCheckpointStream) {
     let _ = stream.clone();

@@ -4,10 +4,10 @@ use worth_store::physical_runtime::{
     ObservedWalArtifact, PhysicalRecoveryCoordination, RecoveryWalAllocationDenial,
     RecoveryWalIntegrityAdmissionDenial,
 };
-use worth_store_physical_format::store_namespace::StableStoreIdentity;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_wal_frame_prefix, PhysicalIntegrityRejection, UntrustedPhysicalArtifact,
 };
+use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use crate::entry::{
     PhysicalRecoveryWalIntegrityObservation, PhysicalRecoveryWalInventoryAllocationBoundary,
@@ -167,8 +167,10 @@ fn admit_frame(
         offset as u64,
     );
     let scope = match &validation {
-        worth_store_physical_integrity::WalFrameIntegrityValidation::Intact(value) => value.scope(),
-        worth_store_physical_integrity::WalFrameIntegrityValidation::Rejected(value) => {
+        worth_store_physical_format::integrity::WalFrameIntegrityValidation::Intact(value) => {
+            value.scope()
+        }
+        worth_store_physical_format::integrity::WalFrameIntegrityValidation::Rejected(value) => {
             value.scope()
         }
     };

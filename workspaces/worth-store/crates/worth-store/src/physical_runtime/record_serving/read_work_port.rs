@@ -174,7 +174,7 @@ impl CanonicalRecordReadPort {
         let request = PhysicalReadWorkRequest::new(
             PhysicalWorkScope::one(coordinate),
             self.record.read_basis(partition),
-            self.record.security(),
+            self.record.custody(),
         )
         .expect("record coordinates, read basis, and security are admitted together");
         let receipt = match self.submission.submit(request).into_raw() {
@@ -228,7 +228,7 @@ impl CanonicalRecordReadPort {
         let request = PhysicalMetadataReadWorkRequest::new(
             artifact,
             self.record.read_basis(partition),
-            self.record.security(),
+            self.record.custody(),
         )
         .expect("record artifact metadata, read basis, and security are admitted together");
         let receipt = match self.submission.submit_metadata(request).into_raw() {

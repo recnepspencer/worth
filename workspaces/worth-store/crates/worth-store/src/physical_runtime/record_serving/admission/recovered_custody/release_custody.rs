@@ -18,7 +18,7 @@ pub(in crate::physical_runtime) enum RecoveredReleaseCustody {
 impl RecoveredReleaseCustody {
     pub(super) fn selected_checkpoint(
         &self,
-    ) -> Option<&worth_store_physical_integrity::VerifiedCheckpointFacts> {
+    ) -> Option<&worth_store_physical_format::integrity::VerifiedCheckpointFacts> {
         match self {
             Self::HeadV2(claim) => Some(claim.checkpoint()),
             Self::NoRelease(claim) => claim.selected().map(|selected| selected.checkpoint()),

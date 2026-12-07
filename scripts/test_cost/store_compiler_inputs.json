@@ -67,17 +67,11 @@
             },
             {
               "default_features": true,
-              "features": [],
+              "features": [
+                "certification-test-authority"
+              ],
               "name": "worth-store-physical-format",
               "path": "workspaces/worth-store/crates/worth-store-physical-format"
-            },
-            {
-              "default_features": true,
-              "features": [
-                "test-support"
-              ],
-              "name": "worth-store-physical-integrity",
-              "path": "workspaces/worth-store/crates/worth-store-physical-integrity"
             },
             {
               "default_features": true,
@@ -143,9 +137,7 @@
             {"default_features": true, "features": [], "name": "worth-store-buffer-pool", "path": "workspaces/worth-store/crates/worth-store-buffer-pool"},
             {"default_features": true, "features": ["store-runtime-owner"], "name": "worth-store-physical-backend", "path": "workspaces/worth-store/crates/worth-store-physical-backend"},
             {"default_features": true, "features": ["certification-test-authority"], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"},
-            {"default_features": true, "features": [], "name": "worth-store-physical-integrity", "path": "workspaces/worth-store/crates/worth-store-physical-integrity"},
-            {"default_features": true, "features": ["test-support"], "name": "worth-store-recovery-physics", "path": "workspaces/worth-store/crates/worth-store-recovery-physics"},
-            {"default_features": true, "features": [], "name": "worth-store-security", "path": "workspaces/worth-store/crates/worth-store-security"}
+            {"default_features": true, "features": ["test-support"], "name": "worth-store-recovery-physics", "path": "workspaces/worth-store/crates/worth-store-recovery-physics"}
           ],
           "sources": [
             "workspaces/worth-store/crates/worth-store-court-store-replication-physical-record-journeys-physical-work/tests/worth_store_court_store_replication_physical_record_journeys_physical_work/sources/worth_store/physical_runtime_authority/record_chunk_view_exposes_no_pool_authority.rs",
@@ -187,23 +179,22 @@
           ]
         },
         {
-          "audience": "worth-store-physical-integrity",
+          "audience": "worth-store-physical-format-integrity",
           "authority": {
-            "declaration": "workspaces/worth-store/crates/worth-store-court-physical-integrity/tests/worth_store_court_physical_integrity/compile_fail/physical_integrity/integrity_ui/mod.rs",
+            "declaration": "workspaces/worth-store/crates/worth-store-court-physical-format-integrity/tests/worth_store_court_physical_format_integrity/compile_fail/physical_integrity/integrity_ui/mod.rs",
             "reader": "worth_testkit_compiler::certification_semantic_denial"
           },
           "dependencies": [
             {"default_features": true, "features": [], "name": "sha2", "version": "0.10"},
             {"default_features": true, "features": [], "name": "worth-foundational", "path": "crates/worth-foundational"},
-            {"default_features": true, "features": [], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"},
-            {"default_features": true, "features": [], "name": "worth-store-physical-integrity", "path": "workspaces/worth-store/crates/worth-store-physical-integrity"}
+            {"default_features": true, "features": [], "name": "worth-store-physical-format", "path": "workspaces/worth-store/crates/worth-store-physical-format"}
           ],
           "sources": [
-            "workspaces/worth-store/crates/worth-store-court-physical-integrity/tests/worth_store_court_physical_integrity/sources/worth_store_physical_integrity/ui/record_cannot_open_decoder.rs",
-            "workspaces/worth-store/crates/worth-store-court-physical-integrity/tests/worth_store_court_physical_integrity/sources/worth_store_physical_integrity/ui/untrusted_page_extent_cannot_project.rs",
-            "workspaces/worth-store/crates/worth-store-court-physical-integrity/tests/worth_store_court_physical_integrity/sources/worth_store_physical_integrity/ui/family_substitution.rs",
-            "workspaces/worth-store/crates/worth-store-court-physical-integrity/tests/worth_store_court_physical_integrity/sources/worth_store_physical_integrity/ui/scope_substitution.rs",
-            "workspaces/worth-store/crates/worth-store-court-physical-integrity/tests/worth_store_court_physical_integrity/sources/worth_store_physical_integrity/ui/validated_view_cannot_open_decoder.rs"
+            "workspaces/worth-store/crates/worth-store-court-physical-format-integrity/tests/worth_store_court_physical_format_integrity/sources/worth_store_physical_format/ui/record_cannot_open_decoder.rs",
+            "workspaces/worth-store/crates/worth-store-court-physical-format-integrity/tests/worth_store_court_physical_format_integrity/sources/worth_store_physical_format/ui/untrusted_page_extent_cannot_project.rs",
+            "workspaces/worth-store/crates/worth-store-court-physical-format-integrity/tests/worth_store_court_physical_format_integrity/sources/worth_store_physical_format/ui/family_substitution.rs",
+            "workspaces/worth-store/crates/worth-store-court-physical-format-integrity/tests/worth_store_court_physical_format_integrity/sources/worth_store_physical_format/ui/scope_substitution.rs",
+            "workspaces/worth-store/crates/worth-store-court-physical-format-integrity/tests/worth_store_court_physical_format_integrity/sources/worth_store_physical_format/ui/validated_view_cannot_open_decoder.rs"
           ]
         }
       ]

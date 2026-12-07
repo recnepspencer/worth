@@ -34,16 +34,13 @@ impl PhysicalDispatchPlan {
         backend: (PhysicalBackendRequirement, BackendCapabilityClaimWitness),
     ) -> Self {
         let (requirement, claim) = backend;
-        let security = intent.security();
+        let custody = intent.custody_scope();
         let resources = intent.resources();
         let primary = BackendQueueExecutionReplayBinding::from_store_queue_replay(
             route.tag(),
             requirement.tag(),
             durability_tag(intent.durability()),
-            security,
-            security.tenant_scope(),
-            security.key_scope(),
-            security.authenticity_requirement(),
+            custody,
             resources.flush_epoch(),
             0,
             0,

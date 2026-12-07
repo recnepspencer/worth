@@ -25,11 +25,9 @@ physical-isolation-fixtures = [
     "physical-residency-fixtures",
     "dep:worth-store-budgets",
     "dep:worth-store-physical-backend",
-    "dep:worth-store-physical-integrity",
     "dep:worth-store-recovery-physics",
     "dep:worth-store-recovery-runtime",
     "worth-store-recovery-runtime/certification-test-authority",
-    "dep:worth-store-security",
 ]
 recovery-runtime-fixtures = [
     "physical-isolation-fixtures",
@@ -51,9 +49,7 @@ worth-store = { workspace = true, optional = true }
 worth-store-budgets = { workspace = true, optional = true }
 worth-store-physical-backend = { workspace = true, optional = true }
 worth-store-physical-format = { workspace = true, optional = true }
-worth-store-physical-integrity = { workspace = true, optional = true }
 worth-store-recovery-physics = { workspace = true, optional = true }
 worth-store-recovery-runtime = { workspace = true, optional = true }
-worth-store-security = { workspace = true, optional = true }
 [lints]
 workspace = true

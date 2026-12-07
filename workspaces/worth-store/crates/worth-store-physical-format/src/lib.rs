@@ -1,4 +1,5 @@
-//! Store physical format vocabulary.
+//! Store physical format vocabulary and the physical-integrity validation
+//! ([`integrity`]) that checks untrusted bytes against it.
 //!
 //! Construction-boundary compile-fail proofs live in [`physical_format_compile_fail`]
 //! and the internal `compile_fail` module tree.
@@ -7,6 +8,7 @@
 pub use worth_foundational_identities::facade::CanonicalDigestId;
 
 pub mod access;
+pub mod integrity;
 pub mod integrity_declarations;
 pub mod physical_work_obligation;
 pub mod wal;
@@ -60,7 +62,6 @@ pub use extent_copy::{
     EXTENT_COPY_DOMAIN,
 };
 mod root_selector;
-mod security_metadata;
 pub mod store_namespace;
 
 // Store contract, current-authority, and aspect-native boundary vocabulary
@@ -347,13 +348,6 @@ pub use rewrite_redo::{
 pub use root_selector::{
     DurableRootSelector, RootSelectorDecodeDenial, RootSelectorIdentity, RootSelectorRole,
     ROOT_SELECTOR_BYTES,
-};
-pub use security_metadata::{
-    AllocationClassSecurityMetadataEnvelope, ExtentSecurityMetadataEnvelope,
-    FreeSpaceSecurityMetadataEnvelope, PhysicalAuthenticityIdentity,
-    PhysicalSecurityMetadataDeclaration, PhysicalSecurityMetadataDeclarationKind,
-    PhysicalSecurityMetadataEnvelope, PhysicalSecurityMetadataResultExclusion,
-    SegmentPageSecurityMetadataEnvelope, SegmentSecurityMetadataEnvelope,
 };
 pub use tier_epoch_activation::{
     payload_is_tier_epoch_activation, tier_epoch_anchor, TierEpochActivationDenial,

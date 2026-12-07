@@ -1,10 +1,10 @@
 use sha2::{Digest, Sha256};
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
-use worth_store_physical_format::PhysicalPageLsn;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_extent_chunk_membership, IntegrityValidatedExtentChunkFrame, PhysicalArtifactScope,
     SelectedExtentPayloadBuilder,
 };
+use worth_store_physical_format::PhysicalPageLsn;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{
@@ -24,7 +24,7 @@ pub(crate) struct ExtentChunkProjection {
 pub(crate) fn admit_extent_chunk_projection(
     observed: &ObservedRecoveryArtifact,
     scope: PhysicalArtifactScope,
-    membership: worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+    membership: worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
     trace: &mut super::super::super::RecoveryIntegrityIngressTrace,
 ) -> Result<ExtentChunkProjection, RecoveryIntegrityIngressRejection> {
     admit_chunk(observed, scope, membership, trace, None)
@@ -34,7 +34,7 @@ pub(crate) fn admit_extent_chunk_projection(
 pub(crate) fn admit_extent_chunk_projection_for_selected_record(
     observed: &ObservedRecoveryArtifact,
     scope: PhysicalArtifactScope,
-    membership: worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+    membership: worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
     trace: &mut super::super::super::RecoveryIntegrityIngressTrace,
     builder: &mut SelectedExtentPayloadBuilder,
 ) -> Result<Option<ExtentChunkProjection>, RecoveryIntegrityIngressRejection> {
@@ -44,7 +44,7 @@ pub(crate) fn admit_extent_chunk_projection_for_selected_record(
 fn admit_chunk(
     observed: &ObservedRecoveryArtifact,
     scope: PhysicalArtifactScope,
-    membership: worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+    membership: worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
     trace: &mut super::super::super::RecoveryIntegrityIngressTrace,
     mut builder: Option<&mut SelectedExtentPayloadBuilder>,
 ) -> Result<Option<ExtentChunkProjection>, RecoveryIntegrityIngressRejection> {

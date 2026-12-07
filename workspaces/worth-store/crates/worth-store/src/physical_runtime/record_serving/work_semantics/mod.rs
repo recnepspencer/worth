@@ -16,12 +16,12 @@ use crate::physical_runtime::work::{
 
 use super::RecordPublicationStage;
 
+pub(in crate::physical_runtime) mod custody_admission;
 mod durability;
 mod frame_writeback_basis;
 pub(in crate::physical_runtime) mod integrity_admission;
 mod publication_basis;
 mod read_basis;
-pub(in crate::physical_runtime) mod security_admission;
 
 const RECORD_ASPECT_REVISION: u64 = 1;
 
@@ -30,7 +30,7 @@ use read_basis::RecordReadSemanticBases;
 
 #[derive(Clone, Debug)]
 pub(in crate::physical_runtime) struct RecordWorkAdmission {
-    security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+    custody: worth_store_physical_format::AdmittedStoreCustodyScope,
     read_bases: RecordReadSemanticBases,
     publication_bases: publication_basis::RecordPublicationSemanticBases,
     frame_writeback_basis: PhysicalWorkSemanticBasis,
@@ -47,7 +47,7 @@ impl RecordWorkAdmission {
         profile: PhysicalWorkProfileDeclaration,
         durability: crate::physical_runtime::PhysicalDurabilityObservation,
     ) -> Result<(Self, PhysicalWorkProfileDeclaration), PhysicalWorkProfileDenial> {
-        let witness = security_admission::physical_witness();
+        let witness = custody_admission::physical_witness();
         let read = read_basis::install(witness);
         let publication = publication_basis::install(witness);
         let frame_writeback = frame_writeback_basis::install(witness);
@@ -71,10 +71,10 @@ impl RecordWorkAdmission {
             wal_barrier.declaration,
             wal_reclamation.declaration,
         ]);
-        let profile = profile.with_native_extensions(read.security, extensions)?;
+        let profile = profile.with_native_extensions(read.custody, extensions)?;
         Ok((
             Self {
-                security: read.security,
+                custody: read.custody,
                 read_bases: read.bases,
                 publication_bases: publication.bases,
                 frame_writeback_basis: frame_writeback.basis,
@@ -89,10 +89,10 @@ impl RecordWorkAdmission {
         ))
     }
 
-    pub(in crate::physical_runtime) const fn security(
+    pub(in crate::physical_runtime) const fn custody(
         &self,
-    ) -> worth_store_security::StoreAuthorityBoundSecurityScopeReceipt {
-        self.security
+    ) -> worth_store_physical_format::AdmittedStoreCustodyScope {
+        self.custody
     }
 
     pub(in crate::physical_runtime) fn read_basis(
@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn publication_and_frame_writeback_are_distinct_authorities() {
-        let witness = security_admission::physical_witness();
+        let witness = custody_admission::physical_witness();
         let publication = publication_basis::install(witness);
         let writeback = frame_writeback_basis::install(witness);
         assert_ne!(publication.bases.candidate_data, writeback.basis);

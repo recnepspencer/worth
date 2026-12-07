@@ -15,7 +15,7 @@ pub(in crate::physical_runtime::recovery_coordination) fn admit(
     let request = PhysicalReadWorkRequest::new(
         scope,
         coordination.bases[0].clone(),
-        coordination.work_security,
+        coordination.work_custody,
     )
     .map_err(|_| PhysicalRecoveryFreshReopenDenialKind::Submission)?;
     let receipt = match coordination

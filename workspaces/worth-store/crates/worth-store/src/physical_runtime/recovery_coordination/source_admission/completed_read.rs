@@ -1,6 +1,8 @@
 use worth_store_physical_backend::CompletedScheduledRecoveryReopenRead;
+use worth_store_physical_format::integrity::{
+    PhysicalArtifactScope, PhysicalIntegrityValidationRecord,
+};
 use worth_store_physical_format::RecordArtifactFile;
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalIntegrityValidationRecord};
 
 use crate::physical_runtime::RootProtocolAdmissionDenial;
 

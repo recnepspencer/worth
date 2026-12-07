@@ -1,5 +1,10 @@
 use std::num::NonZeroU64;
 
+use worth_store_physical_format::integrity::{
+    validate_physical_work_obligation, IntegrityValidatedPhysicalWorkObligation,
+    PhysicalArtifactScope, PhysicalByteRange, PhysicalWorkObligationIntegrityValidation,
+    UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     physical_work_obligation::{
         PhysicalWorkObligationOperationCode, PhysicalWorkObligationTargetCode,
@@ -7,11 +12,6 @@ use worth_store_physical_format::{
     },
     store_namespace::StableStoreIdentity,
     PhysicalWorkObligationIdentity,
-};
-use worth_store_physical_integrity::{
-    validate_physical_work_obligation, IntegrityValidatedPhysicalWorkObligation,
-    PhysicalArtifactScope, PhysicalByteRange, PhysicalWorkObligationIntegrityValidation,
-    UntrustedPhysicalArtifact,
 };
 
 use super::{

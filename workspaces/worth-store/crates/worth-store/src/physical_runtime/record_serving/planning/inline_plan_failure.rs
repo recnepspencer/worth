@@ -126,7 +126,7 @@ fn resident_admission_failure(
     denial: crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial,
 ) -> RecordAppendError {
     use crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial;
-    use worth_store_physical_integrity::PhysicalIntegrityRejection;
+    use worth_store_physical_format::integrity::PhysicalIntegrityRejection;
 
     if let Some(residency) = denial.residency_unavailability() {
         return RecordAppendError::Denied(RecordAppendDenial::from_residency(residency));

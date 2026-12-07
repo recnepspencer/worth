@@ -2,7 +2,9 @@
 //! post-WAL root. Only the joined controls claim leaves this boundary.
 
 use worth_store::physical_runtime::{ArtifactCeiling, PageAddress, ReadGrant, UnchargedRead};
-use worth_store_physical_integrity::{ReleaseCustodyHeadWalkBound, ReleaseCustodyHeadWalkDenial};
+use worth_store_physical_format::integrity::{
+    ReleaseCustodyHeadWalkBound, ReleaseCustodyHeadWalkDenial,
+};
 use worth_store_recovery_physics::{
     PhysicsBound, SelectedCustodyDenial, SelectedHeadRosterAdmissionDenial,
     VerifiedCheckpointReleaseHeadRosterV2, VerifiedSelectedReleaseHeadCustodyV2,
@@ -107,7 +109,7 @@ pub(super) fn admit(
 fn observe(
     discovery: &mut worth_store::physical_runtime::BoundedRecoveryFilesystemDiscovery,
     selection: &worth_store_recovery_physics::PhysicalSourceSelection,
-    stream: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    stream: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
     format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
     budget: &mut ManifestEntryBudget,
     trace: &mut crate::integrity_ingress::RecoveryIntegrityIngressTrace,

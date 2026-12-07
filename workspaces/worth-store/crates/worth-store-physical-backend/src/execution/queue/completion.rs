@@ -2,7 +2,7 @@ use super::{
     BackendQueueExecutionBackpressure, BackendQueueExecutionCompletion,
     BackendQueueExecutionPlanBinding, BackendQueueExecutionPosture, BackendQueueSpeculativeScope,
 };
-use worth_store_security::{StoreKeyScope, StoreSecurityScopeIdentity, StoreTenantScope};
+use worth_store_physical_format::StoreCustodyScopeIdentity;
 
 impl BackendQueueExecutionCompletion {
     #[allow(clippy::too_many_arguments)]
@@ -173,27 +173,11 @@ impl BackendQueueExecutionCompletion {
 }
 
 impl BackendQueueSpeculativeScope {
-    pub const fn admitted(
-        security_scope_identity: StoreSecurityScopeIdentity,
-        tenant_scope: StoreTenantScope,
-        key_scope: StoreKeyScope,
-    ) -> Self {
-        Self {
-            security_scope_identity,
-            tenant_scope,
-            key_scope,
-        }
+    pub const fn admitted(custody_scope: StoreCustodyScopeIdentity) -> Self {
+        Self { custody_scope }
     }
 
-    pub const fn security_scope_identity(self) -> StoreSecurityScopeIdentity {
-        self.security_scope_identity
-    }
-
-    pub const fn tenant_scope(self) -> StoreTenantScope {
-        self.tenant_scope
-    }
-
-    pub const fn key_scope(self) -> StoreKeyScope {
-        self.key_scope
+    pub const fn custody_scope(self) -> StoreCustodyScopeIdentity {
+        self.custody_scope
     }
 }

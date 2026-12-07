@@ -5,8 +5,7 @@ use crate::physical_runtime::record_serving::{
     PhysicalRecordId, PhysicalRecordReader, RecordByteLimit, RecordReadDenial, RecordReadLimits,
     RecordReadWorkDenial, RecordStreamFailureKind,
 };
-use worth_store_physical_format::{BTreeNodeKind, BlobRecordV1};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_blob_record, validate_btree_node, BTreeNodeIntegrityValidation,
     BlobRecordIntegrityValidation, IndeterminatePhysicalIntegrityCause,
     IndeterminatePhysicalIntegrityPosture, PhysicalArtifactScope, PhysicalBlastRadius,
@@ -15,6 +14,7 @@ use worth_store_physical_integrity::{
     PhysicalIntegrityRejection, UnknownPhysicalIntegrityCause, UnknownPhysicalIntegrityPosture,
     UntrustedPhysicalArtifact,
 };
+use worth_store_physical_format::{BTreeNodeKind, BlobRecordV1};
 
 pub(super) fn inspect(
     reader: &PhysicalRecordReader,

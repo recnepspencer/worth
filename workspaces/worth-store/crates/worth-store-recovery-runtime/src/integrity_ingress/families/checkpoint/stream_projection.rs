@@ -1,11 +1,11 @@
 use worth_store::physical_runtime::{
     ObservedRecoveryArtifact, SharedRecoveryCheckpoint, StoreRecoveryCheckpointBindingBasis,
 };
-use worth_store_physical_format::PhysicalCheckpointIdentity;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     PhysicalByteRange, UntrustedPhysicalArtifact, VerifiedCheckpointStream,
     VerifiedCheckpointStreamAssemblyDenial,
 };
+use worth_store_physical_format::PhysicalCheckpointIdentity;
 
 use super::{
     IntegrityAdmittedCheckpointBinding, IntegrityAdmittedCheckpointBindingCompaction,

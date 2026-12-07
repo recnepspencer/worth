@@ -1,5 +1,5 @@
+use worth_store_physical_format::integrity::IntegrityValidatedSegmentMembershipBlock;
 use worth_store_physical_format::{RecordSegmentPageManifestEntry, SegmentManifestBlockReference};
-use worth_store_physical_integrity::IntegrityValidatedSegmentMembershipBlock;
 
 use super::super::admission::require_observed_recovery_source;
 use super::super::{

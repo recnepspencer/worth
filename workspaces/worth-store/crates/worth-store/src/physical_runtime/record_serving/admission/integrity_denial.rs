@@ -33,9 +33,9 @@ pub(super) fn classify_catalog(
             )
         }
         ResidentIntegrityAdmissionDenial::Validation(
-            worth_store_physical_integrity::PhysicalIntegrityRejection::Unsupported(unsupported),
+            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unsupported(unsupported),
         ) if unsupported.axis()
-            == worth_store_physical_integrity::PhysicalIntegrityVersionAxis::PhysicalFormat =>
+            == worth_store_physical_format::integrity::PhysicalIntegrityVersionAxis::PhysicalFormat =>
         {
             unsupported_format(unsupported.observed())
         }
@@ -46,7 +46,7 @@ pub(super) fn classify_catalog(
 pub(super) fn classify_root(
     denial: crate::physical_runtime::RootProtocolAdmissionDenial,
 ) -> BootstrapTransitionFailure {
-    use worth_store_physical_integrity::{
+    use worth_store_physical_format::integrity::{
         PhysicalIntegrityRejection, PhysicalIntegrityVersionAxis,
     };
 
@@ -65,18 +65,18 @@ pub(super) fn classify_free_space(
 ) -> BootstrapTransitionFailure {
     match denial {
         crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial::Validation(
-            worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization),
+            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization),
         ) if localization.cause()
-            == worth_store_physical_integrity::PhysicalDamageCause::PhysicalGenerationMismatch =>
+            == worth_store_physical_format::integrity::PhysicalDamageCause::PhysicalGenerationMismatch =>
         {
             BootstrapTransitionFailure::Stale(
                 crate::physical_runtime::RecordServingStaleReason::FreeSpaceGenerationMismatch,
             )
         }
         crate::physical_runtime::integrity::resident_admission::denial::ResidentIntegrityAdmissionDenial::Validation(
-            worth_store_physical_integrity::PhysicalIntegrityRejection::Unsupported(unsupported),
+            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Unsupported(unsupported),
         ) if unsupported.axis()
-            == worth_store_physical_integrity::PhysicalIntegrityVersionAxis::PhysicalFormat =>
+            == worth_store_physical_format::integrity::PhysicalIntegrityVersionAxis::PhysicalFormat =>
         {
             unsupported_format(unsupported.observed())
         }

@@ -1,12 +1,12 @@
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
+use worth_store_physical_format::integrity::{
+    validate_free_space_header, validate_free_space_membership_block, PhysicalArtifactScope,
+};
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, DurableArtifactCrc32c, DurableFreeSpaceManifestHeader,
     DurablePhysicalRootManifest, FreeSpaceBlockReference, FreeSpaceHeaderScopeIdentity,
     FreeSpaceMembershipBlockScopeIdentity, PhysicalFreeSpaceMembershipBlock, PhysicalGeneration,
     PhysicalRecordFormatDeclaration, PhysicalTreeIdentity,
-};
-use worth_store_physical_integrity::{
-    validate_free_space_header, validate_free_space_membership_block, PhysicalArtifactScope,
 };
 
 use super::membership_budget::{admit_membership_entries, MembershipProjectionFailure};

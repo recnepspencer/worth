@@ -1,8 +1,8 @@
-use worth_store_physical_format::{BTreeNodeKind, BTreeNodeV1, PersistedRecordIdentity};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_btree_node, BTreeNodeIntegrityValidation, PhysicalArtifactScope, PhysicalByteRange,
     PhysicalIntegrityRejection, UntrustedPhysicalArtifact,
 };
+use worth_store_physical_format::{BTreeNodeKind, BTreeNodeV1, PersistedRecordIdentity};
 
 use crate::physical_runtime::{
     artifact_family::{RegisteredDerivedFamily, RegisteredIndexShape},

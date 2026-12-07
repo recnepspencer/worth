@@ -4,14 +4,14 @@
 //! mint a Serving capability.
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::integrity::{
+    IntegrityValidatedSelectedExtentPayload, VerifiedCheckpointFacts, VerifiedCheckpointStream,
+};
 use worth_store_physical_format::{
     decode_blob_record, BlobReclaimSourceBasisV1, BlobReclaimSourceKind, BlobRecordKind,
     BlobRecordV1, CurrentPhysicalRecordPlacement, DropSetManifestV3, DurablePhysicalRootManifest,
     OriginalDropReservedV1, PhysicalRecordFormatDeclaration, ReleaseCheckpointAccumulatorV1,
     ReleaseCheckpointBatchV1, SelectedRecordContentClass,
-};
-use worth_store_physical_integrity::{
-    IntegrityValidatedSelectedExtentPayload, VerifiedCheckpointFacts, VerifiedCheckpointStream,
 };
 
 use super::{ExceededPhysicsBound, PhysicalSourceSelection};

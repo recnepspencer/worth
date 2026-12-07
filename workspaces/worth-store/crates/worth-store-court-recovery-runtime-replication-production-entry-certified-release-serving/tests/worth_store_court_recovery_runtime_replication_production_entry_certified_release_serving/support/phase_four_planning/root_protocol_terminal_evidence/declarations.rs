@@ -7,8 +7,8 @@ pub(crate) use {
     worth_store_testkit_recovery_runtime::phase_three_support::publish_synthetic_genesis,
 };
 pub(crate) use {
-    worth_store_physical_integrity::PhysicalDamageCause,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
+    worth_store_physical_format::integrity::PhysicalDamageCause,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
 };
 pub(crate) use {
     worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact,
@@ -47,9 +47,9 @@ pub(crate) fn has_damaged_previous(denials: &[PhysicalRecoverySourceDenial]) -> 
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
                 artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::PreviousSelector,
                 denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                 ),
-            } if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::ChecksumMismatch
+            } if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch
         )
     })
 }

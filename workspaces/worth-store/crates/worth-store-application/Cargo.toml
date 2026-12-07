@@ -26,7 +26,6 @@ worth-query-execution = { path = "../../../worth-query/crates/worth-query-execut
 worth-store.workspace = true
 worth-store-relational.workspace = true
 worth-store-physical-format.workspace = true
-worth-store-physical-integrity.workspace = true
 worth-store-recovery-runtime.workspace = true
 
 [dev-dependencies]

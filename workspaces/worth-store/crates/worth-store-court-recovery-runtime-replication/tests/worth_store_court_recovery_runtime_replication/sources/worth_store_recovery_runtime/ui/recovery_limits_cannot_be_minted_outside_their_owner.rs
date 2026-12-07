@@ -4,7 +4,7 @@
 use worth_foundational::{BudgetRefused, ExhaustedLimit, LimitCounts, LimitDimension};
 use worth_proof::Performed;
 use worth_store::physical_runtime::FilesystemObservationBound;
-use worth_store_physical_integrity::ReleaseCustodyHeadWalkBound;
+use worth_store_physical_format::integrity::ReleaseCustodyHeadWalkBound;
 use worth_store_recovery_physics::{HeadReplayBound, PhysicsBound, RootHistoryBound};
 
 worth_proof::authority_marker!(pub RecoveryForgerAuthority);

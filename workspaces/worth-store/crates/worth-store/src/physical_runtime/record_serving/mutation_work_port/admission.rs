@@ -87,7 +87,7 @@ impl CanonicalRecordMutationPort {
         let request = PhysicalMutationWorkRequest::publication(
             scope,
             self.record.mutation_basis(stage),
-            self.record.security(),
+            self.record.custody(),
             durability,
         )
         .map_err(|_| CanonicalRecordMutationFailure::submission_rejected())?;

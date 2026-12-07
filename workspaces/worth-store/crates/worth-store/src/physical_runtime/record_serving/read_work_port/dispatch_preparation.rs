@@ -61,7 +61,7 @@ impl<'route, 'grant> RangeReadResidency<'route, 'grant> {
             let intent = ready.intent();
             let resources = intent.resources();
             let context = BufferPoolQueueDeclarationContext::new(
-                BufferPoolQueueGroupingScope::new(intent.security()),
+                BufferPoolQueueGroupingScope::new(intent.custody_scope()),
                 resources.flush_epoch(),
                 resources
                     .queue_shape()

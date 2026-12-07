@@ -11,16 +11,16 @@ pub use {
     worth_store::physical_runtime::ServingPhysicalRuntime,
 };
 pub use {
+    worth_store_physical_format::integrity::PhysicalArtifactScope,
+    worth_store_physical_format::integrity::PhysicalByteRange,
+    worth_store_physical_format::integrity::PhysicalDamageCause,
+    worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
+};
+pub use {
     worth_store_physical_format::PhysicalArtifactReadTarget,
     worth_store_physical_format::PhysicalRecordFormatDeclaration,
     worth_store_physical_format::RecordArtifactFile,
-};
-pub use {
-    worth_store_physical_integrity::PhysicalArtifactScope,
-    worth_store_physical_integrity::PhysicalByteRange,
-    worth_store_physical_integrity::PhysicalDamageCause,
-    worth_store_physical_integrity::PhysicalIntegrityObservationOutcome,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
 };
 
 pub fn target(serving: &ServingPhysicalRuntime, root: &Path) -> Target {
@@ -31,12 +31,12 @@ pub fn target(serving: &ServingPhysicalRuntime, root: &Path) -> Target {
         worth_store_physical_format::PhysicalArtifactReadTarget::Record(
             worth_store_physical_format::RecordArtifactFile::CurrentRootSelector,
         ),
-        worth_store_physical_integrity::PhysicalArtifactScope::current_root_selector(
+        worth_store_physical_format::integrity::PhysicalArtifactScope::current_root_selector(
             serving.store_identity(),
             worth_store_physical_format::PhysicalRecordFormatDeclaration::builder()
                 .admit()
                 .unwrap(),
-            worth_store_physical_integrity::PhysicalByteRange::new(0, length).unwrap(),
+            worth_store_physical_format::integrity::PhysicalByteRange::new(0, length).unwrap(),
         ),
     )
     .unwrap()

@@ -1,9 +1,9 @@
 use worth_store::physical_runtime::recovery_wal::WalSegmentArtifactIdentity;
 use worth_store::physical_runtime::{ArtifactTreeFailureKind, RecoveryDiscoveryArtifact};
+use worth_store_physical_format::integrity::PhysicalIntegrityRejection;
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, ManifestBlockReference, RootSelectorRole,
 };
-use worth_store_physical_integrity::PhysicalIntegrityRejection;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalRecoveryRootProtocolArtifact {

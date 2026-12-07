@@ -208,8 +208,8 @@ impl BlobReadSession<'_> {
         crate::physical_runtime::PhysicalIntegrityScrubRequestDenial,
     > {
         use crate::physical_runtime::integrity::SelectedRecordScrubBasis;
+        use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
         use worth_store_physical_format::BLOB_CHUNK_FRAME_MAX_BYTES;
-        use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
         let Some(edge) = self.damaged_chunk_edge else {
             return Ok(None);

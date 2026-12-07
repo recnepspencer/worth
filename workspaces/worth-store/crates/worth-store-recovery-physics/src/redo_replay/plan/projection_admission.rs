@@ -1,14 +1,14 @@
 use std::ops::Range;
 
 use super::*;
-use worth_store_physical_format::{
-    DurableExtentManifest, DurableInlineRecordPlacement, ExtentChunkCoordinate, PhysicalPageLsn,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_extent_chunk_membership, validate_extent_manifest, validate_inline_page,
     ExtentChunkIntegrityValidation, ExtentManifestIntegrityValidation,
     InlinePageIntegrityValidation, IntegrityValidatedExtentMembership, PhysicalArtifactScope,
     PhysicalByteRange, UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::{
+    DurableExtentManifest, DurableInlineRecordPlacement, ExtentChunkCoordinate, PhysicalPageLsn,
 };
 
 pub(super) struct IntegrityAdmittedRecoveryProjection<'projection> {
@@ -65,7 +65,12 @@ pub(super) fn admit_projection<'projection>(
     };
     let inline_count = frames
         .iter()
-        .filter(|frame| matches!(frame.subject(), PersistedPhysicalDataFrameSubject::InlinePage(_)))
+        .filter(|frame| {
+            matches!(
+                frame.subject(),
+                PersistedPhysicalDataFrameSubject::InlinePage(_)
+            )
+        })
         .count();
     let chunk_count = frames.len() - inline_count;
     let mut admitted = IntegrityAdmittedRecoveryProjection {
@@ -75,18 +80,22 @@ pub(super) fn admit_projection<'projection>(
         extent_manifests: budget.reserve_exact(projection.manifests().len())?,
     };
     for source in projection.manifests() {
-        let mut placements = projection.placements().iter().filter_map(|placement| match placement {
-            CurrentPhysicalRecordPlacement::Extent(value)
-                if source.artifact()
-                    == (worth_store_physical_format::RecordArtifactFile::ExtentArena {
-                        arena: value.arena_range().arena().get(),
-                    })
-                    && source.coordinate().offset() == value.arena_range().offset() =>
-            {
-                Some(*value)
-            }
-            _ => None,
-        });
+        let mut placements =
+            projection
+                .placements()
+                .iter()
+                .filter_map(|placement| match placement {
+                    CurrentPhysicalRecordPlacement::Extent(value)
+                        if source.artifact()
+                            == (worth_store_physical_format::RecordArtifactFile::ExtentArena {
+                                arena: value.arena_range().arena().get(),
+                            })
+                            && source.coordinate().offset() == value.arena_range().offset() =>
+                    {
+                        Some(*value)
+                    }
+                    _ => None,
+                });
         let Some(placement) = placements.next() else {
             return invalid();
         };
@@ -263,9 +272,10 @@ impl IntegrityAdmittedRecoveryProjection<'_> {
                 chunk.coordinate.extent_cell().generation().get(),
             )
         };
-        let start = self.extent_chunks.partition_point(|chunk| key(chunk) < target);
-        let end = start
-            + self.extent_chunks[start..].partition_point(|chunk| key(chunk) == target);
+        let start = self
+            .extent_chunks
+            .partition_point(|chunk| key(chunk) < target);
+        let end = start + self.extent_chunks[start..].partition_point(|chunk| key(chunk) == target);
         &self.extent_chunks[start..end]
     }
     pub fn extent_manifests(&self) -> &[AdmittedExtentManifest] {

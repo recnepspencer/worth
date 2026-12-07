@@ -133,9 +133,9 @@ fn authority_mismatched_current_preserves_exact_anchored_previous_fallback() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
                 artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::CurrentSelector,
                 denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                 ),
-            } if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::StoreIdentityMismatch
+            } if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::StoreIdentityMismatch
         )));
     assert_refusal_retains(
         selected.cancel_before_reconstruction(),
@@ -219,9 +219,9 @@ fn later_selection_failure_retains_the_damaged_previous_observation() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
                 artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::PreviousSelector,
                 denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                 ),
-            } if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::ChecksumMismatch
+            } if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch
         )));
     assert!(blocked
         .evidence()
@@ -263,9 +263,9 @@ fn damaged_current_survives_a_later_previous_slot_media_failure() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
                 artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::CurrentSelector,
                 denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                 ),
-            } if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::ChecksumMismatch
+            } if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch
         )));
     assert!(blocked
         .evidence()

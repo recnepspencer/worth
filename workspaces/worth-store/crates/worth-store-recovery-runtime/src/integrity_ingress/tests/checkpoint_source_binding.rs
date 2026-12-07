@@ -5,14 +5,14 @@ use worth_store::physical_runtime::{
     ArtifactCeiling, FilesystemAccessPosture, FilesystemMediaAdmission, PhysicalRuntimeAdmission,
     PhysicalStore, QualifiedRecoveryFilesystemMedia, ReadGrant, StreamArtifact, UnchargedRead,
 };
-use worth_store_physical_format::{
-    CheckpointBindingCompactionHeader, CheckpointRootBasis, CheckpointStreamEncoder,
-    CheckpointWalSourceRange, PhysicalCheckpointIdentity, PhysicalCheckpointSource,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_checkpoint_binding, validate_checkpoint_stream_header,
     CheckpointStreamHeaderIntegrityValidation, CheckpointStreamHeaderScopeIdentity,
     PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::{
+    CheckpointBindingCompactionHeader, CheckpointRootBasis, CheckpointStreamEncoder,
+    CheckpointWalSourceRange, PhysicalCheckpointIdentity, PhysicalCheckpointSource,
 };
 
 use super::super::admitted_artifact::IntegrityAdmittedRecoveryArtifact;

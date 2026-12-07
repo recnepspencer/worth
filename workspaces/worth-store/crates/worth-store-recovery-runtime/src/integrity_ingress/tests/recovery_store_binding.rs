@@ -4,12 +4,12 @@ use worth_store::physical_runtime::{
     FilesystemAccessPosture, FilesystemMediaAdmission, PhysicalRuntimeAdmission, PhysicalStore,
     QualifiedRecoveryFilesystemMedia,
 };
+use worth_store_physical_format::integrity::{
+    validate_root_manifest, PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, DurablePhysicalRootManifest, FreeSpaceBlockReference,
     FreeSpaceKey, PhysicalRecordFormatDeclaration,
-};
-use worth_store_physical_integrity::{
-    validate_root_manifest, PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact,
 };
 
 use super::super::{

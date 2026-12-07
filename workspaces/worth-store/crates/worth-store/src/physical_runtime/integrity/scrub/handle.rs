@@ -36,7 +36,7 @@ pub struct ManagedPhysicalIntegrityScrubHandle {
     started: Instant,
     counters: PhysicalIntegrityScrubCounters,
     terminal: Option<ManagedPhysicalIntegrityScrubProgress>,
-    validator: worth_store_physical_integrity::PhysicalIntegrityScrubValidator,
+    validator: worth_store_physical_format::integrity::PhysicalIntegrityScrubValidator,
     checkpoint_source: Option<worth_store_physical_backend::InspectionSourceVersion>,
 }
 
@@ -103,7 +103,8 @@ impl ManagedPhysicalIntegrityScrubHandle {
             clock,
             counters,
             terminal: None,
-            validator: worth_store_physical_integrity::PhysicalIntegrityScrubValidator::new(),
+            validator: worth_store_physical_format::integrity::PhysicalIntegrityScrubValidator::new(
+            ),
             checkpoint_source: None,
         })
     }

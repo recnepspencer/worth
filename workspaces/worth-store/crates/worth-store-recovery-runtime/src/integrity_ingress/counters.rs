@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::PhysicalIntegrityRejection;
+use worth_store_physical_format::integrity::PhysicalIntegrityRejection;
 
 use super::{
     RecoveryIntegrityIngressObservation, RecoveryIntegrityIngressObservationOutcome,
@@ -135,7 +135,7 @@ impl RecoveryIntegrityIngressCounters {
 }
 
 pub(super) fn record_admission<T>(
-    scope: worth_store_physical_integrity::PhysicalArtifactScope,
+    scope: worth_store_physical_format::integrity::PhysicalArtifactScope,
     outcome: &Result<T, RecoveryIntegrityIngressRejection>,
     counters: &mut RecoveryIntegrityIngressCounters,
 ) -> RecoveryIntegrityIngressObservation {

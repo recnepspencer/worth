@@ -57,7 +57,8 @@ pub(super) use ordered_history::OrderedReleasedObservation;
 #[derive(Clone, Copy)]
 pub(super) struct TierEvidence<'a> {
     pub(super) selection: &'a PhysicalSourceSelection,
-    pub(super) checkpoint: Option<&'a worth_store_physical_integrity::VerifiedCheckpointStream>,
+    pub(super) checkpoint:
+        Option<&'a worth_store_physical_format::integrity::VerifiedCheckpointStream>,
     pub(super) sample: &'a StoreRecoveryBindingFreshnessSample,
     pub(super) selected_wal: IntegrityAdmittedRecoveryWalFrameView<'a>,
 }

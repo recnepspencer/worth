@@ -4,11 +4,11 @@ use worth_store::physical_runtime::{
     FilesystemAccessPosture, FilesystemMediaAdmission, PhysicalRuntimeAdmission, PhysicalStore,
     QualifiedRecoveryFilesystemMedia,
 };
+use worth_store_physical_format::integrity::{PhysicalDamageCause, PhysicalIntegrityRejection};
 use worth_store_physical_format::{
     DurablePhysicalRootManifest, FreeSpaceBlockReference, FreeSpaceKey,
     PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
-use worth_store_physical_integrity::{PhysicalDamageCause, PhysicalIntegrityRejection};
 
 use super::super::{
     admit_observed_root_manifest, IntegrityAdmittedRecoveryArtifact,

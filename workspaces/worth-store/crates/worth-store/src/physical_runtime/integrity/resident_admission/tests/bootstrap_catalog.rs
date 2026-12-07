@@ -1,8 +1,8 @@
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     BootstrapCatalog, CurrentRootCatalogEntry, CurrentRootCatalogGeneration, RecordArtifactFile,
     RecordFrameCoordinate,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use super::super::{
     load::ResidentAdmissionContext, root_protocol::admit_resident_bootstrap_catalog,

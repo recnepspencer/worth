@@ -1,7 +1,9 @@
 //! Preserve unsupported-root schema meaning from physical integrity ingress.
 use super::*;
+use worth_store_physical_format::integrity::{
+    PhysicalIntegrityRejection, PhysicalIntegrityVersionAxis,
+};
 use worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily;
-use worth_store_physical_integrity::{PhysicalIntegrityRejection, PhysicalIntegrityVersionAxis};
 use worth_store_recovery_runtime::{
     PhysicalRecoveryIntegrityObservationOutcome as Outcome,
     PhysicalRecoveryIntegrityRejection as Rejection, PhysicalRecoveryRefusalKind,

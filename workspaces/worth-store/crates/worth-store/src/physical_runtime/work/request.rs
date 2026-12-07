@@ -1,5 +1,5 @@
 use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
-use worth_store_security::StoreAuthorityBoundSecurityScopeReceipt;
+use worth_store_physical_format::AdmittedStoreCustodyScope;
 
 use super::{
     PhysicalWorkEffectClass, PhysicalWorkOperationFamily, PhysicalWorkRecoveryDisposition,
@@ -11,30 +11,30 @@ use super::{
 pub struct PhysicalReadWorkRequest {
     pub(super) scope: PhysicalWorkScope,
     pub(super) semantic_basis: PhysicalWorkSemanticBasis,
-    pub(super) security: StoreAuthorityBoundSecurityScopeReceipt,
+    pub(super) custody: AdmittedStoreCustodyScope,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhysicalMetadataReadWorkRequest {
     pub(super) scope: PhysicalWorkScope,
     pub(super) semantic_basis: PhysicalWorkSemanticBasis,
-    pub(super) security: StoreAuthorityBoundSecurityScopeReceipt,
+    pub(super) custody: AdmittedStoreCustodyScope,
 }
 
 impl PhysicalMetadataReadWorkRequest {
     pub fn new(
         artifact: worth_store_physical_format::RecordArtifactFile,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         if semantic_basis.posture() != PhysicalWorkSemanticPosture::Projection {
             return Err(PhysicalWorkSubmissionDenial::SemanticPostureMismatch);
         }
-        require_security_witness(&semantic_basis, security)?;
+        require_custody_witness(&semantic_basis, custody)?;
         Ok(Self {
             scope: PhysicalWorkScope::artifact(artifact),
             semantic_basis,
-            security,
+            custody,
         })
     }
 }
@@ -43,16 +43,16 @@ impl PhysicalReadWorkRequest {
     pub fn new(
         scope: PhysicalWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         if semantic_basis.posture() != PhysicalWorkSemanticPosture::Projection {
             return Err(PhysicalWorkSubmissionDenial::SemanticPostureMismatch);
         }
-        require_security_witness(&semantic_basis, security)?;
+        require_custody_witness(&semantic_basis, custody)?;
         Ok(Self {
             scope,
             semantic_basis,
-            security,
+            custody,
         })
     }
 }
@@ -62,7 +62,7 @@ pub struct PhysicalMutationWorkRequest {
     pub(super) operation: PhysicalWorkOperationFamily,
     pub(super) scope: PhysicalWorkScope,
     pub(super) semantic_basis: PhysicalWorkSemanticBasis,
-    pub(super) security: StoreAuthorityBoundSecurityScopeReceipt,
+    pub(super) custody: AdmittedStoreCustodyScope,
     pub(super) effect: PhysicalWorkEffectClass,
     pub(super) durability: super::PhysicalWorkDurabilityRequirement,
     pub(super) recovery: PhysicalWorkRecoveryDisposition,
@@ -72,14 +72,14 @@ impl PhysicalMutationWorkRequest {
     pub fn exact_write(
         scope: PhysicalWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
         durability: ArtifactRangeWriteDurabilityRequirement,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::ArtifactRangeWrite,
             scope,
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::IdempotentExactWrite,
             super::PhysicalWorkDurabilityRequirement::ArtifactRangeWrite(durability),
             PhysicalWorkRecoveryDisposition::RetryExact,
@@ -90,14 +90,14 @@ impl PhysicalMutationWorkRequest {
     pub(in crate::physical_runtime) fn recovery_exact_write(
         scope: PhysicalWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
         durability: ArtifactRangeWriteDurabilityRequirement,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::ArtifactRangeWrite,
             scope,
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::IdempotentExactWrite,
             super::PhysicalWorkDurabilityRequirement::ArtifactRangeWrite(durability),
             PhysicalWorkRecoveryDisposition::InspectionRequired,
@@ -107,14 +107,14 @@ impl PhysicalMutationWorkRequest {
     pub fn publication(
         scope: PhysicalWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
         durability: ArtifactRangeWriteDurabilityRequirement,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::ArtifactPublication,
             scope,
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::PublicationBoundary,
             super::PhysicalWorkDurabilityRequirement::ArtifactRangeWrite(durability),
             PhysicalWorkRecoveryDisposition::ContinueSettlement,
@@ -126,7 +126,7 @@ impl PhysicalMutationWorkRequest {
         operation: PhysicalWorkOperationFamily,
         scope: PhysicalWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
         effect: PhysicalWorkEffectClass,
         durability: super::PhysicalWorkDurabilityRequirement,
         recovery: PhysicalWorkRecoveryDisposition,
@@ -134,12 +134,12 @@ impl PhysicalMutationWorkRequest {
         if semantic_basis.posture() != PhysicalWorkSemanticPosture::Mutation {
             return Err(PhysicalWorkSubmissionDenial::SemanticPostureMismatch);
         }
-        require_security_witness(&semantic_basis, security)?;
+        require_custody_witness(&semantic_basis, custody)?;
         Ok(Self {
             operation,
             scope,
             semantic_basis,
-            security,
+            custody,
             effect,
             durability,
             recovery,
@@ -149,13 +149,13 @@ impl PhysicalMutationWorkRequest {
     pub(in crate::physical_runtime) fn wal_append(
         scope: super::PhysicalWalAppendScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::WalAppend,
             PhysicalWorkScope::wal_append(scope),
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::ReversibleBeforePublication,
             super::PhysicalWorkDurabilityRequirement::WalAppend,
             PhysicalWorkRecoveryDisposition::InspectionRequired,
@@ -165,13 +165,13 @@ impl PhysicalMutationWorkRequest {
     pub(in crate::physical_runtime) fn wal_durability_barrier(
         scope: super::PhysicalWalBarrierScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::DurabilityBarrier,
             PhysicalWorkScope::wal_barrier(scope),
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::PublicationBoundary,
             super::PhysicalWorkDurabilityRequirement::WalDurabilityBarrier,
             PhysicalWorkRecoveryDisposition::InspectionRequired,
@@ -181,13 +181,13 @@ impl PhysicalMutationWorkRequest {
     pub(in crate::physical_runtime) fn checkpoint_capture(
         scope: super::PhysicalCheckpointWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::CheckpointCapture,
             PhysicalWorkScope::checkpoint(scope),
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::PublicationBoundary,
             super::PhysicalWorkDurabilityRequirement::CheckpointCapture,
             PhysicalWorkRecoveryDisposition::InspectionRequired,
@@ -197,13 +197,13 @@ impl PhysicalMutationWorkRequest {
     pub(in crate::physical_runtime) fn wal_reclamation(
         scope: super::PhysicalWalReclamationScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::WalReclamation,
             PhysicalWorkScope::wal_reclamation(scope),
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::PublicationBoundary,
             super::PhysicalWorkDurabilityRequirement::WalReclamation,
             PhysicalWorkRecoveryDisposition::InspectionRequired,
@@ -213,13 +213,13 @@ impl PhysicalMutationWorkRequest {
     pub(in crate::physical_runtime) fn root_publication(
         scope: super::PhysicalRootPublicationWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::RootPublication,
             PhysicalWorkScope::root_publication(scope),
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::PublicationBoundary,
             super::PhysicalWorkDurabilityRequirement::RootPublication,
             PhysicalWorkRecoveryDisposition::InspectionRequired,
@@ -230,13 +230,13 @@ impl PhysicalMutationWorkRequest {
     pub(in crate::physical_runtime) fn recovery_root_publication(
         scope: PhysicalWorkScope,
         semantic_basis: PhysicalWorkSemanticBasis,
-        security: StoreAuthorityBoundSecurityScopeReceipt,
+        custody: AdmittedStoreCustodyScope,
     ) -> Result<Self, PhysicalWorkSubmissionDenial> {
         Self::new(
             PhysicalWorkOperationFamily::RootPublication,
             scope,
             semantic_basis,
-            security,
+            custody,
             PhysicalWorkEffectClass::PublicationBoundary,
             super::PhysicalWorkDurabilityRequirement::RootPublication,
             PhysicalWorkRecoveryDisposition::InspectionRequired,
@@ -244,13 +244,13 @@ impl PhysicalMutationWorkRequest {
     }
 }
 
-fn require_security_witness(
+fn require_custody_witness(
     semantic_basis: &PhysicalWorkSemanticBasis,
-    security: StoreAuthorityBoundSecurityScopeReceipt,
+    custody: AdmittedStoreCustodyScope,
 ) -> Result<(), PhysicalWorkSubmissionDenial> {
-    if semantic_basis.physical_witness() == security.receipt().identity().physical_witness() {
+    if semantic_basis.physical_witness() == custody.identity().physical_witness() {
         Ok(())
     } else {
-        Err(PhysicalWorkSubmissionDenial::SecurityScopeWitnessMismatch)
+        Err(PhysicalWorkSubmissionDenial::CustodyScopeWitnessMismatch)
     }
 }

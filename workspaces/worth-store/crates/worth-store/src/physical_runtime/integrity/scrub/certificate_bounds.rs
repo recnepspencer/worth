@@ -3,11 +3,11 @@ use crate::physical_runtime::{
     ManagedPhysicalIntegrityScrubRequest as Request, PhysicalIntegrityScrubRequestDenial as Denial,
 };
 use std::{num::NonZeroU64, time::Duration};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     store_namespace::{ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion},
     PhysicalArtifactReadTarget, PhysicalCheckpointIdentity, MAX_CHECKPOINT_CERTIFICATE_BYTES,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 fn identity() -> PhysicalCheckpointIdentity {
     let store = StoreNamespaceIdentityRecord::new(

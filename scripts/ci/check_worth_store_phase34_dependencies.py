@@ -15,7 +15,6 @@ CRATES = STORE / "crates"
 PHYSICAL_OWNERS = {
     "worth-store-physical-backend",
     "worth-store-physical-format",
-    "worth-store-physical-integrity",
     "worth-store-recovery-physics",
 }
 UPWARD_CRATES = {

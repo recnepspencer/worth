@@ -1,5 +1,5 @@
 use worth_store::physical_runtime::ObservedWalArtifact;
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 /// One exact frame range borrowed from a C.4 bounded WAL observation.
 pub(crate) struct ObservedWalFrameSource<'media> {

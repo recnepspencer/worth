@@ -89,7 +89,6 @@ fn registry_has_one_owner_per_live_family_and_rejects_projection_inputs() {
     for family in StoreCanonicalBasisFamily::ALL {
         let owner = canonical_basis_source_owner_for_family(family).unwrap();
         assert!(owner.primary_source_kind().is_some());
-        assert_ne!(owner.owner_crate(), "worth-store-physical-integrity");
         for field in [
             StoreCanonicalBasisFieldRole::TerminalProjection,
             StoreCanonicalBasisFieldRole::OperatorDisplay,

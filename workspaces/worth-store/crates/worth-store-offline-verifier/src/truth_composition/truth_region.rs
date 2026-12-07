@@ -3,7 +3,6 @@ use std::path::Path;
 use crate::OfflinePhysicalArtifactFamily;
 use worth_store_physical_backend::OfflineMediaFileIdentity;
 use worth_store_physical_format::PhysicalGenerationOwner;
-use worth_store_security::{StoreSecurityScopeAdmissionReceiptId, StoreSecurityScopeIdentity};
 
 use super::{
     OfflineFileTruthEvidence, OfflineIntegrityPosture, OfflineRecoveryAvailability,
@@ -24,7 +23,6 @@ pub struct OfflineTruthEvidenceReferences {
     media_source_index: usize,
     observed_content_digest: [u8; 32],
     declared_expected_digest: Option<[u8; 32]>,
-    security_scope_receipt: Option<StoreSecurityScopeAdmissionReceiptId>,
 }
 
 impl OfflineTruthEvidenceReferences {
@@ -36,9 +34,6 @@ impl OfflineTruthEvidenceReferences {
     }
     pub const fn declared_expected_digest(self) -> Option<[u8; 32]> {
         self.declared_expected_digest
-    }
-    pub const fn security_scope_receipt(self) -> Option<StoreSecurityScopeAdmissionReceiptId> {
-        self.security_scope_receipt
     }
 }
 
@@ -55,7 +50,6 @@ pub struct EvidenceBoundTruthRegion {
     integrity: OfflineIntegrityPosture,
     authenticity: OfflineSecurityEvidencePosture,
     custody: OfflineSecurityEvidencePosture,
-    security_scope: Option<StoreSecurityScopeIdentity>,
     recovery_availability: OfflineRecoveryAvailability,
     content_digest: [u8; 32],
     evidence_references: OfflineTruthEvidenceReferences,
@@ -85,7 +79,6 @@ impl EvidenceBoundTruthRegion {
             integrity,
             authenticity,
             custody,
-            security_scope: evidence.and_then(OfflineFileTruthEvidence::security_scope),
             recovery_availability: evidence.map_or(OfflineRecoveryAvailability::Unknown, |value| {
                 value.recovery_availability()
             }),
@@ -95,8 +88,6 @@ impl EvidenceBoundTruthRegion {
                 observed_content_digest: file.content_digest(),
                 declared_expected_digest: evidence
                     .and_then(OfflineFileTruthEvidence::expected_digest),
-                security_scope_receipt: evidence
-                    .and_then(OfflineFileTruthEvidence::security_scope_receipt),
             },
         }
     }
@@ -132,9 +123,6 @@ impl EvidenceBoundTruthRegion {
     }
     pub const fn custody(&self) -> OfflineSecurityEvidencePosture {
         self.custody
-    }
-    pub const fn security_scope(&self) -> Option<StoreSecurityScopeIdentity> {
-        self.security_scope
     }
     pub const fn recovery_availability(&self) -> OfflineRecoveryAvailability {
         self.recovery_availability

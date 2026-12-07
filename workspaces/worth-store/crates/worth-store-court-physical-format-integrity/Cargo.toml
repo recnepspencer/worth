@@ -1,0 +1,20 @@
+[package]
+"name" = "worth-store-court-physical-format-integrity"
+"autotests" = false
+"publish" = false
+"edition" = { "workspace" = true }
+"rust-version" = { "workspace" = true }
+"version" = { "workspace" = true }
+"license" = { "workspace" = true }
+
+[dependencies]
+"worth-testkit-compiler" = { "path" = "../../../../crates/worth-testkit-compiler" }
+"sha2" = { "version" = "^0.10" }
+"worth-store-physical-format" = { "path" = "../worth-store-physical-format" }
+
+[[test]]
+name = "worth_store_court_physical_format_integrity"
+path = "tests/worth_store_court_physical_format_integrity.rs"
+
+[lints]
+workspace = true

@@ -9,7 +9,7 @@ use super::root_manifest::{
     admit_loaded_root_manifest, admit_resident_root_manifest, project_loaded_root_manifest,
 };
 use crate::physical_runtime::{ResidentAdmissionCounterCells, RootProtocolAdmissionDenial};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_root_manifest, RootManifestIntegrityValidation, UntrustedPhysicalArtifact,
 };
 

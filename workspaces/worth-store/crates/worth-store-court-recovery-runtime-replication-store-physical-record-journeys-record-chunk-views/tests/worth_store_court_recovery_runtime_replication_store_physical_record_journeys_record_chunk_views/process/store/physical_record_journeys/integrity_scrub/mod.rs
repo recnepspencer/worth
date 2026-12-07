@@ -25,7 +25,7 @@ fn managed_scrub_reads_real_bytes_once_and_settles_background_resources() {
     };
     assert_eq!(observation.ordinal, 0);
     assert!(
-        matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Intact(scope) if scope == target.scope())
+        matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Intact(scope) if scope == target.scope())
     );
     assert_eq!(observation.validation_counters.inspected_frames(), 1);
     assert_eq!(
@@ -146,7 +146,7 @@ fn damaged_selector_observation_never_repairs_or_revokes_serving_authority() {
         panic!("actual damaged byte window")
     };
     assert!(
-        matches!(observation.outcome, worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(damage)) if damage.cause() == worth_store_physical_integrity::PhysicalDamageCause::WrongMagic)
+        matches!(observation.outcome, worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(damage)) if damage.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::WrongMagic)
     );
     assert!(observation.quarantine.is_some());
     assert_eq!(

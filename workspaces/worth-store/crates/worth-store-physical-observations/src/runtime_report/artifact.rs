@@ -3,10 +3,10 @@ use serde_json::{json, Value};
 use worth_store::physical_runtime::{
     PhysicalIntegrityScrubTarget, PhysicalIntegrityScrubWindowObservation,
 };
+use worth_store_physical_format::integrity::PhysicalArtifactScope;
 use worth_store_physical_format::{
     PhysicalArtifactReadTarget as Target, RecordArtifactFile as Record,
 };
-use worth_store_physical_integrity::PhysicalArtifactScope;
 
 pub(super) fn project(
     target: PhysicalIntegrityScrubTarget,

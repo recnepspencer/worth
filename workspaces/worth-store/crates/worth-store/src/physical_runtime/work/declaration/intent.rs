@@ -1,4 +1,4 @@
-use worth_store_security::StoreAuthorityBoundSecurityScopeReceipt;
+use worth_store_physical_format::AdmittedStoreCustodyScope;
 
 use super::{
     effect_contract::require_effect_contract, PhysicalWorkDeclarationDenial,
@@ -16,7 +16,7 @@ pub struct PhysicalWorkIntent {
     operation: PhysicalWorkOperationFamily,
     scope: PhysicalWorkScope,
     semantic_basis: PhysicalWorkSemanticBasis,
-    security: StoreAuthorityBoundSecurityScopeReceipt,
+    custody: AdmittedStoreCustodyScope,
     resources: PhysicalWorkResourceDemand,
     effect: PhysicalWorkEffectClass,
     durability: PhysicalWorkDurabilityRequirement,
@@ -29,7 +29,7 @@ pub(in crate::physical_runtime) struct PhysicalWorkIntentParts {
     pub(in crate::physical_runtime) operation: PhysicalWorkOperationFamily,
     pub(in crate::physical_runtime) scope: PhysicalWorkScope,
     pub(in crate::physical_runtime) semantic_basis: PhysicalWorkSemanticBasis,
-    pub(in crate::physical_runtime) security: StoreAuthorityBoundSecurityScopeReceipt,
+    pub(in crate::physical_runtime) custody: AdmittedStoreCustodyScope,
     pub(in crate::physical_runtime) effect: PhysicalWorkEffectClass,
     pub(in crate::physical_runtime) durability: PhysicalWorkDurabilityRequirement,
     pub(in crate::physical_runtime) signal_profile: PhysicalSignalProfileIdentity,
@@ -53,7 +53,7 @@ impl PhysicalWorkIntent {
             operation: parts.operation,
             scope: parts.scope,
             semantic_basis: parts.semantic_basis,
-            security: parts.security,
+            custody: parts.custody,
             resources,
             effect: parts.effect,
             durability: parts.durability,
@@ -74,13 +74,11 @@ impl PhysicalWorkIntent {
     pub const fn semantic_basis(&self) -> &PhysicalWorkSemanticBasis {
         &self.semantic_basis
     }
-    pub const fn security(&self) -> worth_store_security::StoreSecurityScopeIdentity {
-        self.security.receipt().identity()
+    pub const fn custody_scope(&self) -> worth_store_physical_format::StoreCustodyScopeIdentity {
+        self.custody.identity()
     }
-    pub(in crate::physical_runtime) const fn security_authority(
-        &self,
-    ) -> StoreAuthorityBoundSecurityScopeReceipt {
-        self.security
+    pub(in crate::physical_runtime) const fn custody(&self) -> AdmittedStoreCustodyScope {
+        self.custody
     }
     pub const fn resources(&self) -> PhysicalWorkResourceDemand {
         self.resources

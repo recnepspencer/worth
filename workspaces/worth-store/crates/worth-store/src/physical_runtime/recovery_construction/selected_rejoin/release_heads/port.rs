@@ -1,10 +1,10 @@
 //! Mechanical native storage and actual-read port for the Integrity walk.
 
 use super::{storage::HeadWalkStorage, Denial, SelectedArtifactSlice};
+use worth_store_physical_format::integrity::ReleaseCustodyHeadWalkPort;
 use worth_store_physical_format::{
     RecordArtifactFile, ReleaseCustodyHeadBlockReferenceV1, ReleaseCustodyHeadEntryV1,
 };
-use worth_store_physical_integrity::ReleaseCustodyHeadWalkPort;
 
 pub(super) struct StoreHeadWalkPort<'scope, 'owner, Read> {
     entries: Vec<ReleaseCustodyHeadEntryV1>,

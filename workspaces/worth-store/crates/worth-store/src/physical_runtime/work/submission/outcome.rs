@@ -32,8 +32,8 @@ impl PhysicalWorkSubmissionReceipt {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalWorkSubmissionDenial {
     SemanticPostureMismatch,
-    SecurityScopeWitnessMismatch,
-    SecurityAuthorityMismatch,
+    CustodyScopeWitnessMismatch,
+    CustodyAuthorityMismatch,
     SemanticContractNotInstalled,
     Declaration(PhysicalWorkDeclarationDenial),
 }

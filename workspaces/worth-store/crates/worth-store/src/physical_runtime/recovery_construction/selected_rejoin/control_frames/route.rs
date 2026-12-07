@@ -3,13 +3,13 @@
 use worth_store_physical_backend::{
     ArtifactCeiling, BoundedRecoveryFilesystemDiscovery, PageAddress, ReadGrant, UnchargedRead,
 };
+use worth_store_physical_format::integrity::{
+    validate_root_routing_block, PhysicalArtifactScope, PhysicalByteRange,
+    RootRoutingBlockIntegrityValidation, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, PersistedRecordIdentity, PhysicalRecordFormatDeclaration,
     PhysicalTreeIdentity, RecordArtifactFile, RootRoutingBlockScopeIdentity,
-};
-use worth_store_physical_integrity::{
-    validate_root_routing_block, PhysicalArtifactScope, PhysicalByteRange,
-    RootRoutingBlockIntegrityValidation, UntrustedPhysicalArtifact,
 };
 
 use super::super::SelectedMediaRejoinDenial as Denial;

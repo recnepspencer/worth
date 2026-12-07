@@ -2,6 +2,14 @@ use std::num::NonZeroU64;
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::integrity::{
+    validate_checkpoint_binding_compaction, validate_checkpoint_footer,
+    validate_checkpoint_stream_header, validate_root_manifest,
+    CheckpointBindingCompactionIntegrityValidation, CheckpointFooterIntegrityValidation,
+    CheckpointFooterValidationBasis, CheckpointStreamHeaderIntegrityValidation,
+    CheckpointStreamHeaderScopeIdentity, PhysicalArtifactScope, PhysicalByteRange,
+    RootManifestIntegrityValidation, UntrustedPhysicalArtifact, VerifiedCheckpointStream,
+};
 use worth_store_physical_format::wal::{
     inspect_verified_wal_segment, prepare_wal_frame_append, WalSegmentArtifactIdentity,
     WalSegmentGeneration, WalSegmentId,
@@ -17,14 +25,6 @@ use worth_store_physical_format::{
     ReleaseCheckpointCertificateV1, ReleaseCustodyHeadBlockV1, ReleaseCustodyHeadEntryV1,
     ReleaseCustodyHeadKeyV1, ReleaseCustodyHeadRosterDigestV1, ReleasedDropCumulativeEvidenceV1,
     ReleasedDropWalFateWitnessV1, RootSelectorIdentity, RootSelectorRole,
-};
-use worth_store_physical_integrity::{
-    validate_checkpoint_binding_compaction, validate_checkpoint_footer,
-    validate_checkpoint_stream_header, validate_root_manifest,
-    CheckpointBindingCompactionIntegrityValidation, CheckpointFooterIntegrityValidation,
-    CheckpointFooterValidationBasis, CheckpointStreamHeaderIntegrityValidation,
-    CheckpointStreamHeaderScopeIdentity, PhysicalArtifactScope, PhysicalByteRange,
-    RootManifestIntegrityValidation, UntrustedPhysicalArtifact, VerifiedCheckpointStream,
 };
 
 use super::super::*;

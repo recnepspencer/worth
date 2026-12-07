@@ -179,9 +179,9 @@ impl RecoveredCheckpointCustodyEvidence {
     #[cfg(feature = "recovery-runtime-owner")]
     fn checkpoint_stream(
         &self,
-        facts: &worth_store_physical_integrity::VerifiedCheckpointFacts,
+        facts: &worth_store_physical_format::integrity::VerifiedCheckpointFacts,
     ) -> Result<
-        &worth_store_physical_integrity::VerifiedCheckpointStream,
+        &worth_store_physical_format::integrity::VerifiedCheckpointStream,
         RecoveredCheckpointCustodyDenial,
     > {
         #[cfg(feature = "recovery-runtime-owner")]

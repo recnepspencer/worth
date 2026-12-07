@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::IntegrityValidatedCheckpointDirtyBasis;
+use worth_store_physical_format::integrity::IntegrityValidatedCheckpointDirtyBasis;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{ObservedRecoverySource, RecoveryIntegrityIngressRejection};

@@ -1,10 +1,10 @@
 use worth_store_physical_backend::QualifiedFilesystemMedia;
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, FreeSpaceBlockReference, FreeSpaceKey,
     FreeSpaceMembershipBlockScopeIdentity, PhysicalFreeSpaceMembershipBlock, PhysicalTreeIdentity,
     RecordArtifactFile, RecordFreeSpaceManifestEntry,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 use super::super::super::access::manifest_routing::{
     ManifestDiscoveryCounterSnapshot, ManifestLookupFailure,

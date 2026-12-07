@@ -2,14 +2,14 @@
 //! directory frames. The old route may be inline; the new member is extent.
 
 use worth_store_physical_backend::BoundedRecoveryFilesystemDiscovery;
+use worth_store_physical_format::integrity::{
+    validate_inline_page, InlinePageIntegrityValidation, PhysicalArtifactScope, PhysicalByteRange,
+    UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration,
     RecordArtifactFile, RecordSegmentPageManifestEntry, SelectedRecordContentClass,
     MAX_DERIVED_FAMILY_ROOTS,
-};
-use worth_store_physical_integrity::{
-    validate_inline_page, InlinePageIntegrityValidation, PhysicalArtifactScope, PhysicalByteRange,
-    UntrustedPhysicalArtifact,
 };
 use worth_store_recovery_physics::{
     VerifiedReleasedDirectoryReplacement, VerifiedReleasedV3InventoryTransition,

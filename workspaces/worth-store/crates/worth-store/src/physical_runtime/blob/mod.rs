@@ -58,7 +58,7 @@ pub use reclaim::{
     BlobTerminalHeadRetirementDenial, BlobTerminalHeadRetirementFailure,
     BlobTerminalHeadRetirementReceipt, BlobTerminalHeadRetirementRequest,
 };
-pub use scope::{AdmittedBlobScope, AdmittedBlobScopeDenial};
+pub use scope::AdmittedBlobScope;
 pub use scrub::BlobScrubTargetFailure;
 
 pub(super) use allocation::BlobIngestAllocation;

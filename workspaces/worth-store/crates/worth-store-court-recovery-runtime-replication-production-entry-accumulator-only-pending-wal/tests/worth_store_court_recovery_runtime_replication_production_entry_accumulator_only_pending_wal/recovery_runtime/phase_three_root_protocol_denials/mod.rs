@@ -85,9 +85,9 @@ fn supported_but_misconfigured_selector_format_fails_closed() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
                 artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::CurrentSelector,
                 denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                 ),
-            } if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::FormatMismatch
+            } if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::FormatMismatch
         )));
     assert!(blocked
         .evidence()
@@ -139,7 +139,7 @@ fn poisoned_current_selector_stops_before_selector_or_root_interpretation() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
                 artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::CurrentSelector,
                 denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                 ),
             },
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
@@ -154,7 +154,7 @@ fn poisoned_current_selector_stops_before_selector_or_root_interpretation() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootSelection(
                 worth_store_recovery_physics::PhysicalRootSelectionDenial::NoAdmittedRoot
             )
-        ] if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::ChecksumMismatch
+        ] if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch
     ));
 }
 
@@ -190,7 +190,7 @@ fn poisoned_addressed_root_stops_before_recovery_candidate_interpretation() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
                 artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::CurrentRoot { generation: 1 },
                 denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                 ),
             },
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
@@ -206,7 +206,7 @@ fn poisoned_addressed_root_stops_before_recovery_candidate_interpretation() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootSelection(
                 worth_store_recovery_physics::PhysicalRootSelectionDenial::CurrentRootRejected
             )
-        ] if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::ChecksumMismatch
+        ] if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch
     ));
 }
 

@@ -16,12 +16,12 @@ pub(crate) use {
     worth_store_testkit_recovery_runtime::production_entry::release_reopen,
 };
 pub(crate) use {
-    worth_store_physical_format::DurablePhysicalRootManifest,
-    worth_store_physical_format::ReleaseCustodyHeadEntryV1,
+    worth_store_physical_format::integrity::walk_release_custody_head,
+    worth_store_physical_format::integrity::ReleaseCustodyHeadWalkLimitsV1,
 };
 pub(crate) use {
-    worth_store_physical_integrity::walk_release_custody_head,
-    worth_store_physical_integrity::ReleaseCustodyHeadWalkLimitsV1,
+    worth_store_physical_format::DurablePhysicalRootManifest,
+    worth_store_physical_format::ReleaseCustodyHeadEntryV1,
 };
 
 pub(crate) fn checkpoint_completed_history(
@@ -60,7 +60,7 @@ pub(crate) fn selected_root_heads(root: &Path) -> Vec<ReleaseCustodyHeadEntryV1>
     .unwrap();
     let (manifest, format) =
         worth_store_physical_format::DurablePhysicalRootManifest::decode(&bytes, u16::MAX).unwrap();
-    let limits = worth_store_physical_integrity::ReleaseCustodyHeadWalkLimitsV1::new(
+    let limits = worth_store_physical_format::integrity::ReleaseCustodyHeadWalkLimitsV1::new(
         32,
         2,
         32 * u64::from(format.page_size().bytes()),

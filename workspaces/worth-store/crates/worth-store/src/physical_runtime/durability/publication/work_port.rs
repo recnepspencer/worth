@@ -100,7 +100,7 @@ impl PhysicalRootPublicationWorkPort {
         let request = PhysicalMutationWorkRequest::root_publication(
             scope,
             self.record.root_publication_basis(),
-            self.record.security(),
+            self.record.custody(),
         )
         .map_err(PhysicalRootPublicationWorkFailure::SubmissionDenied)?;
         let receipt = match runtime
@@ -227,7 +227,7 @@ impl PhysicalRootPublicationWorkPort {
             scope,
             self.record
                 .mutation_basis(crate::physical_runtime::record_serving::RecordPublicationStage::NamespaceSynchronization),
-            self.record.security(),
+            self.record.custody(),
             ArtifactRangeWriteDurabilityRequirement::FileDataSynchronization,
         )
         .map_err(PhysicalRootPublicationWorkFailure::SubmissionDenied)?;

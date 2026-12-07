@@ -1,10 +1,10 @@
 use sha2::{Digest, Sha256};
 use worth_store_buffer_pool::PhysicalFrameLease;
-use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_inline_page, InlinePageIntegrityValidation, InlineRecordProjectionDenial,
     IntegrityValidatedPageFrame, PhysicalArtifactScope,
 };
+use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 use super::{
     denial::ResidentIntegrityAdmissionDenial, load::ResidentAdmissionContext,
@@ -53,7 +53,7 @@ pub(in crate::physical_runtime) fn admit_resident_page<'frame>(
 
 fn bind_validated_page<'frame>(
     lease: &'frame PhysicalFrameLease,
-    input: worth_store_physical_integrity::UntrustedPhysicalArtifact<'frame>,
+    input: worth_store_physical_format::integrity::UntrustedPhysicalArtifact<'frame>,
     validated: IntegrityValidatedPageFrame<'frame>,
     context: ResidentAdmissionContext<'_>,
 ) -> Result<IntegrityAdmittedResidentPage<'frame>, ResidentIntegrityAdmissionDenial> {

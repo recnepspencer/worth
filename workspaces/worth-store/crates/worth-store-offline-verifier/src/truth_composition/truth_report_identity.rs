@@ -52,27 +52,16 @@ fn update_region(digest: &mut Sha256, region: &OperationalTruthRegion) {
         security_tag(evidence.custody()),
         recovery_tag(evidence.recovery_availability()),
     ]);
-    match evidence.security_scope() {
-        Some(scope) => {
-            digest.update([1]);
-            digest.update(scope.stable_fingerprint());
-        }
-        None => digest.update([0]),
-    }
+    // Retired security-scope slot: kept as the absent marker every report has
+    // always carried, so report identities stay stable.
+    digest.update([0]);
     digest.update(evidence.content_digest());
     let references = evidence.evidence_references();
     digest.update((references.media_source_index() as u64).to_be_bytes());
     digest.update(references.observed_content_digest());
     update_optional_digest(digest, references.declared_expected_digest());
-    match references.security_scope_receipt() {
-        Some(receipt) => {
-            digest.update([1]);
-            digest.update(receipt.admission_sequence().to_be_bytes());
-            digest.update(receipt.security_scope_fingerprint().to_be_bytes());
-            digest.update(receipt.proof_progression_fingerprint().to_be_bytes());
-        }
-        None => digest.update([0]),
-    }
+    // Retired security-scope receipt slot, kept as its absent marker.
+    digest.update([0]);
     match region {
         OperationalTruthRegion::AliasGroup { claimants, .. } => {
             digest.update((claimants.len() as u64).to_be_bytes());

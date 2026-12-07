@@ -4,13 +4,13 @@ use crate::physical_runtime::record_serving::{
     CanonicalRecordReadFailure, RecordAppendDenial, RecordAppendError,
 };
 use sha2::Digest;
+use worth_store_physical_format::integrity::{
+    validate_extent_arena_frame, ExtentArenaFrameExpectation, ExtentArenaFrameIntegrityValidation,
+    PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     ExtentArenaFrameLayout, ExtentChunkFrame, PhysicalPageLsn, RecordArtifactFile,
     RecordFrameCoordinate,
-};
-use worth_store_physical_integrity::{
-    validate_extent_arena_frame, ExtentArenaFrameExpectation, ExtentArenaFrameIntegrityValidation,
-    PhysicalArtifactScope, PhysicalByteRange, UntrustedPhysicalArtifact,
 };
 
 impl RecordPublicationDirector {

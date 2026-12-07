@@ -32,7 +32,7 @@ pub(super) fn observe(
     selected: &Selection,
     reopen: &CompletedPhysicalRecoveryFreshReopen,
     claim: &VerifiedOrderedHistoricalReleaseCustody,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
     window: &mut PhysicalRecoveryReadAllocation<'_>,
     resident: &mut StoreRejoinResidentLedger,
     raw: &mut FundedCompletedHistoricalRawSlices,

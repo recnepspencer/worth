@@ -11,7 +11,7 @@ mod wal;
 use super::admitted_artifact::IntegrityAdmittedRecoveryArtifact;
 use super::observation::RecoveryIntegrityIngressObservation;
 use super::{RecoveryIntegrityIngressCounters, RecoveryIntegrityIngressRejection};
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalIntegrityRejection};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalIntegrityRejection};
 
 pub(crate) struct RecoveryIntegrityIngressAttempt<'media> {
     outcome: Result<IntegrityAdmittedRecoveryArtifact<'media>, RecoveryIntegrityIngressRejection>,

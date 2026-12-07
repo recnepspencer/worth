@@ -1,8 +1,8 @@
 use super::PhysicalIntegrityScrubRequestDenial;
+use worth_store_physical_format::integrity::PhysicalArtifactScope;
 use worth_store_physical_format::{
     BlobRecordKind, PersistedRecordIdentity, PhysicalArtifactReadRange, PhysicalArtifactReadTarget,
 };
-use worth_store_physical_integrity::PhysicalArtifactScope;
 
 #[cfg(test)]
 #[path = "certificate_bounds.rs"]
@@ -62,8 +62,8 @@ impl PhysicalIntegrityScrubTarget {
     /// their combined length is charged to the request's acquisition bounds.
     pub fn checkpoint_footer_with_certificates(
         identity: worth_store_physical_format::PhysicalCheckpointIdentity,
-        footer: worth_store_physical_integrity::PhysicalByteRange,
-        certificates: worth_store_physical_integrity::PhysicalByteRange,
+        footer: worth_store_physical_format::integrity::PhysicalByteRange,
+        certificates: worth_store_physical_format::integrity::PhysicalByteRange,
     ) -> Result<Self, PhysicalIntegrityScrubRequestDenial> {
         use PhysicalIntegrityScrubRequestDenial as Denial;
         if certificates.end_exclusive() != footer.offset()
@@ -232,7 +232,8 @@ impl PhysicalIntegrityScrubTarget {
             return None;
         }
         let range =
-            worth_store_physical_integrity::PhysicalByteRange::new(0, actual_payload_bytes).ok()?;
+            worth_store_physical_format::integrity::PhysicalByteRange::new(0, actual_payload_bytes)
+                .ok()?;
         let store = self.scope.store_identity();
         if let Some((record, family_code)) = self.scope.btree_node_identity() {
             return Some(PhysicalArtifactScope::btree_node(

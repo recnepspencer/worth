@@ -34,16 +34,6 @@ pub use {
     worth_store::physical_runtime::PhysicalMutationDeadline,
 };
 pub use {
-    worth_store_security::admit_store_security_scope,
-    worth_store_security::StoreAuthenticityRequirement,
-    worth_store_security::StoreAuthenticityRequirementClass,
-    worth_store_security::StoreCustodyPosture, worth_store_security::StoreKeyScope,
-    worth_store_security::StoreKeyVersionPosture,
-    worth_store_security::StoreSecurityScopeAdmissionExpectation,
-    worth_store_security::StoreSecurityScopeAdmissionRequest,
-    worth_store_security::StoreTenantScope,
-};
-pub use {
     worth_store_test_support::harness::physical_residency::canonical_physical_mutation_acknowledgment,
     worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld,
 };

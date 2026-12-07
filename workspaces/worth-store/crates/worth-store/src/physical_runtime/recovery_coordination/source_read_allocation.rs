@@ -121,7 +121,7 @@ impl<'coordination> PhysicalRecoveryReadAllocation<'coordination> {
     /// still funded; the native pool accounts their construction overlap.
     pub fn admit_shared_checkpoint(
         &mut self,
-        assembly: worth_store_physical_integrity::ValidatedCheckpointStreamAssembly<'_, '_>,
+        assembly: worth_store_physical_format::integrity::ValidatedCheckpointStreamAssembly<'_, '_>,
     ) -> Result<super::SharedRecoveryCheckpoint, super::SharedCheckpointAdmissionDenial> {
         if assembly.facts().source().identity().store_identity() != self.original.store_identity() {
             return Err(super::SharedCheckpointAdmissionDenial::StoreMismatch);

@@ -11,8 +11,8 @@ use std::num::NonZeroU64;
 use worth_store_buffer_pool::{
     PhysicalOperationAllocationScope as Scope, PhysicalResidencyDimension as Dimension,
 };
+use worth_store_physical_format::integrity::*;
 use worth_store_physical_format::*;
-use worth_store_physical_integrity::*;
 
 #[path = "retained_basis/fixture.rs"]
 mod fixture;

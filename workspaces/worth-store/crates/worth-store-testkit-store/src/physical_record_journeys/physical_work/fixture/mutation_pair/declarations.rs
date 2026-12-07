@@ -18,7 +18,7 @@ pub use {
 
 pub use {
     crate::physical_record_journeys::physical_work::fixture::authority::admitted_contract,
-    crate::physical_record_journeys::physical_work::fixture::authority::security_scope,
+    crate::physical_record_journeys::physical_work::fixture::authority::custody_scope,
     crate::physical_record_journeys::physical_work::fixture::authority::validated_value,
 };
 
@@ -126,7 +126,7 @@ pub fn disjoint_artifact_mutation_fixture() -> (
 pub fn mutation_basis() -> (
     PhysicalWorkProfileDeclaration,
     PhysicalWorkSemanticBasis,
-    worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+    worth_store_physical_format::AdmittedStoreCustodyScope,
 ) {
     let (contract, identity, contract_admission, physical_witness) = admitted_contract(1);
     let patch = match aspects()
@@ -154,12 +154,12 @@ pub fn mutation_basis() -> (
     .unwrap();
     (
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(physical_witness),
+            custody_scope(physical_witness),
             [contract_admission],
         )
         .unwrap(),
         basis,
-        security_scope(physical_witness),
+        custody_scope(physical_witness),
     )
 }
 

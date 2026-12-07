@@ -1,8 +1,8 @@
+use worth_store_physical_format::integrity::{
+    validate_extent_manifest, IntegrityValidatedExtentManifest, PhysicalArtifactScope,
+};
 use worth_store_physical_format::{
     PersistedRecordIdentity, PhysicalRecordFormatDeclaration, RecordExtentGenerationCell,
-};
-use worth_store_physical_integrity::{
-    validate_extent_manifest, IntegrityValidatedExtentManifest, PhysicalArtifactScope,
 };
 
 use super::super::super::admission::require_observed_recovery_source;
@@ -26,7 +26,7 @@ pub(crate) struct ExtentManifestProjection {
 
 pub(crate) struct AdmittedRecoveryExtentManifest {
     pub projection: ExtentManifestProjection,
-    pub membership: worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+    pub membership: worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
 }
 
 pub(crate) fn admit_extent_manifest_projection(
@@ -60,7 +60,7 @@ pub(crate) fn admit_extent_manifest_projection(
 impl<'media> IntegrityAdmittedExtentManifest<'media> {
     pub(crate) const fn membership(
         &self,
-    ) -> worth_store_physical_integrity::IntegrityValidatedExtentMembership {
+    ) -> worth_store_physical_format::integrity::IntegrityValidatedExtentMembership {
         self.validated.membership()
     }
 

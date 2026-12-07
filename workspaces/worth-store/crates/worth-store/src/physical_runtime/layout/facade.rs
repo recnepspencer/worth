@@ -36,7 +36,7 @@ pub enum PhysicalLayoutDenial {
         indexed: Option<PersistedRecordIdentity>,
     },
     NodeRead(PhysicalLayoutPageReadFailure),
-    NodeIntegrity(worth_store_physical_integrity::PhysicalIntegrityRejection),
+    NodeIntegrity(worth_store_physical_format::integrity::PhysicalIntegrityRejection),
     NodeFamilyMismatch,
     TreeTopologyDamaged,
     TreeDepthExceeded,

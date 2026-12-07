@@ -65,8 +65,8 @@ fn media_denials_retain_exact_fixed_artifact_and_backend_cause() {
             worth_store_recovery_runtime::PhysicalRecoverySourceDenial::RootProtocol {
                 artifact: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolArtifact::PreviousSelector,
                 denial: worth_store_recovery_runtime::PhysicalRecoveryRootProtocolDenial::Integrity(
-                    worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(localization)
+                    worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(localization)
                 ),
-            } if localization.cause() == worth_store_physical_integrity::PhysicalDamageCause::ChecksumMismatch
+            } if localization.cause() == worth_store_physical_format::integrity::PhysicalDamageCause::ChecksumMismatch
         )));
 }

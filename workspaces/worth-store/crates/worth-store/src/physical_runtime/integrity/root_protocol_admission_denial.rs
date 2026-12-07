@@ -1,10 +1,12 @@
 #[cfg(feature = "recovery-runtime-owner")]
+use worth_store_physical_format::integrity::{PhysicalBlastRadius, PhysicalDamageCause};
+use worth_store_physical_format::integrity::{
+    PhysicalDamageLocalization, PhysicalIntegrityRejection,
+};
+#[cfg(feature = "recovery-runtime-owner")]
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
-#[cfg(feature = "recovery-runtime-owner")]
-use worth_store_physical_integrity::{PhysicalBlastRadius, PhysicalDamageCause};
-use worth_store_physical_integrity::{PhysicalDamageLocalization, PhysicalIntegrityRejection};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RootProtocolAdmissionDenial {
@@ -26,19 +28,19 @@ impl RootProtocolAdmissionDenial {
         format: PhysicalRecordFormatDeclaration,
         artifact: RecordArtifactFile,
     ) -> Self {
-        let range = worth_store_physical_integrity::PhysicalByteRange::new(
+        let range = worth_store_physical_format::integrity::PhysicalByteRange::new(
             0,
             worth_store_physical_format::ROOT_SELECTOR_BYTES as u64,
         )
         .expect("fixed selector range is nonzero");
         let scope = match artifact {
             RecordArtifactFile::CurrentRootSelector => {
-                worth_store_physical_integrity::PhysicalArtifactScope::current_root_selector(
+                worth_store_physical_format::integrity::PhysicalArtifactScope::current_root_selector(
                     store, format, range,
                 )
             }
             RecordArtifactFile::PreviousRootSelector => {
-                worth_store_physical_integrity::PhysicalArtifactScope::previous_root_selector(
+                worth_store_physical_format::integrity::PhysicalArtifactScope::previous_root_selector(
                     store, format, range,
                 )
             }
@@ -60,12 +62,15 @@ impl RootProtocolAdmissionDenial {
         generation: u64,
         length: u64,
     ) -> Self {
-        let Ok(range) = worth_store_physical_integrity::PhysicalByteRange::new(0, length) else {
+        let Ok(range) = worth_store_physical_format::integrity::PhysicalByteRange::new(0, length)
+        else {
             return Self::SourceRangeMismatch;
         };
-        let Ok(scope) = worth_store_physical_integrity::PhysicalArtifactScope::root_manifest(
-            store, format, generation, range,
-        ) else {
+        let Ok(scope) =
+            worth_store_physical_format::integrity::PhysicalArtifactScope::root_manifest(
+                store, format, generation, range,
+            )
+        else {
             return Self::SourceArtifactMismatch;
         };
         Self::AddressedRootAbsent(PhysicalDamageLocalization::new(
@@ -87,14 +92,14 @@ impl RootProtocolAdmissionDenial {
     /// observed both conflicting fixed namespace entries.
     #[cfg(all(test, feature = "recovery-runtime-owner"))]
     pub(in crate::physical_runtime) fn conflicting_fixed_selector_duplication_from_join(
-        scope: worth_store_physical_integrity::PhysicalArtifactScope,
+        scope: worth_store_physical_format::integrity::PhysicalArtifactScope,
     ) -> Self {
         let range = scope.byte_range();
         Self::ConflictingFixedSelectorDuplication(PhysicalDamageLocalization::new(
             scope,
             PhysicalDamageCause::DuplicateArtifact,
             range,
-            Some(worth_store_physical_integrity::PhysicalFormatField::SelectorRole),
+            Some(worth_store_physical_format::integrity::PhysicalFormatField::SelectorRole),
             PhysicalBlastRadius::ReachableSubtree,
         ))
     }
@@ -114,16 +119,16 @@ impl RootProtocolAdmissionDenial {
 
 #[cfg(all(test, feature = "recovery-runtime-owner"))]
 mod tests {
+    use worth_store_physical_format::integrity::PhysicalFormatField;
+    use worth_store_physical_format::integrity::{
+        PhysicalBlastRadius, PhysicalByteRange, PhysicalDamageCause,
+    };
     use worth_store_physical_format::integrity_declarations::PhysicalIntegrityArtifactFamily;
     use worth_store_physical_format::store_namespace::{
         ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
     };
     use worth_store_physical_format::PhysicalRecordFormatDeclaration;
     use worth_store_physical_format::RecordArtifactFile;
-    use worth_store_physical_integrity::PhysicalFormatField;
-    use worth_store_physical_integrity::{
-        PhysicalBlastRadius, PhysicalByteRange, PhysicalDamageCause,
-    };
 
     use super::RootProtocolAdmissionDenial;
 
@@ -152,7 +157,7 @@ mod tests {
         assert_eq!(localization.field(), None);
         assert_eq!(
             localization.blast_radius(),
-            worth_store_physical_integrity::PhysicalBlastRadius::ReachableSubtree,
+            worth_store_physical_format::integrity::PhysicalBlastRadius::ReachableSubtree,
         );
     }
 
@@ -182,11 +187,12 @@ mod tests {
         let range =
             PhysicalByteRange::new(0, worth_store_physical_format::ROOT_SELECTOR_BYTES as u64)
                 .unwrap();
-        let scope = worth_store_physical_integrity::PhysicalArtifactScope::current_root_selector(
-            store(),
-            format(),
-            range,
-        );
+        let scope =
+            worth_store_physical_format::integrity::PhysicalArtifactScope::current_root_selector(
+                store(),
+                format(),
+                range,
+            );
         let denial =
             RootProtocolAdmissionDenial::conflicting_fixed_selector_duplication_from_join(scope);
         let localization = denial.localization().unwrap();

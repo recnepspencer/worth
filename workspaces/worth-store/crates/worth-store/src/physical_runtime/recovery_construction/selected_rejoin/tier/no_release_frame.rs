@@ -1,14 +1,14 @@
 //! Read one selected control through its exact C.9 extent membership.
 
 use worth_store_physical_backend::{BoundedRecoveryFilesystemDiscovery, ReadGrant, UnchargedRead};
-use worth_store_physical_format::{
-    decode_extent_chunk, DurableExtentManifest, DurableExtentRecordPlacement,
-    ExtentArenaFrameLayout, ExtentChunkFrame, PhysicalRecordFormatDeclaration, RecordArtifactFile,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_extent_chunk_membership, validate_extent_manifest, ExtentChunkIntegrityValidation,
     ExtentManifestIntegrityValidation, PhysicalArtifactScope, PhysicalByteRange,
     SelectedExtentPayloadBuilder, UntrustedPhysicalArtifact,
+};
+use worth_store_physical_format::{
+    decode_extent_chunk, DurableExtentManifest, DurableExtentRecordPlacement,
+    ExtentArenaFrameLayout, ExtentChunkFrame, PhysicalRecordFormatDeclaration, RecordArtifactFile,
 };
 
 use super::super::control_frames::SelectedArtifactSlice;

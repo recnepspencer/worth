@@ -137,12 +137,7 @@ impl PhysicalRecordServingAssembly {
                 idempotency: durability.durability.idempotency_authority(),
                 durability: durability.durability.observation(),
                 signal_profile: self.signal_profile,
-                security_basis: work
-                    .record_work
-                    .security()
-                    .receipt()
-                    .identity()
-                    .stable_fingerprint(),
+                security_basis: work.record_work.custody().identity().stable_fingerprint(),
                 durability_policy_basis: work.record_work.durability_policy_basis(),
                 wal: wal.clone(),
                 wal_barrier,

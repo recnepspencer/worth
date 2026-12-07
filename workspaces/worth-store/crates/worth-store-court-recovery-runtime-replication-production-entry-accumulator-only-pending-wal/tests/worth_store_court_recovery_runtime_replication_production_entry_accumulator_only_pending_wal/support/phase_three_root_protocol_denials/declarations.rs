@@ -6,15 +6,15 @@ pub(crate) use {
     crate::phase_three_support::publish_synthetic_genesis_for_format, std::path::Path,
 };
 pub(crate) use {
+    worth_store_physical_format::integrity::PhysicalDamageCause,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
+};
+pub(crate) use {
     worth_store_physical_format::DurableRootSelector,
     worth_store_physical_format::PhysicalPageSizeClass,
     worth_store_physical_format::PhysicalRecordFormatDeclaration,
     worth_store_physical_format::RootSelectorRole,
     worth_store_physical_format::ROOT_SELECTOR_BYTES,
-};
-pub(crate) use {
-    worth_store_physical_integrity::PhysicalDamageCause,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
 };
 pub(crate) use {
     worth_store_recovery_physics::PhysicalRootCandidateDenial,

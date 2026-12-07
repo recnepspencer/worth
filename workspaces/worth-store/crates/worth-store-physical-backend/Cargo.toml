@@ -26,7 +26,6 @@ worth-proof = { path = "../../../../crates/worth-proof" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-foundational-identities = { path = "../../../../crates/worth-foundational-identities" }
 worth-store-physical-format.workspace = true
-worth-store-security.workspace = true
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 rustix = { version = "=1.1.5", features = ["fs"] }
@@ -40,7 +39,6 @@ winx = "=0.36.4"
 [dev-dependencies]
 worth-execution = { path = "../../../../crates/worth-execution" }
 "stats_alloc" = "0.1.10"
-"worth-store-security" = { "workspace" = true, "features" = ["certification-test-authority"] }
 
 
 [features]

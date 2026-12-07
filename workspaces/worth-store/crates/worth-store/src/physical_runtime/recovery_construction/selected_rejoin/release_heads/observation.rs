@@ -9,13 +9,13 @@ use crate::physical_runtime::{
     durability::ReleaseHeadCapacityCharge, PhysicalRecoveryReadAllocation,
     PhysicalRecoveryRejoinResidentDenial,
 };
+use worth_store_physical_format::integrity::{
+    walk_release_custody_head_with_port, ReleaseCustodyHeadWalkBound, ReleaseCustodyHeadWalkDenial,
+    ReleaseCustodyHeadWalkLimitsV1,
+};
 use worth_store_physical_format::{
     DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration,
     ReleaseCustodyHeadBlockReferenceV1, ReleaseCustodyHeadEntryV1,
-};
-use worth_store_physical_integrity::{
-    walk_release_custody_head_with_port, ReleaseCustodyHeadWalkBound, ReleaseCustodyHeadWalkDenial,
-    ReleaseCustodyHeadWalkLimitsV1,
 };
 
 pub(super) fn observe_with_read(

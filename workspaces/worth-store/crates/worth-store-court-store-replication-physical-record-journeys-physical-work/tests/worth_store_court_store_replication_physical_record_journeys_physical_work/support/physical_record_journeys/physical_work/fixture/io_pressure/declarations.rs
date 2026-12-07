@@ -25,7 +25,7 @@ pub(crate) fn disjoint_io_pressure_fixture() -> (
     [PhysicalMutationWorkRequest; 2],
 ) {
     let (contract, identity, contract_admission, witness) = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_contract(1);
-    let security = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope(witness);
+    let security = worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope(witness);
     let profile = worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
         security,
         [contract_admission.clone()],
@@ -108,7 +108,7 @@ pub(crate) fn disjoint_io_pressure_fixture() -> (
 pub(crate) fn read_request(
     coordinate: RecordFrameCoordinate,
     basis: PhysicalWorkSemanticBasis,
-    security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+    security: worth_store_physical_format::AdmittedStoreCustodyScope,
 ) -> PhysicalReadWorkRequest {
     worth_store::physical_runtime::PhysicalReadWorkRequest::new(
         worth_store::physical_runtime::PhysicalWorkScope::one(coordinate),
@@ -121,7 +121,7 @@ pub(crate) fn read_request(
 pub(crate) fn write_request(
     coordinate: RecordFrameCoordinate,
     basis: PhysicalWorkSemanticBasis,
-    security: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+    security: worth_store_physical_format::AdmittedStoreCustodyScope,
 ) -> PhysicalMutationWorkRequest {
     worth_store::physical_runtime::PhysicalMutationWorkRequest::exact_write(
         worth_store::physical_runtime::PhysicalWorkScope::one(coordinate),

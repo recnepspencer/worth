@@ -24,7 +24,7 @@ use crate::physical_runtime::StoreRecoveryBindingFreshnessSample;
 pub(super) fn verify_claims(
     tier: &VerifiedSelectedTierEpochCustody,
     no_release: &VerifiedSelectedNoReleaseCustody,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
 ) -> Result<(), Denial> {
     if tier.selected_root() != no_release.selected_root()
         || tier.selected_root_sha256() != no_release.selected_root_sha256()
@@ -41,7 +41,7 @@ pub(super) fn verify_claims(
 pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn verify_marker_claim(
     no_release: &VerifiedSelectedNoReleaseCustody,
     allow_tier: bool,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
 ) -> Result<(), Denial> {
     let selected = crate::physical_runtime::durability::select_no_release_marker(
         checkpoint.certificate_records().iter().map(AsRef::as_ref),

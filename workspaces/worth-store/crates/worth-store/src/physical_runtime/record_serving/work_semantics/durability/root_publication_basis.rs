@@ -51,7 +51,7 @@ mod tests {
     fn root_publication_is_a_dedicated_mutation_dependency_and_output() {
         let partition = "physical-durability-runtime/store/runtime".to_owned();
         let installed = install(
-            super::super::super::security_admission::physical_witness(),
+            super::super::super::custody_admission::physical_witness(),
             partition.clone(),
         );
         assert_eq!(

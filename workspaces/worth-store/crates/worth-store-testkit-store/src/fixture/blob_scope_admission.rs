@@ -1,7 +1,6 @@
 use super::{
-    admit_store_security_scope, aspects, require_current_store_authority, AdmittedBlobScope,
-    StorePhysicalBoundaryWitness, ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE,
-    ROADMAP_2_REPLAY_PHYSICAL_BOUNDARY,
+    aspects, require_current_store_authority, AdmittedBlobScope, StorePhysicalBoundaryWitness,
+    ROADMAP_2_ASPECT_NATIVE_GATE_SCOPE, ROADMAP_2_REPLAY_PHYSICAL_BOUNDARY,
 };
 
 pub fn admitted_blob_scope(identity_key: &str) -> AdmittedBlobScope {
@@ -56,31 +55,5 @@ pub fn admitted_blob_scope_with_witness(
         worth_store::aspect_native::StoreAspectAuthorityInput::new(state, witness),
     )
     .unwrap();
-    let authority = require_current_store_authority(boundary);
-    let key_scope = worth_store_security::StoreKeyScope::BlobChunkEnvelope;
-    let tenant_scope = worth_store_security::StoreTenantScope::TenantPhysicalBoundary;
-    let authenticity = worth_store_security::StoreAuthenticityRequirement::required(
-        worth_store_security::StoreAuthenticityRequirementClass::AuthenticatedBlobChunk,
-    );
-    let custody = worth_store_security::StoreCustodyPosture::InternalStoreCustody;
-    let expectation = worth_store_security::StoreSecurityScopeAdmissionExpectation::new(
-        key_scope,
-        tenant_scope,
-        authenticity,
-        custody,
-    );
-    let request = worth_store_security::StoreSecurityScopeAdmissionRequest::new(
-        &authority,
-        key_scope,
-        worth_store_security::StoreKeyVersionPosture::Current,
-        tenant_scope,
-        authenticity,
-        custody,
-        expectation,
-    );
-    let admitted = match admit_store_security_scope(request) {
-        worth_proof::TransitionOutcome::Success(admitted) => admitted,
-        outcome => panic!("blob custody scope must admit: {outcome:?}"),
-    };
-    worth_store::physical_runtime::AdmittedBlobScope::from_store_security(admitted).unwrap()
+    AdmittedBlobScope::admit(&require_current_store_authority(boundary))
 }

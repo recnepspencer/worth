@@ -15,12 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 WORKSPACE = ROOT / "workspaces" / "worth-store"
 CRATES = WORKSPACE / "crates"
 OBSERVER = CRATES / "worth-store-offline-integrity-observer"
-RUNTIME_INTEGRITY = CRATES / "worth-store-physical-integrity"
 LOWER_INTEGRITY_DEPENDENCIES = {"worth-foundational", "worth-store-physical-format"}
-# C.9: "the final normal dependency set of `worth-store-physical-integrity` is
-# exactly `worth-foundational` and `worth-store-physical-format`". Its walk
-# budget mints sealed limits through foundational's `limit_authority!`.
-RUNTIME_INTEGRITY_DEPENDENCIES = LOWER_INTEGRITY_DEPENDENCIES
 # Wire encoding/decoding is not a shared physical parser or authority lane.
 # Keep this exact allowlist: no runtime codecs, validators, or owner dependencies.
 OBSERVER_DEPENDENCIES = LOWER_INTEGRITY_DEPENDENCIES | {"serde", "serde_json"}
@@ -30,16 +25,18 @@ OBSERVER_DEPENDENCIES = LOWER_INTEGRITY_DEPENDENCIES | {"serde", "serde_json"}
 # unsafe code forbidden, Windows file identity needs one OS adapter crate; it is
 # admitted only on the Windows target table and never as a parser or authority.
 OBSERVER_HOST_ADAPTERS = {"cfg(windows)": {"file-id"}}
-# Each owner mints expected limits for other crates' tests behind its
-# `test-support` feature. Only dev-dependencies and test-only features may
-# enable it: a production edge would let any crate mint an owner's limit.
-LIMIT_OWNERS = {
-    "worth-store",
-    "worth-store-physical-backend",
-    "worth-store-physical-integrity",
-    "worth-store-recovery-physics",
-}
+# Each owner mints expected limits for other crates' tests behind its mint
+# feature. Only dev-dependencies and test-only features may enable it: a
+# production edge would let any crate mint an owner's limit. Runtime
+# integrity's release-custody walk mint lives in physical-format behind its
+# certification feature.
 TEST_SUPPORT = "test-support"
+LIMIT_OWNERS = {
+    "worth-store": TEST_SUPPORT,
+    "worth-store-physical-backend": TEST_SUPPORT,
+    "worth-store-physical-format": "certification-test-authority",
+    "worth-store-recovery-physics": TEST_SUPPORT,
+}
 # `volatile-sync-for-tests` skips the OS flush. Cargo unifies normal-dependency
 # features across every member a build selects, so even a court or testkit that
 # requests it from `[dependencies]` silences fsync in a whole-workspace build.
@@ -82,21 +79,21 @@ def production_tables(document: dict) -> list[dict]:
 
 
 def production_test_support(document: dict) -> list[str]:
-    """The limit owners whose `test-support` a production edge enables."""
+    """The limit owners whose mint feature a production edge enables."""
     enabled: list[str] = []
     for table in production_tables(document):
         for name, spec in table.items():
             if not isinstance(spec, dict):
                 continue
             owner = spec.get("package", name)
-            if owner in LIMIT_OWNERS and TEST_SUPPORT in spec.get("features", []):
+            if owner in LIMIT_OWNERS and LIMIT_OWNERS[owner] in spec.get("features", []):
                 enabled.append(owner)
     # A default feature is on in every production build.
     package = document.get("package", {}).get("name")
     for feature in document.get("features", {}).get("default", []):
         owner, _, enables = feature.rpartition("/")
         owner = owner.rstrip("?") or package
-        if enables == TEST_SUPPORT and owner in LIMIT_OWNERS:
+        if owner in LIMIT_OWNERS and enables == LIMIT_OWNERS[owner]:
             enabled.append(owner)
     return enabled
 
@@ -132,14 +129,6 @@ def forbidden_format_routes(source: str) -> list[int]:
 
 def main() -> int:
     violations: list[str] = []
-    with (RUNTIME_INTEGRITY / "Cargo.toml").open("rb") as source:
-        runtime_dependencies = production_dependencies(tomllib.load(source))
-    if runtime_dependencies != RUNTIME_INTEGRITY_DEPENDENCIES:
-        violations.append(
-            f"{RUNTIME_INTEGRITY.name} production dependencies must be exactly "
-            f"{sorted(RUNTIME_INTEGRITY_DEPENDENCIES)}, found {sorted(runtime_dependencies)}"
-        )
-
     with (OBSERVER / "Cargo.toml").open("rb") as source:
         observer_document = tomllib.load(source)
     observer_targets = observer_document.get("target", {})
@@ -186,7 +175,7 @@ def main() -> int:
             )
         for owner in production_test_support(document):
             violations.append(
-                f"{manifest.relative_to(ROOT)} enables {owner}'s {TEST_SUPPORT} "
+                f"{manifest.relative_to(ROOT)} enables {owner}'s {LIMIT_OWNERS[owner]} "
                 "in a production build"
             )
 
@@ -210,7 +199,7 @@ def main() -> int:
 
     print(
         "C.9 observer dependency and declaration-only source routes verified; "
-        "no production build enables a limit owner's test-support or volatile sync."
+        "no production build enables a limit owner's mint or volatile sync."
     )
     return 0
 

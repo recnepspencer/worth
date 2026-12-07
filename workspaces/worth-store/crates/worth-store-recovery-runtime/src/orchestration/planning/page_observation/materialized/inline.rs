@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
 use worth_store::physical_runtime::{BoundedRecoveryFilesystemDiscovery, ReadGrant, UnchargedRead};
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     DurableInlineRecordPlacement, PhysicalRecordFormatDeclaration, RecordArtifactFile,
     RecordFrameCoordinate,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_recovery_physics::{
     PhysicalRedoTarget, PhysicalRedoTargetIdentity, RecoveryPageObservation,
 };

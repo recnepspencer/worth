@@ -12,7 +12,7 @@ pub(super) fn prepare_wal_barrier_command(
     let request = PhysicalMutationWorkRequest::wal_durability_barrier(
         scope,
         port.record.wal_barrier_basis(),
-        port.record.security(),
+        port.record.custody(),
     )
     .map_err(|_| MaintenanceBarrierDenial::Failed)?;
     let receipt = match runtime

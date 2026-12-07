@@ -19,7 +19,7 @@ pub(super) fn admit(
     let request = PhysicalMutationWorkRequest::recovery_root_publication(
         scope,
         coordination.bases[2].clone(),
-        coordination.work_security,
+        coordination.work_custody,
     )
     .map_err(|_| submission_denial(stage))?;
     let receipt = match coordination

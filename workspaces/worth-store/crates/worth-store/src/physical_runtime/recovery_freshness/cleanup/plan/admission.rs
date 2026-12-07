@@ -2,11 +2,11 @@ use crate::physical_runtime::SharedRecoveryCheckpoint;
 use worth_store_physical_backend::{
     AdmittedRecoveryFilesystemMedia, PhysicalRecoveryMediaGeneration,
 };
+use worth_store_physical_format::integrity::VerifiedCheckpointFacts;
 use worth_store_physical_format::wal::LogSequenceNumber;
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, PhysicalCheckpointIdentity,
 };
-use worth_store_physical_integrity::VerifiedCheckpointFacts;
 
 use crate::physical_runtime::{
     ClosedPhysicalRecoveryCleanup, CompletedPhysicalRecoveryFreshReopen,

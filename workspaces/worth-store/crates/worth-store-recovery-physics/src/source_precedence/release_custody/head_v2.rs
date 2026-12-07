@@ -2,14 +2,14 @@
 //! the root reference and roster digest; C.8 still reads every rooted block.
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::integrity::{
+    walk_release_custody_head, ReleaseCustodyHeadWalkBound, ReleaseCustodyHeadWalkDenial,
+    ReleaseCustodyHeadWalkLimitsV1, VerifiedCheckpointFacts, VerifiedCheckpointStream,
+};
 use worth_store_physical_format::{
     CurrentPhysicalRecordPlacement, DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration,
     ReleaseCheckpointAccumulatorV2, ReleaseCheckpointBatchV1, ReleaseCustodyHeadBlockReferenceV1,
     ReleaseCustodyHeadEntryV1,
-};
-use worth_store_physical_integrity::{
-    walk_release_custody_head, ReleaseCustodyHeadWalkBound, ReleaseCustodyHeadWalkDenial,
-    ReleaseCustodyHeadWalkLimitsV1, VerifiedCheckpointFacts, VerifiedCheckpointStream,
 };
 
 use super::{roster_v2, SelectedCustodyDenial};

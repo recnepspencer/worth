@@ -12,25 +12,15 @@
 //! ```
 
 mod backup_verification;
-mod blob_corruption_observation;
-#[cfg(test)]
-mod blob_corruption_observation_tests;
 mod boundary;
 mod c8_recovery_observation;
-mod custody_capsule_observation;
-#[cfg(test)]
-mod custody_capsule_observation_tests;
 mod durable_record_manifest;
 mod export_bundle_observation;
 mod forensic_acquisition;
-mod handoff;
 mod hostile_physical_truth;
 mod inspection;
 mod media_acquisition;
 mod record_topology_canonical_basis;
-mod repair_blast_radius_observation;
-#[cfg(test)]
-mod repair_blast_radius_observation_tests;
 mod scan;
 mod truth_composition;
 
@@ -44,11 +34,6 @@ pub use backup_verification::{
     verify_bounded_root_manifest_artifact_from_reader, BoundedPhysicalArtifactDenial,
     BoundedPhysicalArtifactObservation, VerifiedRootManifestArtifact,
 };
-pub use blob_corruption_observation::{
-    classify_offline_damage_case, OfflineBlobCorruptionClassification,
-    OfflineBlobCorruptionEvidenceKind, OfflineBlobCorruptionObservation,
-    OfflineBlobCorruptionObservationDenial, OfflineBlobDamageCaseHint,
-};
 pub use boundary::OfflineVerifierBoundarySeam;
 pub use c8_recovery_observation::{
     observe_recovery_artifacts, RecoveryObserverCounters, RecoveryObserverDecodeDenial,
@@ -56,9 +41,6 @@ pub use c8_recovery_observation::{
     RecoveryObserverObservationFailure, RecoveryObserverReport,
     RECOVERY_OBSERVER_REPORT_COMPATIBILITY_WINDOW, RECOVERY_OBSERVER_REPORT_PROTOCOL,
     RECOVERY_OBSERVER_REPORT_VERSION,
-};
-pub use custody_capsule_observation::{
-    OfflineCustodyCapsuleObservation, OfflineCustodyCapsuleObservationDenial,
 };
 pub use durable_record_manifest::{
     walk_current_durable_record_manifest, walk_non_current_durable_record_manifest,
@@ -76,10 +58,6 @@ pub use forensic_acquisition::{
     ForensicAcquisitionPlan, ForensicAcquisitionProgress, ForensicAcquisitionSession,
     ForensicBundle, ForensicBundleRange, ForensicCustodyRecord, ForensicEvidencePosture,
     ForensicRangePosture,
-};
-pub use handoff::{
-    map_offline_damage_hint_to_handoff, reject_offline_classification_as_blob_authority,
-    reject_offline_observation_as_blob_authority, OfflineBlobAuthorityRejection,
 };
 pub use hostile_physical_truth::{
     observe_hostile_physical_truth, OfflineHostileArtifactObservation,
@@ -104,10 +82,6 @@ pub use media_acquisition::{
 };
 pub use record_topology_canonical_basis::{
     lower_offline_record_publication_canonical_basis, OfflineRecordTopologyCanonicalBasisOutcome,
-};
-pub use repair_blast_radius_observation::{
-    OfflineRepairBlastRadiusObservation, OfflineRepairBlastRadiusObservationDenial,
-    OfflineRepairEvidenceKind,
 };
 pub use scan::{
     offline_repair_scan_background_pressure_shape,

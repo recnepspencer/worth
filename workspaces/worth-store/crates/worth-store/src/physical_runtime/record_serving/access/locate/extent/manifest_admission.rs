@@ -16,7 +16,7 @@ pub(super) struct AdmittedExtentManifest {
     pub(super) manifest: DurableExtentManifest,
     pub(super) range: worth_store_physical_format::ExtentArenaRange,
     pub(super) integrity_membership:
-        worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+        worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
 }
 
 pub(super) struct ExtentManifestAdmission<'admission, 'media> {
@@ -58,7 +58,7 @@ impl ExtentManifestAdmission<'_, '_> {
     ) -> Result<
         (
             DurableExtentManifest,
-            worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+            worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
         ),
         RecordReadDenial,
     > {
@@ -97,7 +97,7 @@ impl ExtentManifestAdmission<'_, '_> {
     ) -> Result<
         (
             DurableExtentManifest,
-            worth_store_physical_integrity::IntegrityValidatedExtentMembership,
+            worth_store_physical_format::integrity::IntegrityValidatedExtentMembership,
         ),
         RecordReadDenial,
     > {

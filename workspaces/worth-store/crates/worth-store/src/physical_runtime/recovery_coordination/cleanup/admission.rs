@@ -40,7 +40,7 @@ fn submit_read(
             worth_store_physical_format::RecordArtifactFile::CurrentRootSelector,
         ),
         coordination.bases[0].clone(),
-        coordination.work_security,
+        coordination.work_custody,
     )
     .map_err(|_| request_denial())?;
     match coordination
@@ -83,7 +83,7 @@ fn submit_removal(
     let request = PhysicalMutationWorkRequest::wal_reclamation(
         scope,
         coordination.bases[3].clone(),
-        coordination.work_security,
+        coordination.work_custody,
     )
     .map_err(|_| request_denial())?;
     match coordination

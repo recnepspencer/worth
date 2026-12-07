@@ -2,10 +2,10 @@
 //! one: a refused charge, or a reader out of recovery's observation bytes.
 
 use worth_store::physical_runtime::{FilesystemObservationBound, RecoveryDiscoveryFailure};
-use worth_store_physical_format::PersistedRecordIdentity;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     release_custody_head_walk_limit_for_test, ReleaseCustodyHeadWalkBound,
 };
+use worth_store_physical_format::PersistedRecordIdentity;
 use worth_store_recovery_physics::SelectedCustodyDenial;
 
 use super::*;

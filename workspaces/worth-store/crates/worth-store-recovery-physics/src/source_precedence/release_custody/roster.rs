@@ -1,11 +1,11 @@
 //! Exact selected tag-7 roster, including first Batch and carry-forward cases.
 
+use worth_store_physical_format::integrity::VerifiedCheckpointStream;
 use worth_store_physical_format::{
     decode_checkpoint_certificate, release_checkpoint_batch_records_digest_v1,
     CheckpointCertificateKind, ReleaseCheckpointAccumulatorV1, ReleaseCheckpointBatchV1,
     ReleaseCheckpointCertificateV1,
 };
-use worth_store_physical_integrity::VerifiedCheckpointStream;
 
 use super::SelectedCustodyDenial;
 

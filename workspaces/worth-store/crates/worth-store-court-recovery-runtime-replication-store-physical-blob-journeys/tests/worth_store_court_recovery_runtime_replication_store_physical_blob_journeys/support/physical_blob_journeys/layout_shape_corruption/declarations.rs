@@ -13,14 +13,14 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalMutationDeadline,
 };
 pub(crate) use {
-    worth_store_physical_format::BTreeNodeCellV1, worth_store_physical_format::BTreeNodeKind,
-    worth_store_physical_format::BTreeNodeV1,
+    worth_store_physical_format::integrity::PhysicalDamageCause,
+    worth_store_physical_format::integrity::PhysicalFormatField,
+    worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
 };
 pub(crate) use {
-    worth_store_physical_integrity::PhysicalDamageCause,
-    worth_store_physical_integrity::PhysicalFormatField,
-    worth_store_physical_integrity::PhysicalIntegrityObservationOutcome,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
+    worth_store_physical_format::BTreeNodeCellV1, worth_store_physical_format::BTreeNodeKind,
+    worth_store_physical_format::BTreeNodeV1,
 };
 
 pub(crate) use {

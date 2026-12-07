@@ -22,7 +22,7 @@ impl PhysicalSignalAspectBindingDigest {
 #[derive(Debug)]
 pub struct PhysicalSignalAspectBindingSet {
     profile: PhysicalSignalProfileIdentity,
-    security_authorities: Box<[[u8; 32]]>,
+    custody_authorities: Box<[[u8; 32]]>,
     capacity: PhysicalWorkCapacity,
     bindings: Box<[PhysicalSignalAspectBinding]>,
 }
@@ -55,7 +55,7 @@ impl PhysicalSignalAspectBindingSet {
     ) -> Self {
         let profile = declaration.identity();
         let PhysicalWorkProfileParts {
-            security_authorities,
+            custody_authorities,
             aspects,
             capacity,
         } = declaration.into_parts();
@@ -67,7 +67,7 @@ impl PhysicalSignalAspectBindingSet {
             .into_boxed_slice();
         Self {
             profile,
-            security_authorities,
+            custody_authorities,
             capacity,
             bindings,
         }
@@ -126,11 +126,11 @@ impl PhysicalSignalAspectBindingSet {
             .is_some_and(|installed| installed.contract.binding_stamp() == binding)
     }
 
-    pub(in crate::physical_runtime) fn admits_security(
+    pub(in crate::physical_runtime) fn admits_custody(
         &self,
-        receipt: worth_store_security::StoreAuthorityBoundSecurityScopeReceipt,
+        receipt: worth_store_physical_format::AdmittedStoreCustodyScope,
     ) -> bool {
-        self.security_authorities
+        self.custody_authorities
             .binary_search(&receipt.authority_identity().fingerprint())
             .is_ok()
     }

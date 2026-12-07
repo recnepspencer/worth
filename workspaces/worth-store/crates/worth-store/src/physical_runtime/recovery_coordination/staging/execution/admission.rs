@@ -23,14 +23,14 @@ pub(super) fn admit(
         PhysicalMutationWorkRequest::publication(
             scope,
             coordination.bases[1].clone(),
-            coordination.work_security,
+            coordination.work_custody,
             durability,
         )
     } else {
         PhysicalMutationWorkRequest::recovery_exact_write(
             scope,
             coordination.bases[1].clone(),
-            coordination.work_security,
+            coordination.work_custody,
             durability,
         )
     }

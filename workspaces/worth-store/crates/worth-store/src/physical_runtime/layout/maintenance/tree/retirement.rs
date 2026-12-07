@@ -7,11 +7,11 @@ use record_budget::RetirementRecordBudget;
 mod charged_records;
 use charged_records::ChargedRetirementRecords;
 
+use worth_store_physical_format::integrity::{PhysicalDamageCause, PhysicalIntegrityRejection};
 use worth_store_physical_format::DurableArtifactFamilyId;
 use worth_store_physical_format::{
     BTreeNodeKind, DerivedFamilyRootDirectoryV1, PersistedRecordIdentity,
 };
-use worth_store_physical_integrity::{PhysicalDamageCause, PhysicalIntegrityRejection};
 
 use crate::physical_runtime::{
     layout::PhysicalLayoutPagePort, AdmittedRecordPlacementPolicy, MaintenancePhysicalAllocation,

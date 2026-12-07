@@ -2,7 +2,7 @@ use super::progress::{
     PhysicalIntegrityScrubCounters as RuntimeCounters, PhysicalIntegrityScrubWindowObservation,
 };
 use crate::physical_runtime::PhysicalWorkSettlementEvidence;
-use worth_store_physical_integrity::*;
+use worth_store_physical_format::integrity::*;
 
 pub(super) fn inspect(
     ordinal: u64,

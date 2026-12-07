@@ -3,13 +3,13 @@
 //! checkpoint, and C9 members before installing an anchored owner.
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 use worth_store_physical_format::{
     arena_tier_at_epoch, decode_checkpoint_certificate, durable_artifact_checksum,
     CheckpointCertificateKind, CurrentPhysicalRecordPlacement, DurableFreeSpaceManifestHeader,
     DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration, PhysicalTierClass,
     TierEpochActivationV1, TierEpochCheckpointCertificateV1, TierEpochWalFrameWitnessV1,
 };
-use worth_store_physical_integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 
 use super::PhysicalSourceSelection;
 

@@ -7,11 +7,11 @@ use crate::physical_runtime::record_serving::{
     planning::free_space_routing::FreeSpaceReader,
     residency::record_frame_reader::RecordFrameReader,
 };
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, PhysicalByteRange};
 use worth_store_physical_format::{
     DurableArtifactCrc32c, FreeSpaceHeaderScopeIdentity, FreeSpaceKey, PhysicalGeneration,
     PhysicalTreeIdentity,
 };
-use worth_store_physical_integrity::{PhysicalArtifactScope, PhysicalByteRange};
 
 impl RecordPublicationDirector {
     pub(super) fn verify_released_root(

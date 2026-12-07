@@ -1,9 +1,9 @@
 use sha2::{Digest, Sha256};
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
-use worth_store_physical_format::PhysicalPageLsn;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_inline_page, IntegrityValidatedPageFrame, PhysicalArtifactScope,
 };
+use worth_store_physical_format::PhysicalPageLsn;
 
 use super::super::admission::require_observed_recovery_source;
 use super::super::{

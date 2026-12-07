@@ -125,7 +125,7 @@ fn admit_execution(
     let request = PhysicalMutationWorkRequest::checkpoint_capture(
         scope,
         coordination.bases[4].clone(),
-        coordination.work_security,
+        coordination.work_custody,
     )
     .map_err(|_| RecoveryCheckpointResidueDenial::Admission)?;
     let receipt = match coordination

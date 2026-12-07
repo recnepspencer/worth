@@ -9,8 +9,8 @@ use {
 use {
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::admitted_contract,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::alternative_physical_witness,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope,
-    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::security_scope_from_authority,
+    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope,
+    worth_store_testkit_store::physical_record_journeys::physical_work::fixture::authority::custody_scope_from_authority,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::runtime::serving_from_initialization_with_work_profile,
     worth_store_testkit_store::physical_record_journeys::physical_work::fixture::semantic_work::EXPECTED_NATIVE_RECORD_BINDING_COUNT,
 };
@@ -26,7 +26,7 @@ fn duplicate_profile_contracts_are_rejected_before_signal_construction() {
     let (_, _, admission, witness) = admitted_contract(1);
     assert!(matches!(
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
+            custody_scope(witness),
             [admission.clone(), admission]
         ),
         Err(worth_store::physical_runtime::PhysicalWorkProfileDenial::DuplicateAspectContract)
@@ -42,14 +42,14 @@ fn profile_identity_is_canonical_across_contract_input_order() {
         worth_foundational::ScalarAspectType::String,
         witness,
     );
-    let security = security_scope(witness);
+    let custody = custody_scope(witness);
     let forward = worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-        security,
+        custody,
         [first.clone(), second.clone()],
     )
     .unwrap();
     let reversed = worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-        security,
+        custody,
         [second, first],
     )
     .unwrap();
@@ -57,15 +57,15 @@ fn profile_identity_is_canonical_across_contract_input_order() {
 }
 
 #[test]
-fn profile_identity_includes_the_admitted_security_authority() {
+fn profile_identity_includes_the_admitted_custody_authority() {
     let (_, _, admission, witness) = admitted_contract(1);
     let local = worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-        security_scope(witness),
+        custody_scope(witness),
         [admission.clone()],
     )
     .unwrap();
     let foreign = worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-        security_scope_from_authority("store.physical.foreign_profile_authority", witness),
+        custody_scope_from_authority("store.physical.foreign_profile_authority", witness),
         [admission],
     )
     .unwrap();
@@ -80,10 +80,10 @@ fn binding_role_and_partition_are_canonical_profile_truth() {
         .clone()
         .admit_mutation_mask(AspectMask::<MutationMask>::whole_aspect())
         .unwrap();
-    let security = security_scope(witness);
+    let custody = custody_scope(witness);
     let dependency =
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
-            security,
+            custody,
             [
                 worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
                     admission.clone(),
@@ -94,7 +94,7 @@ fn binding_role_and_partition_are_canonical_profile_truth() {
         .unwrap();
     let partitioned =
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
-            security,
+            custody,
             [
                 worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
                     partitioned_admission,
@@ -131,9 +131,9 @@ fn binding_role_and_partition_are_canonical_profile_truth() {
 #[test]
 fn work_family_scope_is_canonical_and_empty_scope_is_rejected() {
     let (_, _, admission, witness) = admitted_contract(1);
-    let security = security_scope(witness);
+    let custody = custody_scope(witness);
     let all = worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
-        security,
+        custody,
         [
             worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
                 admission.clone(),
@@ -144,7 +144,7 @@ fn work_family_scope_is_canonical_and_empty_scope_is_rejected() {
     .unwrap();
     let read_only =
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
-            security,
+            custody,
             [
                 worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
                     admission.clone(),
@@ -171,7 +171,7 @@ fn work_family_scope_is_canonical_and_empty_scope_is_rejected() {
     );
     assert!(matches!(
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
-            security,
+            custody,
             [
                 worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
                     admission,
@@ -190,7 +190,7 @@ fn partitioned_dependency_profile_installs_its_route_in_the_runtime() {
     let (_, identity, admission, witness) = admitted_contract(1);
     let profile =
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::from_signal_aspects(
-            security_scope(witness),
+            custody_scope(witness),
             [
                 worth_store::physical_runtime::PhysicalSignalAspectDeclaration::new(
                     admission,
@@ -243,13 +243,13 @@ fn profile_identity_changes_with_exact_contract_shape_and_physical_witness() {
     .unwrap();
     assert_ne!(
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
+            custody_scope(witness),
             [string]
         )
         .unwrap()
         .identity(),
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
+            custody_scope(witness),
             [integer]
         )
         .unwrap()
@@ -257,7 +257,7 @@ fn profile_identity_changes_with_exact_contract_shape_and_physical_witness() {
     );
     assert_ne!(
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
+            custody_scope(witness),
             [contract_admission(
                 "store.physical.work.lifecycle",
                 71,
@@ -268,7 +268,7 @@ fn profile_identity_changes_with_exact_contract_shape_and_physical_witness() {
         .unwrap()
         .identity(),
         worth_store::physical_runtime::PhysicalWorkProfileDeclaration::new(
-            security_scope(witness),
+            custody_scope(witness),
             [alternate_witness]
         )
         .unwrap()

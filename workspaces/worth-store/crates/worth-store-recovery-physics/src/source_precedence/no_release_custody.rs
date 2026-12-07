@@ -2,12 +2,12 @@
 //! A missing tag-7 certificate is never equivalent to this owner-issued marker.
 
 use sha2::{Digest, Sha256};
+use worth_store_physical_format::integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 use worth_store_physical_format::{
     decode_checkpoint_certificate, BlobRecordKind, CheckpointCertificateKind,
     DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration, ReleaseCheckpointCertificateV1,
     ReleaseCheckpointNoReleaseV1, SelectedRecordContentClass,
 };
-use worth_store_physical_integrity::{VerifiedCheckpointFacts, VerifiedCheckpointStream};
 
 use super::PhysicalSourceSelection;
 

@@ -18,7 +18,6 @@ worth-foundational-identities = { path = "../../../../crates/worth-foundational-
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-relational = { path = "../../../../crates/worth-relational" }
 worth-store-physical-format.workspace = true
-worth-store-physical-integrity.workspace = true
 worth-store.workspace = true
 sha2 = "0.10"
 [dev-dependencies]

@@ -1,11 +1,11 @@
-use worth_store_physical_format::{
-    store_namespace::StableStoreIdentity, PhysicalRecordFormatDeclaration, BOOTSTRAP_CATALOG_BYTES,
-    ROOT_SELECTOR_BYTES,
-};
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_bootstrap_catalog, validate_current_root_selector, validate_previous_root_selector,
     validate_root_manifest, CurrentRootSelectorIntegrityValidation, PhysicalArtifactScope,
     PhysicalByteRange, PreviousRootSelectorIntegrityValidation, RootManifestIntegrityValidation,
+};
+use worth_store_physical_format::{
+    store_namespace::StableStoreIdentity, PhysicalRecordFormatDeclaration, BOOTSTRAP_CATALOG_BYTES,
+    ROOT_SELECTOR_BYTES,
 };
 
 use super::families::root::{

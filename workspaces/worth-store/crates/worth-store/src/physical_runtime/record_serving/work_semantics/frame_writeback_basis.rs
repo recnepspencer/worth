@@ -40,7 +40,7 @@ mod tests {
 
     #[test]
     fn exact_writeback_uses_the_dedicated_mutation_basis() {
-        let installed = install(super::super::security_admission::physical_witness());
+        let installed = install(super::super::custody_admission::physical_witness());
         assert_eq!(
             installed.basis.aspect_identity().aspect_key().as_str(),
             FRAME_WRITEBACK_ASPECT_KEY

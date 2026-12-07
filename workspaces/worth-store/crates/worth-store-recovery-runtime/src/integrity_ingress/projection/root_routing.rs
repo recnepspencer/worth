@@ -1,9 +1,9 @@
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
+use worth_store_physical_format::integrity::{validate_root_routing_block, PhysicalArtifactScope};
 use worth_store_physical_format::{
     store_namespace::StableStoreIdentity, ManifestBlockReference, PhysicalRecordFormatDeclaration,
     PhysicalRootRoutingBlock, PhysicalTreeIdentity, RootRoutingBlockScopeIdentity,
 };
-use worth_store_physical_integrity::{validate_root_routing_block, PhysicalArtifactScope};
 
 use super::{expected_range, source_input, source_range};
 use crate::integrity_ingress::{

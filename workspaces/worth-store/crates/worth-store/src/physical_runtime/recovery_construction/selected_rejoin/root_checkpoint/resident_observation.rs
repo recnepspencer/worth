@@ -158,7 +158,7 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn obser
     expected_store: StableStoreIdentity,
     format: PhysicalRecordFormatDeclaration,
     claim: &VerifiedSelectedReleaseHeadCustodyV2,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
     resident: &mut StoreRejoinResidentLedger,
 ) -> Result<(ObservedRootCheckpoint, ObservedCheckpointSourceRoot), Denial> {
     let mut reader = RootCheckpointReader::resident(discovery, resident);

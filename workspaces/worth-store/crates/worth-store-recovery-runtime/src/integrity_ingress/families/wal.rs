@@ -1,7 +1,7 @@
 use worth_store::physical_runtime::{
     IntegrityAdmittedRecoveryWalFrame as StoreAdmittedWalFrame, RecoveryWalIntegrityAdmissionDenial,
 };
-use worth_store_physical_integrity::IntegrityValidatedWalFrame;
+use worth_store_physical_format::integrity::IntegrityValidatedWalFrame;
 
 use super::super::{
     ObservedWalFrameSource, RecoveryIntegrityIngressCounters, RecoveryIntegrityIngressRejection,

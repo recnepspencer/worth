@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::PhysicalIntegrityRejection;
+use worth_store_physical_format::integrity::PhysicalIntegrityRejection;
 
 use crate::entry::PhysicalRecoveryRootProtocolDenial;
 

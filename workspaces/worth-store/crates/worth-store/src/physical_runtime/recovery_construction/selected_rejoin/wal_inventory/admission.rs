@@ -6,7 +6,7 @@ use crate::physical_runtime::{
     recovery_wal::wal_frame_integrity_scope_identity, FundedRecoveryWalObservations,
     PhysicalRecoveryWalResidentStage as Stage,
 };
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     validate_wal_frame_prefix, PhysicalDamageCause, PhysicalIntegrityRejection,
     UntrustedPhysicalArtifact, WalFrameIntegrityValidation,
 };

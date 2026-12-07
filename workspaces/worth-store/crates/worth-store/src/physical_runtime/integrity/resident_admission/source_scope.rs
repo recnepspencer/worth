@@ -1,6 +1,6 @@
 use worth_store_buffer_pool::PhysicalFrameLease;
+use worth_store_physical_format::integrity::{PhysicalArtifactScope, UntrustedPhysicalArtifact};
 use worth_store_physical_format::RecordArtifactFile;
-use worth_store_physical_integrity::{PhysicalArtifactScope, UntrustedPhysicalArtifact};
 
 use super::denial::ResidentIntegrityAdmissionDenial;
 
@@ -136,6 +136,7 @@ fn page_artifact_matches_expected(
 
 #[cfg(test)]
 mod tests {
+    use worth_store_physical_format::integrity::PhysicalByteRange;
     use worth_store_physical_format::store_namespace::{
         ProposedStoreIdentity, StoreNamespaceIdentityRecord, StoreNamespaceVersion,
     };
@@ -148,7 +149,6 @@ mod tests {
         RootRoutingBlockScopeIdentity, SegmentManifestBlockReference,
         SegmentMembershipBlockScopeIdentity, SegmentPageKey,
     };
-    use worth_store_physical_integrity::PhysicalByteRange;
 
     use super::*;
 

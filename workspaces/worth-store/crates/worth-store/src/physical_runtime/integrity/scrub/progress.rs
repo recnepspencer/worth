@@ -1,4 +1,4 @@
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     PhysicalIntegrityObservationCounters, PhysicalIntegrityObservationOutcome,
     PhysicalQuarantineObservation,
 };
@@ -29,7 +29,7 @@ pub enum PhysicalIntegrityScrubDeferral {
 
 #[derive(Debug, Clone, Copy)]
 pub struct PhysicalIntegrityScrubWindowObservation {
-    pub scope: worth_store_physical_integrity::PhysicalArtifactScope,
+    pub scope: worth_store_physical_format::integrity::PhysicalArtifactScope,
     pub selector_identity: Option<worth_store_physical_format::RootSelectorIdentity>,
     pub ordinal: u64,
     pub outcome: PhysicalIntegrityObservationOutcome,

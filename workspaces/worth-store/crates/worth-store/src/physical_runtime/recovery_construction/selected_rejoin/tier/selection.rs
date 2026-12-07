@@ -5,16 +5,16 @@ use worth_store_physical_backend::{
     ArtifactCeiling, BoundedRecoveryFilesystemDiscovery, FixedArtifact, PageAddress, ReadGrant,
     UnchargedRead,
 };
+use worth_store_physical_format::integrity::{
+    validate_free_space_header, FreeSpaceHeaderIntegrityValidation, PhysicalArtifactScope,
+    PhysicalByteRange, UntrustedPhysicalArtifact,
+};
 use worth_store_physical_format::{
     checkpoint_stream_encoded_digest, decode_checkpoint_certificate, maximum_current_root_entries,
     store_namespace::StableStoreIdentity, CheckpointCertificateKind, DurableArtifactCrc32c,
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, DurableRootSelector,
     FreeSpaceHeaderScopeIdentity, PhysicalGeneration, PhysicalRecordFormatDeclaration,
     PhysicalTreeIdentity, RootSelectorRole, TierEpochCheckpointCertificateV1,
-};
-use worth_store_physical_integrity::{
-    validate_free_space_header, FreeSpaceHeaderIntegrityValidation, PhysicalArtifactScope,
-    PhysicalByteRange, UntrustedPhysicalArtifact,
 };
 use worth_store_recovery_physics::{
     SelectedTierEpochCustodySource, VerifiedSelectedTierEpochCustody,
@@ -62,7 +62,7 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn obser
     store: StableStoreIdentity,
     reopen: &CompletedPhysicalRecoveryFreshReopen,
     claim: &VerifiedSelectedTierEpochCustody,
-    checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+    checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
 ) -> Result<ObservedTierSelection, Denial> {
     let format = reopen.format();
     let selector_bytes = discovery

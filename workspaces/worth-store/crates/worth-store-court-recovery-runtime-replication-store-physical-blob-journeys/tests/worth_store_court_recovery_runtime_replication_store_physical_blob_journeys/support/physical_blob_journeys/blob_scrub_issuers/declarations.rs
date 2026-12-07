@@ -13,13 +13,13 @@ pub(crate) use {
     worth_store::physical_runtime::PhysicalMutationDeadline,
 };
 pub(crate) use {
+    worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome,
+    worth_store_physical_format::integrity::PhysicalIntegrityRejection,
+};
+pub(crate) use {
     worth_store_physical_format::BlobGenerationPublicationV1,
     worth_store_physical_format::BlobRecordKind, worth_store_physical_format::BlobTreeNodeV1,
     worth_store_physical_format::PersistedRecordIdentity,
-};
-pub(crate) use {
-    worth_store_physical_integrity::PhysicalIntegrityObservationOutcome,
-    worth_store_physical_integrity::PhysicalIntegrityRejection,
 };
 
 pub(crate) use crate::physical_blob_journeys::blob_ingest_process::observe_closed_store_named;
@@ -80,8 +80,8 @@ pub(crate) fn assert_damaged_selected_target(
     assert_eq!(window.scope.blob_record_identity().unwrap().1, kind);
     assert!(matches!(
         window.outcome,
-        worth_store_physical_integrity::PhysicalIntegrityObservationOutcome::Rejected(
-            worth_store_physical_integrity::PhysicalIntegrityRejection::Damaged(_)
+        worth_store_physical_format::integrity::PhysicalIntegrityObservationOutcome::Rejected(
+            worth_store_physical_format::integrity::PhysicalIntegrityRejection::Damaged(_)
         )
     ));
 }

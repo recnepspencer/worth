@@ -1,14 +1,14 @@
 //! Bounded C.5 extent read for a selected reclaim control record.
 
 use worth_store::physical_runtime::{BoundedRecoveryFilesystemDiscovery, ReadGrant, UnchargedRead};
+use worth_store_physical_format::integrity::{
+    IntegrityValidatedSelectedExtentPayload, PhysicalArtifactScope, PhysicalByteRange,
+    SelectedExtentPayloadBuilder,
+};
 use worth_store_physical_format::{
     decode_extent_chunk, CurrentPhysicalRecordPlacement, DurableExtentManifest,
     ExtentArenaFrameLayout, ExtentChunkFrame, PersistedRecordIdentity,
     PhysicalRecordFormatDeclaration,
-};
-use worth_store_physical_integrity::{
-    IntegrityValidatedSelectedExtentPayload, PhysicalArtifactScope, PhysicalByteRange,
-    SelectedExtentPayloadBuilder,
 };
 
 use super::super::super::manifest_entry_budget::{EntryAdmission, ManifestEntryBudget};

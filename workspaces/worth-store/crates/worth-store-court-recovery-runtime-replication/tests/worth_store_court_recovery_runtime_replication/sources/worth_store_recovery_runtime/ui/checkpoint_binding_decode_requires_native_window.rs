@@ -1,5 +1,5 @@
 use worth_store::physical_runtime::StoreRecoveryCheckpointBindingRebuilder;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     IntegrityValidatedCheckpointBinding, UntrustedPhysicalArtifact,
 };
 

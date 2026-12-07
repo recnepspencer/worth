@@ -2,11 +2,11 @@
 use crate::integrity_ingress::RecoveryIntegrityIngressTrace;
 use sha2::{Digest, Sha256};
 use worth_store::physical_runtime::ObservedRecoveryArtifact;
-use worth_store_physical_format::store_namespace::StableStoreIdentity;
-use worth_store_physical_format::*;
-use worth_store_physical_integrity::{
+use worth_store_physical_format::integrity::{
     IntegrityValidatedExtentMembership, PhysicalArtifactScope, PhysicalByteRange,
 };
+use worth_store_physical_format::store_namespace::StableStoreIdentity;
+use worth_store_physical_format::*;
 
 pub(crate) struct SourceCopyCursor {
     store: StableStoreIdentity,

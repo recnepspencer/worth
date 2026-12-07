@@ -1,5 +1,5 @@
+use worth_store_physical_format::integrity::IntegrityValidatedRootManifest;
 use worth_store_physical_format::{DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration};
-use worth_store_physical_integrity::IntegrityValidatedRootManifest;
 
 use super::super::super::admission::require_observed_recovery_source;
 use super::super::super::{
@@ -66,7 +66,7 @@ impl<'media> IntegrityAdmittedRootManifest<'media> {
     pub(crate) fn bind_checkpoint_base(
         &self,
         selected: &worth_store_recovery_physics::SelectedPhysicalRoot,
-        checkpoint: &worth_store_physical_integrity::VerifiedCheckpointStream,
+        checkpoint: &worth_store_physical_format::integrity::VerifiedCheckpointStream,
         counters: &mut RecoveryIntegrityIngressCounters,
     ) -> Result<
         worth_store_recovery_physics::PhysicalCheckpointBase,
