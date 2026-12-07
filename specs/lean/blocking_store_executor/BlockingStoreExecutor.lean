@@ -44,8 +44,8 @@ scope and shutdown fences new ones.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/executor/permit_gate.rs:102-145 sha256:7474f39b7f60708cfccb3581fd457396825a15ae0ecc8dc09aada1d713ed733a
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/executor/permit_gate.rs:166-228 sha256:187648622133a1ef1150485df23eead9cc563179a30075edbca3d458e9c0a527
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/executor/permit_gate.rs:257-271 sha256:c8e95936e6650eb88903f4c9f0b05d56cb75d855706605df155b336523ee22a1
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/executor/maintenance_scope.rs:81-99 sha256:f25a9d84a1703f5d51f0ac8e78005b1f181e9fcc8761538fe184ef1d7aac0516
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/executor/maintenance_scope.rs:153-157 sha256:d25243d130ce2105cfad799431fff9070ba9eb07df29b1ab12e55745887d3e95
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/executor/maintenance_scope.rs:80-98 sha256:f25a9d84a1703f5d51f0ac8e78005b1f181e9fcc8761538fe184ef1d7aac0516
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/executor/maintenance_scope.rs:152-156 sha256:d25243d130ce2105cfad799431fff9070ba9eb07df29b1ab12e55745887d3e95
 
 namespace BlockingStoreExecutor
 

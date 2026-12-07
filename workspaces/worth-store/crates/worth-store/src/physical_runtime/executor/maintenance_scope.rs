@@ -41,7 +41,6 @@
 //! let fenced = executor.run_maintenance(work, MaintenanceBudget::unbounded(), reclaim_displaced);
 //! assert_eq!(fenced, Err(ExecutorRefusal::ShuttingDown));
 //! ```
-use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use worth_execution::{ExecutionInterruptionView, MapKernelStop, WorkCeilingDenial};
@@ -51,13 +50,13 @@ use super::{AdmissibleWork, ExecutorRefusal, PhysicalExecutor};
 /// The step allowance of one maintenance pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MaintenanceBudget {
-    max_steps: Option<NonZeroU64>,
+    max_steps: Option<u64>,
 }
 
 impl MaintenanceBudget {
     pub const fn steps(max_steps: u64) -> Self {
         Self {
-            max_steps: NonZeroU64::new(max_steps),
+            max_steps: Some(max_steps),
         }
     }
 
@@ -120,7 +119,7 @@ impl<'a> MaintenanceScope<'a> {
             self.work.check_before_effects()
         };
         let refusal = refusal.and_then(|()| match self.budget.max_steps {
-            Some(max) if self.steps >= max.get() => Err(ExecutorRefusal::BudgetExhausted),
+            Some(max) if self.steps >= max => Err(ExecutorRefusal::BudgetExhausted),
             _ => Ok(()),
         });
         if let Err(refusal) = refusal {
@@ -153,5 +152,32 @@ impl<'a> MaintenanceScope<'a> {
 impl Drop for MaintenanceScope<'_> {
     fn drop(&mut self) {
         self.executor.gate().leave_maintenance();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroUsize;
+
+    use crate::physical_runtime::executor::{
+        AdmissibleWork, ExecutorRefusal, IoLane, IoPermitGateLimits, MaintenanceBudget,
+        PhysicalExecutor,
+    };
+
+    #[test]
+    fn zero_step_budget_refuses_before_running_any_step() {
+        let limits = IoPermitGateLimits::new(NonZeroUsize::MIN, NonZeroUsize::MIN);
+        let executor = PhysicalExecutor::new(limits);
+        let work = AdmissibleWork::shutdown_bound(IoLane::BackgroundMaintenance);
+        let mut steps = 0_u64;
+
+        let outcome = executor.run_maintenance(work, MaintenanceBudget::steps(0), |scope| {
+            while scope.admit().is_ok() {
+                steps += 1;
+            }
+        });
+
+        assert_eq!(outcome, Err(ExecutorRefusal::BudgetExhausted));
+        assert_eq!(steps, 0);
     }
 }
