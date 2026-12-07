@@ -6,6 +6,7 @@ mod dedupe;
 mod facade;
 mod identity;
 mod ingest;
+mod object_store;
 mod placement;
 mod reachability;
 mod read;
@@ -40,6 +41,10 @@ pub use ingest::{
 };
 pub(in crate::physical_runtime) use ingest::{
     TerminalHeadIdentityNonReissue, TerminalHeadNonReissueDenial,
+};
+pub use object_store::{
+    BlobError, BlobEtag, BlobHead, BlobKey, BlobListPage, BlobNamespace, BlobPutOptions,
+    BlobReclaimReport, BlobWritePrecondition,
 };
 pub use placement::{
     BlobMovementFailure, BlobMovementReadHold, BlobMovementReceipt, BlobMovementSession,

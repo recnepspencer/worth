@@ -28,7 +28,14 @@ pub struct PhysicalRootRoutingBlockView<'a> {
     preflight: RootRoutingBlockPreflight<'a>,
     first: PersistedRecordIdentity,
     last: PersistedRecordIdentity,
+    blob_manifests: BlobManifestPresence,
 }
+
+type ValidatedRange = (
+    PersistedRecordIdentity,
+    PersistedRecordIdentity,
+    BlobManifestPresence,
+);
 
 impl<'a> RootRoutingBlockPreflight<'a> {
     pub fn inspect_frame(
@@ -131,7 +138,7 @@ impl<'a> RootRoutingBlockPreflight<'a> {
                 },
             );
         }
-        let (first, last) = match self.kind {
+        let (first, last, blob_manifests) = match self.kind {
             BodyKind::Leaf => self.validate_leaf(scratch)?,
             BodyKind::Branch => self.validate_branch()?,
         };
@@ -139,19 +146,18 @@ impl<'a> RootRoutingBlockPreflight<'a> {
             preflight: self,
             first,
             last,
+            blob_manifests,
         })
     }
 
     fn validate_leaf(
         self,
         scratch: &mut Vec<RootRoutingCoordinateKey>,
-    ) -> Result<
-        (PersistedRecordIdentity, PersistedRecordIdentity),
-        BoundedRootRoutingBlockDecodeDenial,
-    > {
+    ) -> Result<ValidatedRange, BoundedRootRoutingBlockDecodeDenial> {
         scratch.clear();
         let mut first = None;
         let mut previous = None;
+        let mut blob_manifests = BlobManifestPresence::Absent;
         for bytes in self.body.as_chunks::<ROUTING_LEAF_ENTRY_BYTES>().0.iter() {
             let placement =
                 decode_entry(bytes, self.schema).map_err(RootRoutingBlockDenial::Placement)?;
@@ -161,6 +167,9 @@ impl<'a> RootRoutingBlockPreflight<'a> {
             }
             first.get_or_insert(record);
             previous = Some(record);
+            if BlobManifestPresence::placement_is_possible(placement) {
+                blob_manifests = BlobManifestPresence::Possible;
+            }
             scratch.push(RootRoutingCoordinateKey::from_placement(placement));
         }
         scratch.sort_unstable();
@@ -169,17 +178,13 @@ impl<'a> RootRoutingBlockPreflight<'a> {
         if !unique {
             return Err(RootRoutingBlockDenial::CanonicalOrder.into());
         }
-        Ok((first.unwrap(), previous.unwrap()))
+        Ok((first.unwrap(), previous.unwrap(), blob_manifests))
     }
 
-    fn validate_branch(
-        self,
-    ) -> Result<
-        (PersistedRecordIdentity, PersistedRecordIdentity),
-        BoundedRootRoutingBlockDecodeDenial,
-    > {
+    fn validate_branch(self) -> Result<ValidatedRange, BoundedRootRoutingBlockDecodeDenial> {
         let mut first = None;
         let mut previous = None;
+        let mut blob_manifests = BlobManifestPresence::Absent;
         for bytes in self.body.as_chunks::<ROUTING_REFERENCE_BYTES>().0.iter() {
             let child = decode_reference(bytes).ok_or(RootRoutingBlockDenial::InvalidReference)?;
             if child.level().checked_add(1) != Some(self.level)
@@ -190,8 +195,11 @@ impl<'a> RootRoutingBlockPreflight<'a> {
             }
             first.get_or_insert(child.first());
             previous = Some(child.last());
+            if child.may_contain_blob_manifests() {
+                blob_manifests = BlobManifestPresence::Possible;
+            }
         }
-        Ok((first.unwrap(), previous.unwrap()))
+        Ok((first.unwrap(), previous.unwrap(), blob_manifests))
     }
 }
 
@@ -227,6 +235,7 @@ impl<'a> PhysicalRootRoutingBlockView<'a> {
             self.last,
         )
         .expect("validated route view has a valid reference")
+        .with_blob_manifest_presence(self.blob_manifests)
     }
     pub fn entries(
         &self,

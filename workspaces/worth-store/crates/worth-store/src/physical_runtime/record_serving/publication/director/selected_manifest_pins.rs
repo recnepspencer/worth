@@ -120,6 +120,16 @@ impl RecordPublicationDirector {
         maximum_pins: usize,
         memory_budget: u64,
     ) -> Result<SelectedBlobManifestPins, SelectedBlobManifestPinDenial> {
+        let committed = self.committed_snapshot();
+        if committed
+            .routing_root()
+            .is_none_or(|root| !root.may_contain_blob_manifests())
+        {
+            return Ok(SelectedBlobManifestPins {
+                root: committed.root_cell(),
+                pins: Vec::new(),
+            });
+        }
         let mut selected = self.selected_roster_inputs(maximum_pins, memory_budget)?;
         let carried = self.carried_roster_for(selected.root, selected.tree_identity);
         let (pins, _) = match &carried {

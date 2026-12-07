@@ -4,6 +4,7 @@
 //! `specs/lean/anchored_staged_members`.
 
 mod authority;
+mod checkpoint_manifest_pins;
 mod fixture;
 mod lifecycle;
 mod reclamation;

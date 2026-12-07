@@ -34,8 +34,9 @@ Model.
   projection a memo-reusing read also runs), and binds the scope: the
   frame seal (`checksum`, recomputed by `decode_durable_frame`) is the
   reference's checksum (`refCk`), the block's tree identity is `t`, and the
-  block's reference under that checksum is `ref` (generation, block, level,
-  first and last key). Nothing is assumed about any oracle function.
+  block's reference under that checksum matches `ref` (generation, block, level,
+  first and last key, and any selected reclaim-manifest absence claim). Nothing
+  is assumed about any oracle function.
 * Stored seal. A manifest-block reference names its frame's seal, the
   checksum of the header and payload the decode recomputes (`checksum`). A
   carried admission binds the scope with the seal stored in the 48 header
@@ -74,7 +75,7 @@ Model.
 -/
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:65-93 sha256:47eac1e99b1b2c873090d7f9c57b999406da81cf4043d5a197373137762e68c1
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:136-177 sha256:83a4c59102d65eb7e45058a75ea988390c010394b65f5e06b00d25abdc62aa9d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:228-237 sha256:0c0372d3aaa4351f693b76fdc89c6f39c41db9bd5450c401d1dc19a32fb163f4
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:228-237 sha256:cd69fcd0aeb434aac11bb60e644bc3e9f13fab92d66d5a5a28deb08b45ec2076
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:279-288 sha256:67ccdbd6442ed9753ec4c9037b0113f06668af146b6c8dbc366099b183d8f2d4
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/integrity/resident_admission/carried_manifest.rs:330-339 sha256:42dc0b90da52ca01fd37e6ecc0e32b3da5693b5005f882f9769cd84fb63a449b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/manifest_routing/reader.rs:150-152 sha256:24e944596a651d7885c0a2acbd3502bdb8bb3d8956a9510374830ce7a47413f5
@@ -95,6 +96,7 @@ structure Oracle (Bytes Ref Ck Tree Blk : Type) where
   refCk    : Ref → Ck
   tree     : Blk → Tree
   refOf    : Blk → Ck → Ref
+  matchesRef : Ref → Ref → Bool
 
 variable {Art Bytes Ref Ck Tree Blk : Type}
   [DecidableEq Art] [DecidableEq Bytes] [DecidableEq Ref] [DecidableEq Ck] [DecidableEq Tree]
@@ -102,7 +104,7 @@ variable {Art Bytes Ref Ck Tree Blk : Type}
 /-- The scope binding under a whole-frame checksum `ck`. -/
 def bindsCk (o : Oracle Bytes Ref Ck Tree Blk) (ck : Ck) (t : Tree) (ref : Ref) (b : Blk) :
     Bool :=
-  decide (ck = o.refCk ref ∧ o.tree b = t ∧ o.refOf b ck = ref)
+  decide (ck = o.refCk ref ∧ o.tree b = t) && o.matchesRef (o.refOf b ck) ref
 
 /-- The scope binding fresh validation checks after the frame seal. -/
 def binds (o : Oracle Bytes Ref Ck Tree Blk) (r : Bytes) (t : Tree) (ref : Ref) (b : Blk) :
@@ -206,7 +208,7 @@ theorem full_admitted_unverified_carry (o : Oracle Bytes Ref Ck Tree Blk) (artOf
     (k : Carry Art Bytes) (t : Tree) (ref : Ref) (b : Blk)
     (hart : artOf ref = k.artifact) (hp : o.project k.bytes ref = some b)
     (href : o.refCk ref = o.checksum k.bytes) (ht : o.tree b = t)
-    (hr : o.refOf b (o.checksum k.bytes) = ref) :
+    (hr : o.matchesRef (o.refOf b (o.checksum k.bytes)) ref = true) :
     admitFull o artOf k true k.bytes t ref = some b := by
   simp [admitFull, hart, hp, binds, bindsCk, href, ht, hr]
 
@@ -239,7 +241,7 @@ range is not the reference's, is refused. -/
 theorem refuses_other_scope (o : Oracle Bytes Ref Ck Tree Blk) (artOf : Ref → Art)
     (k : Carry Art Bytes) (live : Bool) (r : Bytes) (t : Tree) (ref : Ref)
     (h : ∀ b, o.project k.bytes ref = some b →
-      o.tree b ≠ t ∨ o.refOf b (o.derived k.bytes) ≠ ref) :
+      o.tree b ≠ t ∨ o.matchesRef (o.refOf b (o.derived k.bytes)) ref = false) :
     admitCarried o artOf k live r t ref = none := by
   unfold admitCarried
   split
@@ -454,3 +456,42 @@ theorem commit_crc_saving (blocks reads : Nat) :
   simp [freshRun, carriedRun, fullRun, Nat.mul_comm]
 
 end CarriedManifestAdmission
+
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/manifest/durable_root_routing/manifest_presence.rs:23-49 sha256:507812b564c4dd788befb880a87797625a844a1a17a379710102941a6d04cdc4
+namespace BlobManifestPresence
+
+inductive RouteClass where
+  | other | reclaimManifest | unknownLegacy
+  deriving DecidableEq
+
+def mayContainManifest : RouteClass → Bool
+  | .other => false
+  | .reclaimManifest | .unknownLegacy => true
+
+inductive Routes where
+  | leaf (entries : List RouteClass)
+  | joined (left right : Routes)
+
+def mayNeedRoster : Routes → Bool
+  | .leaf entries => entries.any mayContainManifest
+  | .joined left right => mayNeedRoster left || mayNeedRoster right
+
+def allEntriesExcludeManifest : Routes → Prop
+  | .leaf entries => ∀ entry ∈ entries, entry = .other
+  | .joined left right =>
+      allEntriesExcludeManifest left ∧ allEntriesExcludeManifest right
+
+theorem skip_iff_every_route_excludes_manifests (routes : Routes) :
+    mayNeedRoster routes = false ↔ allEntriesExcludeManifest routes := by
+  induction routes with
+  | leaf entries =>
+    simp only [mayNeedRoster, allEntriesExcludeManifest, List.any_eq_false]
+    apply forall_congr'
+    intro entry
+    apply forall_congr'
+    intro _
+    cases entry <;> simp [mayContainManifest]
+  | joined left right ihLeft ihRight =>
+    simp [mayNeedRoster, allEntriesExcludeManifest, ihLeft, ihRight]
+
+end BlobManifestPresence
