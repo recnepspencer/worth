@@ -268,8 +268,7 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
         self.identity_index_id
     }
 
-    /// Applied resolution, and resolution in a certified-empty index, has no
-    /// committed index generation.
+    /// Applied resolution has no committed index generation.
     pub const fn identity_index_generation(&self) -> Option<DerivedIndexGenerationId> {
         match self.origin {
             EntityResolutionOrigin::Committed {

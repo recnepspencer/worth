@@ -172,7 +172,14 @@ impl AppliedFieldImage {
                     Some(previous) => cursor = previous,
                     None => {
                         entries = match seed.map(|seed| &seed.entries) {
-                            None => Entries::default(),
+                            None => {
+                                // A new map allocates its root before any edit.
+                                super::persistent_allocation::prepare_empty_map::<
+                                    AuthoritativeFieldComparisonKey,
+                                    EntityId,
+                                >(work)?;
+                                Entries::default()
+                            }
                             Some(worth_relational_branch::internal_port::indexes::data::DerivedIndexEntries::EntityField(selected)) => {
                                 selected.clone()
                             }
