@@ -27,9 +27,16 @@ enum CurrentnessSource {
 
 impl WorthQueryPrincipalCurrentnessDependency {
     pub fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
+        self.global_currentness()
+            .map(GlobalPrincipalCurrentness::sequence)
+    }
+
+    /// Live global identity evidence, when the principal came from the
+    /// Home-wide registry rather than a branch principal binding.
+    pub const fn global_currentness(&self) -> Option<&GlobalPrincipalCurrentness> {
         match &self.source {
             CurrentnessSource::Branched(_) => None,
-            CurrentnessSource::Global(evidence) => Some(evidence.sequence()),
+            CurrentnessSource::Global(evidence) => Some(evidence),
         }
     }
 

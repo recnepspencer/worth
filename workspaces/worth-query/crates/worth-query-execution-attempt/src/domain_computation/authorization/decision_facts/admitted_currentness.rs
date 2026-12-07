@@ -4,6 +4,7 @@ use worth_relational::facade::mvcc::CompanionPreflightStop;
 use worth_runtime_bridge::facade::BridgeAuthorizationRuntime;
 
 use super::WorthQueryRetainedAuthorizationDecisionFacts;
+use crate::domain_computation::primary_graph::authenticated_principal::GlobalPrincipalCurrentness;
 
 pub enum AuthorizationCurrentnessStop {
     Admission(CompanionPreflightStop),
@@ -18,6 +19,10 @@ impl From<CompanionPreflightStop> for AuthorizationCurrentnessStop {
 impl WorthQueryRetainedAuthorizationDecisionFacts {
     pub fn principal_sequence(&self) -> Option<worth_runtime_world::facade::SubstrateSeq> {
         super::principal(self).principal_sequence()
+    }
+
+    pub fn global_principal(&self) -> Option<&GlobalPrincipalCurrentness> {
+        super::principal(self).global_currentness()
     }
 
     pub fn source_query_principal_facts(

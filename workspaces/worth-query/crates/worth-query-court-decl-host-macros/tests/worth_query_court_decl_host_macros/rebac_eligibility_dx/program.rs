@@ -24,7 +24,10 @@ use worth_query_host::facade::{
 };
 use worth_query_host::InstallableProgram;
 
-use super::live_principal::{WatchDocumentBinding, WatchDocumentQuery};
+use super::live_principal::{
+    WatchDocumentBinding, WatchDocumentKeyBinding, WatchDocumentKeyQuery, WatchDocumentQuery,
+};
+use super::operator_registration::*;
 use super::roles::*;
 use super::schema::*;
 
@@ -43,6 +46,7 @@ worth_query_application_program! {
             identity: "rebac.qms.dx.feature.v1",
             query(SiteDocumentsBinding) { definition: SiteDocumentsQuery::definition(); };
             query(WatchDocumentBinding) { definition: WatchDocumentQuery::definition(); };
+            query(WatchDocumentKeyBinding) { definition: WatchDocumentKeyQuery::definition(); };
             body_action(ApproveDocumentBinding, DocumentApproved) as ApproveAction {
                 operation: approve_document_operation();
             };
@@ -52,6 +56,8 @@ worth_query_application_program! {
                 as RevokeAction {};
             action publish(PublishDocumentBinding, DocumentPublished, PublishDocumentHandler)
                 as PublishAction {};
+            action register(RegisterOperatorBinding, OperatorRegistered, RegisterOperatorHandler)
+                as RegisterAction {};
         }
     }
 }
@@ -197,6 +203,7 @@ fn runtime() -> QmsRuntime {
         AssignRoleHandler,
         RevokeAssignmentHandler,
         PublishDocumentHandler,
+        RegisterOperatorHandler,
     )
 }
 

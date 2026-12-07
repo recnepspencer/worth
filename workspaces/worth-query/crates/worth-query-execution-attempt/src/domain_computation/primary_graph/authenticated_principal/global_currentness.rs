@@ -52,6 +52,25 @@ impl GlobalPrincipalCurrentness {
         self.kind
     }
 
+    /// The branch grant subject this identity resolved to.
+    pub const fn subject(&self) -> EntityId {
+        self.subject
+    }
+
+    /// The branch subject field that holds the global principal identity.
+    pub const fn subject_locator(&self) -> &AspectFieldLocator {
+        &self.locator
+    }
+
+    /// Whether the global registry is still at the revision this identity
+    /// was resolved on. Any later global commit answers `false`.
+    pub fn revision_is_current(&self) -> bool {
+        self.world
+            .upgrade()
+            .and_then(|world| world.snapshot().ok().map(|current| current.rev()))
+            == Some(self.revision)
+    }
+
     pub fn validate(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -67,9 +86,7 @@ impl GlobalPrincipalCurrentness {
                 binding,
             )
         };
-        let world = self.world.upgrade().ok_or_else(stale)?;
-        let current = world.snapshot().map_err(|_| stale())?;
-        if current.rev() != self.revision {
+        if !self.revision_is_current() {
             return Err(stale());
         }
         let view = runtime
