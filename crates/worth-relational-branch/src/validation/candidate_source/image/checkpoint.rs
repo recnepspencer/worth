@@ -68,6 +68,7 @@ pub struct ManagedIndexCheckpointArtifact {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ManagedIndexCheckpointContents {
+    #[serde(with = "worth_relational_contracts::internal_port::durability::binary_payload")]
     pub postings: Vec<u8>,
     pub inline_rows: Option<Vec<ManagedIndexCheckpointInlineRow>>,
 }

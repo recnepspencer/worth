@@ -29,17 +29,18 @@ fn main() {
     let count = environment("WORTH_PROFILE_DOCUMENTS", 1000);
     let edits = environment("WORTH_PROFILE_EDIT_WIDTH", 1);
     let cycles = environment("WORTH_PROFILE_CYCLES", 20);
+    let batch = environment("WORTH_PROFILE_INGEST_BATCH", count);
     allocation::start();
-    println!("documents={count} edit_width={edits} cycles={cycles}");
-    exercise(count, edits, cycles);
+    println!("documents={count} ingest_batch={batch} edit_width={edits} cycles={cycles}");
+    exercise(count, batch, edits, cycles);
 }
 
 fn environment(name: &str, default: u64) -> u64 {
     std::env::var(name).map_or(default, |value| value.parse().unwrap())
 }
 
-fn exercise(count: u64, edits: u64, cycles: u64) {
-    assert!((1..=count).contains(&edits));
+fn exercise(count: u64, batch: u64, edits: u64, cycles: u64) {
+    assert!((1..=count).contains(&edits) && batch > 0);
     let directory = ProfileDirectory::open_fresh();
     let path = directory.path();
     let clock = WorthQueryAdmissionClock::system();
@@ -47,13 +48,15 @@ fn exercise(count: u64, edits: u64, cycles: u64) {
     {
         let session = home.local_session(local_owner(), &clock).unwrap();
         stage("ingest", path, &clock, || {
-            session
-                .run(IngestDocuments {
-                    collection: COLLECTION.into(),
-                    first: 1,
-                    count,
-                })
-                .unwrap();
+            for first in (1..=count).step_by(batch as usize) {
+                session
+                    .run(IngestDocuments {
+                        collection: COLLECTION.into(),
+                        first,
+                        count: batch.min(count + 1 - first),
+                    })
+                    .unwrap();
+            }
         });
         let _trigrams = stage("warm trigrams", path, &clock, || {
             let index = session.ensure_index_ready(trigram("sentinel")).unwrap();

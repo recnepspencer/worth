@@ -1,4 +1,4 @@
--- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:1-287 sha256:b8b9743bcc3031a8828166ef9841919fadf94b6326e7b52871397b225dee60ae
+-- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:1-326 sha256:b489bfa1b5a07879fc7e29bc94fddd741727ab4a2168db9960c0c2f3daedbef0
 -- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages/packed_postings.rs:1-179 sha256:5969e881347bcb1eb6a282769de180a260104d078c4278e8bc9ae1d1faedf4e8
 import ManagedMultikeyIndex.TimeM
 import ManagedMultikeyIndex.CanonicalEmit

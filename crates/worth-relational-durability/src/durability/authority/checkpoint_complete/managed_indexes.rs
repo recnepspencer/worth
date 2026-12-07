@@ -5,7 +5,13 @@
 //! carried; a streamed placement hands every other chunk to the destination
 //! at once, so the capture holds one artifact and one chunk at a time. Prior
 //! entries the capture did not reopen are carried by locator, without a read.
+//!
+//! Only roots a live branch currently selects are encoded. A root an external
+//! hold retains at an earlier position would cost a full index image per
+//! position; a reader that later selects such a position rebuilds its index
+//! from the Source instead.
 use super::super::checkpoint_components::CapturedCompleteComponents;
+use super::branches::BranchImages;
 use crate::durability::data::{
     RelationalCheckpointArtifactPolicy, RelationalCheckpointManifest, RelationalCheckpointMember,
     RelationalIsolatedMemberPlacement, RelationalManagedIndexCheckpointEntry as Entry,
@@ -15,13 +21,17 @@ use crate::durability::log::native_checkpoint_codec::managed_index_chunks::{
     emit_chunks, MANAGED_INDEX_CHUNK_PAYLOAD_BYTES,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
+use worth_relational_branch::internal_port::branch::basis_descriptor::RelationalBranchBasisDescriptor;
+use worth_relational_branch::internal_port::branch::root::RelationalBranchRoot;
 use worth_relational_branch::internal_port::validation::candidate_source::image::checkpoint::{
     ManagedIndexCheckpointArtifact, ManagedIndexCheckpointPosition,
 };
 use worth_relational_contracts::internal_port::durability::data::native_checkpoint_capture_denial::{
     capture_stop, RelationalNativeCheckpointCaptureDenial as Denial,
 };
+use worth_relational_contracts::internal_port::identity::data::EntityId;
 use worth_relational_contracts::internal_port::durability::data::recovery_errors::{
     DurabilityError, RecoveryFailureClass,
 };
@@ -31,11 +41,13 @@ use worth_relational_contracts::internal_port::durability::data::recovery_stop::
 use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator as Locator;
 
 type Members = ExecutionOrderedMap<Locator, RelationalCheckpointMember>;
+type EntryKey = ([u8; 32], EntityId, [u8; 32]);
 
 /// Every managed-index entry of the next checkpoint, its chunk members
 /// added to `members`.
 pub(super) fn capture(
     components: &CapturedCompleteComponents,
+    branches: &BranchImages,
     prior: Option<&RelationalCheckpointManifest>,
     placement: &RelationalCheckpointArtifactPolicy<'_>,
     isolated: &mut RelationalIsolatedMemberPlacement<'_>,
@@ -47,7 +59,7 @@ pub(super) fn capture(
     // One entry per identity: a reader takes the first, so a repeat is
     // neither encoded nor staged.
     let mut identities = BTreeSet::new();
-    for (basis, root) in components.observations() {
+    for (basis, root) in live_observations(components, branches) {
         let Some(image) = root.managed_source_image.for_branch(basis.branch_id()) else {
             continue;
         };
@@ -60,7 +72,11 @@ pub(super) fn capture(
             continue;
         };
         image.visit_checkpoint_artifacts(execution, &position, failure, |artifact| {
-            if !identities.insert((artifact.program, artifact.scope, artifact.position.branch_lineage)) {
+            if !identities.insert((
+                artifact.program,
+                artifact.scope,
+                artifact.position.branch_lineage,
+            )) {
                 return Ok(());
             }
             let chunks = place_artifact(&artifact, &current, isolated, members, execution)?;
@@ -74,14 +90,17 @@ pub(super) fn capture(
             Ok(())
         })?;
     }
-    carry_unopened(
-        components,
-        prior,
-        &current,
-        &mut entries,
-        members,
-        execution,
-    )?;
+    if let Some(prior) = prior {
+        let live = live_positions(components, branches)?;
+        carry_unopened(
+            &prior.managed_indexes,
+            &live,
+            &current,
+            &mut entries,
+            members,
+            execution,
+        )?;
+    }
     Ok(entries)
 }
 
@@ -134,40 +153,21 @@ fn place_artifact(
     Ok(chunks)
 }
 
-/// Carries each prior entry the destination still selects whole and this
-/// capture did not encode again. When the capture encoded any artifact, an
-/// entry is carried only at its branch's exact current position.
+/// Carries each prior entry [`carried`] selects, its chunks as carried
+/// members, after the entries this capture encoded.
 fn carry_unopened(
-    components: &CapturedCompleteComponents,
-    prior: Option<&RelationalCheckpointManifest>,
+    prior: &[Entry],
+    live: &BTreeMap<[u8; 32], ManagedIndexCheckpointPosition>,
     current: &BTreeSet<Locator>,
     entries: &mut Vec<Entry>,
     members: &mut Members,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Denial> {
-    let Some(prior) = prior else {
-        return Ok(());
-    };
-    let exact = if entries.is_empty() {
-        None
-    } else {
-        Some(exact_positions(components)?)
-    };
-    let mut covered = entries.iter().map(Entry::key).collect::<BTreeSet<_>>();
-    for entry in &prior.managed_indexes {
+    let covered = entries.iter().map(Entry::key).collect();
+    for entry in carried(prior, covered, live, current) {
         execution
             .consult()
             .map_err(|cause| Denial::Request(cause.into()))?;
-        let at_exact_position = exact
-            .as_ref()
-            .is_none_or(|exact| exact.get(&entry.position.branch_lineage) == Some(&entry.position));
-        if !(!entry.chunks.is_empty()
-            && entry.chunks.iter().all(|chunk| current.contains(chunk))
-            && at_exact_position
-            && covered.insert(entry.key()))
-        {
-            continue;
-        }
         for &locator in &entry.chunks {
             if members.get(&locator).is_none() {
                 members
@@ -185,19 +185,55 @@ fn carry_unopened(
     Ok(())
 }
 
-/// Each captured branch lineage's exact current managed position.
-fn exact_positions(
+/// The prior entries the next checkpoint carries: each the destination still
+/// selects whole, whose identity is not `covered` (encoded by this capture, or
+/// carried already), at a live branch's exact current position. An entry for
+/// a superseded root or a deleted branch is dropped, so the checkpoint no
+/// longer pins its chunks, whether or not the capture encoded anything.
+fn carried<'a>(
+    prior: &'a [Entry],
+    mut covered: BTreeSet<EntryKey>,
+    live: &'a BTreeMap<[u8; 32], ManagedIndexCheckpointPosition>,
+    current: &'a BTreeSet<Locator>,
+) -> impl Iterator<Item = &'a Entry> {
+    prior.iter().filter(move |entry| {
+        !entry.chunks.is_empty()
+            && entry.chunks.iter().all(|chunk| current.contains(chunk))
+            && live.get(&entry.position.branch_lineage) == Some(&entry.position)
+            && covered.insert(entry.key())
+    })
+}
+
+/// The observed roots live branches currently select. History also observes
+/// each branch's recent earlier roots; those are neither encoded nor carried.
+fn live_observations<'a>(
+    components: &'a CapturedCompleteComponents,
+    branches: &'a BranchImages,
+) -> impl Iterator<
+    Item = (
+        &'a RelationalBranchBasisDescriptor,
+        &'a Arc<RelationalBranchRoot>,
+    ),
+> + 'a {
+    components
+        .observations()
+        .filter(|(basis, _)| branches.is_current_component(basis))
+}
+
+/// Each live branch's exact current managed position, by lineage.
+fn live_positions(
     components: &CapturedCompleteComponents,
+    branches: &BranchImages,
 ) -> Result<BTreeMap<[u8; 32], ManagedIndexCheckpointPosition>, Denial> {
-    let mut exact = BTreeMap::new();
-    for (basis, root) in components.observations() {
+    let mut live = BTreeMap::new();
+    for (basis, root) in live_observations(components, branches) {
         if let Some(position) = position(basis, root.schema_authority().schema_version())
             .map_err(|cause| failure(cause.to_string()))?
         {
-            exact.insert(position.branch_lineage, position);
+            live.insert(position.branch_lineage, position);
         }
     }
-    Ok(exact)
+    Ok(live)
 }
 
 fn failure(detail: String) -> Denial {
@@ -220,3 +256,6 @@ fn placement_refused() -> Stop {
     )
     .into()
 }
+
+#[cfg(test)]
+mod tests;

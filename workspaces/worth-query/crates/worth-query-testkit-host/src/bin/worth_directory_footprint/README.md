@@ -14,7 +14,10 @@ $env:WORTH_PROFILE_CYCLES = '20'
 cargo run --release --locked --manifest-path workspaces/worth-query/Cargo.toml -p worth-query-testkit-host --bin worth_directory_footprint
 ```
 
-Run each size in a fresh process so the OS peak starts at process entry. Set
+Run each size in a fresh process so the OS peak starts at process entry.
+Ingest is one mutation by default; `WORTH_PROFILE_INGEST_BATCH=N` splits it
+into mutations of at most N documents, so no single journaled commit has to
+be readmitted whole by a later checkpoint. Set
 `WORTH_PROFILE_CYCLES=0` to measure ingest and cold reopen without branch
 history. Set `WORTH_PROFILE_CENSUS=1` for the optional, separately reported
 Native owner census. Set `WORTH_PROFILE_ALLOW_PENDING_RETIREMENT=1` to measure

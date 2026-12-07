@@ -63,6 +63,7 @@ pub fn prepare(
     )?;
     metadata.managed_indexes = super::managed_indexes::capture(
         &frozen.components,
+        &branches,
         base.map(|directory| &directory.manifest),
         &placement,
         &mut isolated,
