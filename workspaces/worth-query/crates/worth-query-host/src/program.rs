@@ -100,14 +100,18 @@ where
         path: impl Into<PathBuf>,
         config: WorthQueryHomeConfig<'_, P::Schema, P>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
-        let config = config.checking_merge_policies();
+        let config = config
+            .checking_merge_policies()
+            .with_program_fork_authorization();
         WorthQueryApplicationHome::open_directory(path, config).map(|home| Self { home })
     }
 
     pub fn open_memory(
         config: WorthQueryHomeConfig<'_, P::Schema, P>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
-        let config = config.checking_merge_policies();
+        let config = config
+            .checking_merge_policies()
+            .with_program_fork_authorization();
         WorthQueryApplicationHome::open_memory(config).map(|home| Self { home })
     }
 }

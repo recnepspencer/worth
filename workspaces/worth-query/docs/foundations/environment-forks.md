@@ -75,6 +75,9 @@ fork requires the creator to hold each admitted class's `.scoped_sending(..)`
 ability in the live Home. Every contact rechecks that ability in the live
 Home. Revocation holds later contacts for the class in the fork's outbox.
 Effects already sent stay in the fork's custody until they settle.
+The typed `Home` installs its program's fork authorization when it opens.
+When opening directly with `WorthQueryApplicationHomeRequest`, supply the
+scoped abilities with `with_fork_authorization(..)`.
 
 Every request a transport receives carries `environment()`: the incarnation
 domain of the fork whose commit declared it (`fork.incarnation_domain()`), or
@@ -115,9 +118,11 @@ open.
 A fork whose own sent effects still await their external owners' answers is
 kept: `discard(..)` returns it with `ForkDenial::UnsettledBranchEffects`, naming
 each effect by its correlation token, and changes nothing. Once each owner's
-answer settles its effect the discard succeeds. No unsettled effect of a fork
-passes to the live Home's outbox: the live Home quarantines it like any other
-effect it did not commit.
+answer settles its effect the discard succeeds. A lease that ends while an
+effect awaits settlement leaves the fork available for that settlement.
+World keeps any physical cleanup that still depends on retained history.
+The live Home quarantines effects committed by a fork, so they stay in the
+fork's outbox.
 
 ## Rehearse a migration
 

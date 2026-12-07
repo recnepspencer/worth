@@ -8,11 +8,15 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
     application_home_integration::{
-        home_branch_observation, home_product_branch, home_world_ports,
-        lock_branch_obligation_fence,
+        home_branch_observation, home_branch_unsettled_effects, home_product_branch,
+        home_world_ports, lock_branch_obligation_fence, with_home_fork_commit_fence,
     },
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
-    product::{WorthQueryApplicationProductBranchCloseDenial, WorthQueryProductBranchCloseDenial},
+    product::{
+        WorthQueryApplicationProductBranchCleanupDenial,
+        WorthQueryApplicationProductBranchCloseDenial, WorthQueryProductBranchCloseDenial,
+        WorthQueryProductBranchOwnerCleanupDenial,
+    },
 };
 use worth_runtime_world::facade::{LeaseState, ProductBranchIncarnation};
 use worth_store_application::{HomeForkEntry, HomeForkId, HomeForkPhase};
@@ -61,6 +65,15 @@ impl<'a, S> ForkSettlement<'a, S> {
 
 type Installed = BTreeMap<String, ProductBranchIncarnation>;
 
+fn draining(cause: &ForkDenial) -> bool {
+    use WorthQueryApplicationProductBranchCloseDenial as Close;
+    matches!(
+        cause,
+        ForkDenial::BranchClose(Close::ObligationUnsettled | Close::OutstandingExternalEffect)
+            | ForkDenial::UnsettledBranchEffects(_)
+    )
+}
+
 impl<S: ApplicationSchema> ForkSettlement<'_, S> {
     /// Finish what a crash left between a fork's records and its branches, and
     /// bind each open fork to them. Returns why a fork could not be released
@@ -102,14 +115,22 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
         }
         let mut unreleased = None;
         for entry in retire.iter().rev() {
-            unreleased = unreleased.or(self.retire_among(entry, &installed).err());
+            if let Err(cause) = self.retire_among(entry, &installed) {
+                if !draining(&cause) && unreleased.as_ref().is_some_and(draining) {
+                    unreleased = Some(cause);
+                } else {
+                    unreleased.get_or_insert(cause);
+                }
+            }
         }
         Ok(unreleased)
     }
 
     /// End every lease that is over and release every fork that has drained.
     pub(super) fn maintain(&self) -> Result<ForkMaintenance, ForkDenial> {
-        if let Some(unreleased) = self.settle_interrupted()? {
+        if let Some(unreleased) = self.settle_interrupted()?
+            && !draining(&unreleased)
+        {
             return Err(unreleased);
         }
         let catalog = self.environments.catalog();
@@ -135,9 +156,7 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
             if retention.state(pin) == LeaseState::Expired {
                 match self.retire(entry.id) {
                     Ok(_) => done.released += 1,
-                    Err(ForkDenial::BranchClose(
-                        WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
-                    )) => done.draining += 1,
+                    Err(cause) if draining(&cause) => done.draining += 1,
                     Err(cause) => return Err(cause),
                 }
             } else {
@@ -161,22 +180,9 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
         let catalog = self.environments.catalog();
         let branch = &entry.manifest.branch;
         if entry.phase != HomeForkPhase::Retiring {
-            let custody = installed
-                .get(branch)
-                .map(|occurrence| {
-                    let head =
-                        home_branch_observation(self.graph, home_product_branch(*occurrence))
-                            .map_err(ForkDenial::BranchObservation)?;
-                    lock_branch_obligation_fence(self.graph, &head, self.execution).map_err(|_| {
-                        ForkDenial::BranchClose(
-                            WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
-                        )
-                    })
-                })
-                .transpose()?;
-            catalog.begin_retirement(self.execution, entry.id)?;
-            if let Some(custody) = custody {
-                custody.record_retirement();
+            match installed.get(branch) {
+                Some(occurrence) => self.begin_retirement(entry.id, *occurrence)?,
+                None => catalog.begin_retirement(self.execution, entry.id)?,
             }
         }
         for name in [branch.clone(), origin_branch(branch)] {
@@ -191,6 +197,33 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
         Ok(state)
     }
 
+    fn begin_retirement(
+        &self,
+        fork: HomeForkId,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<(), ForkDenial> {
+        let branch = home_product_branch(occurrence);
+        with_home_fork_commit_fence(self.graph, branch, || {
+            let head = home_branch_observation(self.graph, branch)
+                .map_err(ForkDenial::BranchObservation)?;
+            let custody =
+                lock_branch_obligation_fence(self.graph, &head, self.execution).map_err(|_| {
+                    ForkDenial::BranchClose(
+                        WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
+                    )
+                })?;
+            let unsettled = home_branch_unsettled_effects(self.graph, &head);
+            if !unsettled.is_empty() {
+                return Err(ForkDenial::UnsettledBranchEffects(unsettled));
+            }
+            self.environments
+                .catalog()
+                .begin_retirement(self.execution, fork)?;
+            custody.record_retirement();
+            Ok(())
+        })
+    }
+
     fn close(&self, occurrence: ProductBranchIncarnation) -> Result<(), ForkDenial> {
         use WorthQueryApplicationProductBranchCloseDenial as Close;
         match self
@@ -199,6 +232,18 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
             .close(self.phase)
         {
             Ok(_) | Err(Close::Product(WorthQueryProductBranchCloseDenial::AlreadyClosed)) => {
+                Ok(())
+            }
+            Err(Close::OwnerCleanupPending(failure))
+                if matches!(
+                    failure.denial(),
+                    WorthQueryApplicationProductBranchCleanupDenial::Product(
+                        WorthQueryProductBranchOwnerCleanupDenial::WorldHistoryStillRetained
+                    )
+                ) =>
+            {
+                // The branch is closed. Its pending cleanup stays with World
+                // until the retained history can be reclaimed.
                 Ok(())
             }
             Err(cause) => Err(ForkDenial::BranchClose(cause)),

@@ -18,9 +18,10 @@ where
     use OpenFailure as Phase;
     use WorthQueryApplicationHomeOpenRefused as Refused;
     let global = super::global_relational::memory::<Schema>(
-        &phase.execution_request(), request.global_initial_state,
+        &phase.execution_request(),
+        request.global_initial_state,
     )
-        .map_err(|cause| Refused::from_phase(Phase::GlobalDefinition(cause)))?;
+    .map_err(|cause| Refused::from_phase(Phase::GlobalDefinition(cause)))?;
     let retention = super::memory_retention::MemoryFrontierRetention::new();
     let limits = request
         .limits
@@ -54,6 +55,12 @@ where
             query
         })
         .map(|query| {
+            if let Some(authorization) = &request.fork_authorization {
+                super::super::environment_fork::authorization::install_scoped_effects(
+                    query.runtime(),
+                    authorization,
+                );
+            }
             if let Some(global) = &global {
                 global.bind_principal_source(query.runtime());
             }

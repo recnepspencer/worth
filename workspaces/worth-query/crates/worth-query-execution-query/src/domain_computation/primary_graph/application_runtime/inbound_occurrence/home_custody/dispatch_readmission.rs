@@ -16,6 +16,24 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 execution,
                 &self.product_runtime.owner_ref().observation_port(),
                 &self.product_runtime.owner_ref().inspection_port(),
+                |owner| {
+                    self.require_dispatched_environment(owner).ok()?;
+                    let attempted = self
+                        .aftermath
+                        .dispatch_journal
+                        .custody(owner.record().correlation().digest())
+                        .is_some();
+                    let scoped = self
+                        .product_runtime
+                        .environment_of_relational(&owner.commit_reference().branch_id.0)
+                        .is_some_and(|environment| {
+                            environment.isolation().outbound()
+                                == worth_foundational::facade::OutboundPosture::Scoped
+                        });
+                    // A durable attempt may have crossed the transport before
+                    // the journal could record its observation.
+                    (attempted || !scoped).then_some(attempted)
+                },
             )
             .map_err(Denial::OwnerReadDenied)?;
         for owner in originals {

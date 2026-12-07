@@ -26,6 +26,8 @@ use worth_store_application::ApplicationHomeCheckpointLimits;
 
 use super::DEFAULT_HOST_EXECUTION_POLICY;
 
+mod program_defaults;
+
 type InitialStateFn<'authoring, Schema> = Box<
     dyn FnOnce(
             &WorthQueryBootstrapAdvancementPhase<'_>,
@@ -142,16 +144,6 @@ where
         control: worth_store_application::ApplicationHomeOpeningControlForTest,
     ) -> Self {
         self.opening_control = Some(control);
-        self
-    }
-
-    /// Refuses the program's merge policies before anything of a Home is created,
-    /// where its schema cannot hold them. A [`crate::Home`] always does.
-    pub fn checking_merge_policies(mut self) -> Self
-    where
-        Program: crate::InstallableProgram<Schema = Schema>,
-    {
-        self.merge_policies = Some(crate::program::check_merge_policies::<Program>);
         self
     }
 
@@ -352,7 +344,10 @@ where
     pub fn with_global_initial_state(
         mut self,
         seed: impl FnOnce(
-                &mut worth_query_execution::facade::application_installation::GlobalInitialState<'_, Schema>,
+                &mut worth_query_execution::facade::application_installation::GlobalInitialState<
+                    '_,
+                    Schema,
+                >,
             ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
             + 'authoring,
     ) -> Self {

@@ -140,4 +140,8 @@ pub fn request_at_location(
             schema::seed(graph, installed)
         },
     )
+    .with_fork_authorization(
+        <DispatchHomeProgram as worth_query_host::InstallableProgram>::fork_authorization()
+            .expect("the dispatch program declares fork abilities"),
+    )
 }

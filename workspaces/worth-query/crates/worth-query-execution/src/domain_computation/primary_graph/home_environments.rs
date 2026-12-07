@@ -40,17 +40,17 @@ pub fn install_home_scoped_effect_authority<S: ApplicationSchema>(
     application.inner.install_scoped_effect_authority(authority)
 }
 
-/// Whether `principal` holds `authority`'s ability over `class`, judged in
-/// live production now. A class `authority` does not govern is refused.
+/// Whether `principal` holds the Home's ability over `class` in live production.
 pub fn home_scoped_effect_permitted<S: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-    authority: &WorthQueryScopedEffectAuthority<S>,
     phase: &WorthQueryAdvancementPhase<'_>,
     request: &WorthQueryRequestScope,
     principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
     class: &str,
 ) -> bool {
-    authority.permits_principal(&application.inner, phase, request, principal, class)
+    application
+        .inner
+        .scoped_effect_permitted(phase, request, principal, class)
 }
 
 /// The branch's current head, observed for as long as the caller keeps it.
@@ -74,6 +74,20 @@ pub fn home_branch_observation<S>(
 /// The selector of a product branch this Home's World holds.
 pub fn home_product_branch(occurrence: ProductBranchIncarnation) -> WorthQueryProductBranch {
     WorthQueryProductBranch::from_occurrence(occurrence)
+}
+
+/// Keep branch publications out while the Home checks and fences fork retirement.
+pub fn with_home_fork_commit_fence<S: ApplicationSchema, T>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    branch: WorthQueryProductBranch,
+    fenced: impl FnOnce() -> T,
+) -> T {
+    let lane = application
+        .inner
+        .primary_provider
+        .application_branch_commit_lane_for_occurrence(branch.occurrence());
+    let _guard = lane.enter();
+    fenced()
 }
 
 /// Why an environment's branch could not be created.

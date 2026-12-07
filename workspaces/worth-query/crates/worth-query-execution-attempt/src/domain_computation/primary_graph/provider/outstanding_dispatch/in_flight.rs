@@ -77,6 +77,18 @@ impl OutstandingDispatchOwner {
 }
 
 impl OutstandingDispatchInFlightLease {
+    /// Retain custody once an external provider may have observed the effect.
+    pub fn mark_contact_started(&self) {
+        self.owner
+            .entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .by_correlation
+            .get_mut(&self.correlation)
+            .expect("in-flight dispatch retains its original owner")
+            .contact_started = true;
+    }
+
     /// Retain physical completion on the original owner until signed publication.
     pub fn await_atomic_completion(&self) {
         let mut entries = self.owner.entries.lock().unwrap_or_else(|p| p.into_inner());

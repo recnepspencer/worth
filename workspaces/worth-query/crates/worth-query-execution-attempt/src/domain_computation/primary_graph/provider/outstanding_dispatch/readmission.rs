@@ -11,6 +11,7 @@ impl OutstandingDispatchOwner {
         &self,
         owner: &WorthQueryCommittedDispatchOutboxObservation,
         world: WorldObservedHomePublication,
+        contact_started: bool,
     ) -> Result<(), Denial> {
         let record = owner.record();
         let contract = record.inbound().ok_or(Denial::RecordMismatch)?;
@@ -55,6 +56,7 @@ impl OutstandingDispatchOwner {
                 commit: Some(owner.commit_reference().commit_id),
                 original: Some(source),
                 in_flight: 0,
+                contact_started,
                 awaiting_atomic_completion: false,
                 terminal_world: None,
             },
@@ -64,11 +66,49 @@ impl OutstandingDispatchOwner {
 }
 
 impl WorthQueryPrimaryGraphProvider {
+    /// Reserve a recovered outbox that had no prior transport attempt.
+    /// The caller holds the branch commit lane through contact admission.
+    pub fn reserve_recovered_dispatch_for_contact(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        original: &WorthQueryCommittedDispatchOutboxObservation,
+        observation: &RuntimeWorldObservationPort,
+        inspection: &RuntimeWorldInspectionPort,
+    ) -> Result<(), Denial> {
+        let correlation = original.record().correlation();
+        if self
+            .lookup_completed_inbound(correlation)
+            .map_err(|_| Denial::CommittedIndexUnavailable)?
+            .is_some()
+        {
+            return Ok(());
+        }
+        let selector = self
+            .completed_commit_evidence
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .recovered_dispatch_correlation(correlation)
+            .map_err(|()| Denial::AmbiguousCorrelation)?;
+        let Some(selector) = selector else {
+            return Ok(());
+        };
+        let (owner, world) =
+            self.read_recovered_dispatch_source(execution, &selector, observation, inspection)?;
+        if original.commit_reference() != owner.commit_reference()
+            || original.record() != owner.record()
+        {
+            return Err(Denial::CommitMismatch);
+        }
+        self.outstanding_dispatch
+            .readmit_original(&owner, world, false)
+    }
+
     pub fn readmit_outstanding_dispatches(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         observation: &RuntimeWorldObservationPort,
         inspection: &RuntimeWorldInspectionPort,
+        admit: impl Fn(&WorthQueryCommittedDispatchOutboxObservation) -> Option<bool>,
     ) -> Result<Vec<WorthQueryCommittedDispatchOutboxObservation>, Denial> {
         let mut after = None;
         let mut outstanding = Vec::new();
@@ -92,8 +132,11 @@ impl WorthQueryPrimaryGraphProvider {
             }
             let (owner, world) =
                 self.read_recovered_dispatch_source(execution, &source, observation, inspection)?;
-            if owner.record().inbound().is_some() {
-                self.outstanding_dispatch.readmit_original(&owner, world)?;
+            if owner.record().inbound().is_some()
+                && let Some(contact_started) = admit(&owner)
+            {
+                self.outstanding_dispatch
+                    .readmit_original(&owner, world, contact_started)?;
                 outstanding.push(owner);
             }
         }

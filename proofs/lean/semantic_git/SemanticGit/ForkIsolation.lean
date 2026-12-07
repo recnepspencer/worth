@@ -12,7 +12,7 @@ proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolatio
 proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolation.rs:117-139 sha256:d3afdf2910ab689e4e2215fc702d2912da35480245271ad975a7d02c74f1bbe1
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:16-27 sha256:de6608ccfc64ca50cf73f85adb4e19c94f6f94d33a7f40a6c4403b3b50ccd2f7
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:31-50 sha256:3877f1b2c02936c6479772f10e5af90502b142bd8cdad3d643ea47d9db88c178
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:54-88 sha256:dad3ddddfe70ab8fb017108b9da6cb8a57ddab0003f7e6162175ef4587bf6b4f
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:54-84 sha256:9831930f2d154b618bef9e1c7c98dc1401f7f1d9a2a36e7829d1636756532cb9
 
 Models `EnvironmentIsolation::decide` and `admits_under`
 (`crates/worth-foundational/src/durability/environment_fork/isolation.rs`) and
@@ -24,7 +24,7 @@ scoped fork, the classes its scope admits are recorded when it is declared and
 never change, so a Home is a function from environments to isolations and from
 environments and effects to admission, and reopening one is the identity on
 both. The model covers the immutable scope. Live authority can further refuse a
-contact while preserving any outstanding reservation for settlement. A run is
+contact while preserving reservations for effects that could have been sent. A run is
 any list of committed effects and requests to send one, in any order and from
 any environment, with reopenings between them.
 

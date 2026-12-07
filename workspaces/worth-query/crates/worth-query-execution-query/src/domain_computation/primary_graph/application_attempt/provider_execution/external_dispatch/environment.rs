@@ -62,19 +62,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let acting = runtime.environment_of_relational(&acting.0);
         let owner = runtime.environment_of_relational(&committed.commit_reference().branch_id.0);
         let effect = committed.record().effect();
-        let decision = outbound_decision(acting.as_deref(), owner.as_deref(), effect);
-        if decision == OutboundDecision::Dispatch {
-            // The grant can change after contact. A refusal here preserves
-            // custody so that an earlier send can still settle.
-            return self
-                .permits_scoped_contact(owner.as_deref(), effect, phase, request)
-                .then_some(())
-                .ok_or(
-                    WorthQueryExternalDispatchPreparationDenial::EnvironmentIsolated(
-                        OutboundDecision::EffectQuarantinedByForkPolicy,
-                    ),
-                );
-        }
+        let decision = match outbound_decision(acting.as_deref(), owner.as_deref(), effect) {
+            OutboundDecision::Dispatch
+                if self.permits_scoped_contact(owner.as_deref(), effect, phase, request) =>
+            {
+                return Ok(());
+            }
+            OutboundDecision::Dispatch => OutboundDecision::EffectQuarantinedByForkPolicy,
+            contained => contained,
+        };
         if matches!(
             decision,
             OutboundDecision::Capture

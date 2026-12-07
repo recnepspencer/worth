@@ -50,13 +50,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             });
         }
         let completion_owner = committed.clone();
+        let runtime = &self.product_runtime;
+        let environment =
+            runtime.environment_of_relational(&completion_owner.commit_reference().branch_id.0);
         let prepared = self
             .admit_external_dispatch_attempt(committed)
             .map_err(denial::from_attempt_admission)?;
-        let in_flight = self
-            .primary_provider
-            .begin_external_dispatch_in_flight(&completion_owner)
-            .map_err(denial::from_in_flight)?;
+        let in_flight =
+            self.begin_committed_contact(execution, &completion_owner, environment.as_deref())?;
         // Durable before contact: a refused record returns before the transport.
         self.record_original_transport_binding(execution, &completion_owner)
             .map_err(durable_attempt::attempt_record_denial)?;
@@ -71,12 +72,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .map_err(denial::from_attempt_admission)?
         }
         .in_environment(
-            self.product_runtime
-                .environment_of_relational(&completion_owner.commit_reference().branch_id.0)
+            environment
+                .as_deref()
                 .map(|environment| environment.domain()),
         );
         let dispatch = match dispatch_external_effect(transport, admitted, || {
             observe(OriginalDispatchObservation::Starting);
+            if let Some(lease) = &in_flight {
+                lease.mark_contact_started();
+            }
             contact.mark_contact_started()
         }) {
             Ok(dispatch) => dispatch,
@@ -154,5 +158,46 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
         }
         Ok(dispatch)
+    }
+
+    fn begin_committed_contact(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        original: &crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation,
+        environment: Option<&crate::domain_computation::execution_runtime::product_world::GovernedEnvironment>,
+    ) -> Result<
+        Option<worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::OutstandingDispatchInFlightLease>,
+        WorthQueryExternalDispatchPreparationDenial,
+    >{
+        use crate::domain_computation::primary_graph::provider::outstanding_dispatch::WorthQueryOutstandingInFlightDenial;
+        use worth_foundational::facade::OutboundPosture;
+        let provider = &self.primary_provider;
+        let admitted = provider.begin_external_dispatch_in_flight(original);
+        if !matches!(admitted, Err(WorthQueryOutstandingInFlightDenial::Missing))
+            || !environment
+                .is_some_and(|owner| owner.isolation().outbound() == OutboundPosture::Scoped)
+        {
+            return admitted.map_err(denial::from_in_flight);
+        }
+        let occurrence = original
+            .committed_product_publication()
+            .product_incarnation();
+        let lane = provider.application_branch_commit_lane_for_occurrence(occurrence);
+        let _commit = lane.enter();
+        let runtime = &self.product_runtime;
+        let _branch = runtime
+            .admit_product_occurrence(occurrence)
+            .map_err(|_| denial::from_in_flight(WorthQueryOutstandingInFlightDenial::Missing))?;
+        provider
+            .reserve_recovered_dispatch_for_contact(
+                execution,
+                original,
+                &runtime.owner_ref().observation_port(),
+                &runtime.owner_ref().inspection_port(),
+            )
+            .map_err(WorthQueryExternalDispatchPreparationDenial::OwnerReadDenied)?;
+        provider
+            .begin_external_dispatch_in_flight(original)
+            .map_err(denial::from_in_flight)
     }
 }

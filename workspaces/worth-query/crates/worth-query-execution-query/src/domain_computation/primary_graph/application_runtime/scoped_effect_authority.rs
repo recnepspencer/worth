@@ -81,7 +81,7 @@ impl<Schema: ApplicationSchema> WorthQueryScopedEffectAuthority<Schema> {
 
     /// Whether `principal` holds the authority to send `class`, judged in
     /// live production now. Asking about oneself discloses nothing.
-    pub fn permits_principal(
+    fn permits_principal(
         &self,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -110,6 +110,19 @@ impl<Schema: ApplicationSchema> WorthQueryScopedEffectAuthority<Schema> {
 }
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    /// Ask the installed Home policy about the principal's current grant.
+    pub fn scoped_effect_permitted(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        request: &WorthQueryRequestScope,
+        principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        class: &str,
+    ) -> bool {
+        self.scoped_effect_authority.get().is_some_and(|authority| {
+            authority.permits_principal(self, phase, request, principal, class)
+        })
+    }
+
     /// Install the Home's scoped fork authority, once. Until one is installed
     /// no scoped fork sends anything.
     pub fn install_scoped_effect_authority(

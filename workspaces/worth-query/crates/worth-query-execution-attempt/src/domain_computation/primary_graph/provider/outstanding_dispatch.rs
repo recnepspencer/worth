@@ -47,6 +47,7 @@ struct OutstandingDispatchEntry {
     /// the dispatch's terminal is released.
     original: Option<OutstandingDispatchOriginal>,
     in_flight: u64,
+    contact_started: bool,
     awaiting_atomic_completion: bool,
     terminal_world: Option<CompositeCommitIdentity>,
 }
@@ -128,6 +129,7 @@ impl OutstandingDispatchOwner {
                 commit: None,
                 original: None,
                 in_flight: 0,
+                contact_started: false,
                 awaiting_atomic_completion: false,
                 terminal_world: None,
             },
@@ -283,7 +285,7 @@ impl OutstandingDispatchOwner {
         Ok(())
     }
 
-    /// A contained effect is never sent: forget its reservation.
+    /// A contained effect that never reached a provider can release its reservation.
     pub(super) fn release_contained(
         &self,
         correlation: &ExternalEffectCorrelationIdentity,
@@ -296,7 +298,7 @@ impl OutstandingDispatchOwner {
         let Some(commit) = entries
             .by_correlation
             .get(correlation)
-            .filter(|entry| entry.in_flight == 0)
+            .filter(|entry| entry.in_flight == 0 && !entry.contact_started)
             .and_then(|entry| entry.commit)
         else {
             return;

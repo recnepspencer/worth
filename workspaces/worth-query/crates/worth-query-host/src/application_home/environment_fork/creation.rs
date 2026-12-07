@@ -110,11 +110,10 @@ fn require_abilities<P: InstallableProgram, Posture>(
             return Err(ForkDenial::EffectAbilityNotDeclared(class.to_owned()));
         }
         let graph = session.home.graph_runtime();
-        if !home_scoped_effect_permitted(graph, scoped, phase, scope, &principal, class) {
+        if !home_scoped_effect_permitted(graph, phase, scope, &principal, class) {
             return Err(ForkDenial::EffectAbilityDenied(class.to_owned()));
         }
     }
-    super::authorization::install_scoped_effects(session.home.graph_runtime(), &authorization);
     Ok(())
 }
 
