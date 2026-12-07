@@ -3,9 +3,9 @@ use std::num::NonZeroU64;
 use worth_store_physical_format::DurableArtifactFamilyId;
 
 use crate::physical_runtime::{
-    blob::read_selected_publication, AdmittedRecordPlacementPolicy, BlobReadOpenFailure,
-    LayoutRebuildFailure, LayoutRebuildLimits, PhysicalIndexPointKey, PhysicalLayoutDenial,
-    PhysicalMutationDeadline, ServingPhysicalRuntime,
+    blob::read_selected_publication, AdmittedRecordPlacementPolicy, BlobReadFailure,
+    BlobReadOpenFailure, LayoutRebuildFailure, LayoutRebuildLimits, PhysicalIndexPointKey,
+    PhysicalLayoutDenial, PhysicalMutationDeadline, RecordReadDenial, ServingPhysicalRuntime,
 };
 
 use super::{
@@ -39,7 +39,8 @@ pub(super) fn verify(
     };
     let reader = layouts.recovery_reader();
     let mut last = None;
-    let mut found_latest = reader.selected_latest_blob_publication().is_none();
+    let latest = reader.selected_latest_blob_publication();
+    let mut found_latest = latest.is_none();
     // Each distinct catalog node is a selected inline record. The selected
     // record count also bounds the walk if bad links revisit a node.
     for entry in tree
@@ -48,8 +49,22 @@ pub(super) fn verify(
     {
         let entry =
             entry.map_err(|failure| layout_failure(generation, Blob::ScanRejected, failure))?;
-        let publication = read_selected_publication(reader, entry.selected_record())
-            .map_err(|failure| publication_failure(generation, failure))?;
+        if last.is_some_and(|last| last >= entry.canonical_key()) {
+            return Err(refuse(Blob::LeafBindingMismatch));
+        }
+        last = Some(entry.canonical_key());
+        let publication = match read_selected_publication(reader, entry.selected_record()) {
+            Ok(publication) => publication,
+            // A released drop can leave the derived leaf in the catalog.
+            // Its authoritative route is gone, so it cannot serve a blob.
+            Err(BlobReadOpenFailure::Read(BlobReadFailure::RecordRead(cause)))
+                if latest.is_none_or(|tip| tip.record() != entry.selected_record())
+                    && cause.denial() == RecordReadDenial::RecordNotFound =>
+            {
+                continue
+            }
+            Err(failure) => return Err(publication_failure(generation, failure)),
+        };
         let key = PhysicalIndexPointKey::selected_blob_catalog(
             runtime.store_identity(),
             publication.object(),
@@ -58,14 +73,10 @@ pub(super) fn verify(
         .map_err(|failure| refuse(Blob::InvalidKey(failure)))?;
         if publication.store() != runtime.store_identity().bytes()
             || key.canonical_bytes() != entry.canonical_key()
-            || last.is_some_and(|last| last >= entry.canonical_key())
         {
             return Err(refuse(Blob::LeafBindingMismatch));
         }
-        found_latest |= reader
-            .selected_latest_blob_publication()
-            .is_some_and(|latest| latest.record() == entry.selected_record());
-        last = Some(entry.canonical_key());
+        found_latest |= latest.is_some_and(|latest| latest.record() == entry.selected_record());
     }
     if !found_latest {
         return Err(refuse(Blob::LatestPublicationMissing));

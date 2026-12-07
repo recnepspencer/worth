@@ -111,12 +111,18 @@ impl RetainedWalReleaseEvidence {
         self,
         first_root: bool,
     ) -> bool {
-        let whole = match self.history {
+        self.retains_genesis_history(first_root) && !self.retained_released_drop
+    }
+
+    pub(in crate::physical_runtime) const fn retains_genesis_history(
+        self,
+        first_root: bool,
+    ) -> bool {
+        match self.history {
             RetainedWalHistory::Empty => first_root,
             RetainedWalHistory::FromOrigin => true,
             RetainedWalHistory::Suffix => false,
-        };
-        whole && !self.retained_released_drop
+        }
     }
 }
 

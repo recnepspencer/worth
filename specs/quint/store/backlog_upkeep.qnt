@@ -4,7 +4,7 @@
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/maintenance/background/backlog_drain.rs:85-99 sha256:c62b39617a2dfff63949a0d49038ba0a7847380437065c0845d6a15e0e132020
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/maintenance/background/backlog_drain.rs:134-137 sha256:9dd0a0dcb369dfb7da89c9abea8af3f63ea13ee31af159904766f8843629156c
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:71-76 sha256:ce54b5b612e61edb0dfcfc4519c1069dc2bfafd91efcadd2f2e6a4900e4fa83e
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:304-332 sha256:f9accd36b3b450dd73fee13882c7ebf417e41f61afa27198187de80f711279c4
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/committed_overlay.rs:306-334 sha256:f9accd36b3b450dd73fee13882c7ebf417e41f61afa27198187de80f711279c4
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:62-84 sha256:040b5b7edb5bdaac713bc1d23563464fe305fc0bed10a484b4a6fdb35429c063
 // One committed chain is published at a time. A foreground wait can leave
 // while the worker owns the slot. A failed write ends upkeep and wakes all

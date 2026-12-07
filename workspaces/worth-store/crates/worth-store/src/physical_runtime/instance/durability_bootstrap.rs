@@ -88,6 +88,7 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
         observation.policy_identity(),
         observation.idempotency_policy(),
     );
+    let recovering = recovery.is_some();
     let mut inventory = reopen_wal_inventory(
         media,
         observation.wal_policy(),
@@ -98,7 +99,13 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
         recovery,
     )
     .map_err(PhysicalDurabilityStateReopenFailure::Wal)?;
-    let checkpoint_custody_origin = custody.candidate.admit(inventory.release_evidence());
+    let checkpoint_custody_origin = if recovering {
+        custody
+            .candidate
+            .admit_replayed_wal(inventory.release_evidence())
+    } else {
+        custody.candidate.admit(inventory.release_evidence())
+    };
     if custody.candidate.requires_clean_custody()
         && !matches!(
             checkpoint_custody_origin,
@@ -159,6 +166,25 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
 }
 
 impl PhysicalDurabilityReopenBasis {
+    /// Removal is legal only after the arena-forget root reached media.
+    pub(in crate::physical_runtime) fn interrupted_arena_removal(
+        &self,
+        generation: u64,
+    ) -> Option<u64> {
+        let [record] = self.unresolved_retirements.as_slice() else {
+            return None;
+        };
+        let crate::physical_runtime::durability::RetiredArtifact::Arena { arena, .. } =
+            record.artifact
+        else {
+            return None;
+        };
+        record
+            .release
+            .filter(|release| release.candidate_generation() <= generation)
+            .map(|_| arena)
+    }
+
     pub(in crate::physical_runtime) fn wal(&self) -> &PhysicalWalRuntimeOwner {
         &self.wal
     }

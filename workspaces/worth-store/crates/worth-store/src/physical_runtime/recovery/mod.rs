@@ -1,11 +1,13 @@
 //! Synchronous open under the media lock carried by the Store runtime.
 
 mod blob_catalog;
+mod blob_retirement;
 mod cleanup_orphans;
 mod discover;
 mod materialize;
 mod reasons;
 pub(super) mod refusal;
+pub(super) mod release_checkpoint;
 pub(super) mod replay_wal;
 mod report;
 pub(super) mod select_base;
@@ -31,6 +33,9 @@ pub(super) struct RecoveryOpen {
     placement: AdmittedRecordPlacementPolicy,
     published_generation: u64,
     publication_markers: Vec<worth_store_physical_backend::ArtifactTreeFile>,
+    pub(super) retirement_markers: Vec<worth_store_physical_backend::ArtifactTreeFile>,
+    pub(super) release_checkpoint: Option<Box<release_checkpoint::ReleaseCheckpoint>>,
+    published_release_roots: Vec<worth_store_physical_format::DurablePhysicalRootManifest>,
 }
 
 impl PhysicalStore {
@@ -69,6 +74,9 @@ impl MediaOwnedPhysicalRuntime {
             placement: request.placement(),
             published_generation: 0,
             publication_markers: Vec::new(),
+            retirement_markers: Vec::new(),
+            release_checkpoint: None,
+            published_release_roots: Vec::new(),
         };
         let opened = recovery.open(self, request, mode);
         recovery
@@ -89,6 +97,20 @@ impl MediaOwnedPhysicalRuntime {
 }
 
 impl RecoveryOpen {
+    pub(super) fn carry_release_roots(&mut self, state: &RecordServingState) {
+        for member in &self.wal.published_releases {
+            let Some(generation) = member.payload.source_root_generation().checked_add(1) else {
+                continue;
+            };
+            if let Some(root) = std::iter::once(&state.current_root)
+                .chain(&state.prior_roots)
+                .find(|root| root.generation() == generation)
+            {
+                self.published_release_roots.push(root.clone());
+            }
+        }
+    }
+
     fn open(
         &mut self,
         media: MediaOwnedPhysicalRuntime,

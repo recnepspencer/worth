@@ -332,15 +332,20 @@ impl RecordPublicationDirector {
         let unrestored = first <= last && pinned.is_none();
         let written = chain
             .iter()
-            .map(|delta| &delta.root)
-            .filter(|root| {
-                root.generation() == published.root.generation()
+            .filter(|delta| {
+                matches!(
+                    delta.members,
+                    crate::physical_runtime::durability::CommittedRootMembers::Recovered {
+                        retain_history_root: true,
+                        ..
+                    }
+                ) || delta.root.generation() == published.root.generation()
                     || unrestored
                     || pinned
                         .as_ref()
-                        .is_some_and(|pinned| pinned.contains(&root.generation()))
+                        .is_some_and(|pinned| pinned.contains(&delta.root.generation()))
             })
-            .cloned()
+            .map(|delta| delta.root.clone())
             .collect::<Vec<_>>();
         let retained = written.iter().rev().nth(1).unwrap_or(durable).clone();
         (written, retained)

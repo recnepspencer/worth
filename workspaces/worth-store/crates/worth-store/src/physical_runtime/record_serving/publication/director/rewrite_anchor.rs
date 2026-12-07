@@ -1,32 +1,103 @@
-use worth_store_physical_format::{DurableInlineRecordPlacement, DurablePhysicalRootManifest};
+use worth_store_physical_format::{
+    CurrentPhysicalRecordPlacement, DurableInlineRecordPlacement, DurablePhysicalRootManifest,
+    PersistedRecordIdentity,
+};
 
 use super::RecordPublicationDirector;
-use crate::physical_runtime::record_serving::planning::reusable_inline_tail::last_inline_placement;
-use crate::physical_runtime::record_serving::{RecordAppendDenial, RecordAppendError};
-use crate::physical_runtime::PreparedPhysicalMutation;
+use crate::physical_runtime::record_serving::{
+    access::manifest_routing::{ManifestDiscoveryCounterSnapshot, ManifestReader},
+    planning::{
+        batch_placement::append_operation_allocation_bytes,
+        inline_plan_failure::manifest_lookup_failure, reusable_inline_tail::last_inline_placement,
+    },
+    RecordAppendDenial, RecordAppendError,
+};
+use crate::physical_runtime::{
+    AdmittedRecordPlacementPolicy, PhysicalManifestCapacityTransition, PhysicalMutationIdentity,
+    PreparedPhysicalMutation,
+};
 
-pub(super) fn resolve(
-    director: &RecordPublicationDirector,
-    prepared: &PreparedPhysicalMutation,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    current_root: &DurablePhysicalRootManifest,
-) -> Result<DurableInlineRecordPlacement, RecordAppendError> {
-    if let Some(anchor) = prepared.rewrite_anchor() {
-        return (anchor.segment_page_capacity() == prepared.placement().segment_pages().get())
-            .then_some(anchor)
-            .ok_or(RecordAppendError::Denied(
-                RecordAppendDenial::PublishedLayoutDamaged,
-            ));
+pub(super) enum InlineRewriteAnchor {
+    Tail,
+    Prepared(DurableInlineRecordPlacement),
+    Recovered(PersistedRecordIdentity),
+}
+
+pub(super) struct InlineRewritePlan {
+    pub(super) anchor: InlineRewriteAnchor,
+    pub(super) pages: u32,
+    pub(super) allocation_bytes: u64,
+    pub(super) placement: AdmittedRecordPlacementPolicy,
+    pub(super) capacity_transition: PhysicalManifestCapacityTransition,
+    pub(super) source_root_generation: u64,
+    pub(super) mutation: PhysicalMutationIdentity,
+    pub(super) fingerprint: [u8; 32],
+}
+
+impl InlineRewritePlan {
+    pub(super) fn from_live(
+        director: &RecordPublicationDirector,
+        prepared: &PreparedPhysicalMutation,
+    ) -> Self {
+        Self {
+            anchor: prepared
+                .rewrite_anchor()
+                .map_or(InlineRewriteAnchor::Tail, InlineRewriteAnchor::Prepared),
+            pages: prepared.rewrite_pages(),
+            allocation_bytes: append_operation_allocation_bytes(
+                director.format,
+                prepared.placement(),
+                &prepared.duplicate_prepared_batch(),
+                None,
+                false,
+            ),
+            placement: prepared.placement(),
+            capacity_transition: prepared.manifest_capacity_transition(),
+            source_root_generation: prepared.source_root_generation(),
+            mutation: prepared.mutation_identity(),
+            fingerprint: prepared.request_fingerprint().bytes(),
+        }
     }
-    last_inline_placement(
-        allocation,
-        director.residency.clone(),
-        director.format,
-        director.access,
-        current_root,
-        prepared.placement(),
-    )?
-    .ok_or(RecordAppendError::Denied(
-        RecordAppendDenial::PublishedLayoutDamaged,
-    ))
+
+    pub(super) fn resolve(
+        &self,
+        director: &RecordPublicationDirector,
+        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        root: &DurablePhysicalRootManifest,
+    ) -> Result<DurableInlineRecordPlacement, RecordAppendError> {
+        let damaged = || RecordAppendError::Denied(RecordAppendDenial::PublishedLayoutDamaged);
+        let anchor = match self.anchor {
+            InlineRewriteAnchor::Tail => last_inline_placement(
+                allocation,
+                director.residency.clone(),
+                director.format,
+                director.access,
+                root,
+                self.placement,
+            )?
+            .ok_or_else(damaged)?,
+            InlineRewriteAnchor::Prepared(anchor) => anchor,
+            InlineRewriteAnchor::Recovered(record) => {
+                let located = ManifestReader::serving(
+                    director.residency.clone(),
+                    director.format,
+                    director.access,
+                    root.clone(),
+                )
+                .locate(
+                    allocation,
+                    record,
+                    &mut ManifestDiscoveryCounterSnapshot::default(),
+                )
+                .map_err(manifest_lookup_failure)?;
+                let Some(CurrentPhysicalRecordPlacement::Inline(anchor)) = located else {
+                    return Err(damaged());
+                };
+                anchor
+            }
+        };
+        (anchor.segment_page_capacity() == self.placement.segment_pages().get())
+            .then_some(anchor)
+            .ok_or_else(damaged)
+    }
 }

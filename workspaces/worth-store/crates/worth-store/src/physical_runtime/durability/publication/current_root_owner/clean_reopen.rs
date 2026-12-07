@@ -39,15 +39,32 @@ impl CheckpointCustodyCandidate {
         self,
         wal: RetainedWalReleaseEvidence,
     ) -> CheckpointCustodyOrigin {
+        self.admit_wal(wal, false)
+    }
+
+    pub(in crate::physical_runtime) const fn admit_replayed_wal(
+        self,
+        wal: RetainedWalReleaseEvidence,
+    ) -> CheckpointCustodyOrigin {
+        self.admit_wal(wal, true)
+    }
+
+    const fn admit_wal(
+        self,
+        wal: RetainedWalReleaseEvidence,
+        replay: bool,
+    ) -> CheckpointCustodyOrigin {
         match self {
             Self::FreshGenesis => CheckpointCustodyOrigin::FreshGenesis,
             Self::CleanReopen(
                 custody @ CleanReopenCheckpointCustody::TrustedGenesis { first_root },
-            ) if wal.admits_trusted_genesis_custody(first_root) => {
+            ) if wal.admits_trusted_genesis_custody(first_root)
+                || replay && wal.retains_genesis_history(first_root) =>
+            {
                 CheckpointCustodyOrigin::CleanReopen(custody)
             }
             Self::CleanReopen(custody @ CleanReopenCheckpointCustody::SelectedNoRelease { .. })
-                if wal.admits_selected_checkpoint_custody() =>
+                if replay || wal.admits_selected_checkpoint_custody() =>
             {
                 CheckpointCustodyOrigin::CleanReopen(custody)
             }

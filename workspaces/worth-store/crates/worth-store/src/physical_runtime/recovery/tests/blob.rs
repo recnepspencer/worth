@@ -135,7 +135,7 @@ fn recover_ingested_blob(interrupt_catalog: bool) {
     }
 }
 
-fn blob_scope() -> AdmittedBlobScope {
+pub(super) fn blob_scope() -> AdmittedBlobScope {
     let key = aspects()
         .vocabulary()
         .key("store.recovery.blob-scope")

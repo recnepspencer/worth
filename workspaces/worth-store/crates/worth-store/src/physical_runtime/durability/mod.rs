@@ -19,6 +19,10 @@ pub(in crate::physical_runtime) use publication::RetirementClaim;
 pub use publication::{ReleaseCertificateCapacityDenial, SelectedReleaseHeadDenial};
 mod retention;
 mod root_state;
+#[cfg(any(test, feature = "recovery-runtime-owner"))]
+pub(in crate::physical_runtime) use retention::decode_retirement;
+#[cfg(feature = "recovery-runtime-owner")]
+pub(in crate::physical_runtime) use retention::payload_is_retirement;
 pub(in crate::physical_runtime) use retention::PendingPublicationLease;
 pub(in crate::physical_runtime) use retention::PhysicalPublicationAdmission;
 pub(in crate::physical_runtime) use retention::PhysicalPublicationAdmissionDenial;
@@ -30,8 +34,6 @@ pub(in crate::physical_runtime) use retention::WalPublicationReservation;
 pub(in crate::physical_runtime) use retention::{
     checkpoint_covers, plan_reclaim, ProtectedReachSet, ReachWindow, ReclaimCandidate,
 };
-#[cfg(feature = "recovery-runtime-owner")]
-pub(in crate::physical_runtime) use retention::{decode_retirement, payload_is_retirement};
 pub(in crate::physical_runtime) use retention::{
     encode_retirement, unresolved_retirement_holds, unresolved_retirements, DisplacedArtifact,
     RetiredArtifact, RetirementRecord, RetirementRemovalPermit,

@@ -14,9 +14,11 @@ use super::{
 mod checkpoint_cutoff;
 mod empty;
 mod interrupted_active_tail;
+mod interrupted_group;
 mod manifest_residue;
 mod paths;
 mod repair;
+mod retirement_observation;
 mod segment_bytes;
 mod tier_epoch;
 mod trailing_empty_segment;
@@ -38,36 +40,18 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     }
     let directory = wal_directory();
     let tree = media.artifact_tree();
-
+    let segments = paths::admit_segments(&tree, &directory, policy, recovery.as_deref_mut())?;
+    let (segments, trailing_empty) = match segments {
+        paths::RetainedSegments::Nonempty(segments, trailing_empty) => (segments, trailing_empty),
+        paths::RetainedSegments::Empty(trailing_empty) => {
+            empty::require_unpublished_origin(recovery.as_deref())?;
+            let inventory = empty_inventory(&directory, cutoff, record_format)?;
+            repair::apply(&tree, recovery, None, None, trailing_empty)?;
+            return Ok(inventory);
+        }
+    };
     if let Some(replay) = &mut recovery {
         replay.checkpoint_cutoff = cutoff.lsn().map(|lsn| lsn.get());
-    }
-    let names = paths::list_segments(&tree, &directory, policy, recovery.as_deref_mut())?;
-    if names.is_empty() {
-        empty::require_unpublished_origin(recovery.as_deref())?;
-        return empty_inventory(&directory, cutoff, record_format);
-    }
-
-    let mut segments = names
-        .iter()
-        .map(|name| {
-            WalSegmentArtifactIdentity::parse(name)
-                .ok_or(PhysicalWalOpenFailure::NonCanonicalArtifact)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    segments.sort_unstable();
-    let trailing_empty = trailing_empty_segment::separate(&tree, &directory, &mut segments)?;
-    if segments.is_empty() {
-        if let Some(replay) = &mut recovery {
-            replay.location = (
-                worth_store_physical_format::wal::WAL_ORIGIN.segment().get(),
-                0,
-            );
-        }
-        empty::require_unpublished_origin(recovery.as_deref())?;
-        let inventory = empty_inventory(&directory, cutoff, record_format)?;
-        repair::apply(&tree, recovery, None, None, trailing_empty)?;
-        return Ok(inventory);
     }
 
     let byte_limit = policy.segment_byte_limit().get().get();
@@ -86,15 +70,11 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
     let mut members = Vec::new();
     let mut retirement_spans = Vec::new();
     let mut copy_obligations = Vec::new();
-    let mut retirement_records = Vec::new();
-    let mut retained_maintenance = Vec::new();
-    let mut release_metadata = std::collections::BTreeMap::new();
+    let mut retirements = retirement_observation::RetirementObservations::default();
     let mut root_metadata = std::collections::BTreeMap::new();
-    let mut retirement_locations = Vec::new();
     let mut interrupted_tail = None;
     let mut interrupted_segment = None;
     let mut semantic_failure = None;
-    let mut retained_released_drop = false;
     for identity in segments.iter().copied() {
         let before = recovery.as_ref().map_or(0, |replay| replay.members.len());
         if let Some(recovery) = &mut recovery {
@@ -186,46 +166,14 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                     return Ok(());
                 }
                 if super::super::super::retention::payload_is_retirement(frame.payload()) {
-                    let Some(record) =
-                        super::super::super::retention::decode_retirement(frame.payload())
-                    else {
-                        return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
-                    };
-                    if let Some(release) = record.release {
-                        let entry = release_metadata
-                            .entry(release.candidate_generation())
-                            .or_insert((release, None));
-                        if entry.0 != release {
-                            return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
-                        }
-                        if !record.completion && entry.1.is_none() {
-                            entry.1 = Some((identity.segment().get(), identity.generation().get()));
-                        }
-                    }
-                    retirement_records.push(record);
-                    if let Some(intent) = super::RetainedMaintenanceIntent::from_verified(
-                        artifact.clone(),
-                        identity.segment().get(),
-                        identity.generation().get(),
-                        offset,
+                    return retirements.observe(
                         frame,
-                    ) {
-                        retained_maintenance.push(intent);
-                    }
-                    retirement_locations.push((
-                        frame.lsn_range().start().get(),
-                        frame.lsn_range().end_exclusive().get(),
-                    ));
-                    let range = frame.lsn_range();
-                    match cutoff.lsn() {
-                        Some(cutoff_lsn) if range.end_exclusive() <= cutoff_lsn => {}
-                        Some(cutoff_lsn) if range.start() < cutoff_lsn => {
-                            return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
-                        }
-                        _ => retirement_spans
-                            .push((range.start().get(), range.end_exclusive().get())),
-                    }
-                    return Ok(());
+                        identity,
+                        &artifact,
+                        offset,
+                        cutoff,
+                        &mut retirement_spans,
+                    );
                 }
                 if worth_store_physical_format::payload_is_blob_manifest_residue_cleanup_any(
                     frame.payload(),
@@ -253,7 +201,7 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                     )?;
                     return Ok(());
                 }
-                retained_released_drop |= publication_roster.observe(
+                publication_roster.observe(
                     frame,
                     identity.segment().get(),
                     identity.generation().get(),
@@ -262,9 +210,11 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                     byte_count,
                     active_frame_views_bytes,
                     recovery.as_deref_mut(),
-                )? && cutoff
-                    .lsn()
-                    .is_none_or(|lsn| frame.lsn_range().start() >= lsn);
+                    bytes[offset as usize..]
+                        [..worth_store_physical_format::wal_frame::WAL_FRAME_V1_HEADER_BYTES]
+                        .try_into()
+                        .expect("verified frame retains its complete header"),
+                )?;
                 super::copy_publication::observe(
                     frame.payload(),
                     frame.lsn_range(),
@@ -290,7 +240,35 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
                 }
             }
         }
-        let inspection = verified.inspection();
+        let mut inspection = verified.inspection();
+        if identity == active_identity
+            && trailing_empty.is_none()
+            && semantic_failure.is_none()
+            && let Some(replay) = &mut recovery
+            && let Some(group) = publication_roster.discard_interrupted_group(
+                inspection,
+                replay.base_generation,
+                replay.checkpoint_cutoff,
+            )?
+        {
+            interrupted_tail = None;
+            let retained = interrupted_group::discard_suffix(
+                replay,
+                &mut members,
+                &artifact,
+                &bytes,
+                inspection,
+                group,
+            )?;
+            let Some(retained) = retained else {
+                if inspections.is_empty() {
+                    empty::require_unpublished_origin(Some(replay))?;
+                    return empty_inventory(&directory, cutoff, record_format);
+                }
+                break;
+            };
+            inspection = retained;
+        }
         if let Some(replay) = &mut recovery
             && replay.members.len() != before
         {
@@ -339,6 +317,8 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
         active_lsn_end.expect("a nonempty inspected WAL inventory has one active LSN frontier");
     let segment_inventory =
         PhysicalWalSegmentInventory::from_reopened(inspections).map_err(map_inventory_failure)?;
+    let retained_released_drop =
+        publication_roster.has_released_drop(cutoff.lsn().map(|lsn| lsn.get()));
     let publication_groups = publication_roster.finish()?;
     require_checkpoint_cutoff_within_retained_wal(cutoff, &segment_inventory, active_lsn_end)?;
     repair::apply(
@@ -367,7 +347,8 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
         segment_count,
         frame_count: total_frames,
         publication_groups,
-        release_metadata: release_metadata
+        release_metadata: retirements
+            .metadata
             .into_values()
             .map(|(release, intent)| {
                 let (b, s, g) = intent.map_or((0, 0, 0), |(s, g)| (release.metadata_bytes(), s, g));
@@ -392,8 +373,8 @@ pub(in crate::physical_runtime) fn reopen_wal_inventory(
         segments: segment_inventory,
         members,
         retirement_spans,
-        retirement_records,
-        retirement_locations,
-        retained_maintenance,
+        retirement_records: retirements.records,
+        retirement_locations: retirements.locations,
+        retained_maintenance: retirements.maintenance,
     })
 }

@@ -63,6 +63,7 @@ impl PhysicalRecordServingAssembly {
         record_owner: &crate::physical_runtime::record_serving::RecordServingOwner,
         read_protection: Arc<crate::physical_runtime::stability::RootProtectionRegistry>,
         publication_retention: crate::physical_runtime::record_serving::AdmittedPublicationRetention,
+        recovering: bool,
     ) -> InstalledPhysicalRecordServing {
         let read = CanonicalRecordReadPort::new(
             &work.runtime,
@@ -149,6 +150,7 @@ impl PhysicalRecordServingAssembly {
                 displaced_artifacts: self.state.displaced_artifacts,
                 unresolved_retirements: durability.unresolved_retirements.clone(),
                 publication_retention,
+                recovering,
                 free_space: self.state.free_space,
                 allocation_frontier: self.allocation,
                 residue: self.state.publication_residue,

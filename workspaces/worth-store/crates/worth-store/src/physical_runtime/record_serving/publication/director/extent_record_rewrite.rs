@@ -37,6 +37,15 @@ mod frames;
 mod source;
 use source::extent_rewrite_basis_digest;
 
+pub(super) struct ExtentRewritePlan {
+    pub(super) source_root_generation: u64,
+    pub(super) placement: crate::physical_runtime::AdmittedRecordPlacementPolicy,
+    pub(super) capacity_transition: crate::physical_runtime::PhysicalManifestCapacityTransition,
+    pub(super) mutation: crate::physical_runtime::PhysicalMutationIdentity,
+    pub(super) fingerprint: [u8; 32],
+    pub(super) destination: Option<PhysicalExtentArenaRewrite>,
+}
+
 impl RecordPublicationDirector {
     pub(super) fn prepare_extent_record_rewrite(
         &self,
@@ -139,14 +148,32 @@ impl RecordPublicationDirector {
         prepared: &PreparedPhysicalMutation,
         prepared_source: DurableExtentRecordPlacement,
     ) -> Result<(PreparedPhysicalDataPlan, PreparedPhysicalRootProjection), RecordAppendError> {
+        self.build_extent_rewrite(
+            ExtentRewritePlan {
+                source_root_generation: prepared.source_root_generation(),
+                placement: prepared.placement(),
+                capacity_transition: prepared.manifest_capacity_transition(),
+                mutation: prepared.mutation_identity(),
+                fingerprint: prepared.request_fingerprint().bytes(),
+                destination: None,
+            },
+            prepared_source,
+        )
+    }
+
+    pub(super) fn build_extent_rewrite(
+        &self,
+        plan: ExtentRewritePlan,
+        prepared_source: DurableExtentRecordPlacement,
+    ) -> Result<(PreparedPhysicalDataPlan, PreparedPhysicalRootProjection), RecordAppendError> {
         let (current_root, current_free_space) = self.root_owner.snapshot();
-        if current_root.generation() != prepared.source_root_generation() {
+        if current_root.generation() != plan.source_root_generation {
             return Err(damaged());
         }
         // The prepared placement is only a claim; the current root must still
         // name exactly that extent generation.
         let source = self.current_extent_source(&current_root, prepared_source.record())?;
-        if source != prepared_source {
+        if source != prepared_source || source.payload_bytes() > MAXIMUM_EXTENT_REWRITE_BYTES {
             return Err(damaged());
         }
         if worth_store_physical_format::arena_tier_at_epoch(
@@ -189,21 +216,34 @@ impl RecordPublicationDirector {
                 PhysicalGeneration::from_raw(destination_generation).map_err(|_| damaged())?,
             );
         let arena_owner =
-            self.arena_allocation_owner(&allocation, prepared.placement(), &current_free_space)?;
+            self.arena_allocation_owner(&allocation, plan.placement, &current_free_space)?;
         let alignment = arena_owner
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .alignment();
         let layout = ExtentArenaFrameLayout::new(format, alignment).ok_or_else(damaged)?;
-        let reservation =
-            crate::physical_runtime::record_serving::arena::ArenaReservation::reserve_in_tier(
-                &arena_owner,
-                layout
-                    .allocated_bytes(loaded.manifest.chunk_count())
-                    .ok_or_else(damaged)?,
-                source.tier_class(),
-            )
-            .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure))?;
+        let length = layout
+            .allocated_bytes(loaded.manifest.chunk_count())
+            .ok_or_else(damaged)?;
+        use crate::physical_runtime::record_serving::arena::ArenaReservation;
+        let reservation = match plan.destination {
+            None => ArenaReservation::reserve_in_tier(&arena_owner, length, source.tier_class())
+                .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure)),
+            Some(geometry) => {
+                let range = geometry.destination();
+                if range.length() != length
+                    || geometry.source() != source.arena_range()
+                    || geometry.alignment() != alignment
+                {
+                    return Err(damaged());
+                }
+                ArenaReservation::restore(&arena_owner, range).map_err(|denial| {
+                    RecordAppendError::Denied(RecordAppendDenial::ArenaAllocationUnavailable(
+                        denial,
+                    ))
+                })
+            }
+        }?;
         let destination_range = reservation.range();
         let manifest = DurableExtentManifest::new(
             format,
@@ -228,7 +268,7 @@ impl RecordPublicationDirector {
                     RecordAppendDenial::RootGenerationExhausted,
                 ))?;
         let rewrite = PhysicalRewriteRedo::new(
-            prepared.request_fingerprint().bytes(),
+            plan.fingerprint,
             [0; 32],
             current_root.generation(),
             source.extent_generation(),
@@ -252,7 +292,7 @@ impl RecordPublicationDirector {
         let manifest_bytes = manifest.encode(format);
         self.root_owner
             .hold_rewrite_candidate(
-                prepared.mutation_identity(),
+                plan.mutation,
                 destination,
                 written_bytes.saturating_add(manifest_bytes.len() as u64),
             )
@@ -260,7 +300,7 @@ impl RecordPublicationDirector {
         // One record owns an extent, so the successor always leaves the whole
         // source generation unreachable from the resulting root.
         self.root_owner.note_displaced(
-            prepared.mutation_identity(),
+            plan.mutation,
             current_root.generation(),
             RetiredArtifact::Extent {
                 extent: source.extent().get(),
@@ -293,8 +333,8 @@ impl RecordPublicationDirector {
             root_publication_allocation_bytes: allocation_bytes,
             source_root: current_root,
             blob_reuse_source_fence: false,
-            manifest_capacity_transition: prepared.manifest_capacity_transition(),
-            placement: prepared.placement(),
+            manifest_capacity_transition: plan.capacity_transition,
+            placement: plan.placement,
             records: vec![source.record()],
             drop_records: Default::default(),
             inserted_records: 0,

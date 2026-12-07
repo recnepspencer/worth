@@ -111,7 +111,7 @@ impl RecordPublicationDirector {
 }
 
 /// One path and node-write bound for every one-key head-tree transition.
-fn release_head_limits(
+pub(super) fn release_head_limits(
     format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
 ) -> Result<ReleaseCustodyHeadTransitionLimitsV1, RecordAppendError> {
     ReleaseCustodyHeadTransitionLimitsV1::new(

@@ -4,7 +4,7 @@ use crate::physical_runtime::{
 };
 
 use super::{
-    blob_catalog, cleanup_orphans, RecoveryCheckpointReason, RecoveryFailureKind,
+    blob_catalog, blob_retirement, cleanup_orphans, RecoveryCheckpointReason, RecoveryFailureKind,
     RecoveryMediaReason, RecoveryOpen, RecoveryOutcomeKind,
 };
 
@@ -18,12 +18,21 @@ pub(super) fn publish(
         placement,
         published_generation,
         publication_markers,
+        retirement_markers,
+        release_checkpoint,
+        published_release_roots,
     } = recovery;
     let director = runtime.recovery_publication();
     let media = runtime.recovery_media();
     let (base, free) = director.recovery_base();
+    director.restore_selected_release(
+        release_checkpoint.as_deref(),
+        &wal.published_releases,
+        published_release_roots,
+    )?;
     let mut orphans = cleanup_orphans::plan(media, &base, &free, &director.recovery_copy_arenas())?;
     let applied = director.stage_recovered_wal(
+        runtime,
         *placement,
         std::mem::take(&mut wal.members),
         wal.checkpoint_cutoff,
@@ -68,6 +77,15 @@ pub(super) fn publish(
             .map_err(|failure| publication_failure(failure.into()))?;
         report.recovered_generation = director.recovery_base().0.generation();
     }
+    if blob_retirement::settle(runtime, applied.blob_drops, report)? {
+        report.outcome = RecoveryOutcomeKind::ReplayedWalTail;
+    }
+    cleanup_orphans::remove(
+        media,
+        std::mem::take(retirement_markers),
+        &mut report.discarded_orphan_files,
+    )?;
+    report.recovered_generation = director.recovery_base().0.generation();
     report.blob_catalog_verified = true;
     Ok(())
 }

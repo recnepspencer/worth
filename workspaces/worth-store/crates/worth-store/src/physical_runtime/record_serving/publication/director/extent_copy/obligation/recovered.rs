@@ -12,6 +12,7 @@ pub(in crate::physical_runtime::record_serving::publication::director) enum Copy
     /// Installed before serving; the first allocator reconstruction subtracts
     /// this exact range before returning the allocator to any caller.
     Deferred(ExtentArenaRange),
+    PendingPublication,
     Published,
     Released,
 }
@@ -32,7 +33,7 @@ impl CopyDestination {
         match self {
             Self::Reserved(claim) => claim.cancel_after_resolution()?,
             Self::Deferred(_) => {}
-            Self::Published | Self::Released => return Err(()),
+            Self::PendingPublication | Self::Published | Self::Released => return Err(()),
         }
         *self = Self::Released;
         Ok(())
