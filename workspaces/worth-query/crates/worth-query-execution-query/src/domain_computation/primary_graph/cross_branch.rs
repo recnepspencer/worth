@@ -5,15 +5,22 @@
 //! its publication is judged again against the settled state, so two
 //! concurrent commits cannot both pass on a stale reading.
 mod commit_rule;
+mod declared;
 mod engine;
 mod entry;
 mod global_reads;
 mod head_rows;
+mod reads;
 mod rebuild;
 mod validated;
 
 pub use commit_rule::CrossBranchCommitRule;
-pub use engine::{CrossBranchGlobalPort, CrossBranchInvariants, WorthQueryCrossBranchProjection};
+pub use declared::CrossBranchInvariants;
+pub use engine::{CrossBranchGlobalPort, WorthQueryCrossBranchProjection};
 pub use global_reads::{GlobalCrossBranchReads, GlobalField, NoGlobalRecords};
 pub use head_rows::{map_head, ProjectedFields, ProjectedHeadLoader};
+pub use reads::{
+    CrossBranchCustody, CrossBranchCustodyDenial, CrossBranchCustodyPin, CrossBranchKeyResult,
+    CrossBranchProjectionReads,
+};
 pub use rebuild::{rebuild_heads, verify_journal, CrossBranchJournalCheck};

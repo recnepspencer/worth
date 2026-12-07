@@ -71,11 +71,14 @@ where
             // The fork was judged before owners forked; it is admitted here,
             // right before its selection record carries the plan, so no
             // head move is held while owners fork or a creation is retained.
-            let mut admitted =
-                self.admit_planned_fork(&crate::head_move::planned_fork_head_move(
+            let child = *custody.creation_snapshot().selected_commit();
+            let mut admitted = self.admit_planned_fork(
+                &crate::head_move::planned_fork_head_move(
                     &body.source,
                     body.plan.relational().fork_target(),
-                ))?;
+                )
+                .heading(child),
+            )?;
             let _offer = admitted
                 .offer_durable(
                     &body.binding,

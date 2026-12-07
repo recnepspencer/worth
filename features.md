@@ -107,8 +107,13 @@ Global onboarding and status changes use global directory grants.
 Cross-branch projections reduce one value per key over every branch, and
 their invariants refuse any head move that would break them: commits, merges,
 undo and redo, forks, fast-forwards and deletes. A fork shares its parent's
-contributions without copying them, and Directory Homes rebuild the
-projection from branch heads on reopen.
+contributions without copying them and costs the same whatever it inherits,
+a commit maps only the entities it touched, and Directory Homes rebuild the
+projection from branch heads on reopen. Results are disclosed only to
+principals holding the projection's ability on the key's global record; a
+global record cannot be deleted while a live branch references its key; and
+promoting a fork, then discarding it, never reports a promoted key as
+reclaimed.
 [Cross-branch projections and invariants](docs/build-an-application.md#cross-branch-projections-and-invariants)
 
 ### Entities, Aspects & Partial Edits

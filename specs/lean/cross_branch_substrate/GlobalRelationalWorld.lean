@@ -13,11 +13,11 @@
 -- proof-mirror: crates/worth-runtime-world/src/global_relational/write.rs:65-67 sha256:e0666ff50f3980788b92752bdf063b916aec4b4784254314e8a5b33e6a76ff74
 -- proof-mirror: crates/worth-runtime-world/src/global_relational/write.rs:79-104 sha256:98e9886054c713375471425789abc7b95b9f33638f2fa0735e0cb3cbda89bd6d
 -- proof-mirror: crates/worth-runtime-world/src/global_relational/write.rs:108-110 sha256:5a69abc943f6527094970f30ab9cfa7c7e4ea76c073a64b69e93b008d283ff94
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/action.rs:144-195 sha256:d77e9cd46284f51a9e3fd35b3aefe57872df696b1efb46b53d59f4e2b497e8fe
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/authorization.rs:74-189 sha256:cb4dbca6856d7469533649685256d31ee18a2b9f5247ca758dfe83f787fd6612
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/action.rs:155-215 sha256:e6f4cb04a7075f550d7fc72052ad138fc5499635455d3731ba72bdc726b6175a
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/authorization.rs:84-236 sha256:05f695c94fb6a640625b9340e8de8cf458a6f23b78094c80cd8dcbea8e885526
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_installation/global_relational/typed_read.rs:26-102 sha256:93c517352c9c0cb4bb9b0882b1c2001ae385129062a9d29bc3d5be777efe3236
--- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global.rs:119-156 sha256:6cfcaeecfec5d34ebf5893710059627a42f63397549fca7ccba5972eca2a7bb6
--- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global.rs:166-192 sha256:64152f2873c54709b18270ed7ab73bcd7b218aa8b6c87de2c6ccc0a3c853f99e
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global.rs:131-168 sha256:6cfcaeecfec5d34ebf5893710059627a42f63397549fca7ccba5972eca2a7bb6
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global.rs:178-204 sha256:64152f2873c54709b18270ed7ab73bcd7b218aa8b6c87de2c6ccc0a3c853f99e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global/reader.rs:5-17 sha256:6bc1d496f599d881ea41198c8f128cac3a1d50a990e357b0c24d889d2f0fa0f6
 -- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/global/reader.rs:34-66 sha256:3c078896c7906f907b1618c9bc55727d71ebe84b0ce63bce032998210cf77c30
 

@@ -40,6 +40,7 @@ fn rooted() -> Heads {
             .plan(HeadMove::Fork {
                 parent: "main",
                 branch,
+                inherits: 0,
                 head: 0,
             })
             .unwrap();
@@ -93,24 +94,86 @@ fn retiring_the_last_referencing_branch_reports_reclamation() {
         .plan(HeadMove::Fork {
             parent: "b1",
             branch: "b3",
+            inherits: 10,
             head: 10,
         })
         .unwrap();
     assert_eq!(shared.reachability()[0].after, 2);
-    heads.install(shared).unwrap();
+    assert!(heads.install(shared).unwrap().is_empty());
+    assert_eq!(heads.reachability().referenced_by(&"pool"), 2);
 
     let first = heads.plan(HeadMove::Retire { branch: "b1" }).unwrap();
-    assert!(first
-        .reachability()
-        .iter()
-        .all(|change| !change.is_reclaimable()));
-    heads.install(first).unwrap();
+    assert!(heads.install(first).unwrap().is_empty());
     let last = heads.plan(HeadMove::Retire { branch: "b3" }).unwrap();
-    assert!(last.reachability()[0].is_reclaimable());
-    heads.install(last).unwrap();
+    assert_eq!(heads.install(last).unwrap(), vec!["pool"]);
     assert!(heads
         .reachability()
         .agrees_with_rebuild(&heads.recount().unwrap()));
+}
+
+#[test]
+fn a_fork_publishes_one_head_multiplicity_whatever_it_inherits() {
+    let mut heads = rooted();
+    for slot in 0..64 {
+        commit(&mut heads, "b1", 100 + slot as u32, slot, Some(1));
+    }
+    let fork = heads
+        .plan(HeadMove::Fork {
+            parent: "b1",
+            branch: "b3",
+            inherits: 163,
+            head: 163,
+        })
+        .unwrap();
+    assert_eq!(fork.reachability().len(), 1);
+    heads.install(fork).unwrap();
+    assert_eq!(heads.reachability().referenced_by(&"pool"), 2);
+    assert_eq!(total(&heads, None), 128);
+}
+
+#[test]
+fn promoting_before_retiring_never_reclaims_a_transferred_key() {
+    // main {a, b}; exp forks and adds c; main gains c, then drops b.
+    let mut heads = Heads::default();
+    let root = heads
+        .plan(HeadMove::Root {
+            branch: "main",
+            head: 0,
+        })
+        .unwrap();
+    heads.install(root).unwrap();
+    let keyed = |key: &'static str| move |_: EntityId, _: &()| Some((key, 1));
+    for (head, slot, key) in [(1, 1, "a"), (2, 2, "b")] {
+        let plan = heads
+            .plan_commit(&"main", Some(head), [(entity(slot), ())], keyed(key))
+            .unwrap();
+        heads.install(plan).unwrap();
+    }
+    let fork = heads
+        .plan(HeadMove::Fork {
+            parent: "main",
+            branch: "exp",
+            inherits: 2,
+            head: 2,
+        })
+        .unwrap();
+    heads.install(fork).unwrap();
+    let add_c = heads
+        .plan_commit(&"exp", Some(3), [(entity(3), ())], keyed("c"))
+        .unwrap();
+    heads.install(add_c).unwrap();
+    let promote = heads
+        .plan_commit(&"main", Some(4), [(entity(3), ())], keyed("c"))
+        .unwrap();
+    assert!(heads.install(promote).unwrap().is_empty());
+    let drop_b = heads
+        .plan_commit(&"main", Some(5), [(entity(2), ())], |_, _| None)
+        .unwrap();
+    assert!(heads.install(drop_b).unwrap().is_empty(), "exp keeps b");
+    let retire = heads.plan(HeadMove::Retire { branch: "exp" }).unwrap();
+    assert_eq!(heads.install(retire).unwrap(), vec!["b"]);
+    assert_eq!(heads.reachability().referenced_by(&"c"), 1);
+    assert_eq!(heads.reachability().referenced_by(&"a"), 1);
 }
 
 #[test]
@@ -152,6 +215,7 @@ fn a_shared_branch_stays_active_until_its_last_holder_retires() {
         .plan(HeadMove::Fork {
             parent: "b1",
             branch: "b1",
+            inherits: 10,
             head: 10,
         })
         .unwrap();
@@ -164,8 +228,7 @@ fn a_shared_branch_stays_active_until_its_last_holder_retires() {
     assert_eq!(heads.contributions(&"pool"), vec![("b1", 5)]);
 
     let last = heads.plan(HeadMove::Retire { branch: "b1" }).unwrap();
-    assert!(last.reachability()[0].is_reclaimable());
-    heads.install(last).unwrap();
+    assert_eq!(heads.install(last).unwrap(), vec!["pool"]);
 }
 
 #[test]
@@ -177,6 +240,7 @@ fn a_fork_at_an_earlier_head_inherits_that_head_not_the_parents_current_one() {
         .plan(HeadMove::Fork {
             parent: "b1",
             branch: "b3",
+            inherits: 10,
             head: 10,
         })
         .unwrap();
@@ -191,6 +255,7 @@ fn a_fork_at_an_earlier_head_inherits_that_head_not_the_parents_current_one() {
         heads.plan(HeadMove::Fork {
             parent: "b1",
             branch: "b4",
+            inherits: 99,
             head: 99,
         }),
         Err(HeadMoveDenial::HeadNotRetained)
@@ -205,6 +270,7 @@ fn holding_a_shared_branch_keeps_its_planned_contributions() {
         .plan(HeadMove::Fork {
             parent: "b1",
             branch: "b1",
+            inherits: 10,
             head: 10,
         })
         .unwrap();
@@ -227,10 +293,40 @@ fn a_child_forked_from_a_retired_parent_installs_from_the_retained_head() {
         .plan(HeadMove::Fork {
             parent: "b1",
             branch: "c",
+            inherits: 10,
             head: 10,
         })
         .expect("a recovered child does not need its parent to be live");
     assert_eq!(total(&heads, Some(&fork)), 40);
     heads.install(fork).unwrap();
     assert_eq!(total(&heads, None), 40);
+}
+
+#[test]
+fn a_pinned_key_refuses_every_move_that_would_reference_it_until_unpinned() {
+    let mut heads = rooted();
+    commit(&mut heads, "b1", 10, 1, Some(5));
+    assert_eq!(
+        heads
+            .pin_unreferenced("pool")
+            .unwrap_err()
+            .still_referenced_by(),
+        std::num::NonZeroUsize::new(1)
+    );
+    commit(&mut heads, "b1", 11, 1, None);
+    heads
+        .pin_unreferenced("pool")
+        .expect("no live branch references it");
+    assert!(matches!(
+        heads.plan_commit(&"b2", Some(20), [(entity(2), Some(1))], reserve()),
+        Err(HeadMoveDenial::KeyPinned)
+    ));
+    let undo = heads.plan(HeadMove::Select {
+        branch: "b1",
+        head: 10,
+    });
+    assert!(matches!(undo, Err(HeadMoveDenial::KeyPinned)));
+    heads.unpin(&"pool");
+    commit(&mut heads, "b2", 20, 2, Some(1));
+    assert_eq!(heads.reachability().referenced_by(&"pool"), 1);
 }

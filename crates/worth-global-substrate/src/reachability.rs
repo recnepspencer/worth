@@ -1,20 +1,26 @@
-use std::collections::HashMap;
+use super::BranchSelection;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::num::NonZeroUsize;
 
-/// Derived counts of active branches referencing each key.
+/// Home-wide reachability derived from the live heads.
 ///
-/// The caller supplies membership changes, including inherited memberships
-/// when they leave the active branch set. A delta makes the complete
-/// post-publication count available before applying any changes.
-pub struct CrossBranchReachability<K> {
-    counts: HashMap<K, usize>,
+/// Each live head records how many active branches select it. A key's count
+/// is the number of active branches whose selected head references it, so a
+/// fork onto a live head changes one multiplicity and no per-key count.
+pub struct CrossBranchReachability<H, K, C> {
+    live: HashMap<H, LiveHead<K, C>>,
 }
 
-impl<K> Default for CrossBranchReachability<K> {
+struct LiveHead<K, C> {
+    selection: BranchSelection<K, C>,
+    branches: NonZeroUsize,
+}
+
+impl<H, K, C> Default for CrossBranchReachability<H, K, C> {
     fn default() -> Self {
         Self {
-            counts: HashMap::new(),
+            live: HashMap::new(),
         }
     }
 }
@@ -28,32 +34,42 @@ pub enum ReachabilityDenial {
     StillReferencedByBranches(NonZeroUsize),
 }
 
-/// One key changing its active membership count at a publication boundary.
-#[derive(Debug, PartialEq, Eq)]
-pub struct ReachabilityChange<K> {
-    pub key: K,
+/// One live head changing the number of active branches selecting it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReachabilityChange<H> {
+    pub head: H,
     pub before: usize,
     pub after: usize,
 }
 
-impl<K> ReachabilityChange<K> {
-    pub const fn is_reclaimable(&self) -> bool {
-        self.before != 0 && self.after == 0
+impl<H, K, C> CrossBranchReachability<H, K, C>
+where
+    H: Clone + Eq + Hash,
+    K: Clone + Eq + Hash,
+    C: Clone + PartialEq,
+{
+    /// The active branches selecting `head`.
+    pub fn branches_selecting(&self, head: &H) -> usize {
+        self.live.get(head).map_or(0, |live| live.branches.get())
     }
-}
 
-/// The complete checked result of a membership update, prior to settlement.
-pub struct PreparedReachability<'index, K> {
-    index: &'index mut CrossBranchReachability<K>,
-    changes: HashMap<K, (usize, usize)>,
-}
+    /// Each live head and its active branch count. Order is unspecified.
+    pub fn heads(&self) -> impl Iterator<Item = (&H, usize)> {
+        self.live
+            .iter()
+            .map(|(head, live)| (head, live.branches.get()))
+    }
 
-impl<K: Eq + Hash> CrossBranchReachability<K> {
+    /// The active branches referencing `key`: O(live heads).
     pub fn referenced_by(&self, key: &K) -> usize {
-        self.counts.get(key).copied().unwrap_or(0)
+        self.live
+            .values()
+            .filter(|live| !live.selection.contributions(key).is_empty())
+            .map(|live| live.branches.get())
+            .sum()
     }
 
-    /// Checks the selected Home-wide count before an owner deletes a key.
+    /// Checks the Home-wide count before an owner deletes a key.
     pub fn require_unreferenced(&self, key: &K) -> Result<(), ReachabilityDenial> {
         match NonZeroUsize::new(self.referenced_by(key)) {
             Some(count) => Err(ReachabilityDenial::StillReferencedByBranches(count)),
@@ -61,202 +77,183 @@ impl<K: Eq + Hash> CrossBranchReachability<K> {
         }
     }
 
-    /// Recounts all active branch memberships. The input supplies each
-    /// (active branch, key) membership once.
-    pub fn rebuild(memberships: impl IntoIterator<Item = K>) -> Result<Self, ReachabilityDenial> {
+    /// Counts each active branch's selected head once.
+    pub fn rebuild(
+        selected: impl IntoIterator<Item = (H, BranchSelection<K, C>)>,
+    ) -> Result<Self, ReachabilityDenial> {
         let mut rebuilt = Self::default();
-        for key in memberships {
-            let count = rebuilt.counts.entry(key).or_default();
-            *count = count
-                .checked_add(1)
-                .ok_or(ReachabilityDenial::CountExhausted)?;
+        for (head, selection) in selected {
+            let change = ReachabilityChange {
+                before: rebuilt.branches_selecting(&head),
+                after: rebuilt.branches_selecting(&head) + 1,
+                head,
+            };
+            rebuilt.install([change], Some(&selection))?;
         }
         Ok(rebuilt)
     }
 
-    /// Compares a retained cache with an independent recount of active heads.
-    /// Hash iteration order cannot affect the result.
+    /// Compares head multiplicities with an independent rebuild.
     pub fn agrees_with_rebuild(&self, rebuilt: &Self) -> bool {
-        self.counts == rebuilt.counts
+        self.live.len() == rebuilt.live.len()
+            && self
+                .heads()
+                .all(|(head, count)| rebuilt.branches_selecting(head) == count)
     }
 
-    /// Checks a decoded durable delta without applying a partial record.
-    /// A duplicate key or a predecessor count mismatch refuses the record.
-    pub fn prepare_replay(
+    /// One branch leaving `from` and selecting `to`, as published counts.
+    /// The branch counts before and after each head are exact.
+    pub fn plan_move(
+        &self,
+        from: Option<&H>,
+        to: Option<&H>,
+    ) -> Result<Vec<ReachabilityChange<H>>, ReachabilityDenial> {
+        if from == to {
+            return Ok(Vec::new());
+        }
+        let mut changes = Vec::with_capacity(2);
+        if let Some(head) = from {
+            let before = self.branches_selecting(head);
+            changes.push(ReachabilityChange {
+                head: head.clone(),
+                before,
+                after: before
+                    .checked_sub(1)
+                    .ok_or(ReachabilityDenial::MembershipMissing)?,
+            });
+        }
+        if let Some(head) = to {
+            let before = self.branches_selecting(head);
+            changes.push(ReachabilityChange {
+                head: head.clone(),
+                before,
+                after: before
+                    .checked_add(1)
+                    .ok_or(ReachabilityDenial::CountExhausted)?,
+            });
+        }
+        Ok(changes)
+    }
+
+    /// Installs published counts. A predecessor mismatch or a duplicate head
+    /// refuses the whole record before any count changes; a head entering the
+    /// live set takes `entering` as its selection.
+    pub fn install(
         &mut self,
-        changes: impl IntoIterator<Item = ReachabilityChange<K>>,
-    ) -> Result<PreparedReachability<'_, K>, ReachabilityDenial> {
-        let mut selected = HashMap::new();
-        for change in changes {
-            if self.referenced_by(&change.key) != change.before {
+        changes: impl IntoIterator<Item = ReachabilityChange<H>>,
+        entering: Option<&BranchSelection<K, C>>,
+    ) -> Result<(), ReachabilityDenial> {
+        let changes: Vec<_> = changes.into_iter().collect();
+        let mut seen = HashSet::with_capacity(changes.len());
+        for change in &changes {
+            if self.branches_selecting(&change.head) != change.before {
                 return Err(ReachabilityDenial::ReplayBaseMismatch);
             }
-            if selected
-                .insert(change.key, (change.before, change.after))
-                .is_some()
-            {
+            if !seen.insert(&change.head) {
                 return Err(ReachabilityDenial::DuplicateReplayKey);
             }
-        }
-        Ok(PreparedReachability {
-            index: self,
-            changes: selected,
-        })
-    }
-
-    /// The owned count transitions of `prepare`, to be installed later with
-    /// `prepare_replay`, which refuses them if the counts moved meanwhile.
-    pub fn plan_changes(
-        &mut self,
-        additions: impl IntoIterator<Item = K>,
-        removals: impl IntoIterator<Item = K>,
-    ) -> Result<Vec<ReachabilityChange<K>>, ReachabilityDenial> {
-        Ok(self
-            .prepare(additions, removals)?
-            .changes
-            .into_iter()
-            .map(|(key, (before, after))| ReachabilityChange { key, before, after })
-            .collect())
-    }
-
-    /// Plans additions and removals against the same selected state.
-    /// Additions cover transfers before any removals take effect.
-    pub fn prepare(
-        &mut self,
-        additions: impl IntoIterator<Item = K>,
-        removals: impl IntoIterator<Item = K>,
-    ) -> Result<PreparedReachability<'_, K>, ReachabilityDenial> {
-        let mut changed = HashMap::<K, usize>::new();
-        for key in additions {
-            let current = self.referenced_by(&key);
-            let after = changed.entry(key).or_insert(current);
-            *after = after
-                .checked_add(1)
-                .ok_or(ReachabilityDenial::CountExhausted)?;
-        }
-        for key in removals {
-            let current = self.referenced_by(&key);
-            let after = changed.entry(key).or_insert(current);
-            *after = after
-                .checked_sub(1)
-                .ok_or(ReachabilityDenial::MembershipMissing)?;
-        }
-        let changes = changed
-            .into_iter()
-            .filter_map(|(key, after)| {
-                let before = self.referenced_by(&key);
-                (before != after).then_some((key, (before, after)))
-            })
-            .collect();
-        Ok(PreparedReachability {
-            index: self,
-            changes,
-        })
-    }
-}
-
-impl<K: Eq + Hash> PreparedReachability<'_, K> {
-    /// The changed counts. Order is unspecified.
-    pub fn changes(&self) -> impl Iterator<Item = ReachabilityChange<&K>> {
-        self.changes
-            .iter()
-            .map(|(key, &(before, after))| ReachabilityChange { key, before, after })
-    }
-
-    pub fn referenced_by(&self, key: &K) -> usize {
-        self.changes
-            .get(key)
-            .map_or_else(|| self.index.referenced_by(key), |&(_, after)| after)
-    }
-
-    /// Installs a prepared update after publication succeeds. Dropping the
-    /// preparation leaves the previous counts intact.
-    pub fn install(self) {
-        for (key, (_, after)) in self.changes {
-            if after == 0 {
-                self.index.counts.remove(&key);
-            } else {
-                self.index.counts.insert(key, after);
+            if change.before == 0 && change.after != 0 && entering.is_none() {
+                return Err(ReachabilityDenial::MembershipMissing);
             }
         }
+        for change in changes {
+            match (
+                NonZeroUsize::new(change.after),
+                self.live.get_mut(&change.head),
+            ) {
+                (None, _) => drop(self.live.remove(&change.head)),
+                (Some(branches), Some(live)) => live.branches = branches,
+                (Some(branches), None) => {
+                    let selection = entering.expect("checked above").fork();
+                    self.live.insert(
+                        change.head,
+                        LiveHead {
+                            selection,
+                            branches,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use worth_foundational::facade::{EntityId, PartitionId};
 
-    #[test]
-    fn a_transfer_preserves_positivity_and_only_a_final_removal_reclaims() {
-        let mut index = CrossBranchReachability::default();
-        index.prepare(["key"], []).unwrap().install();
-        let transfer = index.prepare(["key"], ["key"]).unwrap();
-        assert_eq!(transfer.referenced_by(&"key"), 1);
-        assert!(transfer.changes().next().is_none());
-        transfer.install();
+    type Reach = CrossBranchReachability<u32, &'static str, ()>;
 
-        let removal = index.prepare([], ["key"]).unwrap();
-        assert!(removal.changes().next().unwrap().is_reclaimable());
-        drop(removal);
-        assert_eq!(index.referenced_by(&"key"), 1);
-
-        index.prepare([], ["key"]).unwrap().install();
-        assert_eq!(index.referenced_by(&"key"), 0);
+    fn selecting(keys: &[&'static str]) -> BranchSelection<&'static str, ()> {
+        let deltas = keys
+            .iter()
+            .enumerate()
+            .map(|(slot, key)| (EntityId::new(PartitionId::main(), slot as u64, 0), *key));
+        BranchSelection::default()
+            .plan_entity_deltas(deltas, |_, key| Some((*key, ())))
+            .unwrap()
+            .next
     }
 
     #[test]
-    fn a_recount_matches_final_active_memberships_after_movement() {
-        let mut live = CrossBranchReachability::rebuild(["common", "common", "gone"]).unwrap();
-        live.prepare(["common", "new"], ["common", "gone"])
-            .unwrap()
-            .install();
-        let independent = CrossBranchReachability::rebuild(["new", "common", "common"]).unwrap();
-        assert!(live.agrees_with_rebuild(&independent));
-        let stale = CrossBranchReachability::rebuild(["new", "common", "gone"]).unwrap();
-        assert!(!live.agrees_with_rebuild(&stale));
+    fn forking_onto_a_live_head_changes_one_multiplicity_and_every_key_count() {
+        let mut reach = Reach::rebuild([(1, selecting(&["a", "b"]))]).unwrap();
+        let fork = reach.plan_move(None, Some(&1)).unwrap();
+        assert_eq!(
+            fork,
+            vec![ReachabilityChange {
+                head: 1,
+                before: 1,
+                after: 2
+            }]
+        );
+        reach.install(fork, None).unwrap();
+        assert_eq!(reach.referenced_by(&"a"), 2);
+        assert_eq!(reach.referenced_by(&"b"), 2);
+        assert_eq!(reach.referenced_by(&"c"), 0);
     }
 
     #[test]
     fn deleting_a_referenced_key_reports_the_active_branch_count() {
-        let mut index = CrossBranchReachability::rebuild(["key", "key"]).unwrap();
+        let reach = Reach::rebuild([(1, selecting(&["k"])), (2, selecting(&["k"]))]).unwrap();
         assert_eq!(
-            index.require_unreferenced(&"key"),
+            reach.require_unreferenced(&"k"),
             Err(ReachabilityDenial::StillReferencedByBranches(
                 NonZeroUsize::new(2).unwrap()
             ))
         );
-        index.prepare([], ["key", "key"]).unwrap().install();
-        assert_eq!(index.require_unreferenced(&"key"), Ok(()));
+        assert_eq!(reach.require_unreferenced(&"other"), Ok(()));
     }
 
     #[test]
-    fn replay_refuses_an_inconsistent_record_without_installing_its_prefix() {
-        let mut recovered = CrossBranchReachability::rebuild(["old"]).unwrap();
-        let change = |key, before, after| ReachabilityChange { key, before, after };
-        assert!(matches!(
-            recovered.prepare_replay([change("new", 0, 1), change("old", 2, 0)]),
+    fn an_inconsistent_record_installs_no_prefix() {
+        let mut reach = Reach::rebuild([(1, selecting(&["k"]))]).unwrap();
+        let change = |head, before, after| ReachabilityChange {
+            head,
+            before,
+            after,
+        };
+        let entering = selecting(&["n"]);
+        assert_eq!(
+            reach.install([change(2, 0, 1), change(1, 2, 0)], Some(&entering)),
             Err(ReachabilityDenial::ReplayBaseMismatch)
-        ));
-        assert!(matches!(
-            recovered.prepare_replay([change("new", 0, 1), change("new", 0, 2)]),
+        );
+        assert_eq!(
+            reach.install([change(2, 0, 1), change(2, 0, 1)], Some(&entering)),
             Err(ReachabilityDenial::DuplicateReplayKey)
-        ));
-        assert_eq!(recovered.referenced_by(&"new"), 0);
-        assert_eq!(recovered.referenced_by(&"old"), 1);
-        recovered
-            .prepare_replay([change("new", 0, 1), change("old", 1, 0)])
-            .unwrap()
-            .install();
-        assert!(recovered.agrees_with_rebuild(&CrossBranchReachability::rebuild(["new"]).unwrap()));
-    }
-
-    #[test]
-    fn a_missing_membership_refuses_the_complete_delta() {
-        let mut index = CrossBranchReachability::default();
-        assert!(matches!(
-            index.prepare(["new"], ["missing"]),
+        );
+        assert_eq!(
+            reach.install([change(2, 0, 1)], None),
             Err(ReachabilityDenial::MembershipMissing)
-        ));
-        assert_eq!(index.referenced_by(&"new"), 0);
+        );
+        assert_eq!(reach.referenced_by(&"n"), 0);
+        reach
+            .install([change(2, 0, 1), change(1, 1, 0)], Some(&entering))
+            .unwrap();
+        let rebuilt = Reach::rebuild([(2, selecting(&["n"]))]).unwrap();
+        assert!(reach.agrees_with_rebuild(&rebuilt));
+        assert!(!reach.agrees_with_rebuild(&Reach::default()));
     }
 }

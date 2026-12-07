@@ -7,13 +7,24 @@ use worth_query_execution::facade::application_invariants::{
     CrossBranchJournalCheck, WorthQueryCrossBranchInstallDenial, WorthQueryCrossBranchProjection,
 };
 
-/// Why a projection could not be installed on this Home.
+/// Why a projection could not be installed on this Home. Nothing was installed.
 #[derive(Debug)]
 pub enum WorthQueryCrossBranchHomeDenial {
     /// The Home's journaled reachability could not be read back.
     JournalUnavailable,
     Install(WorthQueryCrossBranchInstallDenial),
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryCrossBranchHomeDenial, "query.host.cross_branch_install",
+    "The cross-branch projection could not be installed on this Home.",
+    match {
+        Self::JournalUnavailable => (Unavailable),
+        Self::Install(WorthQueryCrossBranchInstallDenial::WorldAlreadyAdmitting) => (Conflict),
+        Self::Install(WorthQueryCrossBranchInstallDenial::Rebuild(_)) => (Conflict),
+        Self::Install(_) => (Indeterminate),
+    }
+);
 
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     /// Rebuilds `projection` from every branch head and makes it the

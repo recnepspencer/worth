@@ -7,19 +7,30 @@
 //! replaces. An unknown publication fate poisons the engine until the owner
 //! rebuilds it from authoritative heads. Several references may share one
 //! branch; the branch leaves the active set when its last holder retires.
+//!
+//! Reachability counts the active branches selecting each live head, so a
+//! fork changes one head multiplicity whatever the number of inherited keys.
 use super::{BranchSelection, CrossBranchReachability, ReachabilityChange, ReachabilityDenial};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use worth_foundational::facade::EntityId;
 
 pub struct CrossBranchHeads<B, H, K, C> {
-    branches: HashMap<B, BranchSelection<K, C>>,
-    holders: HashMap<B, usize>,
+    branches: HashMap<B, Active<H, K, C>>,
     retained: HashMap<H, BranchSelection<K, C>>,
-    reachability: CrossBranchReachability<K>,
+    reachability: CrossBranchReachability<H, K, C>,
+    /// Keys a global owner is deleting: no move may reference them.
+    pinned: HashSet<K>,
     epoch: u64,
     in_flight: bool,
     poisoned: bool,
+}
+
+/// An active branch: its selected head and the references holding it.
+struct Active<H, K, C> {
+    head: H,
+    selection: BranchSelection<K, C>,
+    holders: usize,
 }
 
 /// A head move that selects existing contributions; commits map entities.
@@ -27,9 +38,15 @@ pub struct CrossBranchHeads<B, H, K, C> {
 pub enum HeadMove<B, H> {
     /// A new branch with no contributions.
     Root { branch: B, head: H },
-    /// A child selecting the parent's retained `head`. A child naming its
-    /// parent's own branch becomes another holder of that branch.
-    Fork { parent: B, branch: B, head: H },
+    /// A child selecting the parent's retained `inherits` head under its own
+    /// `head`. A child naming its parent's own branch becomes another holder
+    /// of that branch.
+    Fork {
+        parent: B,
+        branch: B,
+        inherits: H,
+        head: H,
+    },
     /// Undo, redo or root adoption of an already retained head.
     Select { branch: B, head: H },
     /// The branch leaves the active set.
@@ -45,14 +62,18 @@ pub enum HeadMoveDenial {
     BranchNotActive,
     BranchAlreadyActive,
     HeadNotRetained,
+    /// The move would reference a key pinned for deletion.
+    KeyPinned,
     Reachability(ReachabilityDenial),
 }
 
-enum Effect<H, K, C> {
+pub(super) enum Effect<H, K, C> {
     /// `head` is `None` for a commit judged before its head exists.
+    /// `removed` lists the keys the branch stops referencing.
     Select {
         head: Option<H>,
         next: BranchSelection<K, C>,
+        removed: Vec<K>,
     },
     Insert {
         head: H,
@@ -65,39 +86,13 @@ enum Effect<H, K, C> {
     Release,
 }
 
-/// A planned head move, complete before publication.
-#[must_use = "a plan is installed after publication or abandoned"]
-pub struct HeadMovePlan<B, H, K, C> {
-    epoch: u64,
-    branch: B,
-    effect: Effect<H, K, C>,
-    reachability: Vec<ReachabilityChange<K>>,
-    changed: HashSet<K>,
-}
-
-impl<B, H, K, C> HeadMovePlan<B, H, K, C> {
-    pub fn branch(&self) -> &B {
-        &self.branch
-    }
-
-    /// Exact Home-wide count transitions published with the move.
-    pub fn reachability(&self) -> &[ReachabilityChange<K>] {
-        &self.reachability
-    }
-
-    /// Keys whose reduced cross-branch value may differ after the move.
-    pub fn changed_keys(&self) -> impl Iterator<Item = &K> {
-        self.changed.iter()
-    }
-}
-
 impl<B, H, K, C> Default for CrossBranchHeads<B, H, K, C> {
     fn default() -> Self {
         Self {
             branches: HashMap::new(),
-            holders: HashMap::new(),
             retained: HashMap::new(),
             reachability: CrossBranchReachability::default(),
+            pinned: HashSet::new(),
             epoch: 0,
             in_flight: false,
             poisoned: false,
@@ -112,33 +107,12 @@ where
     K: Clone + Eq + Hash,
     C: Clone + PartialEq,
 {
-    /// Rebuilds from each active branch's fully mapped head. This is a
-    /// reconstructive operation, run when the owner opens or recovers.
-    pub fn rebuild(
-        heads: impl IntoIterator<Item = (B, H, BranchSelection<K, C>)>,
-    ) -> Result<Self, HeadMoveDenial> {
-        let mut rebuilt = Self::default();
-        for (branch, head, selection) in heads {
-            rebuilt.retained.insert(head, selection.fork());
-            *rebuilt.holders.entry(branch.clone()).or_default() += 1;
-            rebuilt.branches.entry(branch).or_insert(selection);
-        }
-        rebuilt.reachability = rebuilt.recount()?;
-        Ok(rebuilt)
-    }
-
-    /// Recounts each key once per active branch without trusting the cache.
-    pub fn recount(&self) -> Result<CrossBranchReachability<K>, HeadMoveDenial> {
-        let memberships = self.branches.values().flat_map(BranchSelection::keys);
-        CrossBranchReachability::rebuild(memberships.cloned()).map_err(HeadMoveDenial::Reachability)
-    }
-
-    pub fn reachability(&self) -> &CrossBranchReachability<K> {
+    pub fn reachability(&self) -> &CrossBranchReachability<H, K, C> {
         &self.reachability
     }
 
     pub fn selection(&self, branch: &B) -> Option<&BranchSelection<K, C>> {
-        self.branches.get(branch)
+        self.branches.get(branch).map(|active| &active.selection)
     }
 
     /// Every active branch's contributions to one key.
@@ -163,17 +137,24 @@ where
         self.admit()?;
         let current = self.active(branch)?;
         let plan = current
+            .selection
             .plan_entity_deltas(deltas, map_entity)
             .map_err(HeadMoveDenial::Reachability)?;
-        let reachability = self.counts(plan.added, plan.removed)?;
+        self.refuse_pinned(&plan.next)?;
+        let reachability = match &head {
+            Some(head) => self.moves(Some(&current.head), Some(head))?,
+            None => Vec::new(),
+        };
+        let effect = Effect::Select {
+            head,
+            next: plan.next,
+            removed: plan.removed,
+        };
         Ok(self.issue(
             branch.clone(),
-            Effect::Select {
-                head,
-                next: plan.next,
-            },
+            effect,
             reachability,
-            plan.changed,
+            Changed::Keys(plan.changed),
         ))
     }
 
@@ -185,35 +166,41 @@ where
         match head_move {
             HeadMove::Root { branch, head } => {
                 self.inactive(&branch)?;
-                Ok(self.issue(
-                    branch,
-                    Effect::Insert {
-                        head,
-                        next: BranchSelection::default(),
-                    },
-                    Vec::new(),
-                    HashSet::new(),
-                ))
+                let reachability = self.moves(None, Some(&head))?;
+                let next = BranchSelection::default();
+                let changed = Changed::Keys(HashSet::new());
+                Ok(self.issue(branch, Effect::Insert { head, next }, reachability, changed))
             }
             HeadMove::Fork { parent, branch, .. }
                 if parent == branch && self.branches.contains_key(&branch) =>
             {
-                Ok(self.issue(branch, Effect::Hold, Vec::new(), HashSet::new()))
+                Ok(self.issue(
+                    branch,
+                    Effect::Hold,
+                    Vec::new(),
+                    Changed::Keys(HashSet::new()),
+                ))
             }
-            HeadMove::Fork { branch, head, .. } => {
+            HeadMove::Fork {
+                branch,
+                inherits,
+                head,
+                ..
+            } => {
                 // The child selects exactly the forked commit, which need not
                 // be the parent's current head. The parent need not be live: a
                 // recovered child survives its retired parent, and World admits
-                // a live fork only while it holds the source.
+                // a live fork only while it holds the source. Inheritance
+                // shares the retained roots and changes one multiplicity.
                 self.inactive(&branch)?;
                 let next = self
                     .retained
-                    .get(&head)
+                    .get(&inherits)
                     .ok_or(HeadMoveDenial::HeadNotRetained)?
                     .fork();
-                let keys: Vec<K> = next.keys().cloned().collect();
-                let changed = keys.iter().cloned().collect();
-                let reachability = self.counts(keys, Vec::new())?;
+                self.refuse_pinned(&next)?;
+                let reachability = self.moves(None, Some(&head))?;
+                let changed = Changed::All(next.fork());
                 Ok(self.issue(branch, Effect::Insert { head, next }, reachability, changed))
             }
             HeadMove::Select { branch, head } => {
@@ -221,35 +208,36 @@ where
                     .retained
                     .get(&head)
                     .ok_or(HeadMoveDenial::HeadNotRetained)?;
-                let plan = self
-                    .active(&branch)?
+                let current = self.active(&branch)?;
+                let plan = current
+                    .selection
                     .plan_selection(selected)
                     .map_err(HeadMoveDenial::Reachability)?;
-                let reachability = self.counts(plan.added, plan.removed)?;
-                Ok(self.issue(
-                    branch,
-                    Effect::Select {
-                        head: Some(head),
-                        next: plan.next,
-                    },
-                    reachability,
-                    plan.changed,
-                ))
-            }
-            HeadMove::Retire { branch } if self.holders.get(&branch).is_some_and(|n| *n > 1) => {
-                Ok(self.issue(branch, Effect::Release, Vec::new(), HashSet::new()))
+                self.refuse_pinned(&plan.next)?;
+                let reachability = self.moves(Some(&current.head), Some(&head))?;
+                let effect = Effect::Select {
+                    head: Some(head),
+                    next: plan.next,
+                    removed: plan.removed,
+                };
+                Ok(self.issue(branch, effect, reachability, Changed::Keys(plan.changed)))
             }
             HeadMove::Retire { branch } => {
-                let keys: Vec<K> = self.active(&branch)?.keys().cloned().collect();
-                let changed = keys.iter().cloned().collect();
-                let reachability = self.counts(Vec::new(), keys)?;
+                let current = self.active(&branch)?;
+                if current.holders > 1 {
+                    let changed = Changed::Keys(HashSet::new());
+                    return Ok(self.issue(branch, Effect::Release, Vec::new(), changed));
+                }
+                let changed = Changed::All(current.selection.fork());
+                let reachability = self.moves(Some(&current.head), None)?;
                 Ok(self.issue(branch, Effect::Retire, reachability, changed))
             }
         }
     }
 
-    /// Installs a plan whose move was published.
-    pub fn install(&mut self, plan: HeadMovePlan<B, H, K, C>) -> Result<(), HeadMoveDenial> {
+    /// Installs a plan whose move was published, returning the keys whose
+    /// Home-wide count fell from one or more to zero with it.
+    pub fn install(&mut self, plan: HeadMovePlan<B, H, K, C>) -> Result<Vec<K>, HeadMoveDenial> {
         if plan.epoch != self.epoch || !self.in_flight {
             self.poisoned = true;
             return Err(HeadMoveDenial::RebuildRequired);
@@ -258,39 +246,47 @@ where
             self.in_flight = false;
             return Err(HeadMoveDenial::HeadNotRetained);
         }
-        let replay = self.reachability.prepare_replay(plan.reachability);
-        match replay {
-            Ok(replay) => replay.install(),
-            Err(denial) => {
-                self.poisoned = true;
-                return Err(HeadMoveDenial::Reachability(denial));
-            }
+        let reclaimed = self.reclaimed(&plan);
+        let entering = match &plan.effect {
+            Effect::Select { next, .. } | Effect::Insert { next, .. } => Some(next),
+            _ => None,
+        };
+        if let Err(denial) = self.reachability.install(plan.reachability, entering) {
+            self.poisoned = true;
+            return Err(HeadMoveDenial::Reachability(denial));
         }
         match plan.effect {
-            Effect::Select { head, next } => {
-                if let Some(head) = head {
-                    self.retained.insert(head, next.fork());
+            Effect::Select { head, next, .. } => {
+                let head = head.expect("a headless plan was refused above");
+                self.retained.insert(head.clone(), next.fork());
+                if let Some(active) = self.branches.get_mut(&plan.branch) {
+                    active.head = head;
+                    active.selection = next;
                 }
-                self.branches.insert(plan.branch, next);
             }
             Effect::Insert { head, next } => {
-                self.retained.insert(head, next.fork());
-                self.holders.insert(plan.branch.clone(), 1);
-                self.branches.insert(plan.branch, next);
+                self.retained.insert(head.clone(), next.fork());
+                let active = Active {
+                    head,
+                    selection: next,
+                    holders: 1,
+                };
+                self.branches.insert(plan.branch, active);
             }
-            Effect::Retire => {
-                self.holders.remove(&plan.branch);
-                drop(self.branches.remove(&plan.branch));
+            Effect::Retire => drop(self.branches.remove(&plan.branch)),
+            Effect::Hold => {
+                if let Some(active) = self.branches.get_mut(&plan.branch) {
+                    active.holders += 1;
+                }
             }
-            Effect::Hold => *self.holders.entry(plan.branch).or_default() += 1,
             Effect::Release => {
-                if let Some(holders) = self.holders.get_mut(&plan.branch) {
-                    *holders -= 1;
+                if let Some(active) = self.branches.get_mut(&plan.branch) {
+                    active.holders -= 1;
                 }
             }
         }
         self.settle();
-        Ok(())
+        Ok(reclaimed)
     }
 
     /// The move was proven not to have been published.
@@ -306,28 +302,7 @@ where
         self.in_flight = false;
     }
 
-    /// Whether `head`'s selection is retained for navigation and forks.
-    pub fn is_retained(&self, head: &H) -> bool {
-        self.retained.contains_key(head)
-    }
-
-    /// Retains a head mapped from its authoritative rows, such as a commit
-    /// selected before the projection was installed.
-    pub fn retain(&mut self, head: H, selection: BranchSelection<K, C>) {
-        self.retained.entry(head).or_insert(selection);
-    }
-
-    /// Releases retained heads that history can no longer select.
-    pub fn release_heads<'a>(&mut self, heads: impl IntoIterator<Item = &'a H>)
-    where
-        H: 'a,
-    {
-        for head in heads {
-            self.retained.remove(head);
-        }
-    }
-
-    fn admit(&self) -> Result<(), HeadMoveDenial> {
+    pub(super) fn admit(&self) -> Result<(), HeadMoveDenial> {
         if self.poisoned {
             return Err(HeadMoveDenial::RebuildRequired);
         }
@@ -342,7 +317,7 @@ where
         self.in_flight = false;
     }
 
-    fn active(&self, branch: &B) -> Result<&BranchSelection<K, C>, HeadMoveDenial> {
+    fn active(&self, branch: &B) -> Result<&Active<H, K, C>, HeadMoveDenial> {
         self.branches
             .get(branch)
             .ok_or(HeadMoveDenial::BranchNotActive)
@@ -355,13 +330,13 @@ where
         }
     }
 
-    fn counts(
-        &mut self,
-        added: Vec<K>,
-        removed: Vec<K>,
-    ) -> Result<Vec<ReachabilityChange<K>>, HeadMoveDenial> {
+    fn moves(
+        &self,
+        from: Option<&H>,
+        to: Option<&H>,
+    ) -> Result<Vec<ReachabilityChange<H>>, HeadMoveDenial> {
         self.reachability
-            .plan_changes(added, removed)
+            .plan_move(from, to)
             .map_err(HeadMoveDenial::Reachability)
     }
 
@@ -369,8 +344,8 @@ where
         &mut self,
         branch: B,
         effect: Effect<H, K, C>,
-        reachability: Vec<ReachabilityChange<K>>,
-        changed: HashSet<K>,
+        reachability: Vec<ReachabilityChange<H>>,
+        changed: Changed<K, C>,
     ) -> HeadMovePlan<B, H, K, C> {
         self.in_flight = true;
         HeadMovePlan {
@@ -385,6 +360,14 @@ where
 
 #[path = "head_moves_contributions.rs"]
 mod contributions;
+#[path = "head_moves_plan.rs"]
+mod plan;
+#[path = "head_moves_rebuild.rs"]
+mod rebuild;
+use plan::Changed;
+pub use plan::HeadMovePlan;
+#[path = "head_moves_retention.rs"]
+mod retention;
 
 #[cfg(test)]
 #[path = "head_moves_tests.rs"]

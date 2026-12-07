@@ -378,9 +378,20 @@ the domain refusal grammar: lowercase ASCII, digits, `_`, `.` and `-`.
 
 ```rust,ignore
 let projection = WorthQueryCrossBranchProjection::<SlotsInUse>::declare(
-    CrossBranchInvariants::default().with(SlotCapacity),
+    CrossBranchInvariants::default()
+        .with(SlotCapacity)
+        .keyed_by(slot::SlotRow::COL.code)
+        .on_reclaim(|code| reclaimed.push(code.clone())),
 );
 ```
+
+`keyed_by(field)` names the global record each key belongs to: the record
+whose unique global `field` holds the key. Its entity must be the scope of the
+projection's `ability`; installing refuses `KeyScopeMismatch` otherwise.
+`on_reclaim` is told each key whose Home-wide reference count falls from one or
+more to zero, after the releasing move publishes. It runs on the settling
+thread and must not block or move heads, and a reopened Home does not repeat
+notifications.
 
 Declare the commit boundary as an invariant member that carries the
 projection as a configured value, then install the projection right after the
@@ -404,9 +415,38 @@ cross-branch refusal and leave the head unchanged; an undo or redo refusal is
 reachability change with the move in one WAL member; installing on a reopened
 Home rebuilds the projection from every live and archived branch head and
 checks it against that journal. The rebuild is authoritative: the returned
-`CrossBranchJournalCheck` counts keys whose journaled count it superseded,
+`CrossBranchJournalCheck` counts heads whose journaled branch count it superseded,
 which happens when a head moved while no projection was installed. A later undo, redo or fork that selects an
-older retained head maps that head's rows when it is first selected. See the [cross-branch court](../workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/application_home/global_substrate/cross_branch.rs).
+older retained head maps that head's rows when it is first selected.
+
+Principals read a key's cross-branch result through the global session:
+
+```rust,ignore
+let read = session.global().cross_branch(&projection, &code)?;
+let branches = read.referenced_by; // live branches referencing the key
+let total = read.output;            // the reduced output, if any branch contributes
+```
+
+The session's principal, and every forker of its environment, must hold the
+projection's ability on the key's global record. Otherwise the read refuses
+with `SessionGlobalDenial::CrossBranchDisclosureDenied`, decided before the
+projection is read, so the refusal is identical whether the key is referenced,
+unreferenced or names no record. A projection without `keyed_by` discloses to
+no principal.
+
+A key's global record is in the custody of the branches referencing the key.
+A global action that deletes it, `action(...).delete()`, refuses with
+`SessionGlobalDenial::StillReferencedByBranches(n)` while `n` live branches
+reference the key, and succeeds once none do. While the deletion publishes, a
+head move that would reference the key refuses with
+`cross_branch_key_retiring`.
+
+Reachability counts the active branches selecting each live head, so a fork
+changes one count whatever it inherits, and a commit maps only the entities it
+touched. A promotion is one merge commit of its target, so the target's new
+references are counted before the fork, discarded afterwards, releases its
+own: a promoted key is never reclaimed in between. See the
+[cross-branch court](../workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/application_home/global_substrate/cross_branch.rs).
 
 Seed global records and relations with
 `WorthQueryHomeConfig::with_global_initial_state`. Include the global principal

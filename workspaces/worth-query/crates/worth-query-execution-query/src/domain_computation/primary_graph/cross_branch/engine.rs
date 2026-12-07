@@ -1,5 +1,8 @@
 //! The installed projection: one admitted head move at a time, judged by every
 //! cross-branch invariant before the move can publish.
+use super::declared::{
+    CrossBranchInvariants, CrossBranchKeyScope, ErasedInvariant, Key, Output, ReclaimHandler,
+};
 use super::entry;
 use super::head_rows::ProjectedHeadLoader;
 use super::validated::ValidatedCommits;
@@ -9,7 +12,6 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use worth_query_declaration::facade::cross_branch_projection::{
     BranchContributionSet, ContributingBranch, CrossBranchGlobal, CrossBranchInvariantRefusal,
     CrossBranchProjectionChange, EntityId, WorthCrossBranchProjectionSpec,
-    WorthQueryCrossBranchInvariant,
 };
 use worth_relational::facade::history::{BranchId, CommitId};
 use worth_runtime_world::facade::{
@@ -18,9 +20,7 @@ use worth_runtime_world::facade::{
     WorldHeadMovePlan, WorldHeadMoveRefusal,
 };
 
-type Key<P> = <P as WorthCrossBranchProjectionSpec>::Key;
 type Contribution<P> = <P as WorthCrossBranchProjectionSpec>::Contribution;
-type Output<P> = <P as WorthCrossBranchProjectionSpec>::Output;
 pub(crate) type CrossBranchProjectionHeads<P> =
     CrossBranchHeads<BranchId, CompositeCommitIdentity, Key<P>, Contribution<P>>;
 /// One touched entity's mapped contribution after a commit.
@@ -38,42 +38,22 @@ pub trait CrossBranchGlobalPort: std::fmt::Debug + Send + Sync + RefUnwindSafe {
     fn with_global(&self, judge: &mut GlobalJudge<'_>) -> Result<(), CrossBranchInvariantRefusal>;
 }
 
-trait ErasedInvariant<P: WorthCrossBranchProjectionSpec>: Send + Sync + RefUnwindSafe {
-    fn admit(
-        &self,
-        changes: &[CrossBranchProjectionChange<Key<P>, Output<P>>],
-        global: &CrossBranchGlobal<'_>,
-    ) -> Result<(), CrossBranchInvariantRefusal>;
-}
-
-impl<P, I> ErasedInvariant<P> for I
-where
-    P: WorthCrossBranchProjectionSpec,
-    I: WorthQueryCrossBranchInvariant<Projection = P> + RefUnwindSafe,
-{
-    fn admit(
-        &self,
-        changes: &[CrossBranchProjectionChange<Key<P>, Output<P>>],
-        global: &CrossBranchGlobal<'_>,
-    ) -> Result<(), CrossBranchInvariantRefusal> {
-        WorthQueryCrossBranchInvariant::admit(self, changes, global)
-    }
-}
-
-struct State<P: WorthCrossBranchProjectionSpec> {
+pub(super) struct State<P: WorthCrossBranchProjectionSpec> {
     /// `None` until the Home installs the projection from its live heads.
-    heads: Option<CrossBranchProjectionHeads<P>>,
+    pub(super) heads: Option<CrossBranchProjectionHeads<P>>,
     /// Commits mapped once at validation, kept until each publishes.
     validated: ValidatedCommits<Vec<MappedEntity<P>>>,
 }
 
 /// A projection and its invariants, installed on one Home.
 pub struct WorthQueryCrossBranchProjection<P: WorthCrossBranchProjectionSpec> {
-    state: Mutex<State<P>>,
+    pub(super) state: Mutex<State<P>>,
     invariants: Vec<Box<dyn ErasedInvariant<P>>>,
-    global: std::sync::OnceLock<Arc<dyn CrossBranchGlobalPort>>,
+    pub(super) key_scope: Option<CrossBranchKeyScope<Key<P>>>,
+    reclaim: Option<ReclaimHandler<P>>,
+    pub(super) global: std::sync::OnceLock<Arc<dyn CrossBranchGlobalPort>>,
     loader: std::sync::OnceLock<ProjectedHeadLoader>,
-    this: Weak<Self>,
+    pub(super) this: Weak<Self>,
 }
 
 impl<P: WorthCrossBranchProjectionSpec> std::fmt::Debug for WorthQueryCrossBranchProjection<P> {
@@ -85,38 +65,18 @@ impl<P: WorthCrossBranchProjectionSpec> std::fmt::Debug for WorthQueryCrossBranc
     }
 }
 
-/// Collects the invariants installed with one projection.
-pub struct CrossBranchInvariants<P: WorthCrossBranchProjectionSpec>(
-    Vec<Box<dyn ErasedInvariant<P>>>,
-);
-
-impl<P: WorthCrossBranchProjectionSpec> Default for CrossBranchInvariants<P> {
-    fn default() -> Self {
-        Self(Vec::new())
-    }
-}
-
-impl<P: WorthCrossBranchProjectionSpec> CrossBranchInvariants<P> {
-    #[must_use]
-    pub fn with<I>(mut self, invariant: I) -> Self
-    where
-        I: WorthQueryCrossBranchInvariant<Projection = P> + RefUnwindSafe,
-    {
-        self.0.push(Box::new(invariant));
-        self
-    }
-}
-
 impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
     /// Declares the projection when its Home's program is configured. It
     /// judges nothing until the opened Home installs it from its heads.
-    pub fn declare(invariants: CrossBranchInvariants<P>) -> Arc<Self> {
+    pub fn declare(declared: CrossBranchInvariants<P>) -> Arc<Self> {
         Arc::new_cyclic(|this| Self {
             state: Mutex::new(State {
                 heads: None,
                 validated: ValidatedCommits::default(),
             }),
-            invariants: invariants.0,
+            invariants: declared.invariants,
+            key_scope: declared.key_scope,
+            reclaim: declared.reclaim,
             global: std::sync::OnceLock::new(),
             loader: std::sync::OnceLock::new(),
             this: this.clone(),
@@ -171,14 +131,6 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         Ok(())
     }
 
-    /// The current Home-wide count of branches referencing `key`.
-    pub fn referenced_by(&self, key: &Key<P>) -> usize {
-        self.state()
-            .heads
-            .as_ref()
-            .map_or(0, |heads| heads.reachability().referenced_by(key))
-    }
-
     fn plan(
         &self,
         state: &mut State<P>,
@@ -189,7 +141,7 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
             .as_mut()
             .ok_or(HeadMoveDenial::RebuildRequired)?;
         let branch = head_move.branch.clone();
-        let head = head_move.head.clone();
+        let head = head_move.head;
         match (&head_move.kind, head) {
             (WorldHeadMoveKind::Commit { relational }, Some(head)) => {
                 let mapped = relational
@@ -200,11 +152,14 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
             (WorldHeadMoveKind::Navigate | WorldHeadMoveKind::AdoptRoot, Some(head)) => {
                 heads.plan(HeadMove::Select { branch, head })
             }
-            (WorldHeadMoveKind::Fork { parent }, Some(head)) => heads.plan(HeadMove::Fork {
-                parent: parent.clone(),
-                branch,
-                head,
-            }),
+            (WorldHeadMoveKind::Fork { parent, inherits }, Some(head)) => {
+                heads.plan(HeadMove::Fork {
+                    parent: parent.clone(),
+                    branch,
+                    inherits: *inherits,
+                    head,
+                })
+            }
             (WorldHeadMoveKind::Root, Some(head)) => heads.plan(HeadMove::Root { branch, head }),
             _ => heads.plan(HeadMove::Retire { branch }),
         }
@@ -243,7 +198,12 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         &self,
         head_move: &WorldHeadMove,
     ) -> Result<(), CrossBranchInvariantRefusal> {
-        let (Some(head), Some(basis)) = (&head_move.head, &head_move.selected) else {
+        // A fork inherits its parent's head; its own head is new.
+        let head = match &head_move.kind {
+            WorldHeadMoveKind::Fork { inherits, .. } => Some(inherits),
+            _ => head_move.head.as_ref(),
+        };
+        let (Some(head), Some(basis)) = (head, &head_move.selected) else {
             return Ok(());
         };
         let known = self
@@ -256,7 +216,7 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         };
         let selection = loader.load::<P>(basis)?;
         if let Some(heads) = self.state().heads.as_mut() {
-            heads.retain(head.clone(), selection);
+            heads.retain(*head, selection);
         }
         Ok(())
     }
@@ -269,14 +229,20 @@ impl<P: WorthCrossBranchProjectionSpec> WorthQueryCrossBranchProjection<P> {
         let Some(heads) = state.heads.as_mut() else {
             return;
         };
-        match fate {
-            WorldHeadMoveFate::Published => drop(heads.install(plan)),
-            WorldHeadMoveFate::ProvenNoEffect => heads.abandon(plan),
-            WorldHeadMoveFate::Unresolved => heads.poison(),
-        }
+        let reclaimed = match fate {
+            WorldHeadMoveFate::Published => heads.install(plan).unwrap_or_default(),
+            WorldHeadMoveFate::ProvenNoEffect => return heads.abandon(plan),
+            WorldHeadMoveFate::Unresolved => return heads.poison(),
+        };
+        let Some(reclaim) = self.reclaim.as_ref().filter(|_| !reclaimed.is_empty()) else {
+            return;
+        };
+        // Told after the projection is released, so the handler may read it.
+        drop(state);
+        reclaimed.iter().for_each(reclaim);
     }
 
-    fn state(&self) -> MutexGuard<'_, State<P>> {
+    pub(super) fn state(&self) -> MutexGuard<'_, State<P>> {
         self.state.lock().unwrap_or_else(|error| error.into_inner())
     }
 }
@@ -303,7 +269,7 @@ where
             heads.abandon(plan);
             return Err(refusal(cause));
         }
-        let entry = entry::encode::<Key<P>>(plan.reachability());
+        let entry = entry::encode(plan.reachability());
         let owner = self.this.upgrade().expect("an admitting provider is alive");
         let commit = match head_move.kind {
             WorldHeadMoveKind::Commit { relational } => relational,
@@ -347,7 +313,7 @@ impl<P: WorthCrossBranchProjectionSpec + Send + Sync + 'static> WorldHeadMovePla
     }
 }
 
-fn reduce<P: WorthCrossBranchProjectionSpec>(
+pub(super) fn reduce<P: WorthCrossBranchProjectionSpec>(
     key: &Key<P>,
     contributions: Vec<(BranchId, Contribution<P>)>,
     global: &CrossBranchGlobal<'_>,
@@ -371,12 +337,16 @@ fn reduce<P: WorthCrossBranchProjectionSpec>(
     ))
 }
 
-fn denial(cause: HeadMoveDenial) -> CrossBranchInvariantRefusal {
+pub(super) fn denial(cause: HeadMoveDenial) -> CrossBranchInvariantRefusal {
     let (code, detail) = match cause {
         HeadMoveDenial::EpochConflict => {
             ("substrate_epoch_conflict", "another head move is settling")
         }
         HeadMoveDenial::RebuildRequired => ("cross_branch_rebuild_required", "reopen the Home"),
+        HeadMoveDenial::KeyPinned => (
+            "cross_branch_key_retiring",
+            "a global record this move would reference is being deleted",
+        ),
         _ => (
             "cross_branch_inconsistent",
             "the head move does not match the installed heads",
