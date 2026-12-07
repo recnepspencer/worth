@@ -5,7 +5,9 @@
 //! reopens with the head's names and keeps the undone ones for a redo.
 use crate::cost::relational::composed_world::World;
 use worth_execution::{CancellationToken, ExecutionRequest, SerialMemoryBudget, SerialRequest};
-use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
+use worth_relational::facade::branch::{
+    AdmittedRelationalBranchBasis, RelationalBranchNavigationDenial, RelationalBranchTransitionStop,
+};
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::lineage::{
     PersistentNameKey, PersistentNameResolution, PersistentNameSelection, PersistentNameTarget,
@@ -267,10 +269,6 @@ fn select_earlier_fork_commit(checkpoint_while_undone: bool) {
 
 #[test]
 fn a_retained_commit_from_a_deleted_branch_cannot_replace_naming() {
-    use worth_relational::facade::branch::{
-        RelationalBranchNavigationDenial, RelationalBranchTransitionStop,
-    };
-
     let world = World::new();
     world.authored(&world.main(), &["base".into()]);
     let main = world.main();
@@ -290,14 +288,90 @@ fn a_retained_commit_from_a_deleted_branch_cannot_replace_naming() {
         .branch_identity(selected.identity().branch_id())
         .is_err());
 
-    assert!(matches!(
-        lifecycle.navigate_branch(&execution, &main, &selected),
-        Err(RelationalBranchTransitionStop::Denied(
-            RelationalBranchNavigationDenial::NamingUnavailable
-        ))
-    ));
+    assert_naming_navigation_refused(&world, &main, &selected);
     let unchanged = world.main();
     assert_eq!(unchanged.reference(), main.reference());
     assert_eq!(live(&world, &unchanged, "base"), base);
     assert!(base.is_some());
+}
+
+#[test]
+fn an_earlier_live_fork_commit_cannot_be_selected_as_undo() {
+    refuse_earlier_fork_commit(false);
+}
+
+#[test]
+fn an_earlier_deleted_fork_commit_cannot_be_selected_as_undo() {
+    refuse_earlier_fork_commit(true);
+}
+
+fn refuse_earlier_fork_commit(delete_source: bool) {
+    let world = World::new();
+    world.authored(&world.main(), &["base".into()]);
+    let side = world.fork("side");
+    world.authored(&side, &["incoming".into()]);
+    let earlier = world.branch("side");
+    world.authored(&world.main(), &["main-only".into()]);
+    let main = world.main();
+    assert!(earlier.observation().commit_id() < main.observation().commit_id());
+    if delete_source {
+        let host = host();
+        world
+            .runtime
+            .owner_component_services()
+            .lifecycle_port()
+            .delete_branch(&ExecutionRequest::serial(&host), earlier.identity())
+            .unwrap();
+        assert!(world
+            .runtime
+            .branch_identity(earlier.identity().branch_id())
+            .is_err());
+    }
+
+    assert_naming_navigation_refused(&world, &main, &earlier);
+    assert_eq!(
+        names(&world, &world.main(), &["base", "main-only", "incoming"]),
+        [true, true, false]
+    );
+}
+
+#[test]
+fn selecting_a_fork_commit_cannot_redo_the_abandoned_main_commit() {
+    let world = World::new();
+    world.authored(&world.main(), &["base".into()]);
+    let base = world.main();
+    let side = world.fork("side");
+    world.authored(&side, &["incoming".into()]);
+    let incoming = world.branch("side");
+    world.authored(&world.main(), &["abandoned".into()]);
+    let abandoned = world.main();
+    let undone = navigate(&world, &abandoned, &base);
+    let selected = navigate(&world, &undone, &incoming);
+    assert!(selected.observation().commit_id() < abandoned.observation().commit_id());
+
+    assert_naming_navigation_refused(&world, &selected, &abandoned);
+    assert_eq!(
+        names(&world, &world.main(), &["base", "incoming", "abandoned"]),
+        [true, true, false]
+    );
+}
+
+fn assert_naming_navigation_refused(
+    world: &World,
+    expected: &AdmittedRelationalBranchBasis,
+    target: &AdmittedRelationalBranchBasis,
+) {
+    let host = host();
+    let moved = world
+        .runtime
+        .owner_component_services()
+        .lifecycle_port()
+        .navigate_branch(&ExecutionRequest::serial(&host), expected, target);
+    assert!(matches!(
+        moved,
+        Err(RelationalBranchTransitionStop::Denied(
+            RelationalBranchNavigationDenial::NamingUnavailable
+        ))
+    ));
+    assert_eq!(world.main().reference(), expected.reference());
 }

@@ -221,6 +221,13 @@ impl RelationalRuntime {
         let (from, to) = (commit(head), commit(target));
         let naming = self.lineage.naming_basis_binding();
         let source = if to <= from {
+            if !self
+                .history
+                .is_first_parent_ancestor(execution, to, from)
+                .map_err(|_| Denial::NamingUnavailable)?
+            {
+                return Err(Denial::NamingUnavailable);
+            }
             None
         } else {
             let tip = naming.navigation_tip(branch);
@@ -236,7 +243,6 @@ impl RelationalRuntime {
             } else {
                 match inherited_from {
                     Some(source) if self.history.branch_cell(source).is_some() => Some(source),
-                    None if tip.is_none() => None,
                     _ => return Err(Denial::NamingUnavailable),
                 }
             }

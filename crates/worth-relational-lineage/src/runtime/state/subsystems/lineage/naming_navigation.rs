@@ -156,9 +156,6 @@ impl LineageState {
             )?);
             return Ok(prepared);
         }
-        if retained.is_none() && to > from {
-            return Ok(prepared);
-        }
         let lead = match retained {
             Some(lead) => lead.separate(),
             None => NamingLead {
