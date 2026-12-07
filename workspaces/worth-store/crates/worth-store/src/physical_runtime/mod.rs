@@ -40,7 +40,10 @@ mod recovery_yieldpoint;
 mod resource_lifecycle;
 mod root_admission;
 mod runtime;
-mod shutdown;
+#[path = "shutdown/mod.rs"]
+pub(in crate::physical_runtime) mod shutdown;
+#[path = "shutdown.rs"]
+mod shutdown_coordinator;
 pub mod stability;
 #[cfg(test)]
 mod terminal_head_retirement_fixture;
@@ -194,11 +197,8 @@ pub use integrity::{
     PhysicalIntegrityScrubCounters, PhysicalIntegrityScrubDeferral,
     PhysicalIntegrityScrubRequestDenial, PhysicalIntegrityScrubResume,
     PhysicalIntegrityScrubSource, PhysicalIntegrityScrubTarget,
-    PhysicalIntegrityScrubWindowObservation,
-};
-pub use integrity::{
-    PhysicalRootProtocolRoute, ResidentAdmissionCounters, RootProtocolAdmissionDenial,
-    RootProtocolRouteCounters,
+    PhysicalIntegrityScrubWindowObservation, PhysicalRootProtocolRoute, ResidentAdmissionCounters,
+    RootProtocolAdmissionDenial, RootProtocolRouteCounters,
 };
 pub(in crate::physical_runtime) use integrity::{
     ResidentAdmissionCounterCells, RootProtocolRouteCounterCells,
@@ -307,7 +307,9 @@ pub use recovery_yieldpoint::{
     PhysicalRecoveryYieldpointWaitResult,
 };
 pub use runtime::AdmittedPhysicalRuntime;
-pub use shutdown::{AbortedRuntime, ClosedRuntime};
+pub use shutdown::{
+    AbortedRuntime, ClosedRuntime, ShutdownFenceDenial, ShutdownFlushPolicy, ShutdownReport,
+};
 pub use stability::{
     PhysicalCheckpointReadProtectionDenial, PhysicalProtectedRootObservation,
     PhysicalReadProtectionDenial, PhysicalReadProtectionDisposition,
