@@ -23,6 +23,7 @@ impl RecordPublicationDirector {
         media: &QualifiedFilesystemMedia,
         ports: &RecordFramePorts,
         lifecycle: Arc<crate::physical_runtime::lifecycle::LifecycleState>,
+        recovering: bool,
     ) -> Result<(), RecordAppendError> {
         let obligations = self.wal.recovered_copy_obligations();
         if obligations.is_empty() {
@@ -45,6 +46,15 @@ impl RecordPublicationDirector {
             return Err(damaged());
         }
         let publication = recovered.publication();
+        let ahead_of_root = publication
+            .is_some_and(|(generation, _)| generation > self.root_owner.snapshot().0.generation());
+        if ahead_of_root && !recovering {
+            return Err(damaged());
+        }
+        let pending = publication.filter(|_| ahead_of_root);
+        if pending.is_some() && recovered.resolution().is_some() {
+            return Err(damaged());
+        }
         // Only an unresolved staging arena is bounded by this old range.
         // Published or durably cancelled arenas may later grow through reuse.
         if publication.is_none() && recovered.resolution().is_none() {
@@ -69,7 +79,9 @@ impl RecordPublicationDirector {
             .root_owner
             .protect_recovered_copy_source(&source)
             .map_err(|_| damaged())?;
-        let (destination, physical_growth) = if let Some((generation, _)) = publication {
+        let (destination, physical_growth) = if let Some((generation, _)) =
+            publication.filter(|_| pending.is_none())
+        {
             let published = self.load_copy_root(generation, media, ports)?;
             if self.bootstrap_extent_source(
                 &published,
@@ -110,7 +122,11 @@ impl RecordPublicationDirector {
                 .reserve_retained_bytes(intent.destination().arena_range().length())
                 .map_err(|_| damaged())?;
             (
-                CopyDestination::Deferred(intent.destination().arena_range()),
+                if pending.is_some() {
+                    CopyDestination::PendingPublication
+                } else {
+                    CopyDestination::Deferred(intent.destination().arena_range())
+                },
                 Some(growth),
             )
         };
@@ -138,7 +154,9 @@ impl RecordPublicationDirector {
             carrier_alive: false,
             publication_lsn: publication.map(|(_, lsn)| lsn),
             resolved: false,
-            published_root: publication.map(|(generation, _)| generation),
+            published_root: publication
+                .filter(|_| pending.is_none())
+                .map(|(generation, _)| generation),
             resolution,
             inspection: false,
             drained: false,

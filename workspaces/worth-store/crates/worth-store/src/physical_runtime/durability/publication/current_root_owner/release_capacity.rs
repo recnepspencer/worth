@@ -15,10 +15,11 @@ mod commit;
 mod event;
 mod heads;
 mod no_release;
+mod pending_batch;
 #[cfg(feature = "recovery-runtime-owner")]
 mod pending_wal;
-#[cfg(any(test, feature = "recovery-runtime-owner"))]
 mod reopen;
+mod replay;
 #[cfg(feature = "recovery-runtime-owner")]
 pub(in crate::physical_runtime) use reopen::RecoveredReleaseLedgerDenial;
 mod snapshot;

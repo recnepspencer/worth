@@ -268,6 +268,12 @@ pub(in crate::physical_runtime) fn open(
             let checkpoint = crate::physical_runtime::durability::reopen_binding_compaction(
                 runtime.record_serving_media(),
             );
+            if let (Some(recovery), Ok(checkpoint)) = (&mut recovery, &checkpoint) {
+                match crate::physical_runtime::recovery::release_checkpoint::ReleaseCheckpoint::select(checkpoint, &state) {
+                    Ok(selected) => recovery.release_checkpoint = selected,
+                    Err(reason) => return TransitionOutcome::denied(RecordStoreOpenDenial::new(runtime, reason)).into(),
+                }
+            }
             let candidate =
                 clean_custody::prepare(recovered_checkpoint_custody.is_some(), &checkpoint, &state);
             let recovered = match recovered_custody::prepare(
@@ -277,6 +283,7 @@ pub(in crate::physical_runtime) fn open(
                 &state,
                 &residency,
                 &mut bootstrap_allocation,
+                recovery.as_deref(),
             ) {
                 Ok(prepared) => prepared,
                 Err(reason) => {

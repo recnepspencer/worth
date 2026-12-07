@@ -16,13 +16,16 @@ pub(super) fn prepare(
     state: &RecordServingState,
     residency: &PhysicalResidencyOwner,
     grant: &mut OperationAllocationGrant,
+    recovery: Option<&crate::physical_runtime::recovery::RecoveryOpen>,
 ) -> Result<Option<PreparedRecoveredCheckpointCustody>, RecordBootstrapDenial> {
     let Some(custody) = custody else {
-        // A tier-anchored root opens without C.8 only through clean tier
-        // custody; a release custody head always requires C.8.
+        let restored_tier = recovery
+            .and_then(|open| open.release_checkpoint.as_ref())
+            .is_some_and(|checkpoint| checkpoint.tier.is_some());
         return if (state.current_root.tier_epoch_anchor().is_some()
-            && !clean.requires_clean_custody())
-            || state.current_root.release_custody_head_root().is_some()
+            && !clean.requires_clean_custody()
+            && !restored_tier)
+            || recovery.is_none() && state.current_root.release_custody_head_root().is_some()
         {
             Err(RecordBootstrapDenial::RecoveredCheckpointCustodyMismatch)
         } else {

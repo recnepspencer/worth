@@ -9,7 +9,6 @@ use worth_store_physical_format::{
 };
 
 use super::RecordPublicationDirector;
-use crate::physical_runtime::record_serving::planning::batch_placement::append_operation_allocation_bytes;
 use crate::physical_runtime::record_serving::planning::inline_plan_failure::admitted_generation;
 use crate::physical_runtime::record_serving::planning::inline_segment_plan::WorkingSegment;
 use crate::physical_runtime::record_serving::planning::published_segment_reuse::{
@@ -22,7 +21,7 @@ use crate::physical_runtime::record_serving::{
 };
 use crate::physical_runtime::{
     durability::{PreparedPhysicalDataFrame, PreparedPhysicalDataPlan, RetiredArtifact},
-    CertifiedPriorPageBasis, PhysicalDataFrameIdentity, PreparedPhysicalMutation,
+    CertifiedPriorPageBasis, PhysicalDataFrameIdentity,
 };
 
 pub(super) struct SelectedPage {
@@ -38,23 +37,15 @@ pub(super) struct SelectedPage {
 impl RecordPublicationDirector {
     pub(super) fn build_rewrite_page_span(
         &self,
-        prepared: &PreparedPhysicalMutation,
+        plan: super::rewrite_anchor::InlineRewritePlan,
     ) -> Result<(PreparedPhysicalDataPlan, PreparedPhysicalRootProjection), RecordAppendError> {
-        let pages = prepared.rewrite_pages();
+        let pages = plan.pages;
         let page_bytes = u64::from(self.format.declaration().page_size().bytes());
         let source_bytes = page_bytes * u64::from(pages);
         let runtime = self.runtime.upgrade().ok_or(RecordAppendError::Denied(
             RecordAppendDenial::PublicationAuthorityReleased,
         ))?;
-        let batch = prepared.duplicate_prepared_batch();
-        let allocation_bytes = append_operation_allocation_bytes(
-            self.format,
-            prepared.placement(),
-            &batch,
-            None,
-            false,
-        )
-        .max(source_bytes);
+        let allocation_bytes = plan.allocation_bytes.max(source_bytes);
         let allocation = self
             .residency
             .begin_foreground_write_operation(
@@ -64,10 +55,10 @@ impl RecordPublicationDirector {
                 RecordAppendError::Denied(RecordAppendDenial::from_residency(denial))
             })?;
         let (current_root, current_free_space) = self.root_owner.snapshot();
-        if current_root.generation() != prepared.source_root_generation() {
+        if current_root.generation() != plan.source_root_generation {
             return Err(damaged());
         }
-        let last = super::rewrite_anchor::resolve(self, prepared, &allocation, &current_root)?;
+        let last = plan.resolve(self, &allocation, &current_root)?;
         let (segment, _) = load_published_segment(
             ReusableSegmentContext {
                 allocation: &allocation,
@@ -76,7 +67,7 @@ impl RecordPublicationDirector {
                 access: self.access,
                 current_root: &current_root,
                 current_free_space: &current_free_space,
-                placement: prepared.placement(),
+                placement: plan.placement,
             },
             Some(last),
         )?;
@@ -215,7 +206,7 @@ impl RecordPublicationDirector {
                     RecordAppendDenial::RootGenerationExhausted,
                 ))?;
         let rewrite = PhysicalRewriteRedo::new(
-            prepared.request_fingerprint().bytes(),
+            plan.fingerprint,
             [0; 32],
             current_root.generation(),
             page_entry.data_generation(),
@@ -233,7 +224,7 @@ impl RecordPublicationDirector {
         .ok_or_else(damaged)?;
         self.root_owner
             .hold_rewrite_candidate(
-                prepared.mutation_identity(),
+                plan.mutation,
                 RecordArtifactFile::Segment {
                     segment: segment.segment.segment_id().get(),
                     generation: segment.segment.generation().get(),
@@ -245,7 +236,7 @@ impl RecordPublicationDirector {
         // span covered every frame the root still reads from it.
         if displaces_source {
             self.root_owner.note_displaced(
-                prepared.mutation_identity(),
+                plan.mutation,
                 current_root.generation(),
                 RetiredArtifact::Segment {
                     segment: segment.segment.segment_id().get(),
@@ -271,8 +262,8 @@ impl RecordPublicationDirector {
             root_publication_allocation_bytes: NonZeroU64::new(source_bytes).ok_or_else(damaged)?,
             source_root: current_root,
             blob_reuse_source_fence: false,
-            manifest_capacity_transition: prepared.manifest_capacity_transition(),
-            placement: prepared.placement(),
+            manifest_capacity_transition: plan.capacity_transition,
+            placement: plan.placement,
             records,
             drop_records: Default::default(),
             inserted_records: 0,

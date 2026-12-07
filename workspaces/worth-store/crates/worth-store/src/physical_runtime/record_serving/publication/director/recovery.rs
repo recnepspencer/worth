@@ -1,7 +1,3 @@
-use std::num::{NonZeroU64, NonZeroUsize};
-
-use worth_proof::NonEmpty;
-use worth_store_buffer_pool::PhysicalResidencyPool;
 use worth_store_physical_format::{
     DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest, RecordArtifactFile,
 };
@@ -12,18 +8,10 @@ use crate::physical_runtime::{
         PhysicalRootPublicationIdentity,
     },
     record_serving::{
-        planning::{
-            merge_settled_root_projections,
-            rebased_root::{project_settled_root, RootRebaseContext},
-        },
+        planning::rebased_root::{project_settled_root, RootRebaseContext},
         publication::RootSelectionTail,
-        residency::frame_ports::{
-            CandidateFrame, CandidateFrameCoordinate, CandidateFrameDeclaration,
-            CandidateFrameRole, CandidateFrameSet,
-        },
-        StagedCandidateFrame,
     },
-    recovery::replay_wal::RedoMember,
+    recovery::replay_wal::{RedoMember, RedoPayload},
     AdmittedRecordPlacementPolicy, CompletedPhysicalMutationFact, PhysicalDurabilityGroupBasis,
     RecordAppendObservation, RecoveryFailureKind, RecoveryMediaReason,
     RecoveryReplayReason as Replay,
@@ -36,15 +24,19 @@ use super::{
 };
 use crate::physical_runtime::integrity::CarriedManifestFrames;
 
+mod data;
+mod group_projection;
 mod projection;
+mod release;
+mod rewrite;
+mod selected_release;
 mod staging_failure;
-use staging_failure::{
-    append, append_denial, arena as arena_failure, settlement, stage_frame, StagingFailure,
-};
+use staging_failure::{append, append_denial, settlement, StagingFailure};
 
 pub(in crate::physical_runtime) struct AppliedWal {
     pub(in crate::physical_runtime) frames: u64,
     pub(in crate::physical_runtime) bytes: u64,
+    pub(in crate::physical_runtime) blob_drops: usize,
 }
 
 impl RecordPublicationDirector {
@@ -73,33 +65,30 @@ impl RecordPublicationDirector {
 
     pub(in crate::physical_runtime) fn stage_recovered_wal(
         &self,
+        serving: &crate::physical_runtime::ServingPhysicalRuntime,
         placement: AdmittedRecordPlacementPolicy,
         members: Vec<RedoMember>,
         checkpoint_cutoff: Option<u64>,
     ) -> Result<AppliedWal, RecoveryFailureKind> {
         let frames = members.len() as u64;
         let mut bytes = 0;
+        let mut blob_drops = 0;
         for group in members.chunk_by(|left, right| {
             left.binding.group().group_identity() == right.binding.group().group_identity()
         }) {
             let first = &group[0];
             let group_bytes = group.iter().map(|member| member.encoded_bytes).sum();
-            self.stage_recovered_group(placement, group, group_bytes)
+            let completions = self
+                .stage_recovered_group(serving, placement, group, group_bytes)
                 .map_err(|failure| failure.report(first))?;
             bytes += group_bytes;
-            for member in group {
+            for (member, completion) in group.iter().zip(completions) {
+                blob_drops += completion.blob_drops;
                 let fact = CompletedPhysicalMutationFact::from_persisted_terminal(
                     &member.binding,
-                    member
-                        .projection
-                        .frames()
-                        .map_or(0, |frames| frames.len() as u32),
-                    member.projection.source_root_generation() + 1,
-                    member
-                        .projection
-                        .record_identities()
-                        .to_vec()
-                        .into_boxed_slice(),
+                    completion.frames,
+                    member.payload.source_root_generation() + 1,
+                    completion.records,
                     RecordAppendObservation::unobserved_recovery(),
                 );
                 // This registry belongs to the unpublished runtime. A denial
@@ -115,63 +104,57 @@ impl RecordPublicationDirector {
             .unwrap_or_else(|e| e.into_inner())
             .allocation_frontier =
             crate::physical_runtime::record_serving::RecordAllocationFrontier::new(&free);
-        Ok(AppliedWal { frames, bytes })
+        Ok(AppliedWal {
+            frames,
+            bytes,
+            blob_drops,
+        })
     }
 
     fn stage_recovered_group(
         &self,
+        serving: &crate::physical_runtime::ServingPhysicalRuntime,
         placement: AdmittedRecordPlacementPolicy,
         group: &[RedoMember],
         wal_bytes: u64,
-    ) -> Result<(), StagingFailure> {
+    ) -> Result<Vec<group_projection::RecoveredCompletion>, StagingFailure> {
         let (base, current_free_space) = self.root_owner.snapshot();
         let first = &group[0];
+        let capacity = match &first.payload {
+            RedoPayload::Projection { projection, .. } => {
+                projection.root_state().successor_manifest_capacity()
+            }
+            RedoPayload::Rewrite(_) => base.node_capacity(),
+        };
         let placement = placement
-            .with_reopened_manifest_capacity(
-                first.projection.root_state().successor_manifest_capacity(),
-            )
+            .with_reopened_manifest_capacity(capacity)
             .ok_or(Replay::ManifestCapacity)?;
         let runtime = self
             .runtime
             .upgrade()
             .ok_or(StagingFailure::Media(RecoveryMediaReason::RuntimeReleased))?;
-        let projected = group
-            .iter()
-            .map(|member| projection::reconstruct(member, &base, placement))
-            .collect::<Result<Vec<_>, _>>()?;
-        let projected = NonEmpty::try_from_vec(projected).map_err(|_| Replay::EmptyGroup)?;
-        let (mut prepared, allocation_bytes) = merge_settled_root_projections(projected)
-            .map_err(|(_, failure)| Replay::GroupProjection(failure.cause()))?
-            .into_parts();
+        let group_projection::RecoveredGroupProjection {
+            mut prepared,
+            allocation_bytes,
+            rewrite_data,
+            completions,
+            growth,
+            retain_history_root,
+            retain_source_root,
+        } = self.project_recovered_group(serving, &base, placement, group)?;
         let allocation = self
             .residency
             .begin_foreground_write_operation(allocation_bytes)
             .map_err(StagingFailure::Residency)?;
-        if prepared.placements.values().any(|placement| {
-            matches!(
-                placement,
-                worth_store_physical_format::CurrentPhysicalRecordPlacement::Extent(_)
-            )
-        }) {
-            let arena = self
-                .arena_allocation_owner(&allocation, placement, &current_free_space)
-                .map_err(|failure| append(Replay::ArenaReservation, failure))?;
-            for placed in prepared.placements.values() {
-                if let worth_store_physical_format::CurrentPhysicalRecordPlacement::Extent(placed) =
-                    placed
-                {
-                    prepared.arena_reservations.push(
-                        crate::physical_runtime::record_serving::arena::ArenaReservation::restore(
-                            &arena,
-                            placed.arena_range(),
-                        )
-                        .map_err(arena_failure)?,
-                    );
-                }
-            }
-        }
+        self.restore_recovered_arena_reservations(
+            &allocation,
+            placement,
+            &current_free_space,
+            &mut prepared,
+        )?;
         let candidate = super::super::append::next_nonzero_random()
             .map_err(|_| StagingFailure::Media(RecoveryMediaReason::IdentityEntropyUnavailable))?;
+        self.verify_replay_head_path(&allocation, &prepared)?;
         let capacity_transition = prepared.manifest_capacity_transition;
         let basis = PhysicalDurabilityGroupBasis::reopened(&first.binding, wal_bytes);
         let identity = PhysicalRootPublicationIdentity::from_settled_group(
@@ -205,6 +188,9 @@ impl RecordPublicationDirector {
             },
         )
         .map_err(|(_, failure)| append(Replay::BuildSuccessor, failure))?;
+        self.root_owner
+            .restore_release_step(first, &plan.manifest, self.format.declaration())
+            .map_err(staging_failure::release)?;
         let tail = RootSelectionTail::new(
             self.durability.store_identity(),
             self.format.declaration(),
@@ -217,7 +203,7 @@ impl RecordPublicationDirector {
             .committed_root_frame_set()
             .map_err(|failure| append_denial(Replay::RootFrameSet, failure))?;
         self.residency.discard_recovery_candidate_frames(&frame_set);
-        let mut frames = self.stage_recovery_data(group, plan.generation)?;
+        let mut frames = self.stage_recovery_data(group, rewrite_data.as_ref(), plan.generation)?;
         let (root_frames, carried) = match (|| {
             let mut session = self
                 .residency
@@ -252,6 +238,9 @@ impl RecordPublicationDirector {
                 .end_exclusive()
                 .get(),
             wal_bytes,
+            candidate_mutations: growth,
+            retain_history_root,
+            retain_source_root,
         };
         self.root_owner
             .install_committed_root(CommittedRootInstallation {
@@ -270,64 +259,13 @@ impl RecordPublicationDirector {
                 transition,
             })
             .map_err(|(installation, _)| {
-                discard(installation.delta.frames, Replay::InstallSuccessor.into())
-            })
-    }
-
-    fn stage_recovery_data(
-        &self,
-        group: &[RedoMember],
-        generation: u64,
-    ) -> Result<Vec<StagedCandidateFrame>, StagingFailure> {
-        let mut inputs = Vec::new();
-        let mut declarations = Vec::new();
-        for member in group {
-            for frame in member
-                .projection
-                .frames()
-                .ok_or(Replay::CopySourceRequired)?
-            {
-                let target = frame.coordinate();
-                let coordinate = CandidateFrameCoordinate::new(target.artifact(), target.offset());
-                let role = match target.artifact() {
-                    RecordArtifactFile::Segment { .. } => CandidateFrameRole::InlinePage,
-                    RecordArtifactFile::ExtentArena { .. } => CandidateFrameRole::ExtentChunk,
-                    _ => return Err(Replay::InvalidDataTarget.into()),
-                };
-                let declaration = CandidateFrameDeclaration::new(role, coordinate, target.length())
-                    .ok_or(Replay::InvalidDataDeclaration)?;
-                inputs.push((role, coordinate, frame.bytes()));
-                declarations.push(declaration);
-            }
-        }
-        let Some(count) = NonZeroUsize::new(declarations.len()) else {
-            return Ok(Vec::new());
-        };
-        let set =
-            CandidateFrameSet::new(generation, declarations).ok_or(Replay::InvalidFrameSet)?;
-        let bytes = PhysicalResidencyPool::candidate_batch_operation_bytes(count)
-            .and_then(|metadata| metadata.get().checked_add(set.total_frame_bytes()))
-            .and_then(NonZeroU64::new)
-            .ok_or(Replay::FrameBudgetOverflow)?;
-        let allocation = self
-            .residency
-            .begin_foreground_write_operation(bytes)
-            .map_err(StagingFailure::Residency)?;
-        let mut session = self
-            .residency
-            .begin_candidate_publication(&allocation, set)
-            .map_err(|failure| append_denial(Replay::InvalidFrameSet, failure))?;
-        let mut frames = Vec::new();
-        for (role, coordinate, frame) in inputs {
-            match session.stage_frame(CandidateFrame::new(role, coordinate, frame.to_vec())) {
-                Ok(frame) => frames.push(frame),
-                Err(failure) => return Err(discard(frames, stage_frame(failure))),
-            }
-        }
-        if session.require_complete().is_err() {
-            return Err(discard(frames, Replay::IncompleteData.into()));
-        }
-        Ok(frames)
+                discard(
+                    installation.delta.frames,
+                    StagingFailure::from(Replay::InstallSuccessor),
+                )
+            })?;
+        release::verify_recovered_drop_frames(serving, first)?;
+        Ok(completions)
     }
 }
 

@@ -10,9 +10,49 @@ pub(super) fn wal_directory() -> ArtifactTreeDirectory {
         .expect("the Store-owned WAL directory is portable")
 }
 
+pub(super) enum RetainedSegments {
+    Nonempty(
+        Vec<WalSegmentArtifactIdentity>,
+        Option<super::trailing_empty_segment::TrailingEmptySegment>,
+    ),
+    Empty(Option<super::trailing_empty_segment::TrailingEmptySegment>),
+}
+
+pub(super) fn admit_segments(
+    tree: &ArtifactTreeMedia<'_>,
+    directory: &ArtifactTreeDirectory,
+    policy: PhysicalWalPolicy,
+    mut recovery: Option<&mut WalReplay>,
+) -> Result<RetainedSegments, PhysicalWalOpenFailure> {
+    let names = list_segments(tree, directory, policy, recovery.as_deref_mut())?;
+    if names.is_empty() {
+        return Ok(RetainedSegments::Empty(None));
+    }
+    let mut segments = names
+        .iter()
+        .map(|name| {
+            WalSegmentArtifactIdentity::parse(name)
+                .ok_or(PhysicalWalOpenFailure::NonCanonicalArtifact)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    segments.sort_unstable();
+    let empty = super::trailing_empty_segment::separate(tree, directory, &mut segments)?;
+    if segments.is_empty() {
+        if let Some(replay) = recovery {
+            replay.location = (
+                worth_store_physical_format::wal::WAL_ORIGIN.segment().get(),
+                0,
+            );
+        }
+        Ok(RetainedSegments::Empty(empty))
+    } else {
+        Ok(RetainedSegments::Nonempty(segments, empty))
+    }
+}
+
 /// Inspect the WAL namespace under the media lease. Recovery carries a
 /// missing directory until all read-only checks have passed.
-pub(super) fn list_segments(
+fn list_segments(
     tree: &ArtifactTreeMedia<'_>,
     directory: &ArtifactTreeDirectory,
     policy: PhysicalWalPolicy,

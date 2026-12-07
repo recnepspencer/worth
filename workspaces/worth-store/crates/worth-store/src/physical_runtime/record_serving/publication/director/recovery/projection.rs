@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use worth_store_physical_format::{
     DerivedFamilyRootDirectoryBinding, DurablePhysicalRootManifest, IndexedThroughBlobPublication,
-    PersistedPhysicalRecoveryOperation, SegmentPageKey,
+    PersistedPhysicalRecoveryOperation, PersistedPhysicalRecoveryProjection, SegmentPageKey,
 };
 
 use crate::physical_runtime::{
@@ -10,7 +10,6 @@ use crate::physical_runtime::{
         inline_segment_plan::InlineSegmentAllocation,
         prepared_root_projection::RecordAnchorAdvanceSet, PreparedPhysicalRootProjection,
     },
-    recovery::replay_wal::RedoMember,
     AdmittedRecordPlacementPolicy, PhysicalManifestCapacityTransition,
     RecoveryReplayReason as Replay,
 };
@@ -19,12 +18,11 @@ use crate::physical_runtime::{
 /// by the durable WAL member. The live projection merger checks the group's
 /// overlap rules before any successor is staged.
 pub(super) fn reconstruct(
-    member: &RedoMember,
+    projection: &PersistedPhysicalRecoveryProjection,
     base: &DurablePhysicalRootManifest,
     placement: AdmittedRecordPlacementPolicy,
 ) -> Result<PreparedPhysicalRootProjection, Replay> {
     use PersistedPhysicalRecoveryOperation as Operation;
-    let projection = &member.projection;
     let state = projection.root_state();
     if projection.source_root_generation() != base.generation()
         || state.successor_manifest_capacity() != placement.manifest_capacity().get()
@@ -55,7 +53,11 @@ pub(super) fn reconstruct(
         blob_reuse_source_fence: matches!(projection.operation(), Operation::ChunkReused(_)),
         manifest_capacity_transition: transition,
         placement,
-        inserted_records: records.len() as u64,
+        inserted_records: if projection.frames().is_none() {
+            0
+        } else {
+            records.len() as u64
+        },
         records,
         drop_records: Default::default(),
         payload_manifests: projection
@@ -81,7 +83,8 @@ pub(super) fn reconstruct(
         last_inline_record: state.last_inline_record(),
         last_inline_segment: state.last_inline_segment(),
         observation: Default::default(),
-        requires_maintenance_protocol: base.requires_maintenance_protocol(),
+        requires_maintenance_protocol: projection.frames().is_none()
+            && !projection.operation().is_terminal_release_head_retired(),
     };
     apply_operation(&mut prepared, projection.operation())?;
     Ok(prepared)
@@ -129,10 +132,9 @@ fn apply_operation(
             );
             prepared.release_anchored_records(advance.released());
         }
-        Operation::RecordsDropped { .. } | Operation::TerminalReleaseHeadRetired(_) => {
-            return Err(Replay::ReleaseCustodyRequired);
-        }
-        Operation::None
+        Operation::RecordsDropped { .. }
+        | Operation::TerminalReleaseHeadRetired(_)
+        | Operation::None
         | Operation::SessionDeclared(_)
         | Operation::SessionFrontier(_)
         | Operation::SessionAbandoned(_)

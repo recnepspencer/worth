@@ -110,26 +110,99 @@ impl Home {
         seed: u8,
         count: usize,
     ) -> Vec<PersistedRecordIdentity> {
-        let submission = serving.record_submission();
-        let key = submission
-            .issue_idempotency_key(PhysicalMutationIdempotencyMaterial::new([seed; 32]))
-            .unwrap();
-        let request = PhysicalMutationRequest::platform_durable(
-            key,
-            PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
-        );
-        let batch = RecordAppendBatch::try_from_iter((0..count).map(|_| payload(seed))).unwrap();
-        let TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Prepared(prepared)) =
-            submission
-                .prepare_durable_append(batch, self.placement, request)
-                .into_raw()
-        else {
-            panic!("record append {seed} must prepare")
-        };
+        let prepared = self.prepare_batch(serving, seed, (0..count).map(|_| payload(seed)));
         let PhysicalMutationOutcome::Completed(completed) = prepared.start().wait() else {
             panic!("record append {seed} must complete")
         };
         completed.persisted_records().to_vec()
+    }
+
+    pub(super) fn prepare_batch(
+        &self,
+        serving: &ServingPhysicalRuntime,
+        seed: u8,
+        payloads: impl IntoIterator<Item = Vec<u8>>,
+    ) -> PreparedPhysicalMutation {
+        let submission = serving.record_submission();
+        let request = mutation_request(serving, seed);
+        let batch = RecordAppendBatch::try_from_iter(payloads).unwrap();
+        let outcome = submission.prepare_durable_append(batch, self.placement, request);
+        prepared(outcome)
+    }
+}
+
+pub(super) fn mutation_request(
+    serving: &ServingPhysicalRuntime,
+    seed: u8,
+) -> PhysicalMutationRequest {
+    let submission = serving.record_submission();
+    let key = submission
+        .issue_idempotency_key(PhysicalMutationIdempotencyMaterial::new([seed; 32]))
+        .unwrap();
+    PhysicalMutationRequest::platform_durable(
+        key,
+        PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
+    )
+}
+
+pub(super) fn prepared(outcome: PhysicalMutationPreparationOutcome) -> PreparedPhysicalMutation {
+    let TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Prepared(prepared)) =
+        outcome.into_raw()
+    else {
+        panic!("the live mutation must prepare")
+    };
+    prepared
+}
+
+pub(super) fn append_wal_group(
+    serving: &ServingPhysicalRuntime,
+    members: worth_proof::NonEmpty<PreparedPhysicalMutation>,
+) {
+    let submission = serving.record_submission();
+    let appended = match submission.append_prepared_wal_group(members) {
+        PhysicalWalGroupAppendOutcome::Appended(group) => group,
+        PhysicalWalGroupAppendOutcome::NotAdmitted { cause, .. } => {
+            panic!("group denied: {cause:?}")
+        }
+        _ => panic!("the WAL group must append"),
+    };
+    assert!(matches!(
+        submission.synchronize_appended_wal_group(appended),
+        PhysicalWalGroupBarrierOutcome::Durable(_),
+    ));
+}
+
+pub(super) struct Selection([(PathBuf, Option<Vec<u8>>); 3]);
+
+impl Selection {
+    pub(super) fn capture(home: &Home) -> Self {
+        let directory = home.path().join("families/records");
+        Self(
+            [
+                "bootstrap.catalog",
+                "root-current.selector",
+                "root-previous.selector",
+            ]
+            .map(|name| {
+                let path = directory.join(name);
+                let bytes = match std::fs::read(&path) {
+                    Ok(bytes) => Some(bytes),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(error) => panic!("could not read selector or catalog: {error}"),
+                };
+                (path, bytes)
+            }),
+        )
+    }
+
+    pub(super) fn restore(self) {
+        for (path, bytes) in self.0 {
+            if let Some(bytes) = bytes {
+                std::fs::write(path, bytes).unwrap();
+            } else if path.exists() {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
     }
 }
 
@@ -145,7 +218,7 @@ pub(super) fn read_record(
     let mut session = reader
         .open(
             PhysicalRecordId::from_persisted(record),
-            RecordReadLimits::new(RecordByteLimit::new(1024).unwrap()),
+            RecordReadLimits::new(RecordByteLimit::new(256 * 1024).unwrap()),
         )
         .unwrap();
     let mut output = Vec::new();
@@ -157,6 +230,25 @@ pub(super) fn read_record(
         }
         output.extend_from_slice(&buffer[..count]);
     }
+}
+
+pub(super) fn record_frame(
+    runtime: &ServingPhysicalRuntime,
+    record: PersistedRecordIdentity,
+) -> worth_store_physical_format::RecordFrameCoordinate {
+    runtime
+        .records()
+        .unwrap()
+        .open(
+            PhysicalRecordId::from_persisted(record),
+            RecordReadLimits::new(RecordByteLimit::new(256 * 1024).unwrap()),
+        )
+        .unwrap()
+        .next_chunk()
+        .unwrap()
+        .unwrap()
+        .basis()
+        .frame_coordinate()
 }
 
 /// Capture every artifact and directory under the admitted lease, so a

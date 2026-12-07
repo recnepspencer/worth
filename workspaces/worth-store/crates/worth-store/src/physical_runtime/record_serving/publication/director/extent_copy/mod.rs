@@ -6,6 +6,7 @@ mod copying;
 mod evidence;
 mod failure_disposition;
 mod obligation;
+mod recovery;
 mod resolution;
 mod retention;
 pub(super) use failure_disposition::CopyFailureObligation;

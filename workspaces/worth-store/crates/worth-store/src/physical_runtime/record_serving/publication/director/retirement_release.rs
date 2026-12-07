@@ -52,7 +52,7 @@ struct ReleaseCandidate {
 }
 
 impl RecordPublicationDirector {
-    pub(super) fn has_pending_extent_release(&self) -> bool {
+    pub(in crate::physical_runtime) fn has_pending_extent_release(&self) -> bool {
         self.retirement_release
             .lock()
             .unwrap_or_else(|e| e.into_inner())

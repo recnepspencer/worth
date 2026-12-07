@@ -116,23 +116,6 @@ impl PhysicalStoreInstanceParts {
         let recovering = recovery.is_some();
         if let Some(recovery) = &mut recovery {
             recovery.select(&bootstrap);
-            match prepared_work.take_interrupted_root_publications() {
-                Ok(markers) => recovery.set_interrupted_publications(markers),
-                Err(reason) => {
-                    return Err(PhysicalStoreInstanceConstructionFailure {
-                        termination,
-                        read_protection,
-                        media,
-                        core,
-                        residency,
-                        durability,
-                        cause:
-                            PhysicalWorkRuntimeConstructionFailure::DurableWorkRequiresInspection(
-                                reason,
-                            ),
-                    });
-                }
-            }
         }
         let durability_reopen = match reopen_durability_basis(
             &media,
@@ -142,7 +125,7 @@ impl PhysicalStoreInstanceParts {
             bootstrap.format.declaration(),
             &reopen_grant,
             &checkpoint_custody,
-            recovery.map(|open| &mut open.wal),
+            recovery.as_deref_mut().map(|open| &mut open.wal),
         ) {
             Ok(reopened) => reopened,
             Err(failure) => {
@@ -159,6 +142,32 @@ impl PhysicalStoreInstanceParts {
                 });
             }
         };
+        if let Some(recovery) = &mut recovery {
+            recovery.carry_release_roots(&bootstrap);
+            match prepared_work.take_interrupted_root_publications(
+                durability_reopen.interrupted_arena_removal(bootstrap.current_root.generation()),
+            ) {
+                Ok((publications, retirements)) => {
+                    recovery.set_interrupted_publications(publications);
+                    recovery.retirement_markers = retirements;
+                }
+                Err(reason) => {
+                    return Err(PhysicalStoreInstanceConstructionFailure {
+                        termination,
+                        read_protection,
+                        media,
+                        core,
+                        residency,
+                        durability,
+                        cause:
+                            PhysicalWorkRuntimeConstructionFailure::DurableWorkRequiresInspection(
+                                reason,
+                            ),
+                    });
+                }
+            }
+        }
+
         let retained_wal_tail = durability
             .observation()
             .checkpoint_policy()
@@ -258,6 +267,7 @@ impl PhysicalStoreInstanceParts {
             &record_owner,
             read_protection.registry(),
             publication_retention,
+            recovering,
         );
 
         Ok(Self {

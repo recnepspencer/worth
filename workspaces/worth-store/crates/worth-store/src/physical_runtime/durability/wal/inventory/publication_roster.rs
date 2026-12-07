@@ -16,16 +16,19 @@ use crate::physical_runtime::durability::{
     reopened_membership_digest_fields, PersistedPhysicalMutationAttemptBinding,
     PhysicalBindingDecodingContext,
 };
-use crate::physical_runtime::recovery::replay_wal::{RedoMember, WalReplay};
+use crate::physical_runtime::recovery::replay_wal::{RedoMember, RedoPayload, WalReplay};
 
 const COPY_PUBLICATION_DOMAIN: &[u8] = b"store.physical.extent-copy-publication.v1";
 
+#[path = "publication_roster/interrupted_group.rs"]
+mod interrupted_group;
 #[path = "publication_roster/metadata.rs"]
 mod metadata;
+pub(super) use interrupted_group::InterruptedPublicationGroup;
 #[cfg(test)]
 #[path = "publication_roster/tests.rs"]
 mod tests;
-use metadata::decode_metadata;
+use metadata::{decode_metadata, field};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) struct ReopenedPublicationMemberMetadata {
@@ -57,6 +60,7 @@ struct ObservedPublicationMember {
     generation: u64,
     range: WalLsnRange,
     encoded_bytes: u64,
+    released_drop: bool,
     metadata: ReopenedPublicationMemberMetadata,
     mutation_store: [u8; 16],
     mutation_runtime: u64,
@@ -111,8 +115,7 @@ impl PublicationRoster {
             .ok_or(PhysicalWalOpenFailure::CounterOverflow)
     }
 
-    /// Retains one publication member and returns whether it is a released
-    /// drop.
+    /// Retains one publication member.
     pub(super) fn observe(
         &mut self,
         frame: VerifiedWalFramePayload<'_>,
@@ -123,7 +126,8 @@ impl PublicationRoster {
         active_segment_bytes: u64,
         active_frame_views_bytes: u64,
         recovery: Option<&mut WalReplay>,
-    ) -> Result<bool, PhysicalWalOpenFailure> {
+        frame_header: &[u8; worth_store_physical_format::wal_frame::WAL_FRAME_V1_HEADER_BYTES],
+    ) -> Result<(), PhysicalWalOpenFailure> {
         let mut payload = frame.payload();
         let binding_bytes = field(&mut payload)?;
         let redo = field(&mut payload)?;
@@ -160,9 +164,12 @@ impl PublicationRoster {
                 required,
             },
         )?;
-        let (metadata, released_drop, projection) =
+        let (metadata, released_drop, payload) =
             decode_metadata(redo, frame.lsn_range(), format, available)?;
         let group = binding.group();
+        if payload.requires_singleton_group() && group.member_count().get() != 1 {
+            return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
+        }
         let mutation = binding.mutation();
         self.members
             .try_reserve_exact(1)
@@ -176,6 +183,7 @@ impl PublicationRoster {
             generation,
             range: frame.lsn_range(),
             encoded_bytes: frame.encoded_bytes(),
+            released_drop,
             metadata,
             mutation_store: mutation.store_identity().bytes(),
             mutation_runtime: mutation.runtime_identity().get(),
@@ -183,11 +191,16 @@ impl PublicationRoster {
             member_identity: binding.member().member_identity().bytes(),
             idempotency_identity: binding.idempotency_identity().bytes(),
         });
+        let release = matches!(&payload, RedoPayload::Projection { projection, .. }
+            if projection.operation().release_head_tree_claim().is_some());
         if let Some(replay) = recovery
-            && metadata.source_root_generation >= replay.base_generation
+            && (metadata.source_root_generation >= replay.base_generation
+                || release
+                    && replay
+                        .checkpoint_cutoff
+                        .is_none_or(|cutoff| frame.lsn_range().start().get() >= cutoff))
         {
-            let projection = projection.ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?;
-            let retained_bytes = projection
+            let retained_bytes = payload
                 .owned_heap_bytes()
                 .and_then(|bytes| bytes.checked_add(binding.bytes().len() as u64))
                 .and_then(|bytes| bytes.checked_add(2 * std::mem::size_of::<RedoMember>() as u64))
@@ -198,18 +211,36 @@ impl PublicationRoster {
                     required: retained_bytes,
                 });
             }
+            let release_fate = if released_drop {
+                let header = worth_store_physical_format::wal_frame::decode_wal_frame_v1_header(
+                    frame_header,
+                )
+                .map_err(|_| PhysicalWalOpenFailure::MemberPayloadRejected)?;
+                Some(
+                    worth_store_physical_format::ReleasedDropWalFateWitnessV1::new(
+                        header.lsn_start(),
+                        header.lsn_end(),
+                        header.identity_digest(),
+                        header.frame_digest(),
+                    )
+                    .map_err(|_| PhysicalWalOpenFailure::MemberPayloadRejected)?,
+                )
+            } else {
+                None
+            };
             replay.push(
                 RedoMember {
                     binding,
-                    projection,
+                    payload,
                     segment,
                     offset: replay.location.1,
                     encoded_bytes: frame.encoded_bytes(),
+                    release_fate,
                 },
                 retained_bytes,
             )?;
         }
-        Ok(released_drop)
+        Ok(())
     }
 
     pub(super) fn finish(
@@ -332,24 +363,6 @@ fn retained_roster_ceiling(count: usize) -> Result<u64, PhysicalWalOpenFailure> 
         .ok()
         .and_then(|count| count.checked_mul(per_member as u64))
         .ok_or(PhysicalWalOpenFailure::CounterOverflow)
-}
-
-fn take_u64(bytes: &mut &[u8]) -> Result<u64, PhysicalWalOpenFailure> {
-    let (head, tail) = bytes
-        .split_at_checked(8)
-        .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?;
-    *bytes = tail;
-    Ok(u64::from_le_bytes(head.try_into().unwrap()))
-}
-
-fn field<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8], PhysicalWalOpenFailure> {
-    let count = usize::try_from(take_u64(bytes)?)
-        .map_err(|_| PhysicalWalOpenFailure::MemberPayloadRejected)?;
-    let (head, tail) = bytes
-        .split_at_checked(count)
-        .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?;
-    *bytes = tail;
-    Ok(head)
 }
 
 impl ReopenedWalPublicationGroup {

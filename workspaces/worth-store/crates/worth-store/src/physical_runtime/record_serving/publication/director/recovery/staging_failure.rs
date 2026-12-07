@@ -42,7 +42,7 @@ impl StagingFailure {
             },
             Self::Backend(failure) => RecoveryFailureKind::media("stage WAL replay", failure),
             Self::Residency(failure) => {
-                refusal::residency(failure.into(), member.projection.source_root_generation())
+                refusal::residency(failure.into(), member.payload.source_root_generation())
             }
             Self::Limit {
                 limit,
@@ -72,6 +72,18 @@ pub(super) fn arena(denial: ArenaAllocationDenial) -> StagingFailure {
         | ArenaAllocationDenial::StaleReservation => {
             RecoveryReplayReason::ExtentReservation(denial).into()
         }
+    }
+}
+
+pub(super) fn release(
+    denial: crate::physical_runtime::ReleaseCertificateCapacityDenial,
+) -> StagingFailure {
+    use crate::physical_runtime::ReleaseCertificateCapacityDenial as Denial;
+    match denial {
+        Denial::CapacityExhausted | Denial::Resident(_) => {
+            StagingFailure::Policy(RecoveryPolicyDenial::ReleaseCustodyCapacity)
+        }
+        _ => RecoveryReplayReason::ReleaseCustodyRequired.into(),
     }
 }
 

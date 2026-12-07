@@ -13,8 +13,12 @@ use crate::physical_runtime::executor::RefusalDisposition;
 
 mod blob;
 mod checkpoint;
+mod extent_copy;
 mod fixture;
 mod refusals;
+mod release;
+mod rewrite;
+mod wal_groups;
 use fixture::{payload, read_record, Home};
 
 #[test]

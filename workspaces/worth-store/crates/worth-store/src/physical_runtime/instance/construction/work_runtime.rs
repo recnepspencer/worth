@@ -78,11 +78,18 @@ pub(super) fn prepare_work_runtime(
 impl PreparedPhysicalWorkRuntime {
     pub(super) fn take_interrupted_root_publications(
         &mut self,
+        arena_removal: Option<u64>,
     ) -> Result<
-        Vec<worth_store_physical_backend::ArtifactTreeFile>,
+        (
+            Vec<worth_store_physical_backend::ArtifactTreeFile>,
+            Vec<worth_store_physical_backend::ArtifactTreeFile>,
+        ),
         crate::physical_runtime::RecoveryWorkReason,
     > {
         let markers = self.recovery.take_root_publication_markers();
+        let retirements = arena_removal.map_or_else(Vec::new, |arena| {
+            self.recovery.take_arena_removal_markers(arena)
+        });
         if self.recovery.evidence_damaged() {
             return Err(crate::physical_runtime::RecoveryWorkReason::DamagedJournal);
         }
@@ -95,7 +102,7 @@ impl PreparedPhysicalWorkRuntime {
             );
         }
         self.health = ServingHealth::new(false);
-        Ok(markers)
+        Ok((markers, retirements))
     }
 
     pub(super) fn admit_publication_residue(

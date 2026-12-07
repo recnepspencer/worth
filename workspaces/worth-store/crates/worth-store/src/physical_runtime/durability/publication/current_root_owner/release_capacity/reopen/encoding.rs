@@ -3,8 +3,7 @@
 
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::{
-    ReleaseCheckpointAccumulatorV2, ReleaseCheckpointNoReleaseV1,
-    RELEASE_CHECKPOINT_ACCUMULATOR_V2_WIRE_BYTES, RELEASE_CHECKPOINT_NO_RELEASE_WIRE_BYTES,
+    ReleaseCheckpointAccumulatorV2, RELEASE_CHECKPOINT_ACCUMULATOR_V2_WIRE_BYTES,
 };
 
 use super::RecoveredReleaseLedgerDenial;
@@ -21,12 +20,13 @@ pub(in super::super) fn accumulator_digest_with_resident(
     )
 }
 
+#[cfg(feature = "recovery-runtime-owner")]
 pub(in super::super) fn marker_digest_with_resident(
-    marker: ReleaseCheckpointNoReleaseV1,
+    marker: worth_store_physical_format::ReleaseCheckpointNoReleaseV1,
     resident: &mut StoreRejoinResidentLedger,
 ) -> Result<[u8; 32], RecoveredReleaseLedgerDenial> {
     digest_encoded(
-        RELEASE_CHECKPOINT_NO_RELEASE_WIRE_BYTES,
+        worth_store_physical_format::RELEASE_CHECKPOINT_NO_RELEASE_WIRE_BYTES,
         resident,
         |reserved| marker.encode_in_reserved(reserved),
     )

@@ -173,6 +173,26 @@ impl PhysicalEffectRecoveryInventory {
     pub(in crate::physical_runtime) fn take_root_publication_markers(
         &mut self,
     ) -> Vec<ArtifactTreeFile> {
+        self.take_markers(is_root_publication_marker)
+    }
+
+    pub(in crate::physical_runtime) fn take_arena_removal_markers(
+        &mut self,
+        arena: u64,
+    ) -> Vec<ArtifactTreeFile> {
+        self.take_markers(|locator| {
+            locator.family() == super::super::PhysicalWorkOperationFamily::RootPublication
+                && locator.target()
+                    == super::PhysicalWorkRecoveryTarget::ArtifactRemoval(
+                        worth_store_physical_format::RecordArtifactFile::ExtentArena { arena },
+                    )
+        })
+    }
+
+    fn take_markers(
+        &mut self,
+        admits: impl Fn(PhysicalWorkRecoveryLocator) -> bool,
+    ) -> Vec<ArtifactTreeFile> {
         if self.evidence_damaged() {
             return Vec::new();
         }
@@ -183,7 +203,7 @@ impl PhysicalEffectRecoveryInventory {
         let obligations = std::mem::take(&mut self.obligations).into_vec();
         let observations = std::mem::take(&mut self.observations).into_vec();
         for (locator, observation) in obligations.into_iter().zip(observations) {
-            if is_root_publication_marker(locator)
+            if admits(locator)
                 && let PhysicalWorkRecoveryObservationSubject::PendingFile(name) =
                     observation.subject()
                 && let Ok(file) = directory.file(name.as_ref())

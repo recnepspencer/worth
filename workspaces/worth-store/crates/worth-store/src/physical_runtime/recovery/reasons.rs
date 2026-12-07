@@ -97,6 +97,8 @@ pub enum RecoveryReplayReason {
     ManifestFrames,
     InstallSuccessor,
     CopySourceRequired,
+    RewriteBinding,
+    RewriteSource,
     InvalidDataTarget,
     InvalidDataDeclaration,
     InvalidFrameSet,
@@ -119,6 +121,7 @@ pub enum RecoveryMediaReason {
     WalRead,
     RuntimeReleased,
     Publication(RecoveryPublicationReason),
+    Retirement(crate::physical_runtime::PhysicalRetirementDenial),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

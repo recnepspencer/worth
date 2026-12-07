@@ -124,6 +124,9 @@ pub(in crate::physical_runtime) enum CommittedRootMembers {
         start: u64,
         end: u64,
         wal_bytes: u64,
+        candidate_mutations: Vec<crate::physical_runtime::PhysicalMutationIdentity>,
+        retain_history_root: bool,
+        retain_source_root: bool,
     },
 }
 
@@ -357,11 +360,16 @@ impl PhysicalCurrentRootOwner {
                 start,
                 end,
                 wal_bytes,
+                candidate_mutations,
+                ..
             } => {
                 if let Some(metadata) = metadata {
                     let _ = self
                         .publication
                         .settle_exact_group(*start, *end, *wal_bytes, metadata);
+                }
+                for mutation in candidate_mutations {
+                    self.settle_candidate_growth(*mutation);
                 }
             }
         }

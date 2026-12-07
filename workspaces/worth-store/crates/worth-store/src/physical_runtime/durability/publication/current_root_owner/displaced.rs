@@ -66,26 +66,29 @@ impl PhysicalCurrentRootOwner {
         members: &[crate::physical_runtime::RootPublicationPhysicalMutationMember],
     ) {
         for member in members {
-            let identity = member.mutation_identity();
-            let leases = self
-                .rewrite_growth
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&identity);
-            let displaced = self
-                .displaced
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove(&identity);
-            if let Some(displaced) = displaced {
-                for artifact in displaced {
-                    self.publication.retain_displaced(artifact);
-                }
-            }
-            // Charge the displaced source before refunding the now-live
-            // candidate, so another admission cannot observe a transient gap.
-            drop(leases);
+            self.settle_candidate_growth(member.mutation_identity());
         }
+    }
+
+    pub(super) fn settle_candidate_growth(&self, identity: PhysicalMutationIdentity) {
+        let leases = self
+            .rewrite_growth
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&identity);
+        let displaced = self
+            .displaced
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&identity);
+        if let Some(displaced) = displaced {
+            for artifact in displaced {
+                self.publication.retain_displaced(artifact);
+            }
+        }
+        // Charge the displaced source before refunding the now-live
+        // candidate, so another admission cannot observe a transient gap.
+        drop(leases);
     }
 
     /// Keeps a reserved candidate charged when publication did not settle.

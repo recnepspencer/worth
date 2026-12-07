@@ -144,7 +144,6 @@ impl StoreRejoinResidentLedger {
         Ok(())
     }
 
-    #[cfg(any(test, feature = "recovery-runtime-owner"))]
     pub(in crate::physical_runtime) fn release(&mut self, bytes: u64) {
         self.used = self
             .used

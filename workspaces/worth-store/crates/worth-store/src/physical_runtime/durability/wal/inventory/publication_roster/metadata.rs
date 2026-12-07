@@ -1,7 +1,4 @@
 //! Grant-bounded decoding of one authenticated WAL publication member.
-//! The returned flag reports a released drop: V3 `RecordsDropped` with a
-//! release-custody head effect. A terminal head retirement member is not yet
-//! admitted to the reopened roster.
 
 use super::*;
 
@@ -10,14 +7,7 @@ pub(super) fn decode_metadata(
     range: WalLsnRange,
     format: PhysicalRecordFormatDeclaration,
     available_bytes: u64,
-) -> Result<
-    (
-        ReopenedPublicationMemberMetadata,
-        bool,
-        Option<PersistedPhysicalRecoveryProjection>,
-    ),
-    PhysicalWalOpenFailure,
-> {
+) -> Result<(ReopenedPublicationMemberMetadata, bool, RedoPayload), PhysicalWalOpenFailure> {
     let mut body = redo;
     let domain = field(&mut body)?;
     // The format decoder holds at most the input-sized record, frame and
@@ -75,7 +65,7 @@ pub(super) fn decode_metadata(
         released_drop,
         projection,
     ) = if domain == CANONICAL_REDO_V3_DOMAIN {
-        let (_, projection) = decode_canonical_redo_v3_with_storage(
+        let (records, projection) = decode_canonical_redo_v3_with_storage(
             redo,
             range.start().get(),
             range.end_exclusive().get(),
@@ -129,9 +119,7 @@ pub(super) fn decode_metadata(
             ) => PhysicalWalOpenFailure::UnsupportedRecoveryProjectionVersion(version),
             _ => PhysicalWalOpenFailure::MemberPayloadRejected,
         })?;
-        if projection.operation().is_terminal_release_head_retired() {
-            return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
-        }
+        let drop = decode_drop(records, projection.operation())?;
         (
             projection.source_root_generation(),
             Some(projection.root_state().successor_manifest_capacity()),
@@ -143,7 +131,7 @@ pub(super) fn decode_metadata(
                     ..
                 }
             ),
-            Some(projection),
+            RedoPayload::Projection { projection, drop },
         )
     } else if domain == REWRITE_REDO_DOMAIN {
         // This is a fixed-size descriptor; candidate_bytes is a physical
@@ -165,7 +153,13 @@ pub(super) fn decode_metadata(
         {
             return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
         }
-        (rewrite.source_root_generation(), None, 0, false, None)
+        (
+            rewrite.source_root_generation(),
+            None,
+            0,
+            false,
+            RedoPayload::Rewrite(rewrite),
+        )
     } else if domain == COPY_PUBLICATION_DOMAIN {
         let lsn = take_u64(&mut body)?;
         let encoded = field(&mut body)?;
@@ -236,7 +230,10 @@ pub(super) fn decode_metadata(
             Some(projection.root_state().successor_manifest_capacity()),
             0,
             false,
-            Some(projection),
+            RedoPayload::Projection {
+                projection,
+                drop: None,
+            },
         )
     } else {
         return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
@@ -250,4 +247,67 @@ pub(super) fn decode_metadata(
         released_drop,
         projection,
     ))
+}
+
+fn decode_drop(
+    records: Box<[worth_store_physical_format::CanonicalRedoWireRecord]>,
+    operation: &PersistedPhysicalRecoveryOperation,
+) -> Result<
+    Option<Box<crate::physical_runtime::recovery::replay_wal::DropRedo>>,
+    PhysicalWalOpenFailure,
+> {
+    use crate::physical_runtime::recovery::replay_wal::DropRedo;
+    use worth_store_physical_format::{decode_blob_record, BlobRecordV1};
+    let PersistedPhysicalRecoveryOperation::RecordsDropped {
+        binding,
+        head_effect,
+        ..
+    } = operation
+    else {
+        return Ok(None);
+    };
+    let (_, _, _, bytes) = records
+        .into_iter()
+        .next()
+        .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?
+        .into_parts();
+    if <[u8; 32]>::from(Sha256::digest(&bytes)) != binding.record_payload_sha256() {
+        return Err(PhysicalWalOpenFailure::MemberPayloadRejected);
+    }
+    let drop = match decode_blob_record(&bytes) {
+        Ok(BlobRecordV1::ReclaimDescriptor(value)) if head_effect.is_none() => {
+            DropRedo::Failed(value)
+        }
+        Ok(BlobRecordV1::ReclaimDescriptorV3(value)) if head_effect.is_some() => {
+            DropRedo::Released(value)
+        }
+        _ => return Err(PhysicalWalOpenFailure::MemberPayloadRejected),
+    };
+    Ok(Some(Box::new(drop)))
+}
+
+fn take_u64(bytes: &mut &[u8]) -> Result<u64, PhysicalWalOpenFailure> {
+    let (head, tail) = bytes
+        .split_at_checked(8)
+        .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?;
+    *bytes = tail;
+    Ok(u64::from_le_bytes(head.try_into().unwrap()))
+}
+
+pub(super) fn field<'a>(bytes: &mut &'a [u8]) -> Result<&'a [u8], PhysicalWalOpenFailure> {
+    let count = usize::try_from(take_u64(bytes)?)
+        .map_err(|_| PhysicalWalOpenFailure::MemberPayloadRejected)?;
+    let (head, tail) = bytes
+        .split_at_checked(count)
+        .ok_or(PhysicalWalOpenFailure::MemberPayloadRejected)?;
+    *bytes = tail;
+    Ok(head)
+}
+
+impl PublicationRoster {
+    pub(in super::super) fn has_released_drop(&self, cutoff: Option<u64>) -> bool {
+        self.members.iter().any(|member| {
+            member.released_drop && cutoff.is_none_or(|lsn| member.range.start().get() >= lsn)
+        })
+    }
 }

@@ -1,6 +1,6 @@
 use worth_store_physical_backend::{ArtifactTreeDirectory, ArtifactTreeFile, ArtifactTreeMedia};
 use worth_store_physical_format::{
-    wal::WalArtifactStoreDenial, PersistedPhysicalRecoveryProjection,
+    wal::WalArtifactStoreDenial, PersistedPhysicalRecoveryProjection, PhysicalRewriteRedo,
 };
 
 use crate::physical_runtime::durability::PersistedPhysicalMutationAttemptBinding;
@@ -12,10 +12,57 @@ use super::{refusal, RecoveryFailureKind, RecoveryPolicyDenial, RecoveryWalReaso
 /// locked. A member keeps its original attempt identity and LSN range.
 pub(in crate::physical_runtime) struct RedoMember {
     pub(in crate::physical_runtime) binding: PersistedPhysicalMutationAttemptBinding,
-    pub(in crate::physical_runtime) projection: PersistedPhysicalRecoveryProjection,
+    pub(in crate::physical_runtime) payload: RedoPayload,
     pub(in crate::physical_runtime) segment: u64,
     pub(in crate::physical_runtime) offset: u64,
     pub(in crate::physical_runtime) encoded_bytes: u64,
+    pub(in crate::physical_runtime) release_fate:
+        Option<worth_store_physical_format::ReleasedDropWalFateWitnessV1>,
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub(in crate::physical_runtime) enum RedoPayload {
+    Projection {
+        projection: PersistedPhysicalRecoveryProjection,
+        drop: Option<Box<DropRedo>>,
+    },
+    Rewrite(PhysicalRewriteRedo),
+}
+
+#[cfg_attr(test, derive(Debug, PartialEq, Eq))]
+pub(in crate::physical_runtime) enum DropRedo {
+    Failed(worth_store_physical_format::BlobReclaimDescriptorV1),
+    Released(worth_store_physical_format::BlobReclaimDescriptorV3),
+}
+
+impl RedoPayload {
+    pub(in crate::physical_runtime) fn requires_singleton_group(&self) -> bool {
+        match self {
+            Self::Rewrite(_) => true,
+            Self::Projection { projection, drop } => {
+                drop.is_some()
+                    || projection.operation().is_terminal_release_head_retired()
+                    || projection.frames().is_none()
+            }
+        }
+    }
+
+    pub(in crate::physical_runtime) fn source_root_generation(&self) -> u64 {
+        match self {
+            Self::Projection { projection, .. } => projection.source_root_generation(),
+            Self::Rewrite(rewrite) => rewrite.source_root_generation(),
+        }
+    }
+
+    pub(in crate::physical_runtime) fn owned_heap_bytes(&self) -> Option<u64> {
+        match self {
+            Self::Projection { projection, drop } => projection.owned_heap_bytes()?.checked_add(
+                drop.as_ref()
+                    .map_or(0, |_| std::mem::size_of::<DropRedo>() as u64),
+            ),
+            Self::Rewrite(_) => Some(0),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -28,6 +75,7 @@ pub(in crate::physical_runtime) struct WalReplay {
     pub(in crate::physical_runtime) truncated: bool,
     pub(in crate::physical_runtime) removed_segments: u64,
     pub(in crate::physical_runtime) members: Vec<RedoMember>,
+    pub(in crate::physical_runtime) published_releases: Vec<RedoMember>,
     pub(in crate::physical_runtime) replayed_segments: Vec<ArtifactTreeFile>,
     pub(in crate::physical_runtime) repairs: Vec<WalRepair>,
     retained_bytes: u64,
@@ -99,14 +147,19 @@ impl WalReplay {
         member: RedoMember,
         retained_bytes: u64,
     ) -> Result<(), PhysicalWalOpenFailure> {
-        self.members
+        let members = if member.payload.source_root_generation() < self.base_generation {
+            &mut self.published_releases
+        } else {
+            &mut self.members
+        };
+        members
             .try_reserve(1)
             .map_err(|_| PhysicalWalOpenFailure::ReopenAllocationRejected)?;
         self.retained_bytes = self
             .retained_bytes
             .checked_add(retained_bytes)
             .ok_or(PhysicalWalOpenFailure::CounterOverflow)?;
-        self.members.push(member);
+        members.push(member);
         Ok(())
     }
 
