@@ -22,6 +22,7 @@ fn deep_retired_chain_validates_and_builds_fork_forest_in_linear_time() {
         groups: None,
         pages: Vec::new(),
         delta_base: None,
+        redo_tip: None,
     }];
     let mut retired_forks = Vec::with_capacity(CHAIN_LEN);
     let mut prev = main.clone();
@@ -44,6 +45,7 @@ fn deep_retired_chain_validates_and_builds_fork_forest_in_linear_time() {
             groups: None,
             pages: Vec::new(),
             delta_base: None,
+            redo_tip: None,
         });
     }
     branches.sort_by(|a, b| a.branch.cmp(&b.branch));

@@ -217,3 +217,87 @@ fn recovery_without_a_checkpoint_rebuilds_the_navigated_names() {
     );
     assert!(!grouped(&world, &head, "a"));
 }
+
+#[test]
+fn an_earlier_fork_commit_replaces_a_later_redo_tip() {
+    select_earlier_fork_commit(false);
+}
+
+#[test]
+fn an_earlier_fork_commit_replaces_a_later_redo_tip_after_checkpoint() {
+    select_earlier_fork_commit(true);
+}
+
+fn select_earlier_fork_commit(checkpoint_while_undone: bool) {
+    let world = World::durable();
+    world.authored(&world.main(), &["base".into()]);
+    let base = world.main();
+    let side = world.fork("side");
+    world.authored(&side, &["incoming".into()]);
+    let incoming = live(&world, &world.branch("side"), "incoming");
+    world.authored(&world.main(), &["abandoned".into()]);
+    let abandoned = world.main();
+    let former_holder = live(&world, &abandoned, "abandoned").unwrap();
+    assert!(world.branch("side").observation().commit_id() < abandoned.observation().commit_id());
+    navigate(&world, &abandoned, &base);
+    let world = if checkpoint_while_undone {
+        world.acknowledge_checkpoint();
+        world.reopened()
+    } else {
+        world
+    };
+    let selected = navigate(&world, &world.main(), &world.branch("side"));
+    assert_eq!(live(&world, &selected, "incoming"), incoming);
+    assert!(incoming.is_some());
+    assert_eq!(live(&world, &selected, "abandoned"), None);
+    world.authored(&selected, &["abandoned".into()]);
+
+    let world = world.reopened();
+    assert_eq!(live(&world, &world.main(), "incoming"), incoming);
+    assert_eq!(
+        names(&world, &world.main(), &["base", "abandoned"]),
+        [true; 2]
+    );
+    assert_eq!(live(&world, &world.branch("side"), "abandoned"), None);
+    assert_ne!(
+        live(&world, &world.main(), "abandoned"),
+        Some(former_holder)
+    );
+}
+
+#[test]
+fn a_retained_commit_from_a_deleted_branch_cannot_replace_naming() {
+    use worth_relational::facade::branch::{
+        RelationalBranchNavigationDenial, RelationalBranchTransitionStop,
+    };
+
+    let world = World::new();
+    world.authored(&world.main(), &["base".into()]);
+    let main = world.main();
+    let base = live(&world, &main, "base");
+    let side = world.fork("side");
+    world.authored(&side, &["incoming".into()]);
+    let selected = world.branch("side");
+    let host = host();
+    let execution = ExecutionRequest::serial(&host);
+    let services = world.runtime.owner_component_services();
+    let lifecycle = services.lifecycle_port();
+    lifecycle
+        .delete_branch(&execution, selected.identity())
+        .unwrap();
+    assert!(world
+        .runtime
+        .branch_identity(selected.identity().branch_id())
+        .is_err());
+
+    assert!(matches!(
+        lifecycle.navigate_branch(&execution, &main, &selected),
+        Err(RelationalBranchTransitionStop::Denied(
+            RelationalBranchNavigationDenial::NamingUnavailable
+        ))
+    ));
+    let unchanged = world.main();
+    assert_eq!(unchanged.reference(), main.reference());
+    assert_eq!(live(&world, &unchanged, "base"), base);
+    assert!(base.is_some());
+}

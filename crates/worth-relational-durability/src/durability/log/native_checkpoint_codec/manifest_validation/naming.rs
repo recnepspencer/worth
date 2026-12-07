@@ -68,9 +68,15 @@ pub(super) fn validate(
                 cell.branch_id.0
             ))
         })?;
-        // A branch navigated back from newer commits is captured at its lead,
-        // whose naming may run past the head, never past the covered tail.
-        let naming_bound = tail_commit.map_or(head, |tail| tail.max(head));
+        let naming_bound = match root.redo_tip {
+            Some(tip) if tip.0 > head && tail_commit.is_some_and(|tail| tip.0 <= tail) => tip.0,
+            Some(_) => {
+                return Err(corrupt(
+                    "checkpoint naming redo tip is outside the covered branch history",
+                ))
+            }
+            None => head,
+        };
         validate_branch_root_headers(manifest, root, naming_bound, &mut any_index_branch)?;
 
         // Per-branch authoritative coverage: neither own lineage events nor

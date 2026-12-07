@@ -138,6 +138,7 @@ fn deep_retired_chain_builds_ancestry_index_linearly_and_enforces_graph_invarian
         groups: None,
         pages: Vec::new(),
         delta_base: None,
+        redo_tip: None,
     }];
 
     let mut prev = main.clone();
@@ -167,6 +168,7 @@ fn deep_retired_chain_builds_ancestry_index_linearly_and_enforces_graph_invarian
             groups: None,
             pages: Vec::new(),
             delta_base: None,
+            redo_tip: None,
         });
         leaves.push(leaf);
     }

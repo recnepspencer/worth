@@ -107,6 +107,7 @@ impl FrozenBranch {
                 Some(Ok(groups)) => Some(Ok(groups.settled_in(store)?)),
                 other => other.as_ref().map(BranchTable::separate),
             },
+            redo_tip: self.redo_tip,
         })
     }
 }

@@ -5,7 +5,7 @@ use super::*;
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_query_decl::facade::application_query::HistoryRefValue;
 use worth_query_host::facade::branches::{
-    BranchName, BranchRequestKey, MergeProposal, ProposeOutcome, ResumedReview,
+    BranchName, BranchRequestKey, MaterializedReview, MergeProposal, ProposeOutcome, ResumedReview,
 };
 use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
 use worth_query_host::facade::SessionNamingReadDenial;
@@ -102,6 +102,82 @@ fn cancelling_a_materialized_review_leaves_the_target_names_at_its_own_head() {
     assert_pre_review_names(&session, session.branch(), &names);
 }
 
+#[test]
+fn approval_replaces_an_undone_line_and_reopens_with_the_candidates_names() {
+    let clock = WorthQueryAdmissionClock::system();
+    let path = super::super::home_path("named-review-after-undo");
+    let home = open(Some(&path), &clock);
+    let session = home.session(authenticated(&home, &clock));
+    let main = session.branch();
+    birth(&session, main, ORIGINAL, ORIGINAL);
+    birth(&session, main, "anchor", "anchor");
+    let retired = part(&session, main, ORIGINAL).unwrap()[0].name;
+    let source = cut(&session, main, "source");
+    edit(&session, source, ORIGINAL, Change::Delete);
+    birth(&session, source, INCOMING, INCOMING);
+    edit(&session, main, "anchor", Change::Amend(2));
+    birth(&session, main, "abandoned", "abandoned");
+    let undo = session.undo();
+    let abandoned = undo.cursor().unwrap().head;
+    undo.undo(abandoned).unwrap();
+
+    let (proposal, candidate) = materialize(&session, source);
+    let born = part(&session, candidate.branch(), INCOMING).unwrap()[0].name;
+    assert!(candidate.review_branch_head.ordinal() > abandoned.selected_commit().ordinal());
+    approve(&session, &proposal, candidate.branch());
+    assert!(!session.undo().cursor().unwrap().can_redo);
+    drop(session);
+    drop(home);
+
+    let home = open(Some(&path), &clock);
+    let session = home.session(authenticated(&home, &clock));
+    assert_absent(&session, session.branch(), "abandoned");
+    assert_name_available(&session, session.branch(), "abandoned");
+    assert_approval_and_restore(&session, &ReviewNames { retired, born });
+}
+
+#[test]
+fn redo_of_an_attribute_only_approval_keeps_names_and_groups_after_checkpoint() {
+    let clock = WorthQueryAdmissionClock::system();
+    let path = super::super::home_path("named-review-redo-attributes");
+    let home = open(Some(&path), &clock);
+    let session = home.session(authenticated(&home, &clock));
+    let main = session.branch();
+    for number in ["left", "right"] {
+        birth(&session, main, number, number);
+    }
+    edit(&session, main, "left", Change::GroupWith("right".into()));
+    let left = part(&session, main, "left").unwrap().remove(0);
+    let right = part(&session, main, "right").unwrap().remove(0);
+    assert!(left.assembly.is_some());
+    let source = cut(&session, main, "source");
+    edit(&session, source, "left", Change::Amend(3));
+    edit(&session, main, "right", Change::Amend(2));
+    let (proposal, candidate) = materialize(&session, source);
+    approve(&session, &proposal, candidate.branch());
+    let approved = session.branches().disclose_head(main).unwrap();
+    let undo = session.undo();
+    undo.undo(undo.cursor().unwrap().head).unwrap();
+    assert_eq!(part(&session, main, "left").unwrap()[0].value, 1);
+    checkpoint(&home);
+    drop(session);
+    drop(home);
+
+    let home = open(Some(&path), &clock);
+    let session = home.session(authenticated(&home, &clock));
+    let main = session.branch();
+    let undo = session.undo();
+    undo.redo(undo.cursor().unwrap().head).unwrap();
+    assert_eq!(session.branches().disclose_head(main).unwrap(), approved);
+    for (before, value) in [(left, 3), (right, 2)] {
+        let after = part(&session, main, &before.part_number).unwrap().remove(0);
+        assert_eq!(
+            (after.name, after.assembly, after.value),
+            (before.name, before.assembly, value)
+        );
+    }
+}
+
 fn approve_with_named_changes(session: &Session<'_>) -> ReviewNames {
     let (proposal, candidate, names) = review_named_changes(session);
     let sibling = cut(session, session.branch(), "sibling");
@@ -120,6 +196,21 @@ fn review_named_changes(session: &Session<'_>) -> (MergeProposal<PartSchema>, Br
     birth(session, source, INCOMING, INCOMING);
     edit(session, main, "anchor", Change::Amend(2));
 
+    let (review, materialized) = materialize(session, source);
+    let candidate = materialized.branch();
+    let born = part(session, candidate, INCOMING).unwrap()[0].name;
+    assert_eq!(born, part(session, source, INCOMING).unwrap()[0].name);
+    assert_absent(session, candidate, ORIGINAL);
+    let names = ReviewNames { retired, born };
+    assert_pre_review_names(session, main, &names);
+    (review, candidate, names)
+}
+
+fn materialize(
+    session: &Session<'_>,
+    source: Branch,
+) -> (MergeProposal<PartSchema>, MaterializedReview) {
+    let main = session.branch();
     let branches = session.branches();
     let ProposeOutcome::Proposed(review) = branches
         .propose_merge(main, at(session, main), source, key("propose"))
@@ -127,13 +218,8 @@ fn review_named_changes(session: &Session<'_>) -> (MergeProposal<PartSchema>, Br
     else {
         panic!("the independent edits produce a review");
     };
-    let candidate = branches.materialize_review(review.id()).unwrap().branch();
-    let born = part(session, candidate, INCOMING).unwrap()[0].name;
-    assert_eq!(born, part(session, source, INCOMING).unwrap()[0].name);
-    assert_absent(session, candidate, ORIGINAL);
-    let names = ReviewNames { retired, born };
-    assert_pre_review_names(session, main, &names);
-    (review, candidate, names)
+    let candidate = branches.materialize_review(review.id()).unwrap();
+    (review, candidate)
 }
 
 fn approve(session: &Session<'_>, proposal: &MergeProposal<PartSchema>, candidate: Branch) {

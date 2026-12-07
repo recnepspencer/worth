@@ -249,6 +249,7 @@ pub fn readmit_lineage(
                 worth_foundational::FoundationalBranchTarget::Basis(target) => Some((
                     cell.branch_id.clone(),
                     contracts::history::data::coordinates::CommitId(target.selected_commit_id()),
+                    directory.manifest.naming.root(&cell.branch_id)?.redo_tip?,
                 )),
                 worth_foundational::FoundationalBranchTarget::Empty => None,
             }),

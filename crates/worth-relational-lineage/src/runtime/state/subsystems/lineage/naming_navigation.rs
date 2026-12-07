@@ -7,9 +7,9 @@
 //! state at the redo tip, the branch's *lead*. Redo cuts or reinstalls that
 //! lead. These operations share tables without reading their rows.
 //!
-//! The first commit authored from a navigated head abandons the lead: the
-//! undone commits stay hidden, and are recorded as cut so a canonical rebuild
-//! skips them too. A checkpoint captures the lead in the branch's place;
+//! Authoring from a navigated head or selecting another line abandons the
+//! lead. The undone commits are recorded as cut so a canonical rebuild
+//! skips them too. A checkpoint captures the lead and its exact tip;
 //! reopening cuts it at the branch head again
 //! ([`LineageNamingBasisBinding::restore_navigated_heads`]).
 //!
@@ -55,20 +55,6 @@ impl NamingLead {
         at: CommitId,
     ) -> Result<Cut, NamingBasisUnavailable> {
         Cut::at(branch, at, self.index.as_ref(), self.groups.as_ref())
-    }
-
-    /// The newest commit the lead's naming records.
-    fn newest(&self) -> Option<CommitId> {
-        let index = match &self.index {
-            Some(BranchNameIndex::Current(index)) => index.head(),
-            _ => None,
-        };
-        let groups = self
-            .groups
-            .as_ref()
-            .and_then(|slot| slot.as_ref().ok())
-            .and_then(BranchGroupState::latest_commit);
-        index.max(groups)
     }
 }
 
@@ -135,10 +121,15 @@ pub struct PreparedNamingNavigation {
     lead: Option<NamingLead>,
 }
 
+impl PreparedNamingNavigation {
+    pub fn source(&self) -> Option<&BranchId> {
+        self.inherited_from.as_ref()
+    }
+}
+
 impl LineageState {
-    /// Prepares the naming of the selected commit without reading any rows.
-    /// A forward selection with no redo lead can carry the authoring branch's
-    /// selection. Undo and redo use the branch's own selected history.
+    /// Cuts the selected line's naming without reading any rows. The branch
+    /// owner supplies a source only after admitting a move off the redo line.
     pub(crate) fn prepare_head_navigation(
         &self,
         branch: &BranchId,
@@ -156,15 +147,16 @@ impl LineageState {
             lead: None,
         };
         let retained = self.navigation_leads.get(branch);
+        if let Some(source) = inherited_from {
+            prepared.cut = Some(Cut::at(
+                branch,
+                to,
+                self.fork_source_index(source, to),
+                self.fork_source_groups(source, to),
+            )?);
+            return Ok(prepared);
+        }
         if retained.is_none() && to > from {
-            if let Some(source) = inherited_from {
-                prepared.cut = Some(Cut::at(
-                    branch,
-                    to,
-                    self.fork_source_index(source, to),
-                    self.fork_source_groups(source, to),
-                )?);
-            }
             return Ok(prepared);
         }
         let lead = match retained {
@@ -231,9 +223,12 @@ impl LineageState {
             Some(groups) => self.group_states.by_branch.insert(branch.clone(), groups),
             None => self.group_states.by_branch.remove(&branch),
         }
-        match prepared.lead {
-            Some(lead) => self.navigation_leads.insert(branch.clone(), lead),
-            None => self.navigation_leads.remove(&branch),
+        match (prepared.lead, prepared.inherited_from) {
+            (Some(lead), _) => self.navigation_leads.insert(branch.clone(), lead),
+            (None, Some(_)) => {
+                self.abandon_navigation_lead(&branch);
+            }
+            (None, None) => self.navigation_leads.remove(&branch),
         }
         self.bump_branch_generation(&branch);
     }
@@ -243,8 +238,14 @@ impl LineageState {
     ///
     /// Complexity: O(log branches + log cut ranges).
     pub(crate) fn settle_branch_commit(&mut self, branch: &BranchId) {
+        if self.abandon_navigation_lead(branch) {
+            self.bump_branch_generation(branch);
+        }
+    }
+
+    fn abandon_navigation_lead(&mut self, branch: &BranchId) -> bool {
         let Some(lead) = self.navigation_leads.get(branch) else {
-            return;
+            return false;
         };
         let (at, tip) = (lead.at, lead.tip);
         self.navigation_leads.remove(branch);
@@ -255,7 +256,7 @@ impl LineageState {
             .unwrap_or_default();
         cuts.hide(at, tip);
         self.navigation_cuts.insert(branch.clone(), cuts);
-        self.bump_branch_generation(branch);
+        true
     }
 
     /// Whether a canonical rebuild of a branch reading `branch` through
@@ -283,12 +284,12 @@ impl LineageState {
     /// reopened naming as the branch's lead.
     pub(crate) fn restore_navigated_heads(
         &mut self,
-        heads: impl IntoIterator<Item = (BranchId, CommitId)>,
+        heads: impl IntoIterator<Item = (BranchId, CommitId, CommitId)>,
     ) {
-        for (branch, at) in heads {
+        for (branch, at, tip) in heads {
             let lead = NamingLead {
                 at,
-                tip: at,
+                tip,
                 index: self
                     .name_indexes
                     .by_branch
@@ -300,10 +301,6 @@ impl LineageState {
                     .get(&branch)
                     .map(BranchTable::separate),
             };
-            let Some(tip) = lead.newest().filter(|tip| *tip > at) else {
-                continue;
-            };
-            let lead = NamingLead { tip, ..lead };
             let cut = match lead.cut(&branch, at) {
                 Ok(cut) => cut,
                 Err(_) => Cut {

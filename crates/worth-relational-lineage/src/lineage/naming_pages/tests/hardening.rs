@@ -51,6 +51,7 @@ fn branch_state(
         groups: None,
         pages,
         delta_base: None,
+        redo_tip: None,
     };
     Arc::new(CheckpointNamingState {
         branches: vec![root],

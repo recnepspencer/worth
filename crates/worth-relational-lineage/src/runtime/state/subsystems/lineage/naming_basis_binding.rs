@@ -293,7 +293,17 @@ impl LineageNamingBasisBinding {
 
     /// After a checkpoint reopen: cuts each branch whose naming leads its head
     /// back to that head, keeping the reopened naming as its lead.
-    pub fn restore_navigated_heads(&self, heads: impl IntoIterator<Item = (BranchId, CommitId)>) {
+    pub fn navigation_tip(&self, branch: &BranchId) -> Option<CommitId> {
+        self.state
+            .read()
+            .navigation_lead(branch)
+            .map(|lead| lead.tip)
+    }
+
+    pub fn restore_navigated_heads(
+        &self,
+        heads: impl IntoIterator<Item = (BranchId, CommitId, CommitId)>,
+    ) {
         self.state.write().restore_navigated_heads(heads);
     }
 

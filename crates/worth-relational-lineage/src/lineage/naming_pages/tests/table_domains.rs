@@ -44,6 +44,7 @@ fn naming_pages_isolate_domains_without_cross_domain_reads_and_refuse_mixed_desc
         groups: None,
         pages: pages1.clone(),
         delta_base: None,
+        redo_tip: None,
     };
     let state = CheckpointNamingState {
         branches: vec![root],
@@ -165,6 +166,7 @@ fn delta_scan_early_termination_does_not_fault_unavailable_next_page() {
                 groups: None,
                 pages: base_pages.clone(),
                 delta_base: None,
+                redo_tip: None,
             },
             BranchNamingRoot {
                 branch: BranchId("delta".into()),
@@ -173,6 +175,7 @@ fn delta_scan_early_termination_does_not_fault_unavailable_next_page() {
                 groups: None,
                 pages: delta_pages.clone(),
                 delta_base: Some(BranchId("base".into())),
+                redo_tip: None,
             },
         ],
         group_log: Vec::new(),

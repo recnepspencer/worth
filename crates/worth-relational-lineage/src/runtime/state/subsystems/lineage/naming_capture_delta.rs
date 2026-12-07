@@ -101,6 +101,7 @@ impl<'a> SealContext<'a> {
                 groups: None,
                 pages: Vec::new(),
                 delta_base: None,
+                redo_tip: None,
             };
             self.record_sealed(branch.clone(), empty, 0);
             return Ok(());
