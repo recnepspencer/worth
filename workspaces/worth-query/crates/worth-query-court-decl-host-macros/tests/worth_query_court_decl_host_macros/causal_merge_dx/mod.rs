@@ -85,6 +85,7 @@ impl Workshop {
 
 /// Settles a part's footprint on the session's branch and reports how many
 /// producer runs that took.
+#[track_caller]
 fn measure(workshop: &Workshop, session: &Session<'_>, part: u64) -> usize {
     let mut demand = session
         .request(&session.fresh_scope())

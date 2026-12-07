@@ -127,7 +127,7 @@ pub struct WorthQueryApplicationOutputLineage {
     origins: BTreeMap<worth_runtime_world::facade::ProductBranchIncarnation, ProductCoordinate>,
     live_occurrences: BTreeSet<worth_runtime_world::facade::ProductBranchIncarnation>,
     cancelled_slots: Option<Box<prepared_slot::CancelledLineageSlot>>,
-    recovered_owned: owned_recovery::RecoveredOwnedOutputs,
+    owned_checkpoints: owned_recovery::OwnedOutputCheckpoints,
     owned_families: BTreeSet<OutputFamilyIdentity>,
     output_families: BTreeMap<OutputFamilyIdentity, Vec<(TypeId, String)>>,
     source_publication_coverage: source_publication::SourcePublicationCoverage,

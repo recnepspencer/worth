@@ -72,7 +72,7 @@ fn a_publication_keeps_checkpoints_for_each_source_epoch() {
             lineage.index_owned_checkpoint(&row).unwrap();
         }
 
-        let rows = &lineage.recovered_owned.by_origin[&(origin, scope, partition)];
+        let rows = &lineage.owned_checkpoints.by_origin[&(origin, scope, partition)];
         assert_eq!(rows.len(), 2);
         for (source, posture) in [([1; 32], Performed), ([2; 32], StableReused)] {
             let row = rows

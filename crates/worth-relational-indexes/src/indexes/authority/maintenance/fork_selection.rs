@@ -51,6 +51,19 @@ impl IndexDefinitionReadBinding {
             },
             |work| {
                 let schema = root.schema_authority().schema_version();
+                // A navigation can revisit a root whose target selection already
+                // carries the indexes readmitted there. Keep that selection.
+                match indexes.require_basis_selection(
+                    target,
+                    receipt.commit_id,
+                    receipt.version_id,
+                    Some(schema),
+                    |units, bytes| work.prepare(units, bytes),
+                ) {
+                    Ok(()) => return Ok(None),
+                    Err(Denial::ColdReconstructionRequired) => {}
+                    Err(stop) => return Err(stop),
+                }
                 let basis = indexes.prepare_basis_selection(
                     target,
                     receipt.commit_id,

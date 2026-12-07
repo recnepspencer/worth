@@ -1,6 +1,9 @@
 //! Retryable owner-side pending coupled-output durable retention queue.
 use super::*;
-use crate::domain_computation::primary_graph::application_output_demand::WorthQueryAcceptedOutputCheckpointIdentity;
+use crate::domain_computation::primary_graph::{
+    application_output_demand::WorthQueryAcceptedOutputCheckpointIdentity,
+    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
+};
 
 #[derive(Clone)]
 pub struct PendingCoupledOutputRecord {
@@ -31,10 +34,11 @@ impl WorthQueryApplicationOutputLineage {
         commit: worth_foundational::facade::DurableCompositeCommitIdentity,
         branch: &str,
         committed: &WorthQueryPrimaryGraphCommittedApplication,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial> {
-        self.enqueue_coupled_outputs_from_settlements(
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
+        self.enqueue_coupled_checkpoints(
             commit,
             branch,
+            false,
             committed
                 .publication_members()
                 .filter(|member| member.is_coupled_member())
@@ -51,16 +55,37 @@ impl WorthQueryApplicationOutputLineage {
         commit: worth_foundational::facade::DurableCompositeCommitIdentity,
         branch: &str,
         settlements: impl IntoIterator<Item = &'a RecordedSettlementIdentity>,
-    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial> {
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
+        self.enqueue_coupled_checkpoints(commit, branch, true, settlements)
+    }
+
+    fn enqueue_coupled_checkpoints<'a>(
+        &mut self,
+        commit: worth_foundational::facade::DurableCompositeCommitIdentity,
+        branch: &str,
+        retain_owned_origin: bool,
+        settlements: impl IntoIterator<Item = &'a RecordedSettlementIdentity>,
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
         let mut pending = Vec::new();
         for settlement in settlements {
-            if let Some(identity) = self.checkpoint_identity_for_settlement(settlement)? {
-                pending.push(PendingCoupledOutputRecord {
-                    commit,
-                    branch: branch.to_owned(),
-                    identity,
-                });
+            let Some(output) = self.capture_checkpoint_output(settlement, false)? else {
+                continue;
+            };
+            // Navigation can retain this publication after closing its authoring
+            // occurrence. Native selection will admit it at the receiving head.
+            if retain_owned_origin {
+                self.index_owned_checkpoint(&output).map_err(|_| {
+                    WorthQueryOutputDemandDenial::new(
+                        WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
+                        "coupled owned output checkpoint",
+                    )
+                })?;
             }
+            pending.push(PendingCoupledOutputRecord {
+                commit,
+                branch: branch.to_owned(),
+                identity: output.checkpoint,
+            });
         }
         self.enqueue_pending_coupled_outputs(pending);
         Ok(())
