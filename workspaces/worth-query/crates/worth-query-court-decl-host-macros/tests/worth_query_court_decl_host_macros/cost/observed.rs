@@ -40,7 +40,7 @@ fn observation_volume_creates_no_media_writes_or_recovered_entries() {
         .media_counter_observer()
         .expect("directory counters");
     let basis = home.committed_basis_version();
-    {
+    let initial_history = {
         let session = session(&home, &clock, "first");
         let observed = session.observed();
         let history = history_count(&home, &session);
@@ -73,7 +73,8 @@ fn observation_volume_creates_no_media_writes_or_recovered_entries() {
                 ObservedValue::Fresh { .. }
             ));
         }
-    }
+        history
+    };
     home.checkpoint(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
     home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
 
@@ -85,5 +86,5 @@ fn observation_volume_creates_no_media_writes_or_recovered_entries() {
             ObservedValue::Absent
         );
     }
-    assert_eq!(home.committed_basis_version(), basis);
+    assert_eq!(history_count(&home, &session), initial_history);
 }
