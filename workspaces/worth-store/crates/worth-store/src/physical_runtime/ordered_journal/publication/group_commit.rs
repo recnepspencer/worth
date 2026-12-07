@@ -14,6 +14,12 @@
 //! members, above the Store's configured floor. A failed or indeterminate
 //! shared write answers every admitted member with that failure.
 //!
+//! A tail append ([`OrderedJournal::append_at_tail`]) rides the same queue
+//! without naming a position: the leader assigns its journal's next position
+//! while planning the cohort, after every earlier member of that journal, so
+//! any number of concurrent tail appends to one journal commit at consecutive
+//! positions in FIFO order and none of them races for a position.
+//!
 //! Home's relational commits do not reach this queue concurrently: they
 //! publish through the led staging path, which Relational's single canonical
 //! position stream already serializes and which coalesces staged entries into
@@ -26,6 +32,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod cohort;
+mod queued_entries;
+mod tail_append;
+use queued_entries::QueuedEntries;
 use worth_store_ordered_journal::facade::{
     CohortAdmission, CohortQueue, LeaderTenure, MemberExit, QueueRefusal, WaitControls,
     WalGroupCommitPolicy,
@@ -67,7 +76,7 @@ impl GroupCommitMemberOutcome {
 
 /// A queued bundle's entries and its original request's controls.
 pub(in crate::physical_runtime::ordered_journal) struct QueuedBundle {
-    entries: Vec<(OrderedJournalName, OrderedJournalPublication)>,
+    entries: QueuedEntries,
     interruption: Interruption,
     durability: WalCommitRequirement,
 }
@@ -84,10 +93,32 @@ impl OrderedJournalBundle<'_> {
     ) -> Result<OrderedJournalBundlePublished, Failure> {
         let deadline = self.deadline()?;
         let runtime = self.runtime;
-        let queue = runtime.group_commit_queue();
-        let clock = runtime.monotonic_clock();
-        let expiry = clock.now() + Duration::from_millis(deadline.signal_deadline().get());
         let bytes = self.staged_payload_bytes();
+        let durability = self.durability;
+        let entries = QueuedEntries::Positioned(self.into_entries());
+        runtime.publish_queued(entries, durability, deadline, bytes, interruption)
+    }
+}
+
+impl ServingPhysicalRuntime {
+    /// Submits one member to the cohort queue within its deadline: leads a
+    /// cohort when no leader is active, otherwise waits for the cohort that
+    /// carries it.
+    #[expect(
+        clippy::result_large_err,
+        reason = "Preserves the bundle publication failure type"
+    )]
+    fn publish_queued(
+        &self,
+        entries: QueuedEntries,
+        durability: WalCommitRequirement,
+        deadline: PhysicalMutationDeadline,
+        bytes: u64,
+        interruption: Interruption,
+    ) -> Result<OrderedJournalBundlePublished, Failure> {
+        let queue = self.group_commit_queue();
+        let clock = self.monotonic_clock();
+        let expiry = clock.now() + Duration::from_millis(deadline.signal_deadline().get());
         let now = || clock.now();
         let stopped = || {
             interruption
@@ -99,15 +130,14 @@ impl OrderedJournalBundle<'_> {
             stopped: &stopped,
             poll: interruption.as_ref().map(|_| INTERRUPTION_POLL),
         };
-        let durability = self.durability;
         let item = QueuedBundle {
-            entries: self.into_entries(),
+            entries,
             interruption: interruption.clone(),
             durability,
         };
         match queue.submit(item, bytes, expiry, &controls) {
             CohortAdmission::Lead(tenure) => {
-                runtime.lead_group_commit(tenure, expiry, &controls, interruption.as_deref())
+                self.lead_group_commit(tenure, expiry, &controls, interruption.as_deref())
             }
             CohortAdmission::Left(exit) => answer(exit),
         }

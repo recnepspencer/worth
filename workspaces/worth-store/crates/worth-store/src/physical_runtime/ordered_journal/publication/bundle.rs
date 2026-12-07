@@ -15,6 +15,7 @@ use crate::physical_runtime::{durability::WalCommitRequirement, AchievedDurabili
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES;
 
+mod disposition;
 pub(in crate::physical_runtime::ordered_journal) mod plan;
 pub(in crate::physical_runtime::ordered_journal) mod publish;
 

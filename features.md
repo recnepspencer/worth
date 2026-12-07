@@ -76,8 +76,9 @@ WORTH bans ambient system clocks (`now()`) inside core code and threads a single
 
 Directory Store coalesces concurrent ordered-journal bundles into one WAL write
 and barrier under a configurable policy. The cohort waits for the strongest
-barrier requested by its admitted bundles. Pinned physical journal readers can
-keep reading their selected root during an in-flight WAL sync.
+barrier requested by its admitted bundles. The cohort leader assigns each tail
+append the next journal position in queue order. Pinned physical journal readers
+can keep reading their selected root during an in-flight WAL sync.
 
 ### Resumable Exact History Cursors & Publication Journal
 Beyond reading the current head, apps can open resumable exact-history cursors against any retained basis and page through the canonical performed-publication journal without scanning the whole database or risking lost positions across calls.

@@ -1,9 +1,11 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/cohort_queue/mod.rs:297-318 sha256:9b99a80d496ab49195d383b9c361a9e7c6732a9a6e6a426cd9c6d258b26fe3c0
 -- proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/cohort_queue/mod.rs:337-344 sha256:a866435c0fbb41397b5c28745f745d4869a568a77e5570b62abb9c7d7c23f65b
 -- proof-mirror: workspaces/worth-store/crates/worth-store-ordered-journal/src/cohort_queue/mod.rs:362-389 sha256:2f24479345217cb60a14c51cad96d6668c450e4171b33f957de0e98e121ac314
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:125-189 sha256:4886d515ce57af1294e7fc3ca119c8edcd9c207c87734e6c1d92ea50a69ceca4
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:243-257 sha256:d0b2dfbb4080735932a42d4387eb8e3cbb4e1e8033ab972c15dd5cc77b4371a6
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:120-195 sha256:d3ffbb435a30cefe8978ca3bb05af6c02d120b3918d7d40defef744a27e086fb
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:249-263 sha256:d0b2dfbb4080735932a42d4387eb8e3cbb4e1e8033ab972c15dd5cc77b4371a6
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/plan.rs:147-162 sha256:05230314cb92749e9bfd6e3131c8a216289b4065056ed6a0895037af27f0ea98
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/plan.rs:369-385 sha256:7cfb872967196bea142e06e8cc2302d2ad501321085ac61d08f791176b16b83a
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queued_entries.rs:49-82 sha256:325b10db41de2b620f1337934e298f5ca5460545c6efeee951d06a5a5912f9b9
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/grouping/wal_barrier/acknowledgement.rs:30-56 sha256:fb0eb68cc685c488161183eae33df7d1b7137c78d4963667bea00e092f751b16
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/grouping/wal_barrier/port/cadence.rs:19-34 sha256:139344904153dd51e7185c4df82d957708980a9b0e1cdb2a0e12abe857cca99c
 /-
@@ -21,6 +23,10 @@ Mirrors
         full-sync override                 -> `cohortFlushes`
     ordered_journal/publication/bundle/plan.rs
         in-batch predecessor / durable successor in `add_bundle` -> `judge`
+        `BatchPlanner::tail_position`      -> `tailPosition`
+    ordered_journal/publication/group_commit/queued_entries.rs
+        `QueuedEntries::position_in`       -> `tailMember`
+        `EntryPositioning::restore_queued` -> re-positioning in a later cohort
     durability/grouping/wal_barrier/acknowledgement.rs
         `WalGroupAcknowledgement::select`  -> `acknowledgement`
 
@@ -53,6 +59,14 @@ re-judged in a later cohort against the durable state the cohort produced.
   * `release_answers_every_taken_follower`, `release_never_strands`: a
     leader's release, normal or unwinding, answers every member it took and
     either empties the queue or promotes its head;
+  * `tail_member_accepted`, `tail_cohort_all_accepted`,
+    `tail_cohort_consecutive`, `tail_vector`: a tail append positioned by its
+    leader against the batch the members before it built is admitted under
+    any durable state and batch, so a cohort of tail appends to one journal
+    commits consecutive positions from the durable head in queue order, and
+    a tail append deferred to a later cohort is admitted there at that
+    cohort's position; `pre_guessed_tail_conflicts` is the race the leader's
+    assignment removes;
   * mutants `downgrade_mutant_violates`, `per_member_ordinal_mutant_overclaims`,
     `poisoning_mutant_violates`, `forgetful_release_mutant_hangs`.
 -/
@@ -619,6 +633,110 @@ theorem mutant_no_deferred_journal_tracking_violates_fifo :
         [.accept, .defer, .defer] ∧
       (admitBoundedWithoutDeferredTracking court false (fun _ => none) cohort).map Prod.snd =
         [.accept, .defer, .refuse] := by
+  decide
+
+/-! ## Leader-assigned tail positions -/
+
+/-- `BatchPlanner::tail_position`: a tail append takes the successor of the
+batch's last entry of its journal, otherwise of the durable head. -/
+def tailPosition (d : Durable) (chain : Nat → Option Nat) (j : Nat) : Nat :=
+  match chain j with
+  | some last => last + 1
+  | none => d.head j + 1
+
+/-- `QueuedEntries::position_in`: the member a tail append becomes once its
+leader positions it against the batch built so far. -/
+def tailMember (d : Durable) (chain : Nat → Option Nat) (j payload : Nat) : Member :=
+  ⟨j, tailPosition d chain j, payload⟩
+
+/-- The position check accepts a leader-positioned tail append against every
+durable state and in-batch chain. The model abstracts other admission bounds. -/
+theorem tail_member_accepted (d : Durable) (chain : Nat → Option Nat) (j payload : Nat) :
+    judge d chain (tailMember d chain j payload) = .accept := by
+  unfold judge tailMember tailPosition
+  cases chain j <;> simp
+
+/-- `admit_members` over tail appends `(journal, payload)` in queue order. -/
+def admitTail (d : Durable) : (Nat → Option Nat) → List (Nat × Nat) → List (Member × Verdict)
+  | _, [] => []
+  | chain, (j, x) :: rest =>
+    (tailMember d chain j x, judge d chain (tailMember d chain j x)) ::
+      admitTail d (extend chain (tailMember d chain j x) (judge d chain (tailMember d chain j x)))
+        rest
+
+/-- Every tail append of a cohort is admitted. -/
+theorem tail_cohort_all_accepted (d : Durable) :
+    ∀ (ws : List (Nat × Nat)) (chain : Nat → Option Nat) (mv : Member × Verdict),
+      mv ∈ admitTail d chain ws → mv.2 = .accept := by
+  intro ws
+  induction ws with
+  | nil => intro _ _ h; simp [admitTail] at h
+  | cons w rest ih =>
+    intro chain mv h
+    obtain ⟨j, x⟩ := w
+    simp only [admitTail, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact tail_member_accepted d chain j x
+    · exact ih _ mv h
+
+theorem tail_position_after_accept (d : Durable) (chain : Nat → Option Nat) (j x : Nat) :
+    tailPosition d (extend chain (tailMember d chain j x) .accept) j =
+      tailPosition d chain j + 1 := by
+  simp [extend, tailMember, tailPosition, upd]
+
+/-- One journal: a cohort of tail appends commits consecutive positions from
+the batch's next position, in queue order. -/
+theorem tail_positions_consecutive (d : Durable) (j : Nat) :
+    ∀ (xs : List Nat) (chain : Nat → Option Nat),
+      (admitTail d chain (xs.map fun x => (j, x))).map (fun mv => mv.1.position) =
+        (List.range xs.length).map fun i => tailPosition d chain j + i := by
+  intro xs
+  induction xs with
+  | nil => intro _; simp [admitTail]
+  | cons x rest ih =>
+    intro chain
+    have step := ih (extend chain (tailMember d chain j x) .accept)
+    rw [tail_position_after_accept] at step
+    simp only [List.map_cons, admitTail, tail_member_accepted, List.length_cons,
+      List.range_succ_eq_map, List.map_map, List.cons.injEq]
+    refine ⟨by simp [tailMember], ?_⟩
+    rw [step]
+    apply List.map_congr_left
+    intro i _
+    simp only [Function.comp]
+    omega
+
+/-- From durable state alone, a cohort of `n` tail appends to journal `j`
+commits positions `head + 1 .. head + n`. -/
+theorem tail_cohort_consecutive (d : Durable) (j : Nat) (xs : List Nat) :
+    (admitTail d (fun _ => none) (xs.map fun x => (j, x))).map (fun mv => mv.1.position) =
+      (List.range xs.length).map fun i => d.head j + 1 + i := by
+  simpa [tailPosition] using tail_positions_consecutive d j xs (fun _ => none)
+
+/-- The Rust court `one_cohort_carries_sixteen_tail_appends_at_consecutive_positions_under_one_barrier`,
+at four writers: all admitted at positions 1..4 in queue order. -/
+theorem tail_vector :
+    (admitTail court (fun _ => none) [(0, 10), (0, 11), (0, 12), (0, 13)]).map
+        (fun mv => (mv.1.position, mv.2)) =
+      [(1, .accept), (2, .accept), (3, .accept), (4, .accept)] := by
+  decide
+
+/-- What tail assignment removes: writers that each guess the observed head
+plus one race; one appends and the others are deferred, then refused. -/
+theorem pre_guessed_tail_conflicts :
+    (admitAll court (fun _ => none) [⟨0, 1, 10⟩, ⟨0, 1, 11⟩, ⟨0, 1, 12⟩]).map Prod.snd =
+        [.accept, .defer, .defer] ∧
+      (admitAll (commitOne court ⟨0, 1, 10⟩) (fun _ => none) [⟨0, 1, 11⟩, ⟨0, 1, 12⟩]).map
+        Prod.snd = [.refuse, .refuse] := by
+  decide
+
+/-- A capacity-deferred tail append planned behind a predecessor that never
+committed is positioned again. Retaining position 2 would cause a gap. -/
+theorem deferred_tail_repositions_after_failed_cohort :
+    let emptyChain : Nat → Option Nat := fun _ => none
+    let planned := extend emptyChain ⟨0, 1, 10⟩ .accept
+    judge court emptyChain (tailMember court emptyChain 0 11) = .accept ∧
+      judge court emptyChain (tailMember court planned 0 11) = .refuse := by
   decide
 
 /-! ## Terminal observation of the runtime conformance court -/
