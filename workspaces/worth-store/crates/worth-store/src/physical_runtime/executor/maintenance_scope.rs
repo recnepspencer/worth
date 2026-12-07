@@ -118,7 +118,7 @@ impl<'a> MaintenanceScope<'a> {
         } else {
             self.work.check_before_effects()
         };
-        let refusal = refusal.and_then(|()| match self.budget.max_steps {
+        let refusal = refusal.and(match self.budget.max_steps {
             Some(max) if self.steps >= max => Err(ExecutorRefusal::BudgetExhausted),
             _ => Ok(()),
         });
