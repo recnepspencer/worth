@@ -1,14 +1,16 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use worth_store_physical_format::{
-    ExtentAllocationGeneration, RecordArtifactFile, RecordFrameCoordinate,
+    ExtentAllocationGeneration, ExtentArenaId, ExtentArenaRange, RecordArtifactFile,
+    RecordFrameCoordinate,
 };
 
 use super::generation_guard::{frame_lookup_matches, GuardGeneration, GuardIdentity, GuardRange};
 use super::SHARD_COUNT;
 
 /// Canonical starting address within one store incarnation. The allocation
-/// owner advances each affected address before issuing reads for reused bytes.
+/// owner advances each affected range (or non-extent address) before issuing
+/// reads for reused bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(in crate::physical_runtime) struct FrameAddress {
     artifact: RecordArtifactFile,
@@ -16,6 +18,14 @@ pub(in crate::physical_runtime) struct FrameAddress {
 }
 
 impl FrameAddress {
+    pub(super) const fn artifact(self) -> RecordArtifactFile {
+        self.artifact
+    }
+
+    pub(super) const fn offset(self) -> u64 {
+        self.offset
+    }
+
     pub(super) fn shard_index(self) -> usize {
         // All generations and lengths at one address must contend on the same shard.
         let mut hash = DefaultHasher::new();
@@ -48,6 +58,17 @@ impl FrameKey {
         }
     }
 
+    pub(super) fn extent_range(self) -> Option<ExtentArenaRange> {
+        let RecordArtifactFile::ExtentArena { arena } = self.coordinate.artifact() else {
+            return None;
+        };
+        ExtentArenaRange::new(
+            ExtentArenaId::new(arena)?,
+            self.coordinate.offset(),
+            u64::from(self.coordinate.length()),
+        )
+    }
+
     pub(super) const fn index_key(self) -> (FrameAddress, u32) {
         (self.address(), self.coordinate.length())
     }
@@ -77,12 +98,23 @@ impl FrameKey {
     }
 
     const fn guard_range(self) -> GuardRange {
-        // Exact comparison is within the artifact checked by `matches`.
+        let arena = match self.coordinate.artifact() {
+            RecordArtifactFile::ExtentArena { arena } => arena,
+            _ => 0,
+        };
         GuardRange {
-            arena: 0,
+            arena,
             offset: self.coordinate.offset(),
             length: self.coordinate.length() as u64,
         }
+    }
+}
+
+pub(super) const fn guard_range_from_extent(range: ExtentArenaRange) -> GuardRange {
+    GuardRange {
+        arena: range.arena().get(),
+        offset: range.offset(),
+        length: range.length(),
     }
 }
 
@@ -91,4 +123,9 @@ pub(super) const fn guard_generation(generation: ExtentAllocationGeneration) -> 
         root: generation.root_publication_generation(),
         seq: generation.extent_fence_seq(),
     }
+}
+
+pub(super) fn physical_generation(generation: GuardGeneration) -> ExtentAllocationGeneration {
+    ExtentAllocationGeneration::at_durable_barrier(generation.root, generation.seq)
+        .unwrap_or(ExtentAllocationGeneration::OPENED)
 }

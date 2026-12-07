@@ -148,3 +148,74 @@ fn oversized_payload_is_refused_before_loading_or_displacing_residents() {
     assert!(cache.pin(resident, &permit).unwrap().is_some());
     assert_eq!(cache.stats().evictions, 0);
 }
+
+#[test]
+fn working_set_shift_evicts_cold_protected_pages_and_recovers_hit_rate() {
+    let permit = permit(&permit_gate(1));
+    for shard_pages in [3usize, 8usize] {
+        let cache = PhysicalFrameCache::new(shard_pages * PAGE_BYTES * SHARD_COUNT);
+        let mut keys = same_shard_pages();
+        let phase1: Vec<_> = keys.by_ref().take(shard_pages).collect();
+        let phase2: Vec<_> = keys.by_ref().take(2).collect();
+
+        // Phase 1 promotes every slot in the shard to referenced/protected.
+        for (index, &key) in phase1.iter().enumerate() {
+            drop(load_byte(&cache, key, &permit, index as u8));
+            assert!(cache.pin(key, &permit).unwrap().is_some());
+        }
+
+        // Phase 2 shifts to a 2-page hot set; bounded protected tier must allow
+        // both new pages to gain a second touch and hit cleanly instead of thrashing.
+        let mut phase2_hits = 0usize;
+        for round in 0..8usize {
+            for (slot, &key) in phase2.iter().enumerate() {
+                if let Some(guard) = cache.pin(key, &permit).unwrap() {
+                    assert_eq!(guard.bytes()[0], 0xa0 + slot as u8);
+                    phase2_hits += 1;
+                } else {
+                    let guard = load_byte(&cache, key, &permit, 0xa0 + slot as u8);
+                    assert_eq!(guard.bytes()[0], 0xa0 + slot as u8);
+                }
+            }
+            if round == 0 {
+                assert!(cache.stats().evictions >= 2);
+            }
+        }
+        // Only the initial 2 misses on round 0; rounds 1..8 must hit 100% (14/16).
+        assert_eq!(phase2_hits, 14, "shard_pages={shard_pages}");
+    }
+}
+
+#[test]
+fn tiny_and_non_divisible_budgets_and_loader_panic_unwind_cleanly() {
+    let permit = permit(&permit_gate(1));
+    for budget in [0usize, 17, SHARD_COUNT * PAGE_BYTES - 1] {
+        let cache = PhysicalFrameCache::new(budget);
+        assert_eq!(cache.stats().capacity_bytes, budget as u64);
+        let key = page(0);
+        let result = cache.pin_or_load(key, &permit, |buf| {
+            buf.fill(0x5a);
+            Ok(())
+        });
+        if budget < PAGE_BYTES * SHARD_COUNT && cache.shard(key.address()).lock().slab_reuses() == 0
+        {
+            assert!(matches!(
+                result,
+                Ok(_) | Err(FrameCacheDenial::ExceedsShardCapacity { .. })
+            ));
+        }
+        assert!(cache.stats().resident_bytes <= budget as u64);
+    }
+
+    let cache = PhysicalFrameCache::new(PAGE_BYTES * SHARD_COUNT);
+    let mut keys = same_shard_pages();
+    let panicking = keys.next().unwrap();
+    let successor = keys.next().unwrap();
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = cache.pin_or_load(panicking, &permit, |_| panic!("simulated media panic"));
+    }));
+    assert!(caught.is_err());
+    assert_eq!(cache.stats().resident_bytes, 0);
+    assert_eq!(cache.stats().pinned_frames, 0);
+    assert_eq!(load_byte(&cache, successor, &permit, 0x77).bytes()[0], 0x77);
+}

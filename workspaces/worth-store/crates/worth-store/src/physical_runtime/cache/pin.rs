@@ -1,7 +1,8 @@
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use super::clock::FrameId;
+use super::ledger::ExtentGenerationLedger;
 use super::slab::FrameBytes;
 use super::{FrameCacheDenial, FrameKey, ShardAccess};
 
@@ -41,6 +42,7 @@ impl Drop for PinnedFrameGuard<'_> {
 /// A single admission reserves payload bytes until publication or cancellation.
 /// Loader errors and unwinding both release the reservation.
 pub(super) struct FrameLoad<'a> {
+    extent_ledger: &'a RwLock<ExtentGenerationLedger>,
     shard: ShardAccess<'a>,
     id: Option<FrameId>,
     key: FrameKey,
@@ -49,12 +51,14 @@ pub(super) struct FrameLoad<'a> {
 
 impl<'a> FrameLoad<'a> {
     pub(super) fn new(
+        extent_ledger: &'a RwLock<ExtentGenerationLedger>,
         shard: ShardAccess<'a>,
         id: FrameId,
         key: FrameKey,
         bytes: Option<Arc<FrameBytes>>,
     ) -> Self {
         Self {
+            extent_ledger,
             shard,
             id: Some(id),
             key,
@@ -81,10 +85,20 @@ impl<'a> FrameLoad<'a> {
         .map_err(FrameCacheDenial::LoadFailed)?;
 
         let id = self.id.expect("load reservation is active");
+        let ledger = self.key.extent_range().map(|_| {
+            self.extent_ledger
+                .read()
+                .expect("extent generation ledger poisoned")
+        });
+        if let Some(ledger) = ledger.as_ref() {
+            ledger.check_key(self.key)?;
+        }
         let mut state = self.shard.lock();
         // Clone only after the loader's exclusive access to the slab has ended.
         let bytes = Arc::clone(self.bytes.as_ref().expect("loaded buffer"));
         state.finish_load(id, self.key, self.shard.counters, &mut self.bytes)?;
+        drop(state);
+        drop(ledger);
         self.id = None;
         Ok(PinnedFrameGuard::new(self.shard, id, bytes))
     }

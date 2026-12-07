@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
-use worth_store_physical_format::ExtentAllocationGeneration;
+use worth_store_physical_format::{ExtentAllocationGeneration, ExtentArenaRange};
 
 use super::clock::{ClockPosition, ClockTier, EvictionClock, FrameId};
-use super::generation_guard::generation_precedes;
-use super::key::guard_generation;
+use super::generation_guard::{generation_precedes, ranges_overlap};
+use super::key::{guard_generation, guard_range_from_extent};
+use super::ledger::ExtentGenerationLedger;
 use super::pin::{FrameLoad, PinnedFrameGuard};
 use super::slab::{FrameBytes, PageSlabPool};
 use super::stats::CacheCounters;
@@ -65,7 +66,7 @@ impl CacheShard {
             visible: BTreeMap::new(),
             entries: HashMap::new(),
             next_id: 0,
-            clock: EvictionClock::default(),
+            clock: EvictionClock::new(capacity_bytes),
             slabs: PageSlabPool::default(),
         }
     }
@@ -116,6 +117,7 @@ impl CacheShard {
     pub(super) fn reserve_load<'a>(
         &mut self,
         key: FrameKey,
+        extent_ledger: &'a RwLock<ExtentGenerationLedger>,
         shard: ShardAccess<'a>,
     ) -> Result<FrameLoad<'a>, FrameCacheDenial> {
         let requested_bytes = key.byte_len();
@@ -132,7 +134,7 @@ impl CacheShard {
         self.reserved_bytes += requested_bytes;
         self.entries.insert(id, CacheEntry::Loading(key));
         self.visible.insert(key.index_key(), id);
-        Ok(FrameLoad::new(shard, id, key, bytes))
+        Ok(FrameLoad::new(extent_ledger, shard, id, key, bytes))
     }
 
     pub(super) fn finish_load(
@@ -221,6 +223,42 @@ impl CacheShard {
         Ok(())
     }
 
+    pub(super) fn invalidate_overlapping(
+        &mut self,
+        range: ExtentArenaRange,
+        counters: &CacheCounters,
+    ) {
+        let target = guard_range_from_extent(range);
+        self.detach_matching(counters, |key| {
+            key.extent_range()
+                .is_some_and(|frame| ranges_overlap(guard_range_from_extent(frame), target))
+        });
+    }
+
+    pub(super) fn invalidate_below_floor(
+        &mut self,
+        floor: ExtentAllocationGeneration,
+        counters: &CacheCounters,
+    ) {
+        let floor = guard_generation(floor);
+        self.detach_matching(counters, |key| {
+            key.extent_range().is_some()
+                && generation_precedes(guard_generation(key.generation()), floor)
+        });
+    }
+
+    fn detach_matching(&mut self, counters: &CacheCounters, matches: impl Fn(FrameKey) -> bool) {
+        let stale: Vec<_> = self
+            .visible
+            .iter()
+            .filter_map(|(&index_key, &id)| matches(self.entry_key(id)).then_some((index_key, id)))
+            .collect();
+        for (index_key, id) in stale {
+            self.visible.remove(&index_key);
+            self.release_detached(id, counters);
+        }
+    }
+
     pub(super) fn unpin(&mut self, id: FrameId, counters: &CacheCounters) {
         let frame = self.resident_mut(id);
         frame.pin_count -= 1;
@@ -233,7 +271,7 @@ impl CacheShard {
         self.pinned_bytes -= key.byte_len();
         counters.pinned_frames.fetch_sub(1, Relaxed);
         if self.is_visible(key, id) {
-            let position = self.clock.push(id, tier);
+            let position = self.clock.push(id, tier, key.byte_len());
             self.resident_mut(id).position = Some(position);
         } else {
             self.remove_resident(id, counters);
@@ -253,6 +291,9 @@ impl CacheShard {
     }
 
     fn check_generation(&self, key: FrameKey) -> Result<(), FrameCacheDenial> {
+        if key.extent_range().is_some() {
+            return Ok(());
+        }
         let current = self.generation(key.address());
         if key.matches_generation(current) {
             Ok(())
@@ -295,6 +336,7 @@ impl CacheShard {
                 .clock
                 .next_candidate()
                 .expect("reservation has evictable bytes");
+            let next_tier = self.clock.promotion_tier();
             let frame = self.resident_mut(id);
             frame.position = None;
             if !frame.referenced {
@@ -304,9 +346,10 @@ impl CacheShard {
                 counters.evictions.fetch_add(1, Relaxed);
                 return;
             }
+            let len = frame.key.byte_len();
             frame.referenced = false;
-            frame.tier = ClockTier::Protected;
-            let position = self.clock.push(id, ClockTier::Protected);
+            frame.tier = next_tier;
+            let position = self.clock.push(id, next_tier, len);
             self.resident_mut(id).position = Some(position);
         }
     }
@@ -337,6 +380,13 @@ impl CacheShard {
         match self.entries.get_mut(&id) {
             Some(CacheEntry::Resident(frame)) => frame,
             _ => unreachable!("only a resident frame has a pin or clock position"),
+        }
+    }
+
+    fn entry_key(&self, id: FrameId) -> FrameKey {
+        match &self.entries[&id] {
+            CacheEntry::Loading(key) => *key,
+            CacheEntry::Resident(frame) => frame.key,
         }
     }
 

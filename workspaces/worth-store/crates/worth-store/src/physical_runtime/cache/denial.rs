@@ -5,6 +5,8 @@ use std::io;
 
 use worth_store_physical_format::ExtentAllocationGeneration;
 
+use super::super::executor::RefusalDisposition;
+
 #[derive(Debug)]
 pub(in crate::physical_runtime) enum FrameCacheDenial {
     GenerationMismatch {
@@ -29,6 +31,21 @@ pub(in crate::physical_runtime) enum FrameCacheDenial {
     InvalidatedDuringLoad,
     AllocationFailed(TryReserveError),
     LoadFailed(io::Error),
+}
+
+impl FrameCacheDenial {
+    pub(in crate::physical_runtime) const fn disposition(&self) -> RefusalDisposition {
+        match self {
+            Self::GenerationMismatch { .. }
+            | Self::LoadInProgress
+            | Self::InvalidatedDuringLoad
+            | Self::CapacityReserved { .. } => RefusalDisposition::RetryableBeforeEffects,
+            Self::ExceedsShardCapacity { .. }
+            | Self::CapacityPinned { .. }
+            | Self::AllocationFailed(_) => RefusalDisposition::PolicyOrBudgetDenied,
+            Self::LoadFailed(_) => RefusalDisposition::MediaOrIntegrityFault,
+        }
+    }
 }
 
 impl Display for FrameCacheDenial {

@@ -133,3 +133,94 @@ fn a_failed_load_releases_its_reservation_without_publishing_bytes() {
         &[0x42; PAGE_BYTES]
     );
 }
+
+#[test]
+fn split_and_coalesced_extent_range_reuse_invalidates_overlapping_frames_across_shards() {
+    use worth_store_physical_format::{ExtentArenaId, ExtentArenaRange};
+
+    use crate::physical_runtime::executor::RefusalDisposition;
+
+    let cache = PhysicalFrameCache::new(8 * PAGE_BYTES * SHARD_COUNT);
+    let permit = permit(&permit_gate(1));
+    let arena = ExtentArenaId::new(1).unwrap();
+    let gen1 = ExtentAllocationGeneration::at_durable_barrier(1, 1).unwrap();
+    let gen2 = ExtentAllocationGeneration::at_durable_barrier(1, 2).unwrap();
+    let floor = ExtentAllocationGeneration::at_durable_barrier(2, 1).unwrap();
+
+    // 1. Split / sub-range reuse: load [0, 8192) at OPENED, then reuse [4096, 8192) at gen1.
+    let wide_open = frame(0, 2 * PAGE_BYTES, ExtentAllocationGeneration::OPENED);
+    let lower_open = frame(0, PAGE_BYTES, ExtentAllocationGeneration::OPENED);
+    let upper_gen1 = frame(1, PAGE_BYTES, gen1);
+    drop(load_byte(&cache, wide_open, &permit, 0x11));
+
+    let upper_range = ExtentArenaRange::new(arena, PAGE_BYTES as u64, PAGE_BYTES as u64).unwrap();
+    cache.invalidate_extent_range(upper_range, gen1).unwrap();
+
+    let Err(mismatch) = cache.pin(wide_open, &permit) else {
+        panic!("split sub-range advance must invalidate wider overlapping frame across shards");
+    };
+    assert_eq!(
+        mismatch.disposition(),
+        RefusalDisposition::RetryableBeforeEffects
+    );
+    assert!(matches!(
+        mismatch,
+        FrameCacheDenial::GenerationMismatch { current, requested }
+            if current == gen1 && requested == ExtentAllocationGeneration::OPENED
+    ));
+    // Non-overlapping lower sub-range [0, 4096) remains valid at OPENED.
+    assert_eq!(
+        load_byte(&cache, lower_open, &permit, 0x22).bytes()[0],
+        0x22
+    );
+    // Reused upper sub-range [4096, 8192) loads cleanly at gen1.
+    drop(load_byte(&cache, upper_gen1, &permit, 0x33));
+    assert_eq!(
+        cache.pin(upper_gen1, &permit).unwrap().unwrap().bytes()[0],
+        0x33
+    );
+
+    // 2. Coalesced / super-range reuse: reuse [0, 8192) at gen2 must invalidate [4096, 8192)@gen1.
+    let full_range = ExtentArenaRange::new(arena, 0, (2 * PAGE_BYTES) as u64).unwrap();
+    cache.invalidate_extent_range(full_range, gen2).unwrap();
+    assert!(matches!(
+        cache.pin(upper_gen1, &permit),
+        Err(FrameCacheDenial::GenerationMismatch { current, requested })
+            if current == gen2 && requested == gen1
+    ));
+    assert!(matches!(
+        cache.pin(lower_open, &permit),
+        Err(FrameCacheDenial::GenerationMismatch { current, requested })
+            if current == gen2 && requested == ExtentAllocationGeneration::OPENED
+    ));
+    let wide_gen2 = frame(0, 2 * PAGE_BYTES, gen2);
+    drop(load_byte(&cache, wide_gen2, &permit, 0x44));
+    assert_eq!(
+        cache.pin(wide_gen2, &permit).unwrap().unwrap().bytes()[0],
+        0x44
+    );
+
+    // 3. Reopen generation floor prevents rewind and detaches older frames.
+    cache.seed_generation_floor(floor);
+    assert!(matches!(
+        cache.pin(wide_gen2, &permit),
+        Err(FrameCacheDenial::GenerationMismatch { current, requested })
+            if current == floor && requested == gen2
+    ));
+    let fresh = frame(0, 2 * PAGE_BYTES, floor);
+    assert_eq!(load_byte(&cache, fresh, &permit, 0x55).bytes()[0], 0x55);
+
+    // 4. Single-origin RefusalDisposition mapping check.
+    assert_eq!(
+        FrameCacheDenial::ExceedsShardCapacity {
+            capacity_bytes: PAGE_BYTES,
+            requested_bytes: PAGE_BYTES + 1,
+        }
+        .disposition(),
+        RefusalDisposition::PolicyOrBudgetDenied
+    );
+    assert_eq!(
+        FrameCacheDenial::LoadFailed(io::Error::other("io")).disposition(),
+        RefusalDisposition::MediaOrIntegrityFault
+    );
+}
