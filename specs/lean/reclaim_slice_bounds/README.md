@@ -15,7 +15,11 @@ generations, 64 extent moves and 4 reclaim passes of 64 artifacts and 64 MiB.
 The trailing repack checkpoint of each round takes no writer hold at all: it is
 a fuzzy Store checkpoint that orders WAL-first installs behind its own install
 fence, as the Home checkpoint does, so holding the writer only stalled commits
-for its whole writeback.
+for its whole writeback. A repack slice holds the writer only for its root
+step. Its selection scan, and the covering checkpoint when its generation is
+not yet covered, run first without the writer (`prepare_slice`), and a
+selection that names no generation takes no hold (`Step.holds`;
+`specs/lean/reclaim_writer_hold` proves what the held repack runs).
 
 The Store passes are abstracted to what the schedule reads: the count each
 pass reports, its end, and the bytes a reclaim pass retired. `Budget` holds the
@@ -42,6 +46,7 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 | `full_slices_reach_the_monolithic_ceiling` | no debt laundering: with every slice spent in full, the sliced schedule requests exactly 2 × 16 generations, 2 × 64 moves and 2 × 4 × 64 artifacts over 224 holds, then ends |
 | `reclaim_slice_bytes_are_the_pass_window` | a reclaim slice may spend whatever its pass has left of `PASS_BYTES`, so byte admission is the monolithic pass's |
 | `repack_checkpoint_runs_without_writer`, `held_slices_are_all_but_the_repack_checkpoint` | the trailing repack checkpoint runs without a writer hold (a busy writer neither defers it nor is stalled by it); every other slice still holds the writer, and `boundary_stop_takes_no_hold` defers only a held slice. That fuzzy Store checkpoint orders installs behind its own fence (`specs/lean/unfenced_checkpoint_predrain`) |
+| `ended_selection_answers_without_writer`, `selected_repack_waits_for_writer` | a repack slice whose unheld selection names no generation is answered with no hold, whether or not the writer is free; a selected generation still waits for the writer and is deferred by a busy one |
 | `stopped_names_no_slice`, `stopped_answer_ends_after_one_hold` | a stopped request ends reclamation after the hold that saw it |
 | `boundary_stop_takes_no_hold` | cancellation, or a writer still busy at the remaining wait, ends reclamation at the slice boundary without another hold |
 | `execution_failure_propagates` | `Failure::Execution` leaves the loop from the hold that met it |
@@ -56,8 +61,8 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 ## Conformance
 
 The `proof-mirror:` pins cover the constants, `ReclaimSchedule` and the phase
-transitions in `schedule.rs`, and the `after_checkpoint` loop and `continued`
-in `reclaim.rs`. `schedule_reproduces_the_lean_model_vectors` replays the four
+transitions in `schedule.rs`, and the `after_checkpoint` loop, `prepare_slice`,
+`run_held` and `continued` in `reclaim.rs`. `schedule_reproduces_the_lean_model_vectors` replays the four
 vectors on the real `ReclaimSchedule`.
 `full_slices_spend_exactly_the_monolithic_ceiling_one_short_hold_at_a_time`
 checks the same totals (and the 224 holds) on Rust. The Rust tests kill the

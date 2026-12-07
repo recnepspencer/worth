@@ -15,17 +15,18 @@
 //! roots that named it, so a pass that vacated anything completes one
 //! checkpoint after its steps; that one also covers the next pass's
 //! candidates. Every step is funded through the caller's request; foreground
-//! commits never run it.
-use super::evacuation::{mutation_key, mutation_request};
+//! commits never run it. A sliced caller runs each step's selection and
+//! coverage without the Home journal writer and holds it only for the repack
+//! ([`step`]).
+mod step;
+
 use super::ServingPhysicalRuntime;
 use crate::physical_runtime::executor::MaintenanceScope;
 use crate::physical_runtime::record_serving::publication::SealedRepackSource;
-use crate::physical_runtime::{
-    AdmittedRecordPlacementPolicy, PhysicalMutationOutcome, PhysicalMutationPreparationSuccess,
-    SealedGeneration,
-};
+use crate::physical_runtime::{AdmittedRecordPlacementPolicy, SealedGeneration};
+use step::RepackSelection;
+pub use step::{PhysicalSealedRepackCandidate, PhysicalSealedRepackSelection};
 use worth_execution::WorkCeilingDenial;
-use worth_proof::TransitionOutcome;
 
 /// Tail generation ceiling captured at the start of one repack round so sliced
 /// passes skip fresh sparse generations created by the same round.
@@ -172,50 +173,19 @@ impl ServingPhysicalRuntime {
         pass: &mut PhysicalSealedPageRepackPass,
         scope: &mut MaintenanceScope<'_>,
     ) -> Result<(), WorkCeilingDenial> {
-        use crate::physical_runtime::record_serving::publication::SealedRepackSelection;
-        let director = &self.parts.publication;
-        let submission = self.record_submission();
         loop {
             if pass.repacked_generations >= max_generations {
                 pass.end = PhysicalSealedPageRepackPassEnd::BudgetExhausted;
                 return Ok(());
             }
-            scope.admit()?;
-            let candidate = match director.next_sealed_page_repack(ceiling) {
-                Ok(SealedRepackSelection::Candidate(candidate)) => candidate,
-                Ok(SealedRepackSelection::ScanExhausted) => {
-                    pass.end = PhysicalSealedPageRepackPassEnd::BudgetExhausted;
-                    return Ok(());
-                }
-                Ok(SealedRepackSelection::Idle) => {
-                    pass.end = PhysicalSealedPageRepackPassEnd::Idle;
-                    return Ok(());
-                }
-                Err(_) => {
-                    pass.end = PhysicalSealedPageRepackPassEnd::Refused;
+            let candidate = match self.select_covered(ceiling, scope)? {
+                RepackSelection::Covered(candidate) => candidate,
+                RepackSelection::Ended(end) => {
+                    pass.end = end;
                     return Ok(());
                 }
             };
-            scope.admit()?;
-            let request = self
-                .cover_by_recovery_horizon(&candidate, scope)
-                .then(|| mutation_key(&submission))
-                .flatten()
-                .and_then(|key| mutation_request(&key));
-            let Some(request) = request else {
-                pass.end = PhysicalSealedPageRepackPassEnd::Refused;
-                return Ok(());
-            };
-            let repacked = match director
-                .prepare_sealed_page_repack(placement, request, candidate)
-                .into_raw()
-            {
-                TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Prepared(
-                    prepared,
-                )) => matches!(prepared.execute(), PhysicalMutationOutcome::Completed(_)),
-                _ => false,
-            };
-            if !repacked {
+            if !self.repack_selected(placement, candidate) {
                 pass.end = PhysicalSealedPageRepackPassEnd::Refused;
                 return Ok(());
             }

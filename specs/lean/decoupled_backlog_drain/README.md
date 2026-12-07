@@ -48,6 +48,33 @@ This is sound for three reasons:
   them (`drain_enabled_while_preparing`). In the prior design it was not
   (`mutant_coupled_no_drain_while_preparing`).
 
+## Re-reading the bound after a drain
+
+A commit at the hard bound, or one whose planned frames the pool cannot hold,
+publishes the backlog before its WAL append. While the drainer publishes, the
+commit waits for the publication serial. The bound counts a taken chain until
+its publication ends. So a commit often becomes due because of the drain it
+then waits out. Master then published whatever had installed since the drain
+took its chain, on the commit's own worker, even when that backlog was nowhere
+near the bound. In traced runs these inline publications cost 50 to 240 ms
+and set the max.
+
+`publish_committed_chain_unless` now takes `still_due`. Once the commit owns
+the serial, and after its stop check, it publishes only if the bound it waited
+on still holds (`committed_backlog_due`, or the planned frames still not
+fitting). The commit then decides exactly as a commit arriving at that backlog
+would (`recheck_is_a_fresh_arrival`), and that is a schedule master already
+admits. It skips only below its bound (`recheck_skips_only_below_bound`). It
+publishes as master while the bound still holds. A stop still refuses first,
+with no effect. It never publishes more than master. Trusting the drain
+without the re-read would append at the bound when installs outran the drain
+(`mutant_trusting_drain_appends_at_bound`). `backlog_upkeep.qnt` already lets
+a contender settle without publishing; only its pin moved.
+`a_commit_that_waited_out_a_drain_publishes_only_a_backlog_still_due` is the
+court: a commit caught waiting out a paused drain leaves the residual
+backlog unpublished, and reopen keeps every acknowledged commit. Measurements
+are in `specs/lean/reclaim_writer_hold/README.md` (arm `b`).
+
 ## Measured
 
 `worth_sqlite_parity_probe --workload single_row_update --measured 2000`,
@@ -142,4 +169,6 @@ cargo test -p worth-store-application --lib -- readmission
 | `failure_stops_both`, `stop_stops_both` | after a terminal failure or retirement, no cycle and no drain turn starts |
 | `retire_no_deadlock`, `retire_rank_decreases` | after retirement some progress step is enabled until both threads exited, and every such step lowers a finite rank |
 | `decoupled_bound`, `decoupled_never_inline` | with drain turns of at most `P` ticks, the backlog stays at or below `max S P`, so no commit publishes at the hard bound `H > max S P`, whatever the checkpoint schedule |
+| `recheck_is_a_fresh_arrival`, `recheck_skips_only_below_bound`, `recheck_publishes_as_master_when_due`, `stop_refuses_before_recheck`, `recheck_never_publishes_more` | a commit that waited out a drain decides as a fresh arrival at the backlog the drain left, appends only below its bound, refuses on a stop first and never publishes more than master |
+| `mutant_master_publishes_what_is_not_due`, `mutant_trusting_drain_appends_at_bound`, `vector_recheck_publishes_outran_backlog` | master republishes a backlog no fresh commit would; skipping without the re-read appends at the bound |
 | `coupled_window`, `coupled_window_forces_inline` | in the prior design, a checkpoint that keeps upkeep busy for `H + 1` ticks forces an inline hard-bound publication |

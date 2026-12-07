@@ -3,6 +3,7 @@
 //! committed chain into one published root. Every flush here is `Full`,
 //! whatever the declared commit durability.
 
+mod backlog_bound;
 mod frame_writes;
 
 use std::collections::{BTreeSet, VecDeque};
@@ -22,15 +23,6 @@ use crate::physical_runtime::{
 
 /// How often a commit waiting out a publication rechecks its own stops.
 const PUBLICATION_POLL: std::time::Duration = std::time::Duration::from_millis(20);
-
-/// Soft: half the checkpoint memory limit of committed resident bytes, or
-/// under half the dirty-frame ceiling left. Hard: the whole memory limit, or
-/// under a quarter of the ceiling left.
-#[derive(Clone, Copy)]
-enum BacklogBound {
-    Soft,
-    Hard,
-}
 
 /// The step at which checkpoint publication of the committed chain stopped.
 /// Any stop after the first write revokes serving: the committed root stays
@@ -60,10 +52,13 @@ impl RecordPublicationDirector {
     /// The same publication for a commit before its own WAL append. It takes
     /// the serial only between publications; while a background drain holds
     /// it, the commit waits with `stopped` rechecked every poll, and a stop
-    /// refuses before any effect.
+    /// refuses before any effect. Holding the serial, it publishes only while
+    /// `still_due`: a drain it waited out may already have published the
+    /// backlog that made it due, and then nothing is published again.
     pub(super) fn publish_committed_chain_unless<Stop>(
         &self,
         mut stopped: impl FnMut() -> Option<Stop>,
+        still_due: impl Fn() -> bool,
     ) -> Result<Result<bool, CommittedPublicationFailure>, Stop> {
         loop {
             if let Some(stop) = stopped() {
@@ -75,6 +70,9 @@ impl RecordPublicationDirector {
             {
                 if let Some(stop) = stopped() {
                     return Err(stop);
+                }
+                if !still_due() {
+                    return Ok(Ok(false));
                 }
                 return Ok(self.publish_holding_serial());
             }
@@ -149,25 +147,6 @@ impl RecordPublicationDirector {
         Ok(fence)
     }
 
-    /// Whether the next WAL-first commit publishes the backlog before its
-    /// own WAL append, on its own worker. Inline, that is the soft bound;
-    /// while a background drainer holds the delegation, only the hard bound,
-    /// so a commit waits only when writers outrun the drain.
-    pub(super) fn committed_backlog_due(&self) -> bool {
-        let bound = if self.root_owner.backlog_drain_delegated() {
-            BacklogBound::Hard
-        } else {
-            BacklogBound::Soft
-        };
-        self.committed_backlog_reaches(bound)
-    }
-
-    /// Whether the backlog has reached the soft bound at which a background
-    /// drainer publishes it.
-    pub(in crate::physical_runtime) fn committed_backlog_drain_due(&self) -> bool {
-        self.committed_backlog_reaches(BacklogBound::Soft)
-    }
-
     pub(in crate::physical_runtime) fn committed_backlog_bytes(&self) -> u64 {
         self.root_owner.committed_chain_bytes()
     }
@@ -176,25 +155,6 @@ impl RecordPublicationDirector {
         &self,
     ) -> Option<crate::physical_runtime::durability::CommittedDrainDelegation> {
         self.root_owner.delegate_backlog_drain()
-    }
-
-    /// Committed resident bytes against the checkpoint memory limit, and the
-    /// pool's dirty-frame headroom against its ceiling. Bytes a publication
-    /// in flight has taken still count: they stay resident until it ends.
-    fn committed_backlog_reaches(&self, bound: BacklogBound) -> bool {
-        let memory = self
-            .durability
-            .checkpoint_policy()
-            .memory_limit()
-            .get()
-            .get();
-        let (headroom, limit) = self.residency.dirty_frame_headroom();
-        let (memory_share, headroom_share) = match bound {
-            BacklogBound::Soft => (memory / 2, limit / 2),
-            BacklogBound::Hard => (memory, limit / 4),
-        };
-        let (has_backlog, backlog_bytes) = self.root_owner.committed_backlog_state();
-        has_backlog && (backlog_bytes >= memory_share || headroom < headroom_share)
     }
 
     fn publish_taken_chain(
