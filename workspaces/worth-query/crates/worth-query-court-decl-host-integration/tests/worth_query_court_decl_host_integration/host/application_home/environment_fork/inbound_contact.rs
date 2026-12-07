@@ -66,7 +66,7 @@ fn a_failed_first_attempt_gives_back_its_scoped_custody() {
             WorthQueryApplicationHomeLocation::MemoryOnly,
             WorthQueryApplicationHomeLocation::Directory,
         );
-        let handlers = Arc::default();
+        let handlers: Arc<AtomicUsize> = Arc::default();
         let request = dispatch::request_at_location(
             location,
             ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),

@@ -69,9 +69,16 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let runtime = &self.product_runtime;
         let environment =
             runtime.environment_of_relational(&completion_owner.commit_reference().branch_id.0);
-        let prepared = self
-            .admit_external_dispatch_attempt(committed)
-            .map_err(denial::from_attempt_admission)?;
+        let prepared = self.admit_external_dispatch_attempt(committed).map_err(|cause| {
+            use worth_foundational::facade::OutboundPosture;
+            use worth_query_execution_contracts::facade::WorthQueryExternalDispatchAdmissionDenial as Denial;
+            if environment.as_deref().is_some_and(|owner| owner.isolation().outbound() == OutboundPosture::Scoped)
+                && !matches!(cause, Denial::ForeignRelationalRuntime | Denial::ForeignProductWorld | Denial::PublicationCommitMismatch)
+            {
+                self.primary_provider.release_contained_dispatch(completion_owner.record().correlation());
+            }
+            denial::from_attempt_admission(cause)
+        })?;
         let mut in_flight =
             self.begin_committed_contact(execution, &completion_owner, environment.as_deref())?;
         // Durable before contact: a refused record returns before the transport.

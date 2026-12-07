@@ -172,14 +172,23 @@ where
             .product_runtime
             .environment_of_relational(&receipt.commit_reference().branch_id.0);
         let transport = self.aftermath.external_effect_transport.get();
-        let scoped = environment.as_deref().is_some_and(|owner| {
-            owner.isolation().outbound() == worth_foundational::facade::OutboundPosture::Scoped
-        });
-        if transport.is_none() {
-            if scoped {
+        use worth_foundational::facade::OutboundPosture;
+        let outbound = environment
+            .as_deref()
+            .map(|owner| owner.isolation().outbound());
+        let release_uncontacted = || {
+            if matches!(
+                outbound,
+                Some(
+                    OutboundPosture::Scoped | OutboundPosture::Captured | OutboundPosture::Blocked
+                )
+            ) {
                 self.primary_provider
                     .release_contained_dispatch(record.correlation());
             }
+        };
+        if transport.is_none() {
+            release_uncontacted();
             if environment.is_none() {
                 return WorthQueryApplicationCommitOutcome::Committed(receipt);
             }
@@ -187,8 +196,12 @@ where
         let committed =
             match self.observe_committed_dispatch_outbox_with_request(execution, &receipt) {
                 Ok(Some(committed)) => committed,
-                Ok(None) => return WorthQueryApplicationCommitOutcome::Committed(receipt),
+                Ok(None) => {
+                    release_uncontacted();
+                    return WorthQueryApplicationCommitOutcome::Committed(receipt);
+                }
                 Err(denial) => {
+                    release_uncontacted();
                     return WorthQueryApplicationCommitOutcome::Committed(
                         receipt.with_external_dispatch_preparation_denial(
                             WorthQueryExternalDispatchPreparationDenial::OwnerReadDenied(denial),
