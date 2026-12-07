@@ -36,6 +36,7 @@ impl Reportable for SignalError {
             | Self::UpstreamDependencyWorkExhausted { .. }
             | Self::WaiterResolutionWorkExhausted { .. } => DenialClass::Exhausted,
             Self::EvaluationStorageUnavailable
+            | Self::ObservedClockUnavailable
             | Self::SnapshotIndexUnavailable
             | Self::RetainedStorageHistoryUnavailable => DenialClass::Unavailable,
             Self::StaleHandle { .. } | Self::UnknownBranch { .. } => DenialClass::NotFound,
@@ -90,6 +91,7 @@ impl Reportable for SignalError {
             }
             Self::WaiterResolutionWorkExhausted { .. } => "signal.waiter_resolution_work_exhausted",
             Self::EvaluationStorageUnavailable => "signal.evaluation_storage_unavailable",
+            Self::ObservedClockUnavailable => "signal.observed_clock_unavailable",
             Self::SnapshotIndexUnavailable => "signal.snapshot_index_unavailable",
             Self::RetainedStorageHistoryUnavailable => {
                 "signal.retained_storage_history_unavailable"

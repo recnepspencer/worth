@@ -62,6 +62,7 @@ pub(super) fn kind(error: &SignalError) -> Kind {
         | SignalError::EvaluationStorageCapacityExhausted
         | SignalError::CheckedResultCapacityExceeded { .. }
         | SignalError::EvaluationStorageUnavailable
+        | SignalError::ObservedClockUnavailable
         | SignalError::SnapshotIndexUnavailable
         | SignalError::ConditionalEvaluationWorkExhausted { .. }
         | SignalError::UpstreamDependencyWorkExhausted { .. }

@@ -2,6 +2,7 @@
 pub(super) mod fixture;
 mod reactive;
 mod reading;
+mod related_scope;
 
 use std::time::Duration;
 use worth_query_host::facade::{
@@ -59,6 +60,22 @@ fn freshness_and_key_authority_agree_on_memory_and_directory_homes() {
             Err(ObservedDenial::PermissionDenied)
         ));
         let other = session(&home, &clock, "second");
+        let private = Sample { pending: 9 };
+        other
+            .observed()
+            .publish::<Status<1000>>(ObservedPublication {
+                key: 2,
+                value: private,
+            })
+            .unwrap();
+        assert!(matches!(
+            observed.read::<Status<1000>>(2),
+            Err(ObservedDenial::PermissionDenied)
+        ));
+        assert!(matches!(
+            observed.watch::<Status<1000>>(2),
+            Err(ObservedDenial::PermissionDenied)
+        ));
         assert_eq!(
             other.observed().read::<Status<1>>(2).unwrap(),
             ObservedValue::Absent

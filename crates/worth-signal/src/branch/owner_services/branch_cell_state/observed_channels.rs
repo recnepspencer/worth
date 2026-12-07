@@ -67,6 +67,7 @@ pub enum SignalObservedIngestRefusal {
 /// The canonical live input revision and its scheduled freshness wake.
 pub struct SignalObservedPublication {
     pub wake: ScheduledTemporalWake,
+    pub observed_at: ClockTick,
     pub changed: bool,
 }
 
@@ -127,7 +128,7 @@ where
         channel: &InstalledSignalObservedChannel,
         key: EntityId,
         value: Value,
-        advance: ClockAdvanceRequest,
+        sample_clock: &dyn Fn() -> Option<ClockAdvanceRequest>,
     ) -> Result<Result<SignalObservedPublication, SignalObservedIngestRefusal>, SignalError>
     where
         Value: Copy + Eq + Send + Sync + 'static,
@@ -154,6 +155,7 @@ where
             .graph()
             .node_aspect_version(node)?
             .get(VOLATILE_OBSERVATION_REVISION);
+        let advance = sample_clock().ok_or(SignalError::ObservedClockUnavailable)?;
         let wake = self
             .state
             .publish_volatile_input_at(execution, node, revision, advance)?;
@@ -179,6 +181,7 @@ where
         }
         Ok(Ok(SignalObservedPublication {
             wake,
+            observed_at: advance.target_tick(),
             changed: observation_changed,
         }))
     }
@@ -220,11 +223,19 @@ where
         &mut self,
         channel: &InstalledSignalObservedChannel,
         key: EntityId,
-        advance: ClockAdvanceRequest,
+        sample_clock: &dyn Fn() -> Option<ClockAdvanceRequest>,
     ) -> Result<Option<ReadyTemporalWake>, SignalError> {
         let Some(node) = self.observed_slot(channel, key)?.map(|slot| slot.node) else {
             return Ok(None);
         };
+        let advance = sample_clock().ok_or(SignalError::ObservedClockUnavailable)?;
+        if self
+            .state
+            .volatile_input_deadline(node)
+            .is_none_or(|due| due > advance.target_tick())
+        {
+            return Ok(None);
+        }
         self.take_volatile_input_wake(node, advance)
     }
 
@@ -268,3 +279,6 @@ fn next_payload_revision(previous: u64) -> Result<u64, SignalError> {
         .checked_add(1)
         .ok_or_else(|| SignalError::invalid_input("observed payload revision exhausted"))
 }
+
+#[cfg(test)]
+mod tests;

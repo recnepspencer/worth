@@ -2,6 +2,7 @@
 use std::{num::NonZeroUsize, path::Path, time::Duration};
 
 use super::reading::{SourceStatus, SourceStatusRead};
+use super::related_scope::{RelatedSourceStatus, RelatedSourceStatusRead};
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_program::*,
@@ -63,7 +64,12 @@ pub struct Actor;
 pub struct Mapping;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(SourceFacts), reference(Schema, Records))]
+#[worth_query(
+    entity,
+    aspects(SourceFacts),
+    relations(StatusAuthority),
+    reference(Schema, Records)
+)]
 pub struct Source;
 
 #[derive(WorthQueryRelation)]
@@ -73,6 +79,10 @@ pub struct MappingActor;
 #[derive(WorthQueryRelation)]
 #[worth_query(from = Actor, to = Source, reference(Schema, Records))]
 pub struct OwnsSource;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(from = Source, to = Source, reference(Schema, Records))]
+pub struct StatusAuthority;
 
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = ActorFacts, fragment = Records, entity = Actor)]
@@ -206,7 +216,8 @@ impl WorthQueryFeatureDefinition<Schema> for Definition {
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.observed_channel::<Status<1>>()?;
         setup.observed_channel::<Status<1000>>()?;
-        setup.reading(SourceStatusRead::reference(), SourceStatus)
+        setup.reading(SourceStatusRead::reference(), SourceStatus)?;
+        setup.reading(RelatedSourceStatusRead::reference(), RelatedSourceStatus)
     }
 }
 
@@ -216,7 +227,7 @@ worth_query_application_program! {
         rules: ApplicationRuleLeaf,
         contribution: ObservedContribution {
             identity: "observed.court.contribution.v1",
-            members: [Records, ActorBinding, SourceStatusRead],
+            members: [Records, ActorBinding, SourceStatusRead, RelatedSourceStatusRead],
         },
         feature_definition: Definition,
     }
@@ -269,6 +280,14 @@ fn seed(
             label.as_str(),
             key(actor),
             key(&label),
+        ))?;
+    }
+    if count > 0 {
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            StatusAuthority::reference(),
+            "status-authority",
+            key(&format!("source-{count}")),
+            key("source-0"),
         ))?;
     }
     Ok(())

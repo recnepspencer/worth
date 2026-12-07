@@ -28,7 +28,7 @@ pub(crate) struct ObservedReadingSample {
 type Capture = fn(&ObservedReadingSite<'_>) -> Result<ObservedReadingSample, ObservedReadingDenial>;
 
 /// The live channel whose entity is this reading's root. The read operation
-/// must require the channel's scope ability.
+/// must require the channel's ability directly on the root.
 pub struct ObservedReadingChannel<Schema, Root> {
     capture: Capture,
     channel: PhantomData<fn() -> (Schema, Root)>,
@@ -93,12 +93,9 @@ fn capture<Schema: ApplicationSchema, C: WorthObservedChannel<Schema>>(
         .observed_channel::<Schema, C>()
         .ok_or(Denial::ChannelNotInstalled)?;
     let ability = C::publish_ability();
-    let admits_channel_scope = site
-        .admission
-        .retain_graph_contract()
-        .ability_requirements()
-        .iter()
-        .any(|requirement| {
+    let contract = site.admission.retain_graph_contract();
+    let admits_channel_scope = contract.reading_scope_path().is_none()
+        && contract.ability_requirements().iter().any(|requirement| {
             requirement.ability() == ability.name() && requirement.scope_entity() == ability.scope()
         });
     if !admits_channel_scope || site.admission.scope_entity_name() != ability.scope() {

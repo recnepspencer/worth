@@ -1,8 +1,8 @@
 -- proof-mirror: crates/worth-signal/src/logic/transaction/runtime/state/volatile_input/observation.rs:57-88 sha256:a0af17b105febf8f18bc6d4c3d64a6f039f2beafb2c5b79ee089316713f16ddd
 -- proof-mirror: crates/worth-signal/src/logic/transaction/runtime/state/volatile_input.rs:202-211 sha256:7cd67a94956d575935f975e3ef45549bb78a669d6a966126cc4e5f2c14625a9d
 -- proof-mirror: crates/worth-signal/src/branch/owner_services/branch_cell_state/observed_channels.rs:45-50 sha256:c028d9958fddf697527cd4226d7f6740087abfc7b9880dddc7799b55709634c4
--- proof-mirror: crates/worth-signal/src/branch/owner_services/branch_cell_state/observed_channels.rs:139-151 sha256:3ac936c1c07ea064cabc923c4476164952de3b310369a430ba82fd75623c0f32
--- proof-mirror: crates/worth-signal/src/branch/owner_services/branch_cell_state/observed_channels.rs:252-263 sha256:6ff2b2b38abf0f6b39bbd4fac9380592234fda6ba57d60b0d7ae293475b8499a
+-- proof-mirror: crates/worth-signal/src/branch/owner_services/branch_cell_state/observed_channels.rs:140-152 sha256:3ac936c1c07ea064cabc923c4476164952de3b310369a430ba82fd75623c0f32
+-- proof-mirror: crates/worth-signal/src/branch/owner_services/branch_cell_state/observed_channels.rs:263-274 sha256:6ff2b2b38abf0f6b39bbd4fac9380592234fda6ba57d60b0d7ae293475b8499a
 import Std
 
 namespace SignalVolatileObservation

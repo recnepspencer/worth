@@ -212,6 +212,7 @@ where
 
     pub(crate) fn commit_restore(&mut self, prepared: SignalPreparedBranchRestore<D, I, T>) {
         self.state = prepared.state;
+        self.observed = ObservedChannels::default();
         self.handle.head_snapshot_id = Some(prepared.snapshot_id);
         self.head_generation = prepared.generation;
         self.issued_generation = prepared.generation;

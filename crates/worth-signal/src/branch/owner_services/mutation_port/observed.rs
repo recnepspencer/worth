@@ -23,13 +23,13 @@ where
         channel: &InstalledSignalObservedChannel,
         key: EntityId,
         value: Value,
-        advance: ClockAdvanceRequest,
+        sample_clock: &dyn Fn() -> Option<ClockAdvanceRequest>,
     ) -> Result<Result<SignalObservedPublication, SignalObservedIngestRefusal>, Denial>
     where
         Value: Copy + Eq + Send + Sync + 'static,
     {
         self.with_observed_cell(execution, expected, |cell| {
-            cell.publish_observed(execution, channel, key, value, advance)
+            cell.publish_observed(execution, channel, key, value, sample_clock)
         })
     }
 
@@ -39,10 +39,10 @@ where
         expected: &AdmittedSignalBranchBasis,
         channel: &InstalledSignalObservedChannel,
         key: EntityId,
-        advance: ClockAdvanceRequest,
+        sample_clock: &dyn Fn() -> Option<ClockAdvanceRequest>,
     ) -> Result<Option<ReadyTemporalWake>, Denial> {
         self.with_observed_cell(execution, expected, |cell| {
-            cell.take_observed_wake(channel, key, advance)
+            cell.take_observed_wake(channel, key, sample_clock)
         })
     }
 

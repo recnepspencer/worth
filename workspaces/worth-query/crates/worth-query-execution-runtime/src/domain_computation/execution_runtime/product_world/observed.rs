@@ -15,7 +15,7 @@ use worth_signal::facade::{
         SignalDurableBranchMutationPort, SignalObservedIngestRefusal, SignalObservedSample,
         SignalObservedValue,
     },
-    ClockAdvanceRequest, ClockDomain, ClockTick,
+    ClockAdvanceRequest, ClockDomain, ClockTick, SignalError,
 };
 
 use super::observed_watch::{
@@ -45,19 +45,12 @@ impl ObservedSignal {
         }
     }
 
-    fn advance(
-        &self,
-        clock: &WorthQueryAdmissionClock,
-    ) -> Result<ClockAdvanceRequest, WorthQueryObservedRuntimeDenial> {
-        let now = clock
-            .now_on_timeline()
-            .ok_or(WorthQueryObservedRuntimeDenial::ClockUnavailable)?;
-        let elapsed = now
-            .checked_duration_since(self.origin)
-            .ok_or(WorthQueryObservedRuntimeDenial::ClockUnavailable)?;
-        let millis = u64::try_from(elapsed.as_millis())
-            .map_err(|_| WorthQueryObservedRuntimeDenial::ClockUnavailable)?;
-        Ok(ClockAdvanceRequest::new(
+    fn sample_clock(&self, clock: &WorthQueryAdmissionClock) -> Option<ClockAdvanceRequest> {
+        let elapsed = clock
+            .now_on_timeline()?
+            .checked_duration_since(self.origin)?;
+        let millis = u64::try_from(elapsed.as_millis()).ok()?;
+        Some(ClockAdvanceRequest::new(
             ClockDomain::MonotonicExecution,
             ClockTick::new(millis),
         ))
@@ -75,6 +68,28 @@ pub enum WorthQueryObservedRuntimeDenial {
     PayloadTypeMismatch,
     WatchCapacityExceeded,
     Deadline(worth_execution::ControlledDeadlineRegistrationDenial),
+}
+
+impl WorthQueryObservedRuntimeDenial {
+    fn memory(cause: SignalBranchAdvanceDenial) -> Self {
+        match cause {
+            SignalBranchAdvanceDenial::MutationFailedNoMovement {
+                error: SignalError::ObservedClockUnavailable,
+            } => Self::ClockUnavailable,
+            cause => Self::Memory(cause),
+        }
+    }
+
+    fn directory(cause: SignalDurableAdvanceDenial) -> Self {
+        match cause {
+            SignalDurableAdvanceDenial::Mutation(
+                SignalBranchAdvanceDenial::MutationFailedNoMovement {
+                    error: SignalError::ObservedClockUnavailable,
+                },
+            ) => Self::ClockUnavailable,
+            cause => Self::Directory(cause),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -120,20 +135,19 @@ impl WorthQueryProductRuntime {
         use WorthQueryObservedRuntimeDenial as Denial;
         let fields = self.fields();
         let basis = branch.basis().signal_basis();
-        let (publication, advance) = self.while_observed_branch_current(branch, || {
-            let advance = fields.observed.advance(&fields.clock)?;
-            let publication = match &fields.observed.writer {
+        let sample_clock = || fields.observed.sample_clock(&fields.clock);
+        let publication = self.while_observed_branch_current(branch, || {
+            match &fields.observed.writer {
                 ObservedSignalWriter::Memory(port) => port
-                    .publish_observed(execution, basis, channel, key, value, advance)
-                    .map_err(Denial::Memory),
+                    .publish_observed(execution, basis, channel, key, value, &sample_clock)
+                    .map_err(Denial::memory),
                 ObservedSignalWriter::Directory(port) => port
-                    .publish_observed(execution, basis, channel, key, value, advance)
-                    .map_err(Denial::Directory),
+                    .publish_observed(execution, basis, channel, key, value, &sample_clock)
+                    .map_err(Denial::directory),
             }?
             .map_err(|SignalObservedIngestRefusal::CapacityExceeded| {
                 Denial::ObservedCapacityExceeded
-            })?;
-            Ok::<_, Denial>((publication, advance))
+            })
         })??;
         if publication.changed {
             fields
@@ -142,7 +156,7 @@ impl WorthQueryProductRuntime {
                 .notify(ObservedWatchScope::new(branch, channel, key));
         }
         Ok(ObservedIngestReceipt {
-            observed_at: Duration::from_millis(advance.target_tick().get()),
+            observed_at: Duration::from_millis(publication.observed_at.get()),
             next_wake: Duration::from_millis(publication.wake.due_tick().get()),
         })
     }
@@ -172,8 +186,9 @@ impl WorthQueryProductRuntime {
         use WorthQueryObservedRuntimeDenial as Denial;
         let fields = self.fields();
         let basis = branch.basis().signal_basis();
+        let sample_clock = || fields.observed.sample_clock(&fields.clock);
         let (sample, expired) = self.while_observed_branch_current(branch, || {
-            let advance = fields.observed.advance(&fields.clock)?;
+            let advance = sample_clock().ok_or(Denial::ClockUnavailable)?;
             let deadline = fields
                 .signal_basis
                 .observed_deadline(basis, channel, key)
@@ -181,11 +196,11 @@ impl WorthQueryProductRuntime {
             let expired = if deadline.is_some_and(|due| due <= advance.target_tick()) {
                 match &fields.observed.writer {
                     ObservedSignalWriter::Memory(port) => port
-                        .take_observed_wake(execution, basis, channel, key, advance)
-                        .map_err(Denial::Memory)?,
+                        .take_observed_wake(execution, basis, channel, key, &sample_clock)
+                        .map_err(Denial::memory)?,
                     ObservedSignalWriter::Directory(port) => port
-                        .take_observed_wake(execution, basis, channel, key, advance)
-                        .map_err(Denial::Directory)?,
+                        .take_observed_wake(execution, basis, channel, key, &sample_clock)
+                        .map_err(Denial::directory)?,
                 }
             } else {
                 None

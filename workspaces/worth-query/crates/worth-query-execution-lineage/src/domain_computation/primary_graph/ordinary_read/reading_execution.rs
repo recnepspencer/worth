@@ -77,8 +77,7 @@ worth_query_admission::query_denial_report!(
         Self::SignalTopology => (Unavailable),
         Self::SignalBasis(_) => (Unavailable),
         Self::SignalOutput => (InvalidInput),
-        Self::Observed(ObservedReadingDenial::PermissionDenied) => (Authorization),
-        Self::Observed(_) => (Unavailable),
+        Self::Observed(cause) => (from cause),
     }
 );
 
