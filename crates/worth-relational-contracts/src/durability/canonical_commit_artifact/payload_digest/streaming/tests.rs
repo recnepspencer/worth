@@ -189,3 +189,42 @@ fn feeding_beyond_the_declared_length_is_refused() {
     short.update(&wire).unwrap();
     assert_eq!(short.finish(), Err(SHAPE));
 }
+
+#[test]
+fn only_the_encoder_outer_framing_is_canonical_even_with_equal_leaves() {
+    let canonical = every_marker_family();
+    let fields: [(&str, &[u8]); 3] = [
+        ("position", &[0x01]),
+        ("canonical", &canonical),
+        ("original_inputs", &[0xc0]),
+    ];
+    let encoded = payload(&fields);
+    let mut map16 = vec![0xde, 0, 3];
+    map16.extend(&encoded[1..]);
+    let mut str8_key = vec![0x83, 0xd9, 8];
+    str8_key.extend(&encoded[2..]);
+    let cases: [(&str, Vec<u8>, bool); 4] = [
+        ("encoder framing", encoded, true),
+        (
+            "permuted keys",
+            payload(&[fields[1], fields[0], fields[2]]),
+            false,
+        ),
+        ("map16 outer map", map16, false),
+        ("str8 field name", str8_key, false),
+    ];
+    for (case, wire, canonical) in cases {
+        for chunk in [1, 3, wire.len()] {
+            let mut digest = StreamingPayloadDigest::new(7, 11, wire.len() as u64);
+            for part in wire.chunks(chunk) {
+                digest.update(part).unwrap();
+            }
+            assert_eq!(
+                digest.is_canonical_framing(),
+                canonical,
+                "{case} at {chunk}"
+            );
+            assert_eq!(digest.finish(), slice_digest(&wire), "{case} at {chunk}");
+        }
+    }
+}

@@ -270,6 +270,51 @@ fn a_resident_owner_its_frame_does_not_encode_is_not_agreed() {
 }
 
 #[test]
+fn a_resident_frame_with_non_canonical_outer_framing_of_equal_leaves_is_not_agreed() {
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host_request);
+    let runtime = runtime_with_test_schema();
+    create_entity(execution, &runtime, "framing-first");
+    create_entity(execution, &runtime, "framing-second");
+    let resident = runtime.history.positioned_canonical_commits_snapshot();
+    let resident = resident.last().unwrap().canonical_arc();
+    let frame = exported_artifacts(execution, &runtime).pop().unwrap();
+    let encoded = logical_canonical_payload(frame.as_bytes());
+    let permuted = rewrite_payload(
+        frame.as_bytes(),
+        &["canonical", "position", "original_inputs"],
+        false,
+    );
+    // The same three fields as a map16 and as a str8 first key.
+    let reframed = |prefix: &[u8], skip: usize| {
+        let mut bytes = frame.as_bytes()[..PAYLOAD_START].to_vec();
+        bytes.extend(prefix);
+        bytes.extend(&encoded[skip..]);
+        reseal_canonical_commit_frame(&mut bytes);
+        bytes
+    };
+    for (case, bytes) in [
+        ("permuted keys", permuted),
+        ("map16 outer map", reframed(&[0xde, 0, 3], 1)),
+        ("str8 field name", reframed(&[0x83, 0xd9, 8], 2)),
+    ] {
+        assert!(
+            matches!(refusal(&bytes, execution), Refusal::NonCanonicalPayload),
+            "{case}"
+        );
+        let candidate = Artifact::from_untrusted_bytes(bytes).expect("the reframed seal is valid");
+        assert_eq!(candidate.payload_digest(), frame.payload_digest(), "{case}");
+        assert!(
+            matches!(
+                candidate.resident_envelope_leaf_for_request(resident, execution),
+                Err(crate::facade::durability::RelationalRecoveryStop::Durability(_))
+            ),
+            "{case}"
+        );
+    }
+}
+
+#[test]
 fn a_header_resealed_to_name_another_resident_is_refused_by_the_streamed_logical_proof() {
     use sha2::Digest as _;
     let host_request = crate::test_execution_policy::serial_request();

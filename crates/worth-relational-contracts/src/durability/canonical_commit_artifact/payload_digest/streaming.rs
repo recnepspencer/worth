@@ -6,6 +6,10 @@
 //! widths, children bound and 1024-deep stack as the borrowed cursor, and no
 //! table references or trailing bytes. Each field's leaf is the SHA-256 of
 //! its value bytes. O(payload) work; O(nesting depth) memory.
+//!
+//! The digest binds only the leaves, so it also records whether the outer
+//! framing is exactly the canonical encoder's: a fixmap of three, then each
+//! field name as a fixstr key in field order.
 use super::RelationalCanonicalCommitArtifactDigest as Digest;
 use super::RelationalCanonicalCommitArtifactDigestOwnerPort as _;
 use crate::durability::canonical_commit_artifact::frame_refusal::RelationalCanonicalCommitArtifactFrameRefusal as Refusal;
@@ -31,6 +35,7 @@ pub struct StreamingPayloadDigest {
     name_len: usize,
     field: usize,
     seen: u8,
+    framing: bool,
     value: Sha256,
     depth: Vec<u64>,
     leaves: [[u8; 32]; 3],
@@ -64,6 +69,7 @@ impl StreamingPayloadDigest {
             name_len: 0,
             field: 0,
             seen: 0,
+            framing: true,
             value: Sha256::new(),
             depth: Vec::new(),
             leaves: [[0; 32]; 3],
@@ -124,6 +130,15 @@ impl StreamingPayloadDigest {
         ))
     }
 
+    /// Whether the outer map and its keys are byte-for-byte the canonical
+    /// `[0x83, fixstr "position", .., fixstr "canonical", .., fixstr
+    /// "original_inputs", ..]` framing. Meaningful once [`Self::finish`]
+    /// succeeds; admission must require it, as readmission's canonical
+    /// re-encoding refuses any other framing of the same leaves.
+    pub fn is_canonical_framing(&self) -> bool {
+        self.framing
+    }
+
     fn absorb_payload(&mut self, data: &[u8]) {
         match self.stage {
             Stage::Value => self.value.update(data),
@@ -141,8 +156,13 @@ impl StreamingPayloadDigest {
             return Err(SHAPE);
         }
         match (self.stage, self.header[0]) {
-            (Stage::Map, 0x80..=0x8f | 0xde | 0xdf) => self.fields_left = children / 2,
+            (Stage::Map, 0x80..=0x8f | 0xde | 0xdf) => {
+                self.framing &= self.header[0] == 0x83;
+                self.fields_left = children / 2;
+            }
             (Stage::Name, 0xa0..=0xbf | 0xd9..=0xdb) if payload <= LONGEST_FIELD as u64 => {
+                let next = FIELDS.get(self.seen.count_ones() as usize);
+                self.framing &= next.is_some_and(|name| self.header[0] == 0xa0 | name.len() as u8);
                 self.name_len = 0;
             }
             (Stage::Value, _) => *self.depth.last_mut().ok_or(SHAPE)? -= 1,
@@ -165,6 +185,7 @@ impl StreamingPayloadDigest {
                 if self.seen & (1 << field) != 0 {
                     return Err(SHAPE);
                 }
+                self.framing &= field == self.seen.count_ones() as usize;
                 self.seen |= 1 << field;
                 self.field = field;
                 self.value = Sha256::new();

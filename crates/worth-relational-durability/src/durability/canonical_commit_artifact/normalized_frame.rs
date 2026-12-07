@@ -126,7 +126,9 @@ pub(super) fn expand<'a>(
 /// Prove the header's logical digest without materializing the logical
 /// payload: the table references expand straight into the streaming field
 /// digest. Memory is the value table and the digest's nesting stack, never
-/// the expansion, so verifying a frame costs no more than holding it.
+/// the expansion, so verifying a frame costs no more than holding it. The
+/// leaves alone do not fix the outer map, so its framing must also be the
+/// canonical encoder's, as readmission's re-encoding requires.
 /// O(stored + logical) work, all charged to the request.
 pub(super) fn verify_logical_digest(
     header: &CanonicalCommitArtifactHeader,
@@ -149,9 +151,14 @@ pub(super) fn verify_logical_digest(
         }
         Ok(())
     })?;
+    let canonical = digest.is_canonical_framing();
     header
         .require_digest(digest.finish().map_err(Refusal::Frame)?)
-        .map_err(Refusal::Frame)
+        .map_err(Refusal::Frame)?;
+    if !canonical {
+        return Err(Refusal::NonCanonicalPayload);
+    }
+    Ok(())
 }
 
 fn decode_tokens(
