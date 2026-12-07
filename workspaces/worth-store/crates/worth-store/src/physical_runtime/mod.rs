@@ -21,6 +21,7 @@ mod media_ownership;
 mod observation;
 mod ordered_journal;
 mod record_serving;
+mod recovery;
 #[cfg(feature = "recovery-runtime-owner")]
 mod recovery_construction;
 #[cfg(feature = "recovery-runtime-owner")]
@@ -227,6 +228,10 @@ pub use observation::{
 pub use ordered_journal::*;
 pub use record_serving::PhysicalIntegrityScrubReadDeferral;
 pub use record_serving::*;
+pub use recovery::{
+    PhysicalOpenMode, PhysicalOpenOutcome, RecoveryFailureKind, RecoveryFailureReport,
+    RecoveryOutcomeKind, RecoveryReportEnvelope,
+};
 #[cfg(feature = "recovery-runtime-owner")]
 pub use recovery_construction::*;
 #[cfg(feature = "recovery-runtime-owner")]

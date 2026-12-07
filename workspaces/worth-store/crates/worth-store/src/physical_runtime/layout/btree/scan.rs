@@ -54,6 +54,23 @@ pub struct PhysicalBTreeRangeCursor<'index, 'access, 'runtime> {
 }
 
 impl<'access, 'runtime> PhysicalBTreeIndex<'access, 'runtime> {
+    #[allow(
+        clippy::result_large_err,
+        reason = "preserve the typed layout denial at recovery admission"
+    )]
+    pub(in crate::physical_runtime) fn recovery_scan(
+        &self,
+        maximum_pages: u64,
+    ) -> Result<PhysicalBTreeRangeCursor<'_, 'access, 'runtime>, PhysicalLayoutDenial> {
+        self.admit_scan(
+            self.registered.family(),
+            self.port.reader().store_identity(),
+            [0; 24],
+            None,
+            PhysicalIndexScanBudget::recovery_pages(maximum_pages),
+        )
+    }
+
     pub fn range<'index>(
         &'index self,
         range: PhysicalIndexRange,

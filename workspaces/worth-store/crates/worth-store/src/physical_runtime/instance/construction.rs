@@ -52,6 +52,7 @@ pub(in crate::physical_runtime) struct PhysicalStoreInstanceConstructionFailure 
 impl PhysicalStoreInstanceParts {
     pub(in crate::physical_runtime) fn from_record_admission(
         foundation: PhysicalStoreInstanceFoundation,
+        mut recovery: Option<&mut crate::physical_runtime::recovery::RecoveryOpen>,
     ) -> Result<Self, PhysicalStoreInstanceConstructionFailure> {
         let PhysicalStoreInstanceFoundation {
             checkpoint_custody,
@@ -59,7 +60,7 @@ impl PhysicalStoreInstanceParts {
             read_protection,
             media,
             core,
-            bootstrap,
+            mut bootstrap,
             allocation_frontier,
             residency,
             work_profile,
@@ -69,7 +70,7 @@ impl PhysicalStoreInstanceParts {
         let runtime_identity = core.runtime_identity();
         let lifecycle_generation = core.lifecycle_generation();
         let record_owner = RecordServingOwner::new();
-        let prepared_work =
+        let mut prepared_work =
             match prepare_work_runtime(&media, &core, work_profile, durability.observation()) {
                 Ok(prepared) => prepared,
                 Err(cause) => {
@@ -112,6 +113,10 @@ impl PhysicalStoreInstanceParts {
                 });
             }
         };
+        let recovering = recovery.is_some();
+        if let Some(recovery) = &mut recovery {
+            recovery.select(&bootstrap);
+        }
         let durability_reopen = match reopen_durability_basis(
             &media,
             runtime_identity,
@@ -120,6 +125,7 @@ impl PhysicalStoreInstanceParts {
             bootstrap.format.declaration(),
             &reopen_grant,
             &checkpoint_custody,
+            recovery.as_deref_mut().map(|open| &mut open.wal),
         ) {
             Ok(reopened) => reopened,
             Err(failure) => {
@@ -149,6 +155,7 @@ impl PhysicalStoreInstanceParts {
                 crate::physical_runtime::durability::PhysicalRetentionProfile::store_default()
                     .covering_retained_wal_tail(retained_wal_tail),
                 &reopen_grant,
+                recovering,
             ) {
                 Ok(admitted) => admitted,
                 Err(()) => {
@@ -207,9 +214,20 @@ impl PhysicalStoreInstanceParts {
         {
             frame_ports.seed_arena_generation_floor(floor);
         }
-        prepared_work.admit_publication_residue(
-            retirement_residue::PublicationResidueAdmission::classify(&bootstrap, &reopened),
-        );
+        // Recovery owns the candidate cleanup before this runtime escapes.
+        // Ordinary open must still prove the custody of any observed residue.
+        if recovering {
+            bootstrap.publication_residue = Default::default();
+            if let Some(recovery) = recovery {
+                recovery.set_interrupted_publications(
+                    prepared_work.take_interrupted_root_publications(),
+                );
+            }
+        } else {
+            prepared_work.admit_publication_residue(
+                retirement_residue::PublicationResidueAdmission::classify(&bootstrap, &reopened),
+            );
+        }
         let installed_work = prepared_work.install(media);
         let lifecycle_state = core.lifecycle_state();
         let record_serving = PhysicalRecordServingAssembly::new(

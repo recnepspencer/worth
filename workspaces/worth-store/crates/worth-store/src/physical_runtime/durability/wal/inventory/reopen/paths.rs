@@ -1,6 +1,7 @@
 use worth_store_physical_backend::{ArtifactTreeDirectory, ArtifactTreeFile};
 use worth_store_physical_format::wal::WalSegmentArtifactIdentity;
 
+use super::super::PhysicalWalSegmentInventoryUpdateDenial;
 use super::PhysicalWalOpenFailure;
 
 pub(super) fn wal_directory() -> ArtifactTreeDirectory {
@@ -44,4 +45,19 @@ pub(super) fn map_listing_failure(
     } else {
         PhysicalWalOpenFailure::Media(failure)
     }
+}
+
+pub(super) fn map_inventory_failure(
+    denial: PhysicalWalSegmentInventoryUpdateDenial,
+) -> PhysicalWalOpenFailure {
+    use worth_store_physical_format::wal::WalTopologyDenialKind as Kind;
+    let kind = match denial {
+        PhysicalWalSegmentInventoryUpdateDenial::ArtifactOrder => Kind::StaleSegment,
+        PhysicalWalSegmentInventoryUpdateDenial::GenerationMismatch => Kind::WrongGeneration,
+        PhysicalWalSegmentInventoryUpdateDenial::LsnDiscontinuity => Kind::Gap,
+        PhysicalWalSegmentInventoryUpdateDenial::ByteCountOverflow => {
+            return PhysicalWalOpenFailure::CounterOverflow;
+        }
+    };
+    PhysicalWalOpenFailure::Topology(kind)
 }

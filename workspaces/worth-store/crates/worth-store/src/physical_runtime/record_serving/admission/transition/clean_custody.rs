@@ -4,36 +4,24 @@
 //! released-drop members alone still require the C.8 handoff.
 
 use sha2::{Digest, Sha256};
-use worth_store_buffer_pool::OperationAllocationGrant;
 use worth_store_physical_format::{DurablePhysicalRootManifest, TierEpochCheckpointCertificateV1};
 
-use super::super::bootstrap::BootstrapCatalogReadLimits;
-use super::super::open::{load_root_manifest, CurrentRootAdmission};
 use crate::physical_runtime::{
     durability::{
         select_no_release_marker, CheckpointCustodyCandidate, CleanReopenCheckpointCustody,
         ReopenedPhysicalBindingCompaction,
     },
-    record_serving::{residency::frame_ports::RecordFramePorts, RecordServingState},
-    MediaOwnedPhysicalRuntime, PhysicalBindingCompactionReopenFailure,
+    record_serving::RecordServingState,
+    PhysicalBindingCompactionReopenFailure,
 };
 
 type CheckpointRead =
     Result<ReopenedPhysicalBindingCompaction, PhysicalBindingCompactionReopenFailure>;
 
-/// The media open reads beyond the loaded state: one more root manifest
-/// when the checkpoint source is older than the previous root.
-pub(super) struct SourceRootMedia<'a> {
-    pub(super) runtime: &'a MediaOwnedPhysicalRuntime,
-    pub(super) ports: &'a RecordFramePorts,
-    pub(super) allocation: &'a OperationAllocationGrant,
-}
-
 pub(super) fn prepare(
     recovered: bool,
     checkpoint: &CheckpointRead,
     state: &RecordServingState,
-    media: &SourceRootMedia<'_>,
 ) -> CheckpointCustodyCandidate {
     // A release custody head never opens without C.8: the recovered custody
     // gate denies it before Serving, so only recovery decides here.
@@ -46,7 +34,7 @@ pub(super) fn prepare(
             genesis(&state.current_root, state.free_space.tier_epoch_start())
         }
         Ok(ReopenedPhysicalBindingCompaction::NamespaceDurable(reopened)) => {
-            selected(reopened, state, media)
+            selected(reopened, state)
         }
     };
     clean.map_or(
@@ -71,10 +59,9 @@ fn genesis(
 fn selected(
     reopened: &crate::physical_runtime::durability::NamespaceDurablePhysicalBindingCompactionReopen,
     state: &RecordServingState,
-    media: &SourceRootMedia<'_>,
 ) -> Option<CleanReopenCheckpointCustody> {
     let source = reopened.source();
-    let source_root = source_root(state, media, source.root().generation())?;
+    let source_root = source_root(state, source.root().generation())?;
     if source_root.tree_identity() != source.root().tree_identity() {
         return None;
     }
@@ -124,34 +111,16 @@ fn selected(
 
 fn source_root(
     state: &RecordServingState,
-    media: &SourceRootMedia<'_>,
     generation: u64,
-) -> Option<DurablePhysicalRootManifest> {
+) -> Option<&DurablePhysicalRootManifest> {
     if state.current_root.generation() == generation {
-        return Some(state.current_root.clone());
+        return Some(&state.current_root);
     }
-    if let Some(previous) = state
-        .previous_root
-        .as_ref()
-        .filter(|previous| previous.generation() == generation)
-    {
-        return Some(previous.clone());
-    }
-    let admission = CurrentRootAdmission {
-        media: media.runtime.record_serving_media(),
-        loader: media.ports.loader(),
-        allocation: media.allocation,
-        limits: BootstrapCatalogReadLimits::for_format(state.format, state.access),
-        generation,
-        expected_format: state.format.declaration(),
-        lifecycle: media.runtime.lifecycle_state(),
-        route: crate::physical_runtime::PhysicalRootProtocolRoute::OrdinaryOpen,
-        counters: media.runtime.root_protocol_counter_cells(),
-        resident_integrity_counters: media.ports.resident_integrity_counter_cells(),
-    };
-    load_root_manifest(&admission, false)
+    state
+        .prior_roots
+        .binary_search_by_key(&generation, DurablePhysicalRootManifest::generation)
         .ok()
-        .map(|(root, _)| root)
+        .map(|index| &state.prior_roots[index])
 }
 
 #[cfg(test)]

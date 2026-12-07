@@ -1,4 +1,5 @@
 mod selection;
+pub(in crate::physical_runtime) use selection::read_selected_publication;
 mod traversal;
 
 use std::num::NonZeroU64;

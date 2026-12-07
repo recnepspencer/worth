@@ -149,6 +149,10 @@ impl<'runtime> PhysicalLayoutAccess<'runtime> {
         self.port.into_reader()
     }
 
+    pub(in crate::physical_runtime) fn recovery_reader(&self) -> &PhysicalRecordReader {
+        self.port.reader()
+    }
+
     /// The directory-selection cost is separate from B-tree traversal cost.
     pub const fn directory_read_observation(&self) -> Option<RecordReadObservation> {
         self.directory_read

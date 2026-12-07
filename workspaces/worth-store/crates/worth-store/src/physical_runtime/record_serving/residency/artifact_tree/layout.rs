@@ -3,20 +3,20 @@ use std::sync::OnceLock;
 
 use worth_store_physical_backend::ArtifactTreeDirectory;
 
-pub(super) struct RecordArtifactDirectories {
+pub(in crate::physical_runtime) struct RecordArtifactDirectories {
     pub(super) families: ArtifactTreeDirectory,
     pub(super) staging: ArtifactTreeDirectory,
-    pub(super) record_family: ArtifactTreeDirectory,
-    pub(super) root_manifests: ArtifactTreeDirectory,
-    pub(super) page_segments: ArtifactTreeDirectory,
-    pub(super) segment_manifests: ArtifactTreeDirectory,
-    pub(super) arenas: ArtifactTreeDirectory,
-    pub(super) free_space_manifests: ArtifactTreeDirectory,
-    pub(super) record_staging: ArtifactTreeDirectory,
+    pub(in crate::physical_runtime) record_family: ArtifactTreeDirectory,
+    pub(in crate::physical_runtime) root_manifests: ArtifactTreeDirectory,
+    pub(in crate::physical_runtime) page_segments: ArtifactTreeDirectory,
+    pub(in crate::physical_runtime) segment_manifests: ArtifactTreeDirectory,
+    pub(in crate::physical_runtime) arenas: ArtifactTreeDirectory,
+    pub(in crate::physical_runtime) free_space_manifests: ArtifactTreeDirectory,
+    pub(in crate::physical_runtime) record_staging: ArtifactTreeDirectory,
 }
 
 impl RecordArtifactDirectories {
-    pub(super) fn shared() -> &'static Self {
+    pub(in crate::physical_runtime) fn shared() -> &'static Self {
         static DIRECTORIES: OnceLock<RecordArtifactDirectories> = OnceLock::new();
         DIRECTORIES.get_or_init(|| {
             let families = ArtifactTreeDirectory::families();

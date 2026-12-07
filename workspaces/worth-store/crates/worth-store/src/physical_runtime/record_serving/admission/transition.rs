@@ -133,6 +133,7 @@ pub(in crate::physical_runtime) fn initialize(
         crate::physical_runtime::PhysicalRootProtocolRoute::Initialization,
         runtime.root_protocol_counter_cells(),
         frame_ports.resident_integrity_counter_cells(),
+        false,
     ) {
         Ok(state) => {
             drop(bootstrap_allocation);
@@ -164,6 +165,7 @@ pub(in crate::physical_runtime) fn initialize(
 pub(in crate::physical_runtime) fn open(
     runtime: MediaOwnedPhysicalRuntime,
     request: PhysicalRecordOpen,
+    mut recovery: Option<&mut crate::physical_runtime::recovery::RecoveryOpen>,
 ) -> RecordStoreOpenOutcome {
     let PhysicalRecordOpen {
         recovered_checkpoint_custody,
@@ -248,6 +250,9 @@ pub(in crate::physical_runtime) fn open(
         Ok(bootstrap) => bootstrap,
         Err(failure) => return open_failure(runtime, failure),
     };
+    if let Some(recovery) = &mut recovery {
+        recovery.expect_publication(bootstrap.current_root.generation().get());
+    }
     match record_open::load_current_root(
         runtime.record_serving_media(),
         frame_ports.loader(),
@@ -257,21 +262,14 @@ pub(in crate::physical_runtime) fn open(
         crate::physical_runtime::PhysicalRootProtocolRoute::OrdinaryOpen,
         runtime.root_protocol_counter_cells(),
         frame_ports.resident_integrity_counter_cells(),
+        recovery.is_some(),
     ) {
         Ok(state) => {
             let checkpoint = crate::physical_runtime::durability::reopen_binding_compaction(
                 runtime.record_serving_media(),
             );
-            let candidate = clean_custody::prepare(
-                recovered_checkpoint_custody.is_some(),
-                &checkpoint,
-                &state,
-                &clean_custody::SourceRootMedia {
-                    runtime: &runtime,
-                    ports: &frame_ports,
-                    allocation: &bootstrap_allocation,
-                },
-            );
+            let candidate =
+                clean_custody::prepare(recovered_checkpoint_custody.is_some(), &checkpoint, &state);
             let recovered = match recovered_custody::prepare(
                 recovered_checkpoint_custody,
                 candidate,
@@ -302,6 +300,7 @@ pub(in crate::physical_runtime) fn open(
                     candidate,
                     recovered,
                 },
+                recovery,
             )
         }
         Err(failure) => open_failure(runtime, failure),

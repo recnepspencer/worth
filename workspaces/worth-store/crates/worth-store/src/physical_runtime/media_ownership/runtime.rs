@@ -45,7 +45,7 @@ impl MediaOwnedPhysicalRuntime {
         self,
         request: crate::physical_runtime::PhysicalRecordOpen,
     ) -> crate::physical_runtime::RecordStoreOpenOutcome {
-        crate::physical_runtime::record_serving::open(self, request)
+        crate::physical_runtime::record_serving::open(self, request, None)
     }
 
     pub(super) fn new(core: PhysicalRuntimeCore, media: QualifiedFilesystemMedia) -> Self {
@@ -61,6 +61,10 @@ impl MediaOwnedPhysicalRuntime {
 
     pub const fn runtime_identity(&self) -> RuntimeIdentity {
         self.core.runtime_identity()
+    }
+
+    pub(in crate::physical_runtime) fn monotonic_clock(&self) -> &worth_execution::MonotonicClock {
+        self.core.clock()
     }
 
     /// The coupled storage budget validated when this runtime was admitted.

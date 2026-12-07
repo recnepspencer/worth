@@ -10,7 +10,6 @@ use super::super::{
     RecordPublicationResidueObservation,
 };
 use crate::physical_runtime::instance::PhysicalStoreWorkRuntime;
-
 mod arena_allocation;
 mod arena_evacuation;
 mod arena_evacuation_producer;
@@ -44,6 +43,7 @@ pub(in crate::physical_runtime) use publication_retention::AdmittedPublicationRe
 pub(in crate::physical_runtime) use retirement_lane::RetirementLaneClaim;
 mod record_anchor_planning;
 mod record_append_fingerprint;
+mod recovery;
 mod retirement;
 mod retirement_lane;
 mod retirement_progression;

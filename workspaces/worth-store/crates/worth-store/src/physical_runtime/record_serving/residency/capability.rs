@@ -34,6 +34,27 @@ const _: () =
     assert!(std::mem::size_of::<PhysicalResidencyWorkPort>() <= std::mem::size_of::<usize>() * 4);
 
 impl PhysicalResidencyWorkPort {
+    /// A rejected selector may have loaded these unselected coordinates
+    /// while inspecting its candidate. Permit the validated redo to occupy
+    /// their frame keys without retaining the rejected bytes.
+    pub(in crate::physical_runtime::record_serving) fn discard_recovery_candidate_frames(
+        &self,
+        set: &CandidateFrameSet,
+    ) {
+        for frame in set.declarations() {
+            let coordinate = frame.coordinate();
+            if let Some(frame) = RecordFrameCoordinate::new(
+                coordinate.artifact(),
+                coordinate.offset(),
+                frame.length(),
+            ) {
+                self.access
+                    .frame_ports
+                    .invalidate_completed_clean_frames(&[frame]);
+            }
+        }
+    }
+
     pub(in crate::physical_runtime::record_serving) fn read_fresh_exact(
         &self,
         coordinate: RecordFrameCoordinate,

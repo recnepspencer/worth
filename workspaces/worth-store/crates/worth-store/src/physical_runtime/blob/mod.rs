@@ -9,6 +9,7 @@ mod ingest;
 mod placement;
 mod reachability;
 mod read;
+pub(in crate::physical_runtime) use read::read_selected_publication;
 pub(in crate::physical_runtime) mod reclaim;
 mod reuse_proof;
 mod scope;

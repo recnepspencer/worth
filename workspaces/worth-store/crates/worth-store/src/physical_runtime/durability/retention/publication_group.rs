@@ -183,7 +183,7 @@ impl PhysicalPublicationAdmission {
         self.settle_exact_group(start, end, wal_bytes, metadata)
     }
 
-    fn settle_exact_group(
+    pub(in crate::physical_runtime::durability) fn settle_exact_group(
         &self,
         start: u64,
         end: u64,

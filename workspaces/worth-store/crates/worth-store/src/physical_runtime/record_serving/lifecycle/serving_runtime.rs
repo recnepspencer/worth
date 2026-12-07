@@ -1,10 +1,9 @@
-use worth_store_physical_format::store_namespace::StableStoreIdentity;
-
 use crate::physical_runtime::{
     instance::{PhysicalStoreInstanceFoundation, PhysicalStoreInstanceParts},
     media_ownership::PhysicalMediaObserver,
     RuntimeIdentity,
 };
+use worth_store_physical_format::store_namespace::StableStoreIdentity;
 
 use super::super::lifecycle::record_observation::PhysicalRecordObserver;
 use super::super::RecordPublicationResidueObservation;
@@ -29,6 +28,7 @@ pub use certification::CertificationRetirementPause;
 mod ordered_journals;
 mod physical_work;
 mod record_reader;
+mod recovery;
 mod retirement;
 mod root_pins;
 mod scrub;
@@ -58,8 +58,9 @@ impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime::record_serving) fn from_admission(
         foundation: PhysicalStoreInstanceFoundation,
         journal_registry: worth_store_ordered_journal::facade::OrderedJournalRegistry,
+        recovery: Option<&mut crate::physical_runtime::recovery::RecoveryOpen>,
     ) -> Result<Self, super::super::RecordServingAdmissionInspectionRequired> {
-        match PhysicalStoreInstanceParts::from_record_admission(foundation) {
+        match PhysicalStoreInstanceParts::from_record_admission(foundation, recovery) {
             Ok(parts) => {
                 let journals =
                     crate::physical_runtime::ordered_journal::OrderedJournalState::default();

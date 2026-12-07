@@ -76,6 +76,14 @@ pub(super) fn prepare_work_runtime(
 }
 
 impl PreparedPhysicalWorkRuntime {
+    pub(super) fn take_interrupted_root_publications(
+        &mut self,
+    ) -> Vec<worth_store_physical_backend::ArtifactTreeFile> {
+        let markers = self.recovery.take_root_publication_markers();
+        self.health = ServingHealth::new(self.recovery.requires_inspection());
+        markers
+    }
+
     pub(super) fn admit_publication_residue(
         &self,
         admission: super::retirement_residue::PublicationResidueAdmission,

@@ -1,4 +1,4 @@
-use worth_store_physical_backend::{ArtifactTreeFile, ArtifactTreeMedia};
+use worth_store_physical_backend::ArtifactTreeFile;
 use worth_store_physical_format::wal::{
     inspect_bounded_wal_active_tail_with_evidence, inspect_interrupted_wal_segment_start,
     InterruptedWalSegmentStart, InterruptedWalTail, VerifiedWalSegment,
@@ -7,6 +7,7 @@ use worth_store_physical_format::wal::{
 };
 
 use super::PhysicalWalOpenFailure;
+use crate::physical_runtime::recovery::replay_wal::WalRepair;
 
 pub(super) enum ActiveTailInspection<'segment> {
     Verified {
@@ -38,11 +39,15 @@ pub(super) fn inspect<'segment>(
     bytes: &'segment [u8],
     is_active: bool,
     maximum_frames: u64,
+    recovery: Option<&mut crate::physical_runtime::recovery::replay_wal::WalReplay>,
 ) -> Result<ActiveTailInspection<'segment>, PhysicalWalOpenFailure> {
     let admitted =
         match inspect_bounded_wal_active_tail_with_evidence(identity, bytes, maximum_frames) {
             Ok(admitted) => admitted,
             Err(failure) => {
+                if let Some(recovery) = recovery {
+                    recovery.location.1 = failure.offset();
+                }
                 let denial = match failure.denial() {
                     WalActiveTailInspectionDenial::FrameLimitExceeded { observed, admitted } => {
                         let frame_bytes = std::mem::size_of::<
@@ -71,6 +76,9 @@ pub(super) fn inspect<'segment>(
             }
         };
     if !is_active && admitted.interrupted_tail().is_some() {
+        if let Some(recovery) = recovery {
+            recovery.location.1 = admitted.interrupted_tail().unwrap().valid_prefix_bytes();
+        }
         return Err(PhysicalWalOpenFailure::SegmentInspection(
             WalArtifactStoreDenial::InvalidFrame,
         ));
@@ -88,6 +96,17 @@ pub(super) fn inspect<'segment>(
 }
 
 impl InterruptedActiveSegmentCandidate {
+    pub(super) fn admit_origin(self) -> InterruptedActiveSegment {
+        debug_assert_eq!(
+            self.identity,
+            worth_store_physical_format::wal::WAL_ORIGIN.artifact()
+        );
+        InterruptedActiveSegment {
+            artifact: self.artifact,
+            proof: self.proof,
+        }
+    }
+
     pub(super) fn admit_after(
         self,
         previous: WalSegmentArtifactIdentity,
@@ -111,23 +130,18 @@ impl InterruptedActiveSegmentCandidate {
 }
 
 impl InterruptedActiveTail {
-    pub(super) fn truncate_durably(
-        self,
-        tree: &ArtifactTreeMedia<'_>,
-    ) -> Result<(), PhysicalWalOpenFailure> {
+    pub(super) fn repair(self) -> WalRepair {
         debug_assert!(self.proof.valid_prefix_bytes() < self.proof.observed_bytes());
-        tree.truncate_file_durably(&self.artifact, self.proof.valid_prefix_bytes())
-            .map_err(PhysicalWalOpenFailure::Media)
+        WalRepair::Truncate {
+            file: self.artifact,
+            retain_bytes: self.proof.valid_prefix_bytes(),
+        }
     }
 }
 
 impl InterruptedActiveSegment {
-    pub(super) fn remove_durably(
-        self,
-        tree: &ArtifactTreeMedia<'_>,
-    ) -> Result<(), PhysicalWalOpenFailure> {
+    pub(super) fn repair(self) -> WalRepair {
         debug_assert!(self.proof.observed_bytes() > 0);
-        tree.remove_file_durably(&self.artifact)
-            .map_err(PhysicalWalOpenFailure::Media)
+        WalRepair::Remove(self.artifact)
     }
 }

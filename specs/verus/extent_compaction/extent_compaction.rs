@@ -1,4 +1,4 @@
-//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/inline_segment_plan.rs:141-184 sha256:07d9fa08cbade9db3009acfc45a4eb708e30e1166d9179dec20f6582305604e5
+//! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/inline_segment_plan.rs:151-193 sha256:8d2f5ea093028e71e46b85ca6f9e4b7ef46689f4bcdbb7c71d9c80560623d034
 //! proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:235-250 sha256:827ced81600d4f702d299d699c9d90c1c54155a9e49bad9ce2d1c635864cac89
 //! proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-114 sha256:224260793fedd9dc2b37db6f49dc0a03433ee403c7c45b897532453434ea04fa
 //! proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/inline_page_gap.rs:13-15 sha256:c59b669aea830e3600785122d5ee2069d739b77ece039697d764c85ddd3019a4

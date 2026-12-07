@@ -14,6 +14,7 @@ pub use assembly::{SealedWalFrameV1, WalFrameV1Assembly, WalFrameV1Coordinates};
 pub use encode::{
     encode_admitted_wal_frame_v1, encode_wal_frame_v1, EncodedWalFrameV1, WalFrameV1EncodeRequest,
 };
+pub(crate) use header::admit_magic_prefix;
 pub use header::{decode_wal_frame_v1_header, WalFrameV1Denial, WalFrameV1Header};
 pub use identity::WalSegmentIdentity;
 pub use seal::{wal_frame_v1_declared_identity_digest, WalFrameV1SealCalculator};

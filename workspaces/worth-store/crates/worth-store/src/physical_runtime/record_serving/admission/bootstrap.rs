@@ -73,6 +73,7 @@ impl BootstrapCatalogReadLimits {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecordBootstrapDenial {
+    Recovery(crate::physical_runtime::RecoveryFailureKind),
     ReadProtectionUnavailable(crate::physical_runtime::PhysicalReadProtectionDenial),
     IdentityEntropyUnavailable,
     ConfigurationMismatch,
