@@ -14,26 +14,46 @@ use crate::branch::visibility::snapshot_states::resident_basis::ResidentVisibili
 use crate::contracts::identity::data::primitives::KindId;
 use crate::contracts::identity::data::record_ids::EntityId;
 use crate::contracts::indexes::data::definition::{
-    DerivedIndexDefinition, DerivedIndexId, DerivedIndexKind,
+    DerivedIndexDefinition, DerivedIndexGenerationId, DerivedIndexId, DerivedIndexKind,
 };
 
 use super::entity_field_collection::{collect, EntityFieldCollectionRead};
 
 /// One installed field index pinned to an owner-issued exact root. It retains
 /// the admitted observation, not a current-head claim or a registry lock.
+/// Without a generation, the exact basis certifies that the index has no
+/// entries, so every lookup answers no candidates.
 pub struct PreparedEntityFieldLookup {
     runtime_identity: u64,
     instrumentation:
         crate::branch::runtime::state::subsystems::services::instrumentation::RuntimeInstrumentation,
     basis: ResidentVisibilitySnapshotBasis,
     definition: crate::branch::indexes::retained_definition::RetainedDerivedIndexDefinition,
-    generation: SharedDerivedIndexGeneration,
+    generation: Option<SharedDerivedIndexGeneration>,
     kind: KindId,
 }
 
 impl PreparedEntityFieldLookup {
-    pub(super) fn applied_generation(&self) -> &SharedDerivedIndexGeneration {
-        &self.generation
+    pub(super) fn applied_generation(&self) -> Option<&SharedDerivedIndexGeneration> {
+        self.generation.as_ref()
+    }
+    /// The selected postings of `value`; a certified-empty index has none.
+    pub(super) fn field_rows(
+        &self,
+        value: &AspectValue,
+    ) -> Option<&crate::contracts::indexes::data::entry_map::DerivedIndexRows<EntityId>> {
+        let DerivedIndexEntries::EntityField(entries) = &self.generation.as_ref()?.entries else {
+            unreachable!(
+                /* Proof: Prepared index admission checks the definition and generation discriminants together; the private prepared handle retains that same generation. */
+                "prepared generation is an entity field index"
+            )
+        };
+        entries.seek_field_value(value)
+    }
+    fn generation_id(&self) -> Option<DerivedIndexGenerationId> {
+        self.generation
+            .as_ref()
+            .map(|generation| generation.generation_id)
     }
     pub(super) fn source_root(&self) -> (u64, u64) {
         (self.runtime_identity, self.basis.root().id())
@@ -71,7 +91,7 @@ impl std::fmt::Debug for PreparedEntityFieldLookup {
             .field("runtime_identity", &self.runtime_identity)
             .field("root_identity", &self.basis.root().id())
             .field("index_id", &self.index_id())
-            .field("generation_id", &self.generation.generation_id)
+            .field("generation_id", &self.generation_id())
             .finish()
     }
 }
@@ -85,7 +105,10 @@ impl PreparedEntityFieldLookup {
         execution
             .consult()
             .map_err(|cause| denied(Denial::Execution(cause.into()), self.index_id()))?;
-        let DerivedIndexEntries::EntityField(entries) = &self.generation.entries else {
+        let Some(generation) = &self.generation else {
+            return Ok(true);
+        };
+        let DerivedIndexEntries::EntityField(entries) = &generation.entries else {
             unreachable!(
                 /* Proof: Prepared index admission checks the definition and generation discriminants together; the private prepared handle retains that same generation. */
                 "prepared generation is an entity field index"
@@ -124,12 +147,6 @@ impl PreparedEntityFieldLookup {
         mut admission: impl FnMut() -> Result<(), E>,
     ) -> Result<BoundedEntityFieldLookupOutcome, Stop<E>> {
         super::prepared_lookup_admission::admit(execution, self.index_id(), &mut admission)?;
-        let DerivedIndexEntries::EntityField(entries) = &self.generation.entries else {
-            unreachable!(
-                /* Proof: Prepared index admission checks the definition and generation discriminants together; the private prepared handle retains that same generation. */
-                "prepared generation is an entity field index"
-            )
-        };
         let mut read = PreparedCollectionRead {
             prepared: self,
             value,
@@ -138,7 +155,7 @@ impl PreparedEntityFieldLookup {
         };
         let (candidates, examined, overflowed) = collect(
             execution,
-            entries.seek_field_value(value),
+            self.field_rows(value),
             self.index_id(),
             self.kind,
             limit,
@@ -146,7 +163,7 @@ impl PreparedEntityFieldLookup {
         )?;
         let outcome = BoundedEntityFieldLookupOutcome::new(
             self.definition.clone(),
-            self.generation.generation_id,
+            self.generation_id(),
             candidates,
             examined,
             overflowed,
@@ -223,15 +240,17 @@ impl PreparedEntityFieldLookup {
         }
         Ok(())
     }
-    pub(crate) fn pin<G: Into<SharedDerivedIndexGeneration>>(
+    /// A certified-empty selection is an exact answer, not a missing one.
+    pub(crate) fn pin(
         runtime_identity: u64,
         basis: ResidentVisibilitySnapshotBasis,
         definition: crate::branch::indexes::retained_definition::RetainedDerivedIndexDefinition,
         kind: KindId,
         locator: &AspectFieldLocator,
         instrumentation: crate::branch::runtime::state::subsystems::services::instrumentation::RuntimeInstrumentation,
-        generation: impl FnOnce(&DerivedIndexDefinition) -> Option<G>,
+        selection: &super::selected_index::PinnedIndexSelection,
     ) -> Result<Self, BoundedEntityFieldLookupDenial> {
+        use super::selected_index::PinnedIndexSelection as Selection;
         let index = definition.index_id;
         Self::validate_definition(&definition, locator)?;
         if definition
@@ -240,12 +259,18 @@ impl PreparedEntityFieldLookup {
         {
             return Err(denied(Denial::WrongIndexKind, index));
         }
-        let generation: SharedDerivedIndexGeneration = generation(&definition)
-            .ok_or_else(|| denied(Denial::ExactGenerationUnavailable, index))?
-            .into();
-        if !matches!(generation.entries, DerivedIndexEntries::EntityField(_)) {
-            return Err(denied(Denial::WrongIndexKind, index));
-        }
+        let generation = match selection {
+            Selection::Materialized(generation)
+                if matches!(generation.entries, DerivedIndexEntries::EntityField(_)) =>
+            {
+                Some(generation.clone())
+            }
+            Selection::Materialized(_) => return Err(denied(Denial::WrongIndexKind, index)),
+            Selection::Empty => None,
+            Selection::Unavailable => {
+                return Err(denied(Denial::ExactGenerationUnavailable, index));
+            }
+        };
         Ok(Self {
             runtime_identity,
             instrumentation,

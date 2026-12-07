@@ -107,7 +107,10 @@ fn prepared_field_selection_keeps_its_root_without_reselecting_the_generation() 
             )
             .unwrap();
         assert_eq!(selected.candidate_entity_ids(), expected);
-        assert_eq!(selected.generation_id(), build.generations[0].generation_id);
+        assert_eq!(
+            selected.generation_id(),
+            Some(build.generations[0].generation_id)
+        );
         assert!(!selected.overflowed());
     }
     assert_eq!(

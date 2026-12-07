@@ -34,7 +34,7 @@ impl<'subject> WorthQueryEntityResolutionSubject<'subject> {
 #[derive(Clone, Debug)]
 enum EntityResolutionOrigin {
     Committed {
-        generation: DerivedIndexGenerationId,
+        generation: Option<DerivedIndexGenerationId>,
         snapshot: Option<SnapshotHandle>,
     },
     Applied(worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification),
@@ -268,13 +268,14 @@ impl<Schema, Entity> WorthQueryApplicationEntityIdentity<Schema, Entity> {
         self.identity_index_id
     }
 
-    /// Applied resolution has no committed index generation.
+    /// Applied resolution, and resolution in a certified-empty index, has no
+    /// committed index generation.
     pub const fn identity_index_generation(&self) -> Option<DerivedIndexGenerationId> {
         match self.origin {
             EntityResolutionOrigin::Committed {
                 generation,
                 snapshot: _,
-            } => Some(generation),
+            } => generation,
             EntityResolutionOrigin::Applied(_) => None,
         }
     }

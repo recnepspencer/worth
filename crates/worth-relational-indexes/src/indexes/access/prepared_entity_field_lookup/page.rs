@@ -85,7 +85,9 @@ impl PreparedEntityFieldLookup {
             Some(boundary)
                 if (*boundary.owner_runtime()) == self.runtime_identity
                     && (*boundary.owner_basis()).basis().key() == self.basis.basis().key()
-                    && boundary.owner_generation().ptr_eq(&self.generation)
+                    && self.generation.as_ref().is_some_and(|generation| {
+                        boundary.owner_generation().ptr_eq(generation)
+                    })
                     && (*boundary.owner_kind()) == self.kind
                     && (*boundary.owner_key()) == key =>
             {
@@ -95,13 +97,16 @@ impl PreparedEntityFieldLookup {
             None => 0,
         };
         self.instrumentation.count_query_index_attempt();
-        let DerivedIndexEntries::EntityField(entries) = &self.generation.entries else {
-            unreachable!(
-                /* Proof: Prepared index admission checks the definition and generation discriminants together; the private prepared handle retains that same generation. */
-                "prepared entity-field generation"
-            )
-        };
-        let rows = entries.get(&key);
+        // A certified-empty index has no postings and therefore no continuation.
+        let rows = self.generation.as_ref().and_then(|generation| {
+            let DerivedIndexEntries::EntityField(entries) = &generation.entries else {
+                unreachable!(
+                    /* Proof: Prepared index admission checks the definition and generation discriminants together; the private prepared handle retains that same generation. */
+                    "prepared entity-field generation"
+                )
+            };
+            entries.get(&key)
+        });
         let length = rows.map_or(0, |rows| rows.len());
         if start > length {
             return Err(PageStop::ForeignBoundary);
@@ -161,21 +166,25 @@ impl PreparedEntityFieldLookup {
         }
         let ids = ids.seal().map_err(PageStop::Allocation)?;
         self.page_admission(execution, check_live)?;
-        let boundary = (start + count < length).then(|| {
-            assemble_bounded_entity_field_boundary(BoundedEntityFieldBoundaryParts {
-                runtime: self.runtime_identity,
-                basis: self.basis.clone(),
-                generation: self.generation.to_arc(),
-                kind: self.kind,
-                key,
-                next: start + count,
-                _memory: memory,
-            })
-        });
+        let boundary = self
+            .generation
+            .as_ref()
+            .filter(|_| start + count < length)
+            .map(|generation| {
+                assemble_bounded_entity_field_boundary(BoundedEntityFieldBoundaryParts {
+                    runtime: self.runtime_identity,
+                    basis: self.basis.clone(),
+                    generation: generation.to_arc(),
+                    kind: self.kind,
+                    key,
+                    next: start + count,
+                    _memory: memory,
+                })
+            });
         self.instrumentation.count_query_index_path();
         Ok(assemble_bounded_entity_field_page(
             ids,
-            self.generation.generation_id,
+            self.generation_id(),
             count,
             boundary,
         ))

@@ -21,7 +21,7 @@ pub struct BoundedEntityFieldBoundary {
 #[derive(Debug)]
 pub struct BoundedEntityFieldPage {
     pub(crate) ids: worth_execution::ExecutionArray<EntityId>,
-    pub(crate) generation: DerivedIndexGenerationId,
+    pub(crate) generation: Option<DerivedIndexGenerationId>,
     pub(crate) examined: usize,
     pub(crate) boundary: Option<BoundedEntityFieldBoundary>,
 }
@@ -29,7 +29,9 @@ impl BoundedEntityFieldPage {
     pub fn candidate_entity_ids(&self) -> &[EntityId] {
         self.ids.elements()
     }
-    pub fn generation_id(&self) -> DerivedIndexGenerationId {
+    /// The exact generation paged, or `None` when the exact basis certifies
+    /// that the index has no entries.
+    pub fn generation_id(&self) -> Option<DerivedIndexGenerationId> {
         self.generation
     }
     pub fn examined_entry_count(&self) -> usize {
@@ -120,7 +122,7 @@ pub fn assemble_bounded_entity_field_boundary(
 
 pub fn assemble_bounded_entity_field_page(
     ids: worth_execution::ExecutionArray<EntityId>,
-    generation: DerivedIndexGenerationId,
+    generation: Option<DerivedIndexGenerationId>,
     examined: usize,
     boundary: Option<BoundedEntityFieldBoundary>,
 ) -> BoundedEntityFieldPage {

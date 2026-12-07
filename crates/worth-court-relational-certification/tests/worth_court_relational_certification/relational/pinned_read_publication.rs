@@ -329,7 +329,7 @@ fn pinned_read_keeps_rows_and_generation_across_a_commit_and_discard() {
         )
         .unwrap();
     assert_eq!(before.candidate_entity_ids(), &[entity]);
-    assert_eq!(before.generation_id(), DerivedIndexGenerationId(1));
+    assert_eq!(before.generation_id(), Some(DerivedIndexGenerationId(1)));
     let after = prepared
         .execute_prepared_entity_field_lookup(
             &string_aspect_value("after"),

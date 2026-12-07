@@ -68,8 +68,11 @@ fn bounded_generation_selection_does_not_enumerate_retained_builds() {
             )
             .unwrap();
         let after = runtime.index_access().generation_selection_counters();
-        assert_eq!(outcome.generation_id(), build.generations[0].generation_id);
-        assert_eq!(selected.generation_id, outcome.generation_id());
+        assert_eq!(
+            outcome.generation_id(),
+            Some(build.generations[0].generation_id)
+        );
+        assert_eq!(Some(selected.generation_id), outcome.generation_id());
         assert_eq!(outcome.candidate_entity_ids(), &[entity]);
         assert_eq!(
             after.generation_payload_reads - before.generation_payload_reads,

@@ -120,7 +120,7 @@ fn runtime_bounded_index_law_keeps_cold_stop_limit_and_generation() {
                     assert_eq!(outcome.examined_entry_count(), count);
                     assert_eq!(outcome.overflowed(), overflow);
                     // Exactly one generation was built from six fixture commits.
-                    assert_eq!(outcome.generation_id(), DerivedIndexGenerationId(1));
+                    assert_eq!(outcome.generation_id(), Some(DerivedIndexGenerationId(1)));
                     assert_eq!(*outcome.retain_definition(), definition);
                 } else {
                     let denial = outcome.unwrap_err();

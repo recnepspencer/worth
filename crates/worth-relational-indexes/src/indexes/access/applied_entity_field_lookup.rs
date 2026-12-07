@@ -130,16 +130,19 @@ fn lookup_in_stage(
     candidate_limit: usize,
 ) -> Result<AppliedEntityFieldLookupOutcome, AppliedEntityFieldLookupDenial> {
     use AppliedEntityFieldLookupDenial as Denial;
-    let seed = predecessor.applied_generation().to_arc();
+    let seed = predecessor.applied_generation().map(|seed| seed.to_arc());
     let entries = read
         .fields
         .expect("Native applied pin carries its field image")
         .entries(
             execution,
-            (predecessor.index_id(), seed.generation_id),
+            (
+                predecessor.index_id(),
+                seed.as_ref().map(|seed| seed.generation_id),
+            ),
             predecessor.field_locator(),
             predecessor.retain_definition().unique_entity_kind,
-            &seed,
+            seed.as_ref(),
         )
         .map_err(|cause| maintenance_denial(predecessor.index_id(), cause))?;
     let key_bytes =

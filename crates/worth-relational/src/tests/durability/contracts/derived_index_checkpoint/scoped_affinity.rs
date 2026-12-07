@@ -132,7 +132,7 @@ fn real_shared_parent_root_scoped_checkpoint_restores_lookup_and_content() {
             execution,
         )
         .unwrap();
-    assert_eq!(actual.generation_id(), generation);
+    assert_eq!(actual.generation_id(), Some(generation));
     assert_eq!(actual.candidate_entity_ids(), &[entity]);
     let parity = restored
         .index_access()
