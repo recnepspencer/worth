@@ -53,6 +53,8 @@ mod local_calendar_dx;
 mod macros;
 #[path = "worth_query_court_decl_host_macros/multi_operation_dx/mod.rs"]
 mod multi_operation_dx;
+#[path = "worth_query_court_decl_host_macros/observed/mod.rs"]
+mod observed;
 #[path = "worth_query_court_decl_host_macros/owned_children_dx/mod.rs"]
 mod owned_children_dx;
 #[path = "worth_query_court_decl_host_macros/owned_view_dx/mod.rs"]

@@ -89,5 +89,8 @@ pub use state::{
 
 pub use state::SignalRuntimeDiagnosticsSummary;
 
-pub use state::VolatileInputValue;
-pub(crate) use state::{observe_volatile_input, VOLATILE_INPUT_REVISION};
+pub(crate) use state::{
+    observe_freshness, observe_volatile_input, VOLATILE_INPUT_REVISION,
+    VOLATILE_OBSERVATION_REVISION,
+};
+pub use state::{VolatileInputObservation, VolatileInputValue};

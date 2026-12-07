@@ -7,6 +7,7 @@
 //! whether or not a scope exists, at the head or at a pin.
 
 use super::prepared::{authorization, requirement_for, PreparedEligibility};
+mod observed;
 use super::{
     WorthQueryAbilityEligibility as Verdict, WorthQueryAbilityEligibilityDenial as Denial,
     WorthQueryAbilityKey, WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
@@ -14,6 +15,7 @@ use super::{
 use crate::domain_computation::authorization::admission::admit_request;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
+pub use observed::{ObservedDenial, WorthQueryObservedCall, WorthQueryObservedOutcome};
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };

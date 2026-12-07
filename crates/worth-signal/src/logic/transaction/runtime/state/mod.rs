@@ -30,8 +30,11 @@ mod temporal;
 pub(in crate::logic::transaction::runtime) mod volatile_input;
 
 pub(crate) use temporal::TemporalRuntimeState;
-pub use volatile_input::VolatileInputValue;
-pub(crate) use volatile_input::{observe_volatile_input, VOLATILE_INPUT_REVISION};
+pub(crate) use volatile_input::{
+    observe_freshness, observe_volatile_input, VOLATILE_INPUT_REVISION,
+    VOLATILE_OBSERVATION_REVISION,
+};
+pub use volatile_input::{VolatileInputObservation, VolatileInputValue};
 
 pub(crate) use crate::observation::session::admit as admit_signal_observation_request;
 pub(crate) use crate::observation::session::{

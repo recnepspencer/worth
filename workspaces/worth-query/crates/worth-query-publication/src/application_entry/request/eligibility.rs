@@ -20,6 +20,27 @@ use worth_query_installation::facade::ApplicationSchema;
 type Verdicts = Result<Vec<WorthQueryAbilityEligibility>, WorthQueryAbilityEligibilityDenial>;
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema> {
+    pub fn observed_call<
+        C: worth_query_declaration::facade::application_schema::observed::WorthObservedChannel<Schema>,
+    >(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        key: C::Key,
+        call: worth_query_execution::facade::observed::WorthQueryObservedCall<C::Value>,
+    ) -> Result<
+        worth_query_execution::facade::observed::WorthQueryObservedOutcome<C::Value>,
+        worth_query_execution::facade::observed::ObservedDenial,
+    > {
+        self.application.observed_call::<C>(
+            phase,
+            self.branch,
+            self.principal,
+            self.scope,
+            key,
+            call,
+        )
+    }
+
     /// The request principal's own verdict at this request's branch head.
     pub fn observe_eligibility<Context, Ability, Field>(
         &self,

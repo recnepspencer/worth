@@ -3,6 +3,7 @@ mod collection;
 mod derived_relation;
 mod feature;
 mod managed_index;
+mod observed;
 mod producer;
 mod reading;
 pub use managed_index::WorthQueryManagedIndexProviderRegistration;

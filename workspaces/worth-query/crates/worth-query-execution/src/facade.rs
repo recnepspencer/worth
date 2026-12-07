@@ -162,6 +162,14 @@ pub mod application_invariants;
 pub mod branch_merge;
 pub mod domain_refusal;
 pub mod eligibility;
+pub mod observed {
+    pub use worth_query_execution_query::facade::domain_computation::authorization::eligibility::{
+        ObservedDenial, WorthQueryObservedCall, WorthQueryObservedOutcome,
+    };
+    pub use worth_query_execution_runtime::facade::execution_runtime::product_world::{
+        ObservedIngestReceipt, WorthQueryObservedSignalWatch,
+    };
+}
 pub mod product;
 
 pub mod provider_session;

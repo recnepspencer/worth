@@ -19,6 +19,24 @@ use worth_query_execution_query::facade::domain_computation::authorization::elig
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn observed_call<
+        C: worth_query_declaration::facade::application_schema::observed::WorthObservedChannel<Schema>,
+    >(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        branch: crate::facade::product::WorthQueryProductBranch,
+        asker: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        request: &WorthQueryRequestScope,
+        key: C::Key,
+        call: crate::facade::observed::WorthQueryObservedCall<C::Value>,
+    ) -> Result<
+        crate::facade::observed::WorthQueryObservedOutcome<C::Value>,
+        crate::facade::observed::ObservedDenial,
+    > {
+        self.inner
+            .observed_call::<C>(phase, branch, asker, request, key, call)
+    }
+
     /// The asker's own verdict; see the execution-query owner.
     pub fn observe_asker_eligibility<Context, Ability, Field>(
         &self,

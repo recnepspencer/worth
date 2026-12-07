@@ -36,6 +36,8 @@ impl WorthQueryProductRuntime {
         let relational_lifecycle = relational_services.lifecycle_port();
         let signal_services = bridge.signal_owner_services();
         let signal_basis_port = signal_services.basis_port();
+        let observed_writer =
+            super::observed::ObservedSignalWriter::Memory(signal_services.mutation_port());
         let signal_lifecycle = super::signal_lifecycle::SignalLifecycleServices::Memory(
             signal_services.lifecycle_port(),
         );
@@ -132,6 +134,7 @@ impl WorthQueryProductRuntime {
             relational_lifecycle,
             signal_basis_port,
             signal_lifecycle,
+            observed_writer,
             owner_cleanup,
             observation.branch_identity().clone(),
             observation.lifecycle_incarnation(),
