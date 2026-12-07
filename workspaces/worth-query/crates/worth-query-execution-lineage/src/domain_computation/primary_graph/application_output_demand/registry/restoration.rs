@@ -1,12 +1,13 @@
-use super::admission::accepts_semantic_join;
 use super::admission::interest;
-use super::admission::newest_semantic_key;
 use super::ready_backing::PreparedReadyBacking;
 use super::supersede_predecessors;
-use super::DemandState;
 use super::WorthQueryOutputDemandInterest;
 use super::WorthQueryOutputDemandKey;
 use super::WorthQueryOutputDemandRegistry;
+use super::{
+    DemandState, OutputRefreshPredecessor, WorthQueryAcceptedOutputAuthority,
+    WorthQueryOutputAdvancement, WorthQueryOutputCheckpoint,
+};
 
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial;
@@ -74,13 +75,45 @@ impl WorthQueryOutputDemandRegistry {
         restored: super::WorthQueryRestoredAcceptedOutput,
         settlement: &std::sync::Arc<RecordedSettlementIdentity>,
         performed_source: Option<&worth_runtime_world::facade::CompositeCommitIdentity>,
+        successor_of: Option<OutputRefreshPredecessor<'_>>,
     ) -> Result<(WorthQueryOutputDemandInterest, bool), WorthQueryOutputDemandDenial> {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let key = newest_semantic_key(&state, &requested_key, accepts_semantic_join)?
+        let joined =
+            state.joinable_restoration(&requested_key, &restored, settlement, successor_of)?;
+        let key = joined
+            .as_deref()
+            .cloned()
             .unwrap_or_else(|| requested_key.clone());
+        if let Some(predecessor) = successor_of {
+            predecessor.validate_stable_interest(
+                self,
+                &state,
+                &key,
+                source_scope,
+                product_occurrence,
+            )?;
+        }
+
+        let existing = state.records.get(&key);
+        if existing.is_some_and(|record| {
+            record.product_occurrence != product_occurrence
+                || record.source_scope != Some(source_scope)
+        }) {
+            return Err(WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ForeignSource,
+                "restored output identity belongs to another source scope or occurrence",
+            ));
+        }
+        let newly_adopted = joined.is_none();
+        let prior_postings = existing
+            .filter(|_| newly_adopted)
+            .map(restorable_posting_count)
+            .transpose()?
+            .unwrap_or_default();
+        let new_row = existing.is_none();
         let performed = performed_source
             .map(|commit| {
                 state.prepare_performed_join(
@@ -95,83 +128,113 @@ impl WorthQueryOutputDemandRegistry {
 
         let required_member = state.prepare_required_member(&key)?;
 
-        // Move the issued key only in the existing-row branch. The mutation
-        // guard finishes inside this closure, before registry membership edits.
-        let mut existing_key = Some(key);
-        let existing = state
-            .records
-            .get_mut(existing_key.as_ref().unwrap())
-            .map(|mut record| {
-                if record.product_occurrence != product_occurrence
-                    || record.source_scope != Some(source_scope)
-                {
-                    return Err(WorthQueryOutputDemandDenial::new(
-                        WorthQueryOutputDemandDenialKind::ForeignSource,
-                        "restored output identity belongs to another source scope or occurrence",
-                    ));
-                }
-                record.interests = record.interests.saturating_add(1);
-                record.required_interests += usize::from(admission_kind.is_required());
-                let interest = interest(
-                    self,
-                    existing_key
-                        .take()
-                        .expect("existing row takes its issued key"),
-                    &record,
-                    admission_kind.is_required(),
-                );
-                Ok(interest)
-            });
-        if let Some(existing) = existing {
-            let interest = existing?;
-            if let Some(join) = performed {
-                state.install_performed_join(&interest.key, join);
+        let mut retired = None;
+        if newly_adopted {
+            let prepared_record = new_row
+                .then(|| {
+                    state.prepare_new_record(
+                        &key,
+                        performed_source,
+                        product_occurrence,
+                        source_scope,
+                        None,
+                    )
+                })
+                .transpose()?;
+            let mut posting = state.prepare_restored_posting(settlement, prior_postings)?;
+            let supersession = if successor_of.is_some() {
+                super::supersession::reject_older_successor(&state, &requested_key)
+            } else {
+                supersede_predecessors(&mut state, &requested_key)
+            };
+            if let Err(denial) = supersession {
+                state.defer_cancelled_settlement_vacancy(posting.cleanup);
+                return Err(denial);
             }
-            state.install_required_member(required_member);
-            return Ok((interest, false));
+
+            let completion = super::WorthQueryCompletedOutputDemand {
+                authority: WorthQueryAcceptedOutputAuthority::Restored(restored),
+                readiness:
+                    super::super::WorthQueryOutputReadinessDeliveryEvidence::without_execution(),
+            };
+            let mut restored_progress = super::WorthQueryOutputProgress::restored(
+                PreparedReadyBacking::new().complete(completion),
+            );
+            if let Some(prepared) = prepared_record {
+                state.install_prepared_record(prepared);
+            }
+            let mut record = state
+                .records
+                .get_mut(&key)
+                .expect("restored record is installed");
+            if let DemandState::Output(previous) = &record.state {
+                restored_progress.next_claim = previous.next_claim;
+            }
+            // Existing dependents retain their old settlement addresses until
+            // the regular settlement retirement path releases those postings.
+            posting.settlements.append(&mut record.settlements);
+            posting.settlements.push(std::sync::Arc::clone(settlement));
+            record.settlements = posting.settlements;
+            record.required_stop = None;
+            retired = Some((
+                std::mem::replace(&mut record.state, DemandState::Output(restored_progress)),
+                record.performed_source.take(),
+                record.successor_of.take(),
+                record.held_successor.take(),
+            ));
+            record.wake.notify();
+            record.finish();
+            super::settlement_index::SettlementIndex::fill_prepared(
+                &posting.posting,
+                settlement,
+                std::sync::Arc::clone(settlement),
+                std::sync::Arc::new(key.clone()),
+            );
         }
-        let key = existing_key.expect("a new row still owns its key");
-        let prepared_ready = PreparedReadyBacking::new();
-        let mut prepared_record = state.prepare_new_record(
-            &key,
-            performed_source,
-            product_occurrence,
-            source_scope,
-            None,
-        )?;
-        let posting = state.prepare_restored_posting(settlement)?;
-        if let Err(denial) = supersede_predecessors(&mut state, &requested_key) {
-            state.defer_cancelled_settlement_vacancy(posting.cleanup);
-            return Err(denial);
-        }
-        let completion = super::WorthQueryCompletedOutputDemand {
-            authority: super::WorthQueryAcceptedOutputAuthority::Restored(restored),
-            readiness: crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputReadinessDeliveryEvidence::without_execution(),
-        };
-        prepared_record.record.interests = 1;
-        prepared_record.record.required_interests = usize::from(admission_kind.is_required());
-        prepared_record.record.state = DemandState::Output(
-            super::WorthQueryOutputProgress::restored(prepared_ready.complete(completion)),
-        );
-        prepared_record.record.settlements = posting.settlements;
-        state.install_prepared_record(prepared_record);
         if let Some(join) = performed {
             state.install_performed_join(&key, join);
         }
-
-        super::settlement_index::SettlementIndex::fill_prepared(
-            &posting.posting,
-            settlement,
-            std::sync::Arc::clone(settlement),
-            std::sync::Arc::new(key.clone()),
-        );
-        let record = state
+        let mut record = state
             .records
-            .get(&key)
-            .expect("the restored output record was inserted");
-        let interest = interest(self, key, record, admission_kind.is_required());
+            .get_mut(&key)
+            .expect("restored record is installed");
+        record.interests = record.interests.saturating_add(1);
+        record.required_interests += usize::from(admission_kind.is_required());
+        let interest = interest(self, key, &record, admission_kind.is_required());
+        record.finish();
         state.install_required_member(required_member);
-        Ok((interest, true))
+        drop(state);
+        drop(retired);
+        Ok((interest, newly_adopted))
+    }
+}
+
+fn restorable_posting_count(
+    record: &super::DemandRecord,
+) -> Result<usize, WorthQueryOutputDemandDenial> {
+    if let DemandState::Failed(denial) = &record.state {
+        return Err(denial.clone());
+    }
+    if record.prepared_prerequisite_claims != 0
+        || !(matches!(record.state, DemandState::Admitted) || idle_ready(&record.state).is_some())
+    {
+        return Err(WorthQueryOutputDemandDenial::new(
+            WorthQueryOutputDemandDenialKind::SchedulingDeferred,
+            "another advance holds the selected output demand",
+        ));
+    }
+    Ok(record.settlements.len())
+}
+
+fn idle_ready(state: &DemandState) -> Option<&super::ReadyCompletion> {
+    let DemandState::Output(output) = state else {
+        return None;
+    };
+    match (output.advancement(), output.checkpoint.as_ref()) {
+        (WorthQueryOutputAdvancement::Idle, Some(WorthQueryOutputCheckpoint::Ready(ready))) => {
+            Some(ready)
+        }
+        _ => None,
     }
 }
 
@@ -183,12 +246,46 @@ struct PreparedRestoredPosting {
 }
 
 impl super::DemandRegistryState {
+    fn joinable_restoration(
+        &self,
+        requested: &WorthQueryOutputDemandKey,
+        restored: &WorthQueryRestoredAcceptedOutput,
+        settlement: &RecordedSettlementIdentity,
+        successor_of: Option<OutputRefreshPredecessor<'_>>,
+    ) -> Result<Option<std::sync::Arc<WorthQueryOutputDemandKey>>, WorthQueryOutputDemandDenial>
+    {
+        // A semantic source can outlive several publications. The exact
+        // posting must still back the row's Ready, even if the new admission
+        // decoded its verified facts into a different allocation.
+        let posted = self.settlement_keys.get_exact_admitted(settlement)?;
+        Ok(posted.filter(|key| {
+            let Some(record) = self.records.get(key.as_ref()) else {
+                return false;
+            };
+            let Some(ready) = idle_ready(&record.state) else {
+                return false;
+            };
+            let WorthQueryAcceptedOutputAuthority::Restored(accepted) = &ready.authority else {
+                return false;
+            };
+            key.same_semantic_source(requested)
+                && record
+                    .settlements
+                    .last()
+                    .is_some_and(|latest| latest.as_ref() == settlement)
+                && accepted.observation == restored.observation
+                && std::sync::Arc::ptr_eq(&accepted.correspondence, &restored.correspondence)
+                && !successor_of.is_some_and(|prior| prior.matches_ready(&ready.authority))
+        }))
+    }
+
     /// No publication of this registry posts a restored output's settlement,
     /// so its row posts it at admission. A dependent then claims it as it
     /// claims a published one, and retiring the row retires its marks.
     fn prepare_restored_posting(
         &mut self,
         settlement: &std::sync::Arc<RecordedSettlementIdentity>,
+        prior_postings: usize,
     ) -> Result<PreparedRestoredPosting, WorthQueryOutputDemandDenial> {
         let capacity = || {
             WorthQueryOutputDemandDenial::new(
@@ -197,9 +294,10 @@ impl super::DemandRegistryState {
             )
         };
         let mut settlements = Vec::new();
-        settlements.try_reserve_exact(1).map_err(|_| capacity())?;
+        settlements
+            .try_reserve_exact(prior_postings.checked_add(1).ok_or_else(capacity)?)
+            .map_err(|_| capacity())?;
         let (posting, cleanup) = self.reserve_settlement_vacancy(settlement)?;
-        settlements.push(std::sync::Arc::clone(settlement));
         Ok(PreparedRestoredPosting {
             posting,
             cleanup,

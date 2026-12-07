@@ -1,4 +1,5 @@
 //! Stable and restored settlements carry only their genuine readonly posture.
+use super::super::RestoredOutputOrigin;
 use super::*;
 use crate::domain_computation::primary_graph::{
     OriginalSettledProducerObservationExt, ReadObservationRuntimeExt,
@@ -15,6 +16,7 @@ pub trait OutputDemandSettlementReusedExt: Sized {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         restored: &super::super::WorthQueryRestoredAcceptedOutput,
+        selected: &WorthQuerySelectedProductOperation<'_, Schema>,
         output_family_identity: &str,
         producer_contacts_in_this_demand: usize,
     ) -> Result<Arc<Self>, WorthQueryOutputDemandDenial>
@@ -39,14 +41,21 @@ impl OutputDemandSettlementReusedExt for WorthQueryOutputDemandSettlement {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         restored: &super::super::WorthQueryRestoredAcceptedOutput,
+        selected: &WorthQuerySelectedProductOperation<'_, Schema>,
         output_family_identity: &str,
         producer_contacts_in_this_demand: usize,
     ) -> Result<Arc<Self>, WorthQueryOutputDemandDenial>
     where
         Schema: worth_query_installation::facade::ApplicationSchema,
     {
-        use super::super::RestoredOutputOrigin;
-        if matches!(restored.origin, RestoredOutputOrigin::Checkpoint(_)) {
+        if restored.observation.is_workspace_navigation() {
+            if selected.product().observation() != &restored.observation {
+                return Err(WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::Superseded,
+                    "the workspace moved since this checkpoint was restored",
+                ));
+            }
+        } else {
             runtime
                 .product_runtime
                 .recovered_root_authority_ref()

@@ -39,12 +39,20 @@ callers can repeatedly interrupt progress at the same head. The bound covers
 protocol transitions in this finite model. It gives no scheduler or wall-clock
 deadline and makes no claim about arbitrary prerequisite depth.
 
+`RestoredCheckpoint` starts with an idle Ready after workspace undo has
+displaced its publication while retaining the same semantic source. The first
+advance admits the verified checkpoint, and the second certifies the new Ready
+without changing the selected head. `StaleSemanticJoin` leaves the stale Ready
+in place on refresh and violates the same bound.
+
 ## Verify and replay
 
 ```sh
 spec=specs/quint/output_demand
 python3 tools/quint/run_quint.py check "$spec/OutputDemand.qnt" OutputDemandSafety Safety --verify 10
 python3 tools/quint/run_quint.py check "$spec/OutputDemandProgress.qnt" DrivenProgress BoundedProgress --verify 6
+python3 tools/quint/run_quint.py check "$spec/OutputDemandProgress.qnt" RestoredCheckpoint RestoredReadyProgress --verify 3
+python3 tools/quint/run_quint.py refute "$spec/OutputDemandProgress.qnt" StaleSemanticJoin RestoredReadyProgress --verify 3
 while read -r mutant invariant; do
   python3 tools/quint/run_quint.py refute "$spec/OutputDemandMutants.qnt" "$mutant" "$invariant" --verify 10 || exit 1
 done <<'MUTANTS'

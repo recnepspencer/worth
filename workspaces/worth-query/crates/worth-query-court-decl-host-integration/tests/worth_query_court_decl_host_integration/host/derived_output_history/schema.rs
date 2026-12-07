@@ -8,6 +8,9 @@ use worth_query_decl::facade::{
 };
 use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
 
+// An independent record read by the producer and outside ReadInput's scope.
+pub const ADJUSTMENT: u64 = 3;
+
 pub const HISTORY: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("derived-output-history.v1");
 

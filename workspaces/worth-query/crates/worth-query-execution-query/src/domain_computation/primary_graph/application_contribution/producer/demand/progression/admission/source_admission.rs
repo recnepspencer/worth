@@ -128,12 +128,14 @@ where
                 // The registry's existing join validates that source custody
                 // and installs its performed-obligation link for restored Ready.
                 performed_source.as_ref().or(expected_source_commit),
+                successor_of,
             )?;
             if newly_adopted && !readmitted.already_recorded {
                 self.record_restored_output(execution, source_scope, &readmitted)?;
             } else {
                 self.mark_recorded_output(execution, &readmitted)?;
             }
+            selected.applicability = interest.key().applicability();
             let observed_source = observed_source.install(&interest, installed_entry.clone())?;
             self.prepare_demand_recording(execution, &interest, &observed_source)?;
             return Ok(WorthQueryAdmittedOutputDemand {
