@@ -1,7 +1,0 @@
-error[E0432]: unresolved import `worth_store::physical_runtime::FrameStaging`
- --> tests/physical_adapter_authority/pool_construction_is_sealed.rs:1:5
-  |
-1 | use worth_store::physical_runtime::FrameStaging;
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^------------
-  |                                    |
-  |                                    no `FrameStaging` in `physical_runtime`

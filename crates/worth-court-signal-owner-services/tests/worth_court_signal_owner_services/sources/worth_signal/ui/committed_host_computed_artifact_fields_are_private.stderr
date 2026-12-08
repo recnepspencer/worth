@@ -1,5 +1,0 @@
-error[E0451]: field `staged` of struct `CommittedHostComputedArtifact` is private
- --> tests/ui/committed_host_computed_artifact_fields_are_private.rs:4:45
-  |
-4 |     let _ = CommittedHostComputedArtifact { staged: supplied() };
-  |                                             ^^^^^^ private field

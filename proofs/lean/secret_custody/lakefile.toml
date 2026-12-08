@@ -1,6 +1,0 @@
-name = "secret_custody"
-version = "0.1.0"
-defaultTargets = ["SecretEnvelopeRedaction"]
-
-[[lean_lib]]
-name = "SecretEnvelopeRedaction"

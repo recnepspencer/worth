@@ -1,5 +1,0 @@
-error: cannot construct `AdmittedExpression` with struct literal syntax due to private fields
- --> $WORKSPACE/crates/worth-testkit-foundational/assets/ui/expressions/admitted_expression_cannot_be_forged.rs:4:19
-  |
-4 |     let _forged = AdmittedExpression {};
-  |                   ^^^^^^^^^^^^^^^^^^

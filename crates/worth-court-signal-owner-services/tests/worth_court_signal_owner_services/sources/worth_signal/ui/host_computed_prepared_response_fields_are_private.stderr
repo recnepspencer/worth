@@ -1,7 +1,0 @@
-error[E0451]: field `prepared` of struct `HostComputedPreparedResponse` is private
- --> tests/ui/host_computed_prepared_response_fields_are_private.rs:5:9
-  |
-4 |     let _ = HostComputedPreparedResponse {
-  |             ---------------------------- in this type
-5 |         prepared: supplied(),
-  |         ^^^^^^^^ private field

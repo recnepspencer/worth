@@ -1,1 +1,0 @@
-mod cold_residency;

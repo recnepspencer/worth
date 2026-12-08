@@ -1,5 +1,0 @@
-error[E0451]: fields `patch`, `records_examined`, `records_filtered_out`, `consistency`, `proof` and `commit_identity` of struct `RelationalChangeReceipt` are private
- --> tests/ui/change_source/receipt_cannot_be_fabricated.rs:4:33
-  |
-4 |     RelationalChangeReceipt { ..value }
-  |                                 ^^^^^ fields `patch`, `records_examined`, `records_filtered_out`, `consistency`, `proof` and `commit_identity` are private

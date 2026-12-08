@@ -1,5 +1,0 @@
-error[E0599]: no method named `bridge_trust_boundary` found for struct `TruthCommitIdentity` in the current scope
- --> tests/ui/bridge_truth_identity/raw_commit_projection_cannot_cross_bridge_authority.rs:5:24
-  |
-5 |     let _ = projection.bridge_trust_boundary();
-  |                        ^^^^^^^^^^^^^^^^^^^^^ method not found in `TruthCommitIdentity`

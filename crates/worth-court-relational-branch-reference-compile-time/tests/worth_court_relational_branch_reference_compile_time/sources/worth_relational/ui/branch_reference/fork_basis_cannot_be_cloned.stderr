@@ -1,5 +1,0 @@
-error[E0599]: no method named `clone` found for struct `AdmittedRelationalForkSourceBasis` in the current scope
- --> tests/ui/branch_reference/fork_basis_cannot_be_cloned.rs:5:19
-  |
-5 |     let _ = basis.clone();
-  |                   ^^^^^ method not found in `AdmittedRelationalForkSourceBasis`

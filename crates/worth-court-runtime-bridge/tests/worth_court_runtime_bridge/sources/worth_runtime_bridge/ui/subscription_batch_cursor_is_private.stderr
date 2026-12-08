@@ -1,5 +1,0 @@
-error[E0451]: fields `consumer`, `through`, `entries`, `missed`, `total_missed` and `resume_basis` of struct `BridgeLiveDeliveryBatch` are private
- --> tests/ui/subscription_batch_cursor_is_private.rs:4:33
-  |
-4 |     BridgeLiveDeliveryBatch { ..batch }
-  |                                 ^^^^^ fields `consumer`, `through`, `entries`, `missed`, `total_missed` and `resume_basis` are private

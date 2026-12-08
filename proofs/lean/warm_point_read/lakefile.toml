@@ -1,6 +1,0 @@
-name = "warm_point_read"
-version = "0.1.0"
-defaultTargets = ["WarmPointRead"]
-
-[[lean_lib]]
-name = "WarmPointRead"

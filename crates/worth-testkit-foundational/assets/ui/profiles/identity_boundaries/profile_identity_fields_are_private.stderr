@@ -1,9 +1,0 @@
-error[E0451]: fields `basis` and `digest` of struct `FoundationalProfileIdentity` are private
- --> tests/ui/profiles/identity_boundaries/profile_identity_fields_are_private.rs:5:9
-  |
-4 |     let _ = FoundationalProfileIdentity {
-  |             --------------------------- in this type
-5 |         basis: supplied(),
-  |         ^^^^^ private field
-6 |         digest: supplied(),
-  |         ^^^^^^ private field

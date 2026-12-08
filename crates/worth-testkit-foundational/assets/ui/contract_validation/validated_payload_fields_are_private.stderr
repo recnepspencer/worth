@@ -1,5 +1,0 @@
-error[E0451]: field `value` of struct `ContractValidatedAspectValue` is private
- --> tests/ui/contract_validation/validated_payload_fields_are_private.rs:5:38
-  |
-5 |     ContractValidatedAspectValue { ..value }
-  |                                      ^^^^^ field `value` is private

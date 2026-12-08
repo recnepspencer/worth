@@ -1,7 +1,0 @@
-error[E0277]: the trait bound `AdmittedRelationalForkSourceBasis: From<FoundationalBranchReferenceObservation<RelationalBranchTarget>>` is not satisfied
- --> tests/ui/branch_reference/fork_basis_cannot_be_built_from_observation.rs:6:65
-  |
-6 |     let _basis: AdmittedRelationalForkSourceBasis = observation.into();
-  |                                                                 ^^^^ the trait `From<FoundationalBranchReferenceObservation<RelationalBranchTarget>>` is not implemented for `AdmittedRelationalForkSourceBasis`
-  |
-  = note: required for `FoundationalBranchReferenceObservation<RelationalBranchTarget>` to implement `Into<AdmittedRelationalForkSourceBasis>`

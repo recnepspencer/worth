@@ -1,6 +1,0 @@
-{"version": "1.3.0",
- "packagesDir": ".lake/packages",
- "packages": [],
- "name": "warm_point_read",
- "lakeDir": ".lake",
- "fixedToolchain": false}
