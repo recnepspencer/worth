@@ -1,6 +1,6 @@
 use crate::PersistedRecordIdentity;
 
-use super::slotted::{check_node_shape, BTreeNodeDenial};
+use super::slotted::{check_node_shape, BTreeNodeDenial, CELL_DIRECTORY_BYTES};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -40,6 +40,18 @@ impl BTreeNodeCellV1 {
         match self {
             Self::Leaf { value, .. } => Some(value),
             Self::Interior { .. } => None,
+        }
+    }
+
+    /// Bytes occupied by this cell in a node, including its directory entry.
+    pub fn encoded_len(&self) -> usize {
+        CELL_DIRECTORY_BYTES + self.key().len() + self.encoded_value_len()
+    }
+
+    pub(super) fn encoded_value_len(&self) -> usize {
+        match self {
+            Self::Leaf { value, .. } => value.len(),
+            Self::Interior { .. } => 24,
         }
     }
 

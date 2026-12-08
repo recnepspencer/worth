@@ -8,6 +8,39 @@ use worth_store_testkit_store::fixture::{
 };
 
 #[test]
+fn mixed_width_object_keys_fit_across_leaf_and_interior_splits() {
+    let directory = tempfile::tempdir().unwrap();
+    let runtime = serving_from_initialization(directory.path());
+    let store = runtime.blob_store(placement()).unwrap();
+    let namespace = BlobNamespace::parse("a").unwrap();
+    let suffix = "x".repeat(1021);
+    let keys: Vec<_> = (0..18)
+        .map(|index| format!("{index:02}"))
+        .chain((0..64).map(|index| format!("z{index:02}{suffix}")))
+        .map(|key| BlobKey::parse(&key).unwrap())
+        .collect();
+    for key in &keys {
+        store.put(&namespace, key, &[], Default::default()).unwrap();
+    }
+    drop(runtime.close());
+
+    let runtime = serving_from_open(directory.path());
+    let store = runtime.blob_store(placement()).unwrap();
+    let page = store.list_prefix(&namespace, "", None, keys.len()).unwrap();
+    assert!(page.next_cursor.is_none());
+    assert_eq!(
+        page.items
+            .into_iter()
+            .map(|head| head.key)
+            .collect::<Vec<_>>(),
+        keys
+    );
+    for key in &keys {
+        assert!(store.head(&namespace, key).unwrap().is_some());
+    }
+}
+
+#[test]
 fn named_objects_reopen_and_reclaim_shared_chunks_after_the_reader_drops() {
     let directory = tempfile::tempdir().unwrap();
     let namespace = BlobNamespace::parse("assets").unwrap();

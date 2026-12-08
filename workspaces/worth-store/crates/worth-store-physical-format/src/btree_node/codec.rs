@@ -18,12 +18,14 @@ pub(super) fn encode(
     let directory_end = BTREE_NODE_HEADER_BYTES
         .checked_add(node.cells.len() * CELL_DIRECTORY_BYTES)
         .ok_or(BTreeNodeDenial::NodeTooLarge)?;
-    let length = node.cells.iter().try_fold(directory_end, |bytes, cell| {
-        bytes
-            .checked_add(cell.key().len())
-            .and_then(|bytes| bytes.checked_add(cell_value_length(cell)))
-            .ok_or(BTreeNodeDenial::NodeTooLarge)
-    })?;
+    let length = node
+        .cells
+        .iter()
+        .try_fold(BTREE_NODE_HEADER_BYTES, |bytes, cell| {
+            bytes
+                .checked_add(cell.encoded_len())
+                .ok_or(BTreeNodeDenial::NodeTooLarge)
+        })?;
     if length > maximum_inline_payload_bytes || length > MAXIMUM_NODE_BYTES {
         return Err(BTreeNodeDenial::NodeTooLarge);
     }
@@ -54,7 +56,7 @@ pub(super) fn encode(
         bytes[entry + 2..entry + 4].copy_from_slice(&(cell.key().len() as u16).to_le_bytes());
         bytes[entry + 4..entry + 6].copy_from_slice(&value_offset.to_le_bytes());
         bytes[entry + 6..entry + 8]
-            .copy_from_slice(&(cell_value_length(cell) as u16).to_le_bytes());
+            .copy_from_slice(&(cell.encoded_value_len() as u16).to_le_bytes());
     }
     debug_assert_eq!(bytes.len(), length);
     let checksum = crc32c::checksum(&[&bytes[..CHECKSUM_OFFSET], &bytes[100..]]);
@@ -157,13 +159,6 @@ pub(super) fn decode(bytes: &[u8]) -> Result<BTreeNodeV1, BTreeNodeDenial> {
     };
     check_node_shape(&node)?;
     Ok(node)
-}
-
-fn cell_value_length(cell: &BTreeNodeCellV1) -> usize {
-    match cell {
-        BTreeNodeCellV1::Leaf { value, .. } => value.len(),
-        BTreeNodeCellV1::Interior { .. } => 24,
-    }
 }
 
 fn write_record(bytes: &mut [u8], record: Option<PersistedRecordIdentity>) {

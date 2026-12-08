@@ -14,7 +14,7 @@ use super::ServingPhysicalRuntime;
 use crate::physical_runtime::executor::{ExecutorRefusal, MaintenanceScope};
 
 impl ServingPhysicalRuntime {
-    pub(super) fn run_maintenance<R>(
+    pub(in crate::physical_runtime) fn run_maintenance<R>(
         &self,
         request: &ExecutionRequest<'_, '_>,
         pass: impl FnOnce(&mut MaintenanceScope<'_>) -> R,

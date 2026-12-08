@@ -183,7 +183,7 @@ fn run_held(
             SliceOutcome::Evacuated,
         ),
         HeldStep::Reclaim(budget) => continued(
-            serving.reclaim_within_request(execution, budget),
+            serving.reclaim_with_named_blobs(execution, budget, placement),
             SliceOutcome::Reclaimed,
         ),
     }

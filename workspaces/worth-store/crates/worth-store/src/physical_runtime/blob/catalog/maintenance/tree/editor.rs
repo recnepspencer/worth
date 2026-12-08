@@ -2,7 +2,7 @@
 //! reader and the transaction that stages each replacement page.
 
 use worth_store_physical_format::{
-    BTreeNodeCellV1, BTreeNodeKind, BTreeNodeV1, PersistedRecordIdentity,
+    BTreeNodeCellV1, BTreeNodeDenial, BTreeNodeKind, BTreeNodeV1, PersistedRecordIdentity,
 };
 
 use super::{
@@ -12,6 +12,7 @@ use super::{
 };
 
 mod existing;
+mod split;
 pub(in crate::physical_runtime::blob::catalog) use existing::ExistingCellEdit;
 
 type ReadNode<'a> =
@@ -122,7 +123,10 @@ impl BTreeEdit<'_> {
                 replaced: ReplacementPath::one(old_record),
             });
         }
-        let right_cells = cells.split_off(cells.len() / 2);
+        let split_at = split::boundary(&cells, self.maximum_bytes, BTreeNodeKind::Leaf).ok_or(
+            PhysicalLayoutMaintenanceFailure::NodeFormat(BTreeNodeDenial::NodeTooLarge),
+        )?;
+        let right_cells = cells.split_off(split_at);
         let separator = right_cells[0].key().to_vec();
         let left = BTreeNodeV1::leaf(self.family_code, cells, None, None)
             .map_err(PhysicalLayoutMaintenanceFailure::NodeFormat)?;
@@ -202,7 +206,10 @@ impl BTreeEdit<'_> {
         if cells.len() < 3 {
             return Err(PhysicalLayoutMaintenanceFailure::TreeHeightLimit);
         }
-        let right_cells = cells.split_off(cells.len() / 2 + 1);
+        let split_at = split::boundary(&cells, self.maximum_bytes, BTreeNodeKind::Interior).ok_or(
+            PhysicalLayoutMaintenanceFailure::NodeFormat(BTreeNodeDenial::NodeTooLarge),
+        )?;
+        let right_cells = cells.split_off(split_at + 1);
         let promoted = cells.pop().expect("interior split has a middle cell");
         let separator = promoted.key().to_vec();
         let right_first = promoted

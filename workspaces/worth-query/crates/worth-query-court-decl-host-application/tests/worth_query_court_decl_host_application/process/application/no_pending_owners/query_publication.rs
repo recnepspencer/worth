@@ -1,4 +1,6 @@
 //! Request stops retain the real Query adapter's original publication.
+#[path = "query_publication/output_reclamation.rs"]
+mod output_reclamation;
 mod publication_drive;
 use publication_drive::drive;
 

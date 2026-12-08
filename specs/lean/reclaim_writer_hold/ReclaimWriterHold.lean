@@ -1,5 +1,5 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:45-79 sha256:818b4ae1509ae756cc5a1890983eb630da6c2d42630cfb71ff4b1c0de6b65f1d
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:98-201 sha256:67c6c7097ead2cb44cf1a528193104d5ebfbf2540545a1726865a04c5394ccec
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:98-201 sha256:627cbf051ab01278bfbb5e513f32943f2e4155f185bd00ce18693f09b3b2bed8
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack/step.rs:57-73 sha256:076fe2aeff99cda92070105c8e7d4326e4eebeee07bf7edad91640010beaecce
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack/step.rs:79-104 sha256:6eafac4274fed30cdd5fb9b55d2464cb4c4b4243a83523c3cc4759850fe84b0b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack/step.rs:108-156 sha256:3eb6ff427742d31a02db0f3ef49bfe2b3c3194ed4d051210f63e728cbcfd043f
@@ -49,8 +49,9 @@ writer, and holds the writer only for the root step:
   * mutants: a held scan (master) breaks the hold bound; reusing the
     selection's stale scan under a moved root relocates a dead record.
 
-Evacuation and reclaim slices are unchanged: each still runs whole under the
-writer (`ReclaimSliceBounds`).
+Evacuation and reclaim slices run whole under the writer
+(`ReclaimSliceBounds`). A reclaim slice can also publish released named
+chunks before physical retirement.
 -/
 
 namespace ReclaimWriterHold

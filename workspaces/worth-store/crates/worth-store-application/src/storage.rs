@@ -72,10 +72,11 @@ impl<'home> ApplicationHomeStorage<'home> {
         request: &ExecutionRequest<'_, '_>,
         budget: PhysicalReclaimBudget,
     ) -> Result<PhysicalReclaimPass, ApplicationHomeReclaimStopped> {
-        let pass = self
-            .context
-            .serving
-            .reclaim_within_request(request, budget)?;
+        let pass = self.context.serving.reclaim_with_named_blobs(
+            request,
+            budget,
+            crate::open::physical_admission::placement(),
+        )?;
         self.reclaim_discarded_signal_overlays(request, budget, pass)
     }
 
