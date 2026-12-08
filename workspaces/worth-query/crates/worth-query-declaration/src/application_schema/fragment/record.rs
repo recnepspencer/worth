@@ -139,6 +139,7 @@ pub struct DecodeContext<'loan, 'control> {
 #[derive(Clone, Debug)]
 pub struct Column {
     pub(crate) content: Option<super::super::ApplicationContentBindingRecipe>,
+    pub(crate) secret: Option<super::SecretFieldDeclaration>,
     pub(crate) path: String,
     pub(crate) recipe: fn(
         super::super::ApplicationFieldBindingLocus,
@@ -170,6 +171,7 @@ where
         fields: (Accessor {
             name,
             get,
+            secret: None,
             posture: None,
             equality_queryable: false,
             unique: false,
@@ -182,6 +184,7 @@ where
 pub struct Accessor<Value, Get> {
     pub(crate) name: &'static str,
     pub(crate) get: Get,
+    pub(crate) secret: Option<super::SecretFieldDeclaration>,
     pub(crate) posture: Option<ColumnPosture>,
     pub(crate) equality_queryable: bool,
     pub(crate) unique: bool,

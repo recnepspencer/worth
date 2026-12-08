@@ -29,7 +29,8 @@ pub trait ApplicationSchema: Sized + 'static {
 
     /// Declares the fragments shared by every branch in this Home.
     fn global_declaration(
-    ) -> Result<Option<ApplicationSchemaDeclaration<Self>>, ApplicationSchemaDeclarationDenial> {
+    ) -> Result<Option<ApplicationSchemaDeclaration<Self>>, ApplicationSchemaDeclarationDenial>
+    {
         Ok(None)
     }
 
@@ -158,6 +159,14 @@ impl<Schema> ApplicationSchemaDeclaration<Schema> {
     #[doc(hidden)]
     pub fn member_provenance(&self) -> &ApplicationSchemaMemberProvenance {
         &self.member_provenance
+    }
+
+    pub fn declares_secret_fields(&self) -> bool {
+        self.member_provenance
+            .fragment_catalog()
+            .secret_fields()
+            .next()
+            .is_some()
     }
 }
 

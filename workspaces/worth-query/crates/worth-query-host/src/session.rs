@@ -51,6 +51,8 @@ pub(crate) mod compute;
 pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
+mod secrets;
+pub use secrets::SessionSecrets;
 mod environment;
 mod execution;
 pub use execution::outcome::{WorthQuerySessionCommit, WorthQuerySessionRunDenial};

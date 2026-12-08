@@ -45,6 +45,7 @@ pub struct WorthQueryApplicationHomeRequest<
         Option<worth_query_execution::facade::primary_graph::WorthQueryRuntimeClock>,
     pub(super) branch_authorization: super::runtime::InstalledBranchAuthorization<Schema>,
     pub(super) fork_authorization: super::runtime::InstalledForkAuthorization<Schema>,
+    pub(super) kms_provider: super::secret_custody::HomeKeyProvider,
     pub(super) external_effect_transport: Option<
         std::sync::Arc<
             dyn worth_query_execution::facade::primary_graph::WorthQueryExternalEffectTransport,
@@ -58,7 +59,8 @@ pub struct WorthQueryApplicationHomeRequest<
             ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
             + 'authoring,
     >,
-    pub(super) global_initial_state: Option<super::home_config::GlobalInitialStateFn<'authoring, Schema>>,
+    pub(super) global_initial_state:
+        Option<super::home_config::GlobalInitialStateFn<'authoring, Schema>>,
 }
 impl<'authoring, Schema, Program> WorthQueryApplicationHomeRequest<'authoring, Schema, Program>
 where
@@ -97,6 +99,7 @@ where
             authorization_time_source: None,
             branch_authorization: None,
             fork_authorization: None,
+            kms_provider: None,
             external_effect_transport: None,
             initial_state: Box::new(initial_state),
             global_initial_state: None,
@@ -184,6 +187,14 @@ where
         authorization: super::environment_fork::ForkAuthorization<Schema>,
     ) -> Self {
         self.fork_authorization = Some(std::sync::Arc::new(authorization));
+        self
+    }
+
+    pub fn with_kms_provider(
+        mut self,
+        provider: std::sync::Arc<dyn worth_foundational::facade::KeyManagementProvider>,
+    ) -> Self {
+        self.kms_provider = Some(provider);
         self
     }
 

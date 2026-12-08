@@ -11,6 +11,24 @@ expected_codes = ["E0277"]
 law = "HTTP route registration requires the installed Schema and an explicit exposure by the installed Program."
 
 [[fences]]
+id = "query.secret_field_derive_fences"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/secret_field_contract.rs"
+expected_codes = ["E0080"]
+law = "Secret columns cannot have equality or unique indexes, order rows, or feed managed-index sources."
+
+[[fences]]
+id = "query.revealed_secret_serialization"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/session/secrets.rs"
+expected_codes = ["E0277"]
+law = "Revealed secret values support explicit borrowing and cannot be serialized."
+
+[[fences]]
 id = "p1.branch_action_writes_global_column"
 runner = "rustdoc"
 workspace_manifest = "workspaces/worth-query/Cargo.toml"

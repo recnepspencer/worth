@@ -7,7 +7,11 @@ use super::conflict::{WorthQueryMergedColumn, WorthQueryMergedEntity};
 use super::disclosure::Projection;
 use super::policies::FieldRef;
 use super::records::{EntityState, RelationState};
+use super::{
+    change::WorthQuerySemanticChange, explained::WorthQueryMergeDecision, secret_projection,
+};
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
+use worth_foundational::facade::AspectValue;
 
 pub(super) fn entity(
     layout: &WorthQueryPrimaryGraphLayout,
@@ -36,6 +40,34 @@ pub(super) fn column(
             .declared_aspect_path(field.aspect.as_str())
             .map(str::to_owned),
         field: field.field.as_str().to_owned(),
+    }
+}
+
+pub(super) fn field_change(
+    layout: &WorthQueryPrimaryGraphLayout,
+    kind: KindId,
+    entity: WorthQueryMergedEntity,
+    field: &FieldRef,
+    (before, after): (Option<&AspectValue>, Option<&AspectValue>),
+    decision: Option<WorthQueryMergeDecision>,
+) -> WorthQuerySemanticChange {
+    let column = column(layout, field);
+    if secret_projection::is_secret(layout, kind, field) {
+        WorthQuerySemanticChange::SecretField {
+            entity,
+            column,
+            before: before.and_then(secret_projection::summary),
+            after: after.and_then(secret_projection::summary),
+            decision,
+        }
+    } else {
+        WorthQuerySemanticChange::Field {
+            entity,
+            column,
+            before: before.cloned(),
+            after: after.cloned(),
+            decision,
+        }
     }
 }
 

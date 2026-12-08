@@ -27,6 +27,10 @@ pub fn build_handler_candidate<Schema, Binding>(
         &dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>,
     >,
     value_bindings: &worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
+    secret_custody: Option<(
+        worth_foundational::facade::HomeIdentity,
+        &std::sync::Arc<dyn worth_foundational::facade::KeyManagementProvider>,
+    )>,
 ) -> Result<
     HandlerResult<WorthQueryCompletedMutationCandidate<Schema, Binding>, Binding::Denial>,
     MutationHandlerExecutionDenial,
@@ -45,6 +49,7 @@ where
             *execution,
             issue_savepoint_partition,
             value_bindings,
+            secret_custody,
         );
         handler.build_candidate(identities.mutation_input(), decision, &mut writer)
     };

@@ -52,13 +52,15 @@ pub(super) enum JudgedMerge {
     Violates(WorthQueryMergeConflict),
 }
 
-pub(super) struct PreparedMerge {
+pub(in crate::domain_computation::primary_graph) struct PreparedMerge {
     proposal: ValidatedRelationalProposal,
     predicate: Option<PredicatePreparationOwner>,
 }
 
 impl PreparedMerge {
-    pub(super) fn new(proposal: ValidatedRelationalProposal) -> Self {
+    pub(in crate::domain_computation::primary_graph) fn new(
+        proposal: ValidatedRelationalProposal,
+    ) -> Self {
         Self {
             proposal,
             predicate: None,
@@ -101,10 +103,10 @@ pub(super) enum ChangeContent<'a> {
 /// One published change: the target's new revision, the records it was given
 /// identities for, the wakes its publication owes, and any coupled outputs
 /// recomputed atomically in that commit.
-pub(super) struct PublishedChange {
-    pub(super) revision: u64,
+pub(in crate::domain_computation::primary_graph) struct PublishedChange {
+    pub(in crate::domain_computation::primary_graph) revision: u64,
     pub(super) created: CreatedRecords,
-    pub(super) wakes: BridgeLivePublicationWakes,
+    pub(in crate::domain_computation::primary_graph) wakes: BridgeLivePublicationWakes,
     pub(super) recomputed: Vec<super::WorthQuerySettledOutput>,
 }
 
@@ -138,7 +140,7 @@ impl CreatedRecords {
 
 /// Publish the judged records as one commit of the target, whose parents are
 /// the binding's.
-pub(super) fn publish<Schema: ApplicationSchema>(
+pub(in crate::domain_computation::primary_graph) fn publish<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     binding: &WorthQueryProductPublicationBinding,
     prepared: PreparedMerge,

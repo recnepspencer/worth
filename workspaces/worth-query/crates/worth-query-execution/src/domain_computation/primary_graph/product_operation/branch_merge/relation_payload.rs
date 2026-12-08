@@ -138,6 +138,7 @@ pub(super) fn draft(
                         .collect(),
                     target: held.cloned(),
                     source: incoming.cloned(),
+                    secret: None,
                     counter: (basis.shown.is_whole() && policy.counter.is_some())
                         .then(|| merge.counter_terms(records, field))
                         .transpose()?,

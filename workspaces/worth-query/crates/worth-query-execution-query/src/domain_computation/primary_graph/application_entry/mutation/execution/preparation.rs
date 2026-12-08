@@ -308,6 +308,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         &phase_request,
                         Some(&|| runtime.issue_application_mutation_partition()),
                         runtime.installed_schema().value_bindings(),
+                        runtime.secret_custody(),
                     )
                 })();
                 if let Ok(HandlerResult::Completed(completed)) = &mut outcome {

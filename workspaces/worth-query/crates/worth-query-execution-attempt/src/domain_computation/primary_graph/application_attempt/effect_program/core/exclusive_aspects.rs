@@ -63,15 +63,15 @@ impl EffectCore<'_> {
         Ok(())
     }
 
-    pub(super) fn require_exclusive_initialization(
+    pub(super) fn require_exclusive_initialization<'field>(
         &self,
         target: Target<'_>,
         locator: &AspectFieldLocator,
-        fields: &BTreeMap<AspectFieldLocator, AspectValue>,
+        fields: impl Iterator<Item = &'field AspectFieldLocator> + Clone,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let aspect = locator.aspect().aspect_key();
         for (members, _) in self.layout.aspect_exclusion_groups(target.entity, aspect) {
-            if fields.keys().any(|field| {
+            if fields.clone().any(|field| {
                 let pending = field.aspect().aspect_key();
                 pending != aspect && members.contains(pending)
             }) {

@@ -23,6 +23,8 @@ pub trait ApplicationScalarValueBinding: 'static {
     const FRAME: Option<ApplicationFrameIdentity> = None;
     /// A reference-free, identity-free atom, certified by the binding's source guard.
     const DOMAIN_VALUE: bool = false;
+    /// The scalar carries an encrypted field's envelope in native storage.
+    const SECRET_FIELD: bool = false;
     /// Whether the owner supplies resource-admitted canonical decoding.
     const SUPPORTS_ADMITTED_DECODE: bool = false;
 

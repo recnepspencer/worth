@@ -59,6 +59,13 @@ impl EntityDraft<'_, '_, '_> {
             EntityOutcome::Keep => {}
             EntityOutcome::Create => {
                 let born = sides.source.expect("only a source record is created");
+                if sides.birth == Birth::Fresh
+                    && born.fields.keys().any(|field| {
+                        super::secret_projection::is_secret(self.basis.layout, born.kind, field)
+                    })
+                {
+                    return Err(Denial::NotAdmissible);
+                }
                 self.create(named, sides.target_id, &born, sides.birth);
             }
             EntityOutcome::Delete => {
@@ -240,13 +247,23 @@ impl EntityDraft<'_, '_, '_> {
             }
             _ => None,
         };
-        let decision = WorthQueryMergeDecision {
+        let mut decision = WorthQueryMergeDecision {
             policy,
             bases: bases.iter().map(held).collect(),
             target: held(&sides.target),
             source: held(&sides.source),
             counter,
+            secret: None,
         };
+        if sides.target.as_ref().is_some_and(|target| {
+            super::secret_projection::is_secret(self.basis.layout, target.kind, field)
+        }) {
+            decision.secret = Some(super::explained::WorthQuerySecretSides::from_values(
+                std::mem::take(&mut decision.bases),
+                decision.target.take(),
+                decision.source.take(),
+            ));
+        }
         Ok(decision.show(self.basis.shown))
     }
 
@@ -295,6 +312,14 @@ impl EntityDraft<'_, '_, '_> {
                 )),
                 (merged, _) => merged,
             };
+            let merged = if target.id != source.id
+                && matches!(&merged, Ok(MergedField::Set(Some(_))))
+                && super::secret_projection::is_secret(self.basis.layout, target.kind, &field)
+            {
+                Err((Kind::CreateCreateIdentity, false))
+            } else {
+                merged
+            };
             let after = match merged {
                 Ok(MergedField::Unchanged) => continue,
                 Ok(MergedField::Set(after)) => after,
@@ -313,13 +338,14 @@ impl EntityDraft<'_, '_, '_> {
             if let Some(id) = after.as_ref().and_then(referenced) {
                 self.draft.references.push((subject, id));
             }
-            self.draft.changes.push(WorthQuerySemanticChange::Field {
-                entity: named.clone(),
-                column,
-                before: target.fields.get(&field).cloned(),
-                after: after.clone(),
-                decision: Some(decision),
-            });
+            self.draft.changes.push(describe::field_change(
+                self.basis.layout,
+                target.kind,
+                named.clone(),
+                &field,
+                (target.fields.get(&field), after.as_ref()),
+                Some(decision),
+            ));
             changed.insert(field, after);
         }
         self.draft.intents.update_entity(target, &changed);

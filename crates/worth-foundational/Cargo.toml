@@ -9,6 +9,8 @@
 
 
 [dependencies]
+chacha20poly1305 = { version = "0.10", default-features = false }
+getrandom = { version = "0.4", features = ["wasm_js"] }
 worth-foundational-identities = { path = "../worth-foundational-identities" }
 worth-proof = { path = "../worth-proof" }
 worth-value-shape-derive = { path = "../worth-value-shape-derive" }
@@ -17,6 +19,7 @@ serde_json = { version = "1", features = ["unbounded_depth"] }
 serde_stacker = "0.1.14"
 stacker = "0.1.24"
 sha2 = "0.10"
+zeroize = "1.8"
 im = { version = "=15.1.0", features = ["serde"] }
 
 [dev-dependencies]

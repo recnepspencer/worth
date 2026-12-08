@@ -8,6 +8,7 @@ mod initial_state;
 mod migration;
 mod registry;
 mod row;
+mod secret_rotation;
 mod typed_read;
 use super::WorthQueryApplicationPreparationDenial;
 use crate::domain_computation::primary_graph::root::index_installation::install_primary_graph_indexes;
@@ -24,6 +25,9 @@ pub use migration::{
     PrincipalRegistryMigrationDenial, PrincipalRegistryMigrationPublication,
 };
 pub use registry::WorthQueryPrincipalRegistryRefusal;
+pub use secret_rotation::{
+    SecretRotationAuthorization, SecretRotationDenial, SecretRotationReport,
+};
 pub use typed_read::GlobalFieldRead;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaDeclarationDenial,
@@ -91,6 +95,13 @@ impl<S: ApplicationSchema> GlobalQueryInstallation<S> {
         let Some(declaration) = S::global_declaration().map_err(Denial::Declaration)? else {
             return Ok(None);
         };
+        if declaration.declares_secret_fields() {
+            return Err(Denial::Declaration(
+                ApplicationSchemaDeclarationDenial::InvalidRecord {
+                    path: format!("{}.global_fragments", S::NAME),
+                },
+            ));
+        }
         let schema = (|| {
             let package = WorthQueryPortableDomainPackage::new(
                 WorthQueryPortableDomainIdentity::new(S::OWNER, S::MAJOR, S::MINOR),

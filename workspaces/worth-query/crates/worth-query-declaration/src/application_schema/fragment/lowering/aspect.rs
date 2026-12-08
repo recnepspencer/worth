@@ -136,6 +136,23 @@ pub(super) fn revision(
     if let Some(group) = group_contract {
         hash.update(group);
     }
+    for field in definition
+        .fields()
+        .iter()
+        .filter(|field| field.secret().is_some())
+    {
+        let secret = field.secret().expect("filtered for a secret field");
+        hash.update(b"worth.record.secret.v1\0");
+        for coordinate in [
+            field.recipe().locus().field(),
+            secret.kms_scope,
+            secret.read_secret_ability,
+            secret.ability_scope,
+        ] {
+            hash.update(&(coordinate.len() as u64).to_le_bytes());
+            hash.update(coordinate.as_bytes());
+        }
+    }
     let bytes = hash.finish();
     Ok(AspectContractRevision(u64::from_le_bytes(
         bytes[..8]

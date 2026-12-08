@@ -54,7 +54,7 @@ pub(super) fn apply(
             version_id,
             intent.replacement.partition_id,
             intent.replacement.kind_id,
-            replacement_state,
+            |_| Ok(replacement_state),
         )?;
         context
             .state

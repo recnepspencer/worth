@@ -198,6 +198,7 @@ fn visit_transition_facts_from_basis<Error>(
         kind: transition.kind_id,
         key: "transition".to_owned(),
         fields,
+        secret_fields: None,
         partition: WorthQueryApplicationCreationPartition::Context(admitted.instance.partition_id),
     })?;
     emit(WorthQueryApplicationRealizedEffect::CreateRelation {

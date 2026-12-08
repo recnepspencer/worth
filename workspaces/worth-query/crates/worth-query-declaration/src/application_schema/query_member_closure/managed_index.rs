@@ -158,7 +158,7 @@ fn validate_source(
     {
         return Err(Cause::UnsupportedSourcePosture);
     }
-    if source.managed_index().is_some() {
+    if source.managed_index().is_some() || projects_secrets(source.result_shape()) {
         return Err(Cause::UnsupportedSourceShape);
     }
     // A whole-result live lane only lets the same complete Source be watched;
@@ -173,6 +173,20 @@ fn validate_source(
         return Err(Cause::UnsupportedSourceShape);
     }
     Ok(())
+}
+
+fn projects_secrets(shape: &crate::application_query::ApplicationQueryResultShape) -> bool {
+    use crate::application_schema::{
+        fragment::SecretFieldValueBinding, ApplicationScalarValueBinding,
+    };
+    shape
+        .fields()
+        .iter()
+        .any(|field| field.value_type() == SecretFieldValueBinding::<()>::IDENTITY_NAME)
+        || shape
+            .relations()
+            .iter()
+            .any(|relation| projects_secrets(relation.nested_shape()))
 }
 
 fn validate_parent(

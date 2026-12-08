@@ -2,7 +2,8 @@
 use super::{
     admitted::{resolve_mapping_and_target, AdmittedPrincipalResolutionStop},
     admitted_lookup::PrincipalLookup,
-    WorthQueryPrimaryPrincipalBindingLayout, WorthQueryPrincipalFreshnessEvidence, WorthQueryPrincipalResolutionMode,
+    WorthQueryPrimaryPrincipalBindingLayout, WorthQueryPrincipalFreshnessEvidence,
+    WorthQueryPrincipalResolutionMode,
 };
 use std::{collections::BTreeMap, sync::Weak};
 use worth_execution::ExecutionRequest;
@@ -23,6 +24,10 @@ pub struct GlobalPrincipalSource {
 }
 
 impl GlobalPrincipalSource {
+    pub(crate) fn belongs_to(&self, world: &std::sync::Arc<GlobalRelationalWorld>) -> bool {
+        self.world.ptr_eq(&std::sync::Arc::downgrade(world))
+    }
+
     pub fn new(
         world: Weak<GlobalRelationalWorld>,
         bindings: BTreeMap<String, WorthQueryPrimaryPrincipalBindingLayout>,

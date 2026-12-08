@@ -6,7 +6,8 @@
 //! `fragment = F, entity = E` to also declare nominal selectors under
 //! `Row::COL`.
 //! Field keys: `column = ".."` (default the field name in PascalCase),
-//! `equality`, `read_only` and `unique`. `Option<T>` fields are optional
+//! `equality`, `read_only` and `unique`. A secret field declares `secret`,
+//! `kms_scope` and `read_secret_ability`. `Option<T>` fields are optional
 //! columns of `T`. A unit struct is a record without columns.
 use proc_macro2::TokenStream;
 use syn::DeriveInput;

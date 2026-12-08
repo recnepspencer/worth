@@ -1,6 +1,34 @@
 //! New-entity fields use the same admitted column and same-program target.
 use super::*;
 impl EffectCore<'_> {
+    pub(super) fn retain_initial_fields(
+        &mut self,
+        index: usize,
+        subject: &str,
+        keep: impl Fn(&AspectFieldLocator) -> bool,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.revise_effect(index);
+        let Some(WorthQueryApplicationRealizedEffect::CreateEntity {
+            fields,
+            secret_fields,
+            ..
+        }) = self.effects.get_mut(index)
+        else {
+            return Err(denial(
+                WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
+                subject,
+            ));
+        };
+        fields.retain(|field, _| keep(field));
+        if let Some(pending) = secret_fields {
+            pending.retain(|field, _| keep(field));
+            if pending.is_empty() {
+                *secret_fields = None;
+            }
+        }
+        Ok(())
+    }
+
     pub fn initialize_field(
         &mut self,
         target: Target<'_>,
@@ -76,8 +104,11 @@ impl EffectCore<'_> {
                 field.entity(),
             ));
         };
-        let Some(WorthQueryApplicationRealizedEffect::CreateEntity { fields, .. }) =
-            self.effects.get(created_effect)
+        let Some(WorthQueryApplicationRealizedEffect::CreateEntity {
+            fields,
+            secret_fields,
+            ..
+        }) = self.effects.get(created_effect)
         else {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
@@ -85,14 +116,24 @@ impl EffectCore<'_> {
             ));
         };
         if value.is_some() {
-            self.require_exclusive_initialization(target, &locator, fields)?;
-        } else if !fields.contains_key(&locator) {
+            let occupied = fields
+                .keys()
+                .chain(secret_fields.iter().flat_map(|pending| pending.keys()));
+            self.require_exclusive_initialization(target, &locator, occupied)?;
+        } else if !fields.contains_key(&locator)
+            && !secret_fields
+                .as_ref()
+                .is_some_and(|pending| pending.contains_key(&locator))
+        {
             return Ok(());
         }
         let presence = self.layout.record_presence_locator(field).cloned();
         self.revise_effect(created_effect);
-        let WorthQueryApplicationRealizedEffect::CreateEntity { fields, .. } =
-            &mut self.effects[created_effect]
+        let WorthQueryApplicationRealizedEffect::CreateEntity {
+            fields,
+            secret_fields,
+            ..
+        } = &mut self.effects[created_effect]
         else {
             unreachable!("validated created effect changed before field retention");
         };
@@ -103,6 +144,12 @@ impl EffectCore<'_> {
             }
         } else {
             fields.remove(&locator);
+            if let Some(pending) = secret_fields {
+                pending.remove(&locator);
+                if pending.is_empty() {
+                    *secret_fields = None;
+                }
+            }
         }
         Ok(())
     }

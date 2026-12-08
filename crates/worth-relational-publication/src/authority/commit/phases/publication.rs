@@ -47,7 +47,7 @@ pub(crate) fn canonical_commit_envelope<'a>(
     commit_reference: &RelationalCommitReceipt,
     branch_id: &BranchId,
     authority_kind: CanonicalCommitAuthorityKind,
-    merged_plan: &MergedCommitPlan,
+    merged_plan: MergedCommitPlan,
     patch: CanonicalAuthoritativePatch,
     descriptive_touches: worth_relational_branch::internal_port::history::data::canonical_commit_envelope::descriptive_touches::RelationalDescriptiveTouchGraph,
     diagnostics_summary: contracts::diagnostics::data::artifacts::RelationalDiagnosticArtifact,
@@ -76,7 +76,7 @@ pub(crate) fn canonical_commit_envelope<'a>(
         authority_kind,
         schema_continuity.target_schema_version(),
         schema_continuity.target_schema_authority().clone(),
-        merged_plan.clone(),
+        merged_plan,
         patch,
         descriptive_touches,
         diagnostics_summary,
@@ -93,7 +93,7 @@ pub(crate) fn canonical_commit_envelope<'a>(
         .symbols
         .with_read(|symbols| {
             symbols.commit_texts(
-                merged_plan,
+                &envelope.merged_plan,
                 &envelope.patch,
                 inputs.symbol_references.iter().copied(),
             )

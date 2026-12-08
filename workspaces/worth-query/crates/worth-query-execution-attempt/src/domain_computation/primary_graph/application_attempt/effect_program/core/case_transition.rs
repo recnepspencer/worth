@@ -104,11 +104,7 @@ impl EffectCore<'_> {
             let index = native
                 .created_effect
                 .ok_or_else(|| Denial::new(Kind::ForeignEffectTarget, selected.path()))?;
-            self.revise_effect(index);
-            let Some(Effect::CreateEntity { fields, .. }) = self.effects.get_mut(index) else {
-                return Err(Denial::new(Kind::ForeignEffectTarget, selected.path()).into());
-            };
-            fields.retain(|field, _| !in_cases(field, cases));
+            self.retain_initial_fields(index, selected.path(), |field| !in_cases(field, cases))?;
             for (field, value) in prepared {
                 self.write_prepared_record_field(native, field, value)?;
             }

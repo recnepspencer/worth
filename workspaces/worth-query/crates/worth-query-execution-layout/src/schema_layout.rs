@@ -32,8 +32,8 @@ mod equality_fields;
 pub mod field_coordinate;
 mod field_optionality;
 mod global_principal_subject;
-pub use global_principal_subject::GlobalPrincipalSubjectLayout;
 pub use field_coordinate::InstalledFieldCoordinate;
+pub use global_principal_subject::GlobalPrincipalSubjectLayout;
 mod installation_primitives;
 mod kind_lookup;
 mod kind_owner;
@@ -134,6 +134,12 @@ pub struct WorthQueryPrimaryGraphLayout {
 }
 
 impl WorthQueryPrimaryGraphLayout {
+    pub fn is_secret_field(&self, entity: &str, aspect: &str, field: &str) -> bool {
+        self.value_bindings
+            .field(entity, aspect, field)
+            .is_some_and(|binding| binding.is_secret_field())
+    }
+
     /// Whether the schema names anything persistently.
     pub fn declares_persistent_names(&self) -> bool {
         self.persistent_names

@@ -26,12 +26,12 @@ pub use crate::transactions::data::{
     ConflictClass, CreateIntent, CreatedEntityRef, CreatedRelationRef, CrossContextEndpointClass,
     DeleteEntityIntent, DeleteRelationIntent, EntityAspectCreateIntent, EntityMutationIntent,
     EntityReference, EntitySpec, ExistingRecordTarget, MergedCommitPlan, MutationIntent,
-    PatchVsTruthDeltaReport, RecordAspectPatchDenial, RecordAspectPatchTarget, RecordRef,
-    RelationAspectCreateIntent, RelationMutationIntent, RelationScope, RelationSpec,
-    ReplaceEntityIntent, RevalidateEntityIntent, RevalidateRelationIntent, RollbackEffect,
-    RollbackOutcome, RollbackSummary, SavepointId, SelectedBranchRootDenialReason,
-    TransactionCommitError, TransactionId, UndoRecord, UpdateEntityFieldsIntent,
-    UpdateRelationEndpointsIntent, WorkerIntentBatch,
+    PatchVsTruthDeltaReport, PendingSecretField, PreparedSecretField, RecordAspectPatchDenial,
+    RecordAspectPatchTarget, RecordRef, RelationAspectCreateIntent, RelationMutationIntent,
+    RelationScope, RelationSpec, ReplaceEntityIntent, RevalidateEntityIntent,
+    RevalidateRelationIntent, RollbackEffect, RollbackOutcome, RollbackSummary, SavepointId,
+    SelectedBranchRootDenialReason, TransactionCommitError, TransactionId, UndoRecord,
+    UpdateEntityFieldsIntent, UpdateRelationEndpointsIntent, WorkerIntentBatch,
 };
 pub use crate::validation::data::{
     CustomInvariantFailureIdentity, CustomInvariantFailurePhase, CustomInvariantRuleId,

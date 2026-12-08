@@ -54,6 +54,12 @@ pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
         None
     }
 
+    /// The global scope-key record and policy that govern secret rotation.
+    fn secret_rotation_authorization(
+    ) -> Option<crate::facade::SecretRotationAuthorization<Self::Schema>> {
+        None
+    }
+
     /// How each column and relation merges. Those a program does not name fail
     /// on conflict. A Home is not opened with a policy its schema cannot hold.
     fn merge_policies() -> crate::application_home::branch_catalog::MergePolicies<Self::Schema> {

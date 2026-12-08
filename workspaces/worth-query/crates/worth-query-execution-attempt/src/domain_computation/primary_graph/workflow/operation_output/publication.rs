@@ -48,6 +48,7 @@ pub fn append_operation_outputs<'output>(
             client_key: ClientKey::raw(key.clone()),
         });
         effects.push(Effect::CreateEntity {
+            secret_fields: Default::default(),
             kind: output.entity_kind,
             key: key.clone(),
             partition: WorthQueryApplicationCreationPartition::Context(transition.partition_id),

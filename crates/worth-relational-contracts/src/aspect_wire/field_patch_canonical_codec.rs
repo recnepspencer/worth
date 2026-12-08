@@ -48,6 +48,11 @@ impl From<AspectValueCanonicalCodecError> for AspectFieldPatchCodecError {
 pub fn encode_aspect_field_patch_canonical_bytes(
     patch: &AspectFieldPatch,
 ) -> Result<Vec<u8>, AspectFieldPatchCodecError> {
+    if patch.secret_fields().is_some() {
+        return Err(AspectFieldPatchCodecError::new(
+            "secret fields must seal before canonical patch encoding",
+        ));
+    }
     // Count, then write once: each entry is two `u32` prefixes and its bytes.
     let length = patch.iter().fold(4_usize, |length, (locator, value)| {
         length

@@ -152,11 +152,12 @@ impl Reader<'_, '_, '_> {
             let shown = fields(state, |field| {
                 self.inspection.shown.shows_column(kind, field)
             });
+            let fields = self.values(shown, Some(kind))?;
             records.push(WorthQueryInspectedRecord {
                 id: held.entity_id,
                 kind,
                 target,
-                fields: self.values(shown)?,
+                fields,
             });
         }
         Ok(records)
@@ -217,7 +218,10 @@ impl Reader<'_, '_, '_> {
             // Relation disclosure grants adjacency. Payload columns require
             // whole-product disclosure.
             let payload = match self.inspection.is_whole() {
-                true => self.values(fields(held.authoritative_aspect_state.as_ref(), |_| true))?,
+                true => self.values(
+                    fields(held.authoritative_aspect_state.as_ref(), |_| true),
+                    None,
+                )?,
                 false => Vec::new(),
             };
             edges.push(WorthQueryInspectedEdge {
@@ -230,12 +234,24 @@ impl Reader<'_, '_, '_> {
         Ok(())
     }
 
-    fn values(&self, held: Fields) -> Result<Vec<WorthQueryInspectedField>, Denial> {
+    fn values(
+        &self,
+        held: Fields,
+        entity: Option<KindId>,
+    ) -> Result<Vec<WorthQueryInspectedField>, Denial> {
         let mut shown = Vec::with_capacity(held.len());
-        for (FieldRef { aspect, field }, value) in held {
-            let value = match referenced(&value) {
-                Some(id) => WorthQueryInspectedValue::Reference(self.resolve(id)?),
-                None => WorthQueryInspectedValue::Scalar(value),
+        for (column, value) in held {
+            use super::super::secret_projection;
+            let secret =
+                entity.is_some_and(|kind| secret_projection::is_secret(self.layout, kind, &column));
+            let FieldRef { aspect, field } = column;
+            let value = if secret {
+                WorthQueryInspectedValue::Secret(secret_projection::summary(&value))
+            } else {
+                match referenced(&value) {
+                    Some(id) => WorthQueryInspectedValue::Reference(self.resolve(id)?),
+                    None => WorthQueryInspectedValue::Scalar(value),
+                }
             };
             shown.push((aspect.as_str().to_owned(), field.as_str().to_owned(), value));
         }

@@ -1703,6 +1703,8 @@
     "facade::transactions::MergedCommitPlan",
     "facade::transactions::MutationIntent",
     "facade::transactions::PatchVsTruthDeltaReport",
+    "facade::transactions::PendingSecretField",
+    "facade::transactions::PreparedSecretField",
     "facade::transactions::RecordAspectPatchDenial",
     "facade::transactions::RecordAspectPatchTarget",
     "facade::transactions::RecordRef",

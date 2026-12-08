@@ -1,15 +1,15 @@
 //! Versioned provider/source meaning. Sources are explicit complete committed queries.
 use super::{ApplicationManagedIndexBinding, ApplicationManagedIndexProbeMeaning};
-use crate::application_query::ApplicationQueryBindingReference;
-use crate::application_schema::{ApplicationEntityMarkerIdentity, ApplicationSchema};
+use crate::application_query::{ApplicationQueryBinding, ApplicationQueryBindingReference};
+use crate::application_schema::{
+    ApplicationEntityMarkerIdentity, ApplicationSchema, ApplicationStructuredValueBinding,
+};
 use crate::archive_decode_authority::{ArchiveDecodeAuthority, ARCHIVE_DECODE};
 
 /// Refusals while describing or resolving a managed index.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ApplicationManagedIndexDefinitionDenial {
-    UnsupportedVersion {
-        observed: u16,
-    },
+    UnsupportedVersion { observed: u16 },
     InvalidIdentifier,
     UnsupportedProbeProfile,
     UnsupportedSourceStructure,
@@ -132,6 +132,13 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
     ApplicationManagedIndexDefinition<S, I>
 {
     pub fn new() -> Self {
+        const {
+            assert!(
+                !<<I::SourceBinding as ApplicationQueryBinding<S>>::ResultBinding
+                    as ApplicationStructuredValueBinding>::PROJECTS_SECRET_FIELDS,
+                "managed-index sources cannot project secret fields"
+            );
+        }
         let mut value = Self {
             erased: ErasedApplicationManagedIndexDefinition::from_untrusted_parts(
                 ARCHIVE_DECODE,

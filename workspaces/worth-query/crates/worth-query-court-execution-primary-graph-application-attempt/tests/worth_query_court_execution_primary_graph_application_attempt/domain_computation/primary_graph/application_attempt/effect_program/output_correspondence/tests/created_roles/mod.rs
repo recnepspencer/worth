@@ -49,6 +49,7 @@ fn created_role_accepts_a_create_effect_in_an_existing_context_partition() {
         kind: KindId::new(9),
         key: "context-created-output".to_owned(),
         fields: BTreeMap::new(),
+        secret_fields: None,
         partition: WorthQueryApplicationCreationPartition::Context(context_partition),
     };
     let mut candidate = prepared_create_candidate();

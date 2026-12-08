@@ -1,19 +1,20 @@
 //! Assemble canonical authority for the checked complete semantic plan.
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use super::CommitPhaseBacking;
 use super::SchemaContinuityPlan;
 use crate::authority::commit::phases::publication::{
     canonical_commit_envelope, CanonicalEnvelopeInputs,
 };
+use branch::history::data::canonical_commit_envelope::CanonicalCommitAuthorityKind;
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
 use contracts::history::data::commit_receipt::RelationalCommitReceipt;
 use contracts::publication::patch::data::authoritative_patch_envelope::CanonicalAuthoritativePatch;
+use contracts::transactions::data::outcomes::plan_artifacts::MergedCommitPlan;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
 use contracts::transactions::data::primitives::RecordRef;
 use worth_relational_branch::internal_port as branch;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;
-use worth_relational_mutation::internal_port::authority::commit::semantic_plan::meaning::RelationalSemanticPlan;
 
 pub struct ArtifactAuthority<'a> {
     pub publication: crate::publication::authority::PublicationPreparationAuthority<'a>,
@@ -31,7 +32,8 @@ pub(super) struct PublicationAuthorityInput<'a> {
     pub(super) commit_reference: &'a RelationalCommitReceipt,
     pub(super) branch_id: &'a contracts::history::data::coordinates::BranchId,
     pub(super) version_id: contracts::identity::data::primitives::VersionId,
-    pub(super) merged_plan: RelationalSemanticPlan<'a>,
+    pub(super) authority_kind: CanonicalCommitAuthorityKind,
+    pub(super) publication_commands: MergedCommitPlan,
     pub(super) created_entities: &'a contracts::transactions::data::outcomes::created_entity_bindings::CommitCreatedEntityBindings,
     pub(super) created_relations: &'a contracts::transactions::data::outcomes::created_relation_bindings::CommitCreatedRelationBindings,
     pub(super) naming_plan: Option<&'a contracts::lineage::data::postures::CommitNamingPlan>,
@@ -44,7 +46,8 @@ pub(super) struct PublicationAuthorityInput<'a> {
 }
 
 pub(super) struct PreparedPublicationAuthority {
-    pub(super) reserved_snapshot: worth_relational_branch::internal_port::snapshots::data::SnapshotHandle,
+    pub(super) reserved_snapshot:
+        worth_relational_branch::internal_port::snapshots::data::SnapshotHandle,
     pub(super) canonical_commit_envelope:
         branch::history::data::canonical_commit_envelope::draft::CanonicalCommitEnvelopeDraft,
     pub(super) lineage_event_count: usize,
@@ -83,7 +86,7 @@ pub(super) fn prepare_authoritative_publication(
                 execution,
                 input.working_state,
                 input.commit_reference,
-                &input.merged_plan.commands().merged_intents,
+                &input.publication_commands.merged_intents,
                 input.changed_records,
                 input.created_entities,
                 input.created_relations,
@@ -104,8 +107,8 @@ pub(super) fn prepare_authoritative_publication(
             input.index_definition_delta,
             input.commit_reference,
             input.branch_id,
-            input.merged_plan.canonical_authority_kind(),
-            input.merged_plan.commands(),
+            input.authority_kind,
+            input.publication_commands,
             input.patch.clone(),
             input.descriptive_touches,
             input.diagnostics_summary.clone(),

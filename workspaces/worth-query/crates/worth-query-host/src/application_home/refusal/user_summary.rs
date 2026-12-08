@@ -55,6 +55,7 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
             Phase::InitialState { cause, .. } => Summary::of(refusal_category(cause)),
             Phase::SeedPublication { cause, .. } => Summary::of(refusal_category(cause)),
             Phase::Preparation { .. } | Phase::GlobalDefinition(_) => INTERNAL,
+            Phase::SecretCustody(cause) => cause.user_summary(),
             Phase::GlobalReadmission { .. } => STORAGE,
             Phase::SignalProgramPreparation { .. }
             | Phase::RelationalAttachment { .. }

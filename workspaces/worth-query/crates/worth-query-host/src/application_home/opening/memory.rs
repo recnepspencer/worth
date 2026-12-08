@@ -17,6 +17,13 @@ where
 {
     use OpenFailure as Phase;
     use WorthQueryApplicationHomeOpenRefused as Refused;
+    let secrets = request
+        .kms_provider
+        .map(|provider| {
+            super::super::secret_custody::memory_identity().map(|home| (home, provider))
+        })
+        .transpose()
+        .map_err(Phase::SecretCustody)?;
     let global = super::global_relational::memory::<Schema>(
         &phase.execution_request(),
         request.global_initial_state,
@@ -51,6 +58,9 @@ where
     };
     query
         .map(|query| {
+            if let Some((home, provider)) = secrets {
+                query.runtime().install_secret_custody(home, provider);
+            }
             retention.bind(query.runtime().product_runtime().commit_pulse());
             query
         })

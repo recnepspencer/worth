@@ -75,6 +75,7 @@ where
             branch_authorization: self.branch_authorization,
             fork_authorization: self.fork_authorization,
             external_effect_transport: self.external_effect_transport,
+            kms_provider: self.kms_provider,
             initial_state: self.initial_state,
             global_initial_state: self.global_initial_state,
         }

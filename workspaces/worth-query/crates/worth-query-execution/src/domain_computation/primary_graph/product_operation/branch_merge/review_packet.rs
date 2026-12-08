@@ -256,6 +256,14 @@ pub(super) struct Canonical<'a>(
 );
 
 impl Canonical<'_> {
+    pub(super) fn secret(
+        &mut self,
+        summary: Option<&worth_foundational::facade::SecretFieldSummary>,
+    ) {
+        self.tag(2);
+        self.bytes(&super::secret_projection::comparison_bytes(summary));
+    }
+
     pub(super) fn bytes(&mut self, bytes: &[u8]) {
         self.0
             .extend_from_slice(&(bytes.len() as u64).to_le_bytes());

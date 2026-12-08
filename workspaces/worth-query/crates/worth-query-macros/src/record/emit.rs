@@ -28,7 +28,7 @@ pub(super) fn record(input: &DeriveInput, record: &RecordDeclaration) -> TokenSt
             )
         })
         .collect();
-    let shape = super::shape::shape(&row_type, &row_binder, &record.columns);
+    let shape = super::shape::shape(&row_type, &row_binder, record);
     let fields = super::shape::constructor_fields(&binders);
     let declared = record.selections.as_ref().map(|(fragment, entity)| {
         quote! {

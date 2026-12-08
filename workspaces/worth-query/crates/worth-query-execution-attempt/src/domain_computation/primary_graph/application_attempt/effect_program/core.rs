@@ -21,6 +21,7 @@ pub mod relation;
 mod relation_field_write;
 pub mod relation_initialization;
 pub mod retirement;
+mod secret_fields;
 pub mod selection;
 pub(super) use entity::context_partition;
 pub(super) use relation_initialization::CreatedRelation;

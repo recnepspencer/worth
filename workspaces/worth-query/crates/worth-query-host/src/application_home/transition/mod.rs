@@ -2,6 +2,7 @@
 mod budget_preflight;
 mod handoff;
 mod opening;
+mod opening_resources;
 mod plan;
 mod planning;
 mod preparation;

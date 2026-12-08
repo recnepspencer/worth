@@ -47,6 +47,7 @@ pub struct AspectDefinition {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecordFieldDefinition {
     pub(super) content: Option<super::super::ApplicationContentBindingRecipe>,
+    pub(super) secret: Option<super::SecretFieldDeclaration>,
     pub(super) path: String,
     pub(super) recipe: ApplicationFieldBindingRecipe,
     pub(super) presence: super::super::ApplicationFieldPresence,
@@ -67,6 +68,14 @@ pub struct RelationDefinition {
 }
 
 impl FragmentCatalog {
+    pub fn secret_fields(&self) -> impl Iterator<Item = &RecordFieldDefinition> {
+        self.definitions
+            .values()
+            .flat_map(|fragment| fragment.aspects.values())
+            .flat_map(|aspect| &aspect.fields)
+            .filter(|field| field.secret.is_some())
+    }
+
     /// SDK structural columns, compiled once into the Native layout.
     #[doc(hidden)]
     pub fn presence_field(&self, entity: &str, aspect: &str) -> Option<&RecordFieldDefinition> {
@@ -209,6 +218,7 @@ impl FragmentCatalog {
             .iter()
             .map(|column| RecordFieldDefinition {
                 content: column.content.clone(),
+                secret: column.secret,
                 path: format!("{entity_path}.{}.{}", A::NAME, column.path),
                 recipe: (column.recipe)(super::super::ApplicationFieldBindingLocus::new(
                     entity,
@@ -224,6 +234,11 @@ impl FragmentCatalog {
                 unique: column.unique,
             })
             .collect();
+        if let Some(field) = fields.iter().find(|field| !field.valid_secret(entity)) {
+            return Err(Denial::InvalidRecord {
+                path: field.path.clone(),
+            });
+        }
         if fields
             .iter()
             .all(|field| field.presence == super::super::ApplicationFieldPresence::Optional)
@@ -304,6 +319,25 @@ impl AspectDefinition {
 }
 
 impl RecordFieldDefinition {
+    pub fn secret(&self) -> Option<super::SecretFieldDeclaration> {
+        self.secret
+    }
+
+    fn valid_secret(&self, entity: &str) -> bool {
+        match self.secret {
+            None => !self.recipe.is_secret_field(),
+            Some(secret) => {
+                self.recipe.is_secret_field()
+                    && secret.ability_scope == entity
+                    && secret.read_secret_ability != "Read"
+                    && !self.equality
+                    && !self.unique
+                    && !self.within_optional_record
+                    && worth_foundational::facade::KmsScopeName::new(secret.kms_scope).is_some()
+            }
+        }
+    }
+
     pub fn content_format(&self) -> Option<&super::super::ApplicationContentBindingRecipe> {
         self.content.as_ref()
     }

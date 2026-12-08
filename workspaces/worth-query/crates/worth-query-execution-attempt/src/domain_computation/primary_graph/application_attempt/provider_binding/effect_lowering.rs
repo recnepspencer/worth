@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use worth_foundational::facade::{
     AspectFieldLocator, AspectValue, PortableAspectFieldSet, PortableAspectPatchOperation,
-    PortableRecordAspectPatch,
+    PortableRecordAspectPatch, SecretCustodyDenial,
 };
 use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::transactions::{
     ApplyRelationAspectPatchIntent, AspectFieldPatch, AspectMutationMode, CreateIntent,
     CreatedEntityRef, DeleteEntityIntent, DeleteRelationIntent, EntityMutationIntent,
-    EntityReference, EntitySpec, FieldAuthoringPatch, MutationIntent, RelationMutationIntent,
-    RelationSpec, UpdateEntityFieldsIntent,
+    EntityReference, EntitySpec, FieldAuthoringPatch, MutationIntent, PendingSecretField,
+    RelationMutationIntent, RelationSpec, UpdateEntityFieldsIntent,
 };
 
 use super::{
@@ -115,8 +115,14 @@ pub(super) fn lower_provider_effect(
             kind,
             key,
             fields,
+            secret_fields,
             partition,
-        } => lower_create_entity(partition.resolve(mutation_partition), kind, key, fields),
+        } => lower_create_entity(
+            partition.resolve(mutation_partition),
+            kind,
+            key,
+            prepare_creation_fields(fields, secret_fields.map(|fields| *fields))?,
+        ),
         WorthQueryApplicationRealizedEffect::UpdateEntity {
             entity_id, fields, ..
         } => lower_update_entity(facts, entity_id, fields),
@@ -192,11 +198,36 @@ pub(super) fn lower_provider_effect(
     }
 }
 
+fn prepare_creation_fields(
+    fields: BTreeMap<AspectFieldLocator, AspectValue>,
+    secret_fields: Option<BTreeMap<AspectFieldLocator, PendingSecretField>>,
+) -> Result<AspectFieldPatch, WorthQueryApplicationAttemptDenial> {
+    let fields = AspectFieldPatch::from(fields);
+    let Some(secret_fields) = secret_fields else {
+        return Ok(fields);
+    };
+    let prepared = secret_fields
+        .into_iter()
+        .map(|(locator, pending)| {
+            use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind as Kind;
+            let field = pending.prepare().map_err(|cause| {
+                let kind = match cause {
+                    SecretCustodyDenial::KmsUnavailable(_) => Kind::KmsUnavailable,
+                    _ => Kind::InvalidEffectValue,
+                };
+                WorthQueryApplicationAttemptDenial::new(kind, format!("{locator:?}"))
+            })?;
+            Ok((locator, field))
+        })
+        .collect::<Result<_, WorthQueryApplicationAttemptDenial>>()?;
+    Ok(fields.with_secret_fields(prepared))
+}
+
 fn lower_create_entity(
     mutation_partition: worth_relational::facade::identity::PartitionId,
     kind: worth_relational::facade::identity::KindId,
     key: String,
-    fields: BTreeMap<AspectFieldLocator, AspectValue>,
+    fields: AspectFieldPatch,
 ) -> Result<WorthQueryLoweredProviderEffect, WorthQueryApplicationAttemptDenial> {
     mutation(
         vec![effect_step(WorthQueryProvisionalEffectAction::Create {
@@ -206,7 +237,7 @@ fn lower_create_entity(
             partition_id: mutation_partition,
             kind_id: kind,
             client_key: worth_relational::facade::symbols::ClientKey::raw(key),
-            fields: AspectFieldPatch::from(fields),
+            fields,
         })),
     )
 }

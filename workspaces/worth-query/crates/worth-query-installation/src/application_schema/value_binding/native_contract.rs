@@ -79,6 +79,10 @@ impl WorthQueryInstalledApplicationValueBinding {
         self.recipe.binding_identity()
     }
 
+    pub const fn is_secret_field(&self) -> bool {
+        self.recipe.is_secret_field()
+    }
+
     pub const fn canonical_contract(
         &self,
     ) -> Option<

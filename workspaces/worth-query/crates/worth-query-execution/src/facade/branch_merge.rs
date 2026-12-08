@@ -18,7 +18,7 @@ pub use crate::domain_computation::primary_graph::product_operation::branch_merg
     WorthQueryPatchUse, WorthQueryPatchedCommit, WorthQueryPreviewOutcome, WorthQueryRecordChange,
     WorthQueryRecordValues, WorthQueryRecordedResolution, WorthQueryRelationResolution,
     WorthQueryResolutionChoice, WorthQueryResolutionKind, WorthQueryResolvedSide,
-    WorthQueryReviewDigest, WorthQueryReviewHeads, WorthQueryReviewPacket,
+    WorthQueryReviewDigest, WorthQueryReviewHeads, WorthQueryReviewPacket, WorthQuerySecretSides,
     WorthQuerySemanticChange, WorthQuerySemanticDiff, WorthQuerySetDiscipline,
     WorthQueryTransportedReview, WorthQueryUnportableSource, WorthQueryUnresolvableConflict,
     WorthQueryViolatedRule, WORTH_QUERY_CONFLICT_REVIEW_PACKET_VERSION,

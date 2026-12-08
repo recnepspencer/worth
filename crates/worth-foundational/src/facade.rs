@@ -199,6 +199,12 @@ pub use crate::profiles::{
     SupportArtifactTarget, SupportPostureProfile, SupportProfiledArtifact,
 };
 pub use crate::relations::RelationDirection;
+pub use crate::secrets::{
+    reveal_secret, rotate_secret, seal_secret, KeyManagementProvider, KeyVersion, KmsError,
+    KmsScopeName, LocalSealedKmsProvider, PreparedSecretSeal, RevealedSecret, SecretCustodyDenial,
+    SecretDigest, SecretEnvelopeFrameDenial, SecretEnvelopeV1, SecretField, SecretFieldBinding,
+    SecretFieldSummary, SecretInput, SecretInputDenial, SecretPlaintext, SecretValue, ZeroizingDek,
+};
 pub use crate::time::{IntervalAnchor, MissedTickPolicy, TemporalConditionSpec};
 pub use crate::transitions::{
     admit_current_basis_commit_receipt, admit_current_basis_committed_authority,

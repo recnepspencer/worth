@@ -49,6 +49,7 @@ impl<Set: Record<T>, T: 'static> ValueColumns<Option<T>, OptionalColumns> for Se
         if !scalar {
             output.push(Column {
                 content: None,
+                secret: None,
                 path: marker(path),
                 recipe: ApplicationFieldBindingRecipe::of::<BoolApplicationValueBinding>,
                 presence: ApplicationFieldPresence::Optional,

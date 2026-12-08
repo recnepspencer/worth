@@ -54,6 +54,7 @@ pub(super) fn field_value(
             DynamicFieldValue::EntityRef(target.as_ref().and_then(name))
         }
         WorthQueryInspectedValue::Scalar(value) => scalar(value),
+        WorthQueryInspectedValue::Secret(summary) => DynamicFieldValue::Secret(summary.clone()),
     }
 }
 

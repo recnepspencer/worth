@@ -1,5 +1,5 @@
 //! Shape construction follows the bounded leaf arity of the declaration builder.
-use super::grammar::Column;
+use super::grammar::RecordDeclaration;
 use crate::facade_paths::fragment;
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
@@ -7,9 +7,9 @@ use syn::Ident;
 
 const FIELD_GROUP_ARITY: usize = 16;
 
-pub(super) fn shape(row: &TokenStream, binder: &Ident, columns: &[Column]) -> TokenStream {
+pub(super) fn shape(row: &TokenStream, binder: &Ident, record: &RecordDeclaration) -> TokenStream {
     let frag = fragment();
-    let mut groups = columns.chunks(FIELD_GROUP_ARITY).map(|group| {
+    let mut groups = record.columns.chunks(FIELD_GROUP_ARITY).map(|group| {
         let fields = group.iter().enumerate().map(|(index, column)| {
             let (member, name) = (&column.member, &column.column);
             let read = quote_spanned!(member.span()=>
@@ -23,7 +23,14 @@ pub(super) fn shape(row: &TokenStream, binder: &Ident, columns: &[Column]) -> To
             let equality = column.equality.then(|| quote!(.equality_queryable(true)));
             let read_only = column.read_only.then(|| quote!(.read_only()));
             let unique = column.unique.then(|| quote!(.unique()));
-            quote!(#start #equality #read_only #unique)
+            let secret = column.secret.as_ref().map(|secret| {
+                let (_, entity) = record.selections.as_ref().expect("secret entity");
+                let (scope, ability) = (&secret.scope, &secret.ability);
+                quote!(.secret(#frag::SecretFieldDeclaration::for_entity::<#entity, _, _>(
+                    #scope, <#ability>::reference(),
+                )))
+            });
+            quote!(#start #equality #read_only #unique #secret)
         });
         quote!(#(#fields)*)
     });

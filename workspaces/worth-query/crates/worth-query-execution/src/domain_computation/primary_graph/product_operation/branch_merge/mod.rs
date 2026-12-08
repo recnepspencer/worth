@@ -59,8 +59,9 @@ mod resolution_choice;
 mod review;
 mod review_packet;
 mod review_packet_transport;
+mod secret_projection;
 mod settled_outputs;
-mod settlement;
+pub(in crate::domain_computation::primary_graph) mod settlement;
 mod settlement_coupled;
 mod subject_reach;
 mod workflows;
@@ -97,7 +98,7 @@ pub use disclosure::{
 pub use explained::{
     WorthQueryAppliedPolicy, WorthQueryConflictValues, WorthQueryCounterTerm,
     WorthQueryCounterTerms, WorthQueryEvidenceConflict, WorthQueryMemberDecision,
-    WorthQueryMergeDecision, WorthQueryRecordValues,
+    WorthQueryMergeDecision, WorthQueryRecordValues, WorthQuerySecretSides,
 };
 pub use impact::{
     merge_impact, WorthQueryImpactReads, WorthQueryImpactedRead, WorthQueryMergeImpact,

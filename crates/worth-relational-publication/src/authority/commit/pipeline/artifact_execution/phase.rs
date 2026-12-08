@@ -1,4 +1,3 @@
-use worth_relational_contracts::internal_port::execution::monotonic_time::monotonic_now;
 use super::super::phase_backing::CommitPhaseBacking;
 use super::super::rejection::{attach_rejection, elapsed_micros};
 use super::preparation::{
@@ -17,8 +16,11 @@ use contracts::transactions::data::commit_log::CommitPatchBudgetSummary;
 use contracts::transactions::data::commit_log::CommitPhase;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_contracts::internal_port::execution::monotonic_time::monotonic_now;
 use worth_relational_mutation::internal_port::authority::commit::semantic_plan::meaning::RelationalSemanticPlan;
 use worth_relational_mutation::internal_port::authority::mutation::effect::MutationEffect;
+
+mod sealed_creations;
 
 pub(super) struct ArtifactAssemblyInput<'a> {
     pub(super) defer_lineage: bool,
@@ -49,6 +51,12 @@ pub(super) fn assemble_authoritative_publication_phase(
     let phase_started = monotonic_now();
     let mut effect = input.effect;
     let patch_fragments = std::mem::take(&mut effect.publication.patch_fragments);
+    let publication_commands = sealed_creations::publication_commands(
+        input.merged_plan.commands(),
+        input.created_entities,
+        &patch_fragments,
+    )
+    .map_err(|error| attach_rejection(commit_log, CommitPhase::ArtifactAssembly, error))?;
     let lease = contracts::execution::request_custody::request_lease(execution);
     let patch = assemble_patch(
         owners.authority.envelope.diagnostics.instrumentation,
@@ -61,11 +69,8 @@ pub(super) fn assemble_authoritative_publication_phase(
         max_patch_records_per_commit: max_patch_records,
     };
     commit_log.record_patch_budget(&patch_budget_summary);
-    enforce_patch_budget(
-        max_patch_records,
-        &patch,
-    )
-    .map_err(|error| attach_rejection(commit_log, CommitPhase::ArtifactAssembly, error))?;
+    enforce_patch_budget(max_patch_records, &patch)
+        .map_err(|error| attach_rejection(commit_log, CommitPhase::ArtifactAssembly, error))?;
     let publication = prepare_publication_artifacts(
         owners,
         PublicationPreparationInput {
@@ -78,6 +83,7 @@ pub(super) fn assemble_authoritative_publication_phase(
             branch_id: input.branch_id,
             version_id: input.version_id,
             merged_plan: input.merged_plan,
+            publication_commands,
             created_entities: input.created_entities,
             created_relations: input.created_relations,
             naming_plan: input.naming_plan,

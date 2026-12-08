@@ -25,9 +25,9 @@ fn previewed_impact(world: &ForkedHome, draft: Branch) -> Option<AuthorizationIm
 fn moved(impact: &AuthorizationImpact) -> Vec<(String, Vec<String>)> {
     let named = |change: &SemanticChange| match change {
         SemanticChange::Relation { relation, .. } => relation.clone(),
-        SemanticChange::Entity { entity, .. } | SemanticChange::Field { entity, .. } => {
-            entity.kind().unwrap_or("?").to_owned()
-        }
+        SemanticChange::Entity { entity, .. }
+        | SemanticChange::Field { entity, .. }
+        | SemanticChange::SecretField { entity, .. } => entity.kind().unwrap_or("?").to_owned(),
         SemanticChange::Workflow { workflow, .. } => workflow.clone(),
         SemanticChange::RelationField { kind, .. } => kind.clone(),
         SemanticChange::Naming { .. } => panic!("naming has no authorization rule"),

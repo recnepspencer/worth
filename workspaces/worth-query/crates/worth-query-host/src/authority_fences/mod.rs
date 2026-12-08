@@ -7,6 +7,7 @@ mod merge_authority;
 mod owned;
 mod predecessor;
 mod read;
+mod secret_field_contract;
 mod seed;
 mod workflow;
 mod workspace_undo;

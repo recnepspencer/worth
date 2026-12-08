@@ -33,6 +33,7 @@ impl FragmentCatalog {
             .iter()
             .map(|column| RecordFieldDefinition {
                 content: column.content.clone(),
+                secret: column.secret,
                 path: format!("{path}.{}", column.path),
                 recipe: (column.recipe)(ApplicationFieldBindingLocus::for_relation(
                     R::NAME,
@@ -48,6 +49,14 @@ impl FragmentCatalog {
                 unique: column.unique,
             })
             .collect();
+        if let Some(field) = fields
+            .iter()
+            .find(|field| field.recipe.is_secret_field() || field.secret.is_some())
+        {
+            return Err(Denial::InvalidRecord {
+                path: field.path.clone(),
+            });
+        }
         let definition = AspectDefinition {
             path,
             entity: R::NAME.to_owned(),

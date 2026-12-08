@@ -64,13 +64,29 @@ pub(crate) fn capture<P: InstallableProgram>(
     match selection.time_travel {
         Some(commit) => match recorded(commit) {
             Some(durable) => match session.snapshot_at_recorded_commit(durable, HISTORY_WORK) {
-                Ok(snapshot) => read(&snapshot.inspect(), *snapshot.selected_commit(), schema, selection, &mut view),
+                Ok(snapshot) => read(
+                    &snapshot.inspect(),
+                    *snapshot.selected_commit(),
+                    schema,
+                    selection,
+                    &mut view,
+                ),
                 Err(denial) => view.basis = Some(Err(format!("{denial:?}"))),
             },
-            None => view.basis = Some(Err("A Memory Home's commits are not recorded durably".into())),
+            None => {
+                view.basis = Some(Err(
+                    "A Memory Home's commits are not recorded durably".into()
+                ))
+            }
         },
         None => match session.pin_snapshot() {
-            Ok(snapshot) => read(&snapshot.inspect(), *snapshot.selected_commit(), schema, selection, &mut view),
+            Ok(snapshot) => read(
+                &snapshot.inspect(),
+                *snapshot.selected_commit(),
+                schema,
+                selection,
+                &mut view,
+            ),
             Err(denial) => view.basis = Some(Err(format!("{denial:?}"))),
         },
     }
@@ -80,7 +96,10 @@ pub(crate) fn capture<P: InstallableProgram>(
 /// The durable coordinate of a commit of a Directory Home.
 fn recorded(commit: CommitId) -> Option<DurableCompositeCommitIdentity> {
     let owner = commit.owner_identity().durable()?;
-    Some(DurableCompositeCommitIdentity::from_recorded(owner, commit.ordinal()))
+    Some(DurableCompositeCommitIdentity::from_recorded(
+        owner,
+        commit.ordinal(),
+    ))
 }
 
 fn read<P: InstallableProgram>(
@@ -119,7 +138,8 @@ fn first_row(page: &Result<DynamicEntityPage, InspectDenial>) -> Option<String> 
 /// Formats one dynamic field value for display and client-side filtering.
 pub fn field_value_text(value: &DynamicFieldValue) -> String {
     match value {
-        DynamicFieldValue::Null => "null".into(),
+        DynamicFieldValue::Null | DynamicFieldValue::Secret(None) => "null".into(),
+        DynamicFieldValue::Secret(Some(_)) => "<redacted>".into(),
         DynamicFieldValue::Bool(b) => b.to_string(),
         DynamicFieldValue::I64(n) => n.to_string(),
         DynamicFieldValue::U64(n) => n.to_string(),
@@ -141,5 +161,7 @@ pub fn row_matches_filter(row: &DynamicEntityRow, query: &str) -> bool {
     if row.key.to_ascii_lowercase().contains(&needle) {
         return true;
     }
-    row.fields.values().any(|v| field_value_text(v).to_ascii_lowercase().contains(&needle))
+    row.fields
+        .values()
+        .any(|v| field_value_text(v).to_ascii_lowercase().contains(&needle))
 }

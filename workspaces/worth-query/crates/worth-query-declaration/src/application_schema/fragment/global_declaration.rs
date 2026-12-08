@@ -17,7 +17,13 @@ where
     Members: GlobalFragments<S, Witness>,
     Members::TruthRequirements: ValidInTruth<Global>,
 {
-    Members::declare()
+    let declaration = Members::declare()?;
+    if declaration.declares_secret_fields() {
+        return Err(ApplicationSchemaDeclarationDenial::InvalidRecord {
+            path: format!("{}.global_fragments", S::NAME),
+        });
+    }
+    Ok(declaration)
 }
 
 /// Only global fragments belong in the application-wide declaration.

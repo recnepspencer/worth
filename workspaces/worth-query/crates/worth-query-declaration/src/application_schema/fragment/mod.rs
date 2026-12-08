@@ -33,6 +33,7 @@ mod references;
 mod refusal;
 mod relation_field_selection;
 mod relation_payload;
+mod secret_field;
 pub(super) mod truth;
 mod truth_requirements;
 
@@ -95,7 +96,11 @@ pub use relation_field_selection::{
 pub use relation_payload::WithAspects;
 #[doc(hidden)]
 pub use relation_payload::{PayloadMembers, PayloadWitness};
+pub use secret_field::{SecretFieldDeclaration, SecretFieldProjection, SecretFieldValueBinding};
 pub use truth::{Branched, DeclaredIn, EntityPlacement, Global, Inherited, TruthClass};
+pub use worth_foundational::facade::{
+    SecretField, SecretFieldSummary, SecretInput, SecretInputDenial,
+};
 
 pub(in crate::application_schema) use catalog::{expand_record_access, RecordAccess};
 use identity::native_aspect_key;

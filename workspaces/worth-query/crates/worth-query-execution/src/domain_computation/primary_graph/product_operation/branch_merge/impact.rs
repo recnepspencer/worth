@@ -151,6 +151,11 @@ impl ImpactReadScope {
                 entity: held,
                 column: changed,
                 ..
+            }
+            | Change::SecretField {
+                entity: held,
+                column: changed,
+                ..
             } => held
                 .kind()
                 .is_some_and(|kind| column(kind, changed.aspect(), changed.field())),

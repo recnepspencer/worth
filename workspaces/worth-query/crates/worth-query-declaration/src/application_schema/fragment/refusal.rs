@@ -21,6 +21,7 @@ pub enum RecordRefusalKind {
     InvalidFieldName,
     UniqueNeedsScalar,
     QueryabilityNeedsScalar,
+    InvalidSecretColumn,
     WrongValueType,
 }
 

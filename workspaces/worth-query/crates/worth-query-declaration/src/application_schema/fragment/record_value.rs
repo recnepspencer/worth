@@ -58,6 +58,7 @@ impl<Set: Scalar<T>, T: 'static> ScalarValue<T> for Set {
     fn columns(path: &str, output: &mut Vec<Column>) -> Result<(), RecordRefusal> {
         output.push(Column {
             content: Set::content_format(),
+            secret: None,
             path: path.to_owned(),
             recipe: ApplicationFieldBindingRecipe::of::<Set::Binding>,
             presence: super::super::ApplicationFieldPresence::Required,

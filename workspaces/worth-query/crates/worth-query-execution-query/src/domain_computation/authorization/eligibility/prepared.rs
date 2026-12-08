@@ -54,30 +54,30 @@ pub(super) type ContextPrincipal<Schema, Context> = WorthQueryAuthenticatedPrinc
 >;
 
 /// One selected committed basis and the question's scope resolved on it.
-pub(super) struct SelectedBasis<'a, 'runtime, Schema, Scope> {
+pub(crate) struct SelectedBasis<'a, 'runtime, Schema, Scope> {
     selected: &'a WorthQuerySelectedProductOperation<'runtime, Schema>,
     scope: WorthQueryApplicationEntityIdentity<Schema, Scope>,
 }
 
 impl<Schema, Scope> SelectedBasis<'_, '_, Schema, Scope> {
-    pub(super) fn scope_entity(&self) -> EntityId {
+    pub(crate) fn scope_entity(&self) -> EntityId {
         self.scope.entity_id()
     }
 }
 
-pub(super) struct PreparedEligibility<'a, 'runtime, Schema: ApplicationSchema, Context, Field>
+pub(crate) struct PreparedEligibility<'a, 'runtime, Schema: ApplicationSchema, Context, Field>
 where
     Context: ApplicationBindingContext<Schema>,
     Field: RecordSelection,
 {
-    pub(super) runtime: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    pub(super) execution: &'a worth_execution::ExecutionRequest<'a, 'a>,
+    pub(crate) runtime: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    pub(crate) execution: &'a worth_execution::ExecutionRequest<'a, 'a>,
     pub(super) request: &'a WorthQueryRequestScope,
     pub(super) binding: &'a InstalledBinding<Schema, Context>,
     pub(super) binding_identity: ApplicationSchemaBindingIdentity,
-    pub(super) requirement: &'a WorthQueryInstalledAbilityRequirement,
+    pub(crate) requirement: &'a WorthQueryInstalledAbilityRequirement,
     /// Where the asker is admitted and the roster disclosed.
-    pub(super) head: &'a WorthQuerySelectedProductOperation<'runtime, Schema>,
+    pub(crate) head: &'a WorthQuerySelectedProductOperation<'runtime, Schema>,
     /// Where verdicts are read; `None` reads them at the head.
     pub(super) pinned: Option<&'a WorthQuerySelectedProductOperation<'runtime, Schema>>,
     /// The question's scope selection, resolved per basis when reached.
@@ -93,7 +93,7 @@ where
     Field::Value: Clone,
 {
     /// The question's scope resolved on `selected`.
-    pub(super) fn basis_on(
+    pub(crate) fn basis_on(
         &self,
         native: &mut ApplicationQueryNativeAccess<'_>,
         selected: &'a WorthQuerySelectedProductOperation<'runtime, Schema>,
@@ -110,7 +110,7 @@ where
         Ok(SelectedBasis { selected, scope })
     }
 
-    pub(super) fn requirement_of(
+    pub(crate) fn requirement_of(
         &self,
         ability: WorthQueryAbilityKey,
     ) -> Result<&'a WorthQueryInstalledAbilityRequirement, Denial> {
@@ -118,7 +118,7 @@ where
     }
 
     /// The asker, admitted at the head exactly as a request admits it.
-    pub(super) fn resolve_asker(
+    pub(crate) fn resolve_asker(
         &self,
         native: &mut ApplicationQueryNativeAccess<'_>,
         asker: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
@@ -159,7 +159,7 @@ where
     }
 
     /// The installed policy decision for one principal entity on `basis`.
-    pub(super) fn decide(
+    pub(crate) fn decide(
         &self,
         native: &mut ApplicationQueryNativeAccess<'_>,
         basis: &SelectedBasis<'_, '_, Schema, Field::Entity>,
@@ -207,8 +207,8 @@ where
 
 /// The runtime, request and committed basis one policy decision reads.
 pub(super) struct PolicyDecisionSite<'a, 'runtime, Schema> {
-    pub(super) runtime: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    pub(super) execution: &'a worth_execution::ExecutionRequest<'a, 'a>,
+    pub(crate) runtime: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    pub(crate) execution: &'a worth_execution::ExecutionRequest<'a, 'a>,
     pub(super) binding_identity: &'a ApplicationSchemaBindingIdentity,
     pub(super) selected: &'a WorthQuerySelectedProductOperation<'runtime, Schema>,
 }
@@ -312,7 +312,7 @@ pub(super) fn scan_abilities_on<'r, Schema: ApplicationSchema, Scope, T>(
 
 /// Read the primary graph and its relational runtime through the one native
 /// access an eligibility observation holds.
-pub(super) fn with_relational<Schema: ApplicationSchema, T>(
+pub(crate) fn with_relational<Schema: ApplicationSchema, T>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     native: &mut ApplicationQueryNativeAccess<'_>,

@@ -328,6 +328,7 @@ mod tests {
             kind: KindId::new(11),
             key: "transition".to_owned(),
             fields: BTreeMap::new(),
+            secret_fields: None,
             partition: WorthQueryApplicationCreationPartition::Context(workflow),
         }];
         let accumulator = WorthQueryProviderEffectAccumulator::new(

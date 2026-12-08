@@ -69,6 +69,7 @@ pub(super) enum OpenFailure<Schema: ApplicationSchemaComposition, Program> {
     },
 
     Preparation(WorthQueryApplicationPreparationDenial),
+    SecretCustody(super::SecretHomeOpenDenial),
     GlobalDefinition(super::opening::GlobalHomeOpenDenial),
     GlobalReadmission {
         query: worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>,
@@ -292,6 +293,9 @@ impl<Schema: ApplicationSchemaComposition, Program>
 
 impl<Schema: ApplicationSchemaComposition, Program> OpenFailure<Schema, Program> {
     pub fn detail(&self) -> String {
+        if let Self::SecretCustody(cause) = self {
+            return cause.summary().to_owned();
+        }
         self.report_cause()
             .map_or("The Home could not open.", |cause| {
                 cause.diagnostic_summary()
@@ -346,6 +350,10 @@ worth_query_admission::query_denial_report!(
             return worth_query_admission::integration::denial_report::DenialDescription::forward(cause);
         }
         match denial {
+            Self::SecretCustody(super::SecretHomeOpenDenial::MissingKmsProvider) =>
+                describe!("query.host.home.open.secret-provider", InvalidInput, "The schema declares secret fields and requires a key provider."),
+            Self::SecretCustody(super::SecretHomeOpenDenial::EntropyUnavailable) =>
+                describe!("query.host.home.open.secret-identity", Unavailable, "The memory Home could not acquire its secret custody identity."),
             Self::Binding { .. } =>
                 describe!("query.host.home.open", InvalidInput, "The Home configuration could not be admitted."),
             _ => describe!("query.host.home.open", Unavailable, "The Home could not open."),

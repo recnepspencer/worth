@@ -106,6 +106,10 @@ pub trait ApplicationStructuredValueBinding: 'static {
     /// Native body input selectors require this capture; it grants no authority.
     const RETAIN_CANONICAL_INPUT: bool = false;
 
+    /// Whether the declared projection carries secret summaries.
+    #[doc(hidden)]
+    const PROJECTS_SECRET_FIELDS: bool = false;
+
     /// Authoritative declared serialized input members for typed body authoring.
     /// Populated by `worth_query_structured_value_binding!(..., fields: [...])`
     /// and `#[derive(WorthQueryAction)]`; empty when no closed field shape is

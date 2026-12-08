@@ -175,6 +175,7 @@ impl WorkflowDraft<'_, '_, '_, '_> {
             bases: Vec::new(),
             target: None,
             source: None,
+            secret: None,
         };
         if let Some(column) = &column {
             let read = self.sides.correspondence.in_target(stale.read);
@@ -186,6 +187,21 @@ impl WorkflowDraft<'_, '_, '_, '_> {
             conflict.bases = sides.bases.iter().map(held).collect();
             conflict.target = held(&sides.target);
             conflict.source = held(&sides.source);
+            if sides
+                .target
+                .as_ref()
+                .or(sides.source.as_ref())
+                .or_else(|| sides.bases.iter().flatten().next())
+                .is_some_and(|state| {
+                    super::secret_projection::is_secret(self.basis.layout, state.kind, column)
+                })
+            {
+                conflict.secret = Some(super::explained::WorthQuerySecretSides::from_values(
+                    std::mem::take(&mut conflict.bases),
+                    conflict.target.take(),
+                    conflict.source.take(),
+                ));
+            }
         }
         let subject = Subject::WorkflowEvidence {
             workflow,

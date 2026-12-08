@@ -100,7 +100,11 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
         scope: crate::application_schema::ApplicationEntityRef<Schema, Scope>,
         relation: crate::application_schema::ApplicationRelationRef<Schema, Relation, Scope, Scope>,
     ) -> Self {
-        self.root_path(ApplicationQueryRootPath::from(scope).forward(relation).forward_closure(relation))
+        self.root_path(
+            ApplicationQueryRootPath::from(scope)
+                .forward(relation)
+                .forward_closure(relation),
+        )
     }
 
     /// Select the admitted scope and every root reachable from it.
@@ -118,7 +122,11 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
         scope: crate::application_schema::ApplicationEntityRef<Schema, Scope>,
         relation: crate::application_schema::ApplicationRelationRef<Schema, Relation, Scope, Scope>,
     ) -> Self {
-        self.root_path(ApplicationQueryRootPath::from(scope).reverse(relation).reverse_closure(relation))
+        self.root_path(
+            ApplicationQueryRootPath::from(scope)
+                .reverse(relation)
+                .reverse_closure(relation),
+        )
     }
 
     /// Select one complete stored orbit from the admitted scope member.
@@ -154,6 +162,12 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
         Query: ApplicationQueryMarkerIdentity<Schema>,
         Slot: WorthQueryPortableType,
     {
+        const {
+            assert!(
+                !<Field::Binding as crate::application_schema::ApplicationScalarValueBinding>::SECRET_FIELD,
+                "secret columns cannot be used for ordering"
+            );
+        }
         self.definition
             .ordering
             .push(ApplicationQueryOrderingTerm::from_result_field(

@@ -21,6 +21,13 @@ impl<'refusal, Schema: ApplicationSchemaComposition, Program>
         }
     }
 
+    pub fn secret_custody_denial(&self) -> Option<super::super::SecretHomeOpenDenial> {
+        match self.failure {
+            OpenFailure::SecretCustody(cause) => Some(*cause),
+            _ => None,
+        }
+    }
+
     pub fn binding_denial(
         &self,
     ) -> Option<&'refusal worth_query_installation::facade::WorthQueryHomeBindingDenial> {

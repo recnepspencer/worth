@@ -208,7 +208,7 @@ impl<'a> MutationWorkspace<'a> {
     pub(crate) fn entity_aspect_plan(
         &self,
         kind_id: crate::contracts::identity::data::primitives::KindId,
-    ) -> Option<&LoweredAspectContractPlan> {
+    ) -> Option<&'a LoweredAspectContractPlan> {
         self.aspect_plans.entity_plans.get(&kind_id)
     }
 

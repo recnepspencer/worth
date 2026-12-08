@@ -3,6 +3,7 @@ use super::DERIVE;
 use crate::case::pascal_case;
 use crate::grammar::{flag, member_name, option_inner, unknown_key, value, visit_keys, Once};
 use std::collections::BTreeSet;
+use syn::spanned::Spanned;
 use syn::{DeriveInput, Field, FieldsNamed, Ident, LitStr, Type};
 
 const STRUCT_KEYS: &[&str] = &["bindings", "aspect", "name", "fragment", "entity"];
@@ -12,6 +13,9 @@ const FIELD_KEYS: &[&str] = &[
     "read_only",
     "unique",
     "optional_record",
+    "secret",
+    "kms_scope",
+    "read_secret_ability",
 ];
 
 pub(super) struct RecordDeclaration {
@@ -33,6 +37,12 @@ pub(super) struct Column {
     pub(super) read_only: bool,
     pub(super) unique: bool,
     pub(super) optional_record: bool,
+    pub(super) secret: Option<SecretDeclaration>,
+}
+
+pub(super) struct SecretDeclaration {
+    pub(super) scope: LitStr,
+    pub(super) ability: Type,
 }
 
 impl RecordDeclaration {
@@ -70,6 +80,14 @@ impl RecordDeclaration {
             .flat_map(|fields| &fields.named)
             .partition(|field| crate::grammar::is_phantom_data(&field.ty));
         let columns = columns(fields)?;
+        if let Some(secret) = columns.iter().find(|column| column.secret.is_some())
+            && selections.is_none()
+        {
+            return Err(syn::Error::new(
+                secret.member.span(),
+                "secret columns require the record's `fragment` and `entity`",
+            ));
+        }
         let skipped = skipped
             .into_iter()
             .map(|field| field.ident.clone().expect("named field"))
@@ -107,6 +125,9 @@ fn column(field: &Field) -> syn::Result<Column> {
     let mut column = Once::<LitStr>::new("column");
     let (mut equality, mut read_only, mut unique) = (false, false, false);
     let mut optional_record = Once::<bool>::new("optional_record");
+    let mut secret = Once::<bool>::new("secret");
+    let mut kms_scope = Once::<LitStr>::new("kms_scope");
+    let mut read_secret_ability = Once::<Type>::new("read_secret_ability");
     visit_keys(&field.attrs, |key, meta| {
         match key {
             "column" => column.set(meta, value(meta)?)?,
@@ -114,6 +135,9 @@ fn column(field: &Field) -> syn::Result<Column> {
             "read_only" => read_only = flag(meta)?,
             "unique" => unique = flag(meta)?,
             "optional_record" => optional_record.set(meta, flag(meta)?)?,
+            "secret" => secret.set(meta, flag(meta)?)?,
+            "kms_scope" => kms_scope.set(meta, value(meta)?)?,
+            "read_secret_ability" => read_secret_ability.set(meta, value(meta)?)?,
             _ => return Err(unknown_key(meta, DERIVE, FIELD_KEYS)),
         }
         Ok(())
@@ -128,6 +152,31 @@ fn column(field: &Field) -> syn::Result<Column> {
             "an optional record needs an Option field without scalar indexing",
         ));
     }
+    let secret = if secret.is_set() {
+        if equality || unique || optional_record.is_set() {
+            return Err(syn::Error::new(
+                field.span(),
+                "secret columns forbid `equality`, `unique` and `optional_record`",
+            ));
+        }
+        let scope = kms_scope.required(member.span(), DERIVE)?;
+        let name = scope.value();
+        if name.is_empty() || name.contains(char::is_whitespace) || name.contains('\0') {
+            return Err(syn::Error::new(
+                scope.span(),
+                "invalid secret key scope name",
+            ));
+        }
+        Some(SecretDeclaration {
+            scope,
+            ability: read_secret_ability.required(member.span(), DERIVE)?,
+        })
+    } else {
+        if let Some(span) = kms_scope.span().or(read_secret_ability.span()) {
+            return Err(syn::Error::new(span, "secret custody requires `secret`"));
+        }
+        None
+    };
     Ok(Column {
         optional_record: optional_record.is_set(),
         stored: option_inner(&field.ty).unwrap_or(&field.ty).clone(),
@@ -136,5 +185,6 @@ fn column(field: &Field) -> syn::Result<Column> {
         equality,
         read_only,
         unique,
+        secret,
     })
 }

@@ -159,6 +159,7 @@ fn append(
         client_key: worth_relational::facade::symbols::ClientKey::raw(key.clone()),
     });
     batch.effects.push(Effect::CreateEntity {
+        secret_fields: None,
         kind,
         key: key.clone(),
         fields: BTreeMap::from([(

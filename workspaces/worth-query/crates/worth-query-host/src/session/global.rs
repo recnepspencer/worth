@@ -175,7 +175,7 @@ impl<'session, 'home, S: ApplicationSchema, P> SessionGlobal<'session, 'home, S,
             .ok_or(SessionGlobalDenial::Unavailable)
     }
 
-    fn environment(
+    pub(super) fn environment(
         &self,
         principal: &WorthQueryAuthenticatedExternalPrincipal<S>,
     ) -> Result<Option<Arc<GovernedEnvironment>>, SessionGlobalDenial> {

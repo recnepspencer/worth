@@ -131,6 +131,7 @@ pub fn visit_dependency_facts<Error>(
             kind: dependency.kind_id,
             key: format!("evidence-dependency-{index}"),
             fields,
+            secret_fields: None,
             partition: WorthQueryApplicationCreationPartition::Context(evidence.partition_id),
         })?;
         emit(WorthQueryApplicationRealizedEffect::CreateRelation {
