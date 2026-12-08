@@ -1,8 +1,8 @@
-//! The concrete storage of one genuine installed operation.
+//! Immutable executable operation evidence for one installed slot.
 use super::*;
 
-#[derive(Clone)]
-pub(super) struct InstalledOperationBacking {
+pub(super) struct CompiledOperationPlan {
+    pub(super) slot: OperationSlotId,
     pub(super) binding_identity: ApplicationSchemaBindingIdentity,
     pub(super) owner: String,
     pub(super) schema_name: String,

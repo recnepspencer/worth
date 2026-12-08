@@ -104,6 +104,39 @@ fn scope_and_revocation_move_eligibility_and_admission_together() {
 }
 
 #[test]
+fn a_warm_writer_rechecks_the_record_branch_and_latest_grant() {
+    super::forked_home::on_each_medium("warm-writer-authority", |world| {
+        let draft = super::branch_catalog_court::cut(&world, "review/warm-writer").branch();
+        let alice = world.session("alice");
+        let draft_alice = alice.clone().on_branch(draft);
+        let admin = world.session("admin");
+        let approve = |session: &Session<'_>, document: &str, approved| {
+            session.run(ApproveDocument {
+                document: document.to_owned(),
+                approved,
+            })
+        };
+        let refused = |session: &Session<'_>, document| {
+            assert_eq!(
+                approve(session, document, false)
+                    .expect_err("the record or branch lacks a current grant")
+                    .refusal_category(),
+                WorthQueryRefusalCategory::PermissionDenied,
+            );
+        };
+        approve(&alice, "D1", true).expect("Alice warms her main-branch session");
+        refused(&alice, "D2");
+        approve(&draft_alice, "D1", true).expect("Alice warms her draft-branch session");
+
+        revoke(&admin, "alice-approves-d1");
+        refused(&alice, "D1");
+        approve(&draft_alice, "D1", false).expect("the draft retained its own grant");
+        revoke(&admin.on_branch(draft), "alice-approves-d1");
+        refused(&draft_alice, "D1");
+    });
+}
+
+#[test]
 fn roster_lists_who_may_approve_only_behind_disclosure() {
     let path = temp_home_path("roster");
     let clock = WorthQueryAdmissionClock::system();

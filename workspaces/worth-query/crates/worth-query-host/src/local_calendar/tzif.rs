@@ -73,6 +73,14 @@ impl TzifRules {
         })
     }
 
+    pub(super) fn next_boundary(&self, second: i64) -> Option<i64> {
+        let passed = self.transitions.partition_point(|&(at, _)| at <= second);
+        if let Some(&(at, _)) = self.transitions.get(passed) {
+            return Some(at);
+        }
+        self.trailing.as_ref()?.next_boundary(second)
+    }
+
     pub(super) fn offset_at(&self, second: i64) -> WorthQueryUtcOffset {
         let after_last = self
             .transitions

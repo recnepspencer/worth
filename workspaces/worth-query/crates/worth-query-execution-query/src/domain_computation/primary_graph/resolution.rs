@@ -307,7 +307,7 @@ where
     }
 }
 
-fn admit_resolution_request(
+pub(super) fn admit_resolution_request(
     scope: &WorthQueryRequestScope,
     binding: &str,
     authentication_expired: bool,
@@ -342,7 +342,7 @@ fn admit_resolution_request(
     Ok(())
 }
 
-fn validate_principal_clock(
+pub(super) fn validate_principal_clock(
     clock: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     principal: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     request: &WorthQueryRequestScope,
@@ -360,7 +360,7 @@ fn validate_principal_clock(
     }
 }
 
-fn principal_graph<'a>(
+pub(super) fn principal_graph<'a>(
     runtime: &'a WorthQueryExecutionRuntime,
     binding: &str,
 ) -> Result<&'a WorthQueryPrimaryGraph, WorthQueryPrincipalResolutionDenial> {

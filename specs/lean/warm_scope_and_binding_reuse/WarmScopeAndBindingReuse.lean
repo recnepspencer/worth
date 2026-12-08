@@ -24,8 +24,8 @@ Under `Inv` (every remembered binding is what the full validation yields):
   * `impostor_takes_full_validation`: a same-identity binding of another Rust
     type pays the full validation (and so meets its refusal);
   * `fresh_instance_takes_full_validation`: a new or rebound schema starts empty;
-  * `warm_hit_cost`: a remembered lookup costs one ordered-map probe, not the
-    descriptor rebuild `s.cost`;
+  * `warm_hit_cost`: a remembered lookup costs one ordered-map probe and one indexed operation
+    slot retain, independent of the descriptor rebuild `s.cost`;
   * `binding_vector_outcomes`, `binding_vector_steps`: the decided trace the Rust
     court `a_validated_mutation_binding_is_reused_without_masking_an_impostor`
     replays.
@@ -45,8 +45,8 @@ bounded. Under `PoolVacant` (every pooled cell holds `vacant`):
     `a_cell_another_owner_still_reaches_is_not_pooled` replay.
 -/
 
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_operation/binding/installed_binding.rs:127-168 sha256:421d117fdec3d8babd910b270c9d0c2e4ea78d6787dac6e67f193a05e000728d
--- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_operation/binding/mutation_binding_reuse.rs:45-81 sha256:d895efcb117fc7bdc96180b84906f4c6a1cf2d168b983432612619287eaed68e
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_operation/binding/installed_binding.rs:127-176 sha256:d3b810144352df7e151363ed81506ab74ead3017141ad0e3e0ff33c296d4bb2a
+-- proof-mirror: workspaces/worth-query/crates/worth-query-installation/src/application_operation/binding/mutation_binding_reuse.rs:48-91 sha256:3acc46cab516629a577a0a01ca736cce2f68ca6e280001a104acb4fe4494c000
 -- proof-mirror: crates/worth-execution/src/backend/meter/kernel_state_pool.rs:25-66 sha256:ee4c7feaeeee26ece14273bedda9951bcacc743a5ad4b7f1b8a5f7de32814863
 
 namespace WarmScopeAndBindingReuse

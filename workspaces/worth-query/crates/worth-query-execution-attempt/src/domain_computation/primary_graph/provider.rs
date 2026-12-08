@@ -137,6 +137,7 @@ pub struct WorthQueryPrimaryGraphProvider {
     pub(crate) unpublished_idempotency: unpublished_idempotency::SharedUnpublishedIdempotencyStore,
     pub(crate) receipt_basis_retention: Arc<Mutex<session_commit::WorthQueryReceiptBasisRetentionStore>>,
     pub(crate) outstanding_dispatch: outstanding_dispatch::OutstandingDispatchOwner,
+    pub(crate) attempt_scratch: super::application_attempt::provider_binding::AttemptScratchArena,
     pub(crate) inbound_terminal_index: inbound_terminal_index::WorthQueryInboundTerminalIndex,
     pub(crate) pending_application_publications:
         pending_application_publication::registry::WorthQueryPendingApplicationPublicationRegistryOwner,

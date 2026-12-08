@@ -1,6 +1,4 @@
-//! One installed schema reuses each operation it has already installed and
-//! catalogued; a rebound schema, a same-name type impostor and every refusal
-//! take the full installation (`specs/lean/installed_operation_reuse`).
+//! An installed record retains one plan per declared operation slot.
 use super::*;
 use crate::facade::{
     WorthQueryApplicationOperationInstallationDenialKind, WorthQueryInstalledApplicationOperation,
@@ -25,7 +23,7 @@ fn genuine(schema: &WorthQueryInstalledApplicationSchema<TestSchema>) -> Genuine
 }
 
 #[test]
-fn a_rebound_schema_never_reuses_another_instance_installation() {
+fn a_rebound_schema_reuses_the_plan_owned_by_its_record() {
     let index = installed_index();
     let schema = index
         .bind_application_schema(TestSchema::declaration().unwrap())
@@ -34,7 +32,7 @@ fn a_rebound_schema_never_reuses_another_instance_installation() {
     let rebound = index
         .bind_application_schema(TestSchema::declaration().unwrap())
         .unwrap();
-    assert!(!std::ptr::eq(
+    assert!(std::ptr::eq(
         genuine(&rebound).contracts(),
         first.contracts()
     ));

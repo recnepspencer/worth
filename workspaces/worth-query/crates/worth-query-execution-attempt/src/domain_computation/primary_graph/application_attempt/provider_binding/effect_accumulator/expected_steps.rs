@@ -14,9 +14,8 @@ pub struct WorthQueryExpectedEffectSteps {
     preparation_work: WorthQueryExpectedEffectStepPreparationWork,
 }
 
-/// Preparation cardinality: one map lookup per lowered step and one exact
-/// equality check per repeated identity. These are not map-comparison counts
-/// or, by themselves, proof of the lookup algorithm's complexity.
+/// Preparation cardinality: multi-step lowering performs one map lookup per
+/// lowered step and one exact equality check per repeated identity.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorthQueryExpectedEffectStepPreparationWork {
     key_lookups: usize,
@@ -37,11 +36,22 @@ impl WorthQueryExpectedEffectSteps {
     pub(super) fn from_step_groups(
         groups: impl IntoIterator<Item = Vec<WorthQueryProvisionalEffectStep>>,
     ) -> Result<Self, WorthQueryApplicationAttemptDenial> {
+        let mut ordered = groups.into_iter().flatten();
+        let first = ordered.next();
+        let Some(second) = ordered.next() else {
+            return Ok(Self {
+                steps: first.into_iter().collect(),
+                preparation_work: WorthQueryExpectedEffectStepPreparationWork {
+                    key_lookups: 0,
+                    duplicate_equalities: 0,
+                },
+            });
+        };
         let mut positions = BTreeMap::new();
         let mut steps = Vec::new();
         let mut key_lookups = 0;
         let mut duplicate_equalities = 0;
-        for step in groups.into_iter().flatten() {
+        for step in first.into_iter().chain([second]).chain(ordered) {
             key_lookups += 1;
             let key = action_key(step.action());
             if let Some(&position) = positions.get(&key) {

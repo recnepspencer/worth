@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use worth_relational::facade::transactions::{MutationIntent, WorkerIntentBatch};
 
+use super::attempt_scratch::AttemptScratch;
 use super::effect_lowering::{
     lower_provider_effect, CreatedEffectReferences, ObservedFactIndex,
     WorthQueryLoweredProviderEffect,
@@ -26,13 +27,17 @@ use commit_projections::materialize_commit_projections;
 pub use expected_steps::WorthQueryExpectedEffectStepPreparationWork;
 use expected_steps::WorthQueryExpectedEffectSteps;
 
-pub(super) struct WorthQueryProviderEffectAccumulator<'facts, 'layout, Facts: FactSequence + ?Sized>
-{
+pub(super) struct WorthQueryProviderEffectAccumulator<
+    'facts,
+    'layout,
+    'arena,
+    Facts: FactSequence + ?Sized,
+> {
     facts: ObservedFactIndex<'facts, Facts>,
     mutation_partition: worth_relational::facade::identity::PartitionId,
     created: CreatedEffectReferences,
     contracts: &'layout super::effect_lowering::AspectContracts<'layout>,
-    lowered: Vec<WorthQueryLoweredProviderEffect>,
+    scratch: AttemptScratch<'arena>,
 }
 
 pub struct WorthQueryRegisteredProviderEffects {
@@ -49,8 +54,8 @@ pub struct WorthQueryRegisteredProviderEffects {
     persistent_names: persistent_names::OperationNameEffects,
 }
 
-impl<'facts, 'layout, Facts: FactSequence + ?Sized>
-    WorthQueryProviderEffectAccumulator<'facts, 'layout, Facts>
+impl<'facts, 'layout, 'arena, Facts: FactSequence + ?Sized>
+    WorthQueryProviderEffectAccumulator<'facts, 'layout, 'arena, Facts>
 {
     pub fn new(
         facts: &'facts Facts,
@@ -59,6 +64,7 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
         mutation_partition: worth_relational::facade::identity::PartitionId,
         application_effect_count: usize,
         routes: std::sync::Arc<super::super::FactRoutes>,
+        mut scratch: AttemptScratch<'arena>,
     ) -> Self {
         let creation = effects[..application_effect_count]
             .iter()
@@ -70,12 +76,13 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
             });
         let mutation_partition =
             super::application_mutation_partition(mutation_partition, creation);
+        scratch.effects.reserve(effects.len());
         Self {
             facts: ObservedFactIndex::completed(facts, routes),
             contracts,
             mutation_partition,
             created: CreatedEffectReferences::new(effects, mutation_partition),
-            lowered: Vec::with_capacity(effects.len()),
+            scratch,
         }
     }
 
@@ -90,19 +97,16 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
             self.mutation_partition,
             effect,
         )?;
-        self.lowered.push(lowered);
+        self.scratch.effects.push(lowered);
         Ok(())
     }
 
     pub fn finish(
-        self,
+        mut self,
         output_correspondence: super::super::effect_program::output_correspondence::WorthQueryApplicationOutputCorrespondenceCandidate,
     ) -> Result<WorthQueryRegisteredProviderEffects, WorthQueryApplicationAttemptDenial> {
-        let (intents, emissions, expected_steps) = materialize_commit_projections(self.lowered)?;
-        let batch = intents.into_iter().fold(
-            WorkerIntentBatch::new("application-provider-attempt"),
-            WorkerIntentBatch::push,
-        );
+        let (batch, emissions, expected_steps) =
+            materialize_commit_projections(self.scratch.effects.drain(..))?;
         let emissions = WorthQueryAdmittedApplicationEmissionBatch::admit(emissions)
             .map_err(|_| invalid_emission_denial())?;
         Ok(WorthQueryRegisteredProviderEffects {
@@ -348,6 +352,7 @@ mod tests {
                 ),
             )
             .unwrap(),
+            Default::default(),
         );
         assert_eq!(accumulator.mutation_partition, issued);
     }

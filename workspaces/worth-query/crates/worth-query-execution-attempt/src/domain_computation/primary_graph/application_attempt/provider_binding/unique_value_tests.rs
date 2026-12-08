@@ -45,6 +45,7 @@ fn a_nonunique_field_lowers_without_a_key_observation() {
         kind: KIND,
         key: "a".to_owned(),
         fields: BTreeMap::from([(field("other"), text("ada"))]),
+        secret_fields: None,
         partition: Partition::Issued,
     };
     assert_eq!(lower(vec![], vec![effect]), Ok(()));
@@ -97,6 +98,7 @@ fn lower(facts: Vec<Fact>, effects: Vec<Effect>) -> Result<(), Kind> {
         contract: contract(),
     };
     prepare_provider_attempt(
+        None,
         &|entity, aspect| {
             (entity == "Unique" && aspect == binding.contract.key()).then_some(&binding)
         },
@@ -134,6 +136,7 @@ fn create(key: &str, value: &str, partition: Partition) -> Effect {
         kind: KIND,
         key: key.to_owned(),
         fields: BTreeMap::from([(field("key"), text(value))]),
+        secret_fields: None,
         partition,
     }
 }

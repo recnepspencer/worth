@@ -28,6 +28,9 @@ pub use crate::domain_computation::primary_graph::application_contribution::prod
 pub use crate::domain_computation::primary_graph::application_installation::WorthQueryBoundProgramRecoverySource;
 pub use crate::domain_computation::primary_graph::QueryLocalOperationHold;
 
+mod warm_session_admission;
+pub use warm_session_admission::WarmSessionAdmissionCache;
+
 pub mod inbound_completion {
     use crate::facade::primary_graph::{
         WorthQueryInboundOccurrenceVerifier, WorthQueryInboundVerifierHandle,

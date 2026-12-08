@@ -135,9 +135,14 @@ where
     {
         let operation_ref =
             ApplicationOperationRef::<Schema, Binding::Operation, Binding::Input>::from_declaration;
-        if let Some((meaning, principal)) = self.mutation_bindings.reuse::<Schema, Binding>() {
+        if let Some((meaning, principal, slot)) = self.mutation_bindings.reuse::<Schema, Binding>()
+        {
             return Ok(WorthQueryInstalledApplicationMutationBinding {
-                operation: self.installed_operation(operation_ref())?,
+                operation: WorthQueryInstalledApplicationOperation::from_slot(
+                    &self.operation_catalog,
+                    slot,
+                    meaning.descriptor().operation_name(),
+                )?,
                 principal,
                 meaning,
             });
@@ -158,8 +163,11 @@ where
                 )
             })?;
         let principal = Arc::new(principal);
-        self.mutation_bindings
-            .remember::<Schema, Binding>(&installed, &principal);
+        self.mutation_bindings.remember::<Schema, Binding>(
+            &installed,
+            &principal,
+            operation.slot_id(),
+        );
         Ok(WorthQueryInstalledApplicationMutationBinding {
             operation,
             principal,

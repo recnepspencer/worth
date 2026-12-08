@@ -2,28 +2,28 @@
 use super::*;
 
 pub(super) fn materialize_commit_projections(
-    lowered: Vec<WorthQueryLoweredProviderEffect>,
+    lowered: impl Iterator<Item = WorthQueryLoweredProviderEffect>,
 ) -> Result<
     (
-        Vec<MutationIntent>,
+        WorkerIntentBatch,
         Vec<WorthQueryApplicationEmission>,
         WorthQueryExpectedEffectSteps,
     ),
     WorthQueryApplicationAttemptDenial,
 > {
-    let mut intents = Vec::new();
+    let mut batch = WorkerIntentBatch::new("application-provider-attempt");
     let mut emissions = Vec::new();
-    let expected_steps = WorthQueryExpectedEffectSteps::from_step_groups(
-        lowered.into_iter().filter_map(|effect| match effect {
+    let expected_steps = WorthQueryExpectedEffectSteps::from_step_groups(lowered.filter_map(
+        |effect| match effect {
             WorthQueryLoweredProviderEffect::Mutation { intent, steps } => {
-                intents.push(intent);
+                batch.intents.push(intent);
                 Some(steps)
             }
             WorthQueryLoweredProviderEffect::Emission(emission) => {
                 emissions.push(emission);
                 None
             }
-        }),
-    )?;
-    Ok((intents, emissions, expected_steps))
+        },
+    ))?;
+    Ok((batch, emissions, expected_steps))
 }

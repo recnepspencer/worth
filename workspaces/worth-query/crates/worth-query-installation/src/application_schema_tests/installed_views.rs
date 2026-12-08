@@ -71,16 +71,13 @@ fn a_foreign_real_operation_cannot_replace_a_catalogued_installation() {
         foreign.binding_identity(),
         original.installed_view().binding_identity()
     );
-    let denial = catalog
-        .register(
-            foreign_schema
-                .installed_view()
-                .retain_operation_catalog()
-                .operation(foreign.operation())
-                .unwrap(),
-        )
+    let denial = index
+        .validate_application_operation(&foreign)
         .expect_err("a genuine foreign handle is not this installation");
-    assert_eq!(denial.kind(), crate::facade::WorthQueryApplicationOperationInstallationDenialKind::OperationMeaningChanged);
+    assert_eq!(
+        denial.kind(),
+        crate::facade::WorthQueryApplicationOperationInstallationDenialKind::ForeignRuntime
+    );
     assert!(Arc::ptr_eq(
         &original,
         &catalog.operation("TestOperation").unwrap()

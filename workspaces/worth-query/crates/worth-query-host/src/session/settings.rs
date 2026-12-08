@@ -16,6 +16,8 @@ use worth_query_execution::facade::product::WorthQueryProductBranch;
 /// Everything a session decides besides the Home it reaches: shared verbatim
 /// by a borrowed session and the per-call sessions of an owned one.
 pub(super) struct SessionSettings<Schema> {
+    pub(super) admission_cache:
+        Arc<worth_query_publication::facade::host_integration::WarmSessionAdmissionCache>,
     pub(super) observed_write: Option<super::transaction_tap::ObservedWrite>,
     pub(super) step_label: Option<Arc<Mutex<Option<HomeUndoStepLabel>>>>,
     pub(super) principal: WorthQueryAuthenticatedExternalPrincipal<Schema>,
@@ -60,6 +62,7 @@ impl<Schema> SessionSettings<Schema> {
         policy: ExecutionRequestPolicy,
     ) -> Self {
         Self {
+            admission_cache: Arc::default(),
             observed_write: None,
             step_label: None,
             clock: principal.clock().clone(),
@@ -84,6 +87,7 @@ impl<Schema> SessionSettings<Schema> {
 impl<Schema> Clone for SessionSettings<Schema> {
     fn clone(&self) -> Self {
         Self {
+            admission_cache: Arc::clone(&self.admission_cache),
             observed_write: self.observed_write.clone(),
             step_label: self.step_label.clone(),
             principal: self.principal.clone(),

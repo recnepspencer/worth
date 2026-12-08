@@ -32,7 +32,9 @@ impl WorthQueryInstalledApplicationSchemaRecord {
         operation_contracts: Arc<Vec<WorthQueryPortableApplicationOperationContractRecord>>,
     ) -> Self {
         Self {
-            operation_catalog: Default::default(),
+            operation_catalog: Arc::new(
+                crate::application_operation::InstalledOperationCatalog::new(&operation_contracts),
+            ),
             confirmed_operation_meanings: Default::default(),
             declaration,
             schema_identity,

@@ -136,6 +136,17 @@ fn post_fork_onboarding_and_revocation_follow_current_global_identity() {
         );
 
         set_status(&main, SITE, FRANK.0, false).expect("one global revocation");
+        let refused = frank
+            .run(ApproveDocument {
+                document: "D3".to_owned(),
+                approved: false,
+            })
+            .expect_err("the next write by the already warm session refuses");
+        use worth_query_host::facade::WorthQueryUserFacingRefusal as _;
+        assert_eq!(
+            refused.refusal_category(),
+            worth_query_host::facade::WorthQueryRefusalCategory::PermissionDenied,
+        );
         assert_eq!(verdict(&world.session(FRANK.0), "D3"), Verdict::Disabled);
         assert_eq!(verdict(&frank, "D3"), Verdict::Disabled);
         let pinned_refused = pinned.query_page(read(), page(), None).is_err();
@@ -151,7 +162,6 @@ fn post_fork_onboarding_and_revocation_follow_current_global_identity() {
         trace.record("revoke", revoked, true);
         trace.record("pinnedRead", revoked, !pinned_refused);
         trace.emit();
-        assert!(!approves(&frank, "D3"));
     });
 }
 

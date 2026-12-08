@@ -32,4 +32,5 @@ pub mod host_integration {
     pub use worth_query_execution::publication_boundary::authored_edit::{
         AuthoredStageDiscoveryContext, AuthoredStageImage,
     };
+    pub use worth_query_execution::publication_boundary::WarmSessionAdmissionCache;
 }

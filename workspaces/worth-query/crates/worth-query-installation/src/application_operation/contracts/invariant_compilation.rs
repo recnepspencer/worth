@@ -42,6 +42,22 @@ pub(super) fn mutation_contracts(
     ))
 }
 
+pub(super) fn static_invariant_mask(execution: &WorthQueryInvariantExecutionContract) -> u8 {
+    use worth_query_declaration::facade::application_schema::ApplicationInvariantExecutionPoint;
+
+    execution
+        .requirements()
+        .iter()
+        .filter_map(|requirement| requirement.application_invariant())
+        .fold(0, |mask, invariant| {
+            mask | match invariant.execution_point() {
+                ApplicationInvariantExecutionPoint::MutationSensitive => 1,
+                ApplicationInvariantExecutionPoint::CommitBoundary => 2,
+                ApplicationInvariantExecutionPoint::SnapshotPublication => 4,
+            }
+        })
+}
+
 fn application_invariant_execution_contract(
     invariant_invocations: &[crate::application_schema::WorthQueryInstalledApplicationInvariantDescriptor],
 ) -> Result<WorthQueryInvariantExecutionContract, ()> {

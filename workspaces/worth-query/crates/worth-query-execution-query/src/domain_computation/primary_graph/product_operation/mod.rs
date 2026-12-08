@@ -12,6 +12,7 @@ pub mod operation;
 pub mod reading;
 mod security_basis;
 mod shared_query_basis;
+pub mod warm_principal_admission;
 
 pub mod query {
     use super::WorthQuerySelectedProductOperation;

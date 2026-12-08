@@ -37,11 +37,26 @@ The seed now admits only the occurrence's lease. The model shows:
     so the seed never repeats a consumed head's coordinates;
   * `warm_run_saves`: on the warm path the call does one application basis
     retention and one program binding fewer.
+
+Standing principal reuse requires the selected World head to agree with
+contiguous canonical publications and the global registry revision to remain
+current. A missing publication, changed authority, or absent calendar
+boundary requires fresh resolution. Scope and operation admission still run
+against the newly selected basis. Attempt scratch releases its elements
+before retaining the empty buffer and discards capacity above 128 KiB.
 -/
 
 -- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/auto_key.rs:120-142 sha256:6bc1ce893d2fe8123592c8b07e938d58d374e73a1ade7e4d5b3b18267505974e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/context.rs:247-297 sha256:144d686d6b2b8e48da555c6d280b972f67c8a3d6e5669cc822353739456d002e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/context.rs:220-230 sha256:172675dede7ca3c6ec54782b42c500f925a463c128aeaf20bbe6ba71744aa604
+
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/provider_binding/attempt_scratch.rs:6-50 sha256:c3cb34a667f05fb85d86624a27b2e77156db38b9b03c8b0597222b709011f72f
+
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/warm_principal_admission.rs:1-330 sha256:e487d63cd2f0e2ac88c3ab7f84296faf9bd5bc70dd35bd4f60dafbdd3e0ad1d0
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/warm_principal_admission/epoch.rs:1-85 sha256:fe0406677803735fdde84d2f7ee2d9b5a4696b89638a27265e0c71d2d675ad56
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/authenticated_principal/global_currentness.rs:65-72 sha256:a1e1878ecb2e388077220d7e6da66ec0ef5cfedd37b0faeeaf8f19be007f5507
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-contracts/src/runtime_time/capability_calendar.rs:20-35 sha256:96f245443a8a8ee14c45329dd5e97c446a6b1a26943eb9cf2a15cee22281d709
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/local_calendar/capability_calendar.rs:13-57 sha256:40a0b742cf522caa44026e9ad8dae81a8cccba6b4a29e60d03634ddeffc5109a
 
 namespace WarmSessionPrep
 
@@ -211,5 +226,196 @@ theorem vector_steps :
     runSteps selectSteps select (warmWorld 10) = 22
     ∧ runSteps admitSteps admitLease (warmWorld 10) = 13 := by
   decide
+
+namespace AdmissionEpoch
+
+inductive GrantPosture where
+  | standing | recordScoped | emergency
+  deriving DecidableEq
+
+structure Custody where
+  homeIncarnation : Nat
+  branch : Nat
+  principal : Nat
+  deriving DecidableEq
+
+structure Epoch where
+  branchAuthority : Nat
+  globalAuthority : Nat
+  deriving DecidableEq
+
+structure Admitted where
+  custody : Custody
+  epoch : Epoch
+  posture : GrantPosture
+  observedAt : Int
+  validUntil : Int
+
+def accepts (entry : Admitted) (custody : Custody) (epoch : Epoch) (now : Int) : Prop :=
+  entry.posture = .standing ∧
+    entry.custody = custody ∧
+    entry.epoch = epoch ∧
+    entry.observedAt ≤ now ∧ now < entry.validUntil
+
+instance (entry : Admitted) (custody : Custody) (epoch : Epoch) (now : Int) :
+    Decidable (accepts entry custody epoch now) := by
+  unfold accepts
+  infer_instance
+
+def branchCommit (epoch : Epoch) : Epoch :=
+  { epoch with branchAuthority := epoch.branchAuthority + 1 }
+
+def globalCommit (epoch : Epoch) : Epoch :=
+  { epoch with globalAuthority := epoch.globalAuthority + 1 }
+
+theorem branch_revocation_refuses (entry : Admitted) (now : Int) :
+    ¬ accepts entry entry.custody (branchCommit entry.epoch) now := by
+  intro h
+  have replaced := congrArg Epoch.branchAuthority h.2.2.1
+  simp [branchCommit] at replaced
+
+theorem global_revocation_refuses (entry : Admitted) (now : Int) :
+    ¬ accepts entry entry.custody (globalCommit entry.epoch) now := by
+  intro h
+  have replaced := congrArg Epoch.globalAuthority h.2.2.1
+  simp [globalCommit] at replaced
+
+theorem exact_expiry_refuses (entry : Admitted) (custody : Custody) (epoch : Epoch) :
+    ¬ accepts entry custody epoch entry.validUntil := by
+  intro h
+  exact Int.lt_irrefl _ h.2.2.2.2
+
+theorem branch_stays_scoped (entry : Admitted) (custody : Custody) (epoch : Epoch)
+    (now : Int) (different : entry.custody.branch ≠ custody.branch) :
+    ¬ accepts entry custody epoch now := by
+  intro h
+  exact different (congrArg Custody.branch h.2.1)
+
+theorem non_standing_refuses (entry : Admitted) (custody : Custody) (epoch : Epoch)
+    (now : Int) (posture : entry.posture ≠ .standing) :
+    ¬ accepts entry custody epoch now := by
+  intro h
+  exact posture h.1
+
+/-- The publication listener can carry an epoch only when it has a contiguous,
+exact, authority-preserving first-parent delta. -/
+def observe (tracked firstParent : Option Nat) (head : Nat)
+    (authorityPreserved : Bool) : Option Nat :=
+  match tracked with
+  | none => none
+  | some parent =>
+    if head = parent then tracked
+    else if tracked = firstParent ∧ authorityPreserved then some head else none
+
+theorem pending_publication_refuses (old new : Nat) (changed : old ≠ new) :
+    some old ≠ some new := by
+  exact fun same => changed (Option.some.inj same)
+
+theorem authority_touch_invalidates (old new : Nat) (changed : new ≠ old) :
+    observe (some old) (some old) new false = none := by
+  simp [observe, changed]
+
+theorem discontinuous_delivery_invalidates (old parent new : Nat)
+    (discontinuous : old ≠ parent) (changed : new ≠ old) :
+    observe (some old) (some parent) new true = none := by
+  simp [observe, discontinuous, changed]
+
+def acceptsAtHead (entry : Admitted) (custody : Custody) (epoch : Epoch)
+    (coveredHead : Option Nat) (selectedHead : Nat) (now : Int) : Prop :=
+  coveredHead = some selectedHead ∧ accepts entry custody epoch now
+
+theorem publication_before_delivery_never_accepts (entry : Admitted)
+    (custody : Custody) (epoch : Epoch) (old new : Nat) (now : Int)
+    (changed : old ≠ new) :
+    ¬ acceptsAtHead entry custody epoch (some old) new now := by
+  exact fun h => pending_publication_refuses old new changed h.1
+
+theorem revocation_after_delivery_never_accepts (entry : Admitted)
+    (custody : Custody) (epoch : Epoch) (old new : Nat) (now : Int)
+    (changed : new ≠ old) :
+    ¬ acceptsAtHead entry custody epoch (observe (some old) (some old) new false) new now := by
+  simp [acceptsAtHead, authority_touch_invalidates old new changed]
+
+theorem ordinary_successor_preserves_admission (entry : Admitted)
+    (old new : Nat) (now : Int) (changed : new ≠ old)
+    (current : accepts entry entry.custody entry.epoch now) :
+    acceptsAtHead entry entry.custody entry.epoch (observe (some old) (some old) new true) new now := by
+  simp [acceptsAtHead, observe, changed, current]
+
+def admissionWindow (boundary : Option Int) (observedAt now : Int) : Prop :=
+  match boundary with
+  | none => False
+  | some limit => observedAt ≤ now ∧ now < limit
+
+theorem opaque_calendar_requires_fresh_admission (observedAt now : Int) :
+    ¬ admissionWindow none observedAt now := by
+  simp [admissionWindow]
+
+theorem emitted_calendar_boundary_is_exclusive (observedAt limit : Int) :
+    ¬ admissionWindow (some limit) observedAt limit := by
+  exact fun h => Int.lt_irrefl _ h.2
+
+theorem calendar_vectors :
+    admissionWindow (some 100) 90 99 ∧
+    ¬ admissionWindow (some 100) 90 100 ∧
+    ¬ admissionWindow none 90 99 := by
+  simp [admissionWindow]
+
+def sample : Admitted where
+  custody := ⟨1, 4, 7⟩
+  epoch := ⟨11, 13⟩
+  posture := .standing
+  observedAt := 99
+  validUntil := 100
+
+theorem decision_vectors :
+    accepts sample sample.custody sample.epoch 99 ∧
+    ¬ accepts sample sample.custody sample.epoch 100 ∧
+    ¬ accepts sample sample.custody (branchCommit sample.epoch) 99 ∧
+    ¬ accepts sample sample.custody (globalCommit sample.epoch) 99 ∧
+    ¬ accepts sample { sample.custody with branch := 5 } sample.epoch 99 ∧
+    ¬ accepts { sample with posture := .recordScoped } sample.custody sample.epoch 99 ∧
+    ¬ accepts { sample with posture := .emergency } sample.custody sample.epoch 99 := by
+  decide
+
+end AdmissionEpoch
+
+namespace AttemptScratch
+
+def retainCeiling : Nat := 128 * 1024
+
+structure Buffer where
+  elements : Nat
+  capacityBytes : Nat
+  deriving DecidableEq
+
+inductive Exit where
+  | success | refusal | unwinding
+
+def release (buffer : Buffer) (_exit : Exit) : Buffer :=
+  ⟨0, if buffer.capacityBytes ≤ retainCeiling then buffer.capacityBytes else 0⟩
+
+theorem next_attempt_starts_empty (buffer : Buffer) (exit : Exit) :
+    (release buffer exit).elements = 0 := rfl
+
+theorem retention_is_bounded (buffer : Buffer) (exit : Exit) :
+    (release buffer exit).capacityBytes ≤ retainCeiling := by
+  simp only [release]
+  split
+  · assumption
+  · exact Nat.zero_le _
+
+theorem excess_capacity_is_discarded (buffer : Buffer) (exit : Exit)
+    (excess : retainCeiling < buffer.capacityBytes) :
+    (release buffer exit).capacityBytes = 0 := by
+  simp [release, Nat.not_le.mpr excess]
+
+theorem release_vectors :
+    release ⟨8, 131072⟩ .success = ⟨0, 131072⟩ ∧
+    release ⟨8, 131072⟩ .refusal = ⟨0, 131072⟩ ∧
+    release ⟨8, 131073⟩ .unwinding = ⟨0, 0⟩ := by
+  decide
+
+end AttemptScratch
 
 end WarmSessionPrep

@@ -31,6 +31,7 @@ impl WorthQueryPrimaryGraphProvider {
                 ),
             receipt_basis_retention: std::sync::Arc::new(std::sync::Mutex::new(Default::default())),
             outstanding_dispatch: Default::default(),
+            attempt_scratch: Default::default(),
             inbound_terminal_index: Default::default(),
             pending_application_publications:
                 super::pending_application_publication::registry::WorthQueryPendingApplicationPublicationRegistryOwner::new(

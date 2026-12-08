@@ -24,6 +24,7 @@ use worth_query_host::facade::{
 };
 use worth_query_host::InstallableProgram;
 
+use super::cost::BenchmarkOperations;
 use super::live_principal::{
     WatchDocumentBinding, WatchDocumentKeyBinding, WatchDocumentKeyQuery, WatchDocumentQuery,
 };
@@ -40,7 +41,7 @@ worth_query_application_program! {
         identity: "rebac.qms.dx.program.v1",
         contribution: QmsContribution {
             identity: "rebac.qms.dx.contribution.v1",
-            members: [Records, Qms, QmsAccess],
+            members: [Records, Qms, QmsAccess, BenchmarkOperations],
         },
         feature: QmsFeature => QmsDefinition / QmsRuntime {
             identity: "rebac.qms.dx.feature.v1",
@@ -117,7 +118,7 @@ pub(super) fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<QmsSche
     WorthQueryApplicationEntityKey::new(value.to_owned()).unwrap()
 }
 
-fn seed(
+pub(super) fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<QmsSchema>,
     _installed: &WorthQueryInstalledApplicationSchema<QmsSchema>,
     additional_documents: usize,
@@ -174,7 +175,7 @@ fn seed(
 }
 
 /// One active assignment held by `holder`.
-fn seed_assignment(
+pub(super) fn seed_assignment(
     graph: &mut WorthQueryPrimaryGraphBootstrap<QmsSchema>,
     assignment: &str,
     holder: &str,
@@ -194,11 +195,11 @@ fn seed_assignment(
     ))
 }
 
-fn build() -> ApplicationBuildIdentity {
+pub(super) fn build() -> ApplicationBuildIdentity {
     ApplicationBuildIdentity::parse("9a3e9a3e-9a3e-4a3e-8a3e-9a3e9a3e9a3e").unwrap()
 }
 
-fn runtime() -> QmsRuntime {
+pub(super) fn runtime() -> QmsRuntime {
     QmsRuntime::new(
         AssignRoleHandler,
         RevokeAssignmentHandler,
