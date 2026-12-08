@@ -1,4 +1,7 @@
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, SystemTime},
+};
 
 use http::StatusCode;
 use rcgen::{CertificateParams, ExtendedKeyUsagePurpose, KeyPair, SanType};
@@ -124,9 +127,23 @@ impl CertificateAuthority {
     }
 
     pub(super) fn client(&self, subject: &str) -> MtlsClientConfig {
+        self.client_expiring(subject, None)
+    }
+
+    pub(super) fn client_valid_for(&self, subject: &str, validity: Duration) -> MtlsClientConfig {
+        let expires = (SystemTime::now() + validity)
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap();
+        self.client_expiring(subject, Some(expires))
+    }
+
+    fn client_expiring(&self, subject: &str, not_after: Option<Duration>) -> MtlsClientConfig {
         let key = KeyPair::generate().unwrap();
         let mut client = CertificateParams::default();
-        client.not_after = rcgen::date_time_ymd(2100, 1, 1);
+        client.not_after = match not_after {
+            Some(expires) => rcgen::date_time_ymd(1970, 1, 1) + expires,
+            None => rcgen::date_time_ymd(2100, 1, 1),
+        };
         client
             .extended_key_usages
             .push(ExtendedKeyUsagePurpose::ClientAuth);

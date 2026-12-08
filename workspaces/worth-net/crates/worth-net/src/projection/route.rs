@@ -27,7 +27,7 @@ use super::{
     secrets::SecretRowEncoder,
     source::{canonical_row, disclosed_view, ProjectionRefresh, SourceClosed},
     stream::{PeerStream, PeerStreamAdmission},
-    BackpressurePolicy, ProjectionLeaseSigner, ProjectionRoutePolicy,
+    ProjectionLeaseSigner, ProjectionRoutePolicy,
 };
 use crate::wire::{decode_framed_json, CONTENT_TYPE};
 
@@ -121,9 +121,12 @@ where
         );
         let wake = Arc::new(BridgeLiveSubscriptionWake::default());
         let generation = wake.generation();
+        let credential_expires = session.principal().valid_until();
+        // Publication hints can include hidden commits. Only the disclosed
+        // buffer downstream may turn backlog into a wire Lagged frame.
         let session = session.with_live_wake(wake.clone()).with_live_delivery(
-            delivery(self.policy.backpressure),
-            BackpressurePosture::OverflowMarker,
+            DeliveryCoalescing::KeepLatest,
+            BackpressurePosture::DropOldest,
         );
         let row_key = self.row_key;
         let encoder = self.secret_encoder.clone();
@@ -182,6 +185,7 @@ where
             policy: self.policy,
             scope,
             challenge: request.challenge,
+            credential_expires,
             freshness: request.freshness,
             initial,
             watcher,
@@ -202,11 +206,4 @@ fn cursor_scope(binding: &[u8; 32], branch_occurrence: u64, path: &str) -> [u8; 
         .as_ref()
         .try_into()
         .expect("SHA-256 digest length")
-}
-
-fn delivery(policy: BackpressurePolicy) -> DeliveryCoalescing {
-    match policy {
-        BackpressurePolicy::CoalesceLatest => DeliveryCoalescing::KeepLatest,
-        BackpressurePolicy::Lagged { capacity } => DeliveryCoalescing::BoundedBatch(capacity.get()),
-    }
 }

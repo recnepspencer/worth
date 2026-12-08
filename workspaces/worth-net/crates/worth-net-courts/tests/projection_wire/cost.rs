@@ -1,5 +1,6 @@
 use std::num::NonZeroUsize;
 
+use super::paired::CapturedProjection;
 use super::*;
 
 #[test]
@@ -38,19 +39,17 @@ async fn burst(updates: u64, stall: bool) {
             allow_authorized_secret_reveal: false,
         },
     );
-    let (client, server) = home.connect(&authority, "writer", 23).await;
-    let mut stalled = raw_projection(&client).await;
-    let snapshot = next(&mut stalled).await;
+    let mut stalled = CapturedProjection::with_window(&home, &authority, Some(1024)).await;
+    let snapshot = stalled.next_or_end().await.unwrap();
     assert!(matches!(
         serde_json::from_slice::<ProjectionFrame<DocumentView>>(&snapshot).unwrap(),
         ProjectionFrame::Snapshot { .. }
     ));
 
     let stalled = if stall {
-        Some((stalled, client, server))
+        Some(stalled)
     } else {
-        drop(stalled);
-        close(client, server).await;
+        stalled.close().await;
         // Disconnect queues thread-affine cleanup on the shared live worker.
         // Begin the control burst only after that lease has been released.
         let handle = home.server.handle();
@@ -65,22 +64,29 @@ async fn burst(updates: u64, stall: bool) {
     };
     for revision in 1..=updates {
         home.change(1, revision);
+        // Let the producer observe distinct authorized views until the peer's
+        // receive window fills. The rest is a synchronous retained-store burst.
+        if revision <= 32 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
     }
-    if let Some((mut stream, client, server)) = stalled {
-        let frame =
-            serde_json::from_slice::<ProjectionFrame<DocumentView>>(&next(&mut stream).await)
-                .unwrap();
-        assert!(
-            matches!(
-                frame,
+    if let Some(mut stream) = stalled {
+        loop {
+            let bytes = stream
+                .next_or_end()
+                .await
+                .expect("stalled peer should receive Lagged");
+            let frame = serde_json::from_slice::<ProjectionFrame<DocumentView>>(&bytes).unwrap();
+            match frame {
                 ProjectionFrame::Lagged {
-                    resume_required: true
-                }
-            ),
-            "expected lag recovery after {updates} commits, received {frame:?}"
-        );
-        assert!(stream.next_frame(deadline()).await.unwrap().is_none());
-        close(client, server).await;
+                    resume_required: true,
+                } => break,
+                ProjectionFrame::Delta { .. } => {}
+                _ => panic!("expected a delta or lag recovery after {updates} commits: {frame:?}"),
+            }
+        }
+        assert!(stream.next_or_end().await.is_none());
+        stream.close().await;
     }
 
     let (client, server) = home.connect(&authority, "writer", 23).await;

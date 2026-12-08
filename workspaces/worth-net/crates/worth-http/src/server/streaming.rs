@@ -79,15 +79,16 @@ impl HttpWorkLease {
         &self,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Option<T> {
-        let lease = self.clone();
-        let execute = move || {
-            let _lease = lease;
-            work()
+        let work = LeasedWork {
+            work,
+            lease: self.clone(),
         };
-        match &self.0 {
+        let execute = move || work.execute();
+        let mut result = match &self.0 {
             WorkOwner::Daemon(_) => tokio::task::spawn_blocking(execute).await.ok(),
             WorkOwner::Stream(stream) => stream.worker.run(execute).await.ok(),
-        }
+        }?;
+        result.value.take()
     }
 
     /// Release stream-owned state on the worker that opened it.
@@ -98,6 +99,37 @@ impl HttpWorkLease {
                 drop(value);
                 drop(lease);
             });
+        }
+    }
+}
+
+// A skipped call releases its captures before it releases admission.
+struct LeasedWork<F> {
+    work: F,
+    lease: HttpWorkLease,
+}
+
+impl<F> LeasedWork<F> {
+    fn execute<T: Send + 'static>(self) -> LeasedResult<T>
+    where
+        F: FnOnce() -> T,
+    {
+        LeasedResult {
+            value: Some((self.work)()),
+            lease: self.lease,
+        }
+    }
+}
+
+struct LeasedResult<T: Send + 'static> {
+    value: Option<T>,
+    lease: HttpWorkLease,
+}
+
+impl<T: Send + 'static> Drop for LeasedResult<T> {
+    fn drop(&mut self) {
+        if let Some(value) = self.value.take() {
+            self.lease.release(value);
         }
     }
 }

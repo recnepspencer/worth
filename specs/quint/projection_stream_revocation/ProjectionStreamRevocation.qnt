@@ -1,5 +1,7 @@
+// proof-mirror: workspaces/worth-net/crates/worth-net/src/projection/route.rs:125-130 sha256:61c0e4686d547e2040f41d20c062dafaa2dc9b702f1f02079ed5ba8f43834135
+// proof-mirror: workspaces/worth-net/crates/worth-net/src/projection/buffer.rs:43-61 sha256:d2ba16a212099ae21f64779750a8dec9401879011987658cf7ddf1140442e16b
 // proof-mirror: workspaces/worth-net/crates/worth-net/src/projection/differ.rs:16-22 sha256:0b1cf183ba72bac6f3c441b0d1c36e12d3ba58f6de7bd4ab4f66c13f76136919
-// proof-mirror: workspaces/worth-net/crates/worth-net/src/projection/stream.rs:206-229 sha256:80cd4f4326896dd010ea1dddf664d601cc7d235cf8a048471d09a6555ab13eaa
+// proof-mirror: workspaces/worth-net/crates/worth-net/src/projection/stream.rs:194-217 sha256:7206336b06f6705a7710d6e51a2cf49524feaabcbba53d4e0914681a2ffec59b
 // proof-mirror: workspaces/worth-net/crates/worth-net/src/client/cache.rs:40-49 sha256:1a2534be4e2cbe3479fad24ae67e260acfab94856e774d7b2fe0940e4ebecae1
 // proof-mirror: workspaces/worth-net/crates/worth-net/src/client/cache.rs:203-208 sha256:4a7dbae1b96185190b4ecb809d5497211a3bd03a293a104537168aa0147a3478
 
@@ -8,13 +10,13 @@ module ProjectionStreamRevocation {
   const COALESCE: bool
 
   pure val ttl = 2
-  pure val maxQueue = 2
+  pure val capacity = 1
   type Lease = { challengeAt: int, replyAt: int }
   type State = {
     now: int,
     disclosed: int,
     lastSent: int,
-    queue: List[int],
+    changes: int,
     cursor: int,
     lagged: bool,
     peerSeq: int,
@@ -30,7 +32,7 @@ module ProjectionStreamRevocation {
   var state: State
 
   action init = state' = {
-    now: 0, disclosed: 0, lastSent: 0, queue: [], cursor: 0, lagged: false,
+    now: 0, disclosed: 0, lastSent: 0, changes: 0, cursor: 0, lagged: false,
     peerSeq: 0, visibleChanges: 0,
     challengedAt: -1, pending: Set(), cacheUntil: -1,
     cached: false, connected: true, revokedAt: -1,
@@ -39,13 +41,14 @@ module ProjectionStreamRevocation {
   // A hidden commit or equal read creates no peer-visible queued work.
   action observe(newDisclosure) = {
     val changed = newDisclosure != state.disclosed
-    val overflow = changed and not(COALESCE) and state.queue.length() == maxQueue
-    val queue = if (overflow) [] else if (not(changed)) state.queue
-      else if (COALESCE) [newDisclosure] else state.queue.append(newDisclosure)
+    val overflow = (changed or MUTANT == "hidden commit lags") and not(COALESCE)
+      and state.changes == capacity
+    val changes = if (overflow) 0 else if (not(changed)) state.changes
+      else if (COALESCE) 1 else state.changes + 1
     all {
       state.revokedAt == -1,
       not(state.lagged),
-      state' = { ...state, disclosed: newDisclosure, queue: queue,
+      state' = { ...state, disclosed: newDisclosure, changes: changes,
         lagged: overflow, peerSeq: state.peerSeq + (if (MUTANT == "every commit") 1 else 0) },
     }
   }
@@ -55,12 +58,12 @@ module ProjectionStreamRevocation {
     state.connected,
     state.revokedAt == -1,
     not(state.lagged),
-    state.queue.length() > 0,
+    state.changes > 0,
     {
-      val view = state.queue.head()
+      val view = state.disclosed
       val increment = if (view != state.lastSent) 1 else 0
       val peerSeq = state.peerSeq + increment
-      state' = { ...state, lastSent: view, queue: state.queue.tail(),
+      state' = { ...state, lastSent: view, changes: 0,
         peerSeq: peerSeq, cursor: peerSeq, visibleChanges: state.visibleChanges + increment }
     },
   }
@@ -69,7 +72,7 @@ module ProjectionStreamRevocation {
     state.connected,
     state.revokedAt == -1,
     state.lagged,
-    state' = { ...state, lastSent: state.disclosed, queue: [], lagged: false,
+    state' = { ...state, lastSent: state.disclosed, changes: 0, lagged: false,
       cursor: 0, peerSeq: 0, visibleChanges: 0, cached: false },
   }
 
@@ -116,7 +119,7 @@ module ProjectionStreamRevocation {
 
   action revoke = all {
     state.revokedAt == -1,
-    state' = { ...state, revokedAt: state.now, queue: [] },
+    state' = { ...state, revokedAt: state.now, changes: 0 },
   }
 
   action deliverRevoked = all {
@@ -141,8 +144,8 @@ module ProjectionStreamRevocation {
   }
 
   val PeerSequenceFollowsDisclosure = state.peerSeq == state.visibleChanges and state.peerSeq == state.cursor
-  val BackpressureBounded = state.queue.length() <= (if (COALESCE) 1 else maxQueue)
-    and (state.lagged implies state.queue.length() == 0)
+  val BackpressureBounded = state.changes <= (if (COALESCE) 1 else capacity)
+    and (state.lagged implies state.changes == 0)
   val CacheIsWithinLease = state.cached implies state.now < state.cacheUntil
   val BoundedRevocation = state.revokedAt >= 0 and state.now >= state.revokedAt + ttl
     implies not(state.cached)

@@ -13,7 +13,7 @@ use worth_query_host::{
         admission::authenticated_principal::{
             WorthQueryCancellationSource, WorthQueryLocalProcessPrincipal,
         },
-        WorthQueryOwnedSession,
+        WorthQueryCommitWatchGuard, WorthQueryOwnedSession,
     },
     InstallableProgram,
 };
@@ -49,11 +49,18 @@ impl<P: InstallableProgram> WorthNetDaemon<P> {
         let watch = session
             .on_commit(move || commit_wake.notify_one())
             .map_err(DaemonPumpError::Watch)?;
-        let pump_wake = wake.clone();
-        let worker = tokio::spawn(async move {
-            let _watch = watch;
-            run(session, policy, lease, pump_wake).await
-        });
+        let worker = tokio::spawn(
+            Pump {
+                policy,
+                wake: wake.clone(),
+                custody: PumpCustody {
+                    session,
+                    _watch: watch,
+                    lease,
+                },
+            }
+            .run(),
+        );
         Ok(Self {
             server,
             wake,
@@ -97,40 +104,53 @@ impl<P: InstallableProgram> Drop for WorthNetDaemon<P> {
     }
 }
 
-async fn run<P: InstallableProgram>(
-    session: WorthQueryOwnedSession<P::Schema, P>,
-    mut policy: DaemonPumpPolicy<P>,
-    lease: HttpWorkLease,
+struct Pump<P: InstallableProgram> {
+    policy: DaemonPumpPolicy<P>,
     wake: Arc<Notify>,
-) -> Result<(), DaemonPumpError> {
-    loop {
-        let session = session.clone();
-        let cancellation = lease.cancellation();
-        let work = lease.run_blocking(move || {
-            let outcome = session
-                .with_session(|session| {
-                    let deadline = std::time::Instant::now() + policy.work_timeout;
-                    let session = session
-                        .clone()
-                        .with_cancellation(cancellation)
-                        .with_deadline(Some(deadline));
-                    pump_once(&session, &mut policy)
-                })
-                .map_err(|_| DaemonPumpError::HomeClosed);
-            (policy, outcome)
-        });
-        let (next_policy, outcome) = tokio::select! {
-            biased;
-            _ = lease.draining() => return Ok(()),
-            result = work => result.ok_or(DaemonPumpError::WorkerStopped)?,
-        };
-        policy = next_policy;
-        let deadline = outcome??;
-        tokio::select! {
-            biased;
-            _ = lease.draining() => return Ok(()),
-            _ = wake.notified() => {},
-            _ = sleep_to_wake(deadline) => {},
+    custody: PumpCustody<P>,
+}
+
+struct PumpCustody<P: InstallableProgram> {
+    session: WorthQueryOwnedSession<P::Schema, P>,
+    _watch: WorthQueryCommitWatchGuard,
+    lease: HttpWorkLease,
+}
+
+impl<P: InstallableProgram> Pump<P> {
+    async fn run(self) -> Result<(), DaemonPumpError> {
+        let custody = self.custody;
+        let mut policy = self.policy;
+        let wake = self.wake;
+        let lease = &custody.lease;
+        loop {
+            let session = custody.session.clone();
+            let cancellation = lease.cancellation();
+            let work = lease.run_blocking(move || {
+                let outcome = session
+                    .with_session(|session| {
+                        let deadline = std::time::Instant::now() + policy.work_timeout;
+                        let session = session
+                            .clone()
+                            .with_cancellation(cancellation)
+                            .with_deadline(Some(deadline));
+                        pump_once(&session, &mut policy)
+                    })
+                    .map_err(|_| DaemonPumpError::HomeClosed);
+                (policy, outcome)
+            });
+            let (next_policy, outcome) = tokio::select! {
+                biased;
+                _ = lease.draining() => return Ok(()),
+                result = work => result.ok_or(DaemonPumpError::WorkerStopped)?,
+            };
+            policy = next_policy;
+            let deadline = outcome??;
+            tokio::select! {
+                biased;
+                _ = lease.draining() => return Ok(()),
+                _ = wake.notified() => {},
+                _ = sleep_to_wake(deadline) => {},
+            }
         }
     }
 }

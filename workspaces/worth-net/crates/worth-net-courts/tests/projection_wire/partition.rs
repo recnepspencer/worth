@@ -6,6 +6,39 @@ use super::secret::{put_secret, TOKEN};
 use super::*;
 
 #[tokio::test]
+async fn the_projection_lease_cannot_outlive_the_client_certificate() {
+    let authority = CertificateAuthority::new();
+    let validity = Duration::from_secs(8);
+    let home = ProjectionHome::new(1, &authority, signer(), BackpressurePolicy::CoalesceLatest);
+    let (client, server) = home
+        .connect_tls(authority.client_valid_for("writer", validity), 71)
+        .await;
+    let mut stream = raw_projection(&client).await;
+    let ProjectionFrame::Snapshot { lease, .. } =
+        serde_json::from_slice::<ProjectionFrame<DocumentView>>(&next(&mut stream).await).unwrap()
+    else {
+        panic!("the short-lived certificate should admit an initial snapshot");
+    };
+    let signed_ttl = u64::from_be_bytes(lease.as_bytes()[32..40].try_into().unwrap());
+    assert!((1..=8_000).contains(&signed_ttl));
+
+    tokio::time::pause();
+    tokio::time::advance(validity).await;
+    let frame =
+        serde_json::from_slice::<ProjectionFrame<DocumentView>>(&next(&mut stream).await).unwrap();
+    assert!(matches!(
+        frame,
+        ProjectionFrame::Revoked {
+            reason: ProjectionRevocationReason::LeaseExpired,
+        }
+    ));
+    assert!(stream.next_frame(deadline()).await.unwrap().is_none());
+    tokio::time::resume();
+    close(client, server).await;
+    home.shutdown().await;
+}
+
+#[tokio::test]
 async fn partitioned_projection_cache_refuses_reads_after_its_signed_lease() {
     let authority = CertificateAuthority::new();
     let signer = signer();

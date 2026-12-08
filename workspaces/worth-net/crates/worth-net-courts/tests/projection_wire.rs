@@ -12,9 +12,9 @@ use ring::{rand::SystemRandom, signature::Ed25519KeyPair};
 use tokio::{task::JoinHandle, time::Instant};
 use worth_http::facade::{HttpServerError, WorthHttpRouter, WorthHttpServer};
 use worth_net::facade::{
-    BackpressurePolicy, FramedRpcResponse, ProjectionClientPolicy, ProjectionFrame,
-    ProjectionFreshnessPolicy, ProjectionLeaseSigner, ProjectionRevocationReason, ProjectionRoute,
-    ProjectionRoutePolicy, WorthNetClient, WorthNetClientError,
+    BackpressurePolicy, FramedRpcResponse, MtlsClientConfig, ProjectionClientPolicy,
+    ProjectionFrame, ProjectionFreshnessPolicy, ProjectionLeaseSigner, ProjectionRevocationReason,
+    ProjectionRoute, ProjectionRoutePolicy, WorthNetClient, WorthNetClientError,
 };
 use worth_query_host::facade::{
     branches::BranchName, product::WorthQueryProductBranch, WorthQueryOwnedSession,
@@ -267,14 +267,21 @@ impl ProjectionHome {
         subject: &str,
         seed: usize,
     ) -> (WorthNetClient, JoinHandle<Result<(), HttpServerError>>) {
+        self.connect_tls(authority.client(subject), seed).await
+    }
+
+    async fn connect_tls(
+        &self,
+        tls: MtlsClientConfig,
+        seed: usize,
+    ) -> (WorthNetClient, JoinHandle<Result<(), HttpServerError>>) {
         let (client, wire) = tokio::io::duplex(2048 + seed % 17);
         let server = self.server.clone();
         let task = tokio::spawn(async move { server.serve_io(wire, PEER).await });
         let io = Fragmented::new(client, Capture::default(), seed);
-        let client =
-            WorthNetClient::connect_io(io, "localhost", authority.client(subject), deadline())
-                .await
-                .unwrap();
+        let client = WorthNetClient::connect_io(io, "localhost", tls, deadline())
+            .await
+            .unwrap();
         (client, task)
     }
 

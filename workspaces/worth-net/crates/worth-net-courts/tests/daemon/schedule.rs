@@ -9,7 +9,7 @@ use std::{
 
 use tokio::{
     sync::Notify,
-    time::{advance, timeout, Instant},
+    time::{advance, resume, Instant},
 };
 use worth_http::facade::{WorthHttpRouter, WorthHttpServer};
 use worth_net::facade::{DaemonAftermathDispatch, DaemonPumpPolicy, WorthNetDaemon};
@@ -19,7 +19,10 @@ use worth_query_host::facade::{
     SessionScheduleWake,
 };
 
-use super::schedule_world::{open, principal, ReadRules, Recurrence};
+use super::{
+    schedule_world::{open, principal, ReadRules, Recurrence},
+    wait_for_pump,
+};
 
 #[tokio::test(start_paused = true)]
 async fn recurring_schedule_wakes_the_daemon_at_its_deadline() {
@@ -85,16 +88,15 @@ async fn recurring_schedule_wakes_the_daemon_at_its_deadline() {
         .build()
         .unwrap();
     let mut daemon = WorthNetDaemon::start(server, principal(), policy).unwrap();
-    ran.notified().await;
+    wait_for_pump(&ran).await;
     time.advance(Duration::from_millis(99)).unwrap();
     advance(Duration::from_millis(99)).await;
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     assert_eq!(recovered.load(Ordering::Relaxed), 3);
     time.advance(Duration::from_millis(1)).unwrap();
     advance(Duration::from_millis(1)).await;
-    timeout(Duration::from_millis(1), fired.notified())
-        .await
-        .expect("recurring schedule wakes at t=100ms");
+    wait_for_pump(&fired).await;
+    assert_eq!(Instant::now() - start, Duration::from_millis(100));
     let rows = monitor
         .try_with_session(|session| {
             session.query(ReadRules {
@@ -104,6 +106,7 @@ async fn recurring_schedule_wakes_the_daemon_at_its_deadline() {
         .unwrap();
     assert_eq!(rows[0].fired_count, 1);
 
+    resume();
     let (report, pump) = daemon
         .graceful_shutdown(Duration::from_secs(2))
         .await

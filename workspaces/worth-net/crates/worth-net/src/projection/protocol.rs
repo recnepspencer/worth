@@ -14,7 +14,10 @@ pub enum ProjectionFreshnessPolicy {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BackpressurePolicy {
+    /// Keep the latest authorized view while the peer is waiting.
     CoalesceLatest,
+    /// Require a fresh snapshot once the number of pending disclosed changes
+    /// exceeds the limit. Only the latest view is retained.
     Lagged { capacity: NonZeroUsize },
 }
 

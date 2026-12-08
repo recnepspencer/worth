@@ -18,3 +18,12 @@ module ReceiptAnchorsLease {
     .then(receive)
     .expect(not(BoundedRevocation))
 }
+
+module HiddenCommitLags {
+  import ProjectionStreamRevocation(MUTANT = "hidden commit lags", COALESCE = false).* from "./ProjectionStreamRevocation"
+
+  run unchangedDisclosureOverflowsTest = init
+    .then(observe(1))
+    .then(observe(1))
+    .expect(state.lagged)
+}

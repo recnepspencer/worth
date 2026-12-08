@@ -1,7 +1,8 @@
 # Projection stream revocation
 
 The model counts a peer sequence only when the delivered view changes. The
-bounded queue can coalesce pending views or end the stream with `Lagged`. A
+bounded buffer retains the latest authorized view. It can coalesce pending
+changes or end the stream with `Lagged` when disclosed changes exceed capacity. A
 signed reply retains the challenge's original deadline across a partition.
 
 ```sh
@@ -9,8 +10,10 @@ python tools/quint/run_quint.py check specs/quint/projection_stream_revocation/P
 python tools/quint/run_quint.py check specs/quint/projection_stream_revocation/ProjectionStreamRevocation.qnt CoalescedProjectionChecked invariant --verify 12
 quint test specs/quint/projection_stream_revocation/ProjectionStreamRevocationMutants.qnt --main=EveryCommitSpendsPeerSequence --backend=typescript
 quint test specs/quint/projection_stream_revocation/ProjectionStreamRevocationMutants.qnt --main=ReceiptAnchorsLease --backend=typescript
+quint test specs/quint/projection_stream_revocation/ProjectionStreamRevocationMutants.qnt --main=HiddenCommitLags --backend=typescript
 WORTH_PROJECTION_TRACE_DIR=/tmp/worth-projection-itf cargo test --locked --manifest-path workspaces/worth-net/Cargo.toml -p worth-net-courts --test http hidden_tenant_commits
 python tools/quint/run_quint.py trace specs/quint/projection_stream_revocation/ProjectionStreamTrace.qnt /tmp/worth-projection-itf/paired-projection.itf.json
+python tools/quint/run_quint.py trace specs/quint/projection_stream_revocation/ProjectionStreamTrace.qnt /tmp/worth-projection-itf/capacity-one-projection.itf.json --module LaggedProjectionTrace
 lean specs/lean/projection_noninterference/ProjectionNonInterference.lean
 python specs/proof_mirror_check.py
 ```

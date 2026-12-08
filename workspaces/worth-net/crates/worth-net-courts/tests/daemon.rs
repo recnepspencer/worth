@@ -8,7 +8,7 @@ use std::{
 
 use tokio::{
     sync::Notify,
-    time::{advance, timeout},
+    time::{advance, resume, timeout, Instant},
 };
 use worth_http::facade::{HttpLimits, JsonBodyExtractor};
 use worth_net::facade::{DaemonPumpPolicy, WorthNetDaemon};
@@ -46,14 +46,15 @@ async fn daemon_parks_without_wakes_and_releases_its_worker_lease_when_drained()
     )
     .unwrap();
 
-    ran.notified().await;
+    wait_for_pump(&ran).await;
     assert_eq!(handle.in_flight(), 1);
     advance(Duration::from_millis(100)).await;
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     daemon.wake();
-    ran.notified().await;
+    wait_for_pump(&ran).await;
     assert_eq!(calls.load(Ordering::Relaxed), 2);
 
+    resume();
     let (report, pump) = timeout(
         Duration::from_secs(5),
         daemon.graceful_shutdown(Duration::from_secs(2)),
@@ -72,6 +73,7 @@ async fn daemon_parks_without_wakes_and_releases_its_worker_lease_when_drained()
 async fn daemon_sweeps_observation_at_the_original_deadline_after_it_starts_late() {
     let time = WorthQueryAdmissionTimeController::new().unwrap();
     time.hold();
+    let start = Instant::now();
     let home = world::observed_home(time.clock());
     let observer = home
         .local_session(world::local_principal(), home.clock())
@@ -101,25 +103,40 @@ async fn daemon_sweeps_observation_at_the_original_deadline_after_it_starts_late
             }
         });
     let mut daemon = WorthNetDaemon::start(server, world::local_principal(), policy).unwrap();
-    ran.notified().await;
+    wait_for_pump(&ran).await;
     time.advance(Duration::from_millis(89)).unwrap();
     advance(Duration::from_millis(89)).await;
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     time.advance(Duration::from_millis(1)).unwrap();
     advance(Duration::from_millis(1)).await;
-    timeout(Duration::from_millis(1), ran.notified())
-        .await
-        .expect("observed TTL wakes at t=150ms");
+    wait_for_pump(&ran).await;
+    assert_eq!(Instant::now() - start, Duration::from_millis(150));
     assert_eq!(calls.load(Ordering::Relaxed), 2);
     let sample = observer
         .try_with_session(|session| session.observed().read::<world::DocumentObserved>(1))
         .unwrap();
     assert!(matches!(sample, ObservedValue::Stale { last_value: 7, .. }));
 
+    resume();
     let (report, pump) = daemon
         .graceful_shutdown(Duration::from_secs(2))
         .await
         .unwrap();
     pump.unwrap();
     assert_eq!(report.in_flight, 0);
+}
+
+// The blocking watchdog keeps paused Tokio time under test control and bounds
+// a missed notification using wall time.
+async fn wait_for_pump(notice: &Notify) {
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let mut watchdog =
+        tokio::task::spawn_blocking(move || wait.recv_timeout(Duration::from_secs(5)));
+    tokio::select! {
+        _ = notice.notified() => {
+            done.send(()).unwrap();
+            watchdog.await.unwrap().unwrap();
+        }
+        result = &mut watchdog => panic!("daemon wake was missed: {result:?}"),
+    }
 }

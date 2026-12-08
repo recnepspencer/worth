@@ -6,12 +6,14 @@ use http_body_util::StreamBody;
 use serde::Serialize;
 use tokio::{
     sync::Notify,
+    task::JoinHandle,
     time::{sleep_until, Instant},
 };
 use worth_http::facade::{HttpStreamResponse, HttpWorkLease, ProblemDetails};
 use worth_query_host::facade::primary_graph::BridgeLiveSubscriptionWake;
 
 use super::{
+    buffer::{BufferedProjection, ProjectionBuffer},
     source::{DisclosedView, ProjectionRefresh, ProjectionRevocationWatcher, SourceClosed},
     ProjectionCursor, ProjectionDiffer, ProjectionFrame, ProjectionFreshnessPolicy,
     ProjectionLease, ProjectionLeaseSigner, ProjectionRevocationReason, ProjectionRoutePolicy,
@@ -25,6 +27,7 @@ pub(super) struct PeerStreamAdmission {
     pub(super) policy: ProjectionRoutePolicy,
     pub(super) scope: [u8; 32],
     pub(super) challenge: [u8; 32],
+    pub(super) credential_expires: std::time::Instant,
     pub(super) freshness: ProjectionFreshnessPolicy,
     pub(super) initial: DisclosedView,
     pub(super) watcher: ProjectionRevocationWatcher,
@@ -38,31 +41,42 @@ pub(super) struct PeerStream {
     signer: Arc<ProjectionLeaseSigner>,
     scope: [u8; 32],
     lease: ProjectionLease,
-    view: DisclosedView,
+    view: Arc<DisclosedView>,
     peer_seq: u64,
-    watcher: Option<ProjectionRevocationWatcher>,
-    wake: Arc<BridgeLiveSubscriptionWake>,
-    authority_wake: Arc<Notify>,
-    generation: u64,
-    transport: HttpWorkLease,
+    buffer: Arc<ProjectionBuffer>,
+    producer: JoinHandle<()>,
     pending: Option<Bytes>,
     expires: Instant,
     heartbeat: Instant,
     heartbeat_interval: Duration,
-    refresh_due: bool,
     ended: bool,
+}
+
+struct ProjectionSource {
+    watcher: Option<ProjectionRevocationWatcher>,
+    wake: Arc<BridgeLiveSubscriptionWake>,
+    authority_wake: Arc<Notify>,
+    generation: u64,
+    expires: Instant,
+    buffer: Arc<ProjectionBuffer>,
+    transport: HttpWorkLease,
 }
 
 impl PeerStream {
     pub(super) fn open(
         admission: PeerStreamAdmission,
     ) -> Result<HttpStreamResponse, ProblemDetails> {
-        let ttl = admission.policy.lease_ttl;
+        let now = Instant::now();
+        let credential_remaining =
+            Instant::from_std(admission.credential_expires).saturating_duration_since(now);
+        if credential_remaining.as_millis() == 0 {
+            return Err(ProblemDetails::unauthenticated());
+        }
+        let ttl = admission.policy.lease_ttl.min(credential_remaining);
         let lease = admission
             .signer
             .sign(admission.challenge, ttl)
             .map_err(|_| ProblemDetails::bad_request())?;
-        let now = Instant::now();
         let expires = now
             .checked_add(ttl)
             .ok_or_else(ProblemDetails::bad_request)?;
@@ -97,22 +111,35 @@ impl PeerStream {
             lease: lease.clone(),
         })
         .map_err(|_| ProblemDetails::bad_request())?;
+        let view = Arc::new(admission.initial);
+        let buffer = Arc::new(ProjectionBuffer::new(
+            view.clone(),
+            admission.policy.backpressure,
+        ));
+        let producer = tokio::spawn(
+            ProjectionSource {
+                watcher: Some(admission.watcher),
+                wake: admission.wake,
+                authority_wake: admission.authority_wake,
+                generation: admission.generation,
+                expires,
+                buffer: buffer.clone(),
+                transport: admission.transport,
+            }
+            .run(),
+        );
         let state = Self {
             signer: admission.signer,
             scope: admission.scope,
             lease,
-            view: admission.initial,
+            view,
             peer_seq,
-            watcher: Some(admission.watcher),
-            wake: admission.wake,
-            authority_wake: admission.authority_wake,
-            generation: admission.generation,
-            transport: admission.transport,
+            buffer,
+            producer,
             pending: Some(initial),
             expires,
             heartbeat,
             heartbeat_interval,
-            refresh_due: false,
             ended: false,
         };
         let body = futures_util::stream::unfold(state, |mut stream| async move {
@@ -135,75 +162,36 @@ impl PeerStream {
             if let Some(initial) = self.pending.take() {
                 return Some(initial);
             }
-            let tick = self.wait_to_refresh().await;
-            let refreshed = self.refresh().await;
-            if Instant::now() >= self.expires {
-                continue;
-            }
-            match refreshed {
-                Ok(refresh) => {
-                    self.refresh_due = refresh.drain_native;
-                    if let Some(next) = refresh.view {
-                        match self.advance(next) {
-                            Ok(Some(frame)) => return Some(frame),
-                            Ok(None) => {}
-                            Err(_) => return Some(self.terminate(SourceClosed::Lagged)),
-                        }
-                    }
+            let buffered = tokio::select! {
+                biased;
+                _ = sleep_until(self.expires) => continue,
+                next = self.buffer.next() => next,
+                _ = sleep_until(self.heartbeat) => {
+                    self.heartbeat = Instant::now() + self.heartbeat_interval;
+                    return wire_frame(&ProjectionFrame::<()>::Heartbeat {
+                        lease: self.lease.clone(),
+                    }).ok();
                 }
-                Err(SourceClosed::Withdraw) => {
-                    self.release_watcher();
+            };
+            match buffered {
+                BufferedProjection::View(next) => match self.advance(next) {
+                    Ok(Some(frame)) => return Some(frame),
+                    Ok(None) => {}
+                    Err(_) => return Some(self.terminate(SourceClosed::Lagged)),
+                },
+                BufferedProjection::Closed(SourceClosed::Withdraw) => {
                     self.ended = true;
-                    return match self.advance(DisclosedView::new()) {
+                    return match self.advance(Arc::default()) {
                         Ok(frame) => frame,
                         Err(_) => Some(self.terminate(SourceClosed::Lagged)),
                     };
                 }
-                Err(closed) => return Some(self.terminate(closed)),
-            }
-            if tick || Instant::now() >= self.heartbeat {
-                self.heartbeat = Instant::now() + self.heartbeat_interval;
-                return wire_frame(&ProjectionFrame::<()>::Heartbeat {
-                    lease: self.lease.clone(),
-                })
-                .ok();
+                BufferedProjection::Closed(closed) => return Some(self.terminate(closed)),
             }
         }
     }
 
-    async fn wait_to_refresh(&mut self) -> bool {
-        if std::mem::take(&mut self.refresh_due) {
-            return false;
-        }
-        tokio::select! {
-            biased;
-            generation = self.wake.changed_since(self.generation) => {
-                self.generation = generation;
-                false
-            }
-            _ = self.authority_wake.notified() => false,
-            _ = sleep_until(self.heartbeat) => true,
-        }
-    }
-
-    async fn refresh(&mut self) -> Result<ProjectionRefresh, SourceClosed> {
-        let mut watcher = self.watcher.take().expect("live projection has a watcher");
-        let deadline = self.expires.into_std();
-        let (watcher, outcome) = self
-            .transport
-            .run_blocking(move || {
-                let outcome = watcher(deadline);
-                (watcher, outcome)
-            })
-            .await
-            .ok_or(SourceClosed::Revoked(
-                ProjectionRevocationReason::Unavailable,
-            ))?;
-        self.watcher = Some(watcher);
-        outcome
-    }
-
-    fn advance(&mut self, next: DisclosedView) -> Result<Option<Bytes>, FrameEncodingDenied> {
+    fn advance(&mut self, next: Arc<DisclosedView>) -> Result<Option<Bytes>, FrameEncodingDenied> {
         let diff = ProjectionDiffer::between(&self.view, &next);
         if diff.is_empty() {
             return Ok(None);
@@ -230,21 +218,78 @@ impl PeerStream {
 
     fn terminate(&mut self, closed: SourceClosed) -> Bytes {
         self.ended = true;
-        self.release_watcher();
-        self.view.clear();
+        self.producer.abort();
+        self.view = Arc::default();
         wire_frame(&terminal_frame(closed)).expect("terminal frame fits")
-    }
-
-    fn release_watcher(&mut self) {
-        if let Some(watcher) = self.watcher.take() {
-            self.transport.release(watcher);
-        }
     }
 }
 
 impl Drop for PeerStream {
     fn drop(&mut self) {
-        self.release_watcher();
+        self.producer.abort();
+    }
+}
+
+impl ProjectionSource {
+    async fn run(mut self) {
+        let mut drain_native = false;
+        loop {
+            if !drain_native && !self.wait_to_refresh().await {
+                return;
+            }
+            match self.refresh().await {
+                Ok(refresh) => {
+                    drain_native = refresh.drain_native;
+                    if let Some(next) = refresh.view {
+                        if !self.buffer.observe(next) {
+                            return;
+                        }
+                    }
+                }
+                Err(closed) => {
+                    self.buffer.close(closed);
+                    return;
+                }
+            }
+        }
+    }
+
+    async fn wait_to_refresh(&mut self) -> bool {
+        tokio::select! {
+            biased;
+            _ = self.transport.draining() => false,
+            _ = sleep_until(self.expires) => false,
+            generation = self.wake.changed_since(self.generation) => {
+                self.generation = generation;
+                true
+            }
+            _ = self.authority_wake.notified() => true,
+        }
+    }
+
+    async fn refresh(&mut self) -> Result<ProjectionRefresh, SourceClosed> {
+        let mut watcher = self.watcher.take().expect("live projection has a watcher");
+        let deadline = self.expires.into_std();
+        let (watcher, outcome) = self
+            .transport
+            .run_blocking(move || {
+                let outcome = watcher(deadline);
+                (watcher, outcome)
+            })
+            .await
+            .ok_or(SourceClosed::Revoked(
+                ProjectionRevocationReason::Unavailable,
+            ))?;
+        self.watcher = Some(watcher);
+        outcome
+    }
+}
+
+impl Drop for ProjectionSource {
+    fn drop(&mut self) {
+        if let Some(watcher) = self.watcher.take() {
+            self.transport.release(watcher);
+        }
     }
 }
 

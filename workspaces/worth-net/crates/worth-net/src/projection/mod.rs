@@ -1,3 +1,4 @@
+mod buffer;
 mod cursor;
 mod differ;
 mod lease;
