@@ -1,6 +1,6 @@
 import Lean
 
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_lifecycle/current_slot_data.rs:109-161 sha256:ad05707dcdc761ce493190e2c743e31178c887be740f6cf89c8b8037062ca377
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/slot_lifecycle/current_slot_data.rs:109-164 sha256:673c44c63763de479d480d2bf0702e3a2560a7e92fb473268673303ea0d86467
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:125-161 sha256:608e1fbd2631016b2e41a76ee9c2ec97762056ad7ce5c733c0e42fb5d28c2647
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:275-292 sha256:12e056b9b20de3ec9c25eda595a599a3b7a298f1003b7dcca2ab3416d05aa13f
 

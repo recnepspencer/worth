@@ -150,6 +150,9 @@ impl<K: RecordKind> CurrentSlotData<'_, K> {
                 .carrier_mut_in(physical, scope)?
                 .expect("existing metadata history");
             if let Some((index, metadata)) = replacement {
+                if let Some(scope) = scope {
+                    scope.consult()?;
+                }
                 history.set_shared_in(index, &mut Some(StorageAllocation::new(metadata)), scope)?;
             }
             if let Some(metadata) = appended {

@@ -3,7 +3,8 @@ import Lean
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:309-319 sha256:3c9f5781aee7c6aa0b31523a9e1442587ea8c00824ffff4275d13f72080adf85
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/node.rs:231-282 sha256:69fd6b30c4aad2c6068081660d94f951365a66bbb743348d1e8e060a36a9b53f
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/value_delta.rs:25-116 sha256:41120b3ed7986b598b6d7e1dc7db6d52f3309d9c1ff1203aa2003725ba172970
--- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/allocation_delta.rs:12-106 sha256:35ffd405b48d922999a4b19062d4dab92485a7b18ee3b60affd3a7e8a18fb165
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/allocation_delta.rs:11-122 sha256:9e2897879944d0f65445952b0630a89cbd537091e9672478cb51a3cffd0e4fcc
+-- proof-mirror: crates/worth-relational-storage/src/storage/substrate/record_arena/arena/allocation_delta.rs:34-89 sha256:c19d5db75b11d2f1c9ae2b092e0ca43599f9d60e232a8ca419921d1fe77e8cb9
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column/selection.rs:4-94 sha256:98c1dd8848ac9f64f356ea5af0fb19af49be20a8d53b5726848bb40faa77b2da
 -- proof-mirror: crates/worth-relational-storage/src/storage/substrate/shared_column.rs:369-378 sha256:be9c5af59f320cf5ea99cfc5b1fc289f86fcc7031a6081d60c0f4b62128f8453
 namespace ColumnPageReuse
@@ -135,5 +136,31 @@ theorem append_prefix_bound (height : Nat) : prefixComparisons height = 32 * (he
 example : (fun i : Nat => if i == 0 then 9 else 3) 0 ≠
     (fun i : Nat => if i == 0 then 1 else 3) 0 := by decide
 
+/-- A changed page contributes its backing plus any separately owned entries.
+    Scalar header columns have no such entries. The Extra column contributes
+    entries through its partition-wide deduplication collector. -/
+def pageAllocations (node : Nat) (entries : List α) (allocation : α → Option Nat) : List Nat :=
+  node :: entries.filterMap allocation
+
+theorem inline_entries_contribute_only_node (node : Nat) (entries : List α)
+    (allocation : α → Option Nat) (inlineOnly : ∀ entry ∈ entries, allocation entry = none) :
+    pageAllocations node entries allocation = [node] := by
+  induction entries with
+  | nil => rfl
+  | cons entry rest ih =>
+      have first := inlineOnly entry (by simp)
+      have remaining : ∀ value ∈ rest, allocation value = none := by
+        intro value membership
+        exact inlineOnly value (by simp [membership])
+      simpa [pageAllocations, first] using ih remaining
+
+def entryReads (visitValues : Bool) (pageEntries : Nat) : Nat :=
+  if visitValues then pageEntries else 0
+
+theorem node_walk_reads_no_leaf_entries (pageEntries : Nat) :
+    entryReads false pageEntries = 0 := rfl
+
+theorem skipping_owned_value_mutant :
+    pageAllocations 7 [2] some ≠ [7] := by decide
 
 end ColumnPageReuse

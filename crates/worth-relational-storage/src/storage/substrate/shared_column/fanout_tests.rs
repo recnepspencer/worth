@@ -196,15 +196,16 @@ fn differing_root_heights_preserve_value_and_allocation_deltas() {
                 column.visit_allocations(false, &mut ids, &mut visit_inline_value);
                 ids.0
             };
-            let mut actual = Owners::default();
-            current.visit_new_allocations(previous, &mut actual, &mut visit_new_inline_value);
-            assert_eq!(
-                actual.0,
-                owners(current)
-                    .difference(&owners(previous))
-                    .copied()
-                    .collect()
-            );
+            let expected: BTreeSet<_> = owners(current)
+                .difference(&owners(previous))
+                .copied()
+                .collect();
+            let mut all_backing = Owners::default();
+            current.visit_new_allocations(previous, &mut all_backing, &mut visit_new_inline_value);
+            assert_eq!(all_backing.0, expected);
+            let mut nodes = Owners::default();
+            current.visit_new_node_allocations(previous, &mut nodes);
+            assert_eq!(nodes.0, expected);
         }
     }
 }
