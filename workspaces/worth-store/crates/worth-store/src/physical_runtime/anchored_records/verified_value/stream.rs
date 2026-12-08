@@ -17,17 +17,17 @@ impl AnchoredValueStream {
     pub(in crate::physical_runtime::anchored_records) fn open(
         reader: &PhysicalRecordReader,
         name: AnchoredRecordName,
-        anchor: RecordAnchor,
+        selected: SelectedRecord,
         limit: Option<u64>,
         request: Option<&worth_execution::ExecutionRequest<'_, '_>>,
     ) -> Result<Self, Failure> {
         check_request(request)?;
-        let mut session = super::open(reader, anchor.record())?;
+        let mut session = super::open(reader, selected.record)?;
         let mut header_bytes = [0; HEADER_BYTES];
         require_filled(&mut session, &mut header_bytes)?;
         let mut record_digest = Sha256::new_with_prefix(header_bytes);
         let header =
-            AnchoredRecordHeader::decode(&header_bytes, name.anchor(), anchor.generation())
+            AnchoredRecordHeader::decode(&header_bytes, name.anchor(), selected.generation)
                 .map_err(Failure::Damaged)?;
         let record_bytes = header
             .member_count
@@ -60,7 +60,7 @@ impl AnchoredValueStream {
             header,
             members,
             remaining: header.payload_bytes,
-            expected_record_digest: anchor.record_payload_sha256(),
+            expected_record_digest: selected.record_sha256,
             record_digest,
             payload_digest: Sha256::new(),
             complete: false,

@@ -36,11 +36,19 @@ still held, so capture briefly held every uncovered frame twice.
 - `read_canonical` cuts each admitted frame into its checkpoint members
   straight away and releases the whole-frame buffer. Canonical output shares
   those pieces instead of copying every frame beside itself.
-- `prepare` stages managed-index chunks after the canonical output and the
-  regions. Staged chunks are durable and an abandoned capture does not return
-  the retained storage they use, so a capture those stages refuse now leaves
-  nothing behind.
+- `prepare` emits managed-index chunks after the canonical output and regions.
+  A refused Directory Home checkpoint aborts the staging session and releases
+  the records it made durable.
 - The on-disk format is unchanged.
+
+Directory Home Complete capture now uses the checkpoint staging session for
+permanent members as well as isolated managed-index chunks. It passes each
+verified canonical piece to the session as it is encoded. The session keeps
+its locator and publication adopts the staged record. The original frame and
+at most one encoded piece remain live during this part of capture. Retained
+captures still own their payloads. `streamed_admission_le_retained` and
+`vector_streamed_keeps_one_piece` model the encoded payload bound. The bound
+excludes the locator roster and other Complete capture data.
 
 ## Run
 

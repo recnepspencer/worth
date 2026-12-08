@@ -25,7 +25,15 @@ after a typed owner-cleanup refusal when the retired branch name has already
 disappeared. The run reports each pending cleanup. Each merged branch currently
 leaves its Signal branch pending, so the default Home refuses the 21st
 retirement with `CleanupCapacityExhausted`; the default of 20 cycles stays
-below that bound. The close line reports the checkpoint refusal, if any.
+below that bound. The profiler requires close to select a checkpoint and
+verifies that cold reopen acknowledges its Native coverage. For the
+large-ingest close and reopen check, set
+`WORTH_PROFILE_DOCUMENTS=20000`, `WORTH_PROFILE_CYCLES=0`, and
+`WORTH_PROFILE_CLOSE_CHECKPOINT_ONLY=1`. That mode defers automatic checkpoint
+cadence and requires the close to cover the previously uncovered Native
+journal tail. It keeps the default 256 MiB maintenance memory limit and uses
+the Host's finite work ceiling for a capture that processes the entire ingest
+in one close.
 
 All measurements are bytes unless marked `ms`. Live and peak heap are
 requested Rust allocation bytes, with peak reset at each stage. RSS and peak

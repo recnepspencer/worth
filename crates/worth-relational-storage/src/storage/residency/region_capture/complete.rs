@@ -4,9 +4,13 @@ pub mod arena;
 pub mod aspects;
 pub mod entity;
 pub mod relation;
+use super::super::checkpoint_capture::complete::CompleteRegionMemberSink;
 use super::super::region_image::{RelationalRegionImage, RelationalRegionImageKind};
 use crate::durability::data::recovery_errors::{DurabilityError, RecoveryFailureClass};
-use crate::durability::data::recovery_stop::RelationalRecoveryStop as Stop;
+use crate::durability::data::{
+    native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as Denial,
+    recovery_stop::RelationalRecoveryStop as Stop,
+};
 use crate::durability::medium::RelationalDurableMemberLocator;
 use crate::storage::data::history_member_directory::RelationalHistoryMemberDirectory;
 use crate::storage::overlay::{PartitionContentCommitment, PartitionState};
@@ -22,17 +26,19 @@ use std::sync::Arc;
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
 
 pub(in crate::internal_port::storage::residency) struct Captured {
-    pub(in crate::internal_port::storage::residency) head:
-        super::super::head_page_members::EncodedPagedHead<ExecutionImmutableBytes>,
-    pub(in crate::internal_port::storage::residency) history:
-        (RelationalDurableMemberLocator, ExecutionImmutableBytes),
-    pub(in crate::internal_port::storage::residency) directory: super::super::SealedRecordDirectory,
+    pub(in crate::internal_port::storage::residency) head: (
+        RelationalDurableMemberLocator,
+        crate::storage::data::region_head_pages::RegionHeadPageRoster,
+    ),
+    pub(in crate::internal_port::storage::residency) history: RelationalDurableMemberLocator,
+    pub(in crate::internal_port::storage::residency) directory:
+        Arc<crate::storage::data::record_directory_pages::PagedRecordDirectory>,
     pub(in crate::internal_port::storage::residency) kind_authority:
         super::super::RelationalRegionKindCommitment,
     pub(in crate::internal_port::storage::residency) history_members:
         Arc<RelationalHistoryMemberDirectory>,
     pub(in crate::internal_port::storage::residency) chunks:
-        super::super::chunked::region_projection::SealedRegionChunks,
+        super::super::chunked::region_placement::RegionChunkPlacement,
 }
 fn invalid(detail: &'static str) -> Stop {
     DurabilityError::new(RecoveryFailureClass::CorruptCheckpoint, detail).into()
@@ -57,15 +63,14 @@ pub(in crate::internal_port::storage::residency) fn capture(
     schema_digest: [u8; 32],
     _symbols: &dyn SymbolTextLookup,
     request: &ExecutionRequest<'_, '_>,
-) -> Result<Captured, Stop> {
+    sink: &mut dyn CompleteRegionMemberSink,
+) -> Result<Captured, Denial> {
     for index in 0..partition.entity_arena.history_prefixes.len() {
         request
             .consult()
             .map_err(|cause| Stop::Request(cause.into()))?;
         if partition.entity_arena.history_prefixes[index].is_some() {
-            return Err(invalid(
-                "Complete emission requires prefix-free Full entity rows",
-            ));
+            return Err(invalid("Complete emission requires prefix-free Full entity rows").into());
         }
     }
     for index in 0..partition.relation_arena.history_prefixes.len() {
@@ -73,9 +78,9 @@ pub(in crate::internal_port::storage::residency) fn capture(
             .consult()
             .map_err(|cause| Stop::Request(cause.into()))?;
         if partition.relation_arena.history_prefixes[index].is_some() {
-            return Err(invalid(
-                "Complete emission requires prefix-free Full relation rows",
-            ));
+            return Err(
+                invalid("Complete emission requires prefix-free Full relation rows").into(),
+            );
         }
     }
     let contracts = aspects::Contracts::capture(schema, request)?;
@@ -112,9 +117,10 @@ pub(in crate::internal_port::storage::residency) fn capture(
         request,
     );
     if let Some(cause) = history_projection.take_stop() {
-        return Err(Stop::Request(cause));
+        return Err(Denial::Request(cause));
     }
-    let history = encoded?;
+    let (history, bytes) = encoded?;
+    sink.emit(history, bytes)?;
     let head_wire = Head {
         kind_projection: &head_projection,
         history_kind_projection: &history_projection,
@@ -137,7 +143,7 @@ pub(in crate::internal_port::storage::residency) fn capture(
         .take_stop()
         .or_else(|| history_projection.take_stop())
     {
-        return Err(Stop::Request(cause));
+        return Err(Denial::Request(cause));
     }
     let head = paged(
         lane,
@@ -146,6 +152,7 @@ pub(in crate::internal_port::storage::residency) fn capture(
         encoded?,
         commitment,
         request,
+        sink,
     )?;
     let directory = lane
         .recover(request, |lane, work| {
@@ -155,13 +162,15 @@ pub(in crate::internal_port::storage::residency) fn capture(
         })
         .map_err(|error| error.into_failure(partition.partition_id))?;
     let directory = directory
-        .seal(lane, request)
+        .emit_pages(lane, request, sink)
         .map_err(|error| error.into_failure(partition.partition_id))?;
     let chunks = lane
         .recover(request, |_lane, work| {
-            super::super::chunked::region_projection::seal_region_chunks(
+            super::super::chunked::region_projection::emit_region_chunks(
                 partition,
-                &mut |units, bytes| work.prepare(units, bytes),
+                // The sink admits each payload for its actual lifetime.
+                &mut |units, _| work.prepare(units, 0),
+                sink,
             )
         })
         .map_err(|error| -> Stop {
@@ -202,20 +211,29 @@ fn paged(
     logical: (RelationalDurableMemberLocator, ExecutionImmutableBytes),
     commitment: &PartitionContentCommitment,
     request: &ExecutionRequest<'_, '_>,
-) -> Result<super::super::head_page_members::EncodedPagedHead<ExecutionImmutableBytes>, Stop> {
+    sink: &mut dyn CompleteRegionMemberSink,
+) -> Result<
+    (
+        RelationalDurableMemberLocator,
+        crate::storage::data::region_head_pages::RegionHeadPageRoster,
+    ),
+    Denial,
+> {
     let bytes = logical.1.as_ref();
     let payload = bytes
         .get(super::super::region_image::MAGIC.len() + 39..)
         .ok_or_else(|| invalid("streamed head frame is truncated"))?;
     let head: super::super::region_image::RegionHeadImage = rmp_serde::from_slice(payload)
         .map_err(|_| invalid("streamed head frame does not decode"))?;
-    super::super::head_page_members::encode_paged_head_for_request(
+    drop(logical);
+    super::super::head_page_members::emit_paged_head_for_request(
         lane,
         partition_id,
         schema_digest,
         head,
         commitment,
         request,
+        sink,
     )
 }
 

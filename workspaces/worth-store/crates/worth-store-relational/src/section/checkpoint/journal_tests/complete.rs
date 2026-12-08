@@ -15,33 +15,53 @@ fn serial_request() -> SerialRequest {
 /// The one production preparation: the Home admission image is sealed from the
 /// actual capture, then bound with the caller's World companion. This layer
 /// owns no World, so the coordinates and companion are opaque fixture values.
-/// These sections declare no managed index, so their capture stages nothing
-/// and the session is released unused.
-fn prepare_home_section(
+fn stage_home_section(
     preparation: &crate::RelationalSectionCompleteCheckpointPreparation,
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
-) -> Result<crate::PreparedCompleteRelationalSection, Denial> {
+) -> Result<
+    (
+        crate::PreparedCompleteRelationalSection,
+        crate::RelationalCheckpointStaging,
+    ),
+    Denial,
+> {
     let records = serving.anchored_records().unwrap();
     let mut staging = crate::RelationalCheckpointStaging::begin(
         &records,
-        AnchoredRecordName::new("home.checkpoint.staging").unwrap(),
+        AnchoredRecordName::new("home.checkpoint").unwrap(),
         0,
         worth_store_testkit_store::fixture::placement(),
         PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
     )
     .unwrap();
-    let captured = preparation.prepare_home(
-        worth_foundational::facade::HomeIdentity::from_observed_bytes([7; 16]).unwrap(),
-        [1, 0, 0],
-        [9; 32],
-        &mut staging,
-        &records,
-        execution,
-    )?;
-    assert_eq!(staging.staged_chunks().len(), 0);
-    staging.abort(&records).unwrap();
-    captured.bind_home_admission_section(b"world-companion", execution)
+    let prepared = preparation
+        .prepare_home(
+            worth_foundational::facade::HomeIdentity::from_observed_bytes([7; 16]).unwrap(),
+            [1, 0, 0],
+            [9; 32],
+            &mut staging,
+            &records,
+            execution,
+        )
+        .and_then(|captured| captured.bind_home_admission_section(b"world-companion", execution));
+    match prepared {
+        Ok(prepared) => Ok((prepared, staging)),
+        Err(denial) => {
+            staging.abort(&records).unwrap();
+            Err(denial)
+        }
+    }
+}
+
+fn prepare_home_section(
+    preparation: &crate::RelationalSectionCompleteCheckpointPreparation,
+    serving: &ServingPhysicalRuntime,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<crate::PreparedCompleteRelationalSection, Denial> {
+    let (prepared, staging) = stage_home_section(preparation, serving, execution)?;
+    staging.abort(&serving.anchored_records().unwrap()).unwrap();
+    Ok(prepared)
 }
 
 fn section(
@@ -106,7 +126,7 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
     let serial = serial_request();
     let execution = &ExecutionRequest::serial(&serial);
     let (_directory, section, selected) = section(execution);
-    let prepared = prepare_home_section(
+    let (prepared, mut staging) = stage_home_section(
         &section.complete_checkpoint_preparation(),
         &section.serving,
         execution,
@@ -130,16 +150,20 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
         Denial::Acknowledgement(Ack::SelectionNotKnown)
     ));
     *selected.subject.lock().unwrap() = prepared.publication_subject().cloned();
-    let (members, member_memory) = prepared.prepare_members(&[], execution).unwrap();
+    let (members, member_memory) = prepared
+        .prepare_staged_members(&[], &staging, execution)
+        .unwrap();
     assert!(
         !members.is_empty(),
         "the actual original canonical frame is a selected member"
     );
-    let published = section
-        .serving
-        .anchored_records()
-        .unwrap()
-        .publish(
+    assert_eq!(staging.staged_chunks().len(), members.len());
+    assert!(members
+        .iter()
+        .all(|member| matches!(member, AnchoredRecordMember::Staged { .. })));
+    let published = staging
+        .finalize(
+            &section.serving.anchored_records().unwrap(),
             AnchoredRecordPublication::new(
                 AnchoredRecordName::new("home.checkpoint").unwrap(),
                 0,
@@ -171,6 +195,73 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
     );
     drop(member_memory);
     drop(prepared);
+}
+
+#[test]
+fn cancelled_complete_capture_releases_the_staged_prefix_and_can_retry() {
+    use worth_execution::ExecutionImmutableBytes;
+    use worth_relational::facade::durability::{
+        RelationalCheckpointMemberKind, RelationalCheckpointMemberPlacement,
+        RelationalCheckpointMemberRefusal, RelationalCheckpointMemberSink,
+        RelationalDurableMemberLocator, RelationalNativeCheckpointCaptureDenial,
+    };
+
+    struct CancelAfterMember<'a> {
+        staging: &'a mut dyn RelationalCheckpointMemberSink,
+        cancellation: &'a CancellationSource,
+    }
+
+    impl RelationalCheckpointMemberSink for CancelAfterMember<'_> {
+        fn place(
+            &mut self,
+            kind: RelationalCheckpointMemberKind,
+            locator: RelationalDurableMemberLocator,
+            bytes: ExecutionImmutableBytes,
+        ) -> Result<(), RelationalCheckpointMemberRefusal> {
+            self.staging.place(kind, locator, bytes)?;
+            self.cancellation.cancel();
+            Ok(())
+        }
+    }
+
+    let live = serial_request();
+    let live = ExecutionRequest::serial(&live);
+    let (_directory, section, _) = section(&live);
+    let preparation = section.complete_checkpoint_preparation();
+    let records = section.serving.anchored_records().unwrap();
+    let mut staging = crate::RelationalCheckpointStaging::begin(
+        &records,
+        AnchoredRecordName::new("home.checkpoint").unwrap(),
+        0,
+        worth_store_testkit_store::fixture::placement(),
+        PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
+    )
+    .unwrap();
+    let cancellation = CancellationSource::new();
+    let serial =
+        SerialRequest::from_memory(SerialMemoryBudget::new(None), cancellation.token(), None);
+    let result = preparation.capture_native(
+        &ExecutionRequest::serial(&serial),
+        RelationalCheckpointMemberPlacement::Streamed(&mut CancelAfterMember {
+            staging: &mut staging.capture_sink(&records),
+            cancellation: &cancellation,
+        }),
+    );
+    let Err(Denial::Capture(RelationalNativeCheckpointCaptureDenial::Request(cause))) = result
+    else {
+        panic!("capture must stop on the invoking request after the first staged member");
+    };
+    assert!(matches!(
+        cause,
+        worth_relational::facade::transactions::RelationalExecutionDenialCause::Cancelled
+    ));
+    assert_eq!(staging.staged_chunks().len(), 1);
+    assert!(matches!(
+        staging.abort(&records).unwrap(),
+        worth_store::physical_runtime::AnchoredRecordStagingReclamation::Released { .. }
+    ));
+    let retried = prepare_home_section(&preparation, &section.serving, &live).unwrap();
+    assert_eq!(retried.covered().0, 1);
 }
 
 #[test]

@@ -21,6 +21,6 @@ impl FullVerificationImage<'_> {
         identity: &Arc<RecordedSettlementIdentity>,
         fallback_witness: Option<&SealedNativeOutputWitness>,
     ) -> Result<FullVerificationDecision, FullVerificationStop> {
-        Self::verify_root(self, request_execution, identity, fallback_witness)
+        self.verify_root_evidence(request_execution, identity, fallback_witness, None)
     }
 }

@@ -9,6 +9,63 @@ const TAIL: u64 = 4 * WAL_SEGMENT;
 const CHUNK: usize = 700 * KIB;
 
 #[test]
+fn staged_writes_retire_retry_bindings_below_wal_pressure() {
+    let directory = tempfile::tempdir().unwrap();
+    let limit = 24;
+    let serving = initialize_with_binding_limit(directory.path(), limit);
+    let records = serving.anchored_records().unwrap();
+    let mut session = records
+        .begin_staging(target(), 0, placement(), deadline())
+        .unwrap();
+    let mut members = Vec::new();
+    let mut linked_frame_bytes = None;
+    // Even one binding per member would overflow this policy without
+    // retirement. Their bytes stay below one WAL segment of actual appends.
+    for seed in 0..=limit as u8 {
+        assert!(!serving.physical_retention_checkpoint_due());
+        let member = session
+            .stage(&records, inline_member(seed, 32), None)
+            .unwrap_or_else(|failure| panic!("stage {seed} failed: {failure:?}"));
+        members.push(AnchoredRecordMember::Staged { member });
+        if seed > 0 {
+            // Read the selected record's encoded length after each step. The
+            // linked frame reads its predecessor and new chunk in fixed space.
+            let ledger = records.ledger(&records.reader().unwrap()).unwrap().unwrap();
+            let bytes = ledger.frame().length();
+            assert_eq!(bytes, *linked_frame_bytes.get_or_insert(bytes));
+        }
+    }
+    assert!(
+        serving
+            .record_submission()
+            .wal_observation()
+            .unwrap()
+            .appended_bytes()
+            < 16 << 20
+    );
+    assert!(records.read(target(), 1 << 20).unwrap().is_none());
+    let published = session
+        .finalize(&records, value(0, b"checkpoint", members))
+        .unwrap();
+    assert_eq!(published.members().len(), limit as usize + 1);
+    drop(serving.close());
+
+    let reopened = reopen_with_binding_limit(directory.path(), limit);
+    let records = reopened.anchored_records().unwrap();
+    let value = records.read(target(), 1 << 20).unwrap().unwrap();
+    assert_eq!(value.members(), published.members());
+    for (seed, locator) in value.members().iter().enumerate() {
+        assert_eq!(
+            records.read_member(target(), *locator, 1 << 20).unwrap(),
+            bytes(seed as u8, 32)
+        );
+    }
+    records
+        .publish(super::fixture::value(1, b"accepted after reopen", vec![]))
+        .unwrap();
+}
+
+#[test]
 fn staged_writes_reclaim_old_redo_before_crossing_the_retained_growth_limit() {
     let directory = tempfile::tempdir().unwrap();
     let serving = initialize_with_wal(directory.path(), (WAL_SEGMENT, TAIL));

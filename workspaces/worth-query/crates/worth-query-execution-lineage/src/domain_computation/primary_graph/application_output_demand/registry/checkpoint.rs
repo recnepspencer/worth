@@ -187,7 +187,7 @@ impl WorthQueryOutputProgress {
         output
     }
 
-    pub fn owns_checkpoint(&self, checkpoint: &WorthQueryOutputCheckpoint) -> bool {
+    pub(crate) fn owns_checkpoint(&self, checkpoint: &WorthQueryOutputCheckpoint) -> bool {
         self.generation
             .as_ref()
             .is_some_and(|generation| generation.same(&checkpoint.generation()))

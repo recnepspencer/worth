@@ -88,6 +88,7 @@ pub(crate) fn capture(
             entry.position,
             artifact.into_bytes(),
             &mut payloads,
+            &mut crate::durability::data::RelationalCheckpointMemberPlacement::Retained,
             request,
         )?);
     }

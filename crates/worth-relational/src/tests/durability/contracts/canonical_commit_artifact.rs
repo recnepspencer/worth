@@ -374,7 +374,7 @@ fn complete_capture_of_a_large_resident_commit_needs_less_memory_than_decoding_i
                     current_members: &[],
                     source: None,
                 },
-                crate::durability::data::RelationalIsolatedMemberPlacement::Retained,
+                crate::durability::data::RelationalCheckpointMemberPlacement::Retained,
             )
             .is_ok()
     });

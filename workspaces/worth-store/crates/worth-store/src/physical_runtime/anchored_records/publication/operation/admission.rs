@@ -103,7 +103,10 @@ impl AnchoredRecords<'_> {
         if publication.payload.is_empty() {
             return Err(Failure::EmptyPayload.into());
         }
-        let ledger_step = matches!(publication.staging, Some(StagingRole::Ledger));
+        let ledger_step = matches!(
+            publication.staging,
+            Some(StagingRole::LedgerAppend | StagingRole::LedgerClear(_))
+        );
         if (publication.name == ledger_name()) != ledger_step {
             return Err(Failure::Staging(AnchoredRecordStagingRefusal::ReservedLedger).into());
         }
@@ -146,7 +149,8 @@ impl AnchoredRecords<'_> {
             publication.expected_generation,
             payload,
             &members,
-            publication.staging.as_ref(),
+            publication.staging,
+            interruption.as_deref(),
         )? {
             CurrentDecision::AlreadyPublished(membership) => {
                 return Ok(AnchoredRecordPublicationStart::AlreadyPublished(

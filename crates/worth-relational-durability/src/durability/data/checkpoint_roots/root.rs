@@ -1,3 +1,4 @@
+use super::super::RelationalCheckpointContent;
 use serde::{Deserialize, Serialize};
 use std::{alloc::Layout, sync::Arc};
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
@@ -13,7 +14,7 @@ pub struct RootData {
     pub recorded_components: Vec<RelationalBranchBasisDescriptor>,
     pub schema_carrier_digest: [u8; 32],
     pub regions: Vec<RelationalCheckpointRegion>,
-    pub content: Vec<super::super::RelationalCheckpointContent>,
+    pub content: Vec<RelationalCheckpointContent>,
     #[serde(skip)]
     _memory: Option<ExecutionMemoryReservation>,
     #[serde(skip)]
@@ -152,7 +153,10 @@ impl PreparedCheckpointRoot {
     pub(crate) fn finish(
         self,
         schema_carrier_digest: [u8; 32],
-        content: crate::durability::checkpoints::content::root_capture::CapturedRootContent,
+        content: (
+            Vec<RelationalCheckpointContent>,
+            Option<ExecutionMemoryReservation>,
+        ),
     ) -> Result<RelationalCheckpointRoot, Cause> {
         if self.regions.len() != self.expected_regions {
             return Err(Cause::ChargedBytesOverflow);
@@ -162,9 +166,9 @@ impl PreparedCheckpointRoot {
             recorded_components: self.components,
             schema_carrier_digest,
             regions: self.regions,
-            content: content.rows,
+            content: content.0,
             _memory: self.memory,
-            _content_memory: content.memory,
+            _content_memory: content.1,
         })))
     }
 }

@@ -52,7 +52,6 @@ impl AnchoredRecords<'_> {
     ) -> Result<(AnchoredRecordStagingReclamation, u64), Failure> {
         let reader = self.reader().map_err(Failure::Read)?;
         let ledger = self.ledger(&reader).map_err(Failure::Read)?;
-        drop(reader);
         let still_owned = |generation: u64, owns: bool| {
             owned.is_none_or(|(_, expected)| expected == generation && owns)
         };
@@ -72,7 +71,11 @@ impl AnchoredRecords<'_> {
                 ledger.generation(),
             ));
         }
-        let records = ledger.released_except(&BTreeSet::new()).len();
+        let released = ledger
+            .roster(&reader, None)?
+            .released_except(&BTreeSet::new());
+        drop(reader);
+        let records = released.len();
         let publication = AnchoredRecordPublication::new(
             ledger_name(),
             ledger.generation(),
@@ -80,7 +83,7 @@ impl AnchoredRecords<'_> {
             placement,
             deadline,
         )
-        .with_staging_role(StagingRole::Ledger);
+        .with_staging_role(StagingRole::LedgerClear(released));
         let receipt = self.publish(publication).map_err(|failure| match failure {
             Failure::GenerationConflict { .. } => Failure::Staging(Refusal::Superseded),
             failure => failure,

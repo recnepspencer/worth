@@ -3,6 +3,7 @@
 //! An allocator unchanged since it reopened carries its checkpoint pages:
 //! as carried members when the destination already holds them, otherwise
 //! by copying their exact bytes. A changed allocator encodes new pages.
+use super::permanent_members::PermanentMembers;
 use crate::durability::data::*;
 use contracts::durability::data::native_checkpoint_capture_denial::{
     array_capture_stop, capture_stop, RelationalNativeCheckpointCaptureDenial as Denial,
@@ -16,18 +17,16 @@ use worth_relational_storage::internal_port::runtime::state::subsystems::record_
 use worth_relational_storage::internal_port::storage::data::record_identity_pages::{
     encode_record_identity, PagedRecordIdentity,
 };
-use worth_relational_storage::internal_port::storage::residency::chunked::cold_member_port::CollectedMembers;
 
 pub(super) fn capture(
     identity: &FrozenRecordIdentity,
     destination: &[RelationalDurableMemberLocator],
-    members: &mut ExecutionOrderedMap<RelationalDurableMemberLocator, RelationalCheckpointMember>,
+    members: &mut PermanentMembers<'_, '_, '_, '_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<PagedRecordIdentity, Denial> {
-    let (paged, pages) = match identity {
+    match identity {
         FrozenRecordIdentity::Resident(state) => {
-            let mut sink = CollectedMembers::default();
-            let paged = encode_record_identity(state, &mut sink).map_err(|cause| {
+            let paged = encode_record_identity(state, members).map_err(|cause| {
                 capture_stop(
                     DurabilityError::new(
                         RecoveryFailureClass::CorruptCheckpoint,
@@ -35,17 +34,8 @@ pub(super) fn capture(
                     )
                     .into(),
                 )
-            })?;
-            let mut pages = Vec::with_capacity(sink.members.len());
-            for (locator, bytes) in sink.members {
-                contracts::execution::request_custody::check_request(request)
-                    .map_err(Denial::Request)?;
-                pages.push(RelationalCheckpointMember::New {
-                    locator,
-                    bytes: request_bytes(&bytes, request)?,
-                });
-            }
-            (paged, pages)
+            });
+            members.page_result(paged)
         }
         FrozenRecordIdentity::Carried(base) => {
             let mut held = ExecutionOrderedMap::default();
@@ -55,11 +45,13 @@ pub(super) fn capture(
                         capture_stop(contracts::durability::data::recovery_stop::map_stop(cause))
                     })?;
             }
-            let mut pages = Vec::with_capacity(base.paged().pages.len());
             for &locator in &base.paged().pages {
                 contracts::execution::request_custody::check_request(request)
                     .map_err(Denial::Request)?;
-                pages.push(if held.contains_key(&locator) {
+                if members.contains(&locator) {
+                    continue;
+                }
+                let member = if held.contains_key(&locator) {
                     RelationalCheckpointMember::Carried { locator }
                 } else {
                     let bytes = base.page_bytes(locator).map_err(|cause| {
@@ -75,22 +67,12 @@ pub(super) fn capture(
                         locator,
                         bytes: request_bytes(&bytes, request)?,
                     }
-                });
+                };
+                members.record(member)?;
             }
-            (base.paged().clone(), pages)
-        }
-    };
-    for member in pages {
-        let locator = member.locator();
-        if members.get(&locator).is_none() {
-            members
-                .insert_cloned_native_for_request(&locator, &member, *request)
-                .map_err(|cause| {
-                    capture_stop(contracts::durability::data::recovery_stop::map_stop(cause))
-                })?;
+            Ok(base.paged().clone())
         }
     }
-    Ok(paged)
 }
 
 fn request_bytes(

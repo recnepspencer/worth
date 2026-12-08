@@ -45,7 +45,7 @@ Only physical retirement advances the retired totals.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/reclaim.rs:224-241 sha256:b80e13bdef0cb18acfbc527b1f8bc51aba016f22ac035a395a2628e5da8f5f11
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/displaced_retirement/arena_retirement.rs:83-101 sha256:35095a04da92bb1cefdcb0ca19a1c2a1020e0c7be0be0a25911cf81b14cf4a8f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:55-126 sha256:3a98a89827fc8976fbfc967db6937751a17393039df76dbe1f2861388e112d51
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/retirement.rs:99-129 sha256:ab5119430514085d166daaba047da9551a012245c296b8d8d0d8f52c8706954e
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/retirement.rs:99-131 sha256:80f4122d32d985e1802f86c725aa603b9e3d28c70ceba904b1fa8cf23d19498a
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/superseded_inline.rs:56-85 sha256:ff1288f60390a25edc0a7dd5c06dba2646421ee9e30fd9ea3e66e199480f1d3f
 
 namespace ReclaimSliceBounds
@@ -91,6 +91,19 @@ inductive Denial | absent | protectedRoot | waiting | arenaIndexCapacity | fatal
 
 inductive ReclaimEnd | drained | budgetExhausted | denied (denial : Denial)
   deriving DecidableEq, Repr
+
+/-- With no discovery failure, the retirement hold can stop retirement
+without stopping discovery of the remaining superseded generations. -/
+def reclaimEndAfterDiscovery (pending : Bool) (retirement : ReclaimEnd) : ReclaimEnd :=
+  if pending then
+    match retirement with
+    | .drained | .denied .protectedRoot => .budgetExhausted
+    | other => other
+  else retirement
+
+theorem protected_retirement_keeps_pending_discovery_runnable :
+    reclaimEndAfterDiscovery true (.denied .protectedRoot) = .budgetExhausted ∧
+    reclaimEndAfterDiscovery false (.denied .protectedRoot) = .denied .protectedRoot := by decide
 
 inductive Slice
   | repack (generations : Nat)

@@ -146,17 +146,11 @@ impl ServingPhysicalRuntime {
         self.physical_work_lifecycle().cancel(consumer)
     }
 
-    /// Returns `(live_bindings, current_generation_bindings)` held against the
-    /// policy's live-binding limit.
-    pub fn idempotency_binding_counts(&self) -> (u64, u64) {
-        let Ok(parts) = self.admit_parts() else {
-            return (0, 0);
-        };
-        let (live, current) = parts.durability.idempotency_binding_counts();
-        (
-            u64::try_from(live).unwrap_or(u64::MAX),
-            u64::try_from(current).unwrap_or(u64::MAX),
-        )
+    /// Whether physical checkpoint cadence should advance idempotency
+    /// binding retention before admitting more mutations.
+    pub fn idempotency_binding_checkpoint_due(&self) -> bool {
+        self.admit_parts()
+            .is_ok_and(|parts| parts.durability.idempotency_binding_checkpoint_due())
     }
 
     /// True when closed WAL segments can be reclaimed by a physical checkpoint

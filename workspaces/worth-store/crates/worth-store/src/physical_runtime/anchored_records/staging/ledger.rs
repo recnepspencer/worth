@@ -1,12 +1,6 @@
-//! The staging ledger: one Store-owned anchored value whose member table
-//! lists every record staging wrote and has not yet released.
-//!
-//! Its members are the staged chunks and the ledger's own superseded frames,
-//! carried forward by each stage; its selected record is the latest frame.
-//! The ledger's payload names the session that owns it. Every record the
-//! ledger reaches is listed by no other anchor's value, so releasing the
-//! ledger's records, less those a finalized value adopts in the same root
-//! step, never releases a live member.
+//! The staging ledger's selected frame and authenticated predecessor chain.
+//! Every append writes a fixed-size table. Only finalization and abandoned
+//! session cleanup walk the chain under a protected root.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -14,8 +8,14 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::PersistedRecordIdentity;
 
-use super::super::membership::ValueMembership;
-use super::super::{AnchoredRecordMemberLocator, AnchoredRecordName, AnchoredRecords};
+use super::super::frame::AnchoredRecordHeader;
+use super::super::membership::{SelectedRecord, ValueMembership};
+use super::super::verified_value::{read_verified_selected, PayloadRetention};
+use super::super::{
+    AnchoredRecordDamage, AnchoredRecordMemberLocator, AnchoredRecordName,
+    AnchoredRecordPublicationFailure, AnchoredRecordReadFailure, AnchoredRecords,
+    MAXIMUM_ANCHORED_RECORD_MEMBERS,
+};
 use super::member::StagingToken;
 use crate::physical_runtime::{PhysicalRecordId, PhysicalRecordReader, RuntimeIdentity};
 
@@ -24,6 +24,7 @@ const LEDGER_NAME: &str = "store.anchored-staging";
 
 /// The payload of a ledger no session owns.
 pub(super) const EMPTY_LEDGER_PAYLOAD: &[u8] = b"worth.store.anchored-staging.empty.v1";
+pub(super) const MAXIMUM_STAGED_CHUNKS: usize = MAXIMUM_ANCHORED_RECORD_MEMBERS / 2;
 
 pub(in crate::physical_runtime::anchored_records) fn ledger_name() -> AnchoredRecordName {
     AnchoredRecordName::new(LEDGER_NAME).expect("the staging ledger name is well formed")
@@ -37,7 +38,7 @@ pub(super) fn session_descriptor(
     expected_generation: u64,
 ) -> (Vec<u8>, StagingToken) {
     let mut descriptor = Vec::with_capacity(64);
-    descriptor.extend_from_slice(b"worth.store.anchored-staging.session.v1");
+    descriptor.extend_from_slice(b"worth.store.anchored-staging.session.v2");
     descriptor.extend_from_slice(&runtime.get().to_le_bytes());
     descriptor.extend_from_slice(&ordinal.to_le_bytes());
     descriptor.push(target.as_str().len() as u8);
@@ -48,11 +49,11 @@ pub(super) fn session_descriptor(
 }
 
 /// The ledger value the anchor selects in one protected root.
-pub(in crate::physical_runtime::anchored_records) struct LedgerValue {
-    pub(super) value: Arc<ValueMembership>,
+pub(in crate::physical_runtime::anchored_records) struct LedgerHead {
+    value: Arc<ValueMembership>,
 }
 
-impl LedgerValue {
+impl LedgerHead {
     pub(super) fn generation(&self) -> u64 {
         self.value.selected.generation
     }
@@ -62,15 +63,11 @@ impl LedgerValue {
         *self.value.header.payload_sha256.bytes() == token.0
     }
 
-    /// The selected frame as a locator, so the next stage can carry it.
+    /// The selected frame as a locator, so the next stage can link to it.
     pub(in crate::physical_runtime::anchored_records) fn frame(
         &self,
     ) -> AnchoredRecordMemberLocator {
-        AnchoredRecordMemberLocator::new(
-            PhysicalRecordId::from_persisted(self.value.selected.record),
-            self.value.selected.record_sha256,
-            self.value.header.record_bytes(),
-        )
+        frame_locator(self.value.selected, self.value.header)
     }
 
     /// Whether any record but the frame of an empty ledger remains staged.
@@ -78,12 +75,90 @@ impl LedgerValue {
         !self.value.members.is_empty()
     }
 
-    pub(super) fn members(&self) -> &[AnchoredRecordMemberLocator] {
-        &self.value.members
+    /// Verify the entire chain before planning to move or release any route.
+    /// Every predecessor must be the adjacent generation at the same anchor
+    /// and belong to the same session, except for the initial empty frame.
+    pub(super) fn roster(
+        &self,
+        reader: &PhysicalRecordReader,
+        interruption: Option<&worth_execution::ExecutionInterruptionView>,
+    ) -> Result<LedgerRoster, AnchoredRecordPublicationFailure> {
+        use crate::physical_runtime::anchored_publication::check_request;
+        use AnchoredRecordPublicationFailure::{Interrupted, Read};
+
+        let token = self.value.header.payload_sha256;
+        let empty: [u8; 32] = Sha256::digest(EMPTY_LEDGER_PAYLOAD).into();
+        let mut generation = self.generation();
+        let mut roster = LedgerRoster {
+            chunks: BTreeSet::new(),
+            frames: vec![self.frame()],
+        };
+        let mut previous = roster
+            .add_frame(generation, &self.value.members)
+            .map_err(Read)?;
+        while let Some(frame) = previous {
+            check_request(interruption).map_err(Interrupted)?;
+            // A frame with a predecessor is admitted only above generation one.
+            generation -= 1;
+            let selected = SelectedRecord {
+                record: frame.record().persisted(),
+                record_sha256: frame.sha256(),
+                generation,
+            };
+            let value = read_verified_selected(
+                reader,
+                ledger_name(),
+                selected,
+                PayloadRetention::DigestOnly,
+                None,
+            )
+            .map_err(Read)?;
+            if value.header.record_bytes() != frame.length() {
+                return Err(Read(damaged()));
+            }
+            roster.frames.push(frame);
+            if value.members.is_empty() && *value.header.payload_sha256.bytes() == empty {
+                break;
+            }
+            if value.header.payload_sha256 != token || value.members.is_empty() {
+                return Err(Read(damaged()));
+            }
+            previous = roster.add_frame(generation, &value.members).map_err(Read)?;
+        }
+        Ok(roster)
+    }
+}
+
+pub(super) struct LedgerRoster {
+    chunks: BTreeSet<AnchoredRecordMemberLocator>,
+    frames: Vec<AnchoredRecordMemberLocator>,
+}
+
+impl LedgerRoster {
+    pub(super) fn lists(&self, locator: &AnchoredRecordMemberLocator) -> bool {
+        self.chunks.contains(locator)
     }
 
-    pub(super) fn lists(&self, locator: &AnchoredRecordMemberLocator) -> bool {
-        self.value.lists(locator)
+    fn add_frame(
+        &mut self,
+        generation: u64,
+        members: &[AnchoredRecordMemberLocator],
+    ) -> Result<Option<AnchoredRecordMemberLocator>, AnchoredRecordReadFailure> {
+        let (previous, chunk) = match members {
+            [] => return Ok(None),
+            [chunk] if generation == 1 => (None, chunk),
+            [previous, chunk] if generation > 1 => (Some(*previous), chunk),
+            _ => return Err(damaged()),
+        };
+        if self.chunks.len() >= MAXIMUM_STAGED_CHUNKS || !self.chunks.insert(*chunk) {
+            return Err(damaged());
+        }
+        Ok(previous)
+    }
+
+    #[cfg(test)]
+    pub(super) fn records(&self) -> impl Iterator<Item = AnchoredRecordMemberLocator> + '_ {
+        self.chunks.iter().chain(&self.frames).copied()
     }
 
     /// Every record the ledger reaches less `adopted` (sorted, unique).
@@ -91,16 +166,30 @@ impl LedgerValue {
         &self,
         adopted: &BTreeSet<PersistedRecordIdentity>,
     ) -> Vec<PersistedRecordIdentity> {
-        self.value
-            .members
+        self.chunks
             .iter()
+            .chain(&self.frames)
             .map(|member| member.record().persisted())
-            .chain(std::iter::once(self.value.selected.record))
             .filter(|record| !adopted.contains(record))
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect()
     }
+}
+
+fn frame_locator(
+    selected: SelectedRecord,
+    header: AnchoredRecordHeader,
+) -> AnchoredRecordMemberLocator {
+    AnchoredRecordMemberLocator::new(
+        PhysicalRecordId::from_persisted(selected.record),
+        selected.record_sha256,
+        header.record_bytes(),
+    )
+}
+
+fn damaged() -> AnchoredRecordReadFailure {
+    AnchoredRecordReadFailure::Damaged(AnchoredRecordDamage::MalformedMemberTable)
 }
 
 impl AnchoredRecords<'_> {
@@ -109,12 +198,12 @@ impl AnchoredRecords<'_> {
     pub(in crate::physical_runtime::anchored_records) fn ledger(
         &self,
         reader: &PhysicalRecordReader,
-    ) -> Result<Option<LedgerValue>, super::super::AnchoredRecordReadFailure> {
+    ) -> Result<Option<LedgerHead>, AnchoredRecordReadFailure> {
         let name = ledger_name();
         let Some(anchor) = self.current_anchor(reader, name) else {
             return Ok(None);
         };
         let value = self.membership(reader, name, anchor)?;
-        Ok(Some(LedgerValue { value }))
+        Ok(Some(LedgerHead { value }))
     }
 }

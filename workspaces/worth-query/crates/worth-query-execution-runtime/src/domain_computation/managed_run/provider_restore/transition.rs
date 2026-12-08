@@ -101,7 +101,7 @@ pub fn restore(
 }
 
 impl WorthQueryManagedGraphRestorePending {
-    pub fn checkpoint_evidence(
+    pub(crate) fn checkpoint_evidence(
         &self,
     ) -> &crate::domain_computation::WorthQueryProviderCheckpointEvidence {
         self.retained.checkpoint_evidence()

@@ -209,7 +209,7 @@ fn complete_checkpoint_saves_the_selection_carried_to_its_current_root() {
                     current_members: &[],
                     source: None,
                 },
-                crate::durability::data::RelationalIsolatedMemberPlacement::Retained,
+                crate::durability::data::RelationalCheckpointMemberPlacement::Retained,
             )
             .unwrap();
         let decoded = crate::durability::log::native_checkpoint_codec::decode_expanded_checkpoint(

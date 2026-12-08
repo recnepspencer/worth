@@ -281,11 +281,9 @@ pub(super) fn selected_region_archive(
         let prepared =
             PreparedResidentRegion::initial(fixture_lane, request, partition.clone(), symbols)
                 .unwrap();
-        let captured = prepared
-            .retention
-            .cell()
-            .capture_complete_for_request(request, schema, schema_digest, symbols)
-            .unwrap();
+        let captured = capture_complete_region(
+            prepared.retention.cell(), request, schema, schema_digest, symbols,
+        ).unwrap();
         let (derived_indexes, indexes) = member_frame::encode(
             MemberKind::DerivedIndex,
             &(DerivedIndexArtifacts::default(), Option::<()>::None, 0_u16),
@@ -315,5 +313,64 @@ impl RegionFixture {
     /// Members one whole Head readmission reads: the summary and every page.
     pub(super) fn head_member_reads(&self) -> usize {
         1 + self.cold.head_pages.pages.len()
+    }
+}
+
+use crate::durability::data::RelationalNativeCheckpointCaptureDenial as CaptureDenial;
+use worth_relational_storage::internal_port::storage::data::checkpoint_region::RelationalCheckpointRegion;
+use worth_relational_storage::internal_port::storage::residency::{
+    checkpoint_capture::complete::CompleteRegionMemberSink,
+    checkpoint_capture::RelationalCheckpointRegionPublication, chunked::member_io::ChunkMemberSink,
+    region_schema::RelationalRegionSchema,
+};
+
+pub(in crate::internal_port::storage::residency) struct CapturedCompleteRegion {
+    pub leaf: RelationalCheckpointRegion,
+    pub publication: RelationalCheckpointRegionPublication,
+    pub members: Vec<RelationalCheckpointMember>,
+}
+
+pub(in crate::internal_port::storage::residency) fn capture_complete_region(
+    cell: &Arc<RelationalRegionResidency>,
+    request: &ExecutionRequest<'_, '_>,
+    schema: &dyn RelationalRegionSchema,
+    schema_digest: [u8; 32],
+    symbols: &contracts::symbols::data::string_interner::StringInterner,
+) -> Result<CapturedCompleteRegion, CaptureDenial> {
+    let mut sink = CapturedMembers(Vec::new());
+    let capture =
+        cell.capture_complete_for_request(request, schema, schema_digest, symbols, &mut sink)?;
+    Ok(CapturedCompleteRegion {
+        leaf: capture.leaf,
+        publication: capture.publication,
+        members: sink.0,
+    })
+}
+
+struct CapturedMembers(Vec<RelationalCheckpointMember>);
+
+impl ChunkMemberSink for CapturedMembers {
+    fn put(
+        &mut self,
+        locator: RelationalDurableMemberLocator,
+        bytes: Vec<u8>,
+    ) -> Result<(), Cause> {
+        let bytes =
+            ExecutionImmutableBytes::from_external_bytes(Arc::new(bytes.into_boxed_slice()));
+        self.0
+            .push(RelationalCheckpointMember::New { locator, bytes });
+        Ok(())
+    }
+}
+
+impl CompleteRegionMemberSink for CapturedMembers {
+    fn emit(
+        &mut self,
+        locator: RelationalDurableMemberLocator,
+        bytes: ExecutionImmutableBytes,
+    ) -> Result<(), CaptureDenial> {
+        self.0
+            .push(RelationalCheckpointMember::New { locator, bytes });
+        Ok(())
     }
 }

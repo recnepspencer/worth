@@ -121,15 +121,6 @@ impl FullVerificationImage<'_> {
         )
     }
 
-    pub fn verify_root(
-        &self,
-        request_execution: &worth_execution::ExecutionRequest<'_, '_>,
-        identity: &Arc<RecordedSettlementIdentity>,
-        fallback_witness: Option<&SealedNativeOutputWitness>,
-    ) -> Result<FullVerificationDecision, FullVerificationStop> {
-        self.verify_root_evidence(request_execution, identity, fallback_witness, None)
-    }
-
     fn verify_root_evidence(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

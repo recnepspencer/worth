@@ -1,7 +1,7 @@
 use super::*;
 
 impl WorthQueryWorkflowBridgeRecoveryAssociation {
-    pub fn checkpoint_evidence(
+    pub(crate) fn checkpoint_evidence(
         &self,
     ) -> &crate::domain_computation::WorthQueryProviderCheckpointEvidence {
         self.execution.checkpoint_evidence()
