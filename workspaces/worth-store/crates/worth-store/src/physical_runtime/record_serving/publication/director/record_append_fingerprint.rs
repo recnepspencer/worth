@@ -15,14 +15,17 @@ impl RecordPublicationDirector {
         durability_request: crate::physical_runtime::durability::PhysicalMutationDurabilityRequest,
         family: PhysicalMutationOperationFamily,
     ) -> Result<PhysicalMutationRequestFingerprint, ()> {
-        let scope =
-            record_append_scope_identity(self.format, placement, manifest_capacity_transition);
+        let scope = record_append_scope_identity(
+            self.roots.format,
+            placement,
+            manifest_capacity_transition,
+        );
         let security = [PhysicalMutationSecurityBasis::from_admitted_security(
-            self.security_basis,
+            self.roots.security_basis,
         )];
         PhysicalMutationRequestFingerprint::derive(PhysicalMutationFingerprintInput {
-            store: self.durability.store_identity(),
-            durability_policy: self.durability.policy_identity(),
+            store: self.roots.durability.store_identity(),
+            durability_policy: self.roots.durability.policy_identity(),
             scope: PhysicalMutationRequestScope::record_append(scope),
             payload: PhysicalMutationPayloadDigest::from_validated_payload(payload_digest),
             durability_request,

@@ -1,6 +1,6 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/operation_accounting.rs:83-96 sha256:090bcee4182d239c54639631173471ef2ea88336b2329065f2d4f39b3be30f41
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/closeout/recovery_allocation.rs:26-49 sha256:f9fb7fcda3cb8b3441a5445a1519226deec428a5ee48c17a092f97bff407a591
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_scan.rs:48-57 sha256:d692cf2060c80522cdf297d11bd7e4461b7c535d0ded26298430dadb18b1c153
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_scan.rs:45-54 sha256:d692cf2060c80522cdf297d11bd7e4461b7c535d0ded26298430dadb18b1c153
 import Lean
 
 namespace StoreRetirement

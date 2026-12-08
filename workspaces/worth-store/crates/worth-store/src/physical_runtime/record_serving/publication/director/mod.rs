@@ -1,6 +1,25 @@
+//! Coordinates root publication, compaction, displaced retirement and checkpoints.
+//!
+//! A retirement pass claims its lane before taking any other guard. Pending
+//! release work may take the publication serial or the evacuation lock.
+//! Checkpoint cutover and copy admission fence installs before the
+//! publication serial. The unfenced checkpoint drain takes only the serial.
+//! Publication can briefly enqueue a superseded inline generation under the
+//! serial. Queue consumers pop a generation before using root or media ports.
+//!
+//! Copy admission takes the install fence before the copy session. The copy
+//! session precedes the obligation slot, its obligation, and the destination
+//! claim. Copy admission (with only session and slot held) and evacuation
+//! may take the preparation guard. Preparation restoration takes the
+//! destination claim before the arena allocator. No code enters preparation
+//! holding a destination claim or arena allocator guard.
+//!
+//! Checkpoint roster and covering witness locks are independent. The callers
+//! release them before checkpoint execution or media work.
+
 #[cfg(feature = "certification-test-authority")]
 use std::sync::atomic::{AtomicBool, AtomicU8};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::Arc;
 use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest};
 
 use super::super::{
@@ -9,171 +28,115 @@ use super::super::{
     RecordFramePorts, RecordPublicationResidueObservation,
 };
 use crate::physical_runtime::instance::PhysicalStoreWorkRuntime;
-mod arena_allocation;
-mod arena_evacuation;
-mod arena_evacuation_producer;
-mod arena_retirement;
-mod artifact_scope;
-mod blob_reclaim;
-mod blob_reclaim_released;
-mod candidate_synchronization;
+use arena_compaction::{
+    arena_evacuation, arena_evacuation_producer, artifact_scope, extent_record_rewrite,
+    rewrite_anchor, selected_segment_rewrite,
+};
+use checkpoint::{publication_retention, selected_manifest_pins};
+use displaced_retirement::release_head_preparation;
+use root_state::{committed_publication, committed_staging};
+
+mod arena_compaction;
 #[cfg(feature = "certification-test-authority")]
 mod certification_hooks;
 #[cfg(feature = "certification-test-authority")]
 mod certification_submission;
-mod checkpoint_custody;
-mod committed_liveness;
-mod committed_publication;
-mod committed_staging;
+mod checkpoint;
 mod construction;
+mod displaced_retirement;
 mod durable_data;
 mod durable_preparation;
-pub(in crate::physical_runtime) mod extent_copy;
-mod extent_record_rewrite;
-mod group_wal_planning;
-mod intermediate_reader_frames;
 mod lifecycle;
 mod managed_mutation;
 mod manifest_residue;
-mod mutation_terminal;
 mod pre_seal_cancellation;
-mod publication_retention;
-pub(in crate::physical_runtime) use publication_retention::AdmittedPublicationRetention;
-#[cfg(feature = "certification-test-authority")]
-pub(in crate::physical_runtime) use retirement_lane::OwnedRetirementLaneClaim;
 mod record_anchor_planning;
 mod record_append_fingerprint;
 mod recovery;
-mod retirement;
-mod retirement_lane;
-mod retirement_progression;
-mod retirement_release;
-pub(in crate::physical_runtime::record_serving) use arena_evacuation::ArenaEvacuationSelection;
-pub use arena_evacuation_producer::PhysicalArenaEvacuationPreparationOutcome;
-mod release_head_preparation;
-mod released_control_placement;
 mod reuse_claim;
-mod rewrite_anchor;
-mod rewrite_pages;
-mod rewrite_source_liveness;
-mod rewrite_span_selection;
-mod root_candidate_execution;
-mod root_capture;
-mod root_preparation;
-mod root_progression;
-mod selected_manifest_pins;
-mod selected_segment_rewrite;
-pub(in crate::physical_runtime) use selected_manifest_pins::{
-    checkpoint_pin_scan_bytes, SelectedBlobManifestPins,
-};
-mod covering_witness;
-mod sealed_page_repack;
-pub(super) mod sealed_page_scan;
-pub(super) mod sealed_repack_source;
+mod root_state;
 mod submission;
-mod superseded_inline;
 #[cfg(feature = "certification-test-authority")]
 mod tier_epoch;
 mod wal_data_planning;
 
+pub(in crate::physical_runtime) use arena_compaction::extent_copy;
+pub(super) use arena_compaction::{sealed_page_scan, sealed_repack_source};
+pub(in crate::physical_runtime::record_serving) use arena_evacuation::ArenaEvacuationSelection;
+pub use arena_evacuation_producer::PhysicalArenaEvacuationPreparationOutcome;
+#[cfg(feature = "certification-test-authority")]
+pub(in crate::physical_runtime) use displaced_retirement::OwnedRetirementLaneClaim;
+pub(in crate::physical_runtime) use publication_retention::AdmittedPublicationRetention;
+pub(in crate::physical_runtime) use selected_manifest_pins::{
+    checkpoint_pin_scan_bytes, SelectedBlobManifestPins,
+};
+
+use crate::physical_runtime::durability::{
+    DisplacedArtifact, PhysicalBlobReclaimAdmissionDenial, PhysicalBlobSessionClaim,
+    PhysicalBlobTerminalAdmissionDenial, PhysicalMutationCheckpoint,
+    PhysicalMutationIdempotencyRuntimeAuthority, PhysicalMutationPauseGate, PhysicalReclaimAttempt,
+    PhysicalRecoveredOriginalDropNoDurableEffect, PhysicalRootPublicationWorkPort,
+    PhysicalWalAppendPort, PhysicalWalGroupBarrierPort, ReleaseCertificateCapacityDenial,
+    ReleaseCertificateCapacityLease, ReleaseHeadCapacityCharge, RetirementRecord,
+    ServingCheckpointCustody,
+};
+use crate::physical_runtime::lifecycle::LifecycleState;
+use crate::physical_runtime::record_serving::lifecycle::record_lifecycle::RecordReaderLeaseFactory;
+use crate::physical_runtime::stability::RootProtectionRegistry;
+use crate::physical_runtime::{
+    LifecycleGeneration, PhysicalDurabilityObservation, PhysicalMutationObservation,
+    PhysicalProtectedRootObservation, PhysicalRecoveryAllocationAdmission,
+    PhysicalSignalProfileIdentity, PhysicalWorkSemanticBasis,
+};
 pub use artifact_scope::{InlineArtifactRewritePlanDenial, PlannedInlineRewriteArtifact};
 #[cfg(feature = "certification-test-authority")]
 pub use certification_submission::CertificationPhysicalRecordSubmission;
 pub use submission::PhysicalRecordSubmission;
 
 pub(in crate::physical_runtime) struct RecordPublicationDirector {
-    clock: worth_execution::MonotonicClock,
-    reader_factory: crate::physical_runtime::record_serving::lifecycle::record_lifecycle::RecordReaderLeaseFactory,
-    runtime: Weak<PhysicalStoreWorkRuntime>,
-    mutation_identity: crate::physical_runtime::PhysicalMutationSubmission,
-    idempotency: crate::physical_runtime::durability::PhysicalMutationIdempotencyRuntimeAuthority,
-    durability: crate::physical_runtime::PhysicalDurabilityObservation,
-    signal_profile: crate::physical_runtime::PhysicalSignalProfileIdentity,
-    security_basis: [u8; 32],
-    durability_policy_basis: crate::physical_runtime::PhysicalWorkSemanticBasis,
-    wal: crate::physical_runtime::durability::PhysicalWalAppendPort,
-    wal_barrier: crate::physical_runtime::durability::PhysicalWalGroupBarrierPort,
-    root_work: crate::physical_runtime::durability::PhysicalRootPublicationWorkPort,
-    root_owner: crate::physical_runtime::durability::PhysicalCurrentRootOwner,
-    residency: PhysicalResidencyWorkPort,
-    mutation: CanonicalRecordMutationPort,
-    generation: crate::physical_runtime::LifecycleGeneration,
-    format: AdmittedPhysicalRecordFormat,
-    access: AdmittedRecordAccessPolicy,
-    residue: RecordPublicationResidueObservation,
-    preparation: Mutex<RecordPreparationState>,
-    retirement_owner: Arc<retirement_lane::RetirementLane>,
-    retirement_release: Mutex<Option<retirement_release::PendingRetirementRelease>>,
-    arena_evacuation: Mutex<Option<arena_evacuation::ArenaEvacuationProgress>>,
-    extent_copy: Mutex<Option<extent_copy::ExtentCopySession>>,
-    copy_obligation: Mutex<Option<extent_copy::SharedCopyObligation>>,
-    selected_pin_carry: Mutex<Option<selected_manifest_pins::CarriedManifestRoster>>,
-    superseded_inline: superseded_inline::SupersededInlineGenerations,
-    sealed_repack: sealed_repack_source::SealedRepackProgress,
-    covering_witness: covering_witness::RetainedCoveringCheckpoint,
-    mutations: Arc<crate::physical_runtime::PhysicalMutationRuntimeOwner>,
-    #[cfg(feature = "certification-test-authority")]
-    retirement_intent_gate: retirement::RetirementIntentGate,
-    #[cfg(feature = "certification-test-authority")]
-    retirement_kill_seam: AtomicU8,
-    #[cfg(feature = "certification-test-authority")]
-    retirement_kill_arrived: std::sync::Arc<AtomicBool>,
-    #[cfg(feature = "certification-test-authority")]
-    stop_before_retirement_delete: AtomicBool,
-    #[cfg(feature = "certification-test-authority")]
-    stop_after_retirement_delete: AtomicBool,
-    #[cfg(feature = "certification-test-authority")]
-    fail_next_committed_frame_write: AtomicBool,
-    #[cfg(feature = "certification-test-authority")]
-    elapsed_deadline_span: std::sync::atomic::AtomicU64,
+    roots: root_state::RootStateOwner,
+    compaction: arena_compaction::ArenaCompactionOwner,
+    retirement: displaced_retirement::DisplacedRetirementQueue,
+    checkpoints: checkpoint::CheckpointCoordinator,
+}
+
+// The replay implementation in recovery.rs accesses these fields directly.
+// Only the director subtree can access the root state's ports and guards.
+impl std::ops::Deref for RecordPublicationDirector {
+    type Target = root_state::RootStateOwner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.roots
+    }
 }
 
 pub(in crate::physical_runtime) struct RecordPublicationFoundation {
-    pub(in crate::physical_runtime) serving_custody:
-        crate::physical_runtime::durability::ServingCheckpointCustody,
-    pub(in crate::physical_runtime) reader_factory: crate::physical_runtime::record_serving::lifecycle::record_lifecycle::RecordReaderLeaseFactory,
-    pub(in crate::physical_runtime) read_protection:
-        Arc<crate::physical_runtime::stability::RootProtectionRegistry>,
-    pub(in crate::physical_runtime) idempotency:
-        crate::physical_runtime::durability::PhysicalMutationIdempotencyRuntimeAuthority,
-    pub(in crate::physical_runtime) durability:
-        crate::physical_runtime::PhysicalDurabilityObservation,
-    pub(in crate::physical_runtime) signal_profile:
-        crate::physical_runtime::PhysicalSignalProfileIdentity,
+    pub(in crate::physical_runtime) serving_custody: ServingCheckpointCustody,
+    pub(in crate::physical_runtime) reader_factory: RecordReaderLeaseFactory,
+    pub(in crate::physical_runtime) read_protection: Arc<RootProtectionRegistry>,
+    pub(in crate::physical_runtime) idempotency: PhysicalMutationIdempotencyRuntimeAuthority,
+    pub(in crate::physical_runtime) durability: PhysicalDurabilityObservation,
+    pub(in crate::physical_runtime) signal_profile: PhysicalSignalProfileIdentity,
     pub(in crate::physical_runtime) security_basis: [u8; 32],
-    pub(in crate::physical_runtime) durability_policy_basis:
-        crate::physical_runtime::PhysicalWorkSemanticBasis,
-    pub(in crate::physical_runtime) wal: crate::physical_runtime::durability::PhysicalWalAppendPort,
-    pub(in crate::physical_runtime) wal_barrier:
-        crate::physical_runtime::durability::PhysicalWalGroupBarrierPort,
-    pub(in crate::physical_runtime) root_work:
-        crate::physical_runtime::durability::PhysicalRootPublicationWorkPort,
+    pub(in crate::physical_runtime) durability_policy_basis: PhysicalWorkSemanticBasis,
+    pub(in crate::physical_runtime) wal: PhysicalWalAppendPort,
+    pub(in crate::physical_runtime) wal_barrier: PhysicalWalGroupBarrierPort,
+    pub(in crate::physical_runtime) root_work: PhysicalRootPublicationWorkPort,
     pub(in crate::physical_runtime) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime) access: AdmittedRecordAccessPolicy,
     pub(in crate::physical_runtime) current_root: DurablePhysicalRootManifest,
     pub(in crate::physical_runtime) previous_root: Option<DurablePhysicalRootManifest>,
-    pub(in crate::physical_runtime) displaced_artifacts:
-        Vec<crate::physical_runtime::durability::DisplacedArtifact>,
+    pub(in crate::physical_runtime) displaced_artifacts: Vec<DisplacedArtifact>,
     pub(in crate::physical_runtime) recovering: bool,
-    pub(in crate::physical_runtime) unresolved_retirements:
-        Vec<crate::physical_runtime::durability::RetirementRecord>,
+    pub(in crate::physical_runtime) unresolved_retirements: Vec<RetirementRecord>,
     pub(in crate::physical_runtime) publication_retention: AdmittedPublicationRetention,
     pub(in crate::physical_runtime) free_space: DurableFreeSpaceManifestHeader,
     pub(in crate::physical_runtime) allocation_frontier: RecordAllocationFrontier,
     pub(in crate::physical_runtime) residue: RecordPublicationResidueObservation,
     pub(in crate::physical_runtime) frame_ports: RecordFramePorts,
-    pub(in crate::physical_runtime) recovery_allocation:
-        crate::physical_runtime::PhysicalRecoveryAllocationAdmission,
-    pub(in crate::physical_runtime) generation: crate::physical_runtime::LifecycleGeneration,
-    pub(in crate::physical_runtime) lifecycle:
-        Arc<crate::physical_runtime::lifecycle::LifecycleState>,
-}
-
-struct RecordPreparationState {
-    allocation_frontier: RecordAllocationFrontier,
-    arenas: Option<super::super::arena::SharedArenaAllocationOwner>,
-    recovered_retiring_arena: Option<worth_store_physical_format::ExtentArenaId>,
-    recovered_copy_destination: Option<extent_copy::SharedCopyDestination>,
+    pub(in crate::physical_runtime) recovery_allocation: PhysicalRecoveryAllocationAdmission,
+    pub(in crate::physical_runtime) generation: LifecycleGeneration,
+    pub(in crate::physical_runtime) lifecycle: Arc<LifecycleState>,
 }
 
 impl RecordPublicationDirector {
@@ -190,37 +153,24 @@ impl RecordPublicationDirector {
         CertificationPhysicalRecordSubmission::new(Self::submission(director))
     }
 
-    pub(in crate::physical_runtime) fn checkpoint_custody_snapshot(
-        &self,
-        checkpoint: worth_store_physical_format::PhysicalCheckpointIdentity,
-    ) -> Result<
-        crate::physical_runtime::durability::SelectedCheckpointCustodySnapshot,
-        crate::physical_runtime::durability::CheckpointCustodyDenial,
-    > {
-        self.root_owner
-            .checkpoint_custody_snapshot(checkpoint, self.format.declaration())
-    }
-
     pub(in crate::physical_runtime) fn require_release_certificate_for_attempt(
         &self,
-        attempt: &crate::physical_runtime::durability::PhysicalReclaimAttempt,
-    ) -> Result<(), crate::physical_runtime::durability::ReleaseCertificateCapacityDenial> {
-        self.root_owner
+        attempt: &PhysicalReclaimAttempt,
+    ) -> Result<(), ReleaseCertificateCapacityDenial> {
+        self.roots
+            .root_owner
             .require_release_certificate_for_attempt(attempt)
     }
 
     pub(in crate::physical_runtime) fn reserve_release_certificate_capacity(
         &self,
-        attempt: &crate::physical_runtime::durability::PhysicalReclaimAttempt,
+        attempt: &PhysicalReclaimAttempt,
         key: worth_store_physical_format::ReleaseCustodyHeadKeyV1,
         needed_records: u16,
         worst_case_encoded_bytes: u32,
-        head_charge: crate::physical_runtime::durability::ReleaseHeadCapacityCharge,
-    ) -> Result<
-        crate::physical_runtime::durability::ReleaseCertificateCapacityLease,
-        crate::physical_runtime::durability::ReleaseCertificateCapacityDenial,
-    > {
-        self.root_owner.reserve_release_certificate_capacity(
+        head_charge: ReleaseHeadCapacityCharge,
+    ) -> Result<ReleaseCertificateCapacityLease, ReleaseCertificateCapacityDenial> {
+        self.roots.root_owner.reserve_release_certificate_capacity(
             attempt,
             key,
             needed_records,
@@ -231,25 +181,20 @@ impl RecordPublicationDirector {
 
     pub(in crate::physical_runtime) fn promote_blob_terminal(
         &self,
-        claim: &mut crate::physical_runtime::durability::PhysicalBlobSessionClaim,
-    ) -> Result<(), crate::physical_runtime::durability::PhysicalBlobTerminalAdmissionDenial> {
-        self.root_owner.promote_blob_terminal(claim)
+        claim: &mut PhysicalBlobSessionClaim,
+    ) -> Result<(), PhysicalBlobTerminalAdmissionDenial> {
+        self.roots.root_owner.promote_blob_terminal(claim)
     }
 
     pub(in crate::physical_runtime) fn admit_blob_reclaim(
         &self,
-        claim: &mut crate::physical_runtime::durability::PhysicalBlobSessionClaim,
-        inspector: crate::physical_runtime::PhysicalProtectedRootObservation,
-        displaced: &[crate::physical_runtime::durability::DisplacedArtifact],
+        claim: &mut PhysicalBlobSessionClaim,
+        inspector: PhysicalProtectedRootObservation,
+        displaced: &[DisplacedArtifact],
         occupied_attempts: &[[u8; 16]],
-        recovered_reservations: Vec<
-            crate::physical_runtime::durability::PhysicalRecoveredOriginalDropNoDurableEffect,
-        >,
-    ) -> Result<
-        crate::physical_runtime::durability::PhysicalReclaimAttempt,
-        crate::physical_runtime::durability::PhysicalBlobReclaimAdmissionDenial,
-    > {
-        self.root_owner.admit_blob_reclaim(
+        recovered_reservations: Vec<PhysicalRecoveredOriginalDropNoDurableEffect>,
+    ) -> Result<PhysicalReclaimAttempt, PhysicalBlobReclaimAdmissionDenial> {
+        self.roots.root_owner.admit_blob_reclaim(
             claim,
             inspector,
             displaced,
@@ -259,19 +204,17 @@ impl RecordPublicationDirector {
     }
 
     pub(in crate::physical_runtime) fn residue(&self) -> RecordPublicationResidueObservation {
-        self.residue
+        self.roots.residue
     }
 
-    pub(in crate::physical_runtime) fn mutation_observation(
-        &self,
-    ) -> crate::physical_runtime::PhysicalMutationObservation {
-        self.mutations.observation()
+    pub(in crate::physical_runtime) fn mutation_observation(&self) -> PhysicalMutationObservation {
+        self.roots.mutations.observation()
     }
 
     pub(in crate::physical_runtime) fn pause_mutation_at(
         &self,
-        checkpoint: crate::physical_runtime::durability::PhysicalMutationCheckpoint,
-    ) -> crate::physical_runtime::durability::PhysicalMutationPauseGate {
-        self.mutations.pause_at(checkpoint)
+        checkpoint: PhysicalMutationCheckpoint,
+    ) -> PhysicalMutationPauseGate {
+        self.roots.mutations.pause_at(checkpoint)
     }
 }

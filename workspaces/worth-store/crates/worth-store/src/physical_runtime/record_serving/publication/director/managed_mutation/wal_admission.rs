@@ -53,14 +53,14 @@ impl RecordPublicationDirector {
                 Err(cause) => return Err(self.pre_effect_terminal(one(planned), attempt, cause)),
             }
         }
-        self.mutations.reach_checkpoint(
+        self.roots.mutations.reach_checkpoint(
             crate::physical_runtime::durability::PhysicalMutationCheckpoint::BeforeWalAppend,
         );
-        match self.wal.append_prepared_group(planned) {
+        match self.roots.wal.append_prepared_group(planned) {
             PhysicalWalGroupAppendOutcome::Appended(appended) => {
                 attempt.commit_settlement();
                 drop(effect_cutover);
-                self.mutations.reach_checkpoint(
+                self.roots.mutations.reach_checkpoint(
                     crate::physical_runtime::durability::PhysicalMutationCheckpoint::AfterGroupSeal,
                 );
                 Ok(appended)

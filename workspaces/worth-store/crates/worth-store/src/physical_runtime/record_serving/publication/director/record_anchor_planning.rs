@@ -111,7 +111,7 @@ impl super::RecordPublicationDirector {
                     RecordAppendDenial::InvalidRecordAnchorAdvance,
                 ))?;
             if let CurrentPhysicalRecordPlacement::Extent(extent) = placement {
-                self.root_owner.note_displaced(
+                self.roots.root_owner.note_displaced(
                     mutation,
                     source_root,
                     RetiredArtifact::Extent {
@@ -135,7 +135,7 @@ impl super::RecordPublicationDirector {
             if let worth_store_physical_format::CurrentPhysicalRecordPlacement::Extent(extent) =
                 placement
             {
-                self.root_owner.note_extent_birth(
+                self.roots.root_owner.note_extent_birth(
                     extent.extent().get(),
                     extent.extent_generation(),
                     root.source_root_generation(),

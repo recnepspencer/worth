@@ -42,7 +42,7 @@ impl CertificationPhysicalRecordSubmission {
         let batch = crate::physical_runtime::RecordAppendBatch::builder()
             .push_owned(encoded)
             .build()?;
-        let generation = director.root_owner.snapshot().0.generation();
+        let generation = director.roots.root_owner.snapshot().0.generation();
         director
             .verify_new_reuse_claim(
                 &batch,

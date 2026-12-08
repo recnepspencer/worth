@@ -72,11 +72,11 @@ impl RecordPublicationDirector {
         let Some((data_frames, data_bytes)) = planned.planned_frame_count_and_bytes() else {
             return Ok(false);
         };
-        let page = u64::from(self.format.declaration().page_size().bytes());
+        let page = u64::from(self.roots.format.declaration().page_size().bytes());
         let root = planned
             .planned_root()
             .expect("data and root are planned together");
-        let (selected, free) = self.root_owner.snapshot();
+        let (selected, free) = self.roots.root_owner.snapshot();
         let charge = |successor: SuccessorFrames| {
             let frames = data_frames.saturating_add(successor.frames);
             (
@@ -127,13 +127,14 @@ impl RecordPublicationDirector {
     }
 
     fn residency_holds_exact(&self, frames: u64, bytes: u64) -> bool {
-        let (dirty_headroom, _) = self.residency.dirty_frame_headroom();
+        let (dirty_headroom, _) = self.roots.residency.dirty_frame_headroom();
         frames <= u64::from(dirty_headroom)
             && self
+                .roots
                 .root_owner
                 .committed_chain_bytes()
                 .saturating_add(bytes)
-                <= self.residency.resident_byte_limit()
+                <= self.roots.residency.resident_byte_limit()
     }
 
     pub(super) fn commit_managed_in_memory(
@@ -144,6 +145,7 @@ impl RecordPublicationDirector {
     ) -> Result<Arc<CompletedPhysicalMutationFact>, PhysicalMutationTerminalFact> {
         attempt.enter(PhysicalMutationProgressPhase::DataDispatch);
         let staged = self
+            .roots
             .stage_committed_member(basis, durable)
             .map_err(|failure| {
                 let stage = match failure {
@@ -187,11 +189,11 @@ impl RecordPublicationDirector {
             free_space,
             transition,
         };
-        if let Err((installation, _)) = self.root_owner.install_committed_root(installation) {
+        if let Err((installation, _)) = self.roots.root_owner.install_committed_root(installation) {
             // The WAL frame is durable but no root carries it: stop serving
             // and leave the member to recovery.
             discard(installation.delta.frames, ());
-            if let Some(runtime) = self.runtime.upgrade() {
+            if let Some(runtime) = self.roots.runtime.upgrade() {
                 runtime.health.revoke();
             }
             return Err(indeterminate(
@@ -206,7 +208,8 @@ impl RecordPublicationDirector {
                 root_generation,
             },
         );
-        self.mutations
+        self.roots
+            .mutations
             .reach_checkpoint(PhysicalMutationCheckpoint::AfterCommittedRootAdvance);
         Ok(completed)
     }

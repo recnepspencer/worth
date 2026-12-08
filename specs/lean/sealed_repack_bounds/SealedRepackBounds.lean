@@ -19,13 +19,13 @@ Mirrors (worth-store `record_serving/`)
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:169-195 sha256:2c516cc479f507b2fe3b9830a834864579edcbaddb4c96d878ce1b6d9d6dbcac
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack/step.rs:108-156 sha256:3eb6ff427742d31a02db0f3ef49bfe2b3c3194ed4d051210f63e728cbcfd043f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:200-212 sha256:ed73180002366c73ad48b5872bd20b4489527981f30eaca124c1257f3f181232
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_repack_source.rs:38-43 sha256:25bb2cb37c6612917967eb9c04a0f468e033a6d6bba8f5e9f6330d56f1b30be3
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_repack_source.rs:53-64 sha256:3368f0228a82384d1807575edd0122acc2f1bdcb449b5d24664b8def7ead54b6
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_repack_source.rs:122-129 sha256:6a4b49f0b3862a7c9ea54245c27676b45c4aecae361d6afd7fcb2736d8b0b0a5
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_scan/generation_scan.rs:115-117 sha256:bc08713057486424c5283fd73d089b7511cb3a3f2393baf9d64f722c4aa0479a
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_repack.rs:67-72 sha256:0095cc37cd14a44cc39a4c80e71422bddcc7d2fba4189dc786d0b6886ca1febb
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_repack.rs:148-152 sha256:1eae25c316e9e5a06dd43824ee157c84a97756a2b573c3552e0c4201de50ef05
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_repack.rs:199-221 sha256:46f928adde79e91d8fc5914370154a4f8dee05462158c7dd63c5e6b8315aef35
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_repack_source.rs:37-42 sha256:25bb2cb37c6612917967eb9c04a0f468e033a6d6bba8f5e9f6330d56f1b30be3
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_repack_source.rs:45-54 sha256:2f6f0cbb374d1fd49fcb16c33b48f0b83086b6987828e596d2392791f1a4abb1
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_repack_source.rs:113-120 sha256:40c8d5544ef15f210565260d5348a13b6a2ef27534127a344e60f316ab0cf6a4
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_scan/generation_scan.rs:116-118 sha256:bc08713057486424c5283fd73d089b7511cb3a3f2393baf9d64f722c4aa0479a
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_repack.rs:61-66 sha256:0095cc37cd14a44cc39a4c80e71422bddcc7d2fba4189dc786d0b6886ca1febb
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_repack.rs:109-113 sha256:1eae25c316e9e5a06dd43824ee157c84a97756a2b573c3552e0c4201de50ef05
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_repack.rs:160-183 sha256:c6278d2cbab867019da75c067e1a6dcff472180dfca6fe607dd169cd3a874bd8
 
 A repack removes every page of one sealed segment generation from membership,
 after which the reclaim pass may delete its file. Recovery replays the WAL

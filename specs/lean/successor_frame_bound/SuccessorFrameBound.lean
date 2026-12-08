@@ -6,7 +6,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first/successor_frames.rs:221-253 sha256:9852d6ed5ada199493da9f5632afea9331b85f45c007b6d513eb149c8cb00415
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first/successor_frames.rs:255-275 sha256:635cfdfad5232c0b130b540da9f85d3371c14e23ca6f121b2c45081e4366d8d4
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first/successor_frames.rs:277-298 sha256:8f4089a866e18748492750d0e006630960243e24270b67b0b320dd40eb621431
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:67-107 sha256:1054c33a334a2ea6a507891ba354b7621d61bc60bcc4b9746e4a7a94487b278d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/managed_mutation/wal_first.rs:67-107 sha256:2d7ef10884f217c1791d23d7f0f42092ac9082db09533fe853e103c36116e9fc
 /-
 WAL-first admission charges each commit's successor root at most the dirty
 frames the copy-on-write planner can stage for it, so a commit admitted

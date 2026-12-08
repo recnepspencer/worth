@@ -1,0 +1,286 @@
+#[cfg(feature = "certification-test-authority")]
+use std::sync::atomic::Ordering;
+use worth_store_physical_format::RecordArtifactFile;
+
+#[cfg(feature = "certification-test-authority")]
+#[derive(Default)]
+pub(in super::super) struct RetirementIntentGate {
+    armed: std::sync::atomic::AtomicBool,
+    arrived: std::sync::atomic::AtomicBool,
+    release: std::sync::atomic::AtomicBool,
+}
+
+use super::super::RecordPublicationDirector;
+use crate::physical_runtime::durability::{
+    encode_retirement, DisplacedArtifact, PhysicalRootPublicationWorkFailure, RetiredArtifact,
+    ScheduledMaintenanceDenial,
+};
+use crate::physical_runtime::{
+    PhysicalPublicationEffect, PhysicalRetirementDenial, PhysicalWalAppendFailureCause,
+    PhysicalWorkEffectFate, PhysicalWorkPreEffectDenial, PhysicalWorkSettlementEvidence,
+};
+
+impl RecordPublicationDirector {
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn certification_try_hold_retirement_owner(
+        &self,
+    ) -> Option<super::OwnedRetirementLaneClaim> {
+        self.retirement.claim_owned()
+    }
+
+    pub(in crate::physical_runtime) fn completed_displaced_exact(
+        &self,
+        expected: DisplacedArtifact,
+    ) -> Option<DisplacedArtifact> {
+        self.roots.root_owner.completed_displaced_exact(expected)
+    }
+
+    /// One in-flight retirement owns the claim. A concurrent caller must not
+    /// append its own intent after this attempt has completed.
+    pub(in super::super) fn try_begin_retirement(&self) -> Option<super::RetirementLaneClaim<'_>> {
+        self.retirement.claim()
+    }
+
+    /// Commits a durable retirement intent for a freshly claimed, already
+    /// checkpoint-covered displaced artifact.
+    pub(in super::super) fn commit_fresh_retirement_intent(
+        &self,
+        displaced: DisplacedArtifact,
+    ) -> Result<(), PhysicalRetirementDenial> {
+        if matches!(
+            displaced.artifact,
+            RetiredArtifact::Extent { .. } | RetiredArtifact::Arena { .. }
+        ) {
+            if let Err(denial) = self.prepare_extent_release(displaced) {
+                self.revert_retirement_claim(displaced.artifact);
+                return Err(denial);
+            }
+            // `prepare_extent_release` installed `PendingRetirementRelease`;
+            // never revert `garbage.claimed` once it is active.
+            self.commit_extent_release_intent().map(|_| ())
+        } else {
+            if let Some(denial) = self.roots.root_owner.blocked_retirement(&displaced) {
+                self.revert_retirement_claim(displaced.artifact);
+                return Err(denial);
+            }
+            #[cfg(feature = "certification-test-authority")]
+            self.wait_retirement_intent_gate();
+            let intent = encode_retirement(
+                displaced.artifact,
+                false,
+                displaced.source_root,
+                displaced.bytes,
+                None,
+            );
+            if let Err(denial) = self.append_retirement(&intent) {
+                if denial != PhysicalRetirementDenial::Waiting {
+                    self.revert_retirement_claim(displaced.artifact);
+                }
+                return Err(denial);
+            }
+            Ok(())
+        }
+    }
+
+    pub(in super::super) fn revert_retirement_claim(&self, artifact: RetiredArtifact) {
+        self.roots.root_owner.revert_displaced_claim(artifact);
+    }
+
+    pub(in super::super) fn finish_retirement(
+        &self,
+        displaced: DisplacedArtifact,
+        checkpoint: Option<&crate::physical_runtime::CompletedPhysicalCheckpoint>,
+    ) -> Result<(), PhysicalRetirementDenial> {
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let skip_coverage = crate::physical_runtime::barrier_trace::m8_skip_checkpoint_coverage();
+        #[cfg(not(any(test, feature = "certification-test-authority")))]
+        let skip_coverage = false;
+        if let Some(checkpoint) = checkpoint {
+            let captured = checkpoint.basis().source().root().generation();
+            // Canonical coverage before prune, decided by the verified planner.
+            if !skip_coverage
+                && !crate::physical_runtime::durability::checkpoint_covers(&displaced, captured)
+            {
+                return Err(PhysicalRetirementDenial::Checkpoint);
+            }
+        } else if !skip_coverage {
+            return Err(PhysicalRetirementDenial::Checkpoint);
+        }
+        if matches!(
+            displaced.artifact,
+            RetiredArtifact::Extent { .. } | RetiredArtifact::Arena { .. }
+        ) {
+            return self.finish_extent_release(displaced);
+        }
+        if let Some(denial) = self.roots.root_owner.blocked_retirement(&displaced) {
+            self.revert_retirement_claim(displaced.artifact);
+            return Err(denial);
+        }
+        #[cfg(feature = "certification-test-authority")]
+        if self
+            .retirement
+            .stop_before_retirement_delete
+            .swap(false, Ordering::Relaxed)
+        {
+            return Err(PhysicalRetirementDenial::Delete);
+        }
+        self.delete_displaced(displaced.artifact)?;
+        #[cfg(feature = "certification-test-authority")]
+        if self
+            .retirement
+            .stop_after_retirement_delete
+            .swap(false, Ordering::Relaxed)
+        {
+            return Err(PhysicalRetirementDenial::Delete);
+        }
+        let completion = encode_retirement(
+            displaced.artifact,
+            true,
+            displaced.source_root,
+            displaced.bytes,
+            None,
+        );
+        self.append_retirement(&completion)?;
+        self.roots.root_owner.complete_displaced(displaced.artifact);
+        Ok(())
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn arm_retirement_intent_gate(&self) {
+        let gate = &self.retirement.retirement_intent_gate;
+        gate.release.store(false, Ordering::Relaxed);
+        gate.arrived.store(false, Ordering::Relaxed);
+        gate.armed.store(true, Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn retirement_intent_arrived(&self) -> bool {
+        self.retirement
+            .retirement_intent_gate
+            .arrived
+            .load(Ordering::Acquire)
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn release_retirement_intent_gate(&self) {
+        self.retirement
+            .retirement_intent_gate
+            .release
+            .store(true, Ordering::Release);
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    fn wait_retirement_intent_gate(&self) {
+        let gate = &self.retirement.retirement_intent_gate;
+        if gate.armed.swap(false, Ordering::Relaxed) {
+            gate.arrived.store(true, Ordering::Release);
+            while !gate.release.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+        }
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn arm_retirement_kill(
+        &self,
+        seam: u8,
+    ) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        self.retirement
+            .retirement_kill_arrived
+            .store(false, Ordering::Relaxed);
+        self.retirement
+            .retirement_kill_seam
+            .store(seam, Ordering::Release);
+        std::sync::Arc::clone(&self.retirement.retirement_kill_arrived)
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn pause_retirement_kill(&self, seam: u8) {
+        if self.retirement.retirement_kill_seam.load(Ordering::Acquire) != seam {
+            return;
+        }
+        self.retirement
+            .retirement_kill_arrived
+            .store(true, Ordering::Release);
+        loop {
+            std::thread::park();
+        }
+    }
+
+    fn append_retirement(&self, payload: &[u8]) -> Result<(), PhysicalRetirementDenial> {
+        match self.roots.wal.append_scheduled_maintenance(payload) {
+            Ok(()) => Ok(()),
+            Err(ScheduledMaintenanceDenial::NotStarted(cause)) if admission_waiting(&cause) => {
+                Err(PhysicalRetirementDenial::Waiting)
+            }
+            Err(ScheduledMaintenanceDenial::NotStarted(_)) => {
+                Err(PhysicalRetirementDenial::WalPlan)
+            }
+            Err(denial) => Err(super::retirement_release::maintenance_denial(denial)),
+        }
+    }
+
+    /// Deletes every file of the claimed generation, then synchronizes the
+    /// containing directory. A crash between files leaves the durable intent,
+    /// and resumption treats an already-absent file as removed.
+    pub(in super::super) fn delete_displaced(
+        &self,
+        artifact: RetiredArtifact,
+    ) -> Result<(), PhysicalRetirementDenial> {
+        let permit = self
+            .roots
+            .root_owner
+            .removal_permit(artifact)
+            .ok_or(PhysicalRetirementDenial::Delete)?;
+        for file in artifact.files() {
+            self.execute_record_effect(
+                file,
+                PhysicalPublicationEffect::RemoveArtifact,
+                Some(permit),
+            )?;
+        }
+        #[cfg(feature = "certification-test-authority")]
+        self.pause_retirement_kill(2);
+        // RemoveArtifact completes only after its backend has synchronized the
+        // actual containing directory (including an already-absent retry).
+        Ok(())
+    }
+    fn execute_record_effect(
+        &self,
+        artifact: RecordArtifactFile,
+        effect: PhysicalPublicationEffect,
+        permit: Option<crate::physical_runtime::durability::RetirementRemovalPermit>,
+    ) -> Result<(), PhysicalRetirementDenial> {
+        let settled = self
+            .roots
+            .root_work
+            .execute_record_effect(artifact, effect, permit)
+            .map_err(retirement_work_denial)?;
+        match settled.evidence() {
+            PhysicalWorkSettlementEvidence::PublicationEffect { .. }
+                if settled.evidence().fate() == PhysicalWorkEffectFate::PublicationCompleted =>
+            {
+                Ok(())
+            }
+            _ => Err(PhysicalRetirementDenial::Delete),
+        }
+    }
+}
+
+fn retirement_work_denial(failure: PhysicalRootPublicationWorkFailure) -> PhysicalRetirementDenial {
+    match failure {
+        PhysicalRootPublicationWorkFailure::PreEffect(
+            PhysicalWorkPreEffectDenial::AdmissionStopped,
+        ) => PhysicalRetirementDenial::Waiting,
+        _ => PhysicalRetirementDenial::Delete,
+    }
+}
+
+/// Whether the retirement append stopped only because work admission
+/// stopped before any effect; a later pass retries it.
+fn admission_waiting(cause: &PhysicalWalAppendFailureCause) -> bool {
+    matches!(
+        cause,
+        PhysicalWalAppendFailureCause::PreEffect(PhysicalWorkPreEffectDenial::AdmissionStopped)
+    )
+}

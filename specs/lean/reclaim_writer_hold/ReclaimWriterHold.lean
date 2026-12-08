@@ -4,7 +4,7 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack/step.rs:79-104 sha256:6eafac4274fed30cdd5fb9b55d2464cb4c4b4243a83523c3cc4759850fe84b0b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack/step.rs:108-156 sha256:3eb6ff427742d31a02db0f3ef49bfe2b3c3194ed4d051210f63e728cbcfd043f
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/lifecycle/serving_runtime/repack.rs:200-212 sha256:ed73180002366c73ad48b5872bd20b4489527981f30eaca124c1257f3f181232
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_repack.rs:52-72 sha256:c674be3ed7860f558b88278d02e4ce91c8003483247d7a5b4835d16942242366
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_repack.rs:46-66 sha256:b12acb0098248ecb878d4208f10d644f0b87ab163e535d47a00c6058b5bdab97
 /-
 A reclamation slice holds the Home journal writer only for its root step.
 

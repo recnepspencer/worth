@@ -1,10 +1,10 @@
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/superseded_inline.rs:44-57 sha256:4a88e0eeed30cb04517cab06cf7c5e3f73e3d5d0942940f3984975bb15630732
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/superseded_inline.rs:28-85 sha256:8dd13f1467f5e853931f595c2c1a0aca44d44002c2a6031870e2254dde191d61
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/admission/displaced_segments.rs:40-147 sha256:951fc5ab14ccf51ed1361fb1e1daf2a05a66a0d841e0b7eae487c9892ce86d0a
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/admission/displaced_segments/membership_cache.rs:37-165 sha256:cbed8d886934e954a7fd86b791359c2b3ec66412c932418fe9f90e92bcd3e3aa
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/displaced.rs:124-163 sha256:024e85f6a8a052e8f22fb8c56d8fbf452ff35e7b7103410e05d664daf61de8f6
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/sealed_page_scan.rs:48-57 sha256:d692cf2060c80522cdf297d11bd7e4461b7c535d0ded26298430dadb18b1c153
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_compaction/sealed_page_scan.rs:45-54 sha256:d692cf2060c80522cdf297d11bd7e4461b7c535d0ded26298430dadb18b1c153
 // proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/mutation/idempotency/binding_compaction/recovered_retirement.rs:35-88 sha256:ee01394abd7891e1d2b4a5284c3774a0f212f8f102797da957361d5cf20b96ae
-// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/retirement.rs:99-156 sha256:77afc2fb8eecb13ac882f24b157ad0267beba526f61ad366601f3ae0042b5b18
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/displaced_retirement/retirement.rs:89-146 sha256:04314bcf2f7828863e4aced39e1252cc2db812f01963648b1eea77b6ebce54d8
 // Root publication retains the old membership basis. The runtime indexes
 // retirement work from that history and reconstructs it on a cold open.
 // A cache hit supplies the same scoped membership as a checked lookup.

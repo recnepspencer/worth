@@ -36,7 +36,8 @@ impl RecordPublicationDirector {
         store: [u8; 16],
         attempt: [u8; 16],
     ) -> Option<crate::physical_runtime::durability::PhysicalOriginalDropNoEffect> {
-        self.idempotency
+        self.roots
+            .idempotency
             .discover_original_drop_no_effect(store, attempt)
     }
 
@@ -45,7 +46,8 @@ impl RecordPublicationDirector {
         store: [u8; 16],
         attempt: [u8; 16],
     ) -> Option<bool> {
-        self.idempotency
+        self.roots
+            .idempotency
             .original_drop_binding_absent(store, attempt)
     }
 
@@ -171,7 +173,7 @@ impl RecordPublicationDirector {
             manifest: *manifest_extent,
             reserved: reserved_extent,
         };
-        self.root_owner.admit_manifest_residue_retirement(
+        self.roots.root_owner.admit_manifest_residue_retirement(
             claim,
             reader,
             basis,

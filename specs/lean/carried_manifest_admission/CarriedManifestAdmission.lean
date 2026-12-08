@@ -83,8 +83,8 @@ Model.
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/access/segment_membership.rs:156-166 sha256:3f75e926dd72dc81ed0530a23a597a84c926492615388d8f0613ac8b1b8174e2
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/planning/free_space_routing/reader.rs:262-272 sha256:de940608255c794d5451131b95fe4829de3f071c4aac7a7da8ac694526f8208c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/residency/carried_manifest_slot.rs:1-28 sha256:f19db7f582aaf80bf080220037cb84b918989f167a65e40c2449401c854ff11d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:50-76 sha256:7467bedd4d6a9d77e2d25c7059884c78df7b9a7c2c0fa1dba2cd8a0ce82f4cea
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_staging.rs:174-263 sha256:c314e2ac7b031c48df55dafdb91888f83edae6ee258f0d1c2762c7e02b178ff6
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_staging.rs:50-76 sha256:a5d5592322f89267dd1d3f23de4876e54c301252e965f13772682958ad23e0ea
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_staging.rs:176-265 sha256:fcccd51c0af19846a1be1c96cbed8586a7f70942cc82f5e7153dea3a906d2002
 
 namespace CarriedManifestAdmission
 

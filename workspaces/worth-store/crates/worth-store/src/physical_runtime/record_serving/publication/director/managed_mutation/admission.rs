@@ -17,6 +17,7 @@ impl RecordPublicationDirector {
     ) -> Result<PendingPublicationLease, AdmissionRefusal> {
         loop {
             match self
+                .roots
                 .root_owner
                 .register_pending_publication(attempt.identity())
             {
@@ -24,7 +25,7 @@ impl RecordPublicationDirector {
                 Err(PhysicalPublicationAdmissionDenial::ScopeConflict(predecessor))
                     if ordered_behind_pending || attempt.retains_publication_original() =>
                 {
-                    self.mutations.reach_checkpoint(
+                    self.roots.mutations.reach_checkpoint(
                         PhysicalMutationCheckpoint::PublicationAdmissionContended,
                     );
                     self.await_predecessor(attempt, predecessor)?;
@@ -42,10 +43,10 @@ impl RecordPublicationDirector {
         predecessor: crate::physical_runtime::PhysicalMutationIdentity,
     ) -> Result<(), AdmissionRefusal> {
         let conflict = (PhysicalMutationProvenNoEffectCause::ScopeConflict, None);
-        let Some(original) = self.mutations.publication_predecessor(predecessor) else {
+        let Some(original) = self.roots.mutations.publication_predecessor(predecessor) else {
             return Err(conflict);
         };
-        let clock = &self.clock;
+        let clock = &self.roots.clock;
         loop {
             if let Some(cause) = self.pre_seal_denial(attempt) {
                 return Err((cause, None));

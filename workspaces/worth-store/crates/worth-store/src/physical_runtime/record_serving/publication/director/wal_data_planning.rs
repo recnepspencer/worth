@@ -18,9 +18,9 @@ impl RecordPublicationDirector {
         mut prepared: PreparedPhysicalMutation,
     ) -> Result<PreparedPhysicalMutation, (PreparedPhysicalMutation, RecordAppendDenial)> {
         let identity = prepared.mutation_identity();
-        if identity.store_identity() != self.durability.store_identity()
-            || identity.runtime_identity() != self.durability.runtime_identity()
-            || prepared.signal_profile() != self.signal_profile
+        if identity.store_identity() != self.roots.durability.store_identity()
+            || identity.runtime_identity() != self.roots.durability.runtime_identity()
+            || prepared.signal_profile() != self.roots.signal_profile
         {
             return Ok(prepared);
         }
@@ -29,7 +29,7 @@ impl RecordPublicationDirector {
         }
         if prepared.data_is_planned() {
             if let Some(source) = prepared.extent_copy_source() {
-                let (current, _) = self.root_owner.snapshot();
+                let (current, _) = self.roots.root_owner.snapshot();
                 if self.current_extent_source(&current, source.record()).ok() != Some(source)
                     || prepared
                         .refresh_planned_extent_copy(current.clone())
@@ -37,7 +37,7 @@ impl RecordPublicationDirector {
                 {
                     return Err((prepared, RecordAppendDenial::RewriteSpanNotLive));
                 }
-                self.root_owner.note_displaced(
+                self.roots.root_owner.note_displaced(
                     prepared.mutation_identity(),
                     current.generation(),
                     crate::physical_runtime::durability::RetiredArtifact::Extent {
@@ -77,7 +77,7 @@ impl RecordPublicationDirector {
             }
             Err(error) => {
                 let denial = data_planning_denial(error);
-                if let Some(runtime) = self.runtime.upgrade() {
+                if let Some(runtime) = self.roots.runtime.upgrade() {
                     runtime.health.observe_append_denial(&denial);
                 }
                 Err((prepared, denial))
@@ -95,7 +95,8 @@ impl RecordPublicationDirector {
         ),
         RecordAppendError,
     > {
-        let runtime = self.runtime.upgrade().ok_or(RecordAppendError::Denied(
+        let roots = &self.roots;
+        let runtime = roots.runtime.upgrade().ok_or(RecordAppendError::Denied(
             RecordAppendDenial::PublicationAuthorityReleased,
         ))?;
         let released_drop_basis = prepared.released_drop_basis();
@@ -120,7 +121,7 @@ impl RecordPublicationDirector {
         }
         let batch = prepared.duplicate_prepared_batch();
         let mut bytes = append_operation_allocation_bytes(
-            self.format,
+            roots.format,
             prepared.placement(),
             &batch,
             prepared.blob_record_kind(),
@@ -130,7 +131,7 @@ impl RecordPublicationDirector {
             bytes = bytes
                 .checked_add(
                     super::release_head_preparation::release_head_reservation_bytes(
-                        self.format.declaration(),
+                        roots.format.declaration(),
                     )
                     .ok_or(RecordAppendError::Denied(
                         RecordAppendDenial::PhysicalPressure,
@@ -140,7 +141,7 @@ impl RecordPublicationDirector {
                     RecordAppendDenial::PhysicalPressure,
                 ))?;
         }
-        let allocation = self
+        let allocation = roots
             .residency
             .begin_foreground_write_operation(
                 std::num::NonZeroU64::new(bytes)
@@ -149,7 +150,7 @@ impl RecordPublicationDirector {
             .map_err(|denial| {
                 RecordAppendError::Denied(RecordAppendDenial::from_residency(denial))
             })?;
-        let (current_root, current_free_space) = self.root_owner.snapshot();
+        let (current_root, current_free_space) = roots.root_owner.snapshot();
         if prepared.blob_record_kind() == Some(BlobRecordKind::ChunkReuseClaimV2) {
             let declaration =
                 prepared
@@ -175,14 +176,14 @@ impl RecordPublicationDirector {
             ));
         }
         let admitted = batch
-            .admit(self.access)
+            .admit(roots.access)
             .map_err(RecordAppendError::Denied)?;
         let reader =
             crate::physical_runtime::record_serving::access::manifest_routing::ManifestReader::
                 serving(
-                    self.residency.clone(),
-                    self.format,
-                    self.access,
+                    roots.residency.clone(),
+                    roots.format,
+                    roots.access,
                     current_root.clone(),
                 );
         let classified = classify_batch(
@@ -196,7 +197,7 @@ impl RecordPublicationDirector {
             admitted,
         )?;
         let shape = classified.identity_reservation_shape()?;
-        let mut preparation = self
+        let mut preparation = roots
             .preparation
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -208,20 +209,20 @@ impl RecordPublicationDirector {
             ))?;
         drop(preparation);
         let arena_owner =
-            self.arena_allocation_owner(&allocation, prepared.placement(), &current_free_space)?;
+            roots.arena_allocation_owner(&allocation, prepared.placement(), &current_free_space)?;
         let mut payload = prepare_payload_plan(
             PlacementPlanningContext {
                 arena_owner,
                 released_control_placement: prepared.released_control_placement(),
                 allocation: &allocation,
                 media: runtime.executor.record_serving_media(),
-                format: self.format,
-                access: self.access,
+                format: roots.format,
+                access: roots.access,
                 current_root: &current_root,
                 current_free_space: &current_free_space,
                 frontier: &mut candidate_frontier,
                 placement: prepared.placement(),
-                residency: self.residency.clone(),
+                residency: roots.residency.clone(),
             },
             classified,
             true,
@@ -232,7 +233,7 @@ impl RecordPublicationDirector {
             .apply_to(&mut payload.observation);
         let (data, mut root) = materialize_durable_data(
             payload,
-            self.format,
+            roots.format,
             std::num::NonZeroU64::new(bytes)
                 .expect("an admitted nonempty append has nonzero planning bytes"),
             prepared.manifest_capacity_transition(),
@@ -255,14 +256,14 @@ impl RecordPublicationDirector {
                     | BlobRecordKind::ReclaimDescriptorV3
             )
         ) {
-            let drops = self
+            let drops = roots
                 .root_owner
                 .reclaim_drops_for(prepared.mutation_identity())
                 .ok_or(RecordAppendError::Denied(
                     RecordAppendDenial::ReclaimFenceUnavailable,
                 ))?;
             root.drop_records = drops.into_iter().collect();
-            if !self
+            if !roots
                 .root_owner
                 .note_reclaim_displaced_batch(prepared.mutation_identity())
             {
@@ -314,7 +315,8 @@ impl RecordPublicationDirector {
             )?;
         }
         for (artifact, growth_bytes) in data.retained_growth() {
-            self.root_owner
+            roots
+                .root_owner
                 .hold_rewrite_candidate(prepared.mutation_identity(), artifact, growth_bytes)
                 .map_err(|()| RecordAppendError::Denied(RecordAppendDenial::RetentionPressure))?;
         }

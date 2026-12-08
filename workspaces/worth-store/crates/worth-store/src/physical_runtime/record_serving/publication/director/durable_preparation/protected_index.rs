@@ -186,7 +186,7 @@ impl RecordPublicationDirector {
             Ok(directory) => directory,
             Err(_) => return map_record_denial(RecordAppendDenial::InvalidDerivedDirectory),
         };
-        let current = self.root_owner.snapshot().0;
+        let current = self.roots.root_owner.snapshot().0;
         let previous = current.derived_family_directory();
         if current.latest_blob_publication() != directory.indexed_through_blob_publication()
             || current.latest_blob_quarantine() != directory.indexed_through_quarantine()
@@ -199,9 +199,9 @@ impl RecordPublicationDirector {
             directory.indexed_through_blob_publication(),
             directory.indexed_through_quarantine(),
             replaced_nodes,
-            self.durability.store_identity(),
-            self.durability.runtime_identity(),
-            self.generation,
+            self.roots.durability.store_identity(),
+            self.roots.durability.runtime_identity(),
+            self.roots.generation,
         ) else {
             return map_record_denial(RecordAppendDenial::DerivedDirectorySourceChanged);
         };

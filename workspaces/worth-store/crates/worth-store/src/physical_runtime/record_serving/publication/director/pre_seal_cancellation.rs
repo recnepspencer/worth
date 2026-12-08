@@ -36,6 +36,7 @@ impl RecordPublicationDirector {
             prepared.mutation_identity(),
         );
         match self
+            .roots
             .idempotency
             .cancel_before_group_seal(expected, terminal_cause)
         {

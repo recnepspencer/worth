@@ -37,10 +37,12 @@ impl RecordPublicationDirector {
         let origin = crate::physical_runtime::PhysicalGroupQueueAdmissionTick::ORIGIN.get();
         #[cfg(feature = "certification-test-authority")]
         let origin = origin.saturating_add(
-            self.elapsed_deadline_span
+            self.roots
+                .elapsed_deadline_span
                 .swap(0, std::sync::atomic::Ordering::AcqRel),
         );
-        self.runtime
+        self.roots
+            .runtime
             .upgrade()
             .map(|_| attempt.deadline().signal_deadline().get() <= origin)
             .ok_or(())

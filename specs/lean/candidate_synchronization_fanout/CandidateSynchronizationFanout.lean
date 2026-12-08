@@ -21,10 +21,10 @@ Mirrors (worth-store)
   worth-store-physical-backend  filesystem_media/qualified.rs
                                   `orders_operations_exactly`          -> `boundedWorkerCount` input
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/candidate_synchronization.rs:33-274 sha256:6c9b954dae65e79d17851381d9021dcb9069cc981fbf4d1d759256436cb2cbc2
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:225-243 sha256:38847688b686232a8dd3fa2270930b452e0de52f971814848916ff50b1e42347
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:315-337 sha256:786c5f6e4871c468da05918394078b27286ecd9272559fcc04cbbcc638233d0f
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_candidate_execution.rs:131-170 sha256:bf5901c43ef7fc3287061034801958a6b570748725ddc3ac70cc8a473fe01f97
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/candidate_synchronization.rs:33-274 sha256:5d27d15332c597c11d346145aca029e7c22648d66642eac50c47f720bb9b78b2
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:182-200 sha256:38847688b686232a8dd3fa2270930b452e0de52f971814848916ff50b1e42347
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication/frame_writes.rs:151-173 sha256:64dca5fe95ab703c5f44f3cf82bf3ccf58b5290d33f41d78a6a42194652c8d23
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/root_candidate_execution.rs:131-170 sha256:bf5901c43ef7fc3287061034801958a6b570748725ddc3ac70cc8a473fe01f97
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/qualified.rs:85-90 sha256:51630cddef4cc4ecae02bf7aca1f1fe0c6e13335de8a964dd4fd794d802e2b57
 
 Model.

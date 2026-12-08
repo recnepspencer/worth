@@ -50,10 +50,10 @@ created one is kept when a root reaches it.
     first registered root, loses a frame a registered reader reads.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_liveness.rs:36-96 sha256:ec02d04a81c638700e6af3ebfaa824ada80d6246e921208e895ac641b77774c1
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_liveness.rs:103-199 sha256:807cc8c161bb06aec7562db81fc055b707e390271386a84ed7e332d1e8f497bf
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/intermediate_reader_frames.rs:1-68 sha256:1deedc7c920d6951c2d1ee97c037c28d591078eb79f1784b4d1a746963cc476d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/committed_publication.rs:267-273 sha256:9b1a67538f4626cf0120c81b60b2b63025b69a57bee9b2f88a24467fdf89dc16
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_liveness.rs:36-96 sha256:6788630d341a2fdf452904d3d17650ec3427859df124bb705e0570a845204db2
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_liveness.rs:103-199 sha256:807cc8c161bb06aec7562db81fc055b707e390271386a84ed7e332d1e8f497bf
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication/root_retention.rs:83-122 sha256:703f57376687b433b9af8c9aa8c71cc74bea61316b8760639595249f3e343fe8
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/root_state/committed_publication.rs:224-230 sha256:9b1a67538f4626cf0120c81b60b2b63025b69a57bee9b2f88a24467fdf89dc16
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/publication/current_root_owner/superseded_frames.rs:60-93 sha256:d67f98a869b0825be74a311badca180b826315f26ce560e7d6f6f49bdbdc5a3b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/stability/retention/registrations/reach_projection.rs:59-76 sha256:a90711c639e755b29606bc429936d787221cb4985b00b764ac406bbe51fcbb9f
 

@@ -38,29 +38,31 @@ impl RecordPublicationDirector {
         &self,
         placement: AdmittedRecordPlacementPolicy,
     ) -> Result<u64, TierEpochActivationFailure> {
-        let runtime = self
+        let roots = &self.roots;
+        let runtime = roots
             .runtime
             .upgrade()
             .ok_or(TierEpochActivationFailure::Unresolved)?;
-        let reserved = self
+        let reserved = roots
             .mutation_identity
             .reserve_mutation_identity()
             .map_err(|_| TierEpochActivationFailure::Waiting)?;
         let operation = PhysicalMutationIdentity::from_reserved_operation(reserved.identity());
         let mut pending = Some(
-            self.root_owner
+            roots
+                .root_owner
                 .register_tier_epoch_pending(operation)
                 .map_err(|_| TierEpochActivationFailure::Waiting)?,
         );
-        let (source, free) = self.root_owner.snapshot();
+        let (source, free) = roots.root_owner.snapshot();
         if free.tier_epoch_start().is_some() || source.tier_epoch_anchor().is_some() {
             return Err(TierEpochActivationFailure::InvalidSelectedRoot);
         }
-        let format = self.format.declaration();
+        let format = roots.format.declaration();
         let page_bytes = u64::from(format.page_size().bytes());
         let bytes = std::num::NonZeroU64::new(page_bytes.saturating_mul(32))
             .ok_or(TierEpochActivationFailure::Waiting)?;
-        let allocation = self
+        let allocation = roots
             .residency
             .begin_foreground_write_operation(bytes)
             .map_err(|_| TierEpochActivationFailure::Waiting)?;
@@ -93,7 +95,7 @@ impl RecordPublicationDirector {
         let (plan, successor_free) = plan_tier_epoch_activation(
             &source,
             &free,
-            self.format,
+            roots.format,
             runtime.executor.record_serving_media(),
             candidate,
             free.next_arena(),
@@ -125,7 +127,7 @@ impl RecordPublicationDirector {
         .map_err(|_| TierEpochActivationFailure::WalPlan)?;
         let identity =
             crate::physical_runtime::durability::PhysicalRootPublicationIdentity::from_tier_epoch(
-                self.durability.policy_identity(),
+                roots.durability.policy_identity(),
                 operation,
                 intent,
             )
@@ -135,22 +137,22 @@ impl RecordPublicationDirector {
         // root may never stack on deltas that did not reach media.
         self.publish_committed_chain()
             .map_err(|_| TierEpochActivationFailure::Publication)?;
-        let mut transition = self
+        let mut transition = roots
             .root_owner
             .begin_tier_epoch_root(identity, source.clone(), format)
             .map_err(|_| TierEpochActivationFailure::Waiting)?;
-        let owner = self
+        let owner = roots
             .arena_allocation_owner(&allocation, placement, &free)
             .map_err(|_| TierEpochActivationFailure::Waiting)?;
         let mut fence = ArenaTierEpochFence::begin(&owner, free.next_arena())
             .map_err(|_| TierEpochActivationFailure::Waiting)?;
-        let growth = self
+        let growth = roots
             .root_owner
             .publication_admission()
             .reserve_retained_bytes(growth_bytes)
             .map_err(|_| TierEpochActivationFailure::Waiting)?;
         fence.mark_effect_may_exist();
-        let receipt = match self
+        let receipt = match roots
             .wal
             .append_scheduled_maintenance_receipt(&intent.encode())
         {
@@ -183,7 +185,8 @@ impl RecordPublicationDirector {
         growth.seal();
         transition.mark_effect_started();
         let (segment, generation, ..) = receipt.interval();
-        self.root_owner
+        roots
+            .root_owner
             .publication_admission()
             .note_sealed_publication(segment, generation, growth_bytes);
         let result = self.publish_tier_epoch_root(
@@ -202,7 +205,7 @@ impl RecordPublicationDirector {
             runtime.health.revoke();
             return Err(denial);
         }
-        let completed_receipt = match self
+        let completed_receipt = match roots
             .wal
             .append_scheduled_maintenance_receipt(&intent.completed().encode())
         {
@@ -219,12 +222,13 @@ impl RecordPublicationDirector {
         let sealed = receipt_frame_witness(&completed_receipt, &intent.completed().encode())
             .ok_or(TierEpochActivationFailure::WalFinish)
             .and_then(|completed_frame| {
-                self.root_owner
+                roots
+                    .root_owner
                     .seal_tier_epoch_checkpoint_basis(
                         intent,
                         intent_frame,
                         completed_frame,
-                        self.format.declaration(),
+                        roots.format.declaration(),
                     )
                     .map_err(|_| TierEpochActivationFailure::Unresolved)
             });
@@ -261,11 +265,12 @@ impl RecordPublicationDirector {
             .root_candidate_frame_set()
             .map_err(|_| TierEpochActivationFailure::WalPlan)?;
         let mut residency = self
+            .roots
             .residency
             .begin_candidate_publication(allocation, frames)
             .map_err(|_| TierEpochActivationFailure::Waiting)?;
         transition.mark_effect_started();
-        let artifacts = PublicationRecordArtifacts::new(&self.mutation);
+        let artifacts = PublicationRecordArtifacts::new(&self.roots.mutation);
         let written = write_root_candidate_artifacts(&artifacts, plan, &mut residency)
             .map_err(|_| TierEpochActivationFailure::Publication)?;
         residency
@@ -274,10 +279,12 @@ impl RecordPublicationDirector {
         drop(residency);
         let candidate =
             PreparedPhysicalRootCandidate::new(source, free, written.plan, written.artifacts);
-        let durable = publish_tier_epoch_candidate(candidate, transition, receipt, &self.root_work)
-            .map_err(|_| TierEpochActivationFailure::Publication)?;
-        self.root_owner
-            .advance_tier_epoch_root(durable, self.format.declaration())
+        let durable =
+            publish_tier_epoch_candidate(candidate, transition, receipt, &self.roots.root_work)
+                .map_err(|_| TierEpochActivationFailure::Publication)?;
+        self.roots
+            .root_owner
+            .advance_tier_epoch_root(durable, self.roots.format.declaration())
             .map_err(|_| TierEpochActivationFailure::Publication)
     }
 }
